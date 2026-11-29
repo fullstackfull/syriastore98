@@ -10,9 +10,13 @@
 # WHY `uploads/` AT THE REPOSITORY ROOT AND NOT `public/uploads/`. The application writes and links
 # user media under `public/uploads/` (the tracked `.htaccess` rewrites `/uploads/...` to
 # `public/uploads/...`), and `.gitignore` already excludes `/public/uploads/`. The root-level
-# `uploads/` directory is committed residue -- and because the rewrite at `.htaccess:33-36` only
-# fires when the file does NOT exist at the root, a file that DOES exist there is served directly by
-# the webserver with no application and no authorisation. See
+# `uploads/` directory is committed residue -- and because that rewrite (the
+# `RewriteRule ^(css|assets|...|uploads|...)/(.*)$ public/$1/$2` rule in `.htaccess`, guarded by
+# `RewriteCond %{REQUEST_FILENAME} !-f`) only fires when the file does NOT exist at the root, a file
+# that DOES exist there is served directly by the webserver with no application and no
+# authorisation. Cited by rule and not by line number: this project has measured line citations into
+# `.htaccess` going stale, and they did -- the deny directives armed above the rewrite block under
+# owner decision J32 moved every one of them. See
 # docs/security/P01-OWN-10-ROOT-UPLOADS-EXPOSURE.md.
 #
 # WHAT THIS REFUSES: any ADDED path under `uploads/` in the diff against the base ref. Modifications
@@ -107,8 +111,9 @@ fi
 
 echo "::error::A new user upload was committed to the repository root."
 echo "::error::Files served from root-level uploads/ bypass the application entirely:"
-echo "::error::.htaccess:33-36 only rewrites /uploads/... to public/uploads/... when the file does"
-echo "::error::NOT exist at the root, so one that does is served directly, with no authorisation."
+echo "::error::.htaccess rewrites /uploads/... to public/uploads/... only when the file does NOT"
+echo "::error::exist at the root (RewriteCond %{REQUEST_FILENAME} !-f), so one that does is served"
+echo "::error::directly, with no authorisation."
 echo "::error::"
 echo "::error::Write user media to public/uploads/ (already in .gitignore) instead."
 echo "::error::The historical set is accepted risk under owner decision 11 and is NOT touched; this"

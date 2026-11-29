@@ -221,10 +221,12 @@ jobs:
         #
         # WHY IT MATTERS MORE THAN "a binary in the repo". A file that EXISTS at the repository root
         # is served directly by the webserver: the tracked `.htaccess` rewrites `/uploads/...` to
-        # `public/uploads/...` only when the file is NOT there (`!-f` at :33-35), and the
-        # front-controller rule above it is skipped for image extensions (:23). So a new upload
-        # committed to `uploads/` is a new unauthenticated disclosure path, not just repository
-        # weight. See docs/security/P01-OWN-10-ROOT-UPLOADS-EXPOSURE.md.
+        # `public/uploads/...` only when the file is NOT there (`RewriteCond %{REQUEST_FILENAME}
+        # !-f`), and the front-controller rule above it is skipped for image extensions (its
+        # `RewriteCond %{REQUEST_URI} !(\.css|\.js|\.png|...)$` line). Cited by rule rather than by
+        # line: the J32 deny directives now sit above that block and moved every line number. So a
+        # new upload committed to `uploads/` is a new unauthenticated disclosure path, not just
+        # repository weight. See docs/security/P01-OWN-10-ROOT-UPLOADS-EXPOSURE.md.
         #
         # Same base resolution as the sibling guard above, and for the same measured reason: a push
         # of N commits must be inspected over its whole range, not one commit deep.

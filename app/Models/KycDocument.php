@@ -18,19 +18,20 @@ use InvalidArgumentException;
  * also record the read. That is KYC-002's fourth clause, and it is enforced by having ONE reader
  * rather than by asking every caller to remember.
  *
- * WHY THE NAME CARRIES THE ENTROPY AND THE DIRECTORY DOES NOT, measured and not comfortable: on the
- * deployed host the document root IS the repository root and the `.htaccess` deliberately carries no
- * deny rules (owner's standing instruction, P1-SEC-40). The project's own measurement in that file
- * records `GET /storage/logs/laravel.log -> 200`, so a file anywhere under the repository is
- * fetchable BY A CLIENT THAT KNOWS ITS PATH. The written deny rules
- * (`docs/security/p1-sec-40-apache-deny.conf` GROUP 2) already refuse `^/storage/(logs|framework|app)`,
- * which covers this disk's default root — but they are not active. So:
+ * WHY THE NAME CARRIES THE ENTROPY AND THE DIRECTORY DOES NOT: on the deployed host the document
+ * root IS the repository root, so a file anywhere under the repository is fetchable BY A CLIENT
+ * THAT KNOWS ITS PATH unless the server refuses it. The deny rules
+ * (`docs/security/p1-sec-40-apache-deny.conf` GROUP 2) refuse `^/storage/(logs|framework|app)`,
+ * which covers this disk's default root, and the owner has approved ARMING them in the repository's
+ * `.htaccess` (decision `J32`). That does not deploy them, so the name still carries the entropy:
  *
  *   what engineering CAN guarantee   the path is not guessable (2^256), is never emitted as a URL,
  *                                   has no extension a server could map to a handler, and lives
  *                                   outside every public tree.
- *   what it CANNOT guarantee here   that a client who learns the path is refused. That needs the
- *                                   deny rules activated, which is the owner's call.
+ *   what the SERVER now adds         a refusal for a client who learns the path, wherever the armed
+ *                                   `.htaccess` (or the nginx snippet) is the configuration in use.
+ *                                   Measured on real Apache and nginx by
+ *                                   `tests/Support/Security/bin/verify-document-root-deny-rules.sh`.
  *
  * Both halves are stated because overstating the first one is how a control becomes a belief.
  *

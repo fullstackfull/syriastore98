@@ -5764,7 +5764,7 @@ resets, token revocation, and any history rewrite.
 | id | finding | state |
 |---|---|---|
 | **P1-SEC-40** | a production database dump tracked on the default branch of a public repository | **CONTAINMENT PREPARED.** Untracked from the tree, recurrence blocked, deny rules and regression test committed. The history blob and the deployed-`.git` channel both remain |
-| **P1-SEC-50** | the live host serves `.git`, `composer.lock` and `storage/logs/laravel.log`; `objects/info/packs` is readable | **OPEN — rules written, NOT DEPLOYED.** Needs production access. This is the emergency item |
+| **P1-SEC-50** | the live host serves `.git`, `composer.lock` and `storage/logs/laravel.log`; `objects/info/packs` is readable | **OPEN — rules now ARMED IN THE REPOSITORY (owner decision `J32`), still NOT DEPLOYED.** The directives are live in both `.htaccess` files and verified on real Apache 2.4 and nginx 1.24 (`tests/Support/Security/bin/verify-document-root-deny-rules.sh`), but arming in the repository is not a deployment: this still needs production access, and remains the emergency item |
 | **#120 / P1-OWN-09** | the live `APP_KEY` and database credentials at `3c39c160:.env` | **OPEN, and the reachability is worse than recorded** — anonymous HTTP, not "in history". Re-rate; do not close on the strength of this work |
 
 Full incident record, including the coordinated history-cleanup plan and the incident-response
