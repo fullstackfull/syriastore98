@@ -78,12 +78,14 @@ return [
          * additionally refuses a root that resolves inside `public/`, `uploads/` or
          * `storage/app/public`, which is what a well-meaning deployment change would do.
          *
-         * `storage/app/` is also the one tree the WRITTEN (inactive) deny rules already cover:
-         * docs/security/p1-sec-40-apache-deny.conf GROUP 2 refuses `^/storage/(logs|framework|app)`.
-         * On the live host those rules are NOT active -- the document root is the repository root
-         * and the owner has a standing instruction not to change public access -- so the file's
-         * own protection is its 64-hex-character server-generated name, never its directory. See
-         * KycDocumentStore's docblock for what that does and does not buy.
+         * `storage/app/` is also the one tree the deny rules cover:
+         * docs/security/p1-sec-40-apache-deny.conf GROUP 2 refuses `^/storage/(logs|framework|app)`,
+         * and the owner has approved ARMING those rules in the repository's .htaccess (decision
+         * `J32`). The document root is the repository root, so that refusal is what a direct
+         * request meets -- wherever the armed configuration is the one in use; arming in the
+         * repository is not a deployment. The file's own protection remains its 64-hex-character
+         * server-generated name rather than its directory. See KycDocumentStore's docblock for
+         * what that does and does not buy.
          */
         'kyc' => [
             'driver' => 'local',

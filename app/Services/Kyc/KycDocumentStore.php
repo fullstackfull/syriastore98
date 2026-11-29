@@ -15,14 +15,15 @@ use Illuminate\Support\Facades\Storage;
  * =================================================================================================
  *
  * WHAT "PRIVATE" CAN AND CANNOT MEAN ON THIS HOST, measured rather than hoped for. The deployed
- * document root IS the repository root and the root `.htaccess` deliberately carries NO deny rules —
- * the owner's standing instruction is *"DO NOT block or change public access to the test website"*,
- * recorded in that file and in `docs/security/p1-sec-40-apache-deny.conf`. That file's own live
- * measurement is the proof: `GET /storage/logs/laravel.log -> 200`, 3,421,645 bytes of text/plain.
- * The front-controller rewrite is guarded by `RewriteCond %{REQUEST_FILENAME} !-f`, so Apache serves
- * ANY file that really exists instead of routing the request to Laravel.
+ * document root IS the repository root, and the front-controller rewrite is guarded by
+ * `RewriteCond %{REQUEST_FILENAME} !-f`, so a server serves ANY file that really exists instead of
+ * routing the request to Laravel. The deny directives that refuse `^/storage/(logs|framework|app)`
+ * — the tree this disk's root is in — are now ARMED in the repository's `.htaccess`, on the owner's
+ * decision `J32`; see that file and `docs/security/p1-sec-40-apache-deny.conf`. Arming them in the
+ * repository is not a deployment, so what a given host does is a property of that host.
  *
- * SO A DIRECTORY CHOICE IS NOT A CONTROL HERE, AND THIS CLASS DOES NOT PRETEND OTHERWISE:
+ * SO A DIRECTORY CHOICE ALONE IS NOT A CONTROL HERE, AND THIS CLASS DOES NOT PRETEND OTHERWISE —
+ * everything below holds whether or not the server in front of it refuses the path:
  *
  *   the path is not guessable        `storage_name` is `<store>/<authority>/` plus 64 hex characters
  *                                   of `random_bytes(32)`. 2^256. Nothing about the document — not

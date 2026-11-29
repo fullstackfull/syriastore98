@@ -40,10 +40,13 @@ use Tests\TestCase;
  *   5. exactly one class in `app/` can name the disk, so there is no second reader that skips the
  *      access log.
  *
- * WHAT IT DOES NOT ASSERT, stated so the gap is not mistaken for a control: that a client who
- * LEARNS a path is refused. That needs `docs/security/p1-sec-40-apache-deny.conf` activated — its
- * GROUP 2 rule `^/storage/(logs|framework|app)` already covers this disk's default root — and
- * activating it is the owner's decision.
+ * WHAT IT DOES NOT ASSERT, stated so the boundary between the two controls stays visible: that a
+ * client who LEARNS a path is refused. That is the web server's answer, not this disk's, and it is
+ * `docs/security/p1-sec-40-apache-deny.conf` GROUP 2's `^/storage/(logs|framework|app)` rule —
+ * now ARMED in the served `.htaccess` on the owner's decision `J32`, asserted by
+ * `tests/Unit/Security/DocumentRootDenyRulesAreArmedTest` and measured against real Apache and
+ * nginx by `tests/Support/Security/bin/verify-document-root-deny-rules.sh`. The five things below
+ * are what holds whether or not that server is the one in front of the files.
  */
 class KycPrivateStorageTest extends TestCase
 {
@@ -78,17 +81,14 @@ class KycPrivateStorageTest extends TestCase
     }
 
     /**
-     * THE WRITTEN (INACTIVE) DENY RULES ALREADY COVER THIS DISK'S ROOT, AND THAT IS WHY THE ROOT IS
-     * WHERE IT IS.
+     * THE DENY RULES COVER THIS DISK'S ROOT, AND THAT IS WHY THE ROOT IS WHERE IT IS.
      * =============================================================================================
      *
      * `docs/security/p1-sec-40-apache-deny.conf` GROUP 2 carries
      * `RedirectMatch 404 "(?i)^/storage/(logs|framework|app)(/|$)"`, and its nginx sibling the same.
-     * Neither file is read by any server: the owner's standing instruction is not to change public
-     * access to the test site, so the rules are held as the written control while the host keeps
-     * serving those paths. Putting the private documents under `storage/app` means that the day the
-     * owner activates those rules, these documents are covered BY A RULE THAT ALREADY EXISTS — no
-     * new directive, no second decision.
+     * Putting the private documents under `storage/app` meant that when the owner approved arming
+     * those rules (decision `J32`), these documents were covered BY A RULE THAT ALREADY EXISTED —
+     * no new directive and no second decision. That is what this test holds.
      *
      * SO THIS TEST IS THE COUPLING. If somebody moves the root out of `storage/app` — to
      * `private/kyc`, say, which looks tidier — the documents silently leave the coverage of the
@@ -110,7 +110,7 @@ class KycPrivateStorageTest extends TestCase
                 '#\^/storage/\(logs\|framework\|app\)#',
                 (string) file_get_contents(base_path($conf)),
                 $conf . ' no longer refuses /storage/app, so the private document root is covered by '
-                . 'nothing at all — not even by a rule waiting to be switched on'
+                . 'nothing at all'
             );
         }
     }

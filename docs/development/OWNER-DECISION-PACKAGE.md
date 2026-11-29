@@ -49,7 +49,7 @@ Engineering may not answer any of these, by the standing rule at the top of this
 
 | | the question | state |
 |---|---|---|
-| `J32` | **Activate P1-SEC-40's written deny rules?** Identity documents are stored under a document root that *serves files* — the live measurement records `/storage/logs/laravel.log` answering **200**. Engineering made the path unguessable and mints no URL; it cannot refuse a client that already knows the path. | rules written, not active |
+| `J32` | **Activate P1-SEC-40's written deny rules?** Identity documents are stored under a document root that *serves files*. Engineering made the path unguessable and mints no URL; it cannot refuse a client that already knows the path. | **DECIDED — approved.** Armed in the repository's `.htaccess` and the nginx snippet; document root not moved; no deployment. #120 separate and unresolved. |
 | `J43` | What should the `xss` middleware do to prose? Its strip is **case-sensitive** and corrupts merchant text; its two entity needles are **dead code** (a decode runs first), and it stores escaped text as live markup. | being patched route by route, which is the worst of the three options |
 | `J30` | Support access: enforce at the door? plus duration, scopes, approver count | mechanism built; `enforce` ships **false**, and every ungranted login already writes a row, so the size of the gap is **countable before enforcing** |
 | `J42` | Alerting: thresholds, recipients, response targets, merchant visibility, retention | **nothing on this platform alerts anybody**, and a test asserts that `isAlertingConfigured()` returns false so it cannot be switched on silently |
@@ -865,10 +865,18 @@ measurement records `GET /storage/logs/laravel.log` answering **200** with 3,421
 that host a directory choice is not a control.** Engineering guarantees the path is unguessable; it
 cannot refuse a client that already **knows** the path.
 
-**The decision.** Activate the already-written deny rules at
-`docs/security/p1-sec-40-apache-deny.conf` (GROUP 2 already refuses `^/storage/(logs|framework|app)`,
-which covers this root). A test couples the two, so moving the document root out of `storage/app`
-fails rather than silently losing the coupling. Related and separate: encryption at rest under a key
+**The decision — APPROVED, and implemented in the repository.** The written deny rules at
+`docs/security/p1-sec-40-apache-deny.conf` (GROUP 2 refuses `^/storage/(logs|framework|app)`, which
+covers this root) are armed in the served `.htaccess` files, and the nginx snippet
+`p1-sec-40-nginx-deny.conf` carries the same rules for a server that ignores `.htaccess`. The
+document root was **not** moved. A test couples the disk root to the rules, so moving the document
+root out of `storage/app` fails rather than silently losing the coupling; a second test asserts both
+that the directives are present and that the served files are no longer directive-identical to
+`main`, which is how they were kept inert. Verified on real Apache 2.4 and real nginx 1.24 against a
+throwaway document root by `tests/Support/Security/bin/verify-document-root-deny-rules.sh`, with the
+merchant's own authorised download door preserved. **No production deployment or configuration
+change was made or is authorised, and issue #120 remains a separate unresolved obligation that this
+does not address.** Related and separate: encryption at rest under a key
 **separate from the published `APP_KEY`** — `APP_KEY` is in git history and unrotated, so it is an
 encoding, not a control.
 
