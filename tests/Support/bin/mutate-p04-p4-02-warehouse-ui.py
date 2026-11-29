@@ -10,9 +10,16 @@ This project's TDD rule is stricter than the vendored skill's: after the fix, re
 the test fails again. The skill's rule catches a test that never ran; ours catches a test that
 passes for the wrong reason. Each mutation below is that second check for one test, applied alone.
 
-TWENTY-ONE mutations, nineteen CAUGHT. The two survivors are a declared masked pair and are kept
-with their argument — deleting a mutation because it survives is how a mutation report becomes a
-formality.
+TWENTY-SIX mutations, TWENTY-FOUR CAUGHT. The two survivors are a declared masked pair and are
+kept with their argument — deleting a mutation because it survives is how a mutation report becomes
+a formality.
+
+MUTATIONS 20-24 EXIST BECAUSE A ROUND OF 21 LEFT FIVE TESTS WITH NOTHING BUT THE INITIAL RED RUN
+BEHIND THEM — the edit happy path, the default-delete rule, the two allocation refusals whose
+effective control is the service's, and the not-installed notice. "It failed before the code
+existed" is the vendored skill's rule and it catches a test that never ran; it does not catch a test
+that passes for the wrong reason, which is the one that bites here, so every assertion-bearing case
+in these three files now has a named one-change mutation of its own.
 
 Grouped by the claim it attacks:
 
@@ -40,6 +47,16 @@ Grouped by the claim it attacks:
                             (19) lists every store's warehouses on the index, which is what proves
                             `test_another_stores_warehouses_are_not_listed` is not vacuous — that
                             case posts no hostile id, so nothing else in this file attacks it.
+
+  THE REST (20-24).         (20) the edit happy path. (21) removes the default-delete rule, which
+                            the SERVICE then refuses anyway — so what it really measures is that
+                            the test keys on the REASON rather than on the row surviving, and it is
+                            caught for exactly that. (22-23) collapse the two cross-tenant
+                            allocation reasons into the generic sentence; the refusals themselves
+                            are the service's and are mutated where they live, so these pin the
+                            half that is mine — that each one reaches the merchant as its own
+                            words. (24) stops the not-installed notice rendering, which is the only
+                            way to attack the production branch from inside the suite.
 
 -------------------------------------------------------------------------------------------------
 WHAT THE FIRST RUN FOUND: FIVE SURVIVORS, THREE MASKING LAYERS, AND TWO CORRECTIONS TO THE TESTS
@@ -310,6 +327,43 @@ MUTATIONS = [
         "'warehouses' => WarehouseInventory::warehousesFor($resolved),\n        ]);\n    }\n\n    public function store(",
         "'warehouses' => \\Illuminate\\Support\\Facades\\DB::table('warehouses')\n                ->get()->map(fn ($r) => (array) $r)->all(),\n        ]);\n    }\n\n    public function store(",
         SCREEN, 'test_another_stores_warehouses_are_not_listed',
+    ),
+
+    Mutation(
+        '20 the posted fields never reach the service on an EDIT',
+        CONTROLLER,
+        "$attributes = [\n            'name' => $this->text($request, 'name'),",
+        "$attributes = [\n            'name' => 'Overwritten',",
+        SCREEN, 'test_a_merchant_edits_their_own_warehouse',
+    ),
+    Mutation(
+        '21 the default-delete rule is removed, so the SERVICE refuses with the wrong reason',
+        CONTROLLER,
+        "if ($warehouse['is_default'] && count(WarehouseInventory::warehousesFor($resolved)) > 1) {",
+        'if (false) {',
+        SCREEN, 'test_the_default_warehouse_cannot_be_deleted_while_another_exists',
+    ),
+    Mutation(
+        '22 the foreign-WAREHOUSE refusal loses its own reason',
+        CONTROLLER,
+        "case WarehouseInventory::REFUSED_FOREIGN_WAREHOUSE:\n                return __('Warehouse not found.');",
+        "case WarehouseInventory::REFUSED_FOREIGN_WAREHOUSE:\n                return __('This figure could not be saved.');",
+        SCREEN, 'test_another_stores_warehouse_cannot_receive_an_allocation',
+    ),
+    Mutation(
+        '23 the foreign-PRODUCT refusal loses its own reason',
+        CONTROLLER,
+        "case WarehouseInventory::REFUSED_FOREIGN_PRODUCT:\n                return __('Product not found.');",
+        "case WarehouseInventory::REFUSED_FOREIGN_PRODUCT:\n                return __('This figure could not be saved.');",
+        SCREEN, 'test_another_stores_product_cannot_be_allocated',
+    ),
+    Mutation(
+        '24 the not-installed notice is never rendered',
+        'resources/views/warehouses/index.blade.php',
+        '@if (! $installed)',
+        '@if (false)',
+        'tests/Feature/Commerce/WarehouseScreensRenderBilinguallyTest.php',
+        'test_a_screen_says_so_when_the_dimension_is_not_installed',
     ),
 ]
 
