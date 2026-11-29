@@ -154,7 +154,10 @@ class OrderFulfilment
      *                               `not_started`, is refused — that one is {@see clear()}'s job,
      *                               because an absence is a deletion and not a value.
      * @param  mixed   $actorId      `users.id` of whoever recorded it, or null
-     * @param  mixed   $warehouseId  the warehouse the goods came off, or null
+     * @param  mixed   $warehouseId  the warehouse the goods came off. **ABSENT (`null`) KEEPS
+     *                               WHATEVER IS ALREADY RECORDED; an EMPTY STRING CLEARS IT; a
+     *                               number names one.** See {@see self::warehouseFor()} for why
+     *                               the three cases are told apart.
      * @return bool                  whether a row was written
      */
     public function record(
@@ -201,7 +204,7 @@ class OrderFulfilment
         $pickedAt = $existing !== null && ! empty($existing->picked_at) ? $existing->picked_at : $now;
         $packedAt = $stage === FulfilmentStage::PACKED ? $now : null;
 
-        $warehouse = $this->warehouseOfThisStore($key['store_id'], $warehouseId);
+        $warehouse = $this->warehouseFor($key['store_id'], $warehouseId, $existing);
 
         try {
             /*
@@ -288,6 +291,48 @@ class OrderFulfilment
 
             return false;
         }
+    }
+
+    /**
+     * WHICH WAREHOUSE THE ROW SHOULD CARRY AFTER THIS WRITE. Three cases, told apart.
+     *
+     * FOUND BY REVIEW RATHER THAN BY A FAILING TEST, and it is the same family as the pick stamp
+     * above: `warehouse_id` records where the goods were PICKED FROM, so a later step that does
+     * not mention a warehouse must not erase it. A merchant who picked from Bay 1 and then pressed
+     * "Mark as packed" would have lost the attribution, and nothing else in the schema records it.
+     *
+     *     ABSENT (`null`)  the caller named no warehouse  -> keep whatever the row already has
+     *     EMPTY (`''`)     the screen's blank option      -> clear it
+     *     a number         a named warehouse              -> set it IF this store owns it
+     *
+     * THE EMPTY CASE IS NOT PEDANTRY. "Keep what is there whenever nothing useful arrives" would
+     * make a wrong attribution unclearable, and the card's picker has a blank option precisely so
+     * a merchant can remove one. `$request->warehouse_id` is `null` when the key is absent from
+     * the body and `''` when the blank option is posted, so the two really do arrive differently.
+     *
+     * AND A REFUSED WAREHOUSE DOES NOT FALL THROUGH TO "NAMED NOTHING", which is the direction
+     * that would have been a cross-tenant defect rather than a cosmetic one: another store's id
+     * would have wiped this store's own attribution. Refused means refused — the stored value
+     * stands.
+     *
+     * @param  mixed  $warehouseId
+     * @param  object|null  $existing  the row as it stands, or null
+     */
+    private function warehouseFor(int $storeId, $warehouseId, ?object $existing): ?int
+    {
+        $stored = $existing !== null && $existing->warehouse_id !== null
+            ? (int) $existing->warehouse_id
+            : null;
+
+        if ($warehouseId === null) {
+            return $stored;
+        }
+
+        if (is_string($warehouseId) && trim($warehouseId) === '') {
+            return null;
+        }
+
+        return $this->warehouseOfThisStore($storeId, $warehouseId) ?? $stored;
     }
 
     /**

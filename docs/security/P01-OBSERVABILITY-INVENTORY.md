@@ -217,7 +217,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Helper/helper.php:687` | an image upload was refused |
 | `app/Http/Controllers/Api/DeliverySyriaOrderController.php:323` | Delivery Syria order status transition refused |
 | `app/Http/Controllers/Api/DashboardController.php:1044` | Payment status changed on a settled order |
-| `app/Http/Controllers/OrderController.php:2461` | Payment status changed on a settled order |
+| `app/Http/Controllers/OrderController.php:2686` | Payment status changed on a settled order |
 | `app/Http/Controllers/Api/DashboardController.php:2499` | api category delete refused: products would be cascade-deleted with it |
 | `app/Http/Controllers/Api/DashboardController.php:3333` | api variant delete refused: the variant is still referenced |
 | `app/Http/Controllers/Auth/RegisteredUserController.php:125` | Registration refused: no Role named |
@@ -336,15 +336,15 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/KhaltiPaymnetController.php:511` | Khalti order refused before any stock moved: the gateway rejected the capture |
 | `app/Http/Controllers/NMIPayController.php:436` | Pending partial payment refused: the balance named does not belong to this customer. |
 | `app/Http/Controllers/OrderController.php:442` | Manual order total did not match its components; the computed total was stored |
-| `app/Http/Controllers/OrderController.php:1411` | order receipt could not be rendered |
-| `app/Http/Controllers/OrderController.php:1820` | Return approval restored no stock: order carries no readable product_json |
-| `app/Http/Controllers/OrderController.php:1866` | Return approval skipped a line whose stock was already credited |
-| `app/Http/Controllers/OrderController.php:1886` | Return approval skipped a line with an unusable product id or quantity |
-| `app/Http/Controllers/OrderController.php:1907` | Return approval skipped a line whose product is not in the order |
-| `app/Http/Controllers/OrderController.php:1945` | Return approval skipped a line whose variant does not belong to its product |
-| `app/Http/Controllers/OrderController.php:2064` | Order replacement refused. |
-| `app/Http/Controllers/OrderController.php:2607` | Customer cancellation endpoint refused a status it does not serve |
-| `app/Http/Controllers/OrderController.php:2825` | Order assignment refused: the delivery boy is not in a store this caller owns |
+| `app/Http/Controllers/OrderController.php:1472` | order receipt could not be rendered |
+| `app/Http/Controllers/OrderController.php:2045` | Return approval restored no stock: order carries no readable product_json |
+| `app/Http/Controllers/OrderController.php:2091` | Return approval skipped a line whose stock was already credited |
+| `app/Http/Controllers/OrderController.php:2111` | Return approval skipped a line with an unusable product id or quantity |
+| `app/Http/Controllers/OrderController.php:2132` | Return approval skipped a line whose product is not in the order |
+| `app/Http/Controllers/OrderController.php:2170` | Return approval skipped a line whose variant does not belong to its product |
+| `app/Http/Controllers/OrderController.php:2289` | Order replacement refused. |
+| `app/Http/Controllers/OrderController.php:2832` | Customer cancellation endpoint refused a status it does not serve |
+| `app/Http/Controllers/OrderController.php:3050` | Order assignment refused: the delivery boy is not in a store this caller owns |
 | `app/Http/Controllers/OrderRefundController.php:277` | Refund transition refused: unrecognised current state |
 | `app/Http/Controllers/OrderRefundController.php:299` | Refund transition refused: illegal transition |
 | `app/Http/Controllers/OrderRefundController.php:626` | Refund cancellation refused: the record does not match the order |
@@ -354,7 +354,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/AccountProfileController.php:2014` | A refund request carried attachments to a store that accepts none; nothing was stored |
 | `app/Services/RefundPolicy.php:171` | A store refund policy could not be read; the action was refused |
 | `app/Http/Controllers/PaymentController.php:3653` | Benefit return refused: the capture was not established |
-| `app/Http/Controllers/OrderController.php:1475` | order packing list could not be rendered |
+| `app/Http/Controllers/OrderController.php:1536` | order packing list could not be rendered |
 | `app/Http/Controllers/OzowController.php:217` | Ozow plan return refused: no TransactionId to key on. |
 | `app/Http/Controllers/PaiementProPaymentController.php:357` | PaiementPro return recorded PENDING: this gateway is not provider-verified |
 | `app/Http/Controllers/PaiementProPaymentController.php:488` | Pending partial payment refused: the balance named does not belong to this customer. |
@@ -496,13 +496,13 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/PaytmTransactionVerifier.php:311` | Paytm reported a successful transaction that also mentions a refund; not verifying it. |
 | `app/Services/PlatformContentWriteGuard.php:83` | Refused a non-operator write to the official website content |
 | `app/Services/OrderFulfilment.php:138` | An order fulfilment stage could not be read; it reads as not started |
-| `app/Services/OrderFulfilment.php:174` | An order fulfilment stage was refused: it is not one this platform records |
+| `app/Services/OrderFulfilment.php:177` | An order fulfilment stage was refused: it is not one this platform records |
 | `app/Services/ReturnInspection.php:155` | A return inspection was refused: the condition verdict is not one this platform knows |
 | `app/Services/ReturnInspection.php:281` | The condition of a returned line could not be read; the restock was not blocked |
 | `app/Services/ReturnInspection.php:321` | The return inspections for an order could not be listed |
 | `app/Http/Controllers/OrderRefundController.php:348` | Refund restock withheld a line from sale: its recorded condition is not resellable |
 | `app/Models/Order.php:1066` | Order return withheld a line from sale: its recorded condition is not resellable |
-| `app/Http/Controllers/OrderController.php:1804` | Return approval withheld a line from sale: its recorded condition is not resellable |
+| `app/Http/Controllers/OrderController.php:2029` | Return approval withheld a line from sale: its recorded condition is not resellable |
 | `app/Support/Control/FeatureControl.php:595` | FeatureControl refused a target with an unknown type or an empty key. |
 | `app/Support/Control/FeatureControl.php:765` | FeatureControl could not resolve a subject; plan and pilot targeting will not match. |
 | `app/Support/Control/FeatureControl.php:790` | FeatureControl could not read a feature flag; treating it as not controlled. |

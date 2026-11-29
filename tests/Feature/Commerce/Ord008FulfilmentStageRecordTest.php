@@ -303,6 +303,69 @@ class Ord008FulfilmentStageRecordTest extends TestCase
         );
     }
 
+    public function test_a_pack_that_names_no_warehouse_keeps_the_picks(): void
+    {
+        /*
+         * FOUND BY REVIEW, NOT BY A FAILING TEST, AND IT IS THE SAME FAMILY AS THE PICK STAMP.
+         * `warehouse_id` records where the goods were PICKED FROM, so a later step that does not
+         * mention a warehouse must not erase it — a merchant who picked from Bay 1 and then pressed
+         * "Mark as packed" would have lost the attribution, and nothing else records it.
+         *
+         * THE THREE CASES ARE DISTINGUISHED BY ABSENT vs EMPTY vs NAMED, because "keep what is
+         * there" alone would make the warehouse unclearable: the screen's picker has a blank option
+         * and posting it must be able to remove a wrong attribution.
+         */
+        $order = $this->makeOrder(self::STORE_A, FulfilmentStateMachine::PENDING);
+        $bay = WarehouseInventory::createWarehouse(self::STORE_A, ['name' => 'Bay 1', 'is_default' => 0]);
+
+        $this->service()->record(self::STORE_A, $order->id, FulfilmentStage::PICKED, self::ACTOR, $bay);
+
+        /* ABSENT: the pack names no warehouse, so the pick's survives. */
+        $this->service()->record(self::STORE_A, $order->id, FulfilmentStage::PACKED, self::ACTOR);
+        $this->assertSame(
+            $bay,
+            (int) $this->service()->rowFor(self::STORE_A, $order->id)->warehouse_id,
+            'the pack erased the warehouse the pick recorded'
+        );
+
+        /* NAMED: a different warehouse wins. */
+        $other = WarehouseInventory::createWarehouse(self::STORE_A, ['name' => 'Bay 2', 'is_default' => 0]);
+        $this->service()->record(self::STORE_A, $order->id, FulfilmentStage::PICKED, self::ACTOR, $other);
+        $this->assertSame(
+            $other,
+            (int) $this->service()->rowFor(self::STORE_A, $order->id)->warehouse_id
+        );
+
+        /* EMPTY: the screen's blank option clears it. */
+        $this->service()->record(self::STORE_A, $order->id, FulfilmentStage::PACKED, self::ACTOR, '');
+        $this->assertNull(
+            $this->service()->rowFor(self::STORE_A, $order->id)->warehouse_id,
+            'the blank option could not clear a wrong attribution'
+        );
+    }
+
+    public function test_a_foreign_warehouse_does_not_erase_the_one_already_recorded(): void
+    {
+        /*
+         * THE TWO RULES COMPOSE IN THE SAFE DIRECTION. A foreign warehouse id is dropped — the
+         * ownership question, asked of the ORDER's store — and dropping it must not then be read as
+         * "the caller named nothing", because that would let another store's id wipe this store's
+         * attribution. Refused means refused: the stored value stands.
+         */
+        $order = $this->makeOrder(self::STORE_A, FulfilmentStateMachine::PENDING);
+        $mine = WarehouseInventory::createWarehouse(self::STORE_A, ['name' => 'Mine', 'is_default' => 0]);
+        $foreign = WarehouseInventory::createWarehouse(self::STORE_B, ['name' => 'Theirs', 'is_default' => 0]);
+
+        $this->service()->record(self::STORE_A, $order->id, FulfilmentStage::PICKED, self::ACTOR, $mine);
+        $this->service()->record(self::STORE_A, $order->id, FulfilmentStage::PACKED, self::ACTOR, $foreign);
+
+        $this->assertSame(
+            $mine,
+            (int) $this->service()->rowFor(self::STORE_A, $order->id)->warehouse_id,
+            'another store\'s warehouse id wiped this store\'s own attribution'
+        );
+    }
+
     /*
     |--------------------------------------------------------------------------
     | Fixture
