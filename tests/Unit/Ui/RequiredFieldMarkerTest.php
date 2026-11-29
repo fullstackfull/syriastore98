@@ -145,11 +145,27 @@ class RequiredFieldMarkerTest extends TestCase
            -- but only because this ratchet said so first. The incident views and the
            feature-control screen BOTH shipped with the `required` attribute and no marker beside
            the label; nothing about the rendered page, and none of either workstream's own tests,
-           could see it. */
-        $this->assertSame(171, $withMarker + count($without), sprintf(
-            'The detector now finds %d required merchant fields; it measured 171 after the '
-            . 'platform incident log, kyc/index.blade.php\'s upload form and CTRL-001\'s '
-            . 'feature-control screen landed (165 when the translated-copy redaction was added to '
+           could see it.
+
+           171 -> 173 on 2026-11-29, `P04-P4-02` / `INV-001`'s merchant warehouse screens. MEASURED
+           per view through this class's own `blocks()` and `isRequired()` rather than reasoned from
+           the diff, because the paragraph above records two workstreams moving this figure by less
+           than their control count:
+
+             +1  `resources/views/warehouses/index.blade.php` -- the warehouse NAME on the
+                 "add a warehouse" form (1 counted block, 0 unmarked).
+             +1  `resources/views/warehouses/edit.blade.php`  -- the warehouse NAME on the edit
+                 form (1 counted block, 0 unmarked).
+
+           Both arrive MARKED, and unlike the three rises above that is not because this ratchet
+           said so first: the convention was copied from `customer_segments/index.blade.php` before
+           the first run. The rest of both forms -- code, address, order of use, the two checkboxes
+           -- is optional on purpose, so there is nothing else here for the census to find. */
+        $this->assertSame(173, $withMarker + count($without), sprintf(
+            'The detector now finds %d required merchant fields; it measured 173 after '
+            . 'P04-P4-02\'s two warehouse forms landed on top of the platform incident log, '
+            . 'kyc/index.blade.php\'s upload form and CTRL-001\'s feature-control screen '
+            . '(165 when the translated-copy redaction was added to '
             . 'isRequired()). A RISE means a required field was added (fine -- update this number, '
             . 'and say which view). A DROP means one lost its attribute, or the detector stopped '
             . 'matching a shape, which is the direction that turns this whole ratchet vacuous.',

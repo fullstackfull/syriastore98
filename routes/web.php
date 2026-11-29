@@ -49,6 +49,7 @@ use App\Http\Controllers\PixelFieldsController;
 use App\Http\Controllers\BlogController;
 use App\Http\Controllers\BlogCategoryController;
 use App\Http\Controllers\WebhookController;
+use App\Http\Controllers\WarehouseController;
 use App\Http\Controllers\TaxController;
 use App\Http\Controllers\TaxOptionController;
 use App\Http\Controllers\TaxMethodController;
@@ -1902,6 +1903,53 @@ Route::get(
         ->name('customer-segments.members.add');
     Route::delete('customer-segments/{id}/members', [\App\Http\Controllers\CustomerSegmentController::class, 'removeMember'])
         ->name('customer-segments.members.remove');
+
+    /*
+     * `P04-P4-02` / `INV-001` — THE MERCHANT'S DOOR ONTO THE WAREHOUSE DIMENSION.
+     *
+     * `App\Services\WarehouseInventory` carried the whole engine and nothing reached it: the
+     * traceability matrix recorded that *"a merchant cannot create a warehouse through the
+     * product"*. These seven routes are that door and nothing below it — every mutation in
+     * `WarehouseController` is a call to that service, and not one of them writes
+     * `products.product_stock`, which is the only column `ProductStockService`'s oversell predicate
+     * names.
+     *
+     * `Manage Products` IS THE GATE AND IT IS SEEDED, which matters more than it sounds: a
+     * permission absent from `Utility::addNewData()` cannot exist as a row, can be held by no role,
+     * and evaluates FALSE for everybody including the tenant owner — the lockout that happened here
+     * when six finance names were gated on while none was seeded. So no new name is introduced, and
+     * the controller enforces the ordering this codebase gets wrong by default: PLATFORM OPERATOR
+     * first (Laratrust has no super-admin bypass, so `isAbleTo()` alone refuses the one principal
+     * who sees every store), then the tenant OWNER, then the permission.
+     *
+     * NO `store_id` IS A PARAMETER ON ANY OF THEM. The store comes from
+     * `OperatorStoreSelection::reportStoreId()`, so an operator with nothing selected is refused
+     * rather than editing store 1's warehouses (GAP-223(b)), and a posted `store_id` is read by
+     * nothing — `WarehouseScreenTest` sends the other tenant's id on every hostile case to prove it.
+     *
+     * NO PERMISSION MIDDLEWARE, DELIBERATELY, and the consequence is written down because it is a
+     * trap in the other direction: a handler-level check behind an `abort()`ing middleware is
+     * INVISIBLE to an HTTP test (CLAUDE.md §1 — `PlanController::planDisable` admitted a `Customer`
+     * typed `super admin` behind a gate whose HTTP tests were green). The handler's own check is
+     * therefore the whole control here, and
+     * `WarehouseScreenTest::test_the_handler_refuses_a_foreign_warehouse_when_called_directly`
+     * calls it directly so that adding middleware later cannot make the HTTP cases stop measuring
+     * anything.
+     *
+     * THERE IS NO `GET warehouses/{id}`, so `warehouses/stock` has no literal-versus-placeholder
+     * ordering question to get wrong: `{id}` appears only on the `edit`, `PUT` and `DELETE`
+     * declarations. Later declarations REPLACE earlier ones for the same method+URI in this
+     * codebase, silently dropping the earlier middleware, so a `show` added later would have to be
+     * read against this.
+     */
+    Route::get('warehouses', [WarehouseController::class, 'index'])->name('warehouses.index');
+    Route::post('warehouses', [WarehouseController::class, 'store'])->name('warehouses.store');
+    Route::get('warehouses/stock', [WarehouseController::class, 'stock'])->name('warehouses.stock');
+    Route::post('warehouses/stock/{product}', [WarehouseController::class, 'allocate'])
+        ->name('warehouses.allocate');
+    Route::get('warehouses/{id}/edit', [WarehouseController::class, 'edit'])->name('warehouses.edit');
+    Route::put('warehouses/{id}', [WarehouseController::class, 'update'])->name('warehouses.update');
+    Route::delete('warehouses/{id}', [WarehouseController::class, 'destroy'])->name('warehouses.destroy');
 
     /*
      * MKT-007 — THE RECOVERY QUEUE and the ages that fill it.
