@@ -3533,6 +3533,57 @@ public function ViewOrder(Request $request)
     $order['currency_code'] = $currencyCode;
     $order['currency_symbol'] = $currencyRate ? $currencyRate->symbol : ($currencyCode === 'USD' ? '$' : $currencyCode);
 
+    /*
+     * ORD-008 — THE PICKED/PACKED FULFILMENT STAGE, ADDED HERE AND NOT IN `Order::order_detail()`.
+     *
+     * `order_detail()` builds the array THIS endpoint returns, the array the STOREFRONT endpoint
+     * (`api/{slug}/order-detail`) returns, AND the array the merchant web order screen renders --
+     * the same method, the same keys. Widening it would put a per-order query and three keys on all
+     * three surfaces, including a shopper's own order detail, for a fact only the merchant app
+     * needs. `order_source` is kept out of it for exactly this reason and says so in
+     * `OrderController::order_view()`; `notes`, `currency_code` and `currency_symbol` above are the
+     * precedent for enriching the admin payload HERE instead.
+     *
+     * THREE NEW KEYS, AND NOT ONE EXISTING KEY MOVES. `order_status`, `order_status_text`,
+     * `order_status_key`, `order_status_label` and `delivered_status` are byte-identical for a
+     * staged and an unstaged order, because this workflow never writes `orders` --
+     * `Ord008StagedOrderIsUnchangedForOldClientsContractTest` asserts the whole payload minus these
+     * keys, in both directions. A shipped client that does not know these keys ignores them, and a
+     * shipped client that reads `order_status` still reads the integer it has always read: the app
+     * renders `'status_unrecognised'.tr` for anything outside 0..8 (`order_status_badge.dart`,
+     * `getOrderLabel`'s `default:`), which is why the stages are NOT two new values in that column.
+     *
+     * `fulfilment_stage` is the STABLE key and is never translated, and
+     * `fulfilment_stage_label` is the display string in the MERCHANT'S own language -- the split
+     * `App\Support\Api\OrderStatusContract` established for `order_status_key` /
+     * `order_status_label`, and for its reason: this API never runs `SetLocate`, so a `__()` here
+     * would answer in the application default language rather than the merchant's.
+     *
+     * THE STORE COMES FROM `$store`, which `resolveOwnedStore()` has already proved the caller owns
+     * and which the order lookup above is scoped by -- never from request input, which would only
+     * compare the caller's own two values.
+     */
+    $order['fulfilment_stage'] = \App\Support\Orders\FulfilmentStage::NOT_STARTED;
+    $order['fulfilment_picked_at'] = null;
+    $order['fulfilment_packed_at'] = null;
+
+    if (\App\Services\OrderFulfilment::available()) {
+        $stageRow = app(\App\Services\OrderFulfilment::class)->rowFor($store->id, $orderModel->id);
+
+        if ($stageRow !== null) {
+            $order['fulfilment_stage'] = is_string($stageRow->stage)
+                ? $stageRow->stage
+                : \App\Support\Orders\FulfilmentStage::NOT_STARTED;
+            $order['fulfilment_picked_at'] = $stageRow->picked_at;
+            $order['fulfilment_packed_at'] = $stageRow->packed_at;
+        }
+    }
+
+    $order['fulfilment_stage_label'] = \App\Support\Orders\FulfilmentStage::label(
+        $order['fulfilment_stage'],
+        \App\Support\Api\OrderStatusContract::localeForRequest()
+    );
+
     $formatNumber = function ($value) {
         return number_format((float) ($value ?? 0), 2, '.', '');
     };
