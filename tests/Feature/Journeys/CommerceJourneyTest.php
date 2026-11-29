@@ -105,7 +105,7 @@ use Tests\Feature\Security\SecurityTestCase;
  * | journey 1 posts flat address fields instead of `billing_info[...]` | CAUGHT |
  * | `stock_management` set to `off` in the fixture | CAUGHT by journey 1's stock assertion |
  * | journey C's product left with no oversell choice | CAUGHT |
- * | `$settings['notification']` guarded with `?? '[]'` at `PaymentService` | CAUGHT by the 500 pin |
+ * | `$settings['notification']`'s `?? '[]'` guard REMOVED at `PaymentService` | CAUGHT by the last-unit case |
  * | the packing-list link removed from `order/view.blade.php` | CAUGHT by journey 3 |
  */
 final class CommerceJourneyTest extends SecurityTestCase
@@ -993,50 +993,52 @@ final class CommerceJourneyTest extends SecurityTestCase
     }
 
     /**
-     * A SALE THAT EMPTIES A PRODUCT'S STOCK IS AN HTTP 500 THAT **EATS THE STOCK**.
+     * A SALE THAT EMPTIES A PRODUCT'S STOCK MUST COMPLETE WITH THE UNIT ACCOUNTED FOR (`GAP-380`).
      * =============================================================================================
      *
-     * FOUND BY DRIVING JOURNEY C, not by reading. The first version of that journey used a store
-     * with `stock_management = on` and no other settings row — which is an ordinary new store —
-     * and the FIRST purchase answered HTTP 500.
+     * **THIS DOCBLOCK DESCRIBED THE DEFECT IN THE PRESENT TENSE UNTIL 2026-11-29 AND WAS LEFT
+     * BEHIND WHEN THE CASE BELOW WAS REWRITTEN.** An independent review caught it. Its header
+     * still announced an HTTP 500, it still said "NOT FIXED HERE", and it still quoted
+     * "36 times unguarded across three files" — every one of those sentences false, and nothing
+     * asserted any of them, so they would not have said so themselves. That is the exact
+     * stale-duplicated-figure shape `CLAUDE.md` flags: **a figure duplicated into a second place
+     * is only safe if something checks it.** Rewritten rather than patched.
      *
-     * THE MECHANISM, measured through `withoutExceptionHandling()`:
+     * HOW THE DEFECT WAS FOUND, which is worth keeping: by DRIVING journey C, not by reading. The
+     * first version of that journey used a store with `stock_management = on` and no other
+     * settings row — an ordinary new store — and the FIRST purchase answered HTTP 500.
      *
-     *   `PaymentService::getProductStatus()` (the COD and bank-transfer order writer) builds its
-     *   settings at `PaymentService.php:2765` as
-     *   `Setting::where('store_id', $store->id)->pluck('value', 'name')->toArray()` — a RAW read
-     *   of the `settings` table, NOT `Utility::Setting()`, so **no defaults are merged**. Its
-     *   stock block then reads `$settings['notification']` with no `??`, inside
-     *   `if ($Product->product_stock <= $Product->low_stock_threshold)`. `low_stock_threshold` is
-     *   `0` for a product nobody has configured — the column ships `DEFAULT 0`, measured, having
-     *   first been written up here as NULL — so the comparison is `0 <= 0`, the branch is taken
-     *   the moment stock reaches zero, and `Undefined array key "notification"` is thrown as an
-     *   ErrorException.
+     * THE MECHANISM, measured at the time through `withoutExceptionHandling()`:
+     * `PaymentService::getProductStatus()` built its settings with a raw
+     * `Setting::where(...)->pluck('value', 'name')->toArray()` — **not** `Utility::Setting()`, so
+     * no defaults merged — then read `$settings['notification']` with no `??` inside
+     * `if ($product->product_stock <= $product->low_stock_threshold)`. That column ships
+     * `DEFAULT 0`, so `0 <= 0` entered the branch the moment the last unit went, throwing
+     * `Undefined array key "notification"`. Measured end state:
+     * **HTTP 500 · 0 `orders` rows · `product_stock` = 0 · basket intact.**
      *
-     * WHY IT LOSES THE STOCK. The decrement has already happened: `decrementStockOrFail()` runs
-     * at `:2894`, while `DB::beginTransaction()` is at `:3186` and the `catch` that calls
-     * `restoreStockDecrements()` belongs to THAT try. A throw in the stock loop is outside it, so
-     * nothing gives the units back. Measured end state, from this case:
+     * FIXED 2026-11-29 under the owner's decision ("GAP-380 — Approve Guard both files"). The
+     * guard is `?? '[]'`, which reproduces `Utility::Setting()`'s own declared default for the key
+     * rather than inventing one.
      *
-     *   HTTP 500 · 0 `orders` rows · `products.product_stock` = 0 · the basket still present
+     * **THE STOCK-LOSS WINDOW IS NOT CLOSED, AND THIS CASE DOES NOT CLAIM IT IS.** The guard
+     * removed one entrance. Structurally, `decrementStockOrFail()` still runs before
+     * `DB::beginTransaction()`, and `restoreStockDecrements()` is reached only from THAT
+     * transaction's `catch` — so **any other throw in that window still loses stock with no
+     * order**. An independent review counted the company this writer keeps: of the order writers
+     * in `app/`, `PaymentService` and `NMIPayController` are the only **two** with no give-back of
+     * either spelling, while `PaymentController` has `ssPreTransactionFailure` and seven gateway
+     * controllers have `ssStockGuardError` — so the remedy exists in this repository twice
+     * already. `tests/Feature/Security/PreTransactionStockGiveBackTest` owns that record; read it
+     * before concluding anything about this window, and note its asserted figure of nine counts
+     * writers **lacking `ssPreTransactionFailure`**, not writers lacking compensation — seven of
+     * the nine do compensate, under the other spelling.
      *
-     * i.e. the merchant's stock says the unit is gone, no order says where it went, and the buyer
-     * sees an error page. `CLAUDE.md` is explicit that a 500 leaving a half-written state is a
-     * finding and not a refusal, and that a test which "sees a 500 and shrugs" is hiding one.
-     *
-     * NOT FIXED HERE, AND THE REASON IS A RULE RATHER THAN A PREFERENCE. `PaymentService` is the
-     * order and money writer; CLAUDE.md §2 reserves "material changes to prices/payments/stock/
-     * business rules" for the owner, and the obvious one-character repair (`?? '[]'`) appears
-     * **36 times unguarded across three files** — `PaymentService` (12), `Api/ApiController` (12)
-     * and `PayUPaymentController` (12), counted over comment-stripped source. Only
-     * `PaymentService`'s are measured as live: `ApiController`'s nearest `$settings` assignment
-     * before its three stock sites is `Utility::Setting($storeId)` at `:3570`, which DOES merge
-     * the `'notification' => '[]'` default, so those are stated as NOT measured rather than
-     * claimed safe.
-     *
-     * SCOPE OF THE DEFECT: any store with `stock_management = on` and no `notification` settings
-     * row, on the first sale that takes a product to or below its low-stock threshold. For a
-     * product whose threshold is unset that is every sale that empties it.
+     * The four-file census, the behaviour-preservation direction and the `PayU` disposition live
+     * in `tests/Feature/Commerce/Gap380StockEmptyingSaleTest`, which is this defect's own file.
+     * This case stays HERE because it is a JOURNEY: it is the one that found the defect from the
+     * shopper's side, and a journey suite that stopped exercising the last-unit sale would lose
+     * the coverage that found it.
      */
     #[Test]
     public function test_a_sale_that_empties_a_products_stock_completes_and_keeps_the_unit_accounted_for(): void

@@ -79,6 +79,47 @@ use Tests\Support\StripsSourceComments;
  * stating that precondition rather than implying a live path was repaired. That is deliberate:
  * claiming an executed result for an unreachable handler would be the false reading `CLAUDE.md`
  * warns about.
+ *
+ * ══════════════════════════════════════════════════════════════════════════════════════════════
+ * WHAT THIS FIX DOES NOT CLOSE — stated, not implied
+ * ══════════════════════════════════════════════════════════════════════════════════════════════
+ *
+ * **THE STOCK-LOSS WINDOW IS STILL OPEN FOR THIS WRITER.** The guard removes one entrance to it
+ * and nothing more. `decrementStockOrFail()` still runs before `DB::beginTransaction()`, and
+ * `restoreStockDecrements()` is reached only from THAT transaction's `catch` — so **any other
+ * throw between the first decrement and the transaction still loses stock with no order**.
+ *
+ * An independent review counted the company this writer keeps, and the result is sharper than
+ * "defence in depth": of the order writers in `app/`, **`PaymentService` and `NMIPayController`
+ * are the only two with no give-back of either spelling.** `PaymentController` (the same code,
+ * the same two risky lines) carries `ssPreTransactionFailure`; `Api/ApiController` and seven
+ * gateway controllers carry `ssStockGuardError`, which restores when `orderRowSurvived()` is
+ * false. So the remedy already exists in this repository twice, and the dead `PayU` handler
+ * guarded alongside this fix is itself protected while the live writer is not.
+ *
+ * `tests/Feature/Security/PreTransactionStockGiveBackTest` owns that record and already names
+ * `PaymentService` among the writers carrying the uncompensated window. **Read its figure
+ * carefully: it asserts nine writers LACK `ssPreTransactionFailure`, which is not the same as
+ * nine lacking compensation** — seven of the nine compensate under the other spelling. Citing it
+ * as "nine uncompensated" would be wrong.
+ *
+ * Remaining entrances in the same window, post-fix, measured by that review: any driver-level
+ * failure (lost connection, deadlock, lock-wait timeout) on `User::find($store->created_by)` or
+ * on hydrating the order; a **TypeError** from `in_array(..., json_decode($settings['notification']
+ * ?? '[]'))` when a merchant has stored a value that decodes to a non-empty non-array (see the
+ * residual below); and `event(new AddAdditionalFields(...))`, which is the broadest, because any
+ * listener in any active module throwing lands here.
+ *
+ * **A SECOND RESIDUAL, PRE-EXISTING AND NOT ADDRESSED HERE: the guard answers ABSENCE, not
+ * SHAPE.** `SettingController::StockSettings()` stores `json_encode($request->input('notification'))`
+ * under only a `required` rule, so a `Manage Setting` holder who posts `notification=abc` stores
+ * `'"abc"'`. Then `json_decode('"abc"')` is `'abc'`, `!empty('abc')` is true, and
+ * `in_array('enable_low_stock', 'abc')` is a **TypeError** that no `catch (\Exception)` on this
+ * path catches — producing an end state identical to `GAP-380`'s. A merchant can still 500 their
+ * own checkout and lose the unit, on the same line. `'{}'` and `'5'` do it too. All ten files
+ * carrying this construct have the same shape, so it is not introduced here, and it is not a
+ * cross-tenant issue — a merchant harms only their own store. Recorded as the residual it is,
+ * rather than fixed inside a change the owner scoped to one guard.
  */
 class Gap380StockEmptyingSaleTest extends SecurityTestCase
 {
@@ -341,23 +382,70 @@ class Gap380StockEmptyingSaleTest extends SecurityTestCase
             'PAYMENT INTEGRITY: the order must be priced at the product\'s price. The guard '
             . 'changes no price, so any other figure means the fix reached further than the one '
             . 'notification key it names. Order reads ' . (float) $order->final_price . '.');
+
+        /*
+         * `payment_status`, AND IT IS THE LOAD-BEARING COLUMN HERE -- added after an independent
+         * review pointed out that a case headed "payment integrity" was not asserting it.
+         *
+         * It is what makes the claim "this fix moves no money" TRUE, and the honest form of that
+         * claim is not "the diff is small". The guard makes orders EXIST that previously 500'd,
+         * and with them `OrderBillingDetail`, `OrderTaxDetail`, the coupon rows, the
+         * `OrderObserver`-driven financial rows, the cart clear and the Delivery Syria webhook.
+         * None of that credits a merchant, and the reason is precise:
+         * `PaymentVerificationService::resolveOrderPaymentStatus()` returns PENDING for cash on
+         * delivery (owner decision `D-06`), and `OrderObserver::created()` credits a merchant
+         * wallet ONLY for an order already `Paid`. So a newly-reachable COD order credits nothing
+         * -- and this assertion is what pins the first half of that chain.
+         */
+        $this->assertSame('Pending', (string) $order->payment_status,
+            'PAYMENT INTEGRITY: a COD order must be written PENDING, per owner decision D-06 and '
+            . 'resolveOrderPaymentStatus()\'s isCashOnDelivery() branch. This is the column that '
+            . 'decides whether OrderObserver::created() credits the merchant\'s wallet, so a '
+            . '`Paid` here would mean this fix made orders exist that DO move money. Reads: '
+            . (string) $order->payment_status . '.');
     }
 
     // =============================================================================================
-    // BEHAVIOUR PRESERVATION, BOTH DIRECTIONS
+    // THE CONFIGURED-STORE ARM
+    //
+    // Headed "BEHAVIOUR PRESERVATION, BOTH DIRECTIONS" until an independent review showed the
+    // second direction is not observable over HTTP at all (see the case's own docblock). The
+    // source census is what preserves behaviour in that direction; this exercises the arm the
+    // absent-row case skips.
     // =============================================================================================
 
     #[Test]
-    public function test_a_store_that_enabled_low_stock_notification_still_reaches_its_notification_branch(): void
+    public function test_a_store_that_saved_a_notification_preference_still_completes_its_sale(): void
     {
         [$merchant, $store, $product] = $this->aStoreWhoseOwnerNeverOpenedTheNotificationTab(1, 'not_allow');
 
         /*
-         * THE SECOND DIRECTION, AND THE ONE THAT KEEPS THE FIX HONEST. A guard that reads
-         * `?? '[]'` could be written as `?? '[]'` or mis-written as a hard `'[]'`, and the first
-         * case above would pass either way -- an absent row looks the same. This case gives the
-         * store a REAL preference and asserts the branch is still entered, so a fix that switched
-         * notifications off for every store would redden here instead of shipping.
+         * WHAT THIS CASE PROVES, AND WHAT IT CANNOT -- CORRECTED AFTER AN INDEPENDENT REVIEW.
+         *
+         * It used to claim: *"a fix that switched notifications off for every store would redden
+         * here instead of shipping."* **That was false, and it is CLAUDE.md's "the test cannot
+         * tell the two readings apart" exactly.** Replace the guard with a hard-coded `'[]'` and
+         * this case passes identically, because the branch it is about produces **no observable
+         * side effect whatsoever**: `Utility::low_stock_threshold()` reads the absent
+         * `$settings['twilio_notification_number']` INSIDE its own `try` and
+         * `catch (\Exception $e) { return $e; }` swallows it, and the caller discards the return.
+         * `send_twilio_msg()` swallows its own failures the same way. No log, no event, nothing.
+         * So entering the branch is invisible over the HTTP route, and no assertion here can see it.
+         *
+         * WHAT ACTUALLY CATCHES THAT MUTATION is the census below: a hard-coded `'[]'` removes the
+         * `$settings['notification']` subscript altogether, the census then matches zero reads, and
+         * its `assertGreaterThan(0, $guarded)` fires. The source is the right instrument for a
+         * runtime nobody can observe -- so the coverage exists, it is just not here.
+         *
+         * WHAT THIS CASE DOES PROVE, which is worth having: a store that DID save a notification
+         * preference still completes its sale. The decoded preference is non-empty, so this
+         * exercises the arm the first case skips -- and `in_array()` on a real array is the shape
+         * that TypeErrors on a malformed one (see the residual in the class docblock).
+         *
+         * AND ONE HALF OF THE FIXTURE IS INERT, SAID RATHER THAN LEFT TO BE FOUND: the preference
+         * sets `enable_out_of_stock`, but no `out_of_stock_threshold` row is inserted and
+         * `PaymentService` guards that key with `isset(...) &&`. So the out-of-stock half of this
+         * preference is unreachable in this fixture; only the low-stock half is exercised.
          */
         DB::table('settings')->insert([
             ['name' => 'notification', 'value' => '["enable_low_stock","enable_out_of_stock"]',
@@ -377,29 +465,56 @@ class Gap380StockEmptyingSaleTest extends SecurityTestCase
         );
 
         $this->assertNotSame(500, $response->status(),
-            'NOTIFICATION RULE PRESERVED: a store that DID save a notification preference must '
-            . 'still complete its sale. A 500 here is a different defect from GAP-380 -- the key '
-            . 'is present -- and points at the notification sender rather than the guard.');
+            'CONFIGURED-STORE ARM: a store that DID save a notification preference must still '
+            . 'complete its sale. A 500 here is a DIFFERENT defect from GAP-380 -- the key is '
+            . 'present, so the guard is not involved -- and points at the notification sender.');
 
         $this->assertSame(1, $this->orders()->count(),
-            'NOTIFICATION RULE PRESERVED: the configured store\'s sale must also write its order. '
-            . 'The decoded preference is non-empty here, so the branch the guard protects is '
-            . 'genuinely entered -- this case exercises the arm the first case skips.');
+            'CONFIGURED-STORE ARM: the configured store\'s sale must also write its order. The '
+            . 'decoded preference is non-empty here, so the notification branch is genuinely '
+            . 'entered -- which is the arm the absent-row case skips. This does NOT prove the '
+            . 'guard reads the stored value; the census does that.');
     }
 
     // =============================================================================================
-    // TRANSACTION ROLLBACK ON FAILURE
+    // THE PRE-FLIGHT REFUSAL -- WHICH IS **NOT** ROLLBACK COVERAGE, AND THIS SECTION SAID IT WAS
+    //
+    // This section was headed "TRANSACTION ROLLBACK ON FAILURE" and the case below claimed to
+    // measure the give-back. An independent review showed it measures neither, and that the
+    // owner's fourth verification requirement -- "transaction rollback on failure" -- is
+    // therefore NOT verified by this change. Renamed rather than quietly left, because a section
+    // header asserting coverage that does not exist is worse than an absent test: it stops the
+    // next person looking.
+    //
+    // Do NOT try to drive the real window from a Feature test.
+    // `tests/Feature/Security/PreTransactionStockGiveBackTest`'s docblock records three measured
+    // failed attempts and why no posted value can raise a throw in that window.
     // =============================================================================================
 
     #[Test]
-    public function test_a_refused_sale_gives_the_stock_back_and_writes_no_order(): void
+    public function test_an_oversold_basket_is_refused_by_the_preflight_before_any_decrement(): void
     {
         /*
-         * ROLLBACK. `not_allow` is the one exact word `ProductStockService::mustNotOversell()`
-         * compares against, so asking for more than exists must be REFUSED. The claim under test
-         * is that the refusal is clean: no order, and the units still on the shelf. The guard must
-         * not have turned a refusal into a half-written sale, which is the failure mode GAP-380
-         * itself is an instance of.
+         * WHAT ACTUALLY REFUSES THIS, AND IT IS NOT WHAT THIS CASE ONCE SAID.
+         *
+         * The docblock here used to reason: *"`not_allow` is the one exact word
+         * `ProductStockService::mustNotOversell()` compares against, so asking for more than
+         * exists must be REFUSED."* **In this writer it must not.** All three
+         * `decrementStockOrFail()` calls in `PaymentService::getProductStatus()` pass
+         * `$rejectOnShortfall = false`, and on INSUFFICIENT that helper re-runs the decrement with
+         * `allowOversell = true`, logs `critical`, and returns null. If control ever reached the
+         * stock loop with 5-of-1, the order would be **written** and stock driven to **-4**.
+         *
+         * It never gets there. `PaymentController::processOrder()` runs a PRE-FLIGHT --
+         * `assertCartAvailable()` -- and returns `redirect()->back()->with('error', ...)` before
+         * `processPayment()` reaches `PaymentService` at all. The line above that call in the
+         * controller says so itself: *"nine pass $rejectOnShortfall = false. See
+         * assertCartAvailable()."* So the zero orders and the untouched shelf below are produced
+         * by the pre-flight, not by compensation.
+         *
+         * That makes this a real and worthwhile case -- the pre-flight refusal is clean, and the
+         * guard did not turn it into a half-written sale -- but it is NOT the rollback evidence
+         * the owner asked for, and it no longer claims to be.
          */
         [, $store, $product] = $this->aStoreWhoseOwnerNeverOpenedTheNotificationTab(1, 'not_allow');
         $cart = $this->aBasketMintedByTheApplication($store, $product, 5);
@@ -410,13 +525,14 @@ class Gap380StockEmptyingSaleTest extends SecurityTestCase
         );
 
         $this->assertSame(0, $this->orders()->count(),
-            'ROLLBACK: a sale for 5 units of a 1-unit product with stock_order_status=not_allow '
-            . 'must write no order.');
+            'PRE-FLIGHT: a basket of 5 units against a 1-unit product must be refused by '
+            . 'assertCartAvailable() before PaymentService is reached, so no order is written.');
 
         $this->assertSame(1, $this->stockOf($product),
-            'ROLLBACK: the refused sale must leave the unit on the shelf. A 0 here means the '
-            . 'decrement was applied and never given back -- restoreStockDecrements() did not run '
-            . 'or did not cover this path.');
+            'PRE-FLIGHT: the refused sale must leave the unit on the shelf. A 0 here does NOT mean '
+            . 'the give-back failed -- it means control reached the stock loop, which the '
+            . 'pre-flight is supposed to prevent, and where this writer would oversell rather '
+            . 'than refuse.');
     }
 
     // =============================================================================================
@@ -432,12 +548,26 @@ class Gap380StockEmptyingSaleTest extends SecurityTestCase
          * every read of `$settings['notification']` in these writers is followed by `??` --
          * anything else is a finding by default, including a spelling not imagined here.
          *
-         * SCOPE, AND WHY `ApiController::place_order()` IS NOT IN THIS LIST. These are the methods
-         * whose `$settings` comes from a RAW `Setting::pluck()`, which merges no defaults, so an
-         * absent row IS an undefined key. `place_order()` is fed by `Utility::Setting()` instead
-         * and is therefore safe for a DIFFERENT reason -- pinned by its own case below rather than
-         * guarded here, because the owner's decision named two files and extending a guard to a
-         * third on my own reading is how a rule gets invented. Its safety is asserted, not assumed.
+         * SCOPE. **TEN files in `app/` carry `$settings['notification']`, and this list holds
+         * nine of them.** An earlier draft listed three and called `PaymentController` "a FOURTH
+         * file", under a header claiming "every file that carries this construct" -- wrong by six
+         * files, and caught by an independent review. The six gateway controllers were ALREADY
+         * guarded before `GAP-380` and were outside the census, so a future change dropping the
+         * guard from, say, `CinetPayController` would have gone unnoticed. That is `CLAUDE.md`'s
+         * fourth census failure mode verbatim: *an exemption scoped to the methods somebody
+         * happened to look at.* Including them costs nothing -- they already pass -- and it makes
+         * this the ratchet its header claims to be.
+         *
+         * **THE TENTH, `ApiController::place_order()`, IS DELIBERATELY EXCLUDED.** Its reads are
+         * unguarded and safe for a DIFFERENT reason: the feed is `Utility::Setting()`, which merges
+         * the default. It is pinned by its own case below rather than guarded here, because the
+         * owner's decision named two files and extending a guard to a third on my own reading is
+         * how a rule gets invented. Its safety is asserted, not assumed.
+         *
+         * HALF AN INVERSION, AND SAYING WHICH HALF. This whitelists the safe shape for the GUARD
+         * (anything not followed by `??` is a finding), but it still hunts the READ by one fixed
+         * spelling of `$settings['notification']`. A read through an aliased array or a renamed
+         * variable is invisible to it.
          *
          * Comment-stripped, because a census that reads comments can be satisfied -- or broken --
          * by prose about the thing it measures, and this very docblock names the construct.
@@ -446,6 +576,12 @@ class Gap380StockEmptyingSaleTest extends SecurityTestCase
             'app/Services/PaymentService.php',
             'app/Http/Controllers/PaymentController.php',
             'app/Http/Controllers/PayUPaymentController.php',
+            'app/Http/Controllers/AuthorizeNetPaymnetController.php',
+            'app/Http/Controllers/CinetPayController.php',
+            'app/Http/Controllers/EasebuzzController.php',
+            'app/Http/Controllers/KhaltiPaymnetController.php',
+            'app/Http/Controllers/NMIPayController.php',
+            'app/Http/Controllers/PaiementProPaymentController.php',
         ];
 
         $unguarded = [];
