@@ -239,6 +239,13 @@ $theme_url = App\Http\Controllers\HomeController::getThemeUrl($store);
                          says is in the component so this partial gains one line. --}}
                     <x-ss.contextual-help-link />
 
+                    {{-- PHASE 06 SUPPORT-002, the other half -- «إعلانات المنصة»: what the platform
+                         tells its merchants. Added 2026-11-29 because the consolidated gates
+                         reported `merchant.announcements` as a delivered screen NO file named, so
+                         the only way to open it was to type its uri. The component carries the
+                         reasoning; this partial gains one line, as its sibling above did. --}}
+                    <x-ss.announcements-link />
+
                     @if (auth()->user() && auth()->user()->type == 'admin')
                     <li class="web-browse-icon">
                         {{-- `rel="noopener noreferrer"`: this opens the merchant's own storefront

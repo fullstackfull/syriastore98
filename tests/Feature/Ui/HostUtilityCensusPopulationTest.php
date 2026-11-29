@@ -56,10 +56,18 @@ class HostUtilityCensusPopulationTest extends TestCase
      * pinned here is the membership, with the growth declared beside it and named.
      *
      * THE NINETEEN ARE DERIVED, NOT RETYPED FROM THE REGISTER, which records only the number.
-     * They are the 26 the census reports today minus the seven in `ADDED_SINCE_GAP_179` below,
+     * They are the 28 the census reports today minus the nine in `ADDED_SINCE_GAP_179` below,
      * each of which was shown absent from `routes/web.php` at `60e7ef589` — the commit that pinned
-     * the 19 — by `git show 60e7ef589:routes/web.php`. 26 − 7 = 19 is therefore a check on the
+     * the 19 — by `git show 60e7ef589:routes/web.php`. 28 − 9 = 19 is therefore a check on the
      * derivation and not an assumption: if either list were wrong the arithmetic would not close.
+     *
+     * **THIS SENTENCE READ "26 … seven … 26 − 7 = 19" UNTIL 2026-11-29 AND NOTHING ASSERTED IT.**
+     * The consolidated gates caught the population having grown by two undeclared operator screens
+     * (`platform.feature_control.index`, `platform.maintenance.index`, both from `d4a9fed6a`) — and
+     * declaring them moved the total without moving this prose, which is the stale-duplicated-figure
+     * shape `CLAUDE.md` names: the ARITHMETIC closes because the test derives it, but the NUMBERS
+     * in this sentence are a copy, and a copy is only safe if something checks it. If you add a
+     * row below, change these two figures in the same edit.
      *
      * Two of the nineteen carry no route name and are identified by their uri, exactly as the
      * census emits them.
@@ -110,6 +118,8 @@ class HostUtilityCensusPopulationTest extends TestCase
         'platform.approvals.index' => 'IAM two-person approval queue (1a722c08e)',
         'platform.incidents.index' => "OPS-003 the platform's own incident record (7006d474d)",
         'platform.incidents.show' => 'OPS-003 one incident, parameterised (7006d474d)',
+        'platform.feature_control.index' => 'CTRL-001..003 operator feature-flag control (d4a9fed6a)',
+        'platform.maintenance.index' => 'CTRL maintenance window and announcement control (d4a9fed6a)',
         'platform.operations' => 'OPS-001 database, queue and integration measurements (3056c1dae)',
         'platform.stores.index' => 'ADM-002 Store 360 index (3d72820e6)',
         'platform.stores.show' => 'ADM-002 Store 360 for one store, parameterised (3d72820e6)',
