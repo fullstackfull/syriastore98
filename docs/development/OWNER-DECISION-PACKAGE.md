@@ -90,6 +90,47 @@ Engineering may not answer any of these, by the standing rule at the top of this
 
 `J11` is `P06-05` a derived duplicate of `ADM-001` + `ADM-002`? — **rule on the mapping before the scope**, because it may dissolve the requirement · `E4` two recovered requirements whose scope cannot be read from their text · `J36` which of 26 storefront product reads must filter `status` (several **must not**: an order already placed must still resolve its product) · `J38` what "dynamic filters" means · `J10` the theme editor's generated form · `J12` the web and the app disagree in Arabic · `J13` `D-25`'s corrected inputs · `J15` the storefront focus ring · `A1` the disabled-application boundary · `B2` `F1`, and section I's scope questions.
 
+### DECIDED 2026-11-29 — four approvals, recorded verbatim
+
+**These four are CLOSED. Do not re-ask them.** The owner answered on 2026-11-29 and attached
+conditions to each; the conditions are part of the decision, not commentary on it.
+
+| | decision | the owner's conditions, verbatim |
+|---|---|---|
+| **`GAP-380`** | **Approve Guard both files.** | *"Apply the default notification guard in both PaymentService and PayUPaymentController. Preserve all existing pricing, payment, inventory and notification business rules. Add regression coverage for both affected paths. Verify order creation, stock integrity, payment integrity and transaction rollback on failure. Obtain independent financial and security review before integration."* |
+| **`J48`** | **Approve Mirror F257.** | *"Exclude cancelled orders while retaining valid orders regardless of payment status. Apply the equivalent documented eligibility rule to Popular Plan purchases without inventing subscription states. Disclose excluded orphan records clearly rather than silently dropping them. Reconcile the implementation, metric definitions, Arabic/English descriptions, fixtures and all five conflicting tests."* |
+| **`J32`** | **Approve Arm rules in repo.** | *"Implement the repository-level document access protections. Verify direct access denial in isolated environments, including the supported Apache and Nginx configurations. Preserve legitimate authenticated access to KYC documents. Do not move the document root at this stage. No production deployment or configuration changes are authorized. Preserve existing confidentiality restrictions. Do not publish sensitive incident details or restricted remediation to a public repository. Incident #120 remains a separate unresolved security obligation."* |
+| **`ORD-008`** | **Approve Add stages, additively.** | *"Implement picked and packed fulfilment stages as required by the Master Product Plan. Coordinate this implementation with the multi-warehouse merchant workflow. Preserve every existing API status value and its meaning. Prove compatibility with existing Flutter clients. Do not assume unknown values are safely ignored. If extending the existing delivered_status column cannot preserve compatibility and clear state semantics, use a backward-compatible additive fulfilment representation consistent with the approved architecture. Complete the actual merchant workflow, permissions, navigation, Arabic/English interface and regression tests. Do not close ORD-008 merely because the new status values exist."* |
+
+**Three of the four carry a condition that is easy to read past, so they are repeated here.**
+
+1. **`ORD-008`: *"Do not assume unknown values are safely ignored."*** The option as proposed to the
+   owner argued that additive status values would be ignored by shipped clients. The owner
+   explicitly refused that assumption. Flutter compatibility must be **proved by execution against
+   the client**, and if `delivered_status` cannot carry the new stages while preserving clear state
+   semantics, the decision authorises a **separate additive representation** instead of forcing the
+   column. The decision also says ORD-008 is **not closed by the status values existing** — the
+   merchant workflow, permissions, navigation, bilingual interface and regression tests are all
+   part of it.
+2. **`J32`: the repository is not a safe place for incident detail.** The approval covers arming the
+   protections and verifying them locally against Apache and Nginx. It does **not** authorise any
+   production deployment or configuration change, and it **restates** the standing confidentiality
+   restriction. **Incident #120 is explicitly preserved as separate and unresolved** — nothing in
+   this decision may be represented as remediating it.
+3. **`J48`: the orphan exclusion is in scope.** Mirroring `F257` settles the *cancelled-order*
+   question. It does **not** settle the second, larger exclusion the measurement found — redemption
+   rows naming no existing order, which removed a whole coupon from the card. The owner ruled those
+   must be **disclosed clearly rather than silently dropped**, so disclosure is a deliverable and
+   not a presentational nicety. And *"without inventing subscription states"* binds: if no existing
+   plan-purchase state genuinely corresponds to "cancelled", the honest outcome is to apply **no**
+   exclusion to Popular Plan and record that, not to manufacture a counterpart.
+
+**What `GAP-380`'s approval did NOT cover, stated so the gap is not read as closed.** The guard
+stops the measured crash. It does not close the structural window behind it: in
+`PaymentService::getProductStatus()` the stock decrement runs before `DB::beginTransaction()`, so
+`restoreStockDecrements()` in the `catch` cannot reach it and **any other throw in that region still
+loses stock**. That is a separate finding and remains open.
+
 ### Already decided — do not re-ask
 
 **`H1`, `H2`, `H3`, `H4`, `H5`** were decided 2026-11-25 (section H's own heading records it). `J1`…`J9` are recorded in section J's table with their reasoning. Two exclusions were **resolved by measurement** rather than by decision: `EX-011` (nothing deletes merchant data on subscription end — verified by execution, with a standing guard) and `EX-010` (which was **violated**, and is now enforced).
