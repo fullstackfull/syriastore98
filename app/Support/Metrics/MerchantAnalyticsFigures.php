@@ -90,6 +90,7 @@ final class MerchantAnalyticsFigures
      *     devices: array{rows: list<array{label: string, count: string}>, period: string, hint: string},
      *     channels: array{rows: list<array{label: string, count: string}>, period: string, hint: string},
      *     sources: array{rows: list<array{label: string, count: string}>, period: string, hint: string},
+     *     loyalty: array{rows: list<array{label: string, count: string}>, period: string, hint: string},
      *     comparisons: array<string, ?array<string, mixed>>
      * }
      *
@@ -318,6 +319,12 @@ final class MerchantAnalyticsFigures
             'channels' => self::channels($storeId, $from, $to, $period, $visits),
             'sources' => self::sources($storeId, $from, $to, $period),
             'campaigns' => self::campaigns($storeId, $from, $to, $period),
+            /*
+             * `P05-11` / §17. A PANEL, not a tile, and its rows are point quantities and counts
+             * rather than money -- see `loyalty()` for why the figure a merchant would most want
+             * (points spent) is reported as not derivable instead of inferred.
+             */
+            'loyalty' => self::loyalty($storeId, $from, $to, $period),
 
             /*
              * ANA-002 — THE PERIOD ITSELF, so the screen and the CSV can both state what was
@@ -728,6 +735,141 @@ final class MerchantAnalyticsFigures
             $notes,
             $statedAs,
         );
+    }
+
+    /**
+     * `P05-11` / `MKT-005` — WHAT THE LOYALTY PROGRAMME DID. §17's surface.
+     *
+     * `P05-11`'s remaining gap was *"no loyalty metric and no merchant-facing loyalty surface
+     * exists"*. {@see LoyaltyPointActivity} is the metric; this is the surface, and it is a PANEL
+     * rather than a tile for the reason §3 of the definitions document gives of unpaid orders:
+     * loyalty has two opposite sides and *"collapsing them is how a COD book looks like bad debt"*.
+     * A single tile would have to pick one, and the one a merchant would most want -- points spent --
+     * is the one this schema cannot produce.
+     *
+     * THE SHAPE IS THE BREAKDOWN PANELS' OWN (`rows`/`period`/`hint`), so it renders through the
+     * same markup and exports through the same `FigureCsv::breakdownRows()` seam. That seam is not a
+     * detail: this class's own history records a breakdown shipping to the SCREEN and not to the
+     * FILE three times, so the row set lives in `AnalyticsExportRows::breakdownLabels()` where a
+     * test drives `build()`.
+     *
+     * THE DISCLOSURE IS DERIVED AND NOT COMPOSED. `CaveatedFigure::forFigures()` is the set form of
+     * the carrier -- several figures, one caveat list, no single value -- and its `hint()` is built
+     * FROM the metric's own list, so a caveat added to `LoyaltyPointActivity` tomorrow arrives on
+     * this panel and in the export without this method changing. The same door
+     * `StoreFinanceController` uses for the seven inventory figures.
+     *
+     * NOTHING IS CLAMPED AND NOTHING IS INVENTED. The panel reads the merchant's CHOSEN period, like
+     * the four breakdowns beside it, and when that period reaches back past the log's first row the
+     * metric attaches `LOYALTY_LOG_COVERAGE` and this method answers it with the actual date. That
+     * is the `visitCoverageNote()` treatment rather than `retention()`'s, deliberately: a repeat
+     * purchase needs two orders and therefore needs the longest honest window, whereas loyalty
+     * activity is a period figure like orders and page views.
+     *
+     * TWO ZEROES THAT ARE NOT THE SAME ZERO. A store whose log has never seen a movement has no
+     * figure at all and gets an empty `rows` -- which the panel markup prints as *Not available* --
+     * with the reason naming either the missing programme or the empty log. A store with movements
+     * outside the chosen period is a real quiet period and its zeros are facts. `hasObserved()` is
+     * what separates them, and printing the first as zeros would be the `(int) null === 0` hazard
+     * on a merchant screen.
+     *
+     * @return array{rows: list<array{label: string, count: string}>, period: string, hint: string}
+     */
+    private static function loyalty(int $storeId, CarbonInterface $from, CarbonInterface $to, string $period): array
+    {
+        $figures = (new LoyaltyPointActivity())->for(
+            MetricScope::store($storeId),
+            MetricWindow::between(CarbonImmutable::instance($from), CarbonImmutable::instance($to)),
+        );
+
+        if (! $figures->hasObserved()) {
+            /*
+             * No metric ran over a period anything can vouch for, so there are no caveats to carry
+             * -- only the reason there is no figure, which is itself the whole disclosure.
+             * `retention()` and `FinanceLedgerFigures::tile()` say the same of their own no-window
+             * branches, in those words.
+             *
+             * THE TWO REASONS ARE DIFFERENT FACTS. `balance_observable` is the vendored
+             * `customers.total_club_point` column, read through `LoyaltyBalance` by the metric: with
+             * it absent the programme is not installed, no balance can move and no movement could
+             * ever have been logged. With it present and the log empty, the programme exists and has
+             * simply never moved a balance. The first sentence is the per-customer loyalty screen's
+             * own, verbatim, so the two surfaces have one wording and one translation.
+             */
+            $reason = ($figures->notes()['balance_observable'] ?? false) === true
+                ? __('No loyalty point movement has been recorded for this store yet, so there is nothing to measure. Movements are recorded from when the log first sees one, and earlier history is not reconstructed.')
+                : __('The loyalty points programme is not installed on this store, so there are no points and no history to show.');
+
+            $disclosure = CaveatedFigure::forFigures($period, [], [$reason]);
+
+            return ['rows' => [], 'period' => $period, 'hint' => $disclosure->hint()];
+        }
+
+        /*
+         * THE MEANING SENTENCES, which are passed rather than derived -- that is the carrier's own
+         * split: caveats come off the metric and cannot be shortened, the DEFINITION is the
+         * surface's to word. All three are statements about what the figures are, and none of them
+         * decides an inclusion rule.
+         *
+         * (2) IS THE ONE WORTH READING TWICE. The vendored module converts a balance into a discount
+         *     at `reward_point_price / reward_points`, read from the store's settings at the moment
+         *     of the checkout, and nothing records the result against the movement -- so what these
+         *     points were worth in money is not in this record and no money figure is offered. Half
+         *     a loyalty panel's value to a merchant is "what did this cost me", and saying it is not
+         *     recorded is the honest answer rather than multiplying by today's rate.
+         *
+         * (3) A SPEND THAT NEVER REDUCED A BALANCE IS NOT A MOVEMENT. `P05-11` measured that all
+         *     eleven first-party reads of the balance SPEND it and none writes it, so a discount
+         *     granted without a debit leaves the balance where it was and there is nothing for the
+         *     observer to see. That is `MKT-006` territory -- an open owner decision -- and it is
+         *     stated here rather than quietly narrowing what "times points were spent" means.
+         */
+        $notes = [
+            __('Movements of your shoppers\' loyalty point balances in this period, read from this store\'s own movement log.'),
+            __('Points are not money here: what a point is worth as a discount is set per store at the moment of an order and is not recorded against the movement, so no money figure is shown.'),
+            __('A discount applied without reducing a balance moves nothing, so it is not counted as points spent.'),
+        ];
+
+        $statedAs = [];
+
+        /*
+         * THE COVERAGE CAVEAT IS ANSWERED WITH THE ACTUAL DATE, which is strictly more than the
+         * vocabulary's "from the date shown". Guarded for the reason `FinanceLedgerFigures::tile()`
+         * states at its own declaration: the carrier REFUSES a statement for a caveat the figure
+         * does not carry, and on a merchant screen that refusal is an HTTP 500.
+         */
+        if ($figures->hasCaveat(MetricCaveat::LOYALTY_LOG_COVERAGE)) {
+            $statedAs[MetricCaveat::LOYALTY_LOG_COVERAGE] = __('Recorded from :date; earlier movements are not included and are not reconstructed.', [
+                'date' => self::day($figures->observedFrom()),
+            ]);
+        }
+
+        $disclosure = CaveatedFigure::forFigures($period, $figures->caveats(), $notes, $statedAs);
+
+        /*
+         * SIX ROWS, EACH ONE A QUANTITY THE LOG REALLY HOLDS. The two exclusion counts are rows
+         * rather than footnotes, because a count a merchant can act on belongs beside the figures it
+         * qualifies: `Changes with no recorded cause` is the row that makes a balance written from
+         * outside the known paths visible, and it is the only one of the six that is an invitation to
+         * investigate.
+         *
+         * POINTS ARE PRINTED TO TWO PLACES because `points_delta` is `decimal(15,2)` and an award is
+         * a division (`product_price * order_points / order_point_price`), so a fractional award is
+         * ordinary rather than exotic. The counts are integers. Both go through `ltr()` so a
+         * Western-digit number does not reorder inside an Arabic paragraph.
+         */
+        return [
+            'rows' => [
+                ['label' => __('Points awarded'), 'count' => self::ltr(number_format($figures->pointsAwarded(), 2))],
+                ['label' => __('Net change in points'), 'count' => self::ltr(number_format($figures->netMovement(), 2))],
+                ['label' => __('Times points were spent'), 'count' => self::ltr(number_format($figures->spendMovements()))],
+                ['label' => __('Customers whose balance changed'), 'count' => self::ltr(number_format($figures->customers()))],
+                ['label' => __('Movements where an award and a redemption were combined'), 'count' => self::ltr(number_format($figures->movementsWithARedemptionClaim()))],
+                ['label' => __('Changes with no recorded cause'), 'count' => self::ltr(number_format($figures->unexplainedMovements()))],
+            ],
+            'period' => $period,
+            'hint' => $disclosure->hint(),
+        ];
     }
 
     /** A date a merchant reads, or the word for "the beginning" when the record covers everything. */
