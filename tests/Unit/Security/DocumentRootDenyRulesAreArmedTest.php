@@ -132,6 +132,13 @@ class DocumentRootDenyRulesAreArmedTest extends TestCase
             'a dump by extension'          => ['/any-name.sql'],
             'a compressed dump'            => ['/backup.sql.gz'],
             'a dependency manifest'        => ['/composer.lock'],
+            // MEASURED: the nginx snippet served all three with HTTP 200 while Apache refused
+            // them, because its dotfile location needs `/.git` to be followed by `/` or the end
+            // of the path and its manifest list did not name them. Both halves of the pair now
+            // deny them; these rows are why that cannot quietly come apart again.
+            'a git dotfile'                => ['/.gitignore'],
+            'an editor config'             => ['/.editorconfig'],
+            'a git attributes file'        => ['/.gitattributes'],
             'an internal directory'        => ['/database/migrations/2026_01_01_x.php'],
             'the test suite'               => ['/tests/Unit/Security/DocumentRootDenyRulesAreArmedTest.php'],
         ];
