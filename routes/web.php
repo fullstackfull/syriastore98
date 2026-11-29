@@ -2558,6 +2558,33 @@ Route::get(
    */
   Route::post('order-return-inspection', [OrderController::class, 'order_return_inspection'])->name('order.return.inspection')->middleware('themelanguage');
 
+  /*
+   * ORD-008 (GAP-185) — THE DOOR THAT MOVES AN ORDER THROUGH THE PICKED AND PACKED STAGES.
+   *
+   * The plan's 04-C clause is «Picking وPacking والباركود والملصقات والفواتير», and four of its five
+   * nouns were already here: the label, the invoice and the picking/packing DOCUMENT are the three
+   * GET routes a few lines above, and the barcode is a module. This is the fifth — the WORKFLOW —
+   * approved by the owner on 2026-11-29 as an additive representation rather than two new
+   * `delivered_status` values. `App\Support\Orders\FulfilmentStage`'s header carries the
+   * measurement of why the column could not take them.
+   *
+   * Declared beside `order.return.inspection` on purpose: same group, same `themelanguage`
+   * middleware, same handler shape, and the SAME ability — `OrderPolicy::updateStatus`, checked
+   * inside the handler, operator-first. It invents no permission.
+   *
+   * ITS OWNERSHIP RULE IS NOT IMPLIED BY THE RESEMBLANCE, which is the property the two notes above
+   * exist to preserve. The handler resolves the order with `Order::find()` — which has no tenant
+   * predicate, because `Order` is not in `config/tenancy.php`'s `scoped_models` — authorises it, and
+   * only then takes the store from `$order->store_id`, never from request input.
+   * `Ord008FulfilmentStageDoorTest` drives the owning merchant, another store's merchant in both
+   * directions, a staff member holding nothing, the platform operator, each of the four transition
+   * refusals keyed on its own sentence, and a missing order.
+   *
+   * No GET route: the stage is read and written on the order detail screen, which is where a human
+   * finds it, so there is no screen of its own for `DeliveredScreenReachabilityTest` to ask about.
+   */
+  Route::post('order-fulfilment-stage', [OrderController::class, 'order_fulfilment_stage'])->name('order.fulfilment.stage')->middleware('themelanguage');
+
   Route::post('update-refund-status', [OrderRefundController::class, 'updateRefundStatus'])->name('update-refund-status')->middleware('themelanguage');
   Route::post('cancel-refund-status', [OrderRefundController::class, 'CancelRefundStatus'])->name('cancel.refund.status')->middleware('themelanguage');
   Route::post('refund-stock', [OrderRefundController::class, 'RefundStock'])->name('refund.stock')->middleware('themelanguage');

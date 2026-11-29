@@ -789,7 +789,16 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
                  `wholesale_products` tier read, UNSCOPED ON PURPOSE -- the new row in the per-table
                  map below carries the argument, and it is the only one of the six that reaches that
                  map's unscoped total at all. */
-        $this->assertSame(['app' => 278, 'packages' => 45], $perDir,
+        /* 278 -> 281 on 2026-11-29 [`ORD-008`]. THREE statements, all in
+           `app/Services/OrderFulfilment.php`: the stage read, the `upsert()` and the `delete()`.
+           Every one names `store_id` as a PREDICATE (or, for the `upsert()`, as a
+           key column and a conflict target), and every store id arrives from an order a policy has
+           already authorised -- never from request input -- so the whole of the +3 lands in
+           `$scoped` in `ServiceLayerRawQueryInventoryTest` with the store-less count unchanged at
+           51. The table is `order_fulfilment_stages`, named through a class constant exactly as
+           `order_return_inspections` is, so this per-table map cannot key on it and the service
+           census classifies it instead. */
+        $this->assertSame(['app' => 281, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -943,7 +952,9 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         /* 292 -> 298 [2026-11-26, the integration reconciliation]: the same six counted above
            (253 + 45), from `ws/p4-ret`, `ws/p6-market` and `ws/p4-price`. Nothing in `packages/`
            moved, which is itself worth recording -- all six are first-party. */
-        $this->assertSame(323, array_sum($perDir));
+        /* 323 -> 326 [2026-11-29, `ORD-008`]: the same three counted above, all in
+           `app/Services/OrderFulfilment.php`. Nothing in `packages/` moved. */
+        $this->assertSame(326, array_sum($perDir));
     }
 
     /**

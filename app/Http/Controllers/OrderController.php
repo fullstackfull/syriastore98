@@ -1004,7 +1004,68 @@ public function store(Request $request)
                     && \App\Services\OrderReplacement::eligibility($ssOrderModel)
                         === \App\Services\OrderReplacement::REPLACED;
 
-                return view('order.view', compact('order', 'store', 'order_notes', 'deliveryboys', 'orderSource', 'ssCanReplaceOrder'));
+                /*
+                 * ORD-008 — THE FULFILMENT STAGE, AND THE STEPS THIS MERCHANT MAY TAKE FROM IT.
+                 *
+                 * THE WHOLE POINT OF COMPUTING THE TARGETS HERE IS THAT THE SCREEN CANNOT OFFER A
+                 * MOVE THE DOOR THEN REFUSES. `P4-F033` found that exact defect on THIS page: the
+                 * status menu was five hand-written lists of `delivered_status` integers and four
+                 * of its controls could only ever answer with a refusal.
+                 * `FulfilmentStage::targetsFrom()` derives the list from the door's own
+                 * `refusalFor()`, so narrowing the rules narrows the buttons.
+                 *
+                 * AUTHORIZATION IS ASKED SEPARATELY AND IS THE CALLER'S QUESTION, exactly as
+                 * `$ssCanReplaceOrder` above: a merchant who may not change this order's state must
+                 * see no control whatever the order's eligibility. The door re-checks it; this is
+                 * an affordance, never the control — a view that decided authorisation would be the
+                 * defect rather than the fix.
+                 *
+                 * THE STORE COMES FROM THE ORDER, never from `getCurrentStore()`: the operator
+                 * legitimately opens another store's order (the operator limb is first in both
+                 * `mayUseOrderScreen()` and `OrderDocumentAccessGuard`), so scoping this read to
+                 * the caller would show that principal "not started" for a parcel the warehouse has
+                 * already packed. The same argument `$orderSource` above records.
+                 *
+                 * Computed here rather than in Blade because it is two queries, and a query in a
+                 * view is how an N+1 reaches a list later.
+                 */
+                $ssFulfilmentAvailable = \App\Services\OrderFulfilment::available();
+                $ssFulfilmentRow = null;
+                $ssFulfilmentStage = \App\Support\Orders\FulfilmentStage::NOT_STARTED;
+                $ssFulfilmentTargets = [];
+                $ssFulfilmentWarehouses = [];
+
+                if ($ssFulfilmentAvailable && $ssOrderModel !== null) {
+                    $ssFulfilment = app(\App\Services\OrderFulfilment::class);
+
+                    $ssFulfilmentRow = $ssFulfilment->rowFor($ssOrderModel->store_id, $ssOrderModel->id);
+                    $ssFulfilmentStage = $ssFulfilment->stageFor($ssOrderModel->store_id, $ssOrderModel->id);
+
+                    if (\Illuminate\Support\Facades\Gate::allows('updateStatus', $ssOrderModel)) {
+                        $ssFulfilmentTargets = \App\Support\Orders\FulfilmentStage::targetsFrom(
+                            $ssFulfilmentStage,
+                            $ssOrderModel->delivered_status
+                        );
+
+                        /*
+                         * THE MULTI-WAREHOUSE COORDINATION POINT ON THE SCREEN. Read through
+                         * `WarehouseInventory::warehousesFor()` — that workstream's own
+                         * store-scoped reader — so this page shows the same set its own screens do
+                         * and cannot drift into a second idea of whose warehouses these are. Empty
+                         * where the warehouse tables are not installed, and the picker is then not
+                         * drawn at all.
+                         */
+                        $ssFulfilmentWarehouses = \App\Services\WarehouseInventory::warehousesFor(
+                            (int) $ssOrderModel->store_id
+                        );
+                    }
+                }
+
+                return view('order.view', compact(
+                    'order', 'store', 'order_notes', 'deliveryboys', 'orderSource', 'ssCanReplaceOrder',
+                    'ssFulfilmentAvailable', 'ssFulfilmentRow', 'ssFulfilmentStage',
+                    'ssFulfilmentTargets', 'ssFulfilmentWarehouses'
+                ));
             } catch (DecryptException $e) {
                 return redirect()->back()->with('error', __('Something was wrong.'));
             } catch (\Exception $e) {
@@ -1645,6 +1706,170 @@ public function store(Request $request)
             'message' => \App\Services\ReturnInspection::VERDICTS[$verdict]
                 ? __('Condition recorded. This item can go back on sale.')
                 : __('Condition recorded. This item will not be returned to sale.'),
+        ]);
+    }
+
+    /**
+     * `ORD-008` — MOVE ONE ORDER THROUGH THE PICKED AND PACKED FULFILMENT STAGES.
+     *
+     * The owner approved *"Add stages, additively"* on 2026-11-29 and ended the decision with *"Do
+     * not close ORD-008 merely because the new status values exist"*. This is the workflow half: the
+     * production caller of {@see \App\Services\OrderFulfilment}, without which the stage would be
+     * the **F237 shape this repository keeps re-finding** — a mechanism recorded as DONE whose
+     * production callers never existed.
+     *
+     * ──────────────────────────────────────────────────────────────────────────────────────────
+     * IT WRITES NO COLUMN OF `orders`, AND THAT IS THE WHOLE COMPATIBILITY ARGUMENT
+     * ──────────────────────────────────────────────────────────────────────────────────────────
+     *
+     * `orders.delivered_status` is read (to ask whether the order is settled) and never written, so
+     * the shipped Flutter admin app — which reads the INTEGER and renders
+     * `'status_unrecognised'.tr` for anything outside 0..8 — sees exactly the value it would have
+     * seen had this feature never shipped. The response says so explicitly in `order_status` and
+     * `order_status_key`, because a screen that moved a stage and reported nothing about the order
+     * status is how the two representations get confused for each other.
+     *
+     * ──────────────────────────────────────────────────────────────────────────────────────────
+     * THE SAME ABILITY ITS SIBLING DOORS USE. IT INVENTS NO PERMISSION.
+     * ──────────────────────────────────────────────────────────────────────────────────────────
+     *
+     * `$this->authorize('updateStatus', $order)` — `OrderPolicy::updateStatus`, which is operator
+     * FIRST (there is no super-admin bypass here and `isAbleTo()` alone refuses the platform
+     * operator), then `Manage Order`, then the order's own store. `order_return_inspection()` above
+     * is gated the same way for the same reason: a NEW permission name would be a row no role
+     * holds, and the skill records that gating on one is a permanent 403.
+     *
+     * **OWNERSHIP IS THE POLICY'S `sameStore()` LIMB AND NOTHING ELSE SUPPLIES IT.** `Order` is not
+     * in `config/tenancy.php`'s `scoped_models`, so `Order::find()` below reaches every tenant's
+     * orders; the policy is the only control on the row, and the store the stage is filed under is
+     * taken from `$order->store_id` AFTER the policy has admitted it — never from request input,
+     * which would only compare the caller's own two values.
+     *
+     * ──────────────────────────────────────────────────────────────────────────────────────────
+     * EVERY REFUSAL CARRIES ITS OWN REASON
+     * ──────────────────────────────────────────────────────────────────────────────────────────
+     *
+     *     404  only the missing row
+     *     403  only `OrderPolicy` (as an `AuthorizationException`)
+     *     422  only `FulfilmentStage`, and the SENTENCE says which of its four rules refused
+     *     503  only an environment where the migration has not been run
+     *     500  only a write that was attempted and did not land
+     *
+     * CLAUDE.md: *a refusal asserted without its reason* is satisfied by a crash, by an earlier
+     * rule, or by a gate that refuses everything — so `Ord008FulfilmentStageDoorTest` keys each
+     * hostile case on the sentence rather than on the status.
+     *
+     * **THE OUTCOME IS VERIFIED BY RE-READING THE STORE OF RECORD, not by trusting the writer's
+     * boolean.** `clear()` answers false when it deleted nothing, which is also true of a row that
+     * had already gone — so a merchant would have been shown a 500 for a state that was in fact
+     * correct. The post-state read is the authority, and it goes through the raw table, so no
+     * `Cachable` model can serve a pre-write row to the very screen this redirects back to.
+     */
+    public function order_fulfilment_stage(Request $request)
+    {
+        $order = Order::find($request->id);
+
+        if (empty($order)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => __('Something was wrong.'),
+            ], 404);
+        }
+
+        $this->authorize('updateStatus', $order);
+
+        if (! \App\Services\OrderFulfilment::available()) {
+            /*
+             * THE MIGRATION IS DEVELOPMENT-AND-TEST ONLY UNTIL AN OWNER AUTHORISES IT, so this is
+             * the honest answer in production rather than a 500 from a missing table. Nothing else
+             * about the order screen depends on it.
+             */
+            return response()->json([
+                'status' => 'error',
+                'message' => __('Fulfilment stages are not available on this installation yet.'),
+            ], 503);
+        }
+
+        $fulfilment = app(\App\Services\OrderFulfilment::class);
+
+        $from = $fulfilment->stageFor($order->store_id, $order->id);
+        $to = $request->stage;
+
+        /*
+         * THE RAW COLUMN VALUE, NEVER A `(int)` CAST. `FulfilmentStateMachine::stateOf()`'s
+         * docblock records that casting changes what a `'-'` row may do — `(int) '-'` is 0 while
+         * `'-' == 0` is false under PHP 8 — and `FulfilmentStage` delegates the reading to it.
+         */
+        $refusal = \App\Support\Orders\FulfilmentStage::refusalFor($from, $to, $order->delivered_status);
+
+        if ($refusal !== null) {
+            return response()->json([
+                'status' => 'error',
+                'stage' => $from,
+                'message' => $refusal,
+            ], 422);
+        }
+
+        if ($to === \App\Support\Orders\FulfilmentStage::NOT_STARTED) {
+            $fulfilment->clear($order->store_id, $order->id);
+        } else {
+            $fulfilment->record(
+                $order->store_id,
+                $order->id,
+                $to,
+                auth()->id(),
+                $request->warehouse_id
+            );
+        }
+
+        $landed = $fulfilment->stageFor($order->store_id, $order->id);
+
+        if ($landed !== $to) {
+            /*
+             * The service has already logged why. The merchant is told nothing was stored rather
+             * than being shown a stage the record does not hold — telling them a parcel is packed
+             * when the record says otherwise is how an unpacked parcel reaches a courier.
+             */
+            return response()->json([
+                'status' => 'error',
+                'stage' => $landed,
+                'message' => __('The fulfilment stage could not be recorded. Nothing was changed.'),
+            ], 500);
+        }
+
+        try {
+            \App\Models\AuditLog::record(
+                'order.fulfilment_stage',
+                $order,
+                ['stage' => $from],
+                [
+                    'stage' => $to,
+                    'order_id' => (int) $order->id,
+                    'store_id' => (int) $order->store_id,
+                    'delivered_status_unchanged' => $order->delivered_status,
+                ]
+            );
+        } catch (\Throwable $e) {
+            Log::error('An order fulfilment stage change could not be attributed; the stage itself stands', [
+                'order_id' => $order->id ?? null,
+                'error' => $e->getMessage(),
+            ]);
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'stage' => $to,
+            'stage_label' => \App\Support\Orders\FulfilmentStage::label($to),
+
+            /*
+             * SAID OUT LOUD: the order status did not move. Taken from the row this handler read
+             * and never re-queried, because nothing between here and there writes it.
+             */
+            'order_status' => $order->delivered_status,
+            'order_status_key' => \App\Support\Api\OrderStatusContract::key(
+                $order->delivered_status === null ? null : (int) $order->delivered_status
+            ),
+            'message' => __('Fulfilment stage updated.'),
         ]);
     }
 
