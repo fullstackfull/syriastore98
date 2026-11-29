@@ -5418,5 +5418,19 @@
     "That would put more units at your warehouses than this product holds.": "That would put more units at your warehouses than this product holds.",
     "The default warehouse holds whatever is left over, so its figure cannot be set by hand.": "The default warehouse holds whatever is left over, so its figure cannot be set by hand.",
     "A warehouse cannot hold fewer than zero units.": "A warehouse cannot hold fewer than zero units.",
-    "This figure could not be saved.": "This figure could not be saved."
+    "This figure could not be saved.": "This figure could not be saved.",
+    "Loyalty point movements are recorded only from the date shown; earlier movements are not included and are not reconstructed.": "Loyalty point movements are recorded only from the date shown; earlier movements are not included and are not reconstructed.",
+    "Where points were spent on an order that also earned points, only the net change was recorded, so those movements are left out of points awarded and the points spent cannot be stated.": "Where points were spent on an order that also earned points, only the net change was recorded, so those movements are left out of points awarded and the points spent cannot be stated.",
+    "No loyalty point movement has been recorded for this store yet, so there is nothing to measure. Movements are recorded from when the log first sees one, and earlier history is not reconstructed.": "No loyalty point movement has been recorded for this store yet, so there is nothing to measure. Movements are recorded from when the log first sees one, and earlier history is not reconstructed.",
+    "Movements of your shoppers' loyalty point balances in this period, read from this store's own movement log.": "Movements of your shoppers' loyalty point balances in this period, read from this store's own movement log.",
+    "Points are not money here: what a point is worth as a discount is set per store at the moment of an order and is not recorded against the movement, so no money figure is shown.": "Points are not money here: what a point is worth as a discount is set per store at the moment of an order and is not recorded against the movement, so no money figure is shown.",
+    "A discount applied without reducing a balance moves nothing, so it is not counted as points spent.": "A discount applied without reducing a balance moves nothing, so it is not counted as points spent.",
+    "Recorded from :date; earlier movements are not included and are not reconstructed.": "Recorded from :date; earlier movements are not included and are not reconstructed.",
+    "Points awarded": "Points awarded",
+    "Net change in points": "Net change in points",
+    "Times points were spent": "Times points were spent",
+    "Customers whose balance changed": "Customers whose balance changed",
+    "Movements where an award and a redemption were combined": "Movements where an award and a redemption were combined",
+    "Changes with no recorded cause": "Changes with no recorded cause",
+    "Measure": "Measure"
 }

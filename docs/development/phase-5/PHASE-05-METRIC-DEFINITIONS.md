@@ -967,3 +967,185 @@ average). The first group needs a stock history no table in this schema keeps, a
 invented number if derived from `updated_at`; the last is an accounting choice this document does not
 hold, and §11's rule applies — the quantities are supplied and the choice is left to whoever is
 entitled to make it.
+
+## 17. Loyalty points: what the programme awarded, and what moved
+
+**Computed by.** `App\Support\Metrics\LoyaltyPointActivity`.
+
+**Why this section exists.** `P05-11` recorded the loyalty requirement's remaining gap in one line:
+*"no loyalty **metric** and no **merchant-facing loyalty surface** exists."* The capability does
+exist and had already been measured — the vendored `packages/workdo/RewardClubPoint` earns and
+redeems points, `AddRewardClubPointLis` is its only writer, and the first-party movement log
+(`loyalty_point_transactions`, written only by `App\Support\Loyalty\LoyaltyLedger`) shipped in an
+earlier slice. What was missing was a defined figure over that log and a place a merchant could read
+it. This is the definition; `MerchantAnalyticsFigures::loyalty()` is the panel.
+
+**Definition.** Over a stated period, what the store's loyalty point log recorded: how many
+movements, how many customers' balances moved, **how many points were awarded by movements that
+award and nothing else**, the net change across every movement, how many times a balance was taken
+down by an order, and how many balances changed with no recorded cause. Six figures from one record,
+never collapsed into one — §3's rule, for §3's reason: loyalty has two opposite sides and a single
+number hides whichever one a merchant needs.
+
+**Source.** `loyalty_point_transactions` alone, dated by `created_at`, scoped by an explicit
+`store_id`. Nothing is joined to `orders`, to `customers` or to the vendored `reward_club_points`.
+
+| figure | from |
+|---|---|
+| `movements` | `COUNT(*)` |
+| `customers` | `COUNT(DISTINCT customer_id)` |
+| `points_awarded` | `SUM(points_delta)` over `kind = 'earn' AND redemption_claimed = 0` |
+| `net_movement` | `SUM(points_delta)` over every row |
+| `spend_movements` | `COUNT(*)` over `kind = 'redeem'` |
+| `unexplained_movements` | `COUNT(*)` over `kind = 'adjust'` |
+| `movements_with_a_redemption_claim` | `COUNT(*)` over `redemption_claimed = 1` — the exclusion above, reported |
+
+### 17.1 What is NOT derivable, and is therefore not reported
+
+**Gross points redeemed is not derivable from this record.** It is reported as not derivable rather
+than inferred, and `notes()['points_redeemed_not_derivable']` says so unconditionally — it is a
+structural property of the record, not a per-run accident.
+
+The reason is in the vendored writer. On the redemption branch `AddRewardClubPointLis` sets
+`$totalClubPoint = $orderClubPoint`: it **replaces** the balance with that order's fresh award rather
+than debiting the spend. So one `Customer::save()` carries a redemption *and* an award, and
+`App\Observers\CustomerLoyaltyPointObserver` — which can see only the before and after it was handed
+— observes their **net**. That observer's own docblock states the two shapes: a customer at 500 who
+redeems and earns 10 is logged as `redeem −490`; one at 5 who does the same is logged as `earn +5`,
+with `redemption_claimed` true beside it.
+
+Splitting such a row into two would mean re-deriving the module's own arithmetic from the store's
+settings — *"a second copy of a decision the host already makes elsewhere"*, which the project skill
+forbids and which drifts the first time upstream changes a rounding. §13 and `P05-13` are the
+precedent for the alternative: campaign revenue was recorded as **blocked on the schema** rather than
+built, specifically so that nobody joined on a guess.
+
+Two consequences, both stated on the surface:
+
+- `points_awarded` **excludes** every movement carrying a redemption claim, because such a movement's
+  `points_delta` names neither quantity. The excluded movements are reported **by count**, and
+  `MetricCaveat::LOYALTY_REDEMPTION_NOT_SEPARABLE` carries the reason onto the screen and into the
+  export.
+- `spend_movements` counts **movements**, not points. It is keyed on the observed `kind` and not on
+  `redemption_claimed`, because the migration's own docblock insists the two are different
+  statements — the flag is what the *request* claimed, and `GAP-214` records the gateway-return
+  handlers as not covered — so an observed fall in a balance is the honest basis for "points were
+  spent" even though the amount is not.
+
+**No money figure is offered, and none is derivable here either.** The vendored module converts a
+balance into a discount at `reward_point_price / reward_points`, read from the store's settings at
+the moment of the checkout, and nothing records the result against the movement. The money a point
+was worth is therefore a property of the order and not of the point, and multiplying a historical
+movement by today's rate would be an invented conversion of exactly the kind §11 rule 3 forbids for
+currency. `LoyaltyPointFigures` holds no money field, which is the same statement in the type.
+
+**Total points outstanding is not reported.** The balance lives in the vendored
+`customers.total_club_point`, which this application's schema may not have at all (`GAP-191`), and
+`LoyaltyReconciliation` already refuses to sum it for a stated reason: *"a single 'total points
+outstanding' figure would read as authoritative while being only as good as its least-covered
+contributor … and it would be wrong by exactly the drift it is meant to reveal."* `net_movement` is
+**not** a substitute and must not be read as one: it is the net of the movements this log observed,
+so a balance that leaves because a customer row is removed moves nothing here.
+
+### 17.2 What the record can vouch for, and why `LedgerCoverage` is not the instrument
+
+`loyalty_point_transactions` has exactly one migration and no backfill, and the observer writes only
+while the vendored balance column exists. So there is a day before which the log holds nothing for a
+store. `observedFrom()` measures it — the day of the store's earliest logged movement — and a window
+reaching back past that day gets `MetricCaveat::LOYALTY_LOG_COVERAGE`, answered on the panel with the
+actual date.
+
+**`LedgerCoverage` is deliberately not used, and that is a departure from §12's shape with a reason.**
+`LedgerCoverage` measures `orders` against `store_order_financials` under owner decision **D1**; it
+answers "from when is this store's *financial* ledger complete" and says nothing whatever about
+whether a loyalty movement was logged. A loyalty figure qualified by it would carry a true sentence
+about the wrong record, which is the class of error this whole document exists to prevent. The rule
+is read across rather than borrowed: D1's *principle* — show the figures only for the period the
+record can vouch for, state where that period starts, and never backfill — is applied to the loyalty
+log's own start.
+
+**The boundary is the day of the first row and not the day after it**, which differs from
+`LedgerCoverage` because the question differs. There, a day containing an order the ledger cannot see
+is a day whose total the ledger cannot give, so the verified period starts the following midnight.
+Here there is no *gap* to start after: the observer writes every movement it can see, so every
+movement of the first observed day is in the log if it happened. A window starting on that day is
+therefore inside the vouched period and carries no coverage caveat; a window starting before it does.
+An unbounded window reaches back forever and so always carries it.
+
+**Three exclusions, each reported by count rather than assumed away** — §12's discipline:
+
+- `movements_with_a_redemption_claim` — an award folded with a spend; neither quantity is separable.
+- `unexplained_movements` — an `adjust`: the balance moved and nothing records why, so it is not
+  claimed as an award. This is the row that makes a write from outside the known paths **visible**,
+  and it is the only one of the six figures that is an invitation to investigate.
+- a spend that never reduced a balance leaves nothing to observe. `P05-11` measured that all eleven
+  first-party reads of the balance *spend* it and **none writes it**, so a discount granted without a
+  debit moves no balance and is counted nowhere here. That is `MKT-006` territory — an open owner
+  decision with four remedy options in `PHASE-05-MKT-006-REWARD-REVERSAL.md` §3d, all of which change
+  customer-visible balances — and it is stated rather than used to quietly narrow what
+  `spend_movements` means.
+
+**Two zeroes that are not the same zero.** A store the log has never seen has no figure at all:
+`hasObserved()` is false, the panel's `rows` are empty and it prints *Not available* with the reason,
+which is one of two different facts — *the programme is not installed on this store* (the vendored
+balance column is absent, so no balance can move) or *the programme has never moved a balance* (the
+column is there and the log is empty). A store with movements outside the chosen period is a real
+quiet period and its zeros are facts. Collapsing the first into the second would be the
+`(int) null === 0` hazard `LoyaltyBalance` exists to keep out, printed on a merchant screen.
+
+### 17.3 It is not a `Metric` subclass, for §16's reason
+
+§11 rule 1 makes every figure name the record it measures, and the three are settlement (`orders`),
+entitlement (`store_order_financials`) and movement (`store_wallet_transactions`). **A loyalty point
+movement is none of them.** It is a fourth record — a log of balance changes in a programme whose own
+balance column is vendored — carrying no order total, no payment state and no currency column at all.
+`MetricResult::make()` throws on any source but those three, so naming one would put a false
+statement into the result and send a reader to reconcile this figure against a money ledger it never
+came from.
+
+What is kept is the discipline and not the inheritance, exactly as §16 keeps it for the catalogue: a
+`MetricScope` the class cannot be called without, a `MetricWindow` it says what it did with,
+`MetricCaveat` keys, its own `notes()`, and a `definition()` citing this section.
+`notes()['source']` is `loyalty_point_log`, so a dumped figure says what it was taken from. **This is
+still a metric section for census purposes** — `MetricDefinitionsAreDocumentedTest` pairs a section
+with whichever class *declares* `definition()`, not with whatever extends `Metric` — so §17 needs no
+entry in `PRESENTER_FIGURE_SECTIONS`.
+
+**Tenancy.** `LoyaltyPointTransaction` is absent from `config/tenancy.php`'s `scoped_models`, so
+`StoreScope::isActiveFor()` short-circuits and **no global scope adds `store_id` for any principal**,
+and `null_tenant => 'open'` means an unresolved tenant adds no predicate either. `customers.id` values
+are reused across tenants in a shared database, so a `customer_id`-only read is a cross-tenant read:
+every query names the store in the same expression that names the table, and `MetricScope` cannot be
+built empty, because `whereIn('store_id', [])` compiles to `0 = 1` and would report a confident zero.
+
+**Verification tests.** `LoyaltyPointActivityMetricTest` (12 tests) — the premise that the log exists
+and the fixture writes to it, so nothing below passes against an empty table; a pure award counted in
+full; an award logged beside a redemption claim excluded, counted and caveated, with the pure award as
+its control; a spend counted as a spend and never as an award; an `adjust` reported and not claimed as
+an award; another tenant's movements absent under a deliberately shared `customer_id`; both window
+edges as inclusive whole days with a row on each side; a window reaching back past the log's start
+disclosed, with a window inside it as the control; all time always disclosed; a never-observed store
+told apart from a quiet period; the figure naming its record, its date column and this section; the
+absence of a `pointsRedeemed()` accessor asserted, so adding one is a red test; and an empty scope
+refused. **Six mutations, each reddening only its own case.**
+
+`LoyaltyPanelTest` (12 tests) — the panel's six quantities; the no-money-figure sentence; a folded
+movement disclosed in words *and* counted in a row; another tenant absent; the two "nothing observed"
+reasons told apart, with the schema's vendored column present for one and absent for the other, and a
+positive control on the page; a quiet period showing zeros rather than a refusal; the coverage
+sentence carrying the actual date; the panel as a real table with `<th scope="row">` on each label;
+the Arabic page carrying `dir="rtl"` and the Arabic labels, asserted against the Arabic literals and
+not against `__()` output; the row set reaching the file through `AnalyticsExportRows::build()` rather
+than through `breakdownRows()` directly — the only thing that can see a breakdown missing from the
+label list, which that class's notes record happening three times; and the route a merchant clicks,
+with no bidi isolate reaching the file. **Seven mutations, each reddening only its own case**, one of
+which removes the panel from the figures array and must redden all twelve.
+
+**Not built, and not inferred:** points redeemed, the money value of any point, total points
+outstanding, expiry (nothing in this codebase expires points, and inventing a policy would cost
+customers their balance — `LoyaltyLedger::EXPIRE` exists so an owner-approved expiry has somewhere
+honest to write), reward reversal on cancellation or refund (`MKT-006`, open), referrals (`J37`,
+open), and **VIP tiers** (`GAP-191`, open — this metric reports on no tier, because the only way it
+could would be to invent the thresholds, which is the policy the decision is about). Each of these is
+a business choice this document does not hold, and §11's rule applies: the quantities are supplied and
+the choice is left to whoever is entitled to make it.

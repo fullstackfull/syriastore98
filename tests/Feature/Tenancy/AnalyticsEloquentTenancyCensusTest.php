@@ -54,13 +54,16 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
         'principal' => 187,
         'ownership_checked' => 50,
         'route_store' => 10,
-        'parameter' => 14,
+        /* 14 -> 15 [2026-11-29]: `P05-11` / §17 added `LoyaltyPointActivity::logged()`, one
+           builder factory whose `whereIn(store_id, $storeIds)` comes from its `MetricScope`
+           parameter -- the same shape as the two `MerchantAnalyticsFigures` rows above it. */
+        'parameter' => 15,
         'no_store_column' => 6,
         'request' => 11,
         'none' => 75,   // 76 -> 75 [2026-11-26]: GAP-286 removed the anonymous platform-wide wishlist read; see the note above its deleted disposition
     ];
 
-    private const TOTAL_SITES = 353;
+    private const TOTAL_SITES = 354;   // 353 -> 354 [2026-11-29]: the one new `parameter` site above
 
     /**
      * EVERY SITE SHAPE THAT IS NOT `principal`, WITH ITS COUNT AND ITS REASON.
@@ -211,6 +214,8 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
             'whereIn(store_id, $storeIds) from the operator scope; MetricScope refuses an empty list'],
         'app/Support/Metrics/StoreInventoryValuation.php|Product::disableCache|parameter' => [1,
             'whereIn(products.store_id, $storeIds) from the metric scope'],
+        'app/Support/Metrics/LoyaltyPointActivity.php|LoyaltyPointTransaction::query|parameter' => [1,
+            'whereIn(loyalty_point_transactions.store_id, $storeIds) from the metric scope, in the same expression that names the table; one builder factory feeds all eight aggregates so there is no second shape, and MetricScope refuses an empty list'],
         'app/Support/Metrics/StoreInventoryValuation.php|ProductVariant::disableCache|none' => [1,
             'window ended at a semicolon inside the join closure; the statement carries two store predicates and a whereColumn'],
     ];
@@ -557,6 +562,11 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
             'Testimonial' => 'testimonials', 'ProductImage' => 'product_images',
             'DeliveryAddress' => 'delivery_addresses', 'ProductVariant' => 'product_variants',
             'Coupon' => 'coupons', 'Tax' => 'taxes', 'Shipping' => 'shippings',
+            /* `P05-11` / §17. Declared NOT structural, which this direction of the test is what
+               proves: `loyalty_point_transactions.store_id` is `unsignedBigInteger`, NOT NULL and
+               indexed `(store_id, created_at)`, so a `none` verdict on it would be a real omission
+               rather than a false accusation. */
+            'LoyaltyPointTransaction' => 'loyalty_point_transactions',
         ];
 
         foreach (AnalyticsTenancyCensus::UNSCOPED_MODELS as $model) {
@@ -715,7 +725,12 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
          * "REGISTERED SEPARATELY BY THE COORDINATOR AND NOT FIXED HERE", which this file counts
          * as VOUCHED (only a "NOT VOUCHED FOR" prefix marks the other kind) -- which is why the
          * vouched figure moved and the declared-but-unvouched 59 did not. */
-        $this->assertSame(107, $vouched, 'the vouched-for count moved');
+        /* 107 -> 108 and TOTAL_SITES 353 -> 354, both by the SAME one site: `P05-11` / §17 added
+         * `LoyaltyPointActivity::logged()`, whose `whereIn(store_id, $storeIds)` comes from its
+         * `MetricScope` parameter. Its reason carries no "NOT VOUCHED FOR" prefix, so it counts
+         * as VOUCHED -- the predicate is in the same expression that names the table and the
+         * scope cannot be built empty -- and the declared-but-unvouched 59 does not move. */
+        $this->assertSame(108, $vouched, 'the vouched-for count moved');
         $this->assertSame(59, $declared, 'the declared-but-unvouched count moved');
         $this->assertSame(
             self::TOTAL_SITES - self::TOTALS['principal'],

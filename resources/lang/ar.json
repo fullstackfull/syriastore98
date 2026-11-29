@@ -5383,5 +5383,19 @@
     "That would put more units at your warehouses than this product holds.": "هذا سيضع في مستودعاتك وحدات أكثر مما يحتويه هذا المنتج.",
     "The default warehouse holds whatever is left over, so its figure cannot be set by hand.": "المستودع الافتراضي يحتوي ما تبقّى، لذلك لا يمكن ضبط رقمه يدوياً.",
     "A warehouse cannot hold fewer than zero units.": "لا يمكن أن يحتوي المستودع أقل من صفر وحدة.",
-    "This figure could not be saved.": "لم يتم حفظ هذا الرقم."
+    "This figure could not be saved.": "لم يتم حفظ هذا الرقم.",
+    "Loyalty point movements are recorded only from the date shown; earlier movements are not included and are not reconstructed.": "لا تُسجَّل حركات نقاط الولاء إلا من التاريخ المعروض؛ الحركات الأقدم غير مشمولة ولا يُعاد بناؤها.",
+    "Where points were spent on an order that also earned points, only the net change was recorded, so those movements are left out of points awarded and the points spent cannot be stated.": "عندما تُستخدَم نقاط على طلب يمنح نقاطًا أيضًا، لا يُسجَّل سوى صافي التغيير، لذلك تُستثنى هذه الحركات من النقاط الممنوحة ولا يمكن بيان النقاط المستخدمة.",
+    "No loyalty point movement has been recorded for this store yet, so there is nothing to measure. Movements are recorded from when the log first sees one, and earlier history is not reconstructed.": "لم تُسجَّل بعد أي حركة لنقاط الولاء في هذا المتجر، لذلك لا يوجد ما يُقاس. تُسجَّل الحركات من لحظة رؤية السجل لأولها، ولا يُعاد بناء ما قبلها.",
+    "Movements of your shoppers' loyalty point balances in this period, read from this store's own movement log.": "حركات أرصدة نقاط ولاء زبائنك في هذه الفترة، مقروءة من سجل حركات هذا المتجر نفسه.",
+    "Points are not money here: what a point is worth as a discount is set per store at the moment of an order and is not recorded against the movement, so no money figure is shown.": "النقاط ليست مالًا هنا: قيمة النقطة كخصم تُحدَّد لكل متجر في لحظة الطلب ولا تُسجَّل مع الحركة، لذلك لا يُعرض أي رقم مالي.",
+    "A discount applied without reducing a balance moves nothing, so it is not counted as points spent.": "الخصم الذي يُطبَّق دون إنقاص الرصيد لا يُحرّك شيئًا، لذلك لا يُحتسب ضمن النقاط المستخدمة.",
+    "Recorded from :date; earlier movements are not included and are not reconstructed.": "مُسجَّل من :date؛ الحركات الأقدم غير مشمولة ولا يُعاد بناؤها.",
+    "Points awarded": "النقاط الممنوحة",
+    "Net change in points": "صافي التغيير في النقاط",
+    "Times points were spent": "عدد مرات استخدام النقاط",
+    "Customers whose balance changed": "الزبائن الذين تغيّر رصيدهم",
+    "Movements where an award and a redemption were combined": "الحركات التي اجتمع فيها منح واستخدام",
+    "Changes with no recorded cause": "التغييرات بلا سبب مُسجَّل",
+    "Measure": "المقياس"
 }

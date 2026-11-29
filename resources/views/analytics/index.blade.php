@@ -389,9 +389,11 @@
      computes, folds, orders or totals: MerchantAnalyticsFigures did all of it, including the
      decision to order by count rather than by label and to name an absence an absence.
 
-     THREE BREAKDOWNS, AND THE THIRD IS NOT MADE OF THE SAME STUFF. Devices and referring pages
-     count PAGE VIEWS; orders by channel counts ORDERS, and nothing in this product links a visit
-     to an order, so the three cannot be divided by one another. Its own hint says so.
+     FIVE BREAKDOWNS, AND THEY ARE NOT MADE OF THE SAME STUFF — this comment said "THREE" while the
+     loop held four. Devices and referring pages count PAGE VIEWS; orders by channel counts ORDERS;
+     campaign traffic counts LANDINGS; loyalty points counts point quantities and movements. Nothing
+     in this product links a visit to an order, so none of them can be divided by another. Each one's
+     own hint says what it counts, which is why the count column header is per-breakdown.
 
      THE TWO VISIT DISCLOSURES ARE THE POINT OF THE SECTION. The device list says a visit is a REQUEST
      and not a person, and that an undetermined device is shown as not recorded rather than
@@ -410,6 +412,18 @@
         {{-- ANA-004. Landings, not visits and not people: the column header says so, because the
              row beside it is headed `Visits` and a reader compares the two columns. --}}
         'campaigns' => ['heading' => __('Campaign traffic'), 'column' => __('Campaign'), 'count' => __('Landings')],
+        {{-- P05-11 / section 17. LOYALTY POINTS, and the only panel here whose rows are not one
+             measure bucketed: each row IS its own quantity, so the first column is headed `Measure`
+             and the second `Value` rather than a unit that would be wrong for half of them (two
+             rows are point quantities and four are counts of movements or people).
+
+             IT HAS NO MONEY COLUMN BY DESIGN. What a point is worth as a discount is set per store
+             at the moment of an order and is recorded against no movement, so the figures class
+             states that rather than multiplying by today's rate. Points spent is reported as not
+             derivable for the reason section 17 gives: the vendored module REPLACES a balance on
+             redemption instead of debiting it, so one observed movement is the net of a spend and
+             an award and names neither. --}}
+        'loyalty' => ['heading' => __('Loyalty points'), 'column' => __('Measure'), 'count' => __('Value')],
     ] as $key => $meta)
         <div class="col-xl-6">
             <div class="ss-card mt-3">

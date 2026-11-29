@@ -61,6 +61,13 @@ final class AnalyticsExportRows
              * missing from THIS list. The test that catches it drives `build()`.
              */
             'campaigns' => __('Campaign traffic'),
+            /*
+             * `P05-11` / §17. ADDED IN THE SAME CHANGE AS THE SCREEN'S PANEL, because the three
+             * notes above this one record a breakdown reaching the screen and not the file three
+             * separate times -- and the test that can see it drives `build()`, not
+             * `breakdownRows()`. `LoyaltyPanelTest` drives this list through `build()`.
+             */
+            'loyalty' => __('Loyalty points'),
         ];
     }
 
