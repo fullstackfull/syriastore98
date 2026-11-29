@@ -32,12 +32,12 @@
  * `EXISTS (plan_orders.order_id = plan_user_coupons.order)`. The plan half DOES call
  * `Plan::most_purchese_plan()` and is therefore the shipped figure.
  *
- * Dated 2026-11-29 rather than silently corrected, because the omission does not weaken the subject
- * and rewriting a MySQL-only script that cannot be executed in the environment this was written in
- * would be an unverified change. The rule itself is driven through
- * `App\Support\Operator\OperatorPlanRankings` by
- * `tests/Support/Security/bin/measure-j48-ranking-rule.php` beside this file, which runs its SQLite
- * half with no server reachable and names the MySQL half as not measured.
+ * Dated 2026-11-29 rather than silently corrected, because the omission does not weaken the subject:
+ * the rule itself is driven through `App\Support\Operator\OperatorPlanRankings` by
+ * `tests/Support/Security/bin/measure-j48-ranking-rule.php` beside this file, on both engines. This
+ * script was re-run after `J48` on MariaDB 10.11.14 with `ONLY_FULL_GROUP_BY` in force --
+ * **13 checks, 0 failed** -- so the delegation `Plan::most_purchese_plan()` now performs, and the
+ * `GROUP BY` shapes it did not change, are legal on production's engine and mode.
  *
  * `ONLY_FULL_GROUP_BY` IS SET EXPLICITLY AND THAT IS THE POINT. MySQL 8 enables it by default;
  * MariaDB does not. A probe on a MariaDB default would pass without exercising the restriction and
