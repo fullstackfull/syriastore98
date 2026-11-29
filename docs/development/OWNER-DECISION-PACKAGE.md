@@ -109,6 +109,18 @@ wrong: these ARE `J48` and `J32`.
 | `J32` | **Approve Arm rules in repo.** | *"Implement the repository-level document access protections. Verify direct access denial in isolated environments, including the supported Apache and Nginx configurations. Preserve legitimate authenticated access to KYC documents. Do not move the document root at this stage. No production deployment or configuration changes are authorized. Preserve existing confidentiality restrictions. Do not publish sensitive incident details or restricted remediation to a public repository. Incident #120 remains a separate unresolved security obligation."* |
 | `ORD-008` | **Approve Add stages, additively.** | *"Implement picked and packed fulfilment stages as required by the Master Product Plan. Coordinate this implementation with the multi-warehouse merchant workflow. Preserve every existing API status value and its meaning. Prove compatibility with existing Flutter clients. Do not assume unknown values are safely ignored. If extending the existing delivered_status column cannot preserve compatibility and clear state semantics, use a backward-compatible additive fulfilment representation consistent with the approved architecture. Complete the actual merchant workflow, permissions, navigation, Arabic/English interface and regression tests. Do not close ORD-008 merely because the new status values exist."* |
 
+**`J32` HAS A FOLLOW-UP DECISION, TAKEN 2026-11-29 — DO NOT RE-RAISE IT.** Arming the whole written
+ruleset included GROUP 1's **version-control-metadata** rule, which collides with a standing owner
+instruction quoted verbatim in the file that was replaced: *"DO NOT block or change public access to
+the test website or its `.git` directory."* That instruction was the reason the rules were parked,
+and `J32` unparks them, so the collision was escalated rather than resolved by engineering. **The
+owner's answer: keep the `.git` rule ARMED.** The reasoning recorded with it: the instruction was a
+*parking* instruction whose purpose was to keep the rules inert, so honouring it over the later
+decision would re-park them by the back door; nothing changes until somebody deploys; the deployer
+is warned in the `.htaccess` header itself; and if the test host must keep serving `/.git/` for
+evidence, the control is **not deploying this branch there** — which is already the case, since no
+deployment is authorised. **Incident #120 is unaffected and remains separate and unresolved.**
+
 **Three of the four carry a condition that is easy to read past, so they are repeated here.**
 
 1. **`ORD-008`: *"Do not assume unknown values are safely ignored."*** The option as proposed to the
