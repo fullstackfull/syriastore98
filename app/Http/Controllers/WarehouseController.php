@@ -1,0 +1,576 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Product;
+use App\Models\User;
+use App\Policies\UserPolicy;
+use App\Services\MerchantPermissions;
+use App\Services\WarehouseInventory;
+use App\Support\Tenancy\OperatorStoreSelection;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
+
+/**
+ * `P04-P4-02` / `INV-001` — THE MERCHANT'S DOOR ONTO THE WAREHOUSE DIMENSION.
+ * =================================================================================================
+ *
+ * `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` recorded the gap this closes in one sentence:
+ * *"`INV-001`'s capability is delivered at the service layer only — a merchant cannot create a
+ * warehouse through the product. No route, API handler or Flutter contract surface is touched."*
+ *
+ * SO THIS CLASS IS A DOOR AND NOTHING ELSE. Every mutation is a call to
+ * {@see \App\Services\WarehouseInventory}; there is no arithmetic here, no second inventory table,
+ * no Eloquent model for either warehouse table and **not one write to `products.product_stock`**.
+ * `ARCH-002` «عدم تكرار محركات المنتجات والمخزون والطلبات والتسعير.» / *no duplicate product,
+ * inventory, order or pricing engines* and `EX-002` forbid a parallel engine, and the service's own
+ * header explains why a stored default figure would be one. The reason that matters HERE is
+ * narrower and sharper: `ProductStockService`'s conditional `UPDATE ... WHERE product_stock >= ?`
+ * is the only oversell control on the platform and it names `product_stock`. A bookkeeping screen
+ * that moved that column would be changing a stock business rule, which CLAUDE.md §2 reserves to
+ * the owner.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * AUTHORIZATION: THREE PRINCIPALS, IN THE ORDER THIS CODEBASE GETS WRONG BY DEFAULT
+ * -------------------------------------------------------------------------------------------------
+ *
+ * {@see permits()} is ONE method and every handler calls it through {@see resolveStore()}, because
+ * seven copies of an ordering that is counter-intuitive is seven chances to get it wrong once.
+ *
+ *   1. THE PLATFORM OPERATOR FIRST. Laratrust has no super-admin bypass in this codebase: operator
+ *      status is a string comparison on `users.type`, and `isAbleTo()` ALONE REFUSES the one
+ *      principal who may see every store. `UserPolicy::isOperator()` is reused rather than
+ *      re-derived — it `rtrim`s SPACE only, matching MySQL's PAD SPACE collation, and
+ *      `OperatorCheckCensusTest` holds the line against new local copies of that comparison.
+ *   2. THE TENANT OWNER. A merchant created before a permission name existed holds no Laratrust
+ *      role at all, so a permission-only check would lock them out of their own stock locations.
+ *      That exact lockout has happened in this repository, when six finance permission names were
+ *      gated on while none of them was seeded.
+ *   3. `Manage Products`, WHICH IS SEEDED, ASKED THROUGH `MerchantPermissions::allows()`. No new
+ *      permission name is introduced, deliberately: a name absent from `Utility::addNewData()`
+ *      cannot exist as a row, can be held by no role, and evaluates FALSE for everybody. It is the
+ *      same name `/product` requires, which is the right comparison — this screen says where a
+ *      product's units are, and the product screen says how many there are.
+ *      `WarehouseScreenTest::test_the_seeded_permission_admits_a_staff_member` asserts the seeding
+ *      as a PREMISE, because `grantPermission()` creates the row on demand and the case would
+ *      otherwise be green for a name production refuses.
+ *
+ * `permissions_as_gates => false`, so `@can()` and `$user->can()` are ALWAYS false here. Nothing in
+ * this class or its views uses them. `isAbleTo()` is not called directly either: it is
+ * STORE-BLIND — `allPermissions()` unions every role the user holds with no store predicate at all
+ * — and {@see permits()} says what that costs.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * THE STORE IS NEVER A PARAMETER, AND THE WAREHOUSE'S OWNERSHIP IS ASKED OF THE SERVICE
+ * -------------------------------------------------------------------------------------------------
+ *
+ * The store comes from `OperatorStoreSelection::reportStoreId()`, so an operator who has selected
+ * nothing is refused rather than editing store 1's warehouses — `getCurrentStore()` ends in a
+ * hard-coded literal 1 for a `super admin`, and store 1 belongs to an ordinary merchant
+ * (GAP-223(b)). A `store_id` posted in the body is read by nothing here. CLAUDE.md names a tenant
+ * predicate built from caller-supplied input as this repository's most productive defect class, and
+ * `WarehouseScreenTest` posts the other tenant's id on every hostile case to prove it is ignored.
+ *
+ * NEITHER WAREHOUSE TABLE IS IN `config/tenancy.php`'s `scoped_models` — there is no model for them
+ * at all — and `null_tenant => 'open'` means a global scope would add no predicate even if there
+ * were. `WarehouseInventory::ownsWarehouse($storeId, $warehouseId)` is the write-side check and it
+ * is asked before every read and every mutation of a NAMED warehouse. `Product` is the same shape
+ * for a different reason: it DOES carry a `StoreScope` and is NOT in `scoped_models`, so the scope
+ * short-circuits and `Product::find($id)` reaches every tenant's catalogue — the live cross-tenant
+ * stock drain of S19. Every product query below writes `where('store_id', $storeId)` itself.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * A REFUSAL CARRIES ITS REASON
+ * -------------------------------------------------------------------------------------------------
+ *
+ * `WarehouseInventory::allocate()` answers with one of six outcome constants rather than a boolean,
+ * *so that a caller can print which rule fired*. {@see allocationRefusal()} is the one place that
+ * turns each into a sentence a merchant can act on. CLAUDE.md §1: a 302 from a missing row and a
+ * 302 from a gate are the same status and opposite facts, so each message is distinct and
+ * `WarehouseScreenTest` keys its refusal assertions on the wording rather than on the status.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * THE DIMENSION IS NOT INSTALLED IN PRODUCTION, AND THIS SCREEN SAYS SO RATHER THAN BREAKING
+ * -------------------------------------------------------------------------------------------------
+ *
+ * The migration is development-and-test only until an owner runs it, so `WarehouseInventory::
+ * available()` is false in production and every service entry point answers its empty value.
+ * {@see index()} therefore renders with `$installed = false` and an explicit notice — a screen that
+ * redirected would be a dead menu item with no explanation, and one that rendered an empty list
+ * would be a confident lie about a store with no warehouses. The mutations refuse, naming that
+ * reason too.
+ */
+class WarehouseController extends Controller
+{
+    /** Seeded by `Utility::addNewData()`. See the class docblock before changing this. */
+    private const PERMISSION = 'Manage Products';
+
+    /** How many products the breakdown screen shows at once. */
+    private const PER_PAGE = 20;
+
+    /**
+     * The three principals, in the order that works here. See the class docblock.
+     *
+     * `$storeId` IS A PARAMETER AND NOT RE-DERIVED, because the permission has to be evaluated in
+     * the store whose rows are about to be served. That is `MerchantPermissions`' own condition and
+     * it is not pedantry: `allPermissions()` unions the permissions of EVERY role a user holds with
+     * no store predicate anywhere in it (Laratrust's team feature is disabled, so its `$team`
+     * argument is dead), so for a merchant with two stores and one employee in each it reports the
+     * union — the employee of store A would be told they hold store B's grants. `allows()` is the
+     * corrected form and it is REUSED rather than copied, so this screen cannot drift from the
+     * answer the rest of the product gives.
+     */
+    private function permits(User $user, int $storeId): bool
+    {
+        if (UserPolicy::isOperator($user)) {
+            return true;
+        }
+
+        // `creatorId()` returns `$this->id` for type admin/super admin, so this is "the root of
+        // their own tenant" and not a second operator check.
+        if ((int) $user->creatorId() === (int) $user->id) {
+            return true;
+        }
+
+        return MerchantPermissions::allows($user, self::PERMISSION, $storeId);
+    }
+
+    /**
+     * @return int|\Illuminate\Http\RedirectResponse the store id, or the refusal
+     */
+    private function resolveStore()
+    {
+        /*
+         * `auth('web')` NAMED, NOT `auth()`. The DEFAULT guard is whatever was last signed in:
+         * `actingAs($customer, 'customers')` calls `shouldUse('customers')`, and a visitor holds a
+         * `web` and a `customers` session at once because registration is open and the guards are
+         * separate. GAP-307 is what that costs — `PlanController::planDisable` admitted a
+         * `Customer` typed `super admin`.
+         *
+         * AND `instanceof User` ON TOP OF THE NAMED GUARD, which is belt and braces about a
+         * provider rather than about a request: a `Customer` and a `DeliveryBoy` are not Laratrust
+         * subjects, `isAbleTo()` on one is a FATAL, and the absence of exactly this line once
+         * turned 112 storefront tests into 500s (`MerchantPermissions::names()` records it).
+         */
+        $user = auth('web')->user();
+
+        if (! $user instanceof User) {
+            return redirect()->route('dashboard')->with('error', __('Permission denied.'));
+        }
+
+        $storeId = OperatorStoreSelection::reportStoreId();
+
+        if ($storeId <= 0) {
+            /* NO STORE, NO SCREEN — GAP-223(b)'s refusal rather than store 1's warehouses.
+               `dashboard` and not `back()`, because `back()` on a refused GET resolves to this
+               handler and loops.
+
+               BEFORE THE PERMISSION AND NOT AFTER IT, because the permission cannot be asked
+               honestly without a store to ask it in: `allows($user, …, 0)` would evaluate the
+               merchant's store-scoped roles against a store that matches none of them, and answer
+               "no" for a reason that has nothing to do with the grant. Both outcomes are a refusal
+               to the same place, so the order costs the caller nothing. */
+            return redirect()->route('dashboard')->with('error', __('No store is selected.'));
+        }
+
+        if (! $this->permits($user, $storeId)) {
+            return redirect()->route('dashboard')->with('error', __('Permission denied.'));
+        }
+
+        return $storeId;
+    }
+
+    public function index(Request $request)
+    {
+        $resolved = $this->resolveStore();
+
+        if (! is_int($resolved)) {
+            return $resolved;
+        }
+
+        return view('warehouses.index', [
+            'installed' => WarehouseInventory::available(),
+            'warehouses' => WarehouseInventory::warehousesFor($resolved),
+        ]);
+    }
+
+    public function store(Request $request)
+    {
+        $resolved = $this->resolveStore();
+
+        if (! is_int($resolved)) {
+            return $resolved;
+        }
+
+        if (! WarehouseInventory::available()) {
+            return $this->backToIndexWith('error', __('Warehouses are not available on this installation yet.'));
+        }
+
+        $refusal = $this->invalidWarehouseFields($request);
+
+        if ($refusal !== null) {
+            return $this->backToIndexWith('error', $refusal);
+        }
+
+        /*
+         * `is_default` IS PASSED THROUGH AND NOT DECIDED HERE. `createWarehouse()` makes a store's
+         * FIRST warehouse its default whether the form asked or not — a store with allocations and
+         * no default would have nowhere for the derived remainder to live, so the one invariant this
+         * dimension rests on would be broken by a merchant forgetting a checkbox. Reproducing that
+         * rule here would be a second copy of it, and two copies drift.
+         */
+        $id = WarehouseInventory::createWarehouse($resolved, [
+            'name' => $this->text($request, 'name'),
+            'code' => $this->optionalText($request, 'code'),
+            'address' => $this->optionalText($request, 'address'),
+            'priority' => (int) $request->input('priority', 0),
+            'is_active' => $request->boolean('is_active'),
+            'is_default' => $request->boolean('is_default'),
+            'created_by' => (int) auth('web')->id(),
+        ]);
+
+        if ($id <= 0) {
+            return $this->backToIndexWith('error', __('This warehouse could not be saved.'));
+        }
+
+        return $this->backToIndexWith('success', __('Warehouse created.'));
+    }
+
+    public function edit(Request $request, $id)
+    {
+        $resolved = $this->resolveStore();
+
+        if (! is_int($resolved)) {
+            return $resolved;
+        }
+
+        $warehouse = $this->ownWarehouse($resolved, $id);
+
+        if ($warehouse === null) {
+            return $this->backToIndexWith('error', __('Warehouse not found.'));
+        }
+
+        return view('warehouses.edit', ['warehouse' => $warehouse]);
+    }
+
+    /**
+     * `$id` IS A METHOD ARGUMENT, so it is the ROUTE parameter and a posted `id` cannot change it.
+     *
+     * `Request::__get` reads `all()` before route parameters, so `$request->id` would resolve to
+     * the posted body when both are present — a guard that authorised one row while the handler
+     * mutated another. The tenancy skill records that as its own section because the two readings
+     * are opposite answers to the same question.
+     */
+    public function update(Request $request, $id)
+    {
+        $resolved = $this->resolveStore();
+
+        if (! is_int($resolved)) {
+            return $resolved;
+        }
+
+        if ($this->ownWarehouse($resolved, $id) === null) {
+            return $this->backToIndexWith('error', __('Warehouse not found.'));
+        }
+
+        $refusal = $this->invalidWarehouseFields($request);
+
+        if ($refusal !== null) {
+            return redirect()->route('warehouses.edit', (int) $id)->with('error', $refusal);
+        }
+
+        /*
+         * `is_active` IS SENT ON EVERY UPDATE, PRESENT OR NOT, and that is the whole reason an
+         * unchecked box can take a location out of service: an unchecked checkbox posts NOTHING, so
+         * a handler that only forwarded keys the request carried could activate a warehouse and
+         * never deactivate one. `updateWarehouse()` reads the key's PRESENCE, so the decision about
+         * what absence means has to be made here. `WarehouseScreenTest` drives both directions.
+         *
+         * `is_default` IS THE OPPOSITE and only ever sent as true: the service demotes the previous
+         * holder inside its own transaction, and there is deliberately no way to clear the flag
+         * without naming a successor — the remainder would be homeless. A merchant who wants a
+         * different default sets it on the OTHER warehouse.
+         */
+        $attributes = [
+            'name' => $this->text($request, 'name'),
+            'code' => $this->optionalText($request, 'code'),
+            'address' => $this->optionalText($request, 'address'),
+            'priority' => (int) $request->input('priority', 0),
+            'is_active' => $request->boolean('is_active'),
+        ];
+
+        if ($request->boolean('is_default')) {
+            $attributes['is_default'] = true;
+        }
+
+        if (! WarehouseInventory::updateWarehouse($resolved, (int) $id, $attributes)) {
+            return $this->backToIndexWith('error', __('This warehouse could not be saved.'));
+        }
+
+        return $this->backToIndexWith('success', __('Warehouse updated.'));
+    }
+
+    public function destroy(Request $request, $id)
+    {
+        $resolved = $this->resolveStore();
+
+        if (! is_int($resolved)) {
+            return $resolved;
+        }
+
+        $warehouse = $this->ownWarehouse($resolved, $id);
+
+        if ($warehouse === null) {
+            return $this->backToIndexWith('error', __('Warehouse not found.'));
+        }
+
+        /*
+         * THE DEFAULT'S REFUSAL IS NAMED BEFORE THE CALL, because `deleteWarehouse()` answers
+         * `false` for BOTH "not yours" and "it is the default and another exists", and those are
+         * opposite facts — one is an attempt to reach another tenant and one is a question about
+         * one's own store. Ownership is already settled above, so asking the remaining question
+         * here is what lets the merchant be told which rule fired rather than "it did not work".
+         */
+        if ($warehouse['is_default'] && count(WarehouseInventory::warehousesFor($resolved)) > 1) {
+            /* ONE LITERAL, NOT A CONCATENATION, and this line was a concatenation until the
+               translation census read it. `__()` receives the joined string at runtime, so the
+               translation KEY is the whole sentence — but a source census extracts the first
+               literal only, so `WarehouseStringsAreTranslatedTest` demanded a translation for
+               `'...because it '` and would have been satisfied by one, while the real key stayed
+               untranslated and the Arabic merchant read English. A key is a single literal. */
+            return $this->backToIndexWith('error', __('The default warehouse cannot be removed while another warehouse exists, because it holds whatever is left over.'));
+        }
+
+        if (! WarehouseInventory::deleteWarehouse($resolved, (int) $id)) {
+            return $this->backToIndexWith('error', __('This warehouse could not be removed.'));
+        }
+
+        /* The allocations went with it, which moves those units into the default's remainder — the
+           honest reading of "that place no longer exists". The sellable total is untouched either
+           way, which is why this cannot lose or mint stock. */
+        return $this->backToIndexWith('success', __('Warehouse removed.'));
+    }
+
+    /**
+     * WHERE THIS STORE'S UNITS ARE, product by product.
+     *
+     * The DEFAULT warehouse's figure on this page is computed by `breakdownFor()` as
+     * `total − Σ(named allocations)` and is **stored nowhere**. A screen that printed a stored
+     * figure for it would be printing a second source of truth for the sellable total, which is
+     * exactly the parallel engine `ARCH-002` forbids —
+     * `WarehouseScreenTest::test_the_breakdown_screen_sums_to_the_authoritative_total` reads the
+     * two figures off the rendered markup for that reason.
+     */
+    public function stock(Request $request)
+    {
+        $resolved = $this->resolveStore();
+
+        if (! is_int($resolved)) {
+            return $resolved;
+        }
+
+        /*
+         * `Product` CARRIES A `StoreScope` AND IS NOT IN `scoped_models`, so `isActiveFor()`
+         * short-circuits and the scope adds NO predicate for ANY principal — not a merchant, not
+         * the operator. This `where` is the whole tenancy control for this list, and
+         * `test_another_stores_product_is_not_on_the_breakdown_screen` drives it.
+         *
+         * PAGINATED, because a real store's catalogue is not a page and the loop below asks the
+         * service for one breakdown per row.
+         */
+        $products = Product::where('store_id', $resolved)
+            ->orderBy('name')
+            ->paginate(self::PER_PAGE);
+
+        $breakdowns = [];
+
+        foreach ($products as $product) {
+            $breakdowns[$product->id] = WarehouseInventory::breakdownFor($resolved, (int) $product->id);
+        }
+
+        return view('warehouses.stock', [
+            'installed' => WarehouseInventory::available(),
+            /* The whole list, DEFAULT INCLUDED, because the view needs to know which one it is in
+               order to leave it out of the allocation select — a figure for the default is refused
+               (its own is the derived remainder), so offering it would be offering a refusal. The
+               default's id is deliberately NOT passed separately: one list, one `is_default` flag,
+               no second thing to keep in step. */
+            'warehouses' => WarehouseInventory::warehousesFor($resolved),
+            'products' => $products,
+            'breakdowns' => $breakdowns,
+        ]);
+    }
+
+    /**
+     * SET a named warehouse's figure for one product. SET, not add — see `allocate()`'s docblock:
+     * the merchant types into a box that already shows a number, so accumulating would land the sum
+     * of what they saw and what they typed.
+     *
+     * NOTHING HERE TOUCHES `products.product_stock`. The authoritative total is unchanged by every
+     * path through this method, which is what makes the whole screen bookkeeping rather than a
+     * stock edit.
+     */
+    public function allocate(Request $request, $product)
+    {
+        $resolved = $this->resolveStore();
+
+        if (! is_int($resolved)) {
+            return $resolved;
+        }
+
+        /*
+         * STRICT PARSING, not `is_numeric`: it accepts `'5.9'` and rejects `'5abc'`, while MySQL
+         * coerces `'5abc'` to row 5 in a `WHERE id = ?` comparison (the tenancy skill, §4).
+         */
+        $productId = filter_var($product, FILTER_VALIDATE_INT);
+        $warehouseId = filter_var($request->input('warehouse_id'), FILTER_VALIDATE_INT);
+        $quantity = filter_var($request->input('quantity'), FILTER_VALIDATE_INT);
+
+        if ($productId === false || $warehouseId === false || $quantity === false) {
+            return $this->backToStockWith('error', __('That is not a figure this screen can save.'));
+        }
+
+        /*
+         * THE SERVICE IS THE ONLY MUTATOR, AND ITS OUTCOME IS WHAT DECIDES THE MESSAGE. It refuses
+         * a foreign warehouse, a foreign product, a negative figure, a figure above the
+         * authoritative total and a figure for the DEFAULT warehouse — each with its own constant,
+         * and each is turned into its own sentence below. Re-asking any of those questions here
+         * would be a second copy of a rule, and a check that can never disagree with the one before
+         * it is a trap rather than depth: it cannot fail a test.
+         */
+        $outcome = WarehouseInventory::allocate($resolved, $warehouseId, $productId, WarehouseInventory::NO_VARIANT, $quantity);
+
+        if ($outcome !== WarehouseInventory::ALLOCATED) {
+            return $this->backToStockWith('error', $this->allocationRefusal($outcome));
+        }
+
+        return $this->backToStockWith('success', __('Saved where those units are.'));
+    }
+
+    /**
+     * ONE SENTENCE PER REFUSAL, AND THEY ARE ALL DIFFERENT.
+     *
+     * The service hands back a constant precisely so that a caller can say which rule fired. A
+     * single "that did not work" would collapse five different facts — one of them an attempt to
+     * reach another tenant — into a message that tells the merchant nothing and tells a test even
+     * less: CLAUDE.md records that a refusal asserted without its reason is satisfied by any
+     * refusal, including a crash.
+     */
+    private function allocationRefusal(string $outcome): string
+    {
+        switch ($outcome) {
+            case WarehouseInventory::REFUSED_BEYOND_TOTAL:
+                return __('That would put more units at your warehouses than this product holds.');
+
+            case WarehouseInventory::REFUSED_DEFAULT_WAREHOUSE:
+                return __('The default warehouse holds whatever is left over, so its figure cannot be set by hand.');
+
+            case WarehouseInventory::REFUSED_NEGATIVE:
+                return __('A warehouse cannot hold fewer than zero units.');
+
+            case WarehouseInventory::REFUSED_FOREIGN_WAREHOUSE:
+                return __('Warehouse not found.');
+
+            case WarehouseInventory::REFUSED_FOREIGN_PRODUCT:
+                return __('Product not found.');
+
+            case WarehouseInventory::REFUSED_UNAVAILABLE:
+                return __('Warehouses are not available on this installation yet.');
+        }
+
+        return __('This figure could not be saved.');
+    }
+
+    /**
+     * One of THIS store's warehouses, or null.
+     *
+     * `ownsWarehouse()` is the service's own write-side tenancy check and is asked FIRST, so a
+     * warehouse id naming another tenant's row answers null before anything is read from it. The
+     * row then comes out of `warehousesFor($storeId)`, which carries the same predicate.
+     *
+     * **THESE TWO ARE A DECLARED MASKED PAIR, AND SAYING SO IS THE POINT.** Measured, not reasoned:
+     * `tests/Support/bin/mutate-p04-p4-02-warehouse-ui.py` mutations 04 and 05 each delete ONE of
+     * them and BOTH SURVIVE, because they ask the same store-predicated question and either alone
+     * still refuses a foreign id. Neither is individually observable by any test. Mutation 06
+     * deletes BOTH in one change — it overwrites `$storeId` with whichever store really owns the
+     * row — and it is CAUGHT, which is what proves the pair is load-bearing rather than dead code
+     * and that the cross-tenant cases are not vacuous. That is the same structure, for the same
+     * subsystem, that `mutate-p04-p4-02-warehouse.py` records for `sourceFrom()`'s two predicates
+     * (its mutations 12, 13 and 30).
+     *
+     * The pair is KEPT rather than reduced to one, and the argument is narrower than "defence in
+     * depth", which the tenancy skill rightly calls a trap when a second check can never disagree
+     * with the first: the service offers no reader for ONE warehouse, so the alternative to the
+     * named call is an ownership rule that exists only as a `foreach` condition — and an implicit
+     * ownership rule is how a bare `find($id)` came to delete any store's review (GAP-242) and
+     * price a quote from any customer's address (GAP-243). The named question is what a reviewer
+     * looks for; the loop is what produces the row.
+     *
+     * @return array{id:int,name:string,code:?string,is_default:bool,is_active:bool,priority:int,address:?string}|null
+     */
+    private function ownWarehouse(int $storeId, $id): ?array
+    {
+        $warehouseId = filter_var($id, FILTER_VALIDATE_INT);
+
+        if ($warehouseId === false || ! WarehouseInventory::ownsWarehouse($storeId, $warehouseId)) {
+            return null;
+        }
+
+        foreach (WarehouseInventory::warehousesFor($storeId) as $warehouse) {
+            if ($warehouse['id'] === $warehouseId) {
+                return $warehouse;
+            }
+        }
+
+        return null;
+    }
+
+    /** The field rules both writes share, or null when the fields are acceptable. */
+    private function invalidWarehouseFields(Request $request): ?string
+    {
+        $validator = Validator::make(
+            // The trimmed name, so a name of spaces is refused by `required` rather than stored as
+            // a row with a blank label the merchant cannot tell apart from any other.
+            ['name' => $this->text($request, 'name')] + $request->all(),
+            [
+                'name' => 'required|string|max:255',
+                // 64 is the column's width; a code is a label for a packing slip, not a note.
+                'code' => 'nullable|string|max:64',
+                'address' => 'nullable|string|max:255',
+                'priority' => 'nullable|integer|min:0|max:9999',
+            ]
+        );
+
+        return $validator->fails() ? (string) $validator->getMessageBag()->first() : null;
+    }
+
+    /**
+     * `is_string` FIRST, not a cast. `name[]=a&name[]=b` makes `input('name')` an ARRAY, and
+     * `(string)` on one is a warning plus the literal `"Array"` — a name that would pass
+     * `required|string` through the back door. Anything that is not a string reads as empty and is
+     * refused by `required`.
+     */
+    private function text(Request $request, string $key): string
+    {
+        $value = $request->input($key, '');
+
+        return is_string($value) ? trim($value) : '';
+    }
+
+    private function optionalText(Request $request, string $key): ?string
+    {
+        $value = $this->text($request, $key);
+
+        return $value === '' ? null : $value;
+    }
+
+    private function backToIndexWith(string $key, string $message)
+    {
+        return redirect()->route('warehouses.index')->with($key, $message);
+    }
+
+    private function backToStockWith(string $key, string $message)
+    {
+        return redirect()->route('warehouses.stock')->with($key, $message);
+    }
+}

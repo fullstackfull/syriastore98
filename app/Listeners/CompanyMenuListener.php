@@ -220,6 +220,39 @@ class CompanyMenuListener
             'permission' => 'Manage Products'
         ]);
 
+        /*
+         * `P04-P4-02` / `INV-001` — THE WAREHOUSE DIMENSION'S WAY IN.
+         *
+         * Beside Product and on the SAME permission, because this screen says where a product's
+         * units are and the product screen says how many there are. `Manage Products` is one
+         * `Utility::addNewData()` really seeds; a name absent from it can be held by no role and
+         * would hide the item from everybody including the tenant owner.
+         *
+         * A CHILD ENTRY, so `'icon' => 'home'` matches its five siblings rather than introducing a
+         * glyph — `menu-tree.blade.php` emits the `<i>` only for a top-level entry, and
+         * `NavigationIconGlyphsResolveTest` asserts every icon this application asks for exists in
+         * the bundled Tabler font.
+         *
+         * `order` IS 10, THE NEXT FREE SLOT, AND NOT 6 BESIDE Product. `menuTree()` sorts on this
+         * number, so inserting at 6 means renumbering Attributes, Tax, Testimonial and Question
+         * Answer — four unrelated entries moved for a cosmetic gain, and the first attempt at it
+         * put Attributes on 7 where Tax already sat, which `menuTree()` resolves by array position
+         * rather than by anything a reader would predict. The free slot costs nothing and moves
+         * nobody.
+         */
+        $menu->add([
+            'title' => __('Warehouses'),
+            'icon' => 'home',
+            'name' => 'warehouses',
+            'parent' => 'products',
+            'order' => 10,
+            'ignore_if' => [],
+            'depend_on' => [],
+            'route' => 'warehouses.index',
+            'module' => $module,
+            'permission' => 'Manage Products'
+        ]);
+
         $menu->add([
             'title' => __('Attributes'),
             'icon' => 'home',
