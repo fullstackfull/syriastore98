@@ -95,7 +95,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/GatewayReference.php:213` | gateway capture replayed (23000): the reference is already recorded |
 | `app/Http/Controllers/PaymentCallbackController.php:327` | Paytm plan callback: the payment is verified but could not be settled. Nothing was activated and this needs a human. |
 
-### `warning` — 295 lines
+### `warning` — 297 lines
 
 > **[2026-11-26] 238 -> 259. TWENTY-ONE LINES THIS DOCUMENT'S OWN RATCHET COULD NOT SEE.** Not
 > twenty-one new log calls: twenty-one that have been in `app/` all along, invisible because their
@@ -177,6 +177,26 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 > two disagree about what a row is, which is why the tool refuses to write while any row is
 > genuinely missing — it will not paper over a new line by re-pointing an old one.
 >
+> **[2026-11-29] 295 -> 297. `ORD-008`, the picked and packed fulfilment stage.** Two lines, both
+> in `App\Services\OrderFulfilment`, and both are reads or writes that FAIL SOFT — which is why
+> the reason has to be readable rather than silent.
+>
+> The first is the stage read: a table that cannot be read answers
+> `FulfilmentStage::NOT_STARTED`, which is a TRUE statement about a store that has recorded
+> nothing and is the entire platform until an owner authorises the migration. Nothing is gated on
+> this record — no money, no stock, no order transition — so there is no action to withhold and
+> failing closed would be the wrong direction (the opposite of `RefundPolicy::allows()`, and the
+> same argument `ReturnInspection`'s own reads make below).
+>
+> The second is a stage outside the vocabulary, REFUSED rather than stored. That refusal is what
+> lets `FulfilmentStage::stageOf()` treat any unrecognised stored value as hand-written and refuse
+> to guess at it: if the writer could store junk, the machine's default-deny rule would be
+> refusing rows the product itself had created.
+>
+> `OrderFulfilment`'s two `error` lines (a stage that could not be written, one that could not be
+> cleared) and `OrderController::order_fulfilment_stage()`'s attribution failure are not
+> enumerated here: only `critical` and `warning` are.
+
 > **[2026-11-26] 272 -> 278. RET-002, the condition of a returned item.** Six lines, and the three
 > that say *"withheld a line from sale"* are the ones a reader will want: one per restock door
 > (`OrderRefundController::RefundStock()`, `Order::performProductReturn()`,
@@ -475,6 +495,8 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/PaytmTransactionVerifier.php:248` | Paytm transaction status answered for a different merchant than the one asked about. |
 | `app/Services/PaytmTransactionVerifier.php:311` | Paytm reported a successful transaction that also mentions a refund; not verifying it. |
 | `app/Services/PlatformContentWriteGuard.php:83` | Refused a non-operator write to the official website content |
+| `app/Services/OrderFulfilment.php:138` | An order fulfilment stage could not be read; it reads as not started |
+| `app/Services/OrderFulfilment.php:174` | An order fulfilment stage was refused: it is not one this platform records |
 | `app/Services/ReturnInspection.php:155` | A return inspection was refused: the condition verdict is not one this platform knows |
 | `app/Services/ReturnInspection.php:281` | The condition of a returned line could not be read; the restock was not blocked |
 | `app/Services/ReturnInspection.php:321` | The return inspections for an order could not be listed |

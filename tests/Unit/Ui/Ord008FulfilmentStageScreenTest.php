@@ -313,7 +313,6 @@ class Ord008FulfilmentStageScreenTest extends TestCase
             'picked_at' => '2026-11-29 09:00:00',
             'packed_at' => $stage === FulfilmentStage::PACKED ? '2026-11-29 11:30:00' : null,
             'recorded_by' => null,
-            'notes' => null,
         ];
 
         return View::make(self::PARTIAL, [

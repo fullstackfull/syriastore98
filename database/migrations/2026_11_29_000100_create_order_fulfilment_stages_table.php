@@ -119,7 +119,15 @@ return new class extends Migration
                path would have no user, and inventing one would be a false attribution. */
             $table->unsignedBigInteger('recorded_by')->nullable();
 
-            $table->text('notes')->nullable();
+            /*
+             * NO `notes` COLUMN, AND THAT IS A DECISION RATHER THAN AN OMISSION. A first draft had
+             * one, `OrderFulfilment::record()` wrote it and the door accepted it -- and NOTHING
+             * collected or displayed it, which is the F237 shape this repository keeps re-finding:
+             * a field that exists and no product surface reaches. Adding a textarea for it would
+             * also have put a SECOND place for order text on a screen that already has the Order
+             * Notes card, with its own `Manage Order Note` permission and its own model. If
+             * picking notes are wanted, `OrderNote` is where they belong.
+             */
 
             $table->timestamps();
 

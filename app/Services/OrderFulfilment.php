@@ -155,7 +155,6 @@ class OrderFulfilment
      *                               because an absence is a deletion and not a value.
      * @param  mixed   $actorId      `users.id` of whoever recorded it, or null
      * @param  mixed   $warehouseId  the warehouse the goods came off, or null
-     * @param  mixed   $notes        free text, or null
      * @return bool                  whether a row was written
      */
     public function record(
@@ -163,8 +162,7 @@ class OrderFulfilment
         $orderId,
         $stage,
         $actorId = null,
-        $warehouseId = null,
-        $notes = null
+        $warehouseId = null
     ): bool {
         if (! is_string($stage) || ! in_array($stage, FulfilmentStage::RECORDED, true)) {
             /*
@@ -229,13 +227,12 @@ class OrderFulfilment
                 'picked_at' => $pickedAt,
                 'packed_at' => $packedAt,
                 'recorded_by' => is_numeric($actorId) && (int) $actorId > 0 ? (int) $actorId : null,
-                'notes' => is_string($notes) && $notes !== '' ? mb_substr($notes, 0, 2000) : null,
                 'created_at' => $now,
                 'updated_at' => $now,
             ]], [
                 'store_id', 'order_id',
             ], [
-                'stage', 'warehouse_id', 'picked_at', 'packed_at', 'recorded_by', 'notes', 'updated_at',
+                'stage', 'warehouse_id', 'picked_at', 'packed_at', 'recorded_by', 'updated_at',
             ]);
         } catch (\Throwable $theWriteFailed) {
             /*

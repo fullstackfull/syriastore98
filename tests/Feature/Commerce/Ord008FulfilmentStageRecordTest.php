@@ -54,13 +54,18 @@ class Ord008FulfilmentStageRecordTest extends TestCase
 
         foreach ([
             'store_id', 'order_id', 'stage', 'warehouse_id',
-            'picked_at', 'packed_at', 'recorded_by', 'notes',
+            'picked_at', 'packed_at', 'recorded_by',
         ] as $column) {
             $this->assertTrue(
                 Schema::hasColumn(OrderFulfilment::TABLE, $column),
                 OrderFulfilment::TABLE . ' has no ' . $column . ' column'
             );
         }
+
+        /* AND NO `notes`, which a first draft had and nothing ever collected or displayed. The
+           migration's own header carries the argument: a second place for order text on a screen
+           that already has the Order Notes card. */
+        $this->assertFalse(Schema::hasColumn(OrderFulfilment::TABLE, 'notes'));
     }
 
     public function test_an_order_with_no_row_is_not_started(): void

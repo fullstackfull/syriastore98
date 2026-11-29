@@ -1818,8 +1818,7 @@ public function store(Request $request)
                 $order->id,
                 $to,
                 auth()->id(),
-                $request->warehouse_id,
-                $request->notes
+                $request->warehouse_id
             );
         }
 

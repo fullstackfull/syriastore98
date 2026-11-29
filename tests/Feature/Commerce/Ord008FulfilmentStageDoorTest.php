@@ -286,7 +286,7 @@ class Ord008FulfilmentStageDoorTest extends TestCase
 
         $this->app->instance(OrderFulfilment::class, new class extends OrderFulfilment
         {
-            public function record($storeId, $orderId, $stage, $actorId = null, $warehouseId = null, $notes = null): bool
+            public function record($storeId, $orderId, $stage, $actorId = null, $warehouseId = null): bool
             {
                 return true;
             }
