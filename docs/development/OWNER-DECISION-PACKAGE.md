@@ -35,7 +35,7 @@ Engineering may not answer any of these, by the standing rule at the top of this
 
 | | the question in one line | what ships today |
 |---|---|---|
-| `J39` | What is a refund capped **against**? | the ORDER TOTAL, so a one-unit return worth 100.00 on a 540.00 order admits **540.00** — and is not reported as capped |
+| `J39` | What is a refund capped **against**? | **DECIDED 2026-11-29 — "Goods plus shipping."** Implemented: the ceiling is the returned lines' value, plus the shipping charged when the whole order comes back. Was the ORDER TOTAL, so a one-unit return worth 100.00 on a 540.00 order admitted **540.00** and was not reported as capped |
 | `J17` | A flash sale makes a product FREE, and the repair moves prices | a blank sale price charges **0.00** through the wholesale reader with no flash sale involved |
 | `J18` | Which discounts may stack, in what order, against which base | a two-level priority vocabulary ships; `PRICE-005`'s forbidden rule ships **commented out**, so the prohibition is honoured by an omission rather than a rule |
 | `J20` | May a `Paid` on a CANCELLED or RETURNED order credit the merchant's wallet? | it can |
@@ -789,7 +789,7 @@ fix, and are assigned or queued as such.
 ---
 
 **What is already decided and must not be re-asked:** `H1`–`H5` above, and everything in sections
-A–G. Section `J` is new on 2026-11-26 and nothing in it has been decided. A recommendation in this file is a recommendation; only a dated `DECIDED` line is an answer.
+A–G. Section `J` is new on 2026-11-26; `J32`, `J39`, `J48` and the four rows of *DECIDED 2026-11-29* are the only entries in it that have been decided. A recommendation in this file is a recommendation; only a dated `DECIDED` line is an answer.
 
 ### J26 — `GAP-342`: a field your Flutter app receives is permanently null, and its column does not exist
 
@@ -1016,6 +1016,34 @@ only in `docs/development/master-plan/`, confirmed at §04-F whose seven bullets
 seven texts verbatim. Four are now built or verified. Three need you.
 
 ### J39 — `RET-005`: what is a refund capped AGAINST?
+
+**DECIDED 2026-11-29 — the owner's words, verbatim: "Goods plus shipping." CLOSED. Do not
+re-ask.** Implemented the same day: `RefundIntegrityService::refundEntitlementLimit()` computes the
+ceiling from the order's own lines — the per-line `refunded_value` counters — **plus
+`orders.delivery_price` when the whole order comes back**, which is read as *every line empty and at
+least one unit recorded as returned*. A PARTIAL return therefore gets goods only, because the ruling
+scopes shipping to the whole order coming back. `RefundAmonut()` now takes its limit from that
+method, so **the cap reports when it bites**: the 540.00-for-100.00 case is capped to 100.00, flagged
+`capped`, and the merchant's message names which ceiling applied. The two pinned cases in
+`ReturnEntitlementAndRecordRetentionTest` were **INVERTED, not deleted**, with the same figures and
+the same fixture; `tests/Feature/Commerce/RefundCapBasisTest` (16 cases) and
+`tests/Support/Security/bin/verify-refund-entitlement-cap-on-mysql.php` (20 checks on MariaDB
+10.11.14, 0 failures) carry the rest.
+
+**THREE RESIDUALS OF THE IMPLEMENTATION, named rather than left to be found.** (1) **TAX IS OUTSIDE
+THE CEILING.** `orders.tax_price` is a third, order-level column and is neither goods nor shipping,
+so on a 500.00 + 20.00 delivery + 20.00 tax order a full return caps at **520.00** and the 20.00 of
+tax the customer paid cannot be refunded through this door. The ruling names no tax arm and
+inventing one would be writing a money rule; if tax should come back with the goods, that is a
+further ruling. (2) **THE FALLBACK IS NULL-PERMISSIVE.** An order whose lines carry no counter at
+all — a legacy order, or a refund row written by hand — still caps at the ORDER TOTAL, because
+capping such a refund at 0.00 would make every pre-existing refund unpayable. It is logged. (3) **ON
+MySQL THAT FALLBACK IS REACHABLE BY SIZE.** `orders.product_json` is `text()`, i.e. 65,535 bytes,
+and under production's `strict => false` an over-long write is silently truncated, which makes the
+json undecodable and reverts the ceiling to the order total — measured, §F of the harness, at
+roughly 792 lines. Such an order cannot reach a refund through the storefront door anyway, because
+`order_refunds.product_refund_id` is a VARCHAR(191/255) that already overflows at three lines
+(P1-ORD-11), so the bound is stated and no exposure is claimed.
 
 **What ships today, measured.** `cappedRefundAmount($request->refund_amount, $order->final_price)`
 caps a refund at the **order's own total**, not at the value of the goods that came back. So a
