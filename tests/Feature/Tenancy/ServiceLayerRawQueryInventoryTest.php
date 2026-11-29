@@ -673,8 +673,25 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
          * `WarehouseDimensionTest::test_one_stores_dimension_is_invisible_to_another` drives both
          * refusals rather than reading them.
          */
+        /*
+         * 107 -> 110 on 2026-11-29 [`ORD-008`]: all THREE of `app/Services/OrderFulfilment.php`'s
+         * statements, and **EVERY ONE OF THEM NAMES `store_id`, so `$scoped` moves 56 -> 59 and
+         * `$storeLess` is UNCHANGED at 51.** That split is the evidence that the picked/packed
+         * fulfilment stage added no cross-tenant exposure; the total above would have moved either
+         * way.
+         *
+         * `order_fulfilment_stages` is not in `config/tenancy.php`'s `scoped_models` and there is
+         * no model for it, deliberately — a new file in `app/Models/` fails
+         * `ClaudeMdCachableModelClaimTest`, and a `Cachable` model would serve the pre-write row to
+         * the very screen the writing door redirects to. So nothing supplies a predicate for free.
+         * Every store id arrives as an argument taken from the ORDER row, never from request input:
+         * `OrderController::order_fulfilment_stage()` reads `$order->store_id` after the policy has
+         * authorised that order, and `Ord008FulfilmentStageRecordTest::
+         * test_the_stage_is_filed_under_the_store_it_is_given_and_is_invisible_to_another` drives
+         * the refusal rather than reading it.
+         */
         $this->assertSame(
-            107,
+            110,
             $total,
             "The number of raw query-builder statements in app/Services moved. Every one is "
             . "invisible to every Eloquent global scope, so a new one needs a `store_id` "
@@ -701,7 +718,11 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
            here, and `$storeLess` is UNCHANGED at 51. The argument for why these nineteen really do
            predicate on `store_id`, rather than merely containing the string the way the two
            `settings` statements above do, is written beside the total. */
-        $this->assertSame(56, $scoped, 'statements naming store_id');
+        /* 56 -> 59 on 2026-11-29 [`ORD-008`]: the whole of `OrderFulfilment`'s +3 lands here, and
+           `$storeLess` is UNCHANGED at 51. The argument for why these three really do predicate on
+           `store_id`, rather than merely containing the string the way the two `settings`
+           statements above do, is written beside the total. */
+        $this->assertSame(59, $scoped, 'statements naming store_id');
         $this->assertCount(51, $storeLess, 'statements naming store_id nowhere');
     }
 

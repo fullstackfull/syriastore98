@@ -5364,5 +5364,11 @@
     "Open the documentation centre": "Open the documentation centre",
     "Your storefront": "Your storefront",
     "Staff and permissions": "Staff and permissions",
-    "Your plan": "Your plan"
+    "Your plan": "Your plan",
+    "That fulfilment stage is not recognised.": "That fulfilment stage is not recognised.",
+    "Record each fulfilment stage in turn: an order is picked before it is packed.": "Record each fulfilment stage in turn: an order is picked before it is packed.",
+    "This order is already at that fulfilment stage.": "This order is already at that fulfilment stage.",
+    "This order is closed, so its fulfilment stage cannot be changed.": "This order is closed, so its fulfilment stage cannot be changed.",
+    "Not started": "Not started",
+    "Packed": "Packed"
 }

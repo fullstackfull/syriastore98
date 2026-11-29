@@ -5329,5 +5329,11 @@
     "Open the documentation centre": "افتح مركز التوثيق",
     "Your storefront": "واجهة متجرك",
     "Staff and permissions": "الموظّفون والصلاحيات",
-    "Your plan": "باقتك"
+    "Your plan": "باقتك",
+    "That fulfilment stage is not recognised.": "مرحلة التجهيز هذه غير معروفة.",
+    "Record each fulfilment stage in turn: an order is picked before it is packed.": "سجّل مراحل التجهيز بالتتابع: يتم تجهيز الطلب قبل تغليفه.",
+    "This order is already at that fulfilment stage.": "هذا الطلب في مرحلة التجهيز هذه بالفعل.",
+    "This order is closed, so its fulfilment stage cannot be changed.": "هذا الطلب مُغلق، لذا لا يمكن تغيير مرحلة تجهيزه.",
+    "Not started": "لم يبدأ",
+    "Packed": "تم التغليف"
 }
