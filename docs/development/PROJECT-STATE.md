@@ -13,7 +13,132 @@ branch name does not narrow it.
 > That was stale from 2026-11-22. The Phase 05 work it described is preserved below and in
 > `docs/development/phase-5/`; nothing has been removed.
 
-> ### NEXT EXECUTABLE ACTION (read this first — account transfer of 2026-11-28)
+> ### NEXT EXECUTABLE ACTION (read this first — account transfer of 2026-11-29)
+>
+> **THE TRANSFER VERIFICATION IS DONE, AND THE CANDIDATE WAS NOT GREEN.** That is the headline: the
+> previous account recorded that the consolidated gates had **not** been run after the last four
+> workstream merges (`ws/support2`, `ws/warehouse`, `ws/recover`, `ws/loyalty`). They have now been
+> run on the exact transferred candidate, and they found **four undeclared Feature failures**. None
+> was added to `.github/known-test-outcomes.json`; all four are fixed.
+>
+> #### WHERE THE WORK IS
+>
+> | | |
+> |---|---|
+> | Laravel candidate verified | **`040bae4b`** — confirmed byte-identical to the published HEAD, and `backup/int-checkpoint` is the same commit. All **40** `ws/*` branches present. |
+> | Laravel work branch | **`claude/youthful-heisenberg-02sy7g`**, fast-forwarded onto `040bae4b` (it was a strict ancestor, 879 commits behind — no history rewritten) |
+> | Flutter candidate verified | **`dac6cb6b`** — confirmed byte-identical; `intf/checkpoint` and `backup/intf-checkpoint` are the same commit |
+> | per-workstream branches this session | `ws/p7-pay` (GAP-380), `ws/p7-int` (gate fixes), `ws/p7-wh`, `ws/p7-ord`, `ws/p7-j48`, `ws/p7-j32`, `ws/p7-ord008` |
+>
+> **Nothing is pushed yet and no PR exists. No merge to `main` is authorised.**
+>
+> #### THE MEASURED GATE RESULT on `040bae4b`
+>
+> | gate | result |
+> |---|---|
+> | Unit | **7348 passed, 1 skipped** (75,969 assertions, 189s) — exit 0 |
+> | Contract | **64 passed** (276 assertions) — exit 0 |
+> | Feature | 14,410 passed, 1 skipped, **4 failed** (100,229 assertions, **2,550s**) — exit 1 |
+> | known-outcome gate | **FAILED**, correctly, on four undeclared failures |
+>
+> `CLAUDE.md` §3's three figures were stale by 586, 6 and ~1,900 and are corrected, with a note that
+> nothing asserts them.
+>
+> #### THE FOUR FAILURES, AND WHAT THEY WERE
+>
+> 1. **`CartScopesTest` — `forCustomer()` called with something other than the authenticated
+>    principal, at four sites. NOT a defect:** `ws/loyalty` brought a *second* `forCustomer()` on
+>    `LoyaltyBalance`/`LoyaltyReconciliation`, and the census was short by receiver. The loyalty
+>    readers take the store **explicitly**; `Cart`'s takes one id with the store from `StoreScope`,
+>    which is why its argument is the control. Allowed by **file + receiver + arguments** rather
+>    than by excluding the class, so a future `forCustomer($request->store_id, …)` is still caught —
+>    mutation-proved.
+> 2. **`merchant.announcements` was a DELIVERED SCREEN NO FILE NAMED.** SUPPORT-002's Laravel half
+>    had handler, view, feed service and tests all passing, and the only way in was to type the uri.
+>    Fixed with a real entry point (`x-ss.announcements-link` in the header, beside SUPPORT-002's own
+>    help link), **not** an allowance. No new translation key was needed.
+> 3. The same feature had **no entry point from outside itself** — "the KYC shape". Same fix.
+> 4. **`HostUtilityCensusPopulationTest`** — `platform.feature_control.index` and
+>    `platform.maintenance.index` (both `d4a9fed6a`, CTRL) were in the population undeclared. Now
+>    declared; the docblock's `26 − 7 = 19` went stale in the same edit and is now `28 − 9 = 19`.
+>
+> #### `GAP-380` IS FIXED, AND THE REVIEW FOUND FOUR FALSE CLAIMS IN THE WRITE-UP
+>
+> Owner approved "Guard both files" on 2026-11-29. `?? '[]'` on 12 reads in `PaymentService` and 12
+> in `PayUPaymentController`, reproducing `Utility::Setting()`'s own declared default. The required
+> independent review found **no defect in the code** and four in what was written around it — all
+> corrected. Three things a later session must not re-learn:
+>
+> - **The stock-loss window is NOT closed.** `decrementStockOrFail()` still runs before
+>   `DB::beginTransaction()`. `PaymentService` and `NMIPayController` are the only **two** order
+>   writers in `app/` with no give-back of either spelling, while `PaymentController` has
+>   `ssPreTransactionFailure` and seven gateway controllers have `ssStockGuardError` — **the remedy
+>   exists in this repository twice already.** `PreTransactionStockGiveBackTest` owns that record,
+>   and its figure of nine counts writers lacking `ssPreTransactionFailure`, **not** writers lacking
+>   compensation: seven of the nine do compensate.
+> - **The owner's fourth verification requirement — rollback on failure — is NOT verified.** The
+>   oversold-basket case is refused by `assertCartAvailable()`'s pre-flight and never reaches a
+>   decrement.
+> - **The census corrected a real error: TEN files carry `$settings['notification']`, not three.**
+>   `PaymentController` is a fourth file the register never censused and its 12 reads were *already*
+>   guarded, as were `ApiController::ordersave()`'s. `PayUPaymentController::getProductStatus()` is
+>   **unrouted dead code** (`F94`) and its guard is hygiene, not a live repair.
+>
+> #### FLUTTER — FIRST EXECUTION EVIDENCE THIS PROJECT HAS EVER HAD
+>
+> `flutter test`: **2144 passed, ~80 skipped, 0 failed, exit 0.** `flutter analyze`: **0 errors, 0
+> warnings.** **Both briefed SUPPORT-002 defects were REFUTED by execution** — `analyze` reports no
+> errors, so the "three non-existent `AppColor` entries" cannot exist, and the `growable: false` /
+> `RxList` hazard was already deliberately closed in the model. No fix was invented; the latent
+> hazard behind the second is now pinned by a mutation-proved test. `ar`/`en` are symmetric at 800
+> keys. Two pre-existing wrong tests were fixed.
+>
+> **EVERY FLUTTER CI GATE NOW PASSES ON THE PINNED SDK, verified by execution on 3.47.7** (Dart
+> 3.13.5, provisioned at `/opt/fl347`): `pub get --enforce-lockfile` **exit 0 with the lockfile
+> byte-identical** (`git diff --exit-code` 0 on `pubspec.lock`, `pubspec.yaml`, all four platform
+> registrant files and `ci.yml`; `git status --porcelain` empty — the registrant churn seen on
+> 3.50.1 is specific to that SDK); `flutter analyze --no-fatal-infos` **exit 0**; infos **248
+> against a ceiling of 248 — passing exactly, ceiling untouched**; `flutter test` **2144 passed, 0
+> failed**. So the committed lockfile is correct as it stands and no alternative SDK needs proposing.
+>
+> **AND THE TRANSFERRED FLUTTER CANDIDATE WAS RED ON BOTH BLOCKING GATES.** At `dac6cb6b` it
+> carried two test failures *and* a CI-fatal analyze warning. The dead `key` parameter fixed in
+> `159667e` was **not** a 3.50-only artefact: reverting it on 3.47.7 gives 249 issues and
+> `--no-fatal-infos` **exit 1**, so `unused_element_parameter` fires on the pinned SDK too and that
+> one warning was the whole failure. Both gates are green now.
+>
+> **Toolchain: the owner's decision is to keep the pin.** `ci.yml` pins `FLUTTER_VERSION: 3.47.7` with `INFO_CEILING: '248'`; 3.47.7 ships **Dart
+> 3.13.5**, which satisfies the lock's `>=3.11.0`. **453 − 205 = 248 exactly** — the ceiling is
+> right for a pre-`v3.47.0-0.0.pre` SDK and the whole overshoot on 3.50.1 is the
+> `material_ui`/`cupertino_ui` migration, approved as a **separate** technical-upgrade workstream
+> with its own regression tests, mobile builds and device evidence. Confirmed from both sides by
+> execution rather than subtraction: on 3.47.7 that family's count is **0** (it is a
+> post-`v3.47.0-0.0.pre` deprecation), and 221 style lints + 27 unrelated older deprecations = 248.
+> **Whoever takes that workstream must measure on the TARGET SDK** — those 205 sites are invisible
+> on 3.47.7, so the 248 ceiling is right for the pin and will need a deliberately re-measured value
+> the moment the pin moves past `v3.47.0-0.0.pre`. **Do not raise the ratchet,
+> weaken the lockfile gate or migrate Material to accommodate a newer SDK.** There is still **no
+> Android SDK here, so no mobile build or device evidence exists.**
+>
+> #### FOUR OWNER DECISIONS WERE TAKEN AND ARE RECORDED
+>
+> `GAP-380`, `J48` (mirror F257), `J32` (arm rules in repo), `ORD-008` (add stages additively) — all
+> approved 2026-11-29, **verbatim with their conditions**, in `OWNER-DECISION-PACKAGE.md`'s
+> "DECIDED 2026-11-29" block. **Do not re-ask them.** Read the three conditions repeated there: the
+> owner **refused** the assumption that unknown API status values are safely ignored, `J32` is
+> explicitly not a remediation of **#120**, and `J48`'s orphan-row disclosure is a deliverable.
+>
+> #### WHAT TO DO NEXT
+>
+> 1. **Re-run the full Feature gate and the known-outcome gate** once the in-flight workstreams land
+>    — it has not been re-run since the four fixes, so the clean set is *inferred, not measured*.
+> 2. Collect the in-flight workstreams: warehouse merchant UI (`P04-P4-02`'s missing door), the
+>    loyalty surface and metric (`P05-11`), `J48`, `J32`, `ORD-008`.
+> 3. Integrate as the **union**, never by taking one side — six confirmed losses are on the record.
+>
+> ---
+>
+> ### NEXT EXECUTABLE ACTION (account transfer of 2026-11-28 — SUPERSEDED by the 2026-11-29 block above, kept for history)
 >
 > **WHERE THE WORK IS. Everything is pushed; nothing lives only on this machine.**
 >
