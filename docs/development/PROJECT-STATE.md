@@ -136,6 +136,54 @@ branch name does not narrow it.
 >    loyalty surface and metric (`P05-11`), `J48`, `J32`, `ORD-008`.
 > 3. Integrate as the **union**, never by taking one side — six confirmed losses are on the record.
 >
+> #### THE REGISTER
+>
+> **The gap register is at 388 rows** — 185 in the original status schema and **203** in the
+> measured schema. `GAP-383`…`GAP-388` were raised on 2026-11-29: **three by the consolidated
+> gates** (`GAP-383` the loyalty `forCustomer()` census blind spot, `GAP-384` the unreachable
+> `merchant.announcements` screen, `GAP-385` the two undeclared CTRL operator routes — **two of
+> those three were blind spots in the CENSUSES, not defects in the code**, which is worth knowing
+> before reading a census failure as a regression) and **three carried out of the independent
+> review of the `GAP-380` fix** (`GAP-386` the pre-transaction stock-loss window, `GAP-387` the
+> shape-versus-absence residual, `GAP-388` the `isset()`/`?? '0'` divergence between two live
+> writers). `GAP-380` itself now reads CLOSED with its own census corrected in two ways.
+>
+> **`GAP-386`, `GAP-387` and `GAP-388` are all OPEN and all on the money path**, so all three are
+> the owner's. `GAP-386` is the one that matters most: the remedy exists in this repository twice
+> already, in `PaymentController` and in seven gateway controllers.
+>
+> #### THE 399-vs-379 REQUIREMENT DISCREPANCY IS RECONCILED — AND IT WAS NOT AN ERROR
+>
+> The transfer brief flagged that the matrix headline says one number and this handoff says another.
+> Measured on 2026-11-29, the two count **different populations**, and each is gate-asserted within
+> its own definition — which is why nothing had caught it: there was nothing to catch.
+>
+> | figure | what it actually counts | asserted by |
+> |---|---|---|
+> | **379** | matrix rows carrying a **per-requirement status** | `MasterPlanTraceabilityCountsTest` — summary table against the rows, headline against the table, in both directions |
+> | **380** | every `###` heading in the matrix = 379 **+ one declared AGGREGATE row** | measured here |
+> | **399** | "known requirements", counting that aggregate row's **constituents individually** = 379 + 20 | the same test, against this file and `CLAUDE.md` |
+>
+> The one aggregate row is **`P05-MKT-ANA` — "the eighteen recovered MKT and ANA decision IDs"**,
+> whose status reads `MEASURED, NONE VERIFIED COMPLETE`. That label is **outside** the controlled
+> vocabulary of eight **on purpose**: it is declared in the test's own `AGGREGATE_ROWS` with the
+> justification that the eighteen ids' individual texts were unavailable when the matrix was built
+> (gap-register category **R**), so they are held as one row rather than invented as eighteen. A row
+> that is a summary is deliberately not counted in the per-status totals.
+>
+> **So the arithmetic closes exactly:** 379 rows + **20** recovered ids with no row of their own
+> (the **18** in that aggregate row, plus `GAP-231` and `GAP-232`, found later by a census that had
+> missed them) = **399 known**; and 182 verified + 217 not = 399, where 217 is 197 unverified rows
+> plus those same 20.
+>
+> **WHAT THIS MEANS PRACTICALLY, because the numbers are the least important part:** the matrix
+> genuinely does **not** carry a per-requirement disposition for 20 approved requirements — 18 of
+> them invisible inside a single row. They are not lost (the register tracks them in category R) but
+> they cannot be counted, scheduled or closed individually until their texts are recovered or the
+> owner supplies them. **Do not "fix" this by splitting the aggregate row into eighteen invented
+> ones** — that is the failure `CLAUDE.md` §4.1 forbids, the three missing GOV/ARCH texts being the
+> standing example. Recover the texts, or record them as owner-owed.
+>
 > ---
 >
 > ### NEXT EXECUTABLE ACTION (account transfer of 2026-11-28 — SUPERSEDED by the 2026-11-29 block above, kept for history)
@@ -346,7 +394,7 @@ branch name does not narrow it.
 > report deferring something is not an owner deferral.**
 >
 > **Current figures (gate-enforced): 399 known requirements, 182 verified complete, 217 not.** The
-> register holds **382** rows. Remaining: NOT IMPLEMENTED 9, PARTIALLY IMPLEMENTED 121.
+> register holds **388** rows. Remaining: NOT IMPLEMENTED 9, PARTIALLY IMPLEMENTED 121.
 >
 > > **THE ROW COUNT WAS STALE AT 279 AND NOTHING ASSERTED IT — corrected 2026-11-26, and now
 > > gate-enforced.** The register's own header carries the figure and `GapRegisterConsistencyTest`
