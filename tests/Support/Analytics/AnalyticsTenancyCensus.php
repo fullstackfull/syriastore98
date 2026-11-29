@@ -163,6 +163,26 @@ final class AnalyticsTenancyCensus
         // The two screens the metric layer feeds.
         'app/Http/Controllers/MerchantAnalyticsController.php',
         'app/Http/Controllers/PlatformAnalyticsController.php',
+        /*
+         * ADDED 2026-11-29 BY THE CENSUS ITSELF, WHICH IS THE POINT OF ITS SECOND DIRECTION.
+         *
+         * Owner decision `J48` moved the operator dashboard's two ranking figures out of
+         * `HomeController::handleSuperAdmin()` and into
+         * `App\Support\Operator\OperatorPlanRankings`, which is in none of the `DIRECTORIES`
+         * below. `test_the_watch_list_covers_every_unscoped_model_these_files_read` then failed in
+         * its REVERSE direction -- *"NOT_WATCHED exempts PlanCoupon, PlanUserCoupon, which the
+         * censused files no longer read. Delete the entry."* -- which is exactly the failure that
+         * test exists for, arriving within minutes of the move.
+         *
+         * **THE FILE IS ADDED RATHER THAN THE TWO EXEMPTIONS DELETED**, and the difference matters.
+         * Deleting them would have made the census green by shrinking what it looks at: the screen
+         * still reads both models, so the record of why they are exempt would have been thrown away
+         * while the reads carried on one directory over. This file's own doctrine: *"An entry here
+         * is an exemption with a stated reason, which a reader can disagree with. An absence is a
+         * model nobody has looked at."* Adding the file keeps the population, and therefore the
+         * census's coverage, identical to what it was before the move.
+         */
+        'app/Support/Operator/OperatorPlanRankings.php',
     ];
 
     /**

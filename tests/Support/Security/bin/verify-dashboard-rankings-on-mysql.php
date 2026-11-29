@@ -23,6 +23,22 @@
  *      grouped or aggregated; `plan_id` is grouped and the other two are aggregates, so it should
  *      be legal -- but "should be" is the thing being tested.
  *
+ * WHAT THIS SCRIPT DOES **NOT** CHECK, SAID PLAINLY BECAUSE ITS COUPON QUERY IS A COPY OF THE
+ * RANKING'S SQL SHAPE AND NOT A CALL INTO THE SHIPPED CODE. It reproduces the `GROUP BY` and the
+ * `ORDER BY` on an aggregate alias, which is its subject and is unaffected by any predicate; it has
+ * never carried the ranking's inclusion rule. That was already true of `GAP-231`'s settled
+ * predicate and it is true of the existence predicate owner decision `J48` (2026-11-29) left in
+ * place, so **the coupon ranking measured here is not the one the screen computes** -- it omits
+ * `EXISTS (plan_orders.order_id = plan_user_coupons.order)`. The plan half DOES call
+ * `Plan::most_purchese_plan()` and is therefore the shipped figure.
+ *
+ * Dated 2026-11-29 rather than silently corrected, because the omission does not weaken the subject
+ * and rewriting a MySQL-only script that cannot be executed in the environment this was written in
+ * would be an unverified change. The rule itself is driven through
+ * `App\Support\Operator\OperatorPlanRankings` by
+ * `tests/Support/Security/bin/measure-j48-ranking-rule.php` beside this file, which runs its SQLite
+ * half with no server reachable and names the MySQL half as not measured.
+ *
  * `ONLY_FULL_GROUP_BY` IS SET EXPLICITLY AND THAT IS THE POINT. MySQL 8 enables it by default;
  * MariaDB does not. A probe on a MariaDB default would pass without exercising the restriction and
  * would be worthless as evidence about production. The mode is set on the session and asserted

@@ -76,7 +76,7 @@ Engineering may not answer any of these, by the standing rule at the top of this
 
 | | the question | measured |
 |---|---|---|
-| `J48` | **What do the operator's two ranking cards count — purchases, or paid purchases?** `Popular Coupon` and `Popular Plan` were narrowed to settled purchases on engineering's reading of an argument. **No approved text defines either metric.** | one fixture, 5 coupons, 30 redemptions, MariaDB at the production collation **and** SQLite, 16 checks 0 failed: the card prints a **different coupon**, the leader's count goes **12 → 5**, and **all five change position**. One coupon with 7 redemptions **disappears**, because its rows name no existing order — a second, larger exclusion than "unpaid", which nothing on the screen distinguishes. |
+| `J48` **DECIDED 2026-11-29 — Mirror F257; landed, see the entry** | **What do the operator's two ranking cards count — purchases, or paid purchases?** `Popular Coupon` and `Popular Plan` were narrowed to settled purchases on engineering's reading of an argument. **No approved text defines either metric.** | one fixture, 5 coupons, 30 redemptions, MariaDB at the production collation **and** SQLite, 16 checks 0 failed: the card prints a **different coupon**, the leader's count goes **12 → 5**, and **all five change position**. One coupon with 7 redemptions **disappears**, because its rows name no existing order — a second, larger exclusion than "unpaid", which nothing on the screen distinguishes. |
 | `J24` | a caveat on eleven merchant surfaces overstates its own risk by a thousandfold | |
 | `J26` | a field the Flutter app receives is permanently null, and its column does not exist | |
 
@@ -1175,6 +1175,25 @@ real dashboard, order list or product form.
 Raised by asking the question the owner directed: *has this metric's business meaning changed without owner approval?* The answer is **yes, and no approved text defines it in either direction** — so the entry below is the decision, and the five tests encoding the previous rule are **deliberately red** rather than rewritten to match an unapproved one.
 
 ### J48 — `ADM-001` / `GAP-231`: what do the operator's two ranking cards count — purchases, or paid purchases?
+
+> **DECIDED 2026-11-29 — "Approve Mirror F257."** *Exclude cancelled orders while retaining valid
+> orders regardless of payment status. Apply the equivalent documented eligibility rule to Popular
+> Plan purchases without inventing subscription states. Disclose excluded orphan records clearly
+> rather than silently dropping them.*
+>
+> **Landed.** `GAP-231`'s narrowing is reversed on both cards; `plan_orders` has **no** cancellation
+> state (measured — not a column, and not one of the eight `payment_status` spellings the
+> application writes), so the ruled exclusion is declared and applies to nothing, with a tripwire
+> test for the day one arrives. The orphan redemptions — the only exclusion that remains — are now
+> printed on the screen **as a count**, in Arabic and English. Both cards have documented definitions
+> for the first time: `PHASE-05-METRIC-DEFINITIONS.md` §17 and §18. The two contradicting test files
+> are reconciled, the one encoding the overruled rule rewritten case for case rather than deleted.
+> Full record: `docs/development/phase-6/PHASE-06-POPULAR-COUPON-METRIC-RECONCILIATION.md` §10.
+>
+> **Still open, and deliberately not decided by this ruling:** `D-N31` (the same question about the
+> *Top Selling Store* panel beside these cards), the absence of a stated period on either ranking,
+> and the unfiltered `plan_coupons.is_active` / `plans.is_disable`. The rows below are the evidence
+> the decision was taken on and are left as they were written.
 
 `Popular Coupon` and `Popular Plan` on `/dashboard` were changed on 2026-11-26 to rank on
 **settled** purchases only. Before that they ranked on every row. **No approved text defines
