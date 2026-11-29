@@ -5329,5 +5329,7 @@
     "Open the documentation centre": "افتح مركز التوثيق",
     "Your storefront": "واجهة متجرك",
     "Staff and permissions": "الموظّفون والصلاحيات",
-    "Your plan": "باقتك"
+    "Your plan": "باقتك",
+    "Loyalty point movements are recorded only from the date shown; earlier movements are not included and are not reconstructed.": "لا تُسجَّل حركات نقاط الولاء إلا من التاريخ المعروض؛ الحركات الأقدم غير مشمولة ولا يُعاد بناؤها.",
+    "Where points were spent on an order that also earned points, only the net change was recorded, so those movements are left out of points awarded and the points spent cannot be stated.": "عندما تُستخدَم نقاط على طلب يمنح نقاطًا أيضًا، لا يُسجَّل سوى صافي التغيير، لذلك تُستثنى هذه الحركات من النقاط الممنوحة ولا يمكن بيان النقاط المستخدمة."
 }

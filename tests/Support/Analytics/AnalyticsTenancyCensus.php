@@ -199,6 +199,13 @@ final class AnalyticsTenancyCensus
            strongest case: it is the very table `CouponRedemption` sums for the coupon-discount tile
            a merchant reads on `/analytics`. */
         'OrderCouponDetail', 'OrderTaxDetail', 'OrderBillingDetail', 'Tax', 'Shipping',
+        /* THE LOYALTY POINT LOG (`P05-11` / §17, added 2026-11-29 with `LoyaltyPointActivity`).
+           Absent from `scoped_models` and carrying no `StoreScope` at all, so it adds no predicate
+           for any principal -- and `customers.id` values repeat across tenants in this shared
+           database, so a `customer_id`-only read of it is a cross-tenant read. It is also
+           money-adjacent: a loyalty balance becomes a checkout discount. The completeness arm of
+           this census is what asked for the entry rather than anybody remembering. */
+        'LoyaltyPointTransaction',
     ];
 
     /**

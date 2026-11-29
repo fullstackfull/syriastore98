@@ -274,6 +274,43 @@ final class MetricCaveat
      */
     public const EXCLUDES_PAYMENT_FEES = 'excludes_payment_fees';
 
+    /**
+     * Section 17. `loyalty_point_transactions` has one migration and no backfill, and it is written
+     * only by `CustomerLoyaltyPointObserver` -- which can only write while the vendored
+     * `customers.total_club_point` column exists. So there is a day before which the log holds
+     * nothing for a store, and a figure read over a window reaching back past it is short by
+     * however many movements happened first.
+     *
+     * NO DATE IS CARRIED BY THE KEY, for the reason `ENTITLEMENT_RECORD_INCOMPLETE` gives of itself:
+     * `notes()['observed_from']` is measured per store and self-adjusting, where a hard-coded
+     * cut-over would go stale and would say nothing about a store that installed the programme years
+     * after another. Qualifying and NOT blocking: "this figure is right, and here is where it
+     * starts" is a different statement from "this figure cannot be trusted".
+     */
+    public const LOYALTY_LOG_COVERAGE = 'loyalty_log_coverage';
+
+    /**
+     * Section 17, and the one claim this layer makes about the vendored module's arithmetic.
+     *
+     * MEASURED IN `AddRewardClubPointLis`: on the redemption branch it sets
+     * `$totalClubPoint = $orderClubPoint` -- it **replaces** the balance with that order's fresh
+     * award instead of debiting the spend -- so one `Customer::save()` carries a redemption AND an
+     * award and `CustomerLoyaltyPointObserver` can observe only their NET. That observer's own
+     * docblock states the consequence: a customer at 500 who redeems and earns 10 is logged as
+     * `redeem -490`, one at 5 who does the same is logged as `earn +5`.
+     *
+     * So for such a movement neither gross quantity exists in the log. `LoyaltyPointActivity`
+     * excludes those movements from points awarded and reports them by count; gross points redeemed
+     * is reported as **not derivable** rather than inferred, per §17. Separating them would require
+     * re-deriving the module's own arithmetic from the store's settings, which is the second copy of
+     * a vendored decision this project refuses.
+     *
+     * IT DEFINES NOTHING AND CHANGES NO VALUE, which is why it needs no owner decision: it states
+     * that a quantity is absent from the record. Writing a reconstruction of it would need a rule,
+     * and that rule would be the owner's.
+     */
+    public const LOYALTY_REDEMPTION_NOT_SEPARABLE = 'loyalty_redemption_not_separable';
+
     private const MESSAGES = [
         self::COST_UNKNOWN => 'Cost price was not recorded for some orders, so margin is overstated for those rows.',
         self::EXCLUDES_SHIPPING_AND_TAX => 'Margin excludes shipping and tax.',
@@ -290,6 +327,8 @@ final class MetricCaveat
         self::CURRENCY_UNRECORDED => 'Some of these orders predate currency recording and are counted in your store\'s currency.',
         self::ENTITLEMENT_RECORD_INCOMPLETE => 'Some orders in this period have no financial record, so they are not included in this figure.',
         self::UNIDENTIFIED_CUSTOMERS_EXCLUDED => 'Orders with no customer attached are not counted: they cannot be matched to a returning shopper.',
+        self::LOYALTY_LOG_COVERAGE => 'Loyalty point movements are recorded only from the date shown; earlier movements are not included and are not reconstructed.',
+        self::LOYALTY_REDEMPTION_NOT_SEPARABLE => 'Where points were spent on an order that also earned points, only the net change was recorded, so those movements are left out of points awarded and the points spent cannot be stated.',
     ];
 
     /**
