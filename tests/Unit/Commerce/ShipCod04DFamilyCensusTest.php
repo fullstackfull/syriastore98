@@ -168,7 +168,44 @@ final class ShipCod04DFamilyCensusTest extends TestCase
          */
         $declaredWarehouseTables = ['product_warehouse_stock', 'warehouses'];
 
-        $suspects = array_values(array_diff($suspects, $declaredWarehouseTables));
+        /*
+         * DECLARED 2026-11-29 (`ORD-008`, the owner's decision of the same day). It matches the
+         * predicate on `fulfil`, and THE WHOLE RECONCILIATION ABOVE WAS RE-READ BEFORE IT WAS
+         * DECLARED, which is what this test's own message asks for. It changes nothing in this
+         * family, and each clause is the reason rather than a reassurance:
+         *
+         *   - IT IS NOT A SHIPMENT ENTITY AND CANNOT BECOME ONE BY DEGREE. The table is UNIQUE on
+         *     `(store_id, order_id)` -- one current stage per ORDER, by construction -- so it
+         *     cannot represent two parts of one order. Bullet 3's partial-shipment half therefore
+         *     still has NO mechanism, and reading this table as one would be marking partial
+         *     shipments delivered on the strength of a per-order column, which is the exact error
+         *     the warehouse declaration above warns about.
+         *   - IT CARRIES NO CARRIER, TRACKING OR COST COLUMN. Its columns are `store_id`,
+         *     `order_id`, `stage`, `warehouse_id`, `picked_at`, `packed_at`, `recorded_by` and the
+         *     timestamps. So bullet 4 is untouched; `zid_orders.parcel_tracking` is still the only
+         *     tracking column in the schema and still belongs to a channel table.
+         *   - NOTHING SPLITS AN ORDER, so bullet 5 (one unified invoice) is still vacuously held
+         *     for the reason it always was, and bullet 6's shipment-split cause is still
+         *     UNREACHABLE rather than satisfied.
+         *   - IT TOUCHES NO STOCK AND NO MONEY. `App\Services\OrderFulfilment` writes only this
+         *     table -- asserted on the whole `orders` row, byte for byte, by
+         *     `Ord008FulfilmentStageRecordTest::test_recording_a_stage_writes_nothing_to_delivered_status`
+         *     -- so bullet 6's "duplicate stock deduction" half is unaffected and the oversell
+         *     control is still `ProductStockService`'s conditional UPDATE.
+         *   - AND IT IS NOT BULLET 1, 2 OR 10 EITHER: it records what the merchant's own warehouse
+         *     did, names no delivery company, and adds no carrier dimension to any report.
+         *
+         * What it IS: `ORD-003`'s fourth dimension (التجهيز), which `OrderStateDimensions` records
+         * as having had no representation in the schema at all. That is section 04-C's business,
+         * not 04-D's.
+         */
+        $declaredFulfilmentStageTables = ['order_fulfilment_stages'];
+
+        $suspects = array_values(array_diff(
+            $suspects,
+            $declaredWarehouseTables,
+            $declaredFulfilmentStageTables
+        ));
 
         $this->assertSame([], $suspects, sprintf(
             'bullet 3 asks for partial SHIPMENTS and bullet 4 for tracking/cost/carrier PER '

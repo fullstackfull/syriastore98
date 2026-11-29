@@ -211,11 +211,26 @@ class BuilderRawQueryVisibilityTest extends TestCase
                file with their predicates and their tables beside
                `RawQueryTenancyInventoryTest`'s own per-directory assertion. The codebase changed;
                this instrument did not. */
-            ['app' => 278, 'packages' => 45],
+            /* 278 -> 281 on 2026-11-29 [`ORD-008`], AND THIS FILE'S OWN RULE WAS FOLLOWED
+               RATHER THAN QUOTED, exactly as the note above it records: the message below says
+               "do NOT adjust this to match: find out which census changed", so the three
+               statements were located and read BEFORE this figure moved. They are the stage read,
+               the `upsert()` and the `delete()` of `app/Services/OrderFulfilment.php` (the
+               picked/packed fulfilment stage), every one naming `store_id` as a predicate or as a
+               key column and conflict target, and `ServiceLayerRawQueryInventoryTest` carries the
+               scoped/store-less split (+3 scoped, store-less unchanged at 51). The codebase
+               changed; this instrument did not.
+
+               RELEVANT TO THIS FILE'S OWN SUBJECT TOO: none of the three is builder-raw. They are
+               plain `where`/`first`/`upsert`/`delete` calls with bound parameters, and that file
+               contains no `DB::raw`, `selectRaw`, `whereRaw`, `havingRaw` or `orderByRaw` at all,
+               so the invisible-site count below does not move and no new dynamic fragment needs
+               declaring. */
+            ['app' => 281, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight, '
-            . 'whose assertion is `[app => 272, packages => 45]`. A disagreement means one of the '
+            . 'whose assertion is `[app => 281, packages => 45]`. A disagreement means one of the '
             . 'two moved, and the blind-spot figures below are measured against nothing until it is '
             . 'resolved. Do NOT adjust this to match: find out which census changed.'
         );
