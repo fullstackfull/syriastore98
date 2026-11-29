@@ -37,7 +37,7 @@ namespace App\Support\Orders;
  *
  *     lib/view/new_widgets/order_status_badge.dart
  *       getOrderLabel(int)   default: -> 'status_unrecognised'.tr
- *       getStatusConfig(int) default: -> a neutral grey Icons.info_outline badge
+ *       getOrderConfig(int)  default: -> a neutral grey Icons.info_outline badge
  *       getOrderName(int)    default: -> the literal 'Unknown'
  *       the status picker is `const statusIds = [0, 1, 2, 3, 4, 5, 6]` (payment_status_bottom_sheet)
  *
@@ -61,8 +61,18 @@ namespace App\Support\Orders;
  *
  * `OrderStateDimensions`'s docblock states the measurement in capitals: **"NOT ONE OF THE NINE IS A
  * FULFILMENT STATE. `ORD-003`'s fourth dimension, التجهيز, has no representation anywhere in the
- * schema — not a value, not a column."** This is that representation. It is additive in the
- * strongest available sense:
+ * schema — not a value, not a column."** This is that representation.
+ *
+ * **AND THAT CLASS STILL ANSWERS `UNKNOWN` FOR THE FULFILMENT DIMENSION, WHICH IS NOT AN
+ * OVERSIGHT.** Its projection takes the RAW column values and nothing else, deliberately — its
+ * own docblock gives the reason, that `Order` is `Cachable` and a projection needing a database
+ * would serve stale rows — so it CANNOT read this table without either a new parameter or a query
+ * it was built to avoid. Connecting the two is a design question rather than a line of wiring, and
+ * `Ord003StateDimensionsTest` pins the current answer. Until somebody takes that decision the
+ * schema has the dimension and that projection does not report it; saying so here is cheaper than
+ * a reader inferring otherwise from the paragraph above.
+ *
+ * It is additive in the strongest available sense:
  *
  *   - **`orders.delivered_status` IS NEVER WRITTEN BY THIS WORKFLOW.** Not set, not normalised, not
  *     read-then-rewritten. An order in the `picked` or `packed` stage reports the value it already

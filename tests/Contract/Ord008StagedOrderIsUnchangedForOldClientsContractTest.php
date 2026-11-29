@@ -248,6 +248,70 @@ class Ord008StagedOrderIsUnchangedForOldClientsContractTest extends SecurityTest
         }
     }
 
+    public function test_another_stores_merchant_cannot_read_the_stage_through_the_api(): void
+    {
+        /*
+         * THE CROSS-TENANT ATTEMPT ON THE SURFACE THIS SLICE CHANGED. `ViewOrder` is an EXISTING
+         * handler and `resolveOwnedStore()` is its existing control, so the question is not whether
+         * that control works but whether the three new keys can be reached around it — a new field
+         * on a guarded handler is not guarded by implication, which is the property
+         * `OrderDocumentAccessGuard`'s own TARGETS note exists to preserve.
+         *
+         * BOTH SPELLINGS OF THE ATTEMPT, because they fail at different checks and a test that
+         * drove only one would leave the other unmeasured: naming the OTHER store's id (refused by
+         * `resolveOwnedStore`) and naming one's OWN store with the other store's ORDER id (refused
+         * by the `where('store_id', ...)` on the order lookup).
+         */
+        [$merchantA, $storeA] = $this->makeTenant();
+        $this->grantPermission(User::find($merchantA->id), 'Manage Order');
+        $this->assertCurrencyRatesIsMigrated();
+
+        [$merchantB, $storeB] = $this->makeTenant();
+        $this->grantPermission(User::find($merchantB->id), 'Manage Order');
+
+        $orderB = $this->orderIn($storeB, FulfilmentStateMachine::STATE_CONFIRMED);
+        app(OrderFulfilment::class)->record($storeB->id, $orderB->id, FulfilmentStage::PACKED, $merchantB->id);
+
+        /* THE PREMISE: there really is a stage to leak. */
+        $this->assertSame(
+            FulfilmentStage::PACKED,
+            app(OrderFulfilment::class)->stageFor($storeB->id, $orderB->id)
+        );
+
+        $token = User::find($merchantA->id)->createToken('auth_token')->plainTextToken;
+
+        foreach ([
+            'naming store B' => '/api/admin/vieworder?store_id=' . $storeB->id . '&order_id=' . $orderB->id,
+            'naming store A with B\'s order' => '/api/admin/vieworder?store_id=' . $storeA->id . '&order_id=' . $orderB->id,
+        ] as $how => $uri) {
+            $response = $this->withHeader('Authorization', 'Bearer ' . $token)->getJson($uri);
+
+            /*
+             * `ApiResponser::error()` answers HTTP **200** with `{status: 0}`, so the REFUSAL is
+             * the `status` field and never the status code — and a 401 would force the shipped app
+             * to clear its session, which is why none of these paths may answer one.
+             */
+            $this->assertSame(200, $response->getStatusCode(), $how);
+            $this->assertNotSame(
+                1,
+                (int) $response->json('status'),
+                $how . ': another store\'s order detail was served'
+            );
+            $this->assertStringNotContainsString(
+                FulfilmentStage::PACKED,
+                (string) $response->getContent(),
+                $how . ': the fulfilment stage leaked even though the order did not'
+            );
+        }
+
+        /* AND THE CONTROL, so the refusals above are the predicate and not a broken endpoint. */
+        $own = $this->orderIn($storeA, FulfilmentStateMachine::STATE_CONFIRMED);
+        $this->assertSame(
+            FulfilmentStage::NOT_STARTED,
+            $this->viewOrder($merchantA, $storeA, $own)['fulfilment_stage']
+        );
+    }
+
     /*
     |--------------------------------------------------------------------------
     | Fixture

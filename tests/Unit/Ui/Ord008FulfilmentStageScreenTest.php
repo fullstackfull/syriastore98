@@ -77,6 +77,24 @@ class Ord008FulfilmentStageScreenTest extends TestCase
         $this->assertStringContainsString('data-ss-fulfilment-stage="packed"', $html);
         $this->assertStringContainsString('data-ss-fulfilment-stage="not_started"', $html);
         $this->assertStringNotContainsString('data-ss-fulfilment-stage="picked"', $html);
+
+        /*
+         * AND THE FORWARD STEP LEADS. `FulfilmentStage::targetsFrom()` answers in SEQUENCE order,
+         * which out of `picked` is `[not_started, packed]` — so without the card's own reorder the
+         * secondary "Undo picking" was drawn BEFORE the primary "Mark as packed". Seen on the
+         * rendered card rather than reasoned about, and pinned here because the ordering is
+         * invisible to every other assertion in this file.
+         */
+        $this->assertLessThan(
+            strpos($html, 'data-ss-fulfilment-stage="not_started"'),
+            strpos($html, 'data-ss-fulfilment-stage="packed"'),
+            'the undo is drawn before the step a merchant came to take'
+        );
+        $this->assertLessThan(
+            strpos($html, 'ss-btn--secondary'),
+            strpos($html, 'ss-btn--primary'),
+            'and the primary tone follows the forward control, so the two cannot drift apart'
+        );
     }
 
     public function test_a_packed_order_offers_only_the_undo(): void

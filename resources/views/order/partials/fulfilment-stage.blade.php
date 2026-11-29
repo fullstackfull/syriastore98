@@ -148,8 +148,33 @@
                     </div>
                 @endif
 
+                @php
+                    /*
+                     * THE FORWARD STEP FIRST, AND THE MACHINE IS NOT ASKED TO CARE.
+                     *
+                     * `FulfilmentStage::targetsFrom()` answers in SEQUENCE order, which is the
+                     * right contract for a predicate -- a reader can lay it beside the sequence --
+                     * and out of `picked` that is `[not_started, packed]`, so the card drew "Undo
+                     * picking" before the primary "Mark as packed". Seen on the rendered card, not
+                     * reasoned about. The leading control should be the one a merchant came to
+                     * press, so the ORDER is a presentation decision and is taken here rather than
+                     * by widening the machine's contract into one about screens.
+                     */
+                    $ssForward = [];
+                    $ssBackward = [];
+
+                    foreach ($ssFulfilmentTargets as $ssTarget) {
+                        if ($ssCurrentPosition !== null && $ssStage::positionOf($ssTarget) > $ssCurrentPosition) {
+                            $ssForward[] = $ssTarget;
+                        } else {
+                            $ssBackward[] = $ssTarget;
+                        }
+                    }
+
+                    $ssOrderedTargets = array_merge($ssForward, $ssBackward);
+                @endphp
                 <div class="d-flex flex-wrap gap-2">
-                    @foreach ($ssFulfilmentTargets as $ssTarget)
+                    @foreach ($ssOrderedTargets as $ssTarget)
                         @php
                             $ssTargetPosition = $ssStage::positionOf($ssTarget);
                             $ssIsForward = $ssCurrentPosition !== null && $ssTargetPosition > $ssCurrentPosition;
