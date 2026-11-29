@@ -1004,7 +1004,68 @@ public function store(Request $request)
                     && \App\Services\OrderReplacement::eligibility($ssOrderModel)
                         === \App\Services\OrderReplacement::REPLACED;
 
-                return view('order.view', compact('order', 'store', 'order_notes', 'deliveryboys', 'orderSource', 'ssCanReplaceOrder'));
+                /*
+                 * ORD-008 — THE FULFILMENT STAGE, AND THE STEPS THIS MERCHANT MAY TAKE FROM IT.
+                 *
+                 * THE WHOLE POINT OF COMPUTING THE TARGETS HERE IS THAT THE SCREEN CANNOT OFFER A
+                 * MOVE THE DOOR THEN REFUSES. `P4-F033` found that exact defect on THIS page: the
+                 * status menu was five hand-written lists of `delivered_status` integers and four
+                 * of its controls could only ever answer with a refusal.
+                 * `FulfilmentStage::targetsFrom()` derives the list from the door's own
+                 * `refusalFor()`, so narrowing the rules narrows the buttons.
+                 *
+                 * AUTHORIZATION IS ASKED SEPARATELY AND IS THE CALLER'S QUESTION, exactly as
+                 * `$ssCanReplaceOrder` above: a merchant who may not change this order's state must
+                 * see no control whatever the order's eligibility. The door re-checks it; this is
+                 * an affordance, never the control — a view that decided authorisation would be the
+                 * defect rather than the fix.
+                 *
+                 * THE STORE COMES FROM THE ORDER, never from `getCurrentStore()`: the operator
+                 * legitimately opens another store's order (the operator limb is first in both
+                 * `mayUseOrderScreen()` and `OrderDocumentAccessGuard`), so scoping this read to
+                 * the caller would show that principal "not started" for a parcel the warehouse has
+                 * already packed. The same argument `$orderSource` above records.
+                 *
+                 * Computed here rather than in Blade because it is two queries, and a query in a
+                 * view is how an N+1 reaches a list later.
+                 */
+                $ssFulfilmentAvailable = \App\Services\OrderFulfilment::available();
+                $ssFulfilmentRow = null;
+                $ssFulfilmentStage = \App\Support\Orders\FulfilmentStage::NOT_STARTED;
+                $ssFulfilmentTargets = [];
+                $ssFulfilmentWarehouses = [];
+
+                if ($ssFulfilmentAvailable && $ssOrderModel !== null) {
+                    $ssFulfilment = app(\App\Services\OrderFulfilment::class);
+
+                    $ssFulfilmentRow = $ssFulfilment->rowFor($ssOrderModel->store_id, $ssOrderModel->id);
+                    $ssFulfilmentStage = $ssFulfilment->stageFor($ssOrderModel->store_id, $ssOrderModel->id);
+
+                    if (\Illuminate\Support\Facades\Gate::allows('updateStatus', $ssOrderModel)) {
+                        $ssFulfilmentTargets = \App\Support\Orders\FulfilmentStage::targetsFrom(
+                            $ssFulfilmentStage,
+                            $ssOrderModel->delivered_status
+                        );
+
+                        /*
+                         * THE MULTI-WAREHOUSE COORDINATION POINT ON THE SCREEN. Read through
+                         * `WarehouseInventory::warehousesFor()` — that workstream's own
+                         * store-scoped reader — so this page shows the same set its own screens do
+                         * and cannot drift into a second idea of whose warehouses these are. Empty
+                         * where the warehouse tables are not installed, and the picker is then not
+                         * drawn at all.
+                         */
+                        $ssFulfilmentWarehouses = \App\Services\WarehouseInventory::warehousesFor(
+                            (int) $ssOrderModel->store_id
+                        );
+                    }
+                }
+
+                return view('order.view', compact(
+                    'order', 'store', 'order_notes', 'deliveryboys', 'orderSource', 'ssCanReplaceOrder',
+                    'ssFulfilmentAvailable', 'ssFulfilmentRow', 'ssFulfilmentStage',
+                    'ssFulfilmentTargets', 'ssFulfilmentWarehouses'
+                ));
             } catch (DecryptException $e) {
                 return redirect()->back()->with('error', __('Something was wrong.'));
             } catch (\Exception $e) {

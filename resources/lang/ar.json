@@ -5338,5 +5338,15 @@
     "Packed": "تم التغليف",
     "Fulfilment stages are not available on this installation yet.": "مراحل التجهيز غير متاحة في هذا التثبيت بعد.",
     "The fulfilment stage could not be recorded. Nothing was changed.": "لم يتم تسجيل مرحلة التجهيز. لم يتغيّر شيء.",
-    "Fulfilment stage updated.": "تم تحديث مرحلة التجهيز."
+    "Fulfilment stage updated.": "تم تحديث مرحلة التجهيز.",
+    "Fulfilment stage": "مرحلة التجهيز",
+    "Picking and packing are recorded here. They do not change the order status.": "يُسجَّل التجهيز والتغليف هنا، ولا يغيّران حالة الطلب.",
+    "Mark as picked": "تحديد كمُجهَّز",
+    "Mark as packed": "تحديد كمُغلَّف",
+    "Reopen the parcel": "إعادة فتح الطرد",
+    "Undo picking": "التراجع عن التجهيز",
+    "Picked from": "جُهِّز من",
+    "Recorded with the pick, so you can see which warehouse the parcel came from.": "يُسجَّل مع التجهيز، لتعرف المستودع الذي خرج منه الطرد.",
+    "You do not have permission to change this order's fulfilment stage.": "لا تملك صلاحية تغيير مرحلة تجهيز هذا الطلب.",
+    "Default": "الافتراضي"
 }

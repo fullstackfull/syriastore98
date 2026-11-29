@@ -5373,5 +5373,15 @@
     "Packed": "Packed",
     "Fulfilment stages are not available on this installation yet.": "Fulfilment stages are not available on this installation yet.",
     "The fulfilment stage could not be recorded. Nothing was changed.": "The fulfilment stage could not be recorded. Nothing was changed.",
-    "Fulfilment stage updated.": "Fulfilment stage updated."
+    "Fulfilment stage updated.": "Fulfilment stage updated.",
+    "Fulfilment stage": "Fulfilment stage",
+    "Picking and packing are recorded here. They do not change the order status.": "Picking and packing are recorded here. They do not change the order status.",
+    "Mark as picked": "Mark as picked",
+    "Mark as packed": "Mark as packed",
+    "Reopen the parcel": "Reopen the parcel",
+    "Undo picking": "Undo picking",
+    "Picked from": "Picked from",
+    "Recorded with the pick, so you can see which warehouse the parcel came from.": "Recorded with the pick, so you can see which warehouse the parcel came from.",
+    "You do not have permission to change this order's fulfilment stage.": "You do not have permission to change this order's fulfilment stage.",
+    "Default": "Default"
 }

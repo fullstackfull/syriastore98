@@ -747,6 +747,27 @@ class="text-start ps-3"><b>{{ order_currency_format_with_sym($order['coupon_pric
                     @stack('OrderPartialPaymentView')
                 </div>
                 <div class="col-xxl-5">
+                    {{--
+                        ORD-008 (GAP-185) — THE PICKING AND PACKING STAGE, ABOVE THE ORDER NOTES.
+
+                        THIS IS THE NAVIGATION, and there is deliberately no screen of its own: the
+                        parcel, the picking list, the shipping label, the invoice and the status
+                        menu are all already on this page, so a merchant picking and packing is
+                        standing here. The project's own standard is that *"an unreachable screen
+                        ... is not complete product delivery"*, and the packing DOCUMENT was exactly
+                        that until a link was added a few lines above — built, guarded, tested, and
+                        named by nothing.
+
+                        NOT behind `@permission`, unlike the Order Notes card below it. The CARD is
+                        readable by anyone who may open this screen, because a packer holding `Show
+                        Order` needs to see where the parcel is; the CONTROLS are drawn only from
+                        `$ssFulfilmentTargets`, which `OrderController::order_view()` leaves empty
+                        for a caller the `updateStatus` policy refuses. A Laratrust `@permission`
+                        here would also be the wrong gate: it answers nothing about WHICH store's
+                        order this is, and `Order` is not in `config/tenancy.php`'s `scoped_models`.
+                    --}}
+                    @include('order.partials.fulfilment-stage')
+
                     @permission('Manage Order Note')
                     <div class="ss-card p-0">
                         <div class="ss-card__header d-flex justify-content-between pb-0">
