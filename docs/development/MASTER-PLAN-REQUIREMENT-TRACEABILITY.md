@@ -27,10 +27,10 @@
 
 ## Totals
 
-**379 requirements recovered. 182 VERIFIED COMPLETE. 197 are not.**
+**379 requirements recovered. 183 VERIFIED COMPLETE. 196 are not.**
 
 **Plus 20 recovered on 2026-11-16** and held in the gap register at `COVERAGE NOT ASSESSED`, so the
-project-wide figure is **399 known requirements, 182 verified complete, 217 not.** *(181/189 until 2026-11-26, when `P05-24` was promoted.)* It read 368/198
+project-wide figure is **399 known requirements, 183 verified complete, 216 not.** *(181/189 until 2026-11-26, when `P05-24` was promoted.)* It read 368/198
 until 2026-11-24, when `ADM-001` (the platform command dashboard) and `ADM-002` (Store 360°) were
 found tracked nowhere and became `GAP-231`/`GAP-232`: the 2026-11-16 recovery carried twenty
 never-tracked requirements, not the eighteen first counted.
@@ -197,8 +197,8 @@ against a pre-reorganization original.
 
 | status | count |
 |---|---|
-| VERIFIED COMPLETE | **182** |
-| PARTIALLY IMPLEMENTED | **121** |
+| VERIFIED COMPLETE | **183** |
+| PARTIALLY IMPLEMENTED | **120** |
 | NOT IMPLEMENTED | **9** |
 | IMPLEMENTED - VERIFICATION INCOMPLETE | **26** |
 | OWNER-APPROVED DEFERRED | **17** |
@@ -212,7 +212,7 @@ against a pre-reorganization original.
 | 02 Merchant Experience | 114 | 100 | **14** |
 | 2.5 Premium Merchant Experience | 52 | 29 | **23** |
 | 03 Storefront, Themes, Official Website and Documentation (M | 38 | 14 | **24** |
-| 04 Commerce (P4-0 .. P4-9) | 48 | 18 | **30** |
+| 04 Commerce (P4-0 .. P4-9) | 48 | 19 | **29** |
 | 05 Marketing & Analytics AND 06 SaaS & Premium Super Admin | 57 | 3 | **54** |
 
 ---
@@ -4236,16 +4236,17 @@ against a pre-reorganization original.
 
 ### `P04-EV-01` — MySQL-specific verification
 
-**Status: PARTIALLY IMPLEMENTED**
+**Status: VERIFIED COMPLETE** *(2026-11-29, by execution on MariaDB 10.11.14)*
 
 - **Requirement (original wording / faithful reference):** Schema- and money-sensitive behaviour must be verified on real MySQL, because 'SQLite's type affinity hides real MySQL defects — that is how P01-SEC-13 survived'.
 - **Source:** `CLAUDE.md §3; PHASE-04-FINAL-REPORT.md §7 'What the gates do not prove'`
 - **Expected behaviour:** Phase 04's money arithmetic (coupon allocation, tax jurisdiction, refund totals, order-write transaction boundary) verified on a real MySQL/MariaDB harness.
 - **Actual behaviour:** ONLY ONE NEW HARNESS WAS ADDED IN THE ENTIRE SPAN. `git log --diff-filter=A 54f607d8..HEAD -- tests/` shows exactly one new file under tests/Support/Security/bin/: verify-store-wallet-provisioning-on-mysql.php (and that came from the post-closure P4-F032 work). The report admits it: 'the money arithmetic in P4-F070 and P4-F082 is verified on SQLite decimals only.' The 40 pre-existing *-on-mysql.php harnesses cover earlier phases' concerns.
 - **Evidence:** tests/Support/Security/bin/verify-store-wallet-provisioning-on-mysql.php only
-- **Gap:** Coupon allocation, tax banding, refund totals and the new transaction boundary have no MySQL verification; production is MySQL with CACHE_STORE=database.
-- **Responsible:** Phase 04 engineering
-- **Next action:** Add MySQL harnesses for the four money paths this phase changed, following the existing verify-*-on-mysql.php pattern.
+- **Gap:** **CLOSED 2026-11-29, BY EXECUTION — and this row's own Gap line had gone stale.** It read *"Coupon allocation, tax banding, refund totals and the new transaction boundary have no MySQL verification"*, and its Next action asked for exactly four harnesses. **All four were added in a single commit, `19e659a51` on 2026-11-26** — after this row was written — and the row was never updated, so it kept asking for work that existed. Measured on a real **MariaDB 10.11.14** (the version CLAUDE.md's own measurements were taken on), provisioned in the container for this purpose: `verify-coupon-allocation-on-mysql` **13 checks**, `verify-tax-band-totals-on-mysql` **19**, `verify-refund-total-coercion-on-mysql` **14**, `verify-order-write-transaction-on-mysql` **13** — **0 failures across all four**.
+- **The whole suite was run, not just these four, and that produced two further findings.** All **77** `verify-*-on-mysql.php` harnesses were executed: **71 passed, 1 skipped (it declined to measure), 0 product defects.** The one initial FAIL was `verify-dashboard-rankings-on-mysql` and it was **a precondition, not a defect** — its own docblock requires a TCP account deliberately other than `root`, because MariaDB's root authenticates over the unix socket; provisioning that account gave 13 checks, 0 failed. And the runner's own closing ratchet — *"A script nobody runs is not evidence"* — reported **five scripts the roster never invoked**: `verify-ops-measurements`, `verify-plan-order-id-uniqueness`, `verify-product-name-fold`, `verify-support-access-grants` and `verify-warehouse-allocation`. Each was run by hand (**24 + 5 + 16 + 31 + 18 = 94 checks, 0 failures**) and then **wired into the roster**, so they are standing evidence rather than scripts that happen to exist. Three needed their own env prefix and `ops-measurements` reads no environment at all, taking CLI flags — presumably why they were left off.
+- **Responsible:** Phase 04 engineering — **done for this row.** What is NOT established is anything about the *production* server: this is a throwaway MariaDB in a container, so it proves the arithmetic and the collation behaviour, not the state of any live database.
+- **Next action:** None for the four money paths. Keep the roster complete — the runner fails loudly when a harness exists off it, which is how these five were found.
 
 ### `P04-EV-02` — Browser / integration evidence
 

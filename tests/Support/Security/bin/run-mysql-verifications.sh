@@ -823,6 +823,41 @@ run_one verify-null-final-price-ceiling-on-mysql \
   "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
   "FRESH_MYSQL_DATABASE=null_final_price_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" "FRESH_MYSQL_PASSWORD=${PASS}"
 
+# ===========================================================================
+# THE FIVE THIS ROSTER NEVER INVOKED -- added 2026-11-29, and its own closing
+# ratchet is what found them: "A script nobody runs is not evidence."
+#
+# All five were run by hand first and all five PASS on MariaDB 10.11.14, so
+# none is being wired blind: product-name-fold 16 checks, warehouse-allocation
+# 18, plan-order-id-uniqueness 5, support-access-grants 31, ops-measurements 24
+# -- 94 checks, 0 failures.
+#
+# EACH NEEDED SOMETHING DIFFERENT, WHICH IS PRESUMABLY WHY THEY WERE LEFT OFF:
+# three use their own env prefix, and ops-measurements reads NO environment at
+# all and takes `--socket=`/`--user=`/`--pass=` flags -- which is exactly the
+# case run_one's `--` separator exists for.
+# ===========================================================================
+
+run_one verify-product-name-fold-on-mysql \
+  "FOLD_MYSQL_SOCKET=${SOCK}" "FOLD_MYSQL_HOST=${HOST}" "FOLD_MYSQL_PORT=${PORT}" \
+  "FOLD_MYSQL_DATABASE=product_name_fold_verify" "FOLD_MYSQL_USERNAME=${USER_NAME}" "FOLD_MYSQL_PASSWORD=${PASS}"
+
+run_one verify-warehouse-allocation-on-mysql \
+  "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
+  "FRESH_MYSQL_DATABASE=warehouse_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" "FRESH_MYSQL_PASSWORD=${PASS}"
+
+run_one verify-plan-order-id-uniqueness-on-mysql \
+  "PLANID_MYSQL_SOCKET=${SOCK}" "PLANID_MYSQL_HOST=${HOST}" "PLANID_MYSQL_PORT=${PORT}" \
+  "PLANID_MYSQL_DATABASE=planid_verify" "PLANID_MYSQL_USERNAME=${USER_NAME}" "PLANID_MYSQL_PASSWORD=${PASS}"
+
+run_one verify-support-access-grants-on-mysql \
+  "SUPPORTACCESS_MYSQL_SOCKET=${SOCK}" "SUPPORTACCESS_MYSQL_HOST=${HOST}" "SUPPORTACCESS_MYSQL_PORT=${PORT}" \
+  "SUPPORTACCESS_MYSQL_DATABASE=support_access_verify" "SUPPORTACCESS_MYSQL_USERNAME=${USER_NAME}" "SUPPORTACCESS_MYSQL_PASSWORD=${PASS}"
+
+# NO ENVIRONMENT AT ALL -- flags only, after the `--`.
+run_one verify-ops-measurements-on-mysql \
+  -- "--socket=${SOCK}" "--host=${HOST}" "--port=${PORT}" "--user=${USER_NAME}" "--pass=${PASS}"
+
 echo "==========================================================================="
 echo "passed: ${#PASSED[@]}   failed: ${#FAILED[@]}   skipped: ${#SKIPPED[@]}"
 if [ "${#SKIPPED[@]}" -gt 0 ]; then
