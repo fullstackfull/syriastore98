@@ -628,8 +628,12 @@ file that encoded the overruled rule now encodes the approved one, case for case
 | `tests/Feature/Saas/OperatorRankingsMirrorF257Test` | **15 passed** (44 assertions) |
 | the J48 measurement script | **8 checks, 0 failed, SQLite only** |
 
+| **Feature** — the whole suite, run alone in this worktree | **4 failed, 1 skipped, 14,417 passed** (100,281 assertions). The four are pre-existing on the candidate; see below |
+
 **ONE FEATURE FAILURE WAS THIS RULING'S, IT WAS THE CENSUS WORKING, AND IT IS FIXED.** The first
-full Feature run after the change reported **5 failed, 1 skipped, 14,416 passed**. One was mine:
+full Feature run after the change reported **5 failed, 1 skipped, 14,416 passed**; the run after
+the fix is **4 failed, 1 skipped, 14,417 passed** — one failure closed, one test gained. One was
+mine:
 `AnalyticsEloquentTenancyCensusTest::test_the_watch_list_covers_every_unscoped_model_these_files_read`
 — *"NOT_WATCHED exempts PlanCoupon, PlanUserCoupon, which the censused files no longer read. Delete
 the entry."* Moving the two rankings out of `HomeController` and into `app/Support/Operator/` took
@@ -644,14 +648,19 @@ the file in.
 `git diff 040bae4b HEAD` touches four files under `app/`, one view, two catalogues, six test files
 and two documents — **no route file, no controller but `HomeController`, no new screen**:
 
-| failure | why it cannot be this change |
+| failure | what it names, and why it cannot be this change |
 |---|---|
-| `CartScopesTest::test_every_for_customer_call_names_the_authenticated_principal` | a source census over `forCustomer(` call sites in `app/`. None of the four `app/` files this change touches contains that string, so the census's input is byte-identical to the candidate's |
-| `DeliveredFeatureReachabilityTest::test_every_delivered_screen_is_named_by_some_file` | names `merchant.announcements` / `MerchantAnnouncementController`, neither touched |
-| `…::test_every_delivered_feature_has_an_entry_point_from_outside_itself` | the same feature, the same reason |
-| `HostUtilityCensusPopulationTest::test_the_old_population_still_reproduces_the_registers_own_figure` | computed from the booted route table; `routes/` is untouched |
+| `Tests\Feature\Security\CartScopesTest::test_every_for_customer_call_names_the_authenticated_principal` | a source census over `forCustomer(` call sites in `app/`; it reports four. **None of the four `app/` files this change touches contains that string**, so the census's input is byte-identical to the candidate's |
+| `Tests\Feature\Ui\DeliveredScreenReachabilityTest::test_every_delivered_screen_is_named_by_some_file` | names `merchant.announcements` (`GET /merchant-announcements`). Neither the route nor `MerchantAnnouncementController` is touched |
+| `Tests\Feature\Ui\DeliveredScreenReachabilityTest::test_every_delivered_feature_has_an_entry_point_from_outside_itself` | the same feature, the same reason |
+| `Tests\Feature\Ui\HostUtilityCensusPopulationTest::test_the_old_population_still_reproduces_the_registers_own_figure` | computed from the booted route table, and it names `platform.feature_control.index` and `platform.maintenance.index`. **`routes/` is untouched by this change** and no route is added |
 
 `.github/known-test-outcomes.json` declares **0 accepted failures and 1 accepted skip**, so the
-Feature gate fails on those four and names them. **Nothing was added to that file** — an empty set
-is not a licence to park someone else's red test there — and they belong to whoever owns that
-navigation feature and that cart census.
+gate fails and names all four:
+`assert-known-test-outcomes.php` reports *"testcases observed 14422 · failures observed 4 (manifest
+declares 0) · errors 0 · skips 1 (manifest declares 1)"* and then *"NEW FAILURE, not in the
+manifest"* four times. **Nothing was added to that file** — its own words are that it *"records
+failures the owner has accepted with a named root cause, not a list of things currently broken"*,
+and `CLAUDE.md` adds that an empty set is not a licence to park the next red test there. They
+belong to whoever owns that navigation feature, that operator navigation group and that cart
+census.
