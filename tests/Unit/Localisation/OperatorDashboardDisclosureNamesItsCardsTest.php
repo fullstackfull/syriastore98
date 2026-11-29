@@ -37,20 +37,38 @@ use Tests\TestCase;
  * CATALOGUE VALUE, in either language, and that is readable without a request. Keeping it in the
  * Unit suite also means it runs on the blocking gate.
  *
- * IT ASSERTS NOTHING ABOUT WHAT THE CARDS COUNT. Which redemptions `Popular Coupon` ranks on is an
- * open owner question (`docs/development/phase-6/PHASE-06-POPULAR-COUPON-METRIC-RECONCILIATION.md`)
- * and this file must survive either answer: it pins the NAMING, so a changed claim keeps the
- * three names and a changed name keeps the claim.
+ * IT ASSERTS NOTHING ABOUT WHAT THE CARDS COUNT, AND THAT DESIGN WAS VINDICATED. Which redemptions
+ * `Popular Coupon` ranks on was an open owner question when this file was written
+ * (`docs/development/phase-6/PHASE-06-POPULAR-COUPON-METRIC-RECONCILIATION.md`), and the answer
+ * arrived on 2026-11-29 as `J48` — "Approve Mirror F257" — which reworded both disclosure
+ * sentences. Every case below survived it with its subject intact, because it pins the NAMING: a
+ * changed claim keeps the three names and a changed name keeps the claim. The `DISCLOSURE` constant
+ * moved; nothing else did.
  */
 class OperatorDashboardDisclosureNamesItsCardsTest extends TestCase
 {
     /**
      * The disclosure's own key, which is also its English text -- the catalogues are keyed on the
      * English string.
+     *
+     * REWORDED 2026-11-29 BY OWNER DECISION `J48`, "Approve Mirror F257": the two rankings no
+     * longer count settled purchases only, so the sentence that said they did had to go. This
+     * test's SUBJECT is unaffected and that is the point of it -- it pins the NAMING, so a changed
+     * claim keeps the three names and a changed name keeps the claim.
      */
-    private const DISCLOSURE = 'Total Plan Orders counts every purchase attempt, whether or not it '
-        . 'was ever paid. Popular Plan and Popular Coupon count only purchases the platform was '
-        . 'actually paid for, and Popular Coupon counts only redemptions whose order can be found.';
+    private const DISCLOSURE = 'Total Plan Orders, Popular Plan and Popular Coupon count every '
+        . 'purchase attempt, whatever its payment status. Cancelled purchases are excluded, and a '
+        . 'subscription purchase has no cancelled state, so none is excluded today.';
+
+    /**
+     * The orphan-exclusion figure that `J48` put on the same screen, one paragraph below.
+     *
+     * A SECOND STRING AND NOT A LONGER FIRST ONE, because it carries a number: the count of
+     * redemptions excluded for naming no existing plan order. It names one card, not three, so it
+     * has its own cases below rather than being folded into the loops over `CARDS`.
+     */
+    private const ORPHAN_DISCLOSURE = 'Redemptions excluded from Popular Coupon because they name '
+        . 'no existing subscription order: :count';
 
     /** The three cards the sentence is about, by the `:label` each is given in the view. */
     private const CARDS = ['Total Plan Orders', 'Popular Plan', 'Popular Coupon'];
@@ -83,6 +101,11 @@ class OperatorDashboardDisclosureNamesItsCardsTest extends TestCase
                 "the operator dashboard's disclosure sentence is not declared in {$locale}.json, "
                 . 'so either it was reworded without updating the catalogue or this test is '
                 . 'asserting against a sentence the product no longer has.');
+
+            $this->assertArrayHasKey(self::ORPHAN_DISCLOSURE, $catalogue,
+                "the orphan-exclusion figure is not declared in {$locale}.json. J48 ruled that the "
+                . 'redemptions excluded for naming no existing order must be disclosed rather than '
+                . 'silently dropped, and an undeclared key renders in ENGLISH on the Arabic page.');
 
             foreach (self::CARDS as $card) {
                 $this->assertArrayHasKey($card, $catalogue,
@@ -137,5 +160,64 @@ class OperatorDashboardDisclosureNamesItsCardsTest extends TestCase
             . 'English.');
 
         $this->assertStringNotContainsString('every purchase attempt', $ar[self::DISCLOSURE]);
+    }
+
+    /**
+     * THE ORPHAN FIGURE NAMES THE ONE CARD IT IS ABOUT, in both languages and by that card's own
+     * label. The whole reason this file exists is that the Arabic sentence named NONE of its three
+     * cards while the English named all three; a second disclosure added later must not repeat it.
+     */
+    #[Test]
+    public function test_the_orphan_disclosure_names_the_card_it_excludes_from(): void
+    {
+        foreach (['en', 'ar'] as $locale) {
+            $catalogue = $this->catalogue($locale);
+
+            $this->assertStringContainsString(
+                $catalogue['Popular Coupon'],
+                $catalogue[self::ORPHAN_DISCLOSURE],
+                "the {$locale} orphan disclosure does not name \"Popular Coupon\" as "
+                . '"' . $catalogue['Popular Coupon'] . '", which is what the card itself prints, '
+                . 'so a reader cannot tell which ranking the excluded redemptions were excluded '
+                . 'from.'
+            );
+        }
+    }
+
+    /**
+     * AND IT CARRIES ITS NUMBER IN BOTH LANGUAGES.
+     *
+     * Laravel substitutes placeholders in the TRANSLATED line, not in the key, so an Arabic value
+     * that drops `:count` does not render "the sentence without a number" -- the number is never
+     * substituted at all and the operator is told that redemptions were excluded without being
+     * told how many, which is the exact state J48 ruled against.
+     * `TranslationFileIntegrityTest` asserts this for every key generically; it is asserted here
+     * too because for THIS key the placeholder is the disclosure.
+     */
+    #[Test]
+    public function test_the_orphan_disclosure_keeps_its_count_placeholder_in_both_languages(): void
+    {
+        foreach (['en', 'ar'] as $locale) {
+            $this->assertStringContainsString(':count', $this->catalogue($locale)[self::ORPHAN_DISCLOSURE],
+                "the {$locale} orphan disclosure has lost its `:count` placeholder, so the number "
+                . 'of excluded redemptions is never substituted into it.');
+        }
+    }
+
+    /** And the Arabic orphan line is really Arabic, not the English value copied across. */
+    #[Test]
+    public function test_the_arabic_orphan_disclosure_is_a_translation(): void
+    {
+        $this->assertNotSame(
+            $this->catalogue('en')[self::ORPHAN_DISCLOSURE],
+            $this->catalogue('ar')[self::ORPHAN_DISCLOSURE],
+            'ar.json carries the English orphan disclosure verbatim, so the Arabic dashboard '
+            . 'discloses it in English.'
+        );
+
+        $this->assertStringNotContainsString(
+            'no existing subscription order',
+            $this->catalogue('ar')[self::ORPHAN_DISCLOSURE]
+        );
     }
 }

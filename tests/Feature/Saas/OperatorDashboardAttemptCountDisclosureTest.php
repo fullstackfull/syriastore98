@@ -9,23 +9,34 @@ use PHPUnit\Framework\Attributes\Test;
 use Tests\Feature\Security\SecurityTestCase;
 
 /**
- * GAP-231 — `Total Plan Orders` KEEPS ITS FIGURE AND GAINS THE SENTENCE IT WAS MISSING.
+ * `Total Plan Orders` KEEPS ITS FIGURE, AND THE SENTENCE BESIDE IT NOW STATES THE APPROVED RULE.
  * =================================================================================================
  *
- * THE THIRD CARD GAP-231 NAMES WAS NOT FIXED THE WAY THE OTHER TWO WERE, and the asymmetry is the
- * point. `Popular Plan` and `Popular Coupon` could be led by rows representing NO MONEY — a plan
- * whose every purchase failed could win — so they were given a settled predicate, because a
- * ranking that can be led by failures is a defect and not a definition.
+ * **AMENDED 2026-11-29 BY OWNER DECISION `J48`, "Approve Mirror F257".** This file was written for
+ * `GAP-231`, whose asymmetry was its whole subject: the two RANKINGS had been given a settled
+ * predicate while this COUNT was deliberately left unfiltered, and the disclosure existed to say
+ * which was which. `J48` overrules the narrowing, so the asymmetry is gone and the sentence had to
+ * change with it.
  *
- * `Total Plan Orders` is `PlanOrder::count()`, every attempt included, and that is a DEFENSIBLE
- * operational number: "how many purchase attempts exist" is a real question an operator asks, and
- * it is the only card that can answer it. Adding a predicate would have silently redefined a
- * figure the owner reads, to answer a question nobody asked. What was actually wrong was that the
- * card said nothing about which it meant.
+ * WHAT DID NOT CHANGE, AND IT IS THE HALF THIS FILE WAS RIGHT ABOUT. `Total Plan Orders` is
+ * `PlanOrder::count()`, every attempt included, and that is a DEFENSIBLE operational number: "how
+ * many purchase attempts exist" is a real question an operator asks, and it is the only card that
+ * can answer it. `GAP-231`'s own reasoning for leaving it alone — *"adding a predicate would have
+ * silently redefined a figure the owner reads, to answer a question nobody asked"* — is the
+ * reasoning `J48` has now applied to the two cards beside it. The figure was right and the SILENCE
+ * was wrong; that remains the finding, and `test_the_count_still_includes_unpaid_attempts` below is
+ * unchanged.
  *
- * This is this view's own precedent, applied in the mirror. `Total Orders` was RELABELLED to
- * `Total Plan Orders` rather than having its figure changed, because the figure was right and the
- * word was wrong. Here the figure is right and the SILENCE was wrong.
+ * WHAT THE SENTENCE NOW CLAIMS. All three cards count every purchase attempt whatever its payment
+ * status, because `F257` excludes only CANCELLED orders and a plan purchase has no cancelled state
+ * (measured — `App\Support\Operator\OperatorPlanRankings` carries the derivation and
+ * `OperatorRankingsMirrorF257Test` the tripwire). The words `actually paid for` and
+ * `whose order can be found` are gone from `CLAIMS` because the first is now FALSE and the second
+ * moved into a figure: the redemptions excluded for naming no existing order are printed as a
+ * COUNT in a second paragraph, which `OperatorRankingsMirrorF257Test` asserts in both languages.
+ * That is `J48`'s third sentence — *"Disclose excluded orphan records clearly rather than silently
+ * dropping them"* — and a sentence saying an exclusion happens is not the same as a number saying
+ * how much of it happened.
  *
  * NOT A `:hint` ON A CARD, and the reason is mechanical: `<x-dashboard-card>` has no hint slot, and
  * `DashboardCardIconLinkHasANameTest` asserts this dashboard renders EXACTLY SIX of them, so a
@@ -38,11 +49,18 @@ final class OperatorDashboardAttemptCountDisclosureTest extends SecurityTestCase
 {
     use RefreshDatabase;
 
-    /** The three claims the sentence has to make, as words that can only come from it. */
+    /**
+     * The claims the sentence has to make, as words that can only come from it.
+     *
+     * REPLACED BY `J48`. `actually paid for` was the settled rule and is now false; the matchable-
+     * order claim became the orphan COUNT in the paragraph below the sentence, asserted by
+     * `OperatorRankingsMirrorF257Test` rather than restated here, so the two cannot disagree about
+     * which exclusion the screen makes.
+     */
     private const CLAIMS = [
-        'every purchase attempt',          // the count includes unpaid attempts
-        'actually paid for',               // the rankings do not
-        'whose order can be found',        // and the coupon ranking needs a matchable order
+        'every purchase attempt',          // all three cards count attempts, not receipts
+        'whatever its payment status',     // so none of the three is narrowed by settlement
+        'has no cancelled state',          // why F257's one exclusion has nothing to exclude here
     ];
 
     private User $operator;

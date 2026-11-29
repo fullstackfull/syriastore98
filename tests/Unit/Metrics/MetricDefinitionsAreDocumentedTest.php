@@ -54,6 +54,26 @@ class MetricDefinitionsAreDocumentedTest extends TestCase
     private const PRESENTER_FIGURE_SECTIONS = [
         '13' => [\App\Support\Metrics\MerchantAnalyticsFigures::class, 'conversion'],
         '14' => [\App\Support\Metrics\MerchantAnalyticsFigures::class, 'campaigns'],
+        /*
+         * J48 (2026-11-29). THE OPERATOR'S TWO RANKING CARDS, which had no documented definition at
+         * all until the owner ruled on what they count -- recorded as an open `ANA-008` gap by
+         * `PHASE-06-POPULAR-COUPON-METRIC-RECONCILIATION.md` §2, whose census of every source found
+         * ZERO mentions of either card in this document.
+         *
+         * PRESENTER FIGURES RATHER THAN METRICS, for the same reason as §13 and §14 and a second
+         * one of their own. `Metric` reads the three money records of §11 rule 1 -- `orders`,
+         * `store_order_financials`, `store_wallet_transactions` -- and these read `plan_orders` and
+         * `plan_user_coupons`, which are PLATFORM subscription tables and none of the three.
+         * `store_order_financials.order_id` is a foreign key to the customer `orders` table, so a
+         * plan order can never have a ledger row; wrapping these in a `Metric` subclass to satisfy
+         * a regex would put a false statement about their source into the result.
+         *
+         * They also sit in `app/Support/Operator/`, not `app/Support/Metrics/`, so `citations()`
+         * does not see them -- which is correct rather than convenient: they are not metrics, and
+         * declaring a `definition()` on them would make them claim to be.
+         */
+        '17' => [\App\Support\Operator\OperatorPlanRankings::class, 'popularPlan'],
+        '18' => [\App\Support\Operator\OperatorPlanRankings::class, 'popularCoupon'],
     ];
 
     /**
@@ -71,6 +91,15 @@ class MetricDefinitionsAreDocumentedTest extends TestCase
         ],
         '14' => [
             'tests/Feature/Analytics/CampaignTrafficTest.php',
+        ],
+        '17' => [
+            'tests/Feature/Saas/OperatorRankingsMirrorF257Test.php',
+            'tests/Feature/Platform/OperatorDashboardCardLabelsTest.php',
+        ],
+        '18' => [
+            'tests/Feature/Saas/OperatorRankingsMirrorF257Test.php',
+            'tests/Unit/Localisation/OperatorDashboardDisclosureNamesItsCardsTest.php',
+            'tests/Feature/Platform/PlanCouponRankingFreshnessTest.php',
         ],
     ];
 
