@@ -2814,7 +2814,7 @@ $products_weight_array[] = [
                                 }
 
                                 if ($ProductStock->stock <= $ProductStock->low_stock_threshold) {
-                                    if (!empty(json_decode($settings['notification'])) && in_array("enable_low_stock", json_decode($settings['notification']))) {
+                                    if (!empty(json_decode($settings['notification'] ?? '[]')) && in_array("enable_low_stock", json_decode($settings['notification'] ?? '[]'))) {
                                         if (isset($settings['twilio_setting_enabled']) && $settings['twilio_setting_enabled'] == "on") {
                                             Utility::variant_low_stock_threshold($product, $ProductStock, $settings);
                                         }
@@ -2822,7 +2822,7 @@ $products_weight_array[] = [
                                     }
                                 }
                                 if (isset($settings['out_of_stock_threshold']) && $ProductStock->stock <= $settings['out_of_stock_threshold']) {
-                                    if (!empty(json_decode($settings['notification'])) && in_array("enable_out_of_stock", json_decode($settings['notification']))) {
+                                    if (!empty(json_decode($settings['notification'] ?? '[]')) && in_array("enable_out_of_stock", json_decode($settings['notification'] ?? '[]'))) {
                                         if (isset($settings['twilio_setting_enabled']) && $settings['twilio_setting_enabled'] == "on") {
                                             Utility::variant_out_of_stock($product, $ProductStock, $settings);
                                         }
@@ -2838,7 +2838,7 @@ $products_weight_array[] = [
                                     return $this->error($stockFailure);
                                 }
                                 if ($datas->product_stock <= $datas->low_stock_threshold) {
-                                    if (!empty(json_decode($settings['notification'])) && in_array("enable_low_stock", json_decode($settings['notification']))) {
+                                    if (!empty(json_decode($settings['notification'] ?? '[]')) && in_array("enable_low_stock", json_decode($settings['notification'] ?? '[]'))) {
                                         if (isset($settings['twilio_setting_enabled']) && $settings['twilio_setting_enabled'] == "on") {
                                             Utility::variant_low_stock_threshold($product, $datas, $settings);
                                         }
@@ -2846,7 +2846,7 @@ $products_weight_array[] = [
                                     }
                                 }
                                 if (isset($settings['out_of_stock_threshold']) && $datas->product_stock <= $settings['out_of_stock_threshold']) {
-                                    if (!empty(json_decode($settings['notification'])) && in_array("enable_out_of_stock", json_decode($settings['notification']))) {
+                                    if (!empty(json_decode($settings['notification'] ?? '[]')) && in_array("enable_out_of_stock", json_decode($settings['notification'] ?? '[]'))) {
                                         if (isset($settings['twilio_setting_enabled']) && $settings['twilio_setting_enabled'] == "on") {
                                             Utility::variant_out_of_stock($product, $datas, $settings);
                                         }
@@ -2895,7 +2895,7 @@ $products_weight_array[] = [
                                 return $this->error($stockFailure);
                             }
                             if ($Product->product_stock <= $Product->low_stock_threshold) {
-                                if (!empty(json_decode($settings['notification'])) && in_array("enable_low_stock", json_decode($settings['notification']))) {
+                                if (!empty(json_decode($settings['notification'] ?? '[]')) && in_array("enable_low_stock", json_decode($settings['notification'] ?? '[]'))) {
                                     if (isset($settings['twilio_setting_enabled']) && $settings['twilio_setting_enabled'] == "on") {
                                         Utility::low_stock_threshold($Product, $settings);
                                     }
@@ -2903,7 +2903,7 @@ $products_weight_array[] = [
                             }
 
                             if (isset($settings['out_of_stock_threshold']) && $Product->product_stock <= $settings['out_of_stock_threshold']) {
-                                if (!empty(json_decode($settings['notification'])) && in_array("enable_out_of_stock", json_decode($settings['notification']))) {
+                                if (!empty(json_decode($settings['notification'] ?? '[]')) && in_array("enable_out_of_stock", json_decode($settings['notification'] ?? '[]'))) {
                                     if (isset($settings['twilio_setting_enabled']) && $settings['twilio_setting_enabled'] == "on") {
                                         Utility::out_of_stock($Product, $settings);
                                     }
