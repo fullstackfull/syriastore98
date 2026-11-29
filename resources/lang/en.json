@@ -5370,5 +5370,8 @@
     "This order is already at that fulfilment stage.": "This order is already at that fulfilment stage.",
     "This order is closed, so its fulfilment stage cannot be changed.": "This order is closed, so its fulfilment stage cannot be changed.",
     "Not started": "Not started",
-    "Packed": "Packed"
+    "Packed": "Packed",
+    "Fulfilment stages are not available on this installation yet.": "Fulfilment stages are not available on this installation yet.",
+    "The fulfilment stage could not be recorded. Nothing was changed.": "The fulfilment stage could not be recorded. Nothing was changed.",
+    "Fulfilment stage updated.": "Fulfilment stage updated."
 }

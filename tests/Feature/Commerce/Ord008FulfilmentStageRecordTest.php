@@ -34,6 +34,13 @@ class Ord008FulfilmentStageRecordTest extends TestCase
     private const STORE_B = 22;
     private const ACTOR = 7;
 
+    protected function tearDown(): void
+    {
+        \Illuminate\Support\Carbon::setTestNow();
+
+        parent::tearDown();
+    }
+
     public function test_the_migration_created_the_table_and_its_columns(): void
     {
         /*
@@ -69,7 +76,19 @@ class Ord008FulfilmentStageRecordTest extends TestCase
 
     public function test_recording_picked_then_packed_leaves_one_row_and_both_timestamps(): void
     {
+        /*
+         * THE CLOCK IS MOVED BETWEEN THE TWO WRITES, AND THAT IS WHAT MAKES THE CASE ABLE TO FAIL.
+         * CLAUDE.md's measured failure mode: *the test cannot tell the two readings apart* — a
+         * placeholder that posted `0` for every jurisdiction level let a mutant that read `0` as a
+         * selection survive, because with every level `0` the two behaviours give the same answer.
+         * MEASURED HERE: a mutant rewriting `picked_at` to `now()` on the pack SURVIVED this case,
+         * because both writes landed in the same second and SQLite stores the stamp to the second,
+         * so "the pick's stamp was kept" and "the pick's stamp was overwritten" produced identical
+         * strings. Two pinned, distinct times separate them.
+         */
         $order = $this->makeOrder(self::STORE_A, FulfilmentStateMachine::STATE_CONFIRMED);
+
+        \Illuminate\Support\Carbon::setTestNow('2026-11-29 09:00:00');
 
         $this->assertTrue($this->service()->record(
             self::STORE_A, $order->id, FulfilmentStage::PICKED, self::ACTOR
@@ -80,6 +99,8 @@ class Ord008FulfilmentStageRecordTest extends TestCase
         $this->assertNotNull($picked->picked_at, 'the pick is stamped');
         $this->assertNull($picked->packed_at, 'nothing has been packed yet');
         $this->assertSame(self::ACTOR, (int) $picked->recorded_by);
+
+        \Illuminate\Support\Carbon::setTestNow('2026-11-29 11:30:00');
 
         $this->assertTrue($this->service()->record(
             self::STORE_A, $order->id, FulfilmentStage::PACKED, self::ACTOR
@@ -95,7 +116,13 @@ class Ord008FulfilmentStageRecordTest extends TestCase
 
         $packed = $this->service()->rowFor(self::STORE_A, $order->id);
         $this->assertSame(FulfilmentStage::PACKED, $packed->stage);
-        $this->assertNotNull($packed->packed_at);
+        $this->assertStringStartsWith('2026-11-29 11:30:00', (string) $packed->packed_at);
+        $this->assertStringStartsWith(
+            '2026-11-29 09:00:00',
+            (string) $packed->picked_at,
+            'the pack must not restamp the pick: the two times are 150 minutes apart, so a '
+            . 'rewrite is visible'
+        );
         $this->assertSame(
             $picked->picked_at,
             $packed->picked_at,

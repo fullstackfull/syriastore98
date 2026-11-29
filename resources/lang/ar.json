@@ -5335,5 +5335,8 @@
     "This order is already at that fulfilment stage.": "هذا الطلب في مرحلة التجهيز هذه بالفعل.",
     "This order is closed, so its fulfilment stage cannot be changed.": "هذا الطلب مُغلق، لذا لا يمكن تغيير مرحلة تجهيزه.",
     "Not started": "لم يبدأ",
-    "Packed": "تم التغليف"
+    "Packed": "تم التغليف",
+    "Fulfilment stages are not available on this installation yet.": "مراحل التجهيز غير متاحة في هذا التثبيت بعد.",
+    "The fulfilment stage could not be recorded. Nothing was changed.": "لم يتم تسجيل مرحلة التجهيز. لم يتغيّر شيء.",
+    "Fulfilment stage updated.": "تم تحديث مرحلة التجهيز."
 }
