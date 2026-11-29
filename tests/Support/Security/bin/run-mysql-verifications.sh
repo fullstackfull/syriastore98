@@ -37,6 +37,21 @@
 #   apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q mysql-server-8.0
 #   service mysql start
 #
+# ONE PHP PROCESS PER WORKTREE WHILE THIS RUNS -- measured 2026-11-29, and the mistake was the
+# integrator's own. CLAUDE.md states the rule for `php artisan test`; it applies to THIS RUNNER
+# too, and that was not written down anywhere. These scripts boot the application out of the
+# worktree they live in, so they share its `storage/framework/cache/`. Running the Feature suite in
+# the same worktree while this was in the background killed
+# verify-theme-publish-concurrency-on-mysql mid-run: its racing child called
+# `ThemeCustomize->flushCache()` -> `FileStore->flush()` -> `deleteDirectory(.../cache/data/dd)`
+# and got "Failed to open directory", because the other process's flush had already removed it.
+#
+# IT REPORTED AS A FAILED CONCURRENCY TEST, WHICH IS THE WORST POSSIBLE DISGUISE -- a flaky race
+# harness is exactly where a real race would hide, and the same script had PASSED in the previous
+# run an hour earlier. Re-run alone: 21 checks, 0 failed. So read an abort in
+# `FilesystemIterator`/`deleteDirectory` as this collision, not as a finding, and re-run the script
+# on its own before recording anything about it.
+#
 # SAFETY. Every script creates and drops its own database and refuses a database name that does
 # not contain 'verify' (or 'sec13'). NEVER point this at the development or production server.
 # Exit code 0 means every script reported every assertion held.

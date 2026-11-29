@@ -281,12 +281,73 @@ class WarehouseInventory
         }
 
         $allocations = self::allocationsFor($storeId, $productId, $variantId);
-        $allocated = array_sum($allocations);
+
+        /*
+         * THE DEFAULT'S OWN ROW IS EXCLUDED FROM THE REMAINDER, AND THAT IS A FIX, NOT A
+         * REFINEMENT (2026-11-29).
+         *
+         * `$allocated` used to be `array_sum($allocations)` — every row, the default's included.
+         * Since the default's figure IS `total − $allocated`, a row belonging to the default was
+         * subtracted from the default's own remainder, and the breakdown stopped summing to
+         * `products.product_stock` — the one invariant this whole class exists to preserve.
+         *
+         * HOW SUCH A ROW ARISES, because `allocate()` refuses to create one. It does not have to
+         * be created: the FLAG can move under a row that already exists. A merchant allocates 30
+         * units to warehouse B and then ticks "Make this the default warehouse" on B's edit
+         * screen. `updateWarehouse()` moves the flag and leaves the row. Measured: total 100, 30
+         * on the newly-promoted default, breakdown summed to **70** — 30 units gone from the
+         * merchant's screen while the "In stock" column beside it still read 100. That is
+         * byte-for-byte the state {@see self::REFUSED_DEFAULT_WAREHOUSE} was added to prevent,
+         * reached through the flag rather than through a write.
+         *
+         * AND IT WAS UNRECOVERABLE BY THE MERCHANT, which is why this is a read-side fix: with the
+         * row in place, `allocate()` refused every figure for the default, so the stale row could
+         * not be cleared; and `WarehouseSelector::candidates()`/`::overrideLines()` both skip the
+         * default, so it was never sourced away either.
+         *
+         * WHY HERE AND NOT IN `updateWarehouse()`. Deleting the promoted warehouse's rows would
+         * also restore the sum, and it was rejected twice over: it is correct only for the paths
+         * somebody remembered to guard, whereas this is correct for ANY future path that moves the
+         * flag; and it destroys the record, so a later DEMOTION would read 0 where the merchant
+         * had put 30. `WarehouseDimensionTest::test_demoting_it_again_brings_the_preserved_row_back`
+         * is the case that distinguishes the two, and it is the reason this one was chosen.
+         */
+        $defaultId = null;
+        foreach ($warehouses as $warehouse) {
+            if ($warehouse['is_default']) {
+                $defaultId = $warehouse['id'];
+
+                break;
+            }
+        }
+
+        $allocated = 0;
+        foreach ($allocations as $warehouseId => $quantity) {
+            if ($warehouseId === $defaultId) {
+                continue;
+            }
+
+            $allocated += $quantity;
+        }
 
         $breakdown = [];
 
         foreach ($warehouses as $warehouse) {
-            $quantity = $warehouse['is_default']
+            /*
+             * KEYED ON `$defaultId`, NOT ON THE ROW'S OWN FLAG, and that is the second half of
+             * this method's hardening (2026-11-29). `is_default` is not unique in the schema --
+             * the migration declines a partial unique index because MySQL cannot express "unique
+             * among rows where is_default = 1", and says the invariant is asserted instead. So two
+             * defaults ARE representable, and reading the flag per row gave EACH of them the full
+             * remainder: measured shape, total 100 with 30 named elsewhere, A=70 B=70 C=30, a sum
+             * of 170. Keying on the single resolved `$defaultId` means a duplicated flag can no
+             * longer multiply the remainder -- the sum stays the total and the spare default reads
+             * as holding only what is allocated to it by name.
+             *
+             * This does not make a duplicated flag correct, and it is not a substitute for the
+             * write-side locking below; it bounds the damage of a state the schema permits.
+             */
+            $quantity = $warehouse['id'] === $defaultId
                 ? $total - $allocated
                 : ($allocations[$warehouse['id']] ?? 0);
 
@@ -350,10 +411,30 @@ class WarehouseInventory
            allocations but no default would have nowhere for the remainder to live, so the breakdown
            would not sum to the total and the invariant this class exists to keep would be broken by
            a merchant forgetting a checkbox. */
-        $isFirst = ! DB::table(self::WAREHOUSES)->where('store_id', $storeId)->exists();
-        $wantsDefault = $isFirst || ! empty($attributes['is_default']);
+        /*
+         * THE "IS THIS THE FIRST WAREHOUSE?" READ IS INSIDE THE TRANSACTION AND LOCKED
+         * (2026-11-29). It used to sit outside, which made an ordinary double-click enough to
+         * create two defaults: both requests read `$isFirst = true` against zero rows, both
+         * demoted nothing, and both inserted `is_default = 1`. Laravel does not serialise requests
+         * per session unless a route opts in, so no user-level control prevented it.
+         *
+         * `lockForUpdate()` on `where('store_id', …)` takes a next-key/gap lock on InnoDB even
+         * with no matching rows, which is what serialises the two. **It is a no-op on SQLite**, so
+         * the suite cannot prove the serialisation and does not claim to -- the concurrency
+         * evidence belongs in `tests/Support/Security/bin/verify-warehouse-allocation-on-mysql.php`,
+         * which already measures a real MariaDB race on the allocation upsert. What the suite DOES
+         * prove is the read-side bound in `breakdownFor()`, which holds whatever the flag count is.
+         */
+        $isDefaultRequested = ! empty($attributes['is_default']);
 
-        return (int) DB::transaction(function () use ($storeId, $attributes, $wantsDefault) {
+        return (int) DB::transaction(function () use ($storeId, $attributes, $isDefaultRequested) {
+            $isFirst = ! DB::table(self::WAREHOUSES)
+                ->where('store_id', $storeId)
+                ->lockForUpdate()
+                ->exists();
+
+            $wantsDefault = $isFirst || $isDefaultRequested;
+
             if ($wantsDefault) {
                 self::demoteDefaults($storeId);
             }
@@ -390,6 +471,15 @@ class WarehouseInventory
 
         return (bool) DB::transaction(function () use ($storeId, $warehouseId, $attributes, $wantsDefault) {
             if ($wantsDefault) {
+                /*
+                 * LOCK THE STORE'S WAREHOUSE ROWS BEFORE DEMOTING (2026-11-29), for the same
+                 * reason `createWarehouse()` now locks its own decision read: two concurrent
+                 * promotions both demoted and both set `is_default = 1`, leaving two defaults.
+                 * A no-op on SQLite -- see that method's note on where the concurrency evidence
+                 * lives.
+                 */
+                DB::table(self::WAREHOUSES)->where('store_id', $storeId)->lockForUpdate()->get();
+
                 self::demoteDefaults($storeId);
             }
 

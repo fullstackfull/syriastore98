@@ -235,6 +235,193 @@ class WarehouseDimensionTest extends TestCase
     }
 
     /**
+     * PROMOTING AN ALREADY-ALLOCATED WAREHOUSE TO DEFAULT MUST NOT BREAK THE INVARIANT.
+     *
+     * Found 2026-11-29 by the independent authorization and tenancy review of `P04-P4-02`'s
+     * merchant door — which found no cross-tenant hole and this instead.
+     *
+     * THE PATH IS ALL MERCHANT-OWNED. No hostile input, no forged id, one click on a checkbox the
+     * edit screen offers for every non-default warehouse: allocate 30 units to B, then make B the
+     * default. `updateWarehouse()` moves the flag and **leaves B's allocation row in place**, and
+     * `breakdownFor()` then computed the default's figure as `total − Σ(ALL rows)` — including a
+     * row belonging to the default **itself**. So B's own 30 were subtracted from B's own
+     * remainder and 30 units vanished from the breakdown while the "In stock" column on the same
+     * screen still read 100.
+     *
+     * IT IS THE SAME DEFECT `REFUSED_DEFAULT_WAREHOUSE` EXISTS TO PREVENT, REACHED THROUGH A
+     * DIFFERENT DOOR. That constant's own docblock records it as measured in this class's first
+     * form — *"total 100, 30 allocated to the default, breakdown summed to 70"* — and `allocate()`
+     * guards the **write** door against it. Nothing guarded the **flag** moving under an existing
+     * row.
+     *
+     * AND THE MERCHANT COULD NOT RECOVER, which is what made it worth fixing rather than
+     * recording: `allocate()` refuses any figure for the default, so the stale row could not be
+     * cleared; `WarehouseSelector::candidates()` and `::overrideLines()` both skip the default, so
+     * it was never sourced either. The error was permanent and constant until the flag moved again.
+     *
+     * THE FIX IS ON THE READ SIDE, DELIBERATELY. `breakdownFor()` now excludes the default's own
+     * row from the remainder rather than `updateWarehouse()` deleting it. Two reasons: it is
+     * correct for **any** future path that moves the flag, not just this one; and it keeps the
+     * record, so a later DEMOTION reads correctly too — B's 30 become live again instead of having
+     * been destroyed. Deleting the row would have lost data to fix a computation.
+     *
+     * NO EXISTING TEST OR MUTATION COULD SEE THIS. `WarehouseScreenTest::
+     * test_making_another_warehouse_the_default_moves_the_flag` promotes a warehouse holding **no
+     * allocations** and asserts only the flag count; the invariant case above never promotes; and
+     * mutation 13 attacks `is_default` not being forwarded, i.e. the opposite direction. All of the
+     * invariant coverage was on the pre-promotion state.
+     */
+    public function test_promoting_an_allocated_warehouse_to_default_keeps_the_invariant(): void
+    {
+        $product = $this->makeProduct(self::STORE_A, 100);
+        $home = $this->makeWarehouse(self::STORE_A, 'Home', ['is_default' => 1]);
+        $depot = $this->makeWarehouse(self::STORE_A, 'Depot');
+
+        $this->assertSame(
+            WarehouseInventory::ALLOCATED,
+            WarehouseInventory::allocate(self::STORE_A, $depot, $product, 0, 30),
+            'premise: the allocation must land, or the promotion below has nothing to strand.'
+        );
+
+        $this->assertTrue(
+            WarehouseInventory::updateWarehouse(self::STORE_A, $depot, ['is_default' => true]),
+            'premise: the promotion must succeed — it is the merchant-facing checkbox.'
+        );
+
+        $this->assertSame(
+            $depot,
+            WarehouseInventory::defaultWarehouseId(self::STORE_A),
+            'premise: the flag really moved, so what follows measures the promoted state.'
+        );
+
+        $this->assertNotSame(
+            [],
+            WarehouseInventory::allocationsFor(self::STORE_A, $product, 0),
+            'premise: the promoted warehouse\'s allocation row is still on the table. If a later '
+            . 'change deletes it instead, this case stops measuring the read-side fix and the '
+            . 'docblock above needs rewriting rather than this assertion relaxing.'
+        );
+
+        $breakdown = WarehouseInventory::breakdownFor(self::STORE_A, $product, 0);
+        $sum = array_sum(array_column($breakdown, 'quantity'));
+
+        $this->assertSame(
+            100,
+            $sum,
+            'THE INVARIANT IS BROKEN BY PROMOTION. The breakdown sums to ' . $sum . ' against a '
+            . 'products.product_stock of 100, so units have vanished from the merchant\'s own '
+            . 'screen while the "In stock" column still reads 100. breakdownFor() is subtracting '
+            . 'the default\'s OWN allocation row from the default\'s remainder.'
+        );
+
+        $byId = array_column($breakdown, null, 'warehouse_id');
+        $this->assertSame(100, $byId[$depot]['quantity'],
+            'the promoted warehouse holds the whole remainder: it is the default now, and its own '
+            . 'old row must not be counted against it.');
+        $this->assertSame(0, $byId[$home]['quantity'],
+            'the demoted warehouse holds only what is allocated to it by name, which is nothing.');
+    }
+
+    /**
+     * AND THE OTHER DIRECTION, which is what makes the read-side fix the right one.
+     *
+     * Demoting the promoted warehouse must bring its preserved row back to life. If
+     * `updateWarehouse()` had deleted the row instead, this case would read 0 for the depot and
+     * the units would have been destroyed by a bookkeeping change — so this is the assertion that
+     * distinguishes the two candidate fixes, not a variation on the one above.
+     */
+    public function test_demoting_it_again_brings_the_preserved_row_back(): void
+    {
+        $product = $this->makeProduct(self::STORE_A, 100);
+        $home = $this->makeWarehouse(self::STORE_A, 'Home', ['is_default' => 1]);
+        $depot = $this->makeWarehouse(self::STORE_A, 'Depot');
+
+        WarehouseInventory::allocate(self::STORE_A, $depot, $product, 0, 30);
+        WarehouseInventory::updateWarehouse(self::STORE_A, $depot, ['is_default' => true]);
+        WarehouseInventory::updateWarehouse(self::STORE_A, $home, ['is_default' => true]);
+
+        $this->assertSame($home, WarehouseInventory::defaultWarehouseId(self::STORE_A),
+            'premise: the flag moved back.');
+
+        $breakdown = WarehouseInventory::breakdownFor(self::STORE_A, $product, 0);
+        $byId = array_column($breakdown, null, 'warehouse_id');
+
+        $this->assertSame(100, array_sum(array_column($breakdown, 'quantity')),
+            'the invariant holds across a promotion AND a demotion.');
+        $this->assertSame(30, $byId[$depot]['quantity'],
+            'the row survived the round trip, so the 30 units are back where the merchant put '
+            . 'them. A 0 here means they were destroyed by the promotion.');
+        $this->assertSame(70, $byId[$home]['quantity'],
+            'and the restored default holds the remainder again.');
+    }
+
+    /**
+     * TWO DEFAULTS MUST NOT MULTIPLY THE REMAINDER.
+     *
+     * Raised 2026-11-29 by the same independent review as the promotion case above, as a
+     * concurrency finding: `createWarehouse()` read "is this the first warehouse?" OUTSIDE its own
+     * transaction, so an ordinary double-click on a store with no warehouses had both requests
+     * read `$isFirst = true`, both demote nothing, and both insert `is_default = 1`. The same
+     * shape existed for two concurrent promotions. The migration **deliberately** declines a
+     * partial unique index — MySQL cannot express "unique among rows where `is_default = 1`" — and
+     * records that the invariant is asserted instead, so two defaults are a representable state.
+     *
+     * THE WRITE SIDE IS NOW LOCKED, AND THIS CASE DOES NOT TEST THAT. `lockForUpdate()` is a no-op
+     * on SQLite, so the suite cannot prove the serialisation and must not pretend to; that
+     * evidence belongs in `tests/Support/Security/bin/verify-warehouse-allocation-on-mysql.php`,
+     * which already measures a real MariaDB race on the allocation upsert.
+     *
+     * WHAT THIS CASE DOES PROVE is the read-side bound, which holds whatever the flag count is:
+     * the duplicated state is CONSTRUCTED DIRECTLY HERE, because that is the only way to reach it
+     * deterministically. Before the fix, `breakdownFor()` read each row's own `is_default` and gave
+     * EVERY default the full remainder — measured shape total 100 with 30 named elsewhere, 70 + 70
+     * + 30 = **170**, which is further out of true than the promotion defect. It now keys on the
+     * single resolved default id, so a duplicated flag can no longer multiply anything.
+     *
+     * This does not make two defaults correct. It bounds the damage of a state the schema permits.
+     */
+    public function test_a_duplicated_default_flag_cannot_multiply_the_remainder(): void
+    {
+        $product = $this->makeProduct(self::STORE_A, 100);
+        $first = $this->makeWarehouse(self::STORE_A, 'Home', ['is_default' => 1]);
+        $second = $this->makeWarehouse(self::STORE_A, 'Twin', ['is_default' => 1]);
+        $named = $this->makeWarehouse(self::STORE_A, 'Depot');
+
+        /* The race's end state, written directly: createWarehouse() demotes, so it cannot be
+           reached through the service once the fix is in — which is the point. */
+        DB::table('warehouses')->whereIn('id', [$first, $second])->update(['is_default' => 1]);
+
+        $this->assertSame(
+            2,
+            DB::table('warehouses')->where('store_id', self::STORE_A)->where('is_default', 1)->count(),
+            'premise: the fixture must really hold TWO defaults, or this case measures nothing. '
+            . 'If a future schema change makes that impossible, delete this case and say so — do '
+            . 'not relax the assertion.'
+        );
+
+        WarehouseInventory::allocate(self::STORE_A, $named, $product, 0, 30);
+
+        $breakdown = WarehouseInventory::breakdownFor(self::STORE_A, $product, 0);
+        $sum = array_sum(array_column($breakdown, 'quantity'));
+
+        $this->assertSame(
+            100,
+            $sum,
+            'TWO DEFAULTS ARE MULTIPLYING THE REMAINDER. The breakdown sums to ' . $sum
+            . ' against a products.product_stock of 100, because breakdownFor() is reading each '
+            . "row's own is_default flag instead of the one resolved default id."
+        );
+
+        $byId = array_column($breakdown, null, 'warehouse_id');
+        $this->assertSame(30, $byId[$named]['quantity'], 'the named allocation is unaffected');
+        $this->assertSame(
+            70,
+            $byId[$first]['quantity'] + $byId[$second]['quantity'],
+            'the remainder is held ONCE between the two flagged rows, not once each.'
+        );
+    }
+
+    /**
      * The merchant retyping the product's stock figure cannot put the dimension out of step: the
      * remainder absorbs it, with no write to the dimension and no backfill.
      */
