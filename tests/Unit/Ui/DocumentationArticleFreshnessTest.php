@@ -50,6 +50,44 @@ class DocumentationArticleFreshnessTest extends TestCase
     private const KEY = 'updated';
 
     /**
+     * Fixtures are written into the real tree and removed again, the same mechanism and the same
+     * belt-and-braces cleanup as `DocumentationReleaseLabelTest`: a leaked fixture breaks
+     * `DocumentationLibraryTest::the_two_languages_carry_the_same_articles` in a way that reads as
+     * somebody else's fault. The name is distinctive and the ordering prefix keeps it last.
+     */
+    private const FIXTURE_DIR = 'resources/docs/en/01-getting-started';
+
+    private const FIXTURE_FILE = '97-freshness-fallback-fixture.md';
+
+    protected function tearDown(): void
+    {
+        @unlink(base_path(self::FIXTURE_DIR . '/' . self::FIXTURE_FILE));
+        DocumentationLibrary::forget();
+
+        parent::tearDown();
+    }
+
+    /** Writes a fixture article carrying the given `updated:` line and parses it back. */
+    private function fixtureWith(string $updatedLine): array
+    {
+        file_put_contents(
+            base_path(self::FIXTURE_DIR . '/' . self::FIXTURE_FILE),
+            "---\ntitle: Freshness Fallback Fixture\norder: 97\nsummary: A fixture.\n"
+            . $updatedLine . "\n---\n\n## Fixture Heading\n\nFixture body.\n"
+        );
+
+        DocumentationLibrary::forget();
+
+        $article = DocumentationLibrary::article('en', 'getting-started', 'freshness-fallback-fixture');
+
+        $this->assertNotNull($article,
+            'PREMISE: the fixture did not parse at all, so nothing below is measuring the date. A '
+            . 'malformed date must NOT make an article vanish -- a reader came for the body.');
+
+        return $article;
+    }
+
+    /**
      * Every article file in the corpus, both locales, read from disk rather than from the index.
      *
      * `_category.md` is excluded: a category is not an article and has no body to go stale.
@@ -207,5 +245,51 @@ class DocumentationArticleFreshnessTest extends TestCase
             . 'string for malformed front matter rather than hiding the article, so an unguarded '
             . 'render would emit `<time datetime="">`.'
         );
+    }
+
+    /**
+     * THE FALLBACK THE LIBRARY PROMISES, WITH SOMETHING BEHIND THE PROMISE AT LAST.
+     *
+     * `DocumentationLibrary::readArticle()` states it in capitals -- "A MALFORMED OR MISSING VALUE
+     * EMPTIES THE FIELD; IT DOES NOT HIDE THE ARTICLE" -- and `isoDate()` states why `checkdate`
+     * is there: "`2026-02-31` matches the pattern and is not a date. `checkdate` is what stops the
+     * view emitting a `datetime` attribute no parser will accept." Measured 2026-11-29: NOTHING
+     * asserted either sentence. Both were true, and both would have gone on reading as true with
+     * the guard deleted, because no shipped article has a malformed date and the corpus-wide
+     * assertion above only ever sees good ones.
+     *
+     * THE THIRD CASE IS THE ONE THAT MAKES THE FIRST TWO MEAN ANYTHING. A parser that emptied
+     * EVERY date would satisfy both rejections and nothing else here would notice, which is the
+     * same vacuum this file's own premise test exists to close.
+     */
+    #[Test]
+    public function test_an_impossible_calendar_date_empties_the_field(): void
+    {
+        $article = $this->fixtureWith('updated: 2026-02-31');
+
+        $this->assertSame('', $article[self::KEY],
+            '`2026-02-31` matches `\d{4}-\d{2}-\d{2}` and is not a day that exists. The view '
+            . 'prints this value straight into `<time datetime="...">`, where no parser accepts '
+            . 'it, so `checkdate` has to reject it rather than the pattern alone.');
+    }
+
+    #[Test]
+    public function test_a_value_that_is_not_a_date_at_all_empties_the_field(): void
+    {
+        $article = $this->fixtureWith('updated: last Tuesday');
+
+        $this->assertSame('', $article[self::KEY],
+            'A mistyped date must empty the field, which the view guards on, rather than reach '
+            . 'the `datetime` attribute as prose.');
+    }
+
+    #[Test]
+    public function test_a_real_date_survives_the_parse_unchanged(): void
+    {
+        $article = $this->fixtureWith('updated: 2026-03-09');
+
+        $this->assertSame('2026-03-09', $article[self::KEY],
+            'PREMISE for the two cases above: a parser that emptied every date would pass both of '
+            . 'them. This is what says the field is read at all.');
     }
 }

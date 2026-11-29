@@ -3974,6 +3974,27 @@ against a pre-reorganization original.
 
 **Status: PARTIALLY IMPLEMENTED**
 
+> **STRENGTHENED 2026-11-29.** The corpus-wide assertion named below exists and runs in the Unit
+> suite, so link checking is a standing control. What changed is its instrument, and the change was
+> a correction: it read the Markdown source with regexes, and the application's renderer makes
+> links the source scan could not see. Measured — a bare URL, a bare `www.host` (which GFM
+> autolinks to insecure `http://`) and a bare email address are real anchors; a link in a list item
+> indented four spaces or one tab was deleted before extraction; a fragment on a cross-article link
+> was never resolved at all, and the fixture that was shipped as a GOOD link
+> (`…/add-a-product#what-you-need`) names no heading of that article; `/typo-page/cart` resolved
+> through the storefront's `{storeSlug?}/cart` pattern. The scan now renders each article and reads
+> every `<a href>` and `<img src>` from the DOM, resolves a fragment on the target article in the
+> reader's own language, enumerates the application's static GET paths instead of asking the router,
+> reports raw HTML that `html_input => strip` silently removes, and whitelists schemes. 84 tests,
+> 202 assertions; 9 mutations each caught; four broken links inserted into real articles in both
+> locales each caught with the right reason, and a legitimate bilingual link left green.
+>
+> **Still outside it, deliberately:** an external host is never fetched (no CI egress, and a 200
+> today says nothing about tomorrow), a fragment on a page whose ids live in Blade is refused rather
+> than trusted, and the browser journey crawl of the eleven public surfaces remains a manual tool.
+> The status label above is left for the integrator to move, because the per-phase figures it feeds
+> are quoted in files this workstream may not edit.
+
 - **Requirement (original wording / faithful reference):** "Establish... link checking..."
 - **Source:** `docs/development/phase-3/PHASE-03-EXECUTION-PREP.md §Workstreams / 03-D (line ~165)`
 - **Expected behaviour:** Documentation links are checked, so a renamed article or a typo does not leave a dead link.
