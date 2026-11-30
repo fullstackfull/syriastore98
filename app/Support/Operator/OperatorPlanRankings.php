@@ -153,6 +153,34 @@ final class OperatorPlanRankings
     }
 
     /**
+     * How many subscription purchases the platform has recorded — the `Total Plan Orders` card.
+     *
+     * `ADM-001` / `GAP-231`. EVERY `plan_orders` ROW COUNTS, whatever its `payment_status`, by the
+     * same `J48` reading as the two rankings above and for the same measured reason: a plan
+     * purchase has no cancellation state, so the one approved exclusion has nothing to exclude.
+     * The figure is therefore identical to the bare `PlanOrder::count()` it replaces — **the
+     * change is that the basis is now stated and shared with the cards beside it**, so a later
+     * narrowing has to disagree with `J48` in one visible place instead of in three separate
+     * methods.
+     *
+     * THE TWO COUNTERPARTS THAT WERE REJECTED are the class docblock's, unchanged: `payment_status`
+     * is the dimension `F257` ruled irrelevant, and `is_refund` is the counterpart of a RETURN,
+     * which `F257` kept on purpose. `OperatorRankingsMirrorF257Test`'s premise case is the
+     * tripwire for both.
+     *
+     * NO `whereExists` HERE, deliberately. The coupon ranking needs one because
+     * `plan_user_coupons.order` is an unconstrained string into `plan_orders`; this counts
+     * `plan_orders` itself, so there is no join and nothing to orphan. Rooted on the model rather
+     * than `DB::table()` so the count follows a write: `PlanOrder` is `Cachable`, and
+     * `PlanCouponRankingFreshnessTest` records what rooting an aggregate on the wrong table cost
+     * this screen once already.
+     */
+    public static function totalPlanOrders(): int
+    {
+        return (int) PlanOrder::query()->toBase()->count();
+    }
+
+    /**
      * The name of the coupon with the most redemptions against an existing plan order, or `''`.
      */
     public static function popularCoupon(): string
