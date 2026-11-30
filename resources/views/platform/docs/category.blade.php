@@ -38,6 +38,16 @@
                                     @if ($entry['summary'] !== '')
                                         <p class="ss-ps-body">{{ $entry['summary'] }}</p>
                                     @endif
+                                    {{-- GAP-105 (P03-D-02). The role, in the LISTING as well as on
+                                         the page -- otherwise "role-based how-tos" is something a
+                                         reader only discovers after opening the wrong article. See
+                                         the article view for why the key is translated here and
+                                         why `everyone` draws nothing. --}}
+                                    @if (\App\Support\Docs\DocumentationAudience::isNamed($entry['audience'] ?? ''))
+                                        <p class="ss-ps-body">
+                                            <span class="ss-ps-tag">{{ __(\App\Support\Docs\DocumentationAudience::labelKeyFor($entry['audience'])) }}</span>
+                                        </p>
+                                    @endif
                                 </li>
                             @endforeach
                         </ul>
