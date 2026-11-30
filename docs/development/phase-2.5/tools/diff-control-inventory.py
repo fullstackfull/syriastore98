@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""
+P2.5-F-04 -- THE CONTROL INVENTORY DIFF: CONTROLS BEFORE, CONTROLS AFTER, PER SURFACE.
+=================================================================================================
+
+`P2.5-F-04`'s remaining limb is a measurement, not a decision:
+
+    "The preservation claim is proved for the specific changes most likely to break it, not across
+     all 295 surfaces. There is no phase-wide inventory asserting that no merchant control was
+     removed or hidden."
+    "If a phase-wide claim is wanted, produce a control inventory (per surface: controls before,
+     controls after) rather than inferring it from per-slice reviews."
+
+So this reads two `measurements.json` files produced by `measure-merchant-admin-sweep.cjs` -- one
+driven against the BEFORE tree, one against the AFTER tree -- and reports, per surface, the exact
+control counts on each side and the NAMED controls that are on one side and not the other.
+
+WHY NAMES AND NOT ONLY COUNTS. A count that moved cannot say which control moved, and a count that
+did not move cannot say that none did: two controls can be swapped for two others and the total
+holds. CLAUDE.md records the general form of this failure -- "a mutation dropping one component's
+44px target survived because another component had the same rule" -- so the inventory keys every
+control by tag, accessible name and the path or field it acts on, and the diff is over those keys.
+
+AND WHY `all` RATHER THAN `visible` IS THE PRESERVATION TEST. The prohibition is "nothing is
+removed OR HIDDEN without an accessible way to reach it". A control inside a closed dropdown or an
+unopened modal is present in the DOM and reachable by the journey that opens it, so counting only
+what is painted at 1440x900 would read a tidier menu as a lost capability. Both numbers are
+reported for every surface; the GATE is on DOM presence, and a control that is present but became
+unpaintable in every combination is reported separately as `hidden-everywhere`.
+
+Exit codes:
+  0  no surface lost a control, and the run checked something
+  1  at least one surface lost a named control
+  2  PREMISE FAILED -- a file is missing, holds no cells, or the two sides share no surface.
+     "Checked nothing" is never a pass; that is the silent guard this repository has already filed
+     once as a green release gate.
+
+usage:
+  diff-control-inventory.py <before/measurements.json> <after/measurements.json> [--markdown]
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from collections import Counter
+
+
+def load(path: str) -> dict:
+    with open(path, encoding='utf-8') as fh:
+        return json.load(fh)
+
+
+def cells_by_surface(doc: dict) -> dict:
+    """surface -> {combo: cell}. Later cells for the same key would overwrite silently, so count."""
+    out: dict = {}
+    for cell in doc.get('cells') or []:
+        out.setdefault(cell['uri'], {})[cell['combo']] = cell
+    return out
+
+
+def union_keys(cells: dict) -> Counter:
+    """
+    A control's multiplicity matters: two "Delete" buttons on two rows are two controls. But a
+    control present in SOME combinations and not others is still present, so the inventory for a
+    surface is the per-combination MAXIMUM of each key's count, not the sum (which would multiply
+    everything by four) and not the intersection (which would drop an RTL-only control).
+    """
+    best: Counter = Counter()
+    for cell in cells.values():
+        c = Counter(cell.get('controlKeys') or [])
+        for k, n in c.items():
+            if n > best[k]:
+                best[k] = n
+    return best
+
+
+def main() -> int:
+    args = [a for a in sys.argv[1:] if not a.startswith('--')]
+    markdown = '--markdown' in sys.argv[1:]
+    if len(args) != 2:
+        print(__doc__)
+        return 2
+
+    premise = []
+    try:
+        before, after = load(args[0]), load(args[1])
+    except (OSError, ValueError) as exc:
+        print(f'PREMISE FAILED: {exc}')
+        return 2
+
+    b, a = cells_by_surface(before), cells_by_surface(after)
+    if not b:
+        premise.append(f'{args[0]} records no measured cell')
+    if not a:
+        premise.append(f'{args[1]} records no measured cell')
+    shared = sorted(set(b) & set(a))
+    if not shared:
+        premise.append('the two runs share no surface, so nothing was compared')
+
+    if premise:
+        print('PREMISE FAILED -- this run did not check what it was asked to check:')
+        for p in premise:
+            print(f'  ! {p}')
+        print('A gate that checked nothing is not a pass.')
+        return 2
+
+    only_before = sorted(set(b) - set(a))
+    only_after = sorted(set(a) - set(b))
+
+    rows = []
+    losses = []
+    hidden_everywhere = []
+
+    for uri in shared:
+        kb, ka = union_keys(b[uri]), union_keys(a[uri])
+        nb = sum(kb.values())
+        na = sum(ka.values())
+        gone = []
+        for key, n in kb.items():
+            delta = n - ka.get(key, 0)
+            if delta > 0:
+                gone.append((key, n, ka.get(key, 0)))
+        added = sorted(k for k in ka if k not in kb)
+
+        vis_b = max((c['controls']['page']['visible'] for c in b[uri].values()), default=0)
+        vis_a = max((c['controls']['page']['visible'] for c in a[uri].values()), default=0)
+
+        rows.append((uri, nb, na, vis_b, vis_a, len(gone), len(added)))
+        if gone:
+            losses.append((uri, sorted(gone)))
+        if na > 0 and vis_a == 0:
+            hidden_everywhere.append(uri)
+
+    header = ('surface', 'controls before', 'controls after', 'visible before', 'visible after',
+              'lost', 'added')
+    if markdown:
+        print('| ' + ' | '.join(header) + ' |')
+        print('|---|---:|---:|---:|---:|---:|---:|')
+        for r in rows:
+            print('| `' + r[0] + '` | ' + ' | '.join(str(x) for x in r[1:]) + ' |')
+    else:
+        print(f'{header[0]:<42}{"before":>9}{"after":>9}{"vis-b":>8}{"vis-a":>8}{"lost":>7}{"added":>7}')
+        for r in rows:
+            print(f'{r[0]:<42}{r[1]:>9}{r[2]:>9}{r[3]:>8}{r[4]:>8}{r[5]:>7}{r[6]:>7}')
+
+    print('\n================ RESULT ================')
+    print(f'surfaces on both sides     {len(shared)}')
+    print(f'surfaces only in before    {len(only_before)}' + (('  ' + ' '.join(only_before)) if only_before else ''))
+    print(f'surfaces only in after     {len(only_after)}' + (('  ' + ' '.join(only_after)) if only_after else ''))
+    print(f'controls before (total)    {sum(r[1] for r in rows)}')
+    print(f'controls after  (total)    {sum(r[2] for r in rows)}')
+    print(f'surfaces that lost one     {len(losses)}')
+    print(f'present but never painted  {len(hidden_everywhere)}'
+          + (('  ' + ' '.join(hidden_everywhere)) if hidden_everywhere else ''))
+
+    for uri, gone in losses:
+        print(f'\n  LOST on {uri}:')
+        for key, nb, na in gone:
+            print(f'      {nb} -> {na}   {key}')
+
+    print('\n' + ('FAIL' if losses else 'PASS'))
+    return 1 if losses else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

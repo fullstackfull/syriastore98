@@ -40,7 +40,24 @@ const path = require('path');
 const argv = process.argv.slice(2);
 const arg = (k, d) => { const i = argv.indexOf('--' + k); return i >= 0 ? argv[i + 1] : d; };
 
-const REPO = '/home/user/syriastore98';
+/*
+ * THE REPOSITORY ROOT IS A FLAG, AND THAT IS NOT A CONVENIENCE.
+ *
+ * This read `const REPO = '/home/user/syriastore98'`. Run from a git worktree it therefore opened
+ * `/home/user/syriastore98/database/p2dev.sqlite` — ANOTHER CHECKOUT'S fixture — for both the
+ * order lookup and every `set-admin-preview-state.php` call. MEASURED on 2026-11-30 from
+ * `/home/user/wt/prem`: SQLite created that path as an empty file, `fixtureOrderId()` died with
+ * "no such table: orders", and the run continued with `{orderEnc}` unresolved. Had the other
+ * checkout held a populated fixture it would have been WORSE than a crash: the preview state
+ * would have been written there and this run would have photographed whatever theme the local
+ * server happened to be serving, which is the "my dark screenshots were not dark" failure
+ * `serve-dev.sh` already records.
+ *
+ * Four directories up from docs/development/phase-2.5/tools/ is this file's own repository root,
+ * which is the right default for a tool that lives inside the tree it measures. Same remedy, and
+ * same reason, as `measure-shared-chrome.cjs`.
+ */
+const REPO = path.resolve(arg('repo', path.join(__dirname, '../../../..')));
 const BASE = arg('base', 'http://127.0.0.1:8899');
 const EMAIL = arg('email', 'merchant@example.test');
 const PASSWORD = arg('password', 'password');

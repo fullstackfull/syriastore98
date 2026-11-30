@@ -1,0 +1,646 @@
+/**
+ * THE MERCHANT ADMIN, SWEPT: CONTROL INVENTORY (P2.5-F-04), CAPTURE ASSERTIONS (P2.5-B-02)
+ * AND A FOUR-COMBINATION ACCESSIBILITY AND CONTRAST MEASUREMENT, IN ONE PASS.
+ * =================================================================================================
+ *
+ * THREE PHASE 2.5 ROWS WHOSE REMAINING LIMB IS A MEASUREMENT, NOT A DECISION:
+ *
+ *  P2.5-F-04  "If a phase-wide claim is wanted, produce a control inventory (per surface: controls
+ *             before, controls after) rather than inferring it from per-slice reviews." So the
+ *             inventory here is a measurement over the RENDERED surfaces. It is not a reading of
+ *             the slice reports, and it reports EXACT COUNTS PER SURFACE -- never a percentage,
+ *             never a sample presented as a total.
+ *
+ *  P2.5-B-02  "build a per-capture assertion (route/title/landmark text read out of the page at
+ *             capture time and stored beside the PNG)". `capture-assertion.cjs` does the reading;
+ *             every PNG this harness writes gets its sidecar in the same step, so a capture and
+ *             its assertion cannot come apart.
+ *
+ *  the cross-phase accessibility obligation: Arabic RTL and English LTR x light and dark, with
+ *             `APP_DEBUG` OFF and `.phpdebugbar` excluded BY ANCESTOR.
+ *
+ * WHAT IS REUSED AND WHAT IS NEW. The compositing `paintedBg` walk, the WCAG `lum`/`ratio` pair,
+ * the `visible` predicate and the text/control/icon split are reused IN SUBSTANCE from
+ * `docs/development/phase-6/evidence/d25-p0516-shared-chrome-2026-11-30/measure-shared-chrome.cjs`,
+ * which took them from `tests/Support/bin/measure-superadmin-premium-live.cjs`, which took them
+ * from `census-low-contrast-text.cjs`. A number here is therefore the same KIND of number as one
+ * there. CLAUDE.md records why that lineage matters: "a quick colour probe is NOT the instrument.
+ * One reported FAIL twice where the real harness read clean, because it measured an anchor's
+ * inherited colour on an element that no longer has text, and an un-composited 15% tint."
+ *
+ * TWO THINGS ARE NEW.
+ *
+ *  1. THE CONTROL INVENTORY, PER SURFACE, BY IDENTITY AND NOT ONLY BY COUNT. A count that moved
+ *     cannot say WHICH control moved, and this project has a measured case of a target-size
+ *     mutation surviving because a different component carried the same rule. So every control
+ *     gets a stable key (tag + accessible name + the path or form field it acts on) and the whole
+ *     sorted key list is written out. A before/after diff can then NAME the control that is gone,
+ *     which is what "no merchant capability is lost to a visual change" actually requires.
+ *
+ *     AND IT COUNTS DOM PRESENCE, NOT ONLY WHAT IS ON SCREEN. The prohibition is "nothing is
+ *     removed OR HIDDEN without an accessible way to reach it", and a control inside a closed
+ *     dropdown or an unopened modal is present and reachable. Counting only `visible` elements
+ *     would read a tidier menu as a lost capability; counting only the DOM would miss a control
+ *     that is in the markup and unreachable. Both are reported, separately, for every surface.
+ *
+ *  2. THE SURFACE LIST IS DISCOVERED BY MEASUREMENT RATHER THAN HAND-PICKED. `--discover` drives
+ *     every parameterless GET route as the principal and keeps the ones that LAND ON THEMSELVES,
+ *     answer 200, render the admin content landmark and paint text in it. The reason that is not a
+ *     convenience: CLAUDE.md records that a screen the principal cannot open answers
+ *     `redirect()->back()` with HTTP 200, and that nine routes at once were photographed as the
+ *     dashboard while every row reported "ok". A hand-picked list hides that; a discovery pass
+ *     reports each exclusion with the reading that caused it.
+ *
+ * PREMISES, every one fatal to the cell rather than silent:
+ *   - the landed path equals the requested one (the redirect-back trap above);
+ *   - `data-ss-theme`, the dark host sheet and the dark body background all agree with the pass,
+ *     because the admin theme is a SETTING and Playwright's `colorScheme` emulation changes
+ *     nothing -- two identical "light" captures would otherwise wear different labels;
+ *   - `dir` equals the pass's direction;
+ *   - the number of `.phpdebugbar` roots is ZERO. Observed, never assumed: with the bar on, a
+ *     harness measures `span.phpdebugbar-badge` at 3.89:1 and the COUNT of phantom findings is
+ *     however many badges the bar happens to show -- four on one surface, three on another -- so
+ *     the control is the setting and a harness that subtracts a constant is wrong on the next
+ *     surface.
+ *
+ * NEITHER THE 4.5:1 FLOOR NOR THE 44px FLOOR MAY BE RELAXED TO MAKE A RUN PASS.
+ *
+ * usage:
+ *   node measure-merchant-admin-sweep.cjs --discover --routes <file> --out <dir>
+ *   node measure-merchant-admin-sweep.cjs --surfaces-file <json> --out <dir>
+ *   node measure-merchant-admin-sweep.cjs --surfaces /dashboard,/order --combos dark-ar --out <dir>
+ *        [--repo <path>] [--email …] [--no-shots] [--skip-state]
+ *
+ * `--skip-state` writes no preview state and still claims the combination it was asked for, so
+ * every premise must fail and the run must report zero findings. The flag exists so the assertion
+ * can be shown to bite; a harness whose dark pass silently measured the light theme reads as a
+ * pass, which is a failure mode recorded twice in this repository.
+ */
+'use strict';
+
+const { chromium } = require('playwright');
+const { execFileSync } = require('child_process');
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+
+const { CAPTURE_ASSERTION_SCAN, writeSidecar } = require('./capture-assertion.cjs');
+
+const argv = process.argv.slice(2);
+const arg = (k, d) => { const i = argv.indexOf('--' + k); return i >= 0 ? argv[i + 1] : d; };
+const has = (k) => argv.includes('--' + k);
+
+/* Four directories up from docs/development/phase-2.5/tools/ is this file's own repository root.
+   NOT a hard-coded path: `shoot-fragments.cjs` carried one and, run from a worktree, opened
+   another checkout's fixture -- measured, and recorded in that file. */
+const REPO = path.resolve(arg('repo', path.join(__dirname, '../../../..')));
+const STATE_TOOL = path.join(REPO, 'docs/development/phase-2/tools/set-admin-preview-state.php');
+const BASE = arg('base', 'http://127.0.0.1:8899');
+const EMAIL = arg('email', 'merchant@example.test');
+const PASSWORD = arg('password', 'password');
+const STORE = arg('store', '1');
+const OUT = arg('out', null);
+const SHOTS = !!OUT && !has('no-shots');
+const SKIP_STATE = has('skip-state');
+const DISCOVER = has('discover');
+const LABEL = arg('label', 'after');
+
+const TARGET_FLOOR = 44;                      /* WCAG 2.5.5 / the owner's floor. Not a variable. */
+const DARK_BODY_BG = 'rgb(34, 36, 44)';       /* measured: what the host's dark sheet sets. */
+
+const phpEnv = {
+  ...process.env,
+  APP_ENV: 'local',
+  DB_CONNECTION: 'sqlite',
+  DB_DATABASE: path.join(REPO, 'database/p2dev.sqlite'),
+  CACHE_STORE: 'file',
+};
+
+function setState(theme, dir, lang) {
+  if (SKIP_STATE) return '(--skip-state: NOTHING WAS WRITTEN; this run is deliberately mislabelled)';
+  return execFileSync('php', [STATE_TOOL, STORE, theme, dir, lang, EMAIL],
+    { env: phpEnv, encoding: 'utf8' }).trim();
+}
+
+const COMBOS = arg('combos', 'light-en,dark-en,light-ar,dark-ar')
+  .split(',').map(s => s.trim()).filter(Boolean)
+  .map(name => {
+    const [theme, lang] = name.split('-');
+    return { name, theme, lang, dir: lang === 'ar' ? 'rtl' : 'ltr' };
+  });
+
+/* ------------------------------------------------------------------------------------------------
+ * The in-page walk.
+ * ---------------------------------------------------------------------------------------------- */
+const SCAN = (cfg) => {
+  const parse = s => (s.match(/[\d.]+/g) || []).map(Number);
+
+  const paintedBg = (el) => {
+    const L = [];
+    for (let e = el; e; e = e.parentElement) {
+      const c = parse(getComputedStyle(e).backgroundColor);
+      if (c.length < 3) continue;
+      const a = c[3] === undefined ? 1 : c[3];
+      if (a <= 0) continue;
+      L.push([c[0], c[1], c[2], a]);
+      if (a >= 1) break;
+    }
+    if (!L.length) return [255, 255, 255];
+    let out = L[L.length - 1][3] >= 1 ? L[L.length - 1].slice(0, 3) : [255, 255, 255];
+    for (let i = L.length - 1; i >= 0; i--) {
+      const [r, g, b, a] = L[i];
+      if (a >= 1) { out = [r, g, b]; continue; }
+      out = [r * a + out[0] * (1 - a), g * a + out[1] * (1 - a), b * a + out[2] * (1 - a)];
+    }
+    return out.map(Math.round);
+  };
+
+  const lum = c => {
+    const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]);
+  };
+  const ratio = (a, b) => {
+    const x = lum(a), y = lum(b);
+    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+  };
+
+  const clippedAway = cs => cs.clip === 'rect(0px, 0px, 0px, 0px)'
+    || /inset\(\s*50%/.test(cs.clipPath || '')
+    || (cs.clipPath || '') === 'circle(0px)';
+
+  const signature = (el) => {
+    const cls = (el.className || '').toString().trim().replace(/\s+/g, '.');
+    return el.tagName.toLowerCase() + (cls ? '.' + cls.slice(0, 60) : '');
+  };
+
+  /* BY ANCESTOR, not by the element's own class: the badge is a descendant of the bar and the
+     bar's own panels carry neither class. The control is APP_DEBUG=false; this is the second line
+     of defence so a debug-on instance cannot quietly inflate the inventory. */
+  const inDebugBar = el => !!el.closest('.phpdebugbar, #phpdebugbar, .phpdebugbar-openhandler');
+
+  const visible = (el) => {
+    const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) return false;
+    const cs = getComputedStyle(el);
+    if (cs.visibility === 'hidden' || cs.display === 'none' || parseFloat(cs.opacity) <= 0.05) return false;
+    if (clippedAway(cs)) return false;
+    if (el.closest('.visually-hidden, .sr-only, .ss-visually-hidden')) return false;
+    if (inDebugBar(el)) return false;
+    return true;
+  };
+
+  /* ---------------- contrast: text, controls, icons ---------------- */
+  const findings = [];
+  const controls = [];
+  const icons = [];
+
+  for (const el of document.querySelectorAll('*')) {
+    if (inDebugBar(el)) continue;
+    const cs = getComputedStyle(el);
+
+    /* A button with a bare text label qualifies for both walks; counting it twice inflates every
+       total. The control walk is the better reading of a control, so the text walk yields it. */
+    const isControlElement = (/^(button|a|input)$/i.test(el.tagName) || el.getAttribute('role') === 'button')
+      && /(^|\s)(btn|ss-btn)(\s|-|$)/.test((el.className || '').toString());
+
+    const ownText = [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim());
+    if (ownText && !isControlElement && visible(el)) {
+      const fg = parse(cs.color).slice(0, 3);
+      if (fg.length === 3) {
+        const bg = paintedBg(el);
+        const size = parseFloat(cs.fontSize);
+        const floor = (size >= 24 || (parseInt(cs.fontWeight, 10) >= 700 && size >= 18.66)) ? 3 : 4.5;
+        const n = ratio(fg, bg);
+        if (n < floor) {
+          findings.push({
+            kind: 'text',
+            fg: `rgb(${fg.join(',')})`, bg: `rgb(${bg.join(',')})`,
+            ratio: Number(n.toFixed(2)), floor,
+            sig: signature(el),
+            sample: el.textContent.trim().replace(/\s+/g, ' ').slice(0, 40),
+          });
+        }
+      }
+    }
+
+    if (isControlElement && visible(el)) {
+      const label = (el.tagName.toLowerCase() === 'input' ? (el.value || '') : (el.innerText || ''))
+        .trim().replace(/\s+/g, ' ');
+      const fg = parse(cs.color).slice(0, 3);
+
+      if (label && fg.length === 3) {
+        const bg = paintedBg(el);
+        const size = parseFloat(cs.fontSize);
+        const floor = (size >= 24 || (parseInt(cs.fontWeight, 10) >= 700 && size >= 18.66)) ? 3 : 4.5;
+        const n = ratio(fg, bg);
+        controls.push({
+          sig: signature(el), fg: `rgb(${fg.join(',')})`, bg: `rgb(${bg.join(',')})`,
+          ratio: Number(n.toFixed(2)), floor, label: label.slice(0, 40), pass: n >= floor,
+        });
+      }
+
+      /* An icon-only control has no text node in either walk; the glyph inherits the button's ink
+         against the button's fill. Floor 3:1 -- WCAG 1.4.11 non-text, a WEAKER test than the one
+         applied to labels. */
+      if (!label && fg.length === 3) {
+        const glyph = el.querySelector('i[class], svg, span[class*="icon"]');
+        if (glyph) {
+          const gfg = parse(getComputedStyle(glyph).color).slice(0, 3);
+          const use = gfg.length === 3 ? gfg : fg;
+          const bg = paintedBg(el);
+          const n = ratio(use, bg);
+          icons.push({
+            sig: signature(el), fg: `rgb(${use.join(',')})`, bg: `rgb(${bg.join(',')})`,
+            ratio: Number(n.toFixed(2)), floor: 3,
+            label: (el.getAttribute('aria-label') || el.getAttribute('title')
+              || el.getAttribute('data-bs-original-title') || '(unnamed)').trim().slice(0, 40),
+            pass: n >= 3,
+          });
+        }
+      }
+    }
+  }
+
+  /* ---------------- the control inventory ----------------
+     Two scopes, because they answer different questions. `page` is the screen's own controls --
+     what a visual change to that screen could remove. `chrome` is the shared sidebar and topbar,
+     identical on every surface, which would swamp a per-surface page count if folded in; a
+     navigation entry point disappearing shows up there. */
+  const CONTROL_SELECTOR = [
+    'a[href]', 'button', 'input:not([type=hidden])', 'select', 'textarea',
+    '[role="button"]', '[role="link"]', '[role="tab"]', '[role="switch"]', '[role="menuitem"]',
+    '[data-ajax-popup]', '[onclick]',
+  ].join(', ');
+
+  const accName = (el) => {
+    const aria = (el.getAttribute('aria-label') || '').trim();
+    if (aria) return aria;
+    const labelledBy = (el.getAttribute('aria-labelledby') || '').trim();
+    if (labelledBy) {
+      const parts = labelledBy.split(/\s+/)
+        .map(id => document.getElementById(id))
+        .filter(Boolean)
+        .map(n => (n.textContent || '').trim());
+      if (parts.join(' ').trim()) return parts.join(' ').trim();
+    }
+    const title = (el.getAttribute('title') || el.getAttribute('data-bs-original-title') || '').trim();
+    if (title) return title;
+    const own = (el.textContent || '').replace(/\s+/g, ' ').trim();
+    if (own) return own;
+    const val = (el.getAttribute('value') || el.getAttribute('placeholder') || '').trim();
+    if (val) return val;
+    const icon = el.querySelector('i[class]');
+    if (icon) return 'icon:' + (icon.className || '').toString().trim().slice(0, 40);
+    return '';
+  };
+
+  /* The target of the control: the path it navigates to, the field it edits, or the dialog it
+     opens. Two buttons reading "Save" on one screen are different controls, and the key has to
+     say so or a diff cannot name what moved. */
+  const target = (el) => {
+    const href = el.getAttribute('href');
+    if (href && href !== '#' && !href.startsWith('javascript')) {
+      try { return new URL(href, location.href).pathname; } catch (e) { return href; }
+    }
+    const popup = el.getAttribute('data-url') || el.getAttribute('data-size');
+    if (el.hasAttribute('data-ajax-popup') && popup) {
+      try { return 'popup:' + new URL(el.getAttribute('data-url') || '', location.href).pathname; }
+      catch (e) { return 'popup'; }
+    }
+    const nm = el.getAttribute('name') || el.getAttribute('id');
+    if (nm) return 'field:' + nm;
+    const t = el.getAttribute('data-bs-target') || el.getAttribute('data-bs-toggle');
+    if (t) return 'toggle:' + t;
+    return (el.getAttribute('type') || el.tagName).toLowerCase();
+  };
+
+  const inventory = (rootSel) => {
+    const roots = [...document.querySelectorAll(rootSel)];
+    if (!roots.length) return { rootFound: false, all: 0, visible: 0, keys: [], byTag: {} };
+    const seen = new Set();
+    const keys = [];
+    const byTag = {};
+    let vis = 0;
+    for (const root of roots) {
+      for (const el of root.querySelectorAll(CONTROL_SELECTOR)) {
+        if (inDebugBar(el)) continue;
+        /* `[onclick]` and `[role=button]` can land on the same element as `button`; de-duplicate
+           by the node, not by the selector that matched it. */
+        if (seen.has(el)) continue;
+        seen.add(el);
+        const tag = el.tagName.toLowerCase() + (el.tagName === 'INPUT' ? ':' + (el.getAttribute('type') || 'text') : '');
+        byTag[tag] = (byTag[tag] || 0) + 1;
+        keys.push(tag + '|' + accName(el).slice(0, 60) + '|' + target(el));
+        if (visible(el)) vis++;
+      }
+    }
+    keys.sort();
+    return { rootFound: true, all: seen.size, visible: vis, keys, byTag };
+  };
+
+  /* ---------------- target size, over the page's own controls ---------------- */
+  const small = [];
+  const main = document.querySelector('#ss-main, .dash-content');
+  if (main) {
+    for (const el of main.querySelectorAll('a[href], button, input:not([type=hidden]), select, [role="button"]')) {
+      if (!visible(el)) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width >= cfg.floor - 0.5 && r.height >= cfg.floor - 0.5) continue;
+      small.push({
+        sig: signature(el),
+        w: Math.round(r.width), h: Math.round(r.height),
+        label: accName(el).slice(0, 32),
+      });
+    }
+  }
+
+  /* ---------------- accessible names: a control nobody can announce ---------------- */
+  const nameless = [];
+  for (const el of document.querySelectorAll('a[href], button, [role="button"], input:not([type=hidden]), select, textarea')) {
+    if (inDebugBar(el) || !visible(el)) continue;
+    if (accName(el).replace(/^icon:.*/, '') !== '') continue;
+    if (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA') {
+      const id = el.getAttribute('id');
+      if (id && document.querySelector(`label[for="${CSS.escape(id)}"]`)) continue;
+      if (el.closest('label')) continue;
+    }
+    nameless.push({ sig: signature(el), target: target(el) });
+  }
+
+  return {
+    page: inventory('#ss-main, .dash-content'),
+    chrome: inventory('.dash-sidebar, .dash-header'),
+    findings, controls, icons, small, nameless,
+  };
+};
+
+/* ---------------------------------------------------------------------------------------------- */
+
+function readRoutes() {
+  const file = arg('routes', null);
+  if (file) {
+    return fs.readFileSync(file, 'utf8').split('\n').map(s => s.trim()).filter(Boolean);
+  }
+  const json = execFileSync('php', ['artisan', 'route:list', '--method=GET', '--json'],
+    { cwd: REPO, env: phpEnv, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const rows = JSON.parse(json);
+  const out = new Set();
+  for (const r of rows) {
+    const u = '/' + String(r.uri || '').replace(/^\/+/, '');
+    if (u.includes('{')) continue;
+    if (/^\/(api|_|sanctum|livewire|telescope|broadcasting)/.test(u)) continue;
+    out.add(u);
+  }
+  return [...out].sort();
+}
+
+function surfaces() {
+  const file = arg('surfaces-file', null);
+  if (file) return JSON.parse(fs.readFileSync(file, 'utf8')).surfaces;
+  const list = arg('surfaces', null);
+  if (list) return list.split(',').map(s => s.trim()).filter(Boolean);
+  return readRoutes();
+}
+
+(async () => {
+  if (OUT) fs.mkdirSync(OUT, { recursive: true });
+  const browser = await chromium.launch({ args: ['--no-sandbox'] });
+
+  const run = { label: LABEL, base: BASE, email: EMAIL, startedAt: new Date().toISOString() };
+  const perCell = [];
+  const excluded = [];
+  const premiseFailures = [];
+  const contrast = [];
+  let measured = 0;
+
+  const combos = DISCOVER ? [{ name: 'light-en', theme: 'light', lang: 'en', dir: 'ltr' }] : COMBOS;
+  const list = surfaces();
+
+  for (const combo of combos) {
+    const written = setState(combo.theme, combo.dir, combo.lang);
+    console.log(`\n=== ${combo.name} (theme=${combo.theme} dir=${combo.dir} lang=${combo.lang}) ===`);
+    console.log(`    state: ${written}`);
+
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const page = await ctx.newPage();
+    /* Off-origin assets are BLOCKED, not merely unused: a CDN font or script that half-loads
+       changes metrics, and a measurement that depended on it is not safe. */
+    await page.route('**/*', (route) => {
+      const u = route.request().url();
+      if (u.startsWith(BASE) || u.startsWith('data:') || u.startsWith('blob:')) return route.continue();
+      return route.abort();
+    });
+
+    await page.goto(BASE + '/login', { waitUntil: 'domcontentloaded' });
+    await page.fill('input[name="email"]', EMAIL);
+    await page.fill('input[name="password"]', PASSWORD);
+    await Promise.all([
+      page.waitForNavigation({ waitUntil: 'networkidle' }).catch(() => null),
+      page.click('button[type="submit"]'),
+    ]);
+
+    for (const uri of list) {
+      let resp = null;
+      try {
+        /*
+         * `load`, NOT `networkidle`, AND THE REASON IS MEASURED. A discovery pass over 342 routes
+         * with `networkidle` advanced about twenty routes in three minutes: most admin grids are
+         * DataTables that poll, so the 500ms-quiet condition is never reached and every such page
+         * burns the full navigation timeout before being measured anyway. `load` fires once the
+         * stylesheets and scripts are in -- which is what a contrast and layout measurement needs
+         * -- and the settle below covers the first paint of a grid's own rows.
+         *
+         * A page that genuinely never fires `load` is still a finding, not a silent skip: the
+         * catch below records `navigation-error` by name.
+         */
+        resp = await page.goto(BASE + uri, { waitUntil: 'load', timeout: 20000 });
+      } catch (e) {
+        if (DISCOVER) { excluded.push({ uri, why: 'navigation-error', detail: String(e.message).slice(0, 80) }); }
+        else { premiseFailures.push(`${combo.name} ${uri}: navigation error`); }
+        continue;
+      }
+      await page.waitForTimeout(400);
+
+      const status = resp ? resp.status() : 0;
+      const landed = new URL(page.url()).pathname;
+      const ct = resp ? (resp.headers()['content-type'] || '') : '';
+
+      const assertion = await page.evaluate(CAPTURE_ASSERTION_SCAN, { status });
+
+      if (DISCOVER) {
+        /* The exclusion reasons are READINGS, not judgements, and each is reported by name. */
+        let why = null;
+        if (status !== 200) why = 'http-' + status;
+        else if (landed !== uri) why = 'redirected-to-' + landed;
+        else if (!/text\/html/.test(ct)) why = 'not-html(' + ct.split(';')[0] + ')';
+        else if (!assertion.landmarkFound) why = 'no-admin-landmark';
+        else if (assertion.contentInnerTextLen <= 0) why = 'landmark-rendered-no-text';
+        if (why) { excluded.push({ uri, why, title: assertion.title }); continue; }
+        perCell.push({ uri, title: assertion.title, h1: assertion.h1 });
+        console.log(`  KEEP  ${uri.padEnd(40)} "${assertion.title}"`);
+        continue;
+      }
+
+      /* ---- premises ---- */
+      const bad = [];
+      if (status !== 200) bad.push(`HTTP ${status}`);
+      if (landed !== uri) bad.push(`landed on ${landed}`);
+      const wantDark = combo.theme === 'dark';
+      if (wantDark) {
+        if (assertion.dataSsTheme !== 'dark') bad.push(`data-ss-theme=${assertion.dataSsTheme}`);
+        if (assertion.bodyBg !== DARK_BODY_BG) bad.push(`bodyBg=${assertion.bodyBg}`);
+        if (!/style-dark\.css/.test(assertion.mainStyleHref || '')) bad.push(`mainStyle=${assertion.mainStyleHref}`);
+      } else {
+        if (assertion.dataSsTheme === 'dark') bad.push('data-ss-theme=dark on a light pass');
+        if (assertion.bodyBg === DARK_BODY_BG) bad.push('dark bodyBg on a light pass');
+        if (/style-dark\.css/.test(assertion.mainStyleHref || '')) bad.push('dark sheet on a light pass');
+      }
+      if (assertion.htmlDir !== combo.dir) bad.push(`dir=${assertion.htmlDir}`);
+      if (assertion.debugbarRoots !== 0) bad.push(`APP_DEBUG is ON: ${assertion.debugbarRoots} phpdebugbar root(s)`);
+      if (!assertion.landmarkFound) bad.push('no admin content landmark');
+      if (assertion.contentInnerTextLen <= 0) {
+        bad.push(`empty content landmark (innerText 0, textContent ${assertion.contentTextLen})`);
+      }
+      if (bad.length) {
+        premiseFailures.push(`${combo.name} ${uri}: ${bad.join(' | ')}`);
+        console.log(`  ${uri.padEnd(40)} PREMISE FAILED: ${bad.join(' | ')}`);
+        continue;
+      }
+
+      const a = await page.evaluate(SCAN, { floor: TARGET_FLOOR });
+      measured++;
+
+      a.findings.forEach(f => contrast.push({ combo: combo.name, uri, ...f }));
+      a.controls.filter(c => !c.pass).forEach(f => contrast.push({ combo: combo.name, uri, kind: 'control', ...f }));
+      a.icons.filter(c => !c.pass).forEach(f => contrast.push({ combo: combo.name, uri, kind: 'icon', ...f }));
+
+      const cell = {
+        uri, combo: combo.name,
+        title: assertion.title, h1: assertion.h1,
+        contentInnerTextLen: assertion.contentInnerTextLen,
+        contentTextLen: assertion.contentTextLen,
+        controls: {
+          page: { all: a.page.all, visible: a.page.visible, byTag: a.page.byTag },
+          chrome: { all: a.chrome.all, visible: a.chrome.visible },
+        },
+        controlKeys: a.page.keys,
+        chromeKeys: a.chrome.keys,
+        textFail: a.findings.length,
+        controlFail: a.controls.filter(c => !c.pass).length,
+        controlTotal: a.controls.length,
+        iconFail: a.icons.filter(c => !c.pass).length,
+        iconTotal: a.icons.length,
+        smallTargets: a.small,
+        nameless: a.nameless,
+      };
+      perCell.push(cell);
+
+      console.log(`  ${uri.padEnd(40)} controls page=${a.page.all}/${a.page.visible}v chrome=${a.chrome.all} | text-fail=${a.findings.length} ctrl-fail=${cell.controlFail}/${a.controls.length} icon-fail=${cell.iconFail}/${a.icons.length} | small=${a.small.length} nameless=${a.nameless.length}`);
+      a.findings.forEach(f => console.log(`        TEXT  ${f.ratio}:1 (needs ${f.floor})  ${f.fg} on ${f.bg}  ${f.sig}  "${f.sample}"`));
+      a.controls.filter(c => !c.pass).forEach(f => console.log(`        CTRL  ${f.ratio}:1 (needs ${f.floor})  ${f.fg} on ${f.bg}  ${f.sig}  "${f.label}"`));
+      a.icons.filter(c => !c.pass).forEach(f => console.log(`        ICON  ${f.ratio}:1 (needs ${f.floor})  ${f.fg} on ${f.bg}  ${f.sig}  "${f.label}"`));
+
+      if (SHOTS) {
+        const safe = uri.replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, '') || 'root';
+        const file = path.join(OUT, `${safe}__${combo.name}.png`);
+        await page.screenshot({ path: file, fullPage: true });
+        /* THE SIDECAR IS WRITTEN IN THE SAME STEP AS THE PNG. A capture and its assertion cannot
+           come apart, which is the point of P2.5-B-02: the matrix's gate is file existence, and a
+           sidecar written later could be about a different render. */
+        writeSidecar(file, { surface: uri, theme: combo.theme, dir: combo.dir, lang: combo.lang }, assertion);
+      }
+    }
+    await ctx.close();
+  }
+
+  if (!SKIP_STATE) setState('light', 'ltr', 'en');
+
+  if (DISCOVER) {
+    const byWhy = {};
+    excluded.forEach(e => { byWhy[e.why.replace(/-to-.*/, '-to-…')] = (byWhy[e.why.replace(/-to-.*/, '-to-…')] || 0) + 1; });
+    console.log('\n================ DISCOVERY ================');
+    console.log(`routes probed          ${list.length}`);
+    console.log(`merchant page surfaces ${perCell.length}`);
+    console.log(`excluded               ${excluded.length}`);
+    Object.entries(byWhy).sort((a, b) => b[1] - a[1]).forEach(([w, n]) => console.log(`   ${String(n).padStart(4)}  ${w}`));
+    if (OUT) {
+      fs.writeFileSync(path.join(OUT, 'surfaces.json'),
+        JSON.stringify({ probedAt: run.startedAt, email: EMAIL, probed: list.length, surfaces: perCell.map(c => c.uri), titles: perCell, excluded }, null, 2) + '\n');
+      console.log(`\nwrote ${path.join(OUT, 'surfaces.json')}`);
+    }
+    await browser.close();
+    process.exit(0);
+  }
+
+  /* ---------------- grouped contrast census ---------------- */
+  console.log('\n================ GROUPED CENSUS (theme, kind, colour pair) ================\n');
+  const groups = new Map();
+  for (const f of contrast) {
+    const theme = f.combo.startsWith('dark') ? 'DARK ' : 'LIGHT';
+    const key = `${theme}|${(f.kind || 'text').toUpperCase()}|${f.fg} on ${f.bg}|${f.ratio}|${f.floor}`;
+    if (!groups.has(key)) groups.set(key, { n: 0, surfaces: new Set(), sigs: new Set(), samples: new Set() });
+    const g = groups.get(key);
+    g.n++; g.surfaces.add(f.uri); g.sigs.add(f.sig);
+    if (f.sample || f.label) g.samples.add(f.sample || f.label);
+  }
+  if (!groups.size) console.log('(none)');
+  for (const [key, g] of [...groups.entries()].sort((a, b) => b[1].n - a[1].n)) {
+    const [theme, kind, pair, ratio, floor] = key.split('|');
+    console.log(`${theme} ${kind.padEnd(7)} ${pair}  ${ratio}:1 (needs ${floor})  x${g.n} on ${g.surfaces.size} surfaces`);
+    console.log(`      surfaces: ${[...g.surfaces].slice(0, 14).join(' ')}${g.surfaces.size > 14 ? ' …' : ''}`);
+    console.log(`      selectors: ${[...g.sigs].join(' | ')}`);
+    console.log(`      e.g.: ${[...g.samples].slice(0, 4).map(s => `"${s}"`).join(' ')}`);
+    console.log('');
+  }
+
+  /* ---------------- the control inventory, per surface ---------------- */
+  console.log('================ CONTROL INVENTORY, PER SURFACE (exact counts) ================\n');
+  const bySurface = new Map();
+  for (const c of perCell) {
+    if (!bySurface.has(c.uri)) bySurface.set(c.uri, {});
+    bySurface.get(c.uri)[c.combo] = c;
+  }
+  console.log('surface'.padEnd(42) + combos.map(c => c.name.padStart(12)).join('') + '   page controls (all / visible), per combination');
+  for (const [uri, cells] of bySurface) {
+    const cols = combos.map(c => {
+      const cell = cells[c.name];
+      return (cell ? `${cell.controls.page.all}/${cell.controls.page.visible}` : '-').padStart(12);
+    }).join('');
+    console.log(uri.padEnd(42) + cols);
+  }
+
+  const summary = {
+    ...run,
+    finishedAt: new Date().toISOString(),
+    appDebug: 'off (asserted per cell: debugbarRoots must be 0)',
+    combos: combos.map(c => c.name),
+    surfacesRequested: list.length,
+    cellsMeasured: measured,
+    cellsExpected: list.length * combos.length,
+    premiseFailures,
+    contrastFindings: contrast,
+    contrastGroupCount: groups.size,
+    cells: perCell,
+  };
+  if (OUT) {
+    fs.writeFileSync(path.join(OUT, 'measurements.json'), JSON.stringify(summary, null, 2) + '\n');
+  }
+
+  console.log('\n================ RESULT ================');
+  console.log(`label                   ${LABEL}`);
+  console.log(`principal               ${EMAIL}`);
+  console.log(`surfaces requested      ${list.length}`);
+  console.log(`combinations            ${combos.length} (${combos.map(c => c.name).join(', ')})`);
+  console.log(`cells measured          ${measured} of ${list.length * combos.length}`);
+  console.log(`premise failures        ${premiseFailures.length}`);
+  premiseFailures.forEach(f => console.log(`   ! ${f}`));
+  console.log(`contrast findings       ${contrast.length} in ${groups.size} groups`);
+  console.log(`small-target findings   ${perCell.reduce((n, c) => n + (c.smallTargets || []).length, 0)}`);
+  console.log(`nameless-control findings ${perCell.reduce((n, c) => n + (c.nameless || []).length, 0)}`);
+  if (OUT) console.log(`measurements            ${path.join(OUT, 'measurements.json')}`);
+
+  const ok = !premiseFailures.length && !contrast.length;
+  console.log(ok ? 'PASS' : `FAIL (${premiseFailures.length} premise, ${contrast.length} contrast)`);
+  await browser.close();
+  process.exit(ok ? 0 : 1);
+})();
