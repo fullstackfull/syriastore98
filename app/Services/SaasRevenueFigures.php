@@ -6,6 +6,7 @@ use App\Models\PlanOrder;
 use App\Models\User;
 use App\Support\Metrics\MetricResult;
 use App\Support\Metrics\MoneyText;
+use App\Support\Saas\SubscriptionLifecycle;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
@@ -166,7 +167,7 @@ final class SaasRevenueFigures
                     'hint' => __('Merchants on a live, paid, recurring plan today. Every other subscription is counted in its own row below rather than folded into this number.'),
                 ],
             ],
-            'buckets' => self::buckets($subscriptions['counts']),
+            'buckets' => self::buckets($subscriptions['counts'], $subscriptions['grace_days']),
             'receipts' => self::receipts($now),
             'disclosures' => [
                 'inactive_contributors' => $subscriptions['inactive_contributors'],
@@ -235,6 +236,29 @@ final class SaasRevenueFigures
     {
         $today = $now->format('Y-m-d');
 
+        /*
+         * THE GRACE FLOOR — THE EARLIEST EXPIRY THAT IS STILL INSIDE THE OWNER'S GRACE PERIOD.
+         *
+         * `SubscriptionLifecycle` counts grace from the DAY AFTER the expiry date, because the
+         * expiry date is the last day of service: a 14-day grace on an expiry of the 16th covers
+         * the 17th to the 30th inclusive and the 31st is past it. So "inside grace" is
+         * `expiry >= today - graceDays`, which is this floor. The arithmetic is not chosen here —
+         * `SubscriptionLifecycleTest` pins the predicate and
+         * `PlatformRevenueFiguresTest::test_the_grace_boundary_in_the_figures_is_the_one_the_
+         * selling_guard_uses` asserts that this expression and that predicate place the same row
+         * on the same side, on the boundary day itself.
+         *
+         * WITH NO GRACE PERIOD CONFIGURED THE FLOOR IS TODAY, which is not a fallback value but
+         * the only honest one: every row that reaches the grace limb has already failed
+         * `expiry >= today`, so a floor of today can match none of them and they all fall through
+         * to `past`. That keeps the SQL TEXT a compile-time literal — a built-up string would make
+         * this a dynamic raw fragment needing a declaration in
+         * `BuilderRawQueryVisibilityTest::DYNAMIC_RAW_FRAGMENTS`, which is a control over
+         * injection and not a place to park a window.
+         */
+        $graceDays = SubscriptionLifecycle::graceDays();
+        $graceFloor = $graceDays === null ? $today : $now->subDays($graceDays)->format('Y-m-d');
+
             /*
              * PLATFORM-WIDE ON PURPOSE, AND COUNTED BY NEITHER RAW-QUERY INVENTORY — see
              * `planOrderGroups()` below for the full disposition (GAP-253). `users` is in neither
@@ -250,12 +274,13 @@ final class SaasRevenueFigures
                 . ' plans.price as price,'
                 . ' case when plans.id is null then 1 else 0 end as plan_missing,'
                 . " case when users.plan_expire_date is null or users.plan_expire_date = '' then 'none'"
-                . ' when users.plan_expire_date >= ? then \'live\' else \'past\' end as expiry,'
+                . ' when users.plan_expire_date >= ? then \'live\''
+                . ' when users.plan_expire_date >= ? then \'grace\' else \'past\' end as expiry,'
                 . " case when users.trial_expire_date is not null and users.trial_expire_date >= ?"
                 . ' then 1 else 0 end as trialling,'
                 . ' count(*) as subscribers,'
                 . ' sum(case when users.is_active = ? then 0 else 1 end) as inactive',
-                [$today, $today, '1']
+                [$today, $graceFloor, $today, '1']
             )
             ->groupBy('plans.duration', 'plans.price', 'plan_missing', 'expiry', 'trialling')
             ->toBase()
@@ -267,6 +292,7 @@ final class SaasRevenueFigures
             'non_recurring' => 0,
             'free' => 0,
             'in_trial' => 0,
+            'in_grace' => 0,
             'lapsed' => 0,
             'no_expiry_recorded' => 0,
             'duration_unreadable' => 0,
@@ -313,6 +339,28 @@ final class SaasRevenueFigures
 
             if ($row->expiry === 'none') {
                 $counts['no_expiry_recorded'] += $subscribers;
+
+                continue;
+            }
+
+            /*
+             * LAPSED BUT STILL SELLING IS ITS OWN POPULATION — `J27` / SAAS-004, 2026-11-30.
+             *
+             * Until the owner set a grace period, "the expiry date has passed" was the whole of
+             * what the product knew about these rows and one `lapsed` bucket was honest. The
+             * answer was 14 days, and `LapsedSubscriptionSellingGuard` now treats the two halves
+             * of that bucket OPPOSITELY: a merchant inside grace opens new orders normally, one
+             * past it cannot. A single row labelled `Lapsed` would state something the product no
+             * longer believes.
+             *
+             * NEITHER HALF REACHES MRR, and that is the deliberate limit of the split. Whether a
+             * subscription inside grace is recurring revenue is a commercial rule — the platform
+             * is still serving them, and they may yet pay — and this class does not settle rules.
+             * The population is named and counted so the owner can see what a different rule would
+             * move, which is the same refusal `in_trial` and `non_recurring` already get.
+             */
+            if ($row->expiry === 'grace') {
+                $counts['in_grace'] += $subscribers;
 
                 continue;
             }
@@ -370,6 +418,10 @@ final class SaasRevenueFigures
              * fixture price happened to be divisible by twelve so nothing caught it. */
             'mrr_exact' => $mrr,
             'counts' => $counts,
+            /* The grace period the classification above was taken against, so the bucket's own
+               reason names the boundary rather than a number typed out beside it — and so that
+               "no grace period is configured" reaches the screen as a fact rather than as a zero. */
+            'grace_days' => $graceDays,
             'inactive_contributors' => $inactiveContributors,
         ];
     }
@@ -377,10 +429,18 @@ final class SaasRevenueFigures
     /**
      * The named buckets, each with the sentence that says why it is not in the headline figure.
      *
+     * TWO OF THE REASONS DEPEND ON THE CONFIGURATION AND NOT ON THE DATA, which is why
+     * `$graceDays` is a parameter rather than read again here. With a grace period configured,
+     * `lapsed` means "past it, so the storefront no longer accepts new orders"; with none
+     * configured, `SubscriptionLifecycle::restrictsNewSelling()` is FALSE for every merchant, so
+     * the same sentence would be the OPPOSITE of the truth on a money screen. And `in_grace` is
+     * then always zero, which an operator would read as "nobody is inside grace" rather than
+     * "grace is not configured" — so the row says which.
+     *
      * @param  array<string, int>  $counts
      * @return list<array{key: string, label: string, count: int, hint: string}>
      */
-    private static function buckets(array $counts): array
+    private static function buckets(array $counts, ?int $graceDays): array
     {
         $declared = [
             'monthly' => [
@@ -403,9 +463,17 @@ final class SaasRevenueFigures
                 __('In trial'),
                 __('A trial that has not yet ended. Nothing has been paid and nothing has been agreed, so the plan price is not revenue yet.'),
             ],
+            'in_grace' => [
+                __('Lapsed, inside the grace period'),
+                $graceDays === null
+                    ? __('No grace period is configured, so no subscription can be inside one and this row is always zero. Every expired subscription is counted in the next row instead.')
+                    : __('The paid period has ended, but the platform still lets these merchants sell: the grace period is :count days. They are not in the recurring figures above, because nothing has been paid for the current period. Whether a subscription inside the grace period should count towards MRR is a commercial rule rather than a definition, so it is counted here and left to the owner.', ['count' => $graceDays]),
+            ],
             'lapsed' => [
                 __('Lapsed'),
-                __('The expiry date has passed. The merchant still holds the plan on their record, which is why they are counted here rather than dropped.'),
+                $graceDays === null
+                    ? __('The expiry date has passed. No grace period is configured, so the platform does not stop these merchants selling, and they are not separated from any who would be inside one. The merchant still holds the plan on their record, which is why they are counted here rather than dropped.')
+                    : __('The expiry date has passed and the grace period of :count days is over, so the storefront no longer accepts new orders. The merchant still holds the plan on their record, which is why they are counted here rather than dropped.', ['count' => $graceDays]),
             ],
             'no_expiry_recorded' => [
                 __('No expiry recorded'),
@@ -453,7 +521,7 @@ final class SaasRevenueFigures
          * disclosure comes to contradict its own figure.
          */
         $allTime = self::planOrderGroups(null);
-        $recent = self::planOrderGroups($now->subDays(self::RECENT_DAYS));
+        $recent = self::planOrderGroups(self::recentBounds($now));
 
         return [
             'all_time' => [
@@ -484,10 +552,54 @@ final class SaasRevenueFigures
             ],
             'recent' => [
                 'rows' => self::receiptRows($recent),
-                'period' => __('the last 30 days'),
-                'hint' => __('The same measurement over the last 30 days, so an all-time figure cannot make a platform that has stopped selling look like one that has not.'),
+                /*
+                 * THE PLATFORM'S OWN SHARED LABEL, BUILT FROM THE CONSTANT. This read
+                 * `__('the last 30 days')`, which carried the window length in PROSE while
+                 * `RECENT_DAYS` carried it in code and nothing held the two together — changing
+                 * the constant would have left the screen and both translations claiming 30.
+                 * `last :count days` is the key `MerchantAnalyticsFigures` and
+                 * `PlatformAnalyticsFigures::recentPeriod()` already use, so the operator's two
+                 * 30-day figures are now labelled by one string as well as measured over one
+                 * window.
+                 */
+                'period' => __('last :count days', ['count' => number_format(self::RECENT_DAYS)]),
+                'hint' => __('The same measurement over the last :count days, so an all-time figure cannot make a platform that has stopped selling look like one that has not.', ['count' => number_format(self::RECENT_DAYS)]),
             ],
             'excluded' => self::excludedOrders($allTime),
+        ];
+    }
+
+    /**
+     * "THE LAST 30 DAYS", MEANT THE SAME WAY THE SCREEN BESIDE THIS ONE MEANS IT.
+     *
+     * CHARACTER-FOR-CHARACTER `PlatformAnalyticsFigures::recentBounds()`, and the duplication is
+     * deliberate rather than lazy: that class is the metric layer's cross-tenant MERCHANT-sales
+     * producer and this one must never read it (`forPlatform()`'s docblock: the two kinds of money
+     * are kept apart by construction, which is the requirement). What they must share is the
+     * WINDOW, and a shared boundary asserted by a test is the form of sharing that does not couple
+     * platform revenue to merchant sales.
+     *
+     * WHAT THIS REPLACED, AND WHY IT WAS WRONG. `$now->subDays(RECENT_DAYS)` with a single `>=`:
+     *
+     *   - IT SPANNED 31 CALENDAR DAYS under a "last 30 days" label. At midday on the 25th it
+     *     admitted a payment taken at 18:00 on the 26th of the previous month — the 31st day
+     *     back — so the operator's two 30-day figures were taken over different windows. This is
+     *     the identical defect an independent review had already corrected in
+     *     `PlatformAnalyticsFigures`, whose docblock records it; this producer had the uncorrected
+     *     form, and nothing compared the two.
+     *   - IT HAD NO UPPER BOUND, so "the last 30 days" was really "the last 30 days and everything
+     *     after them". STATED HONESTLY: no writer of `plan_orders.created_at` was found that can
+     *     stamp a future value — Eloquent takes it from PHP's clock on insert — so this half
+     *     closes no measured defect. It pins the window's DEFINITION so the two screens cannot
+     *     drift apart at the top edge the way they had at the bottom.
+     *
+     * @return array{0: CarbonImmutable, 1: CarbonImmutable}
+     */
+    private static function recentBounds(CarbonImmutable $now): array
+    {
+        return [
+            $now->subDays(self::RECENT_DAYS - 1)->startOfDay(),
+            $now->endOfDay(),
         ];
     }
 
@@ -513,14 +625,24 @@ final class SaasRevenueFigures
      * applies to the spellings it extracts from the writers — one comparator, two places that must
      * agree about it.
      *
+     * @param  ?array{0: CarbonImmutable, 1: CarbonImmutable}  $bounds  null for all time
      * @return list<object> rows of {status, currency, refunded, amount, orders}
      */
-    private static function planOrderGroups(?CarbonImmutable $since): array
+    private static function planOrderGroups(?array $bounds): array
     {
         $query = PlanOrder::query();
 
-        if ($since !== null) {
-            $query->where('created_at', '>=', $since);
+        /*
+         * TWO `where`s AND NOT A `whereBetween`, for the reason this method's docblock already
+         * gives about `whereIn`: `PlanOrder` is `Cachable`, and `laravel-model-caching` builds its
+         * key by walking the where clauses. The `>=` form is already in use here and proven
+         * against that key builder; a second inequality is the same shape again, where a
+         * `whereBetween` is a different clause type on a money path that must not start throwing
+         * to save a line.
+         */
+        if ($bounds !== null) {
+            $query->where('created_at', '>=', $bounds[0])
+                ->where('created_at', '<=', $bounds[1]);
         }
 
         /*
