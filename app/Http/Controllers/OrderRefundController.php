@@ -1608,6 +1608,20 @@ class OrderRefundController extends Controller
          *
          * OWNER DECISION, 2026-11-29, verbatim: **"Goods plus shipping."**
          *
+         * EXTENDED BY THE OWNER ON 2026-11-30, verbatim: **"A full refund must include the
+         * applicable tax actually paid by the customer, in addition to the refundable goods and
+         * shipping amounts. Use the original recorded order amounts, not current tax settings. …
+         * Never refund more than the eligible amount actually paid."** So a whole-order return's
+         * ceiling is now goods + shipping + `orders.tax_price`, bounded by the total the order
+         * records as charged. MEASURED on the 540.00 fixture: a full return went from **520.00** to
+         * **540.00**, and the 20.00 of tax the customer handed over can come back.
+         *
+         * NOTHING IN THIS METHOD COMPUTES A TAX. The arm is `refundEntitlementLimit()`'s, it reads
+         * one column the return workflow does not write, and the only change HERE is one more arm
+         * in the capped-message `match` below -- because "reduced to the value of the returned
+         * goods plus the shipping charged" became a FALSE sentence for a taxed order, which is the
+         * GAP-316 failure mode one branch down.
+         *
          * WHAT STOOD HERE PASSED `$order->final_price` AS THE LIMIT, so the ceiling on a refund was
          * the ORDER'S OWN TOTAL however little had come back. MEASURED: a one-unit return worth
          * 100.00 on a 540.00 order admitted a **540.00** refund -- and because 540.00 WAS the
@@ -1925,6 +1939,14 @@ class OrderRefundController extends Controller
          */
         if ($capped['capped']) {
             $message .= ' ' . __(match ($entitlement['basis']) {
+                /* The owner's tax ruling of 2026-11-30 adds the first two arms. Both are new
+                   FACTS about the ceiling, not decorations on the old sentence: "the returned
+                   goods plus the shipping charged" is now false for a whole-order return of a
+                   taxed order, and "the order total" is false for one the recorded charge bound. */
+                \App\Services\RefundIntegrityService::BASIS_GOODS_SHIPPING_AND_TAX
+                    => 'The amount was reduced to the value of the returned goods, the shipping charged and the tax paid.',
+                \App\Services\RefundIntegrityService::BASIS_AMOUNT_PAID
+                    => 'The amount was reduced to the total recorded for this order, which is the most that can be refunded.',
                 \App\Services\RefundIntegrityService::BASIS_GOODS_AND_SHIPPING
                     => 'The amount was reduced to the value of the returned goods plus the shipping charged.',
                 \App\Services\RefundIntegrityService::BASIS_GOODS

@@ -1136,15 +1136,42 @@ method, so **the cap reports when it bites**: the 540.00-for-100.00 case is capp
 `capped`, and the merchant's message names which ceiling applied. The two pinned cases in
 `ReturnEntitlementAndRecordRetentionTest` were **INVERTED, not deleted**, with the same figures and
 the same fixture; `tests/Feature/Commerce/RefundCapBasisTest` (16 cases) and
-`tests/Support/Security/bin/verify-refund-entitlement-cap-on-mysql.php` (20 checks on MariaDB
+`tests/Support/Security/bin/verify-refund-entitlement-cap-on-mysql.php` (38 checks on MariaDB
 10.11.14, 0 failures) carry the rest.
 
-**THREE RESIDUALS OF THE IMPLEMENTATION, named rather than left to be found.** (1) **TAX IS OUTSIDE
-THE CEILING.** `orders.tax_price` is a third, order-level column and is neither goods nor shipping,
-so on a 500.00 + 20.00 delivery + 20.00 tax order a full return caps at **520.00** and the 20.00 of
-tax the customer paid cannot be refunded through this door. The ruling names no tax arm and
-inventing one would be writing a money rule; if tax should come back with the goods, that is a
-further ruling. (2) **THE FALLBACK IS NULL-PERMISSIVE.** An order whose lines carry no counter at
+**EXTENDED 2026-11-30 — THE TAX RESIDUAL IS NOW DECIDED. The owner's words, verbatim: "A full
+refund must include the applicable tax actually paid by the customer, in addition to the refundable
+goods and shipping amounts. Use the original recorded order amounts, not current tax settings. …
+Never refund more than the eligible amount actually paid." CLOSED. Do not re-ask.** Implemented the
+same day in the same method: a whole-order return's ceiling is goods + shipping +
+`orders.tax_price`, and the full return on the 540.00 fixture moved from **520.00** to **540.00**.
+`orders.tax_price` is the source because it is an original recorded amount no return or refund path
+rewrites — `product_return()` used to zero it and P1-INV-15 (C) stopped that, `order_refund_request()`
+writes `product_json` only, and `RefundAmonut()` reads it but never writes it. Current tax settings
+(`Tax::TaxCount()`, `TaxOption`) are excluded in terms by the ruling; `order_tax_details` is a
+breakdown of the same figure rather than an independent one; and there is **no per-line tax figure at
+all** — both carts' `product_list` was read key by key and neither carries one, which is why the arm
+rides on the same whole-order predicate as the shipping arm and prorates nothing. A SECOND control
+enforces the last sentence: the ceiling is bounded by the order's own recorded total, which closes
+inclusive-tax pricing on guest orders (`Cart::cart_list_cookie()` records the tax and does not add
+it to the charge, while `Api\ApiController::cart_list()` adds it unconditionally — both read) and an
+un-prorated coupon, and which is what makes a total a prior return wrote down the bound. Evidence:
+`tests/Feature/Commerce/RefundTaxEntitlementTest` (19 cases), the three INVERTED pins in
+`RefundCapBasisTest`, and §H / §I of the MySQL harness. **TWO BOUNDS RECORDED RATHER THAN FIXED:** an
+order with **no** recorded total gets its goods-and-shipping ceiling but **no tax**, because there is
+nothing to bound the tax by (GAP-294 measured that such orders exist); and a `final_price` already
+INFLATED by GAP-261 / P4-F082 makes that bound looser than the truth —
+`store_order_financials.customer_total` is an immutable snapshot that would close it and is
+deliberately not read, since the query-free alternative was measured to clamp a legitimate
+2,500,000.56 ceiling down to 520.07 off a stale `product_price`, i.e. to refuse a real refund.
+
+**THREE RESIDUALS OF THE IMPLEMENTATION, named rather than left to be found.** (1) **TAX WAS OUTSIDE
+THE CEILING — NO LONGER, see the 2026-11-30 extension above.** As first ruled: `orders.tax_price` is
+a third, order-level column and is neither goods nor shipping, so on a 500.00 + 20.00 delivery +
+20.00 tax order a full return capped at **520.00** and the 20.00 of tax the customer paid could not
+be refunded through this door; the ruling named no tax arm and inventing one would have been writing
+a money rule. The owner has now written it, and the figure is 540.00. (2) **THE FALLBACK IS
+NULL-PERMISSIVE.** An order whose lines carry no counter at
 all — a legacy order, or a refund row written by hand — still caps at the ORDER TOTAL, because
 capping such a refund at 0.00 would make every pre-existing refund unpayable. It is logged. (3) **ON
 MySQL THAT FALLBACK IS REACHABLE BY SIZE.** `orders.product_json` is `text()`, i.e. 65,535 bytes,

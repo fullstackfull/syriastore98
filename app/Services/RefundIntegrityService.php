@@ -80,15 +80,37 @@ class RefundIntegrityService
     public const STATUS_APPROVED_NOT_SETTLED = 'Accept';
 
     /**
-     * The three bases {@see refundEntitlementLimit()} can cap against, named so the caller can
+     * The bases {@see refundEntitlementLimit()} can cap against, named so the caller can
      * tell a merchant WHAT their amount was reduced to rather than guessing.
      *
      * `BASIS_ORDER_TOTAL` is the pre-J39 ceiling and survives only as the null-permissive fallback
      * for an order whose lines record nothing -- see that method's docblock for why that is kept.
+     *
+     * `BASIS_GOODS_SHIPPING_AND_TAX` is the owner's ruling of 2026-11-30 and is a DIFFERENT fact
+     * from `BASIS_AMOUNT_PAID`: the first says the ceiling is the three components added up, the
+     * second says those three added to MORE than the customer was charged and the charge is what
+     * bound it. A merchant told the wrong one of those tries a figure that is refused again, which
+     * is the GAP-316 failure mode, so they are separate values rather than one "capped" flag.
      */
     public const BASIS_GOODS = 'returned_goods';
     public const BASIS_GOODS_AND_SHIPPING = 'returned_goods_and_shipping';
+    public const BASIS_GOODS_SHIPPING_AND_TAX = 'returned_goods_shipping_and_tax';
+    public const BASIS_AMOUNT_PAID = 'amount_actually_paid';
     public const BASIS_ORDER_TOTAL = 'order_total';
+
+    /**
+     * WHERE THE TAX ARM'S FIGURE CAME FROM, or the reason it was withheld.
+     *
+     * One key, always populated, because "0.00 of tax" has five quite different causes and a
+     * caller that cannot tell them apart cannot tell a zero-rated order from one whose record
+     * could not be read. {@see taxActuallyPaid()} returns exactly one of these.
+     */
+    public const TAX_SOURCE_RECORDED = 'orders.tax_price';
+    public const TAX_WITHHELD_PARTIAL_RETURN = 'partial_return';
+    public const TAX_WITHHELD_NOT_RECORDED = 'no_tax_recorded';
+    public const TAX_WITHHELD_UNREADABLE = 'recorded_tax_unreadable';
+    public const TAX_WITHHELD_NO_RECORDED_TOTAL = 'no_recorded_total_to_bound_it';
+    public const TAX_WITHHELD_ORDER_TOTAL_FALLBACK = 'order_total_fallback';
 
     /**
      * Payment types the merchant settles by hand, for which 'Refunded' is a
@@ -275,11 +297,21 @@ class RefundIntegrityService
     }
 
     /**
-     * WHAT A REFUND MAY BE CAPPED AGAINST — the OWNER'S J39 / `RET-005` RULING, 2026-11-29.
+     * WHAT A REFUND MAY BE CAPPED AGAINST — the OWNER'S J39 / `RET-005` RULING, 2026-11-29,
+     * **AS EXTENDED BY THEIR TAX RULING OF 2026-11-30**.
      * =============================================================================================
      *
      * **"Goods plus shipping."** Verbatim. Cap at the value of the returned lines, plus the
      * shipping actually charged **when the whole order comes back**.
+     *
+     * **AND THE TAX, ON THE SAME CONDITION.** Verbatim, 2026-11-30: *"A full refund must include
+     * the applicable tax **actually paid by the customer**, in addition to the refundable goods and
+     * shipping amounts. **Use the original recorded order amounts, not current tax settings.** …
+     * **Never refund more than the eligible amount actually paid.**"* So the ceiling for a
+     * whole-order return is goods + shipping + tax, bounded by what the order records the customer
+     * as having been charged. The section headed TAX below used to say the 20.00 of tax on the
+     * 540.00 fixture *"sits outside the ceiling"*; that was true under the first ruling and is
+     * now INVERTED rather than deleted, so the two readings stay comparable.
      *
      * WHAT THIS REPLACES, measured before it existed: `RefundAmonut()` passed `$order->final_price`
      * as the ceiling, so the limit on a refund was the ORDER'S OWN TOTAL however little had come
@@ -331,11 +363,80 @@ class RefundIntegrityService
      * WHAT THIS DOES **NOT** DECIDE, named rather than left to be rediscovered
      * ─────────────────────────────────────────────────────────────────────────────────────────────
      *
-     * TAX. `orders.tax_price` is a third, order-level column and is neither goods nor shipping, so
-     * on a 500.00 + 20.00 delivery + 20.00 tax order a FULL return caps at **520.00** and the
-     * 20.00 of tax the customer paid sits outside the ceiling. The ruling says goods plus shipping
-     * and names no tax arm; inventing one would be writing a money rule. Asserted, not glossed, by
-     * `RefundCapBasisTest::test_a_full_order_return_caps_at_the_goods_plus_the_shipping`.
+     * TAX — INVERTED ON THE RULING OF 2026-11-30, AND THE SOURCE IS THE NARROW PART.
+     *
+     * This said: *"`orders.tax_price` is a third, order-level column and is neither goods nor
+     * shipping, so on a 500.00 + 20.00 delivery + 20.00 tax order a FULL return caps at 520.00 and
+     * the 20.00 of tax the customer paid sits outside the ceiling."* The owner has now ruled it
+     * in, and that same column is the figure used — `orders.tax_price`, read through
+     * {@see taxActuallyPaid()}. WHY THAT COLUMN AND NOT ANOTHER:
+     *
+     *   * It is an ORIGINAL RECORDED ORDER AMOUNT, which is what the ruling requires. Every order
+     *     writer sets it from the SERVER-built cart (`PaymentService::process()`,
+     *     `Api\ApiController::place_order()`, the gateway writers), and **no return or refund path
+     *     rewrites it**: `Order::product_return()` used to ZERO it and P1-INV-15 (C) stopped that
+     *     under the owner's "preserve correct tax handling"; `order_refund_request()` writes
+     *     `product_json` only (D3); and `RefundAmonut()` READS it to recompute the order's total
+     *     but never writes it.
+     *   * NOT `Tax::TaxCount()`, `TaxOption` or any `Tax` row — those are the store's CURRENT
+     *     settings, which the ruling excludes in terms. A merchant who changed a rate, or switched
+     *     `price_type` to inclusive, after the order would otherwise have the refund computed at
+     *     the new one.
+     *   * NOT `order_tax_details.tax_final_amount` — a per-TAX breakdown of the same figure rather
+     *     than an independent record of it, written by five separate writers, so an absent row
+     *     cannot be told from a zero-rated order.
+     *   * NOT A PER-LINE FIGURE, because **there is none.** The `product_list` that becomes
+     *     `product_json` is built by `Api\ApiController::cart_list()` for a signed-in shopper and
+     *     by `Cart::cart_list_cookie()` for a guest, and BOTH were read key by key: `cart_id`,
+     *     `cart_created`, `product_id`, `image`, `name`, `orignal_price`, `total_orignal_price`,
+     *     `final_price`, `qty`, `variant_id`, `variant_name`, `return`, `shipping_price` (the
+     *     signed-in one adds `per_product_discount_price` and `discount_price`) — and **no tax
+     *     key in either.** The tax is accumulated into one basket-wide figure after the line loop.
+     *     That is the second reason the arm rides on the whole-order predicate instead of being
+     *     prorated across a partial return — the order's own record cannot apportion it, and a
+     *     guessed share in a money column is the one thing this method must not write. Pinned by
+     *     `RefundTaxEntitlementTest::test_the_order_record_carries_no_per_line_tax_figure`.
+     *
+     * NEVER MORE THAN WHAT THE ORDER RECORDS AS CHARGED — the ruling's own last sentence, and it is
+     * a SECOND control rather than a restatement of the first. `goods + shipping + tax` is a sum of
+     * three columns and nothing made it agree with the fourth; two reachable shapes make it exceed
+     * the charge, and one bound closes both:
+     *
+     *   1. INCLUSIVE PRICING, **ON THE GUEST CART ONLY, and the two carts were read rather than
+     *      assumed to agree.** `Cart::cart_list_cookie()` computes
+     *      `$final_total = … + ($is_inclusive_tax ? 0 : $tax_price)`, so for a store on
+     *      `price_type = inclusive` / `shop_price = including` a GUEST order RECORDS the tax and
+     *      does not add it to the charge — it is already inside the line prices, and the returned
+     *      goods therefore already give it back, so adding it on top would refund it twice.
+     *      `Api\ApiController::cart_list()`, the signed-in cart, adds `$tax_price`
+     *      UNCONDITIONALLY (`$final_total = $cart_final_price - $coupon_price + $shipping_price +
+     *      $tax_price`, with no inclusive arm and no `round_tax` arm), so a signed-in order on the
+     *      same store IS charged the tax on top. That disagreement between the two carts is
+     *      pre-existing and is recorded at length in `Cart.php`'s own note; it is named here
+     *      because it decides WHICH orders this bound protects, and the first draft of this
+     *      paragraph said "both compute" — which is the correction CLAUDE.md's skill records
+     *      being needed once already, for these same two methods.
+     *   2. A COUPON. The lines are stored PRE-coupon while `final_price` is post-coupon, so the sum
+     *      exceeds the charge by the coupon. Nothing here prorates it (see below); the bound does
+     *      the work.
+     *
+     * TWO BOUNDS RECORDED RATHER THAN FIXED, because each is a money decision or needs production
+     * data:
+     *
+     *   * AN ORDER WITH NO RECORDED TOTAL GETS NO TAX. `GAP-294` measured that orders really do
+     *     carry a NULL `final_price`. There is then nothing to bound the tax by, so it is WITHHELD
+     *     and the goods-and-shipping ceiling is left exactly as it was — the null-permissive
+     *     direction, for the same reason as the fallback above.
+     *   * AN ALREADY-INFLATED `final_price` MAKES THE BOUND LOOSER THAN THE TRUTH. `GAP-261` /
+     *     `P4-F082` record that `product_return()` could drive `orders.final_price` UP by a flat
+     *     coupon's amount and that repairing such rows needs a production read.
+     *     `store_order_financials.customer_total` is an immutable snapshot of the original total and
+     *     `min(final_price, customer_total)` would close it; it is deliberately not read here (a
+     *     second, GATE F table and a new query on a money path), and the other query-free candidate
+     *     — `product_price + delivery + tax − coupon` — was measured to clamp a legitimate
+     *     2,500,000.56 ceiling down to 520.07 on the MySQL harness's own §C fixture, i.e. it
+     *     refuses real refunds when `product_price` is stale. Refusing a legitimate refund is the
+     *     failure direction the null-permissive posture exists to avoid.
      *
      * A COUPON. The goods figure is the per-line value AFTER whatever the order's coupon already
      * took off those lines, because `refunded_value` is a difference of two stored line prices.
@@ -347,7 +448,7 @@ class RefundIntegrityService
      * capping, so `cappedRefundAmount()`'s own arithmetic, coercion and sign refusal are untouched.
      *
      * @param  \App\Models\Order|object $order  The order the refund is against.
-     * @return array{limit: float, basis: string, goods: float, shipping: float, order_total: float, whole_order_returned: bool}
+     * @return array{limit: float, basis: string, goods: float, shipping: float, tax: float, order_total: float, whole_order_returned: bool, tax_source: string, paid_ceiling_applied: bool}
      */
     public function refundEntitlementLimit($order, string $site = __CLASS__): array
     {
@@ -358,8 +459,13 @@ class RefundIntegrityService
             'basis' => self::BASIS_ORDER_TOTAL,
             'goods' => 0.0,
             'shipping' => 0.0,
+            'tax' => 0.0,
             'order_total' => $orderTotal,
             'whole_order_returned' => false,
+            /* The fallback ceiling IS the order's recorded total, which already contains whatever
+               tax was charged, so there is nothing for the tax arm to add to it. */
+            'tax_source' => self::TAX_WITHHELD_ORDER_TOTAL_FALLBACK,
+            'paid_ceiling_applied' => false,
         ];
 
         $lines = json_decode((string) ($order->product_json ?? ''), true);
@@ -430,14 +536,138 @@ class RefundIntegrityService
             ? $this->toAmount($order->delivery_price ?? null)
             : 0.0;
 
+        /* THE SAME PREDICATE AS THE SHIPPING ARM, deliberately reused rather than re-derived: the
+           owner scoped both to the whole order coming back, and a second derivation of "the whole
+           order came back" is a second thing to drift. */
+        [$tax, $taxSource] = $wholeOrderReturned
+            ? $this->taxActuallyPaid($order, $orderTotal, $site)
+            : [0.0, self::TAX_WITHHELD_PARTIAL_RETURN];
+
+        $limit = $goods + $shipping + $tax;
+
+        $basis = self::BASIS_GOODS;
+
+        if ($wholeOrderReturned) {
+            $basis = $tax > 0 ? self::BASIS_GOODS_SHIPPING_AND_TAX : self::BASIS_GOODS_AND_SHIPPING;
+        }
+
+        /*
+         * "NEVER REFUND MORE THAN THE ELIGIBLE AMOUNT ACTUALLY PAID" -- the ruling's own last
+         * sentence, enforced here against the order's OWN recorded total.
+         *
+         * `$orderTotal > 0` AND NOT `!== null`, for the reason the docblock gives: with no recorded
+         * total there is nothing to bound by, and clamping to 0.00 would make such a refund
+         * unpayable and hand the merchant GAP-316's confidently wrong sentence. The tax arm is
+         * withheld for that case instead, inside `taxActuallyPaid()`.
+         *
+         * THE COMPONENTS ARE REPORTED AS COMPUTED. The clamp changes `limit` and `basis` and says
+         * so through `paid_ceiling_applied`; it does NOT rewrite `goods`, `shipping` or `tax`,
+         * because a clamp that edits its own inputs cannot be told from a different computation.
+         */
+        $paidCeilingApplied = false;
+
+        if ($orderTotal > 0 && $limit > $orderTotal) {
+            Log::warning('Refund entitlement was bounded by the total recorded for the order', [
+                'site' => $site,
+                'order_id' => $order->id ?? null,
+                'computed_ceiling' => (string) $limit,
+                'order_total' => (string) $orderTotal,
+                'goods' => (string) $goods,
+                'shipping' => (string) $shipping,
+                'tax' => (string) $tax,
+                'reason' => 'The returned goods, the shipping charged and the recorded tax add to '
+                    . 'more than the order records the customer as having been charged. The known '
+                    . 'causes are inclusive tax pricing on a GUEST order (Cart::cart_list_cookie '
+                    . 'records the tax and does not add it to the charge; the signed-in cart does '
+                    . 'add it), an un-prorated coupon, and a total a prior return wrote down.',
+            ]);
+
+            $limit = $orderTotal;
+            $basis = self::BASIS_AMOUNT_PAID;
+            $paidCeilingApplied = true;
+        }
+
         return [
-            'limit' => $goods + $shipping,
-            'basis' => $wholeOrderReturned ? self::BASIS_GOODS_AND_SHIPPING : self::BASIS_GOODS,
+            'limit' => $limit,
+            'basis' => $basis,
             'goods' => $goods,
             'shipping' => $shipping,
+            'tax' => $tax,
             'order_total' => $orderTotal,
             'whole_order_returned' => $wholeOrderReturned,
+            'tax_source' => $taxSource,
+            'paid_ceiling_applied' => $paidCeilingApplied,
         ];
+    }
+
+    /**
+     * THE TAX THE CUSTOMER ACTUALLY PAID, from the order's own recorded figure.
+     *
+     * Called only when the whole order has come back. Returns `[amount, source]` where the source
+     * is one of the `TAX_*` constants and is ALWAYS populated, because a bare 0.00 cannot tell a
+     * zero-rated order from one whose record could not be read -- and the brief's instruction for
+     * the second case is to withhold and report it, not to compute anything.
+     *
+     * `is_numeric()` ON THE RAW VALUE, NOT `toAmount()`, and the difference is the whole point.
+     * `toAmount()` reproduces the controller's `preg_replace('/[^0-9.]/', '', ...)`, so it would
+     * read a stored `'20.00abc'` as 20.00 and a stored `'twenty'` as 0.00 -- the first is a guess
+     * about a money column and the second is indistinguishable from a zero-rated order. Here an
+     * unreadable figure is withheld and SAID.
+     *
+     * AN ENGINE DIFFERENCE, stated rather than assumed: production runs MySQL with
+     * `'strict' => false`, which COERCES a non-numeric write into the double column, so a sloppy
+     * write lands as a number there and this branch is not reached; SQLite's type affinity stores
+     * the text and it is. Measured both ways by §H of
+     * `tests/Support/Security/bin/verify-refund-entitlement-cap-on-mysql.php`.
+     *
+     * A NON-POSITIVE RECORDED TAX CONTRIBUTES NOTHING in either direction. A negative one is a
+     * data problem upstream, and letting it REDUCE the ceiling would be this method quietly making
+     * a money decision about a figure it does not trust.
+     *
+     * @return array{0: float, 1: string}
+     */
+    private function taxActuallyPaid($order, float $orderTotal, string $site): array
+    {
+        $recorded = $order->tax_price ?? null;
+
+        if ($recorded === null || (is_string($recorded) && trim($recorded) === '')) {
+            return [0.0, self::TAX_WITHHELD_NOT_RECORDED];
+        }
+
+        if (! is_numeric($recorded)) {
+            Log::warning('Refund entitlement withheld the tax: the order\'s recorded tax is not a number', [
+                'site' => $site,
+                'order_id' => $order->id ?? null,
+                'recorded_tax' => (string) (is_scalar($recorded) ? $recorded : gettype($recorded)),
+                'reason' => 'The owner ruling requires the tax ACTUALLY PAID, taken from the '
+                    . 'original recorded order amounts. A figure that cannot be read is withheld '
+                    . 'rather than guessed at.',
+            ]);
+
+            return [0.0, self::TAX_WITHHELD_UNREADABLE];
+        }
+
+        $tax = (float) $recorded;
+
+        if ($tax <= 0) {
+            return [0.0, self::TAX_WITHHELD_NOT_RECORDED];
+        }
+
+        if ($orderTotal <= 0) {
+            Log::warning('Refund entitlement withheld the tax: the order records no total to bound it by', [
+                'site' => $site,
+                'order_id' => $order->id ?? null,
+                'recorded_tax' => (string) $tax,
+                'reason' => 'GAP-294: orders really do carry a NULL final_price. "Never refund '
+                    . 'more than the eligible amount actually paid" cannot be honoured for a tax '
+                    . 'arm with no recorded charge to check it against, so the tax is withheld '
+                    . 'while the goods and shipping ceiling is left exactly as it was.',
+            ]);
+
+            return [0.0, self::TAX_WITHHELD_NO_RECORDED_TOTAL];
+        }
+
+        return [$tax, self::TAX_SOURCE_RECORDED];
     }
 
     /**

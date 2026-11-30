@@ -38,8 +38,13 @@ use Illuminate\Support\Facades\DB;
  *               than changed. **The owner answered it as `J39` on 2026-11-29: "Goods plus
  *               shipping."** The two cases below are INVERTED accordingly, with the same figures,
  *               the same fixture and the same door, so the before and after are comparable. The
- *               basis itself, the whole-order test, the shipping arm and the tax residual are
- *               driven by `tests/Feature/Commerce/RefundCapBasisTest`.
+ *               basis itself, the whole-order test and the shipping arm are driven by
+ *               `tests/Feature/Commerce/RefundCapBasisTest`; the TAX arm the owner added on
+ *               2026-11-30 — which raised a full return on this file's own 540.00 fixture from
+ *               520.00 to 540.00 — by `tests/Feature/Commerce/RefundTaxEntitlementTest`. The
+ *               cases in THIS file settle a FULL return and so take the tax-inclusive ceiling;
+ *               their figures are unchanged because they ask for 540.00, which was capped to
+ *               520.00 and is now admitted whole.
  *
  *   `RET-001` — *"مرتجعات كاملة وجزئية"*. The partial path is asserted elsewhere in detail; the
  *               one case here is the FULL return, end to end, because it is also what RET-007's
@@ -248,8 +253,9 @@ class ReturnEntitlementAndRecordRetentionTest extends SecurityTestCase
          *
          * `OrderRefundController::RefundAmonut()` now takes its ceiling from
          * `RefundIntegrityService::refundEntitlementLimit()`. The basis, the whole-order test, the
-         * shipping arm, the null-permissive fallback and the tax residual are each driven
-         * separately by `tests/Feature/Commerce/RefundCapBasisTest`; what is kept HERE is this
+         * shipping arm and the null-permissive fallback are each driven separately by
+         * `tests/Feature/Commerce/RefundCapBasisTest`, and the tax arm of 2026-11-30 by
+         * `tests/Feature/Commerce/RefundTaxEntitlementTest`; what is kept HERE is this
          * file's own RET-005 coverage -- that the ceiling is the goods and not the order -- because
          * a premise that lives only in another file can be deleted without anyone noticing.
          */

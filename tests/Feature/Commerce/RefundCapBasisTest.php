@@ -51,17 +51,29 @@ use Tests\Feature\Security\SecurityTestCase;
  * `RET-007`'s reconstruction already rests on.
  *
  * ══════════════════════════════════════════════════════════════════════════════════════════════
- * THE TAX RESIDUAL, NAMED HERE because the ruling does not cover it
+ * THE TAX RESIDUAL — **CLOSED BY THE OWNER'S RULING OF 2026-11-30, AND THE PINS ARE INVERTED**
  * ══════════════════════════════════════════════════════════════════════════════════════════════
  *
- * The owner said goods plus shipping. `orders.tax_price` is a THIRD, order-level column and is
- * neither — the fixture below is 500.00 of goods + 20.00 delivery + 20.00 tax = 540.00 — so a FULL
- * return now caps at **520.00** and the 20.00 of tax the customer paid is outside the ceiling.
- * That is asserted, not glossed, by `test_a_full_order_return_caps_at_the_goods_plus_the_shipping`.
- * Adding a tax arm would be inventing a money rule the ruling does not state.
+ * THIS SAID: *"The owner said goods plus shipping. `orders.tax_price` is a THIRD, order-level
+ * column and is neither — the fixture below is 500.00 of goods + 20.00 delivery + 20.00 tax =
+ * 540.00 — so a FULL return now caps at 520.00 and the 20.00 of tax the customer paid is outside
+ * the ceiling. … Adding a tax arm would be inventing a money rule the ruling does not state."*
+ *
+ * The owner has now stated it: *"A full refund must include the applicable tax actually paid by the
+ * customer, in addition to the refundable goods and shipping amounts."* So the three cases that
+ * pinned **520.00** below read **540.00**, with the same figures, the same fixture and the same
+ * door, and each carries a note saying which reading it now measures. The basis is
+ * `returned_goods_shipping_and_tax`.
+ *
+ * WHAT STAYS HERE AND WHAT MOVED. This file still owns the J39 basis itself — the whole-order
+ * predicate, the shipping arm, the null-permissive fallback and the engine bound. The TAX arm's own
+ * source, its four withholding reasons, the never-more-than-paid bound and the inclusive-pricing
+ * and coupon cases are `tests/Feature/Commerce/RefundTaxEntitlementTest`; what is kept here is only
+ * the figure a reader of THIS file would otherwise still believe.
  *
  * @see \App\Services\RefundIntegrityService::refundEntitlementLimit()
  * @see \App\Http\Controllers\OrderRefundController::RefundAmonut()
+ * @see \Tests\Feature\Commerce\RefundTaxEntitlementTest
  */
 class RefundCapBasisTest extends SecurityTestCase
 {
@@ -99,17 +111,27 @@ class RefundCapBasisTest extends SecurityTestCase
 
         $limit = app(RefundIntegrityService::class)->refundEntitlementLimit($order);
 
-        $this->assertSame(520.0, $limit['limit'], '500.00 of goods plus the 20.00 of shipping charged');
-        $this->assertSame('returned_goods_and_shipping', $limit['basis']);
+        /*
+         * INVERTED ON THE OWNER'S TAX RULING OF 2026-11-30, NOT DELETED. This asserted **520.00**
+         * and `returned_goods_and_shipping`, with these same figures, and the `order_total`
+         * assertion's own message said the 20.00 of tax "is outside the owner ruling". It is
+         * inside it now.
+         */
+        $this->assertSame(540.0, $limit['limit'],
+            '500.00 of goods, plus the 20.00 of shipping charged, plus the 20.00 of tax the '
+            . 'customer paid');
+        $this->assertSame('returned_goods_shipping_and_tax', $limit['basis']);
         $this->assertTrue($limit['whole_order_returned']);
         $this->assertSame(500.0, $limit['goods']);
         $this->assertSame(20.0, $limit['shipping']);
+        $this->assertSame(20.0, $limit['tax']);
         $this->assertSame(
             540.0,
             $limit['order_total'],
-            'and the order total is still reported beside it, 20.00 of which is tax and is outside '
-            . 'the owner ruling'
+            'and the order total is still reported beside it -- which is now also the bound the '
+            . 'ceiling may not exceed, and here it is met exactly rather than exceeded'
         );
+        $this->assertFalse($limit['paid_ceiling_applied']);
     }
 
     public function test_one_line_with_units_left_withholds_the_shipping(): void
@@ -212,21 +234,25 @@ class RefundCapBasisTest extends SecurityTestCase
 
         $limit = app(RefundIntegrityService::class)->refundEntitlementLimit($order);
 
-        $this->assertSame(40.0, round($limit['limit'], 2),
+        /* INVERTED WITH THE TAX RULING OF 2026-11-30: this read 40.00 and
+           `returned_goods_and_shipping`. The 20.00 of recorded tax is now in the ceiling too. */
+        $this->assertSame(60.0, round($limit['limit'], 2),
             'on SQLite the lines survive, so the ceiling is the 20.00 of goods plus the 20.00 of '
-            . 'shipping -- 40.00. On MySQL the same fixture answers 540.00, the order total.');
-        $this->assertSame('returned_goods_and_shipping', $limit['basis']);
+            . 'shipping plus the 20.00 of tax -- 60.00. On MySQL the same fixture answers 540.00, '
+            . 'the order total.');
+        $this->assertSame('returned_goods_shipping_and_tax', $limit['basis']);
 
         /*
          * AND THE RESIDUAL OF SUMMING 2,000 ONE-CENT VALUES, measured rather than rounded away:
-         * 40.00000000000033, i.e. 3.3e-13 over exact. This is the ONLY case in this file that is
+         * 40.00000000000033 before the tax arm, i.e. 3.3e-13 over exact, and unchanged in
+         * magnitude by adding two exact doubles to it. This is the ONLY case in this file that is
          * not exact to the cent, it is the same magnitude and the same cause as `J24`'s measured
          * 0.0000111 over 10,000 accumulated rows, and it is a THIRD of a MILLIONTH of a cent. No
          * rounding is introduced here: rounding a ceiling moves a money figure, and `J24`'s own
          * disposition is that this magnitude does not warrant a caveat, let alone an arithmetic
          * change. It is asserted so a change of magnitude would say so.
          */
-        $this->assertLessThan(0.000001, abs($limit['limit'] - 40.0),
+        $this->assertLessThan(0.000001, abs($limit['limit'] - 60.0),
             'the accumulation residual grew past a millionth of a cent, which would be a new fact '
             . 'about this arithmetic rather than the J24 one');
     }
@@ -323,7 +349,7 @@ class RefundCapBasisTest extends SecurityTestCase
         $this->assertTrue((bool) $paid['capped']);
     }
 
-    public function test_a_full_order_return_caps_at_the_goods_plus_the_shipping(): void
+    public function test_a_full_order_return_caps_at_the_goods_the_shipping_and_the_tax(): void
     {
         [, $store] = $this->makeTenant();
         $shopper = $this->shopper($store);
@@ -332,21 +358,37 @@ class RefundCapBasisTest extends SecurityTestCase
         /* EVERY line, EVERY unit. */
         $this->requestRefund($shopper, $store, $order, [501, 502], [3, 2])->assertStatus(302);
 
-        $paid = json_decode($this->settle($order, $this->refundId(), '540')->getContent(), true);
+        $paid = json_decode($this->settle($order, $this->refundId(), '560')->getContent(), true);
 
+        /*
+         * INVERTED ON THE OWNER'S TAX RULING OF 2026-11-30, NOT DELETED, and the METHOD was
+         * renamed because its old name is now a false statement about what it measures.
+         *
+         * WHAT IT PINNED, with this same fixture and this same door: **520.00** — *"THE 20.00 OF
+         * TAX IS OUTSIDE THE CEILING — the owner ruling says goods plus shipping and names no tax
+         * arm, and inventing one would be a money rule engineering must not write."* The owner has
+         * now written the money rule, so the 20.00 is inside it: **540.00**.
+         *
+         * THE REQUEST MOVED FROM 540 TO 560 FOR A REASON, and it is the point of the case rather
+         * than fixture tidying: 540 is now exactly the ceiling, so it is admitted whole and
+         * `capped` comes back FALSE — which would make the cap-reports-itself assertion below pass
+         * for the wrong reason, the very failure this file was created to close. 560 is above the
+         * new ceiling, so the cap still bites and still reports.
+         * `RefundTaxEntitlementTest::test_a_full_order_refund_can_now_recover_the_tax_the_customer_paid`
+         * drives the 540-exactly case and asserts the opposite flag.
+         */
         $this->assertSame(
-            520.0,
+            540.0,
             (float) $paid['amount'],
-            'J39: 500.00 of goods plus the 20.00 of shipping actually charged. THE 20.00 OF TAX IS '
-            . 'OUTSIDE THE CEILING — the owner ruling says goods plus shipping and names no tax '
-            . 'arm, and inventing one would be a money rule engineering must not write. Named as a '
-            . 'residual rather than smuggled in.'
+            'J39 as extended 2026-11-30: 500.00 of goods, plus the 20.00 of shipping actually '
+            . 'charged, plus the 20.00 of tax the customer actually paid.'
         );
         $this->assertTrue((bool) $paid['capped']);
         $this->assertStringContainsString(
-            'shipping',
+            'tax',
             (string) $paid['message'],
-            'and the sentence names the basis that actually applied'
+            'and the sentence names the basis that actually applied -- "the returned goods plus '
+            . 'the shipping charged" is now a FALSE sentence for this refund'
         );
     }
 
@@ -363,7 +405,11 @@ class RefundCapBasisTest extends SecurityTestCase
         $this->assertSame('Refunded', $paid['status'],
             'THE CONTROL FOR THE WHOLE DECISION: a merchant refunding everything that came back, '
             . 'shipping included, must still be able to. A cap that refused this would be the '
-            . 'regression and not the fix.');
+            . 'regression and not the fix. The figures are UNCHANGED by the tax ruling of '
+            . '2026-11-30 -- 520.00 was under the old ceiling and is under the new one -- so this '
+            . 'case is also the evidence that the ruling did not disturb a refund it does not '
+            . 'reach. The 540.00-exactly control is '
+            . 'RefundTaxEntitlementTest::test_a_full_order_refund_can_now_recover_the_tax_the_customer_paid.');
         $this->assertSame(520.0, (float) $paid['amount']);
         $this->assertFalse((bool) $paid['capped'], 'and it is not reported as capped');
     }
