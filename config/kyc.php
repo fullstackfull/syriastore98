@@ -19,14 +19,34 @@
 | THIS FILE CARRIES THE MECHANISM'S SETTINGS AND NOT THE POLICY. The three
 | sentences state no document list, no validity period, no approver and no
 | consequence for a lapse, and those are owner decisions (recorded as
-| `D-P6-46` in docs/development/phase-6/PHASE-06-OWNER-DECISION-PACKAGE.md).
-| So `document_kinds` ships EMPTY, and an empty list refuses every upload.
+| `D-P6-46` / `J31` in docs/development/OWNER-DECISION-PACKAGE.md).
 |
-| THAT IS DELIBERATE AND IS THE SAFEST DEFAULT AVAILABLE. Identity papers are
-| sensitive personal data under this project's standing safety boundary, so a
-| mechanism that collects them BEFORE anyone has decided which papers are
-| required would be collecting data nobody asked for. Until the owner names
-| the kinds, the door is built, gated, logged — and closed.
+| `J31` IS NOW ANSWERED, AND ONLY HALFWAY ON PURPOSE. The owner ruled on
+| 2026-11-30: **"Store Syria cells only, for now."** So of the six cells in
+| `document_kinds` — two subject types by three authorities — the TWO
+| `store_syria` cells carry the owner's list and the other FOUR remain EMPTY
+| ARRAYS. Validity periods, approvers beyond the platform operator, and what a
+| lapse costs stay explicitly open in the same answer.
+|
+| THE EMPTY CELLS ARE THE DECISION AND NOT AN OVERSIGHT, AND THE ORIGINAL
+| REASONING STILL GOVERNS THEM. Identity papers are sensitive personal data
+| under this project's standing safety boundary, so a mechanism that collects
+| them BEFORE anyone has decided which papers are required would be collecting
+| data nobody asked for. For `payment_provider` and `government_licence` nobody
+| has decided: what a contracted payment provider demands is a CONTRACTUAL
+| fact, and what a licence regime requires is a LEGAL one — neither is readable
+| from this repository, and
+| `docs/development/phase-6/KYC-DOCUMENT-KINDS-FOR-OWNER-DECISION.md` §3 says
+| so before it lists the candidates rather than after. An empty list refuses
+| every upload for that authority, so those two doors stay built, gated, logged
+| — and closed.
+|
+| SO FILLING ONE OF THOSE FOUR CELLS FROM THAT CANDIDATE TABLE WOULD LOOK LIKE
+| FINISHING THE WORK AND WOULD IN FACT BE TAKING A DECISION THE OWNER DID NOT
+| TAKE. `KycDocumentKindsDecisionTest` asserts the emptiness in both directions
+| — the cell is `[]`, and `KycAuthorityAnswersStayApartTest` drives the real
+| store and asserts the resulting refusal reason — so it cannot be filled
+| quietly.
 |
 */
 
@@ -52,7 +72,7 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Which documents are collected — OWNER DECISION, EMPTY BY DEFAULT
+    | Which documents are collected — OWNER DECISION `J31`, TWO CELLS OF SIX
     |--------------------------------------------------------------------------
     |
     | Keyed by subject type (`individual`, `company`) and then by authority, so
@@ -60,21 +80,69 @@ return [
     | papers Store Syria asks for are not the papers a payment provider asks
     | for, and nothing here lets one list stand in for another.
     |
-    | A kind is a short machine name (`[a-z0-9_]{1,64}`). The human label is a
-    | translation key (`kyc.kind.<name>`), so naming a kind here does not
-    | commit the product to an English string.
+    | A kind is a short machine name (`[a-z0-9_]{1,64}`). The human label is the
+    | translation key `kyc.kind.<name>`, which is how the owner's answer named
+    | the labels; the Arabic and English strings live in
+    | `resources/lang/{ar,en}/kyc.php`. `KycAuthority::kindLabel()` humanises a
+    | machine name it cannot translate, so a kind added here WITHOUT both
+    | strings renders as English words on the Arabic compliance screen with no
+    | error and no log line — which is why that pairing is a ratchet
+    | (`KycDocumentKindsDecisionTest`) and not a convention.
+    |
+    | THE LIST IS AN ALLOWLIST OF WHAT MAY BE COLLECTED, NOT A CHECKLIST OF
+    | WHAT IS REQUIRED. `KycDocumentStore::refusalFor()` refuses any kind absent
+    | from the cell, and the mechanism has no required/optional axis — "every
+    | merchant must supply X" is not expressible here and would be separate
+    | engineering. So a kind below is PERMITTED, not thereby mandatory.
+    |
+    | The ORDER is the owner's and is what a merchant reads down their upload
+    | form: `national_id` before `passport` because the passport is the
+    | alternative for a non-national, not an alphabetisation.
+    |
+    | THE FOUR EMPTY CELLS ARE THE OTHER HALF OF THE DECISION. See the header.
     |
     */
 
     'document_kinds' => [
         'individual' => [
-            'store_syria' => [],
+            /*
+             | Store Syria's own verification of a person. `selfie_with_id` is
+             | the possession check — the paper plus the holder — and
+             | `proof_of_address` is the address, not the identity.
+             */
+            'store_syria' => [
+                'national_id',
+                'passport',
+                'selfie_with_id',
+                'proof_of_address',
+            ],
+
+            // `J31`: "Store Syria cells only, for now." A contractual fact.
             'payment_provider' => [],
+
+            // `J31`: "Store Syria cells only, for now." A legal fact.
             'government_licence' => [],
         ],
         'company' => [
-            'store_syria' => [],
+            /*
+             | Store Syria's own verification of a registered business. The
+             | signatory limb is two documents on purpose: the person's own
+             | identity paper AND the letter that says they may sign for the
+             | company, because either alone names a person with no authority or
+             | an authority with no person.
+             */
+            'store_syria' => [
+                'commercial_registration',
+                'articles_of_association',
+                'authorised_signatory_id',
+                'authorisation_letter',
+                'proof_of_address',
+            ],
+
+            // `J31`: "Store Syria cells only, for now." A contractual fact.
             'payment_provider' => [],
+
+            // `J31`: "Store Syria cells only, for now." A legal fact.
             'government_licence' => [],
         ],
     ],

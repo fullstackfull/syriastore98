@@ -182,6 +182,103 @@ class KycScreensRenderBilinguallyTest extends SecurityTestCase
         );
     }
 
+    /**
+     * THE UPLOAD FORM TELLS THE MERCHANT WHICH KIND BELONGS TO WHICH VERIFICATION.
+     *
+     * A CONSEQUENCE OF `J31`, AND IT ARRIVED AS A DEFECT. Until 2026-11-30 every cell of
+     * `config('kyc.document_kinds')` was empty, so this `<select>` rendered nothing and its shape
+     * could not be wrong. With the owner's two lists in force the ORIGINAL shape -- one flat list
+     * over every subject type and authority -- renders **nine options with `Proof of address`
+     * twice**, because that kind is in both `store_syria` cells, and gives the merchant no way to
+     * tell which of two identical labels goes with the subject type they picked above. It also
+     * offers combinations the server refuses: `national_id` is an `individual` kind, so choosing it
+     * beside "A company" is an `unknown_kind` refusal the form invited.
+     *
+     * So the options are GROUPED, one `<optgroup>` per subject type and authority, labelled with
+     * both. That is the smallest change that makes the duplicate meaningful rather than confusing,
+     * and it needs no JavaScript -- which matters, because this form is Blade and Bootstrap with no
+     * build step.
+     *
+     * THE ASSERTION IS PER GROUP, NOT PER DOCUMENT. The same kind legitimately appears in two
+     * groups (that is the owner's list); what must never happen is the same kind twice inside ONE
+     * group, or an option loose outside every group.
+     */
+    public function test_the_upload_form_groups_each_kind_under_its_subject_type_and_authority(): void
+    {
+        Storage::fake('kyc');
+
+        [$merchant] = $this->kycMerchantWithStore();
+
+        $html = $this->actingAs($merchant)->get('/verification')->getContent();
+
+        $document = new \DOMDocument();
+        libxml_use_internal_errors(true);
+        $document->loadHTML($html);
+        libxml_clear_errors();
+
+        $select = null;
+
+        foreach ($document->getElementsByTagName('select') as $candidate) {
+            if ($candidate->getAttribute('name') === 'document_kind') {
+                $select = $candidate;
+                break;
+            }
+        }
+
+        $this->assertNotNull($select, 'the document-kind select is not on the page at all');
+
+        /* THE PREMISE: the owner's lists really reached the form. Eight distinct kinds across the
+           two cells, nine options in all because `proof_of_address` is in both. */
+        $options = $select->getElementsByTagName('option');
+
+        $this->assertSame(
+            9,
+            $options->length,
+            'the form no longer offers the owner\'s J31 lists, so the grouping assertion below is '
+            . 'about nothing'
+        );
+
+        $loose = 0;
+        $perGroup = [];
+
+        foreach ($options as $option) {
+            $parent = $option->parentNode;
+
+            if (! $parent instanceof \DOMElement || $parent->tagName !== 'optgroup') {
+                $loose++;
+
+                continue;
+            }
+
+            $label = $parent->getAttribute('label');
+            $perGroup[$label][] = $option->getAttribute('value');
+        }
+
+        $this->assertSame(
+            0,
+            $loose,
+            'a document kind is offered outside any group, so the merchant cannot tell which '
+            . 'verification it belongs to'
+        );
+
+        $this->assertCount(
+            2,
+            $perGroup,
+            'J31 filled exactly two cells, so there must be exactly two groups; an empty cell must '
+            . 'not render an empty group'
+        );
+
+        foreach ($perGroup as $label => $values) {
+            $this->assertSame(
+                array_values(array_unique($values)),
+                $values,
+                'the group "' . $label . '" offers the same document kind twice'
+            );
+
+            $this->assertNotSame('', trim($label), 'a group with no label is worse than no group');
+        }
+    }
+
     private function assertDirection(string $locale, string $html): void
     {
         if ($locale === 'ar') {

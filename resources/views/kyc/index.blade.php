@@ -58,6 +58,15 @@
         \App\Services\Kyc\KycAuthority::GOVERNMENT_LICENCE => __('Government licence'),
     ];
 
+    /*
+        The two subjects of KYC-001, for the grouped document-kind list below. The same two words
+        the subject-type select above offers, so a merchant reads one vocabulary on one form.
+    */
+    $subjectTypeLabels = [
+        \App\Models\KycVerification::INDIVIDUAL => __('An individual'),
+        \App\Models\KycVerification::COMPANY => __('A company'),
+    ];
+
     $statusLabels = [
         \App\Models\KycVerification::UNSUBMITTED => __('Not submitted'),
         \App\Models\KycVerification::SUBMITTED => __('Submitted'),
@@ -207,12 +216,33 @@
 
                     <div class="mb-3">
                         <label class="form-label" for="kyc-kind">{{ __('Document type') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
+                        {{--
+                            GROUPED BY SUBJECT TYPE AND AUTHORITY, and that is a correction `J31`
+                            forced rather than a flourish. While every cell of
+                            `config('kyc.document_kinds')` was empty this select rendered nothing
+                            and its shape could not be wrong. With the owner's two lists in force,
+                            ONE FLAT LIST renders nine options with `Proof of address` TWICE -- that
+                            kind is in both `store_syria` cells -- and gives the merchant no way to
+                            tell which of two identical labels goes with the subject type they
+                            picked above. It also invites combinations the server refuses:
+                            `national_id` is an `individual` kind, so choosing it beside "A company"
+                            earns an `unknown_kind` refusal the form offered.
+
+                            The group label names both halves, so the duplicate becomes informative
+                            instead of confusing, and no JavaScript is needed -- which matters,
+                            because this form is Blade and Bootstrap with no build step.
+                            `KycScreensRenderBilinguallyTest::test_the_upload_form_groups_each_kind_under_its_subject_type_and_authority`
+                            reads the real DOM and asserts no kind is repeated inside one group and
+                            no option is loose outside every group.
+                        --}}
                         <select class="form-select" id="kyc-kind" name="document_kind" required>
                             @foreach ($configured as $subjectType => $byAuthority)
                                 @foreach ($byAuthority as $authority => $kinds)
-                                    @foreach ($kinds as $kind)
-                                        <option value="{{ $kind }}">{{ \App\Services\Kyc\KycAuthority::kindLabel($kind) }}</option>
-                                    @endforeach
+                                    <optgroup label="{{ ($subjectTypeLabels[$subjectType] ?? $subjectType) . ' — ' . ($authorityLabels[$authority] ?? $authority) }}">
+                                        @foreach (array_unique($kinds) as $kind)
+                                            <option value="{{ $kind }}">{{ \App\Services\Kyc\KycAuthority::kindLabel($kind) }}</option>
+                                        @endforeach
+                                    </optgroup>
                                 @endforeach
                             @endforeach
                         </select>

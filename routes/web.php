@@ -2657,6 +2657,41 @@ Route::get(
   Route::get('verification/documents/{document}/access-log', [\App\Http\Controllers\KycVerificationController::class, 'accessLog'])
       ->name('kyc.documents.access-log');
 
+  /*
+   |--------------------------------------------------------------------------
+   | `SUPPORT-004` / `J30` — the merchant's support-access consent screen
+   |--------------------------------------------------------------------------
+   |
+   | The owner answered `J30` on 2026-11-30: "Measure first, then enforce." These three routes are
+   | the consent half — the page `PHASE-06-SUPPORT-ACCESS-OWNER-QUESTIONS.md` named first under
+   | *What is NOT built*. `config('support_access.enforce')` stays `false`; nothing here reads it.
+   |
+   | THE GROUP'S `auth` AND NOTHING ELSE AT THE ROUTE, deliberately, and for the same two reasons
+   | the KYC merchant routes above carry nothing else:
+   |
+   |   NOT `PlatformOperatorOnly`   this is a MERCHANT screen and the operator must be REFUSED. An
+   |                               operator who could consent on the merchant's behalf would be
+   |                               self-authorising, which is the state `SUPPORT-004` exists to end.
+   |   NOT a `can:` PERMISSION      a merchant creates their own roles, so a permission name is
+   |                               substantially self-assignable; and the owner's answer names the
+   |                               TENANT ROOT, which is an ownership fact rather than a permission.
+   |
+   | So the gate is `App\Support\SupportAccess\SupportAccessConsent::permits()`, inside the handler,
+   | and `SupportAccessConsentScreenTest::test_the_routes_carry_only_the_group_auth` asserts this
+   | route table rather than trusting it — because a handler-level check behind an `abort()`ing
+   | middleware is invisible to an HTTP test, and the converse claim needs the same evidence.
+   |
+   | NO ROUTE-MODEL BINDING on `{grant}`: `SupportAccessGrant` carries no `StoreScope` (its usual
+   | reader is the platform operator, for whom a scope would be wrong), so a binding would resolve
+   | every tenant's grants. The handler's lookup IS the authorization.
+   */
+  Route::get('support-access', [\App\Http\Controllers\SupportAccessConsentController::class, 'index'])
+      ->name('support-access.index');
+  Route::post('support-access/{grant}/consent', [\App\Http\Controllers\SupportAccessConsentController::class, 'consent'])
+      ->name('support-access.consent');
+  Route::post('support-access/{grant}/revoke', [\App\Http\Controllers\SupportAccessConsentController::class, 'revoke'])
+      ->name('support-access.revoke');
+
   Route::get('platform/verification', [\App\Http\Controllers\KycVerificationController::class, 'queue'])
       ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
       ->name('kyc.queue');

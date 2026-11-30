@@ -21,11 +21,19 @@ use Tests\TestCase;
  * KYC-002, SECOND CLAUSE — المراجعات, THE REVIEWS, AND WHAT A DOCUMENT UPLOAD WILL AND WILL NOT TAKE.
  * =================================================================================================
  *
- * THE MOST IMPORTANT TEST IN THIS FILE IS THE FIRST ONE: with no owner decision about which
- * documents are required, **every upload is refused**. That is not a stub — identity papers are
+ * THE MOST IMPORTANT TEST IN THIS FILE IS THE FIRST ONE: for an authority the owner has decided
+ * collects nothing, **every upload is refused**. That is not a stub — identity papers are
  * sensitive personal data under this project's standing safety boundary, and a mechanism that
  * collected them before anyone decided which were needed would be collecting data nobody asked for.
- * `config/kyc.php` ships `document_kinds` empty for every subject type and authority.
+ *
+ * IT USED TO READ "with no owner decision", AND IT SHIPPED EMPTY FOR EVERY CELL UNTIL 2026-11-30.
+ * `J31` then filled the two `store_syria` cells and left the other four empty — "Store Syria cells
+ * only, for now." So the claim this file's first test makes is now about the FOUR cells the owner
+ * left empty rather than about all six, and the owner's own list is asserted, in both directions,
+ * by `Tests\Unit\Kyc\KycDocumentKindsDecisionTest`. Three tests in this family were approving a
+ * `store_syria` record with no documents at all, which the empty default allowed and the owner's
+ * list does not; each now satisfies the requirement it is standing next to rather than leaning on
+ * a config that has changed.
  *
  * THE REST ASSERTS THAT THE MECHANISM ENFORCES WHATEVER THE OWNER CONFIGURES AND INVENTS NOTHING:
  * a configured kind with no approved document blocks approval; an APPROVED BUT EXPIRED document does
@@ -38,31 +46,47 @@ class KycReviewWorkflowTest extends TestCase
     use RefreshDatabase;
 
     /**
-     * THE SHIPPED DEFAULT COLLECTS NOTHING. Driven against the real `config/kyc.php` rather than a
-     * value the test sets, because the claim is about what the repository ships.
+     * AN AUTHORITY THE OWNER LEFT EMPTY COLLECTS NOTHING. Driven against the real `config/kyc.php`
+     * rather than a value the test sets, because the claim is about what the repository ships.
+     *
+     * `J31`: "Store Syria cells only, for now." So `payment_provider` and `government_licence`
+     * collect nothing for either subject type, and an upload naming any kind — including one the
+     * owner named for Store Syria — is refused `no_kinds`, reaches no disk and writes no row.
      */
-    public function test_with_no_configured_kinds_every_upload_is_refused(): void
+    public function test_an_authority_the_owner_left_empty_refuses_every_upload(): void
     {
         Storage::fake('kyc');
 
         [$merchant, $store] = $this->kycMerchantWithStore();
 
+        $empty = [KycAuthority::PAYMENT_PROVIDER, KycAuthority::GOVERNMENT_LICENCE];
+
         foreach (KycVerification::SUBJECT_TYPES as $subjectType) {
-            foreach (KycAuthority::ALL as $authority) {
+            foreach ($empty as $authority) {
                 $this->assertSame(
                     [],
                     KycAuthority::documentKinds($subjectType, $authority),
                     "config/kyc.php ships a document kind for {$subjectType}/{$authority} — which "
-                    . 'authorises collecting a document the owner has not asked for'
+                    . 'authorises collecting a document the owner has not asked for. J31 filled the '
+                    . 'store_syria cells ONLY.'
                 );
             }
         }
 
-        $record = $this->kycRecord($store, KycAuthority::STORE_SYRIA);
+        /*
+         * AND THE EMPTINESS REFUSES, rather than merely being empty. `passport` is a kind the owner
+         * DID name — for `individual`/`store_syria` — so this also asserts that one cell's list does
+         * not reach another cell's door, which is KYC-003 at the upload gate.
+         */
+        $record = $this->kycRecord(
+            $store,
+            KycAuthority::PAYMENT_PROVIDER,
+            KycVerification::INDIVIDUAL
+        );
 
         try {
             KycDocumentStore::store($record, $this->kycPngUpload(), 'passport', $merchant);
-            $this->fail('a document was collected with no owner decision about which documents to collect');
+            $this->fail('a document was collected for an authority the owner decided collects nothing');
         } catch (KycRefusal $e) {
             $this->assertSame('no_kinds', $e->reason);
         }
@@ -339,13 +363,24 @@ class KycReviewWorkflowTest extends TestCase
         );
     }
 
+    /**
+     * The record is approved THROUGH the requirement rather than around it: since `J31` the
+     * `company`/`store_syria` cell has a list, and `decideVerification()` refuses to approve a
+     * record with a configured kind outstanding. So one document is stored and approved first.
+     */
     public function test_an_approved_record_cannot_be_resubmitted(): void
     {
+        Storage::fake('kyc');
+
         $operator = $this->kycOperator();
         [$merchant, $store] = $this->kycMerchantWithStore();
+        $this->configureKycKinds(KycVerification::COMPANY, KycAuthority::STORE_SYRIA, ['commercial_register']);
         $record = $this->kycRecord($store, KycAuthority::STORE_SYRIA);
 
-        KycReview::decideVerification($record, $operator, KycReview::APPROVE);
+        $document = KycDocumentStore::store($record, $this->kycPngUpload(), 'commercial_register', $merchant);
+        KycReview::decideDocument($document, $operator, KycReview::APPROVE);
+
+        KycReview::decideVerification($record->fresh(), $operator, KycReview::APPROVE);
 
         $this->expectException(KycRefusal::class);
 
