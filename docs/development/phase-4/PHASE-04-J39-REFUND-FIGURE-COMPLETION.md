@@ -51,8 +51,12 @@ than relying on a client to send it."*
     amount = min(cappedRefundAmount(requested) + tax, ceiling)
 
         ... and the `+ tax` term applies only to a POSITIVE request, on a WHOLE-order return,
-        with a positive recorded tax, and only when the ceiling was not itself bounded by what
-        was paid. Each of those four conditions is a case below and a mutation.
+        with a positive recorded tax, and only when the ORDER RECORDS THE TAX AS HAVING BEEN
+        CHARGED ON TOP OF ITS LINE PRICES. Each of those four conditions is a case below and a
+        mutation.
+
+        THE FOURTH CONDITION READ "only when the ceiling was not itself bounded by what was
+        paid" UNTIL `F1` OF THE SECOND INDEPENDENT FINANCIAL REVIEW — see §7.
 
 * `cappedRefundAmount()` is **untouched**, so the sign refusal, the coercion and the `capped` flag
   still describe the live primitive and its existing tests and MySQL checks still measure what runs.
@@ -70,19 +74,22 @@ than relying on a client to send it."*
 * `tax_added` is returned and recorded in the audit row, because the server moved a money figure and
   a row that cannot say by how much cannot tell a completion from a merchant who typed 540.
 * The amount is rounded to cents, which the ruling asks for in terms ("preserve … rounding").
-* **THE COMPLETION IS WITHHELD WHEN THE CEILING WAS ITSELF BOUNDED, and this was found by
-  self-review after the first form was written and tested.** `paid_ceiling_applied` means
-  `goods + shipping + tax` came to more than the order records as paid, which is the signature of
-  INCLUSIVE-tax pricing (a guest basket: `Cart::cart_list_cookie()` records the tax and does not add
-  it to the charge) or of an un-prorated coupon — and this slice's own earlier analysis already says
-  that for an inclusive order *"the returned goods therefore already give it back, so adding it on
-  top would refund it twice"*. Measured on the inclusive fixture (500.00 goods, 20.00 shipping,
-  20.00 recorded tax, **520.00 charged**): with the completion ungated, a merchant who does NOT tick
-  the shipping box posts 500.00 and it would be raised to 520.00 — refunding the 20.00 of shipping
-  they chose to keep, under the name of tax. `shiping_deduct` is the merchant's decision (`J1`), not
-  the server's. **The cost of the rule, stated rather than hidden:** a part-paid EXCLUSIVE order is
-  not completed either, so such a refund can fall short of the bound by the clamp's own margin. That
-  is the conservative direction, and it is not silent — the clamp logs on exactly those orders.
+* **THE COMPLETION IS WITHHELD WHEN THE TAX IS ALREADY INSIDE THE LINE PRICES.** For an
+  INCLUSIVE-tax order (a guest basket: `Cart::cart_list_cookie()` records the tax and does not add
+  it to the charge) this slice's own earlier analysis already says *"the returned goods therefore
+  already give it back, so adding it on top would refund it twice"*. Measured on the inclusive
+  fixture (500.00 goods, 20.00 shipping, 20.00 recorded tax, **520.00 charged**): with the
+  completion ungated, a merchant who does NOT tick the shipping box posts 500.00 and it would be
+  raised to 520.00 — refunding the 20.00 of shipping they chose to keep, under the name of tax.
+  `shiping_deduct` is the merchant's decision (`J1`), not the server's.
+  **THIS CONDITION WAS WRITTEN AS `! paid_ceiling_applied` AND THAT WAS WRONG BY 19.00 ON A 539.00
+  ORDER — `F1`, §7.** The intent was right; the signature was not. One flag was carrying three
+  facts, and the two the completion does not need (an un-prorated coupon, a part-paid or
+  written-down order) were suppressing it. The gate is now
+  `RefundIntegrityService::howTheTaxWasCharged()`, which asks only *"was the tax charged on top of
+  the line prices?"*, of the order's own recorded figures. **The cost the old rule carried is gone
+  with it:** a part-paid exclusive order is now completed up to the bound, because `min(…, ceiling)`
+  is what enforces the bound and the clamp has already put the bound into the ceiling.
 
 **After, same order, same client shape:** posts `$520.00` → stores **540.00**, `capped = false`,
 `tax_added = 20.00`, and the merchant is told *"The tax recorded on this order was added, so a full
@@ -254,9 +261,12 @@ php artisan test tests/Feature/Commerce/RefundSettlementCarriesTheTaxTest.php \
                  tests/Feature/Commerce/RefundCapBasisTest.php \
                  tests/Feature/Commerce/RefundBelongsToTheOrderTest.php
 
-# the mutations: fifteen one-change reverts, each applied alone and restored byte-for-byte.
-# 13 caught; the two survivors are kept with their argument in the script's own docstring, and the
-# first of them is what added the seam case and the inclusive rule above.
+# the mutations: twenty-eight one-change mutations, each applied alone and restored byte-for-byte.
+# 26 caught, 2 declared survivors, kept with their argument in the script's own docstring; the
+# first of them is what added the seam case and the inclusive rule above. (All three figures here
+# were wrong before `F8` of the second independent financial review -- that section quotes them --
+# and all three are now asserted against the script by
+# `RefundSettlementCarriesTheTaxTest::test_the_documents_quote_the_real_mutation_count`.)
 python3 tests/Support/bin/mutate-j39-batch-five.py
 
 # real MariaDB: the bound on a DECIMAL(15,2) beside three DOUBLEs (§J), and the figure (§K)
@@ -271,7 +281,7 @@ amount to be at most `bound_amount` in cents, plus eight of the ten to still adm
 so the invariant cannot be met by refusing everything. Mutation 3b (dropping the `min()` in the
 completion) reddens it.
 
-Case counts: `RefundSettlementCarriesTheTaxTest` **25**, `RefundTaxEntitlementTest` **22**,
+Case counts: `RefundSettlementCarriesTheTaxTest` **39**, `RefundTaxEntitlementTest` **23**,
 `RefundCapBasisTest` **16**, `RefundBelongsToTheOrderTest` **5**. The first three are now asserted
 against the two documents that quote them
 (`RefundSettlementCarriesTheTaxTest::test_the_documents_quote_the_real_case_counts`) — the register
@@ -280,21 +290,50 @@ having arrived in a commit that touched neither document.
 
 ---
 
-## 4. The clamp incidence, re-measured
+## 4. The clamp incidence, re-measured — AND THE GENERATOR IS NOW COMMITTED
 
-The generator and both comparisons, run as a one-off script (not committed — it generates no
-evidence a test could not, and the triple it found is pinned as a case instead):
+**`F9` OF THE SECOND INDEPENDENT FINANCIAL REVIEW: THE 14.40% HEADLINE WAS NOT REPRODUCIBLE FROM
+THIS REPOSITORY.** This section said the generator was *"not committed — it generates no evidence a
+test could not"*, and quoted **14.40%** as a measurement. The reviewer's own generator over 40,000
+consistent orders returned **16.54%**. Both numbers are right about their own inputs: the percentage
+is a function of a distribution that was never stated, so it was a measurement of nothing a reader
+could check. The generator is now
+`tests/Support/Security/bin/measure-refund-bound-cents-incidence.php`, which states its
+distribution and its seed:
+
+```bash
+php tests/Support/Security/bin/measure-refund-bound-cents-incidence.php
+```
 
 ```
-orders:            40000
-raw-double fires:  5760  (14.40%)
+orders:            40000  (seed 20261130)
+raw-double fires:  5871  (14.68%)
 cents fires:       0  (0.00%)
-largest spurious reduction: 9.095e-13
+largest spurious reduction: 1.81899e-12
+first firing triple: 931.97 + 86.10 + 681.02 against a recorded 1699.09
 ```
 
-A "consistent" order here is one where the recorded total is exactly the decimal sum of goods,
-shipping and tax, so every fire is spurious by construction. The figure reproduces the independent
-review's own measurement to the second decimal.
+A "consistent" order here is one whose recorded total is exactly the decimal sum of goods, shipping
+and tax, so every fire is spurious by construction. **WHAT IS AND IS NOT A PROPERTY OF THE
+DISTRIBUTION, which is the whole correction:**
+
+* the **cents figure is 0 and that is not a sampling result** — a consistent order's components and
+  its total are the same integer number of cents, so the comparison cannot fire. This is the
+  load-bearing figure: it says the clamp's warning, which is that control's only observability,
+  stopped carrying a false `cap_basis` into `audit_logs`.
+* the **largest spurious reduction moves with the magnitudes drawn**, not with the sample size,
+  because it is bounded by the double's own spacing there: 2.27e-13 with goods capped at 999.99,
+  1.82e-12 with goods to 9999.99, 9.09e-13 in both earlier generators. What is distribution-free is
+  the order of magnitude — a femto-cent, i.e. no money moved either way.
+* the **percentage is distribution-dependent and is quoted as an order of magnitude**: three
+  independent generators give 14.40%, 16.54% and 14.68%, i.e. **roughly a seventh of consistent
+  orders**. A one-decimal figure from any of them is a figure about that generator, and this
+  document no longer presents one as a property of the platform.
+
+The triple this script reports first is not the one pinned as a case
+(`test_the_bound_does_not_fire_on_a_binary_representation_difference` carries 499.00 + 19.07 + 19.07
+against a recorded 537.14, from the original run); both are the same phenomenon and the pinned one
+is kept so the case does not move with a seed.
 
 ---
 
@@ -333,6 +372,25 @@ to the total recorded for this order"*, which `J39`-b makes false whenever the b
 `paid_amount`. The original sentence is kept for the historical fallback it is still true for, and a
 second arm names what was paid.
 
+**THE SECOND INDEPENDENT FINANCIAL REVIEW CHANGED THIS SET: four keys added, one REMOVED (ar.json
+5,436 → 5,439; en.json 5,471 → 5,474).** `F1` split the breakdown's hint chain, because the clamp
+and the tax turned out to be independent facts rather than one arm:
+
+* ADDED, with Arabic values: *"This order records neither a total nor a payment amount…"* (`F3`'s
+  nil cause, whose remedy differs from the other one's), *"The tax on this order is already inside
+  the item prices…"* (the inclusive explanation, which the old chain gave as "the refund is limited
+  to what was paid"), *"This order's goods, shipping and tax do not add up to the amount it records
+  as charged…"* (the third charge shape), and *"The amount is also limited to what this order
+  records as paid."* — now a SECOND sentence rather than an arm, so a couponed order is told both
+  facts.
+* REMOVED from both files: *"The goods, shipping and tax together come to more than this order
+  records as paid, so the refund is limited to what was paid and no tax is added."* Its second
+  clause was the `F1` defect stated to the merchant. It is deleted rather than left in the
+  catalogue, because a wrong sentence that is still a key is a sentence somebody reuses.
+* `F3`'s new refusal at the door adds **no** string: it joins the arm whose two existing sentences
+  are already true for it, which is also the arm this section records as deliberately untranslated.
+  So the untranslated set above is unchanged in size and in membership.
+
 ---
 
 ## 6. What this slice does not do
@@ -362,3 +420,234 @@ second arm names what was paid.
   absent-TABLE arm is reasoned, logged at `critical`, and stated here rather than claimed as tested.
 * **The further independent financial review the owner required has not happened.** `J39` is
   PARTIALLY IMPLEMENTED until it does.
+
+---
+
+## 7. The SECOND independent financial review of `bcb23ad2e`, and what was done about it
+
+The owner required a further independent financial review of the new figure before integration. It
+returned **DO NOT INTEGRATE**, with twelve findings. Its verdict, verbatim: *"F1 means a full refund
+still does not include the tax actually paid on any order carrying a coupon smaller than its tax,
+which is the same class of miss as the one this slice was written to correct, and F2 and F3 leave the
+'never more than actually paid' bound respectively currency-blind and unenforced for the one
+population it was written for."*
+
+Every finding below was **reproduced as a failing test before anything was changed**, and each fix
+was then reverted by the mutation harness to confirm the test reddens again. Figures are measured,
+before and after.
+
+### F1 — BLOCKING, FIXED. A coupon smaller than the recorded tax lost `tax − coupon` on every full refund
+
+The completion was gated on `! $entitlement['paid_ceiling_applied']`, which is
+`cents(goods + shipping + tax) > cents(paid_amount)` — **true for ANY couponed order**, because the
+order's lines are stored pre-coupon. Measured through the screen's own posted figure (the rendered
+cell plus `delivered_charge`, i.e. 520.00) on the canonical 500.00 / 20.00 / 20.00 order:
+
+| coupon | charged & paid | ceiling | clamp | payout BEFORE | payout AFTER | was short by |
+|---|---|---|---|---|---|---|
+| 0.00 | 540.00 | 540.00 | false | 540.00 | 540.00 | 0.00 |
+| 1.00 | 539.00 | 539.00 | true | **520.00** | 539.00 | 19.00 |
+| 5.00 | 535.00 | 535.00 | true | **520.00** | 535.00 | 15.00 |
+| 15.00 | 525.00 | 525.00 | true | **520.00** | 525.00 | 5.00 |
+| 20.00 | 520.00 | 520.00 | true | 520.00 | 520.00 | 0.00 |
+| 50.00 | 490.00 | 490.00 | true | 490.00 | 490.00 | 0.00 |
+
+`capped` was `false` on the rows that lost money and the reply was the bare *"Refund Amount
+successfully!"*, so nothing told the merchant — and the view has zero editable `refund_amount`
+inputs, so no merchant could have posted a larger figure. The slice's only couponed case used
+coupon = 50.00, the one region where the clamp lands on the right answer.
+
+**The gate's intent was right and its signature was wrong.** `RefundIntegrityService::
+howTheTaxWasCharged()` now answers the one question the completion needs, from the order's own
+recorded figures and in cents:
+
+    excess := (goods + shipping + tax) − final_price = coupon + (inclusive ? tax : 0)
+
+    excess <= 0                       -> CHARGE_TAX_ON_TOP            complete
+    excess == coupon                  -> CHARGE_TAX_ON_TOP            complete
+    excess == coupon + tax            -> CHARGE_TAX_INSIDE_THE_LINES  withhold
+    anything else                     -> CHARGE_NOT_DECOMPOSABLE      withhold
+
+**THE REVIEW ASKED FOR A THIRD SHAPE THAT COLLIDES WITH THE DISCRIMINATOR, AND THERE IS ONE.** An
+order whose `final_price` a PRIOR SETTLED REFUND has already written down has an excess equal to the
+write-down, matching neither expression, so it answers `CHARGE_NOT_DECOMPOSABLE` and the completion
+is withheld — the conservative direction, and the same answer the old clamp gave. It is asserted
+rather than hidden (`test_the_charge_shape_separates_inclusive_pricing_from_a_coupon`, seven rows).
+**The near-collision the lead would have hit is the coupon that EQUALS the tax**, which satisfies
+both expressions: the coupon arm is therefore tested first, and that row is in the table. A
+write-down that happens to equal the tax exactly would read as inclusive and withhold — conservative
+— and one of exactly zero is no write-down at all.
+
+The screen carried the same wrong signature (`show()` computed `includes_tax` as
+`tax > 0 && ! paid_ceiling_applied`) and is corrected with it, so the hint and the payout still
+cannot disagree. The hint's old *"the refund is limited to what was paid and no tax is added"* arm is
+**removed, not reworded**, and its string deleted from both language files: the clamp and the tax are
+independent facts and one sentence asserting both was wrong about the second.
+
+A withheld completion now logs on its own account — `info` for the ordinary inclusive case,
+`warning` for `CHARGE_NOT_DECOMPOSABLE` — because the clamp's line no longer coincides with it.
+
+### F2 — BLOCKING, FIXED. The bound was currency-blind, and newly so
+
+`StoreCurrencyConversionService::convertStoreCurrentValues()`, reached from the merchant's own
+Settings screen via `StoreCurrencyChange::apply()`, rewrites `orders.product_json` line prices,
+`delivery_price`, `tax_price`, `coupon_price`, `return_price`, `final_price` and
+`orders.currency_code` for every `payment_type = 'cod'`, `delivered_status = 0` order, and touches
+`store_order_financials` not at all. Driven through the real service, measured:
+
+```
+order converted to SYP:  goods 6,500,000 / shipping 260,000 / tax 260,000, charged 7,020,000
+ledger row untouched:    currency_code USD, paid_amount 540.00
+
+BEFORE  bound=store_order_financials.paid_amount  limit=540.00  clamped=true  settles 540.00
+AFTER   bound=orders.final_price_ledger_in_another_currency  limit=7,020,000  clamped=false
+        posting the goods alone settles 6,760,000; with the shipping, 7,020,000
+```
+
+A **7,019,460.00** shortfall on a refund that was fully owed, with the merchant told *"The amount was
+reduced to what this order records as paid, which is the most that can be refunded."* Before `J39`-b
+the bound was `orders.final_price`, in the same denomination as the components, so this arrived with
+the bound. **The error is a ratio, not an amount.**
+
+**Not converted, deliberately:** converting would read `CurrencyRate` — the store's CURRENT rates —
+which the ruling excludes in terms, and would put a rate multiplication on a refund path with no
+rate history. A figure in another denomination is simply not a bound for this ceiling, so the
+historical bound in the right denomination applies and the disagreement is logged at `critical`.
+
+**The residual, stated:** the two writers derive the code from different fallback chains
+(`OrderCurrencyStamp::codeFor()` is `defult_currancy ?? currency ?? 'USD'`; `createForOrder()` is
+`defult_currancy ?? $wallet->currency_code ?? 'USD'`), so a store with no `defult_currancy` setting
+and a wallet in another currency disagrees with no conversion having happened and takes the looser
+historical bound. It is logged at `critical` on every such refund. The asymmetry is deliberate: a
+spurious mismatch costs one step of tightness, a missed real one costs an exchange rate.
+
+### F3 — BLOCKING, FIXED. "Never more than actually paid" was unenforced for the population the arm exists for
+
+`boundedByWhatWasPaid()`'s guard was `$bound > 0`, so a bound of 0.00 from a NON-nil source applied
+nothing. Measured on real MariaDB and in the suite:
+
+```
+BEFORE  ledger=paid  paid=0.00  final_price=NULL  -> bound_amount=0.00  limit=520.00
+                                                     request 9,999,999 SETTLES 520.00
+        ledger=paid  paid=0.00  final_price=''    -> SETTLES 520.00
+        ledger=paid  paid=0.00  final_price=0     -> SETTLES 520.00
+
+AFTER   all three -> basis=no_recorded_amount_to_bound_by  limit=0.00  SETTLES 0.00
+        the door answers 422 "This order has no recorded total, so a refund cannot be checked
+        against it. The order total has to be recorded before a refund amount can be entered."
+```
+
+The population is produced by the exact writer the arm exists to accommodate: `createForOrder()`
+sets `paid_amount = (float) ($order->final_price ?? 0)`, so an order created `Paid` with no recorded
+total gets `paid` / `0.00` by construction, and `GAP-294` records that NULL-`final_price` orders
+exist. With 9,000.00 of goods on the lines it settled 9,020.00 against a ledger recording 0.00, and
+because the payment type is offline `resolveRefundStatus()` returns `Refunded`: the merchant hands
+the cash back and `OrderEntitlementReversal::amountToReverse()` falls back to `paid_amount = 0.00`,
+so the wallet is debited 0.00 and nothing in the books records the outflow.
+
+**The headline invariant test excluded this row by construction and its own `else` branch message
+said so.** That row is now in the table (eleven shapes, nine of which must still admit a positive
+refund) and it was the first failing test written for this pass.
+
+**Refusing is not a new money rule:** before `J39` existed `RefundAmonut()` passed
+`$order->final_price` as the ceiling, so an order with no recorded total was already refused.
+`J39`'s goods-based ceiling made it payable. `BASIS_NO_RECORDED_AMOUNT` is kept separate from
+`BASIS_NOTHING_PAID` because the remedies differ — record the TOTAL, not the PAYMENT — which is
+GAP-316's rule, and it joins the arm whose two existing sentences are already true for it rather
+than growing a sixth string.
+
+### F4 — SETTLED BY EXECUTION: REAL, AND FIXED
+
+The review verified each link by reading and executed only the `isSettled` step. All six links are
+now driven end to end in one Feature test. Measured before the fix:
+
+```
+step 2  the owning customer's POST api/{slug}/product-return
+        -> return_price > 0, final_price 540.00 -> 240.00, delivered_status still 1
+step 4  the panel door's payment flip answers {"status":"success"}, and
+        markFinancialAsPaid() returns before writing: paid_amount 0.00, ledger state unpaid
+step 6  bound=store_order_financials.nothing_paid  bound_amount=0  basis=nothing_recorded_as_paid
+        limit=0  HTTP 422 "Nothing has been recorded as paid on this order, so there is nothing
+        to refund. Record the payment against the order first."
+```
+
+— advice the platform will not honour, because recording the payment re-enters the same refused
+credit for as long as `return_price` is positive. **It is new:** before `J39`-b the bound was
+`orders.final_price`, which this chain writes down but leaves positive.
+
+**The fix is the decision table's own existing arm with one more row.** That table already treats
+"the LEDGER states a payment but records no amount" as a recording gap and bounds it by
+`orders.final_price`. This is the same disagreement with the other record naming the payment: the
+ORDER says `Paid`, the ledger has no figure. After the fix the bound is
+`orders.final_price_order_records_the_payment` at 240.00 and the remaining 200.00 of goods is
+refundable.
+
+**It does not reopen the gap `J39`-b closed** — that order is `Unpaid` on `orders.payment_status`
+too, and `test_f4_does_not_reopen_the_unpaid_order_the_bound_was_written_for` drives exactly it.
+The order column is free text several doors write, so it is read through the ledger writer's own
+vocabulary and a test asserts the two agree on every spelling
+(`test_premise_the_order_payment_vocabulary_matches_the_ledger_writer`).
+
+**The root cause is left alone and named:** `markFinancialAsPaid()` refuses a settled order because
+`J20` withholds the WALLET CREDIT, not because it means to decline to record what arrived. Widening
+that refusal's scope would be editing a `J20` ruling on the credit path, which is not this
+correction's to make.
+
+### F8 — FIXED. The mutation count disagreed in three places
+
+The review executed the script and got **16 mutations, 14 CAUGHT, 2 SURVIVED**. The completion
+document said *"fifteen one-change reverts … 13 caught"*; the script's docstring said *"Eleven
+one-change mutations"*. The script now holds **28**, answers **26 caught, 2 declared survivors**,
+and all three figures are asserted against the script itself by
+`RefundSettlementCarriesTheTaxTest::test_the_documents_quote_the_real_mutation_count` — the rule
+commit `1b26ac5c2` was written to enforce.
+
+### F9 — FIXED. The 14.40% headline is now reproducible
+
+The generator is committed. See §4 for what is and is not a property of the distribution.
+
+### F11 — FIXED. `round($amount, 2)` made the payout exceed the ceiling its own audit row recorded
+
+Measured: components 100.125 + 5.005 + 5.005 = 110.135, `paid_amount` 110.14, a posted 105.13 stored
+**110.14** while `cap_limit` in the `refund.settled` audit row read **110.13499999999999**. The
+invariant survived; the audit row did not, and a row saying a payout exceeded its own ceiling is
+unusable as the evidence it exists to be. Every ceiling now leaves `boundedByWhatWasPaid()` through
+`centAligned()`, which is the same `cents()` helper the bound's comparison uses — one notion of
+cents, not a second one. After: `cap_limit` 110.14, payout 110.14.
+
+**The cost, named:** a three-decimal currency (KWD, BHD, OMR, TND) has its ceiling quantised to two
+places, exactly as `round($amount, 2)` already quantised its payout. Honouring a real minor unit
+needs a per-currency figure `currency_rates` does not carry (it has `currency_code`,
+`currency_name`, `symbol`, `rate_per_usd`, `is_active` and nothing about precision), so that is
+recorded and not invented.
+
+### The five findings left, with a disposition each
+
+* **F5 — the unpaid-refusal blast radius is a POPULATION, not a gap, and this document should not
+  have framed it as "the measured gap closed".** COD orders are created `Pending` by owner decision
+  **D-06** and `paid_amount` becomes positive only when a human flips `orders.payment_status`, so
+  `J39`-b's refusal applies to every COD order on the platform that nobody has marked paid — not to
+  an edge case. §2's wording is left as the record of what was decided, and this is the correction:
+  the population is the merchant's own workflow, and the remedy (record the payment) is one the
+  merchant can reach. **Not changed, because changing it is a money rule** — admitting a refund on
+  an order the platform records as unpaid is precisely what the ruling forbids.
+* **F6 / F6b / F7 — merchant-facing, NOT FIXED, named.** (a) a ceiling the screen cannot reach: the
+  breakdown's "most that can be refunded" can exceed what the cell will post, because
+  `updateFinalPrice()` echoes the merchant's own arithmetic — §2 states why that is preferred to
+  losing the audit trail of the completion. (b) two hints that name the wrong cause in shapes this
+  pass did not touch. (c) one stale, wrong, untranslated refusal on a live path. All three are
+  copy and disclosure rather than figures, and a merchant-facing financial sentence is a content
+  decision; they are listed here so the next pass does not rediscover them.
+* **F10 — `cappedRefundAmount()` still compares raw doubles. NOT FIXED, and the review could not
+  construct a real client figure that trips it.** The ceiling it is handed is now cent-aligned
+  (`F11`), which removes the side of the comparison a tail could come from; the request side is a
+  string the client posts, normalised by `preg_replace('/[^0-9.]/', '')`. Left alone deliberately:
+  that method is the live primitive whose own tests and two MySQL harnesses describe what runs, and
+  changing its arithmetic on an unreachable shape is the kind of churn a money path does not need.
+* **F12 — the completion's log line is `info`, outside the observability inventory. NOT FIXED,
+  named.** `SecurityLogInventoryTest` covers `critical` and `warning` only, by that file's own
+  design, so an `info` line cannot be inventoried without widening the inventory. The two lines this
+  pass added that DO belong there — the `F2` currency `critical` and the `F3` / `F4` / withheld-
+  completion `warning`s — are inventoried. The completion's own `info` stays `info`, because a
+  correctly completed refund is not a warning; the figure it reports is in the audit row, which is
+  the durable record.

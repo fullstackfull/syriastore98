@@ -1,12 +1,21 @@
 #!/usr/bin/env python3
 """
-`J39`-a/b/c/d — MUTATIONS FOR THE OWNER'S FOUR RULINGS OF 2026-11-30 (batch five).
+`J39`-a/b/c/d plus `F1`-`F4`/`F11` — MUTATIONS FOR THE OWNER'S RULINGS OF 2026-11-30 AND FOR THE
+SECOND INDEPENDENT FINANCIAL REVIEW'S FINDINGS.
 
-Eleven one-change mutations, each applied alone, run, and reverted byte-for-byte. They attack the
-claims this slice makes, because a control that cannot fail is not a control -- and this slice
-exists BECAUSE a passing test sat over an unmet requirement for a day. The mutation that matters
-most is (1): it restores the exact code that shipped, and if the new cases do not redden on it then
-they are measuring the ceiling again rather than the figure.
+TWENTY-EIGHT one-change mutations, 26 CAUGHT and 2 declared survivors, each applied alone, run, and
+reverted byte-for-byte. They attack the claims this slice makes, because a control that cannot fail
+is not a control -- and this slice exists BECAUSE a passing test sat over an unmet requirement for a
+day. The mutation that matters most is (1): it restores the exact code that shipped, and if the new
+cases do not redden on it then they are measuring the ceiling again rather than the figure.
+
+THE COUNT IN THIS DOCSTRING WAS WRONG, AND SO WERE THE TWO IN THE COMPLETION DOCUMENT -- `F8` of
+the second review. This said "Eleven one-change mutations" and the document said "fifteen ... 13
+caught", against a script that then held SIXTEEN with two declared survivors. Nothing checked any
+of the three. All of them are now asserted against this file by
+`RefundSettlementCarriesTheTaxTest::test_the_documents_quote_the_real_mutation_count`, which is the
+same rule commit `1b26ac5c2` was written to enforce for the case counts: a duplicated figure is
+only safe if something checks it.
 
 GROUPED BY THE RULING THEY ATTACK.
 
@@ -33,8 +42,39 @@ GROUPED BY THE RULING THEY ATTACK.
   `J39`-d THE CLEANUPS (10-11). (10) compares raw doubles again. (11) reads the CAST attribute, so
                               `TAX_WITHHELD_UNREADABLE` is dead on the live path again.
 
+  `F1`  THE COUPON (12-15, 12b, 12c). (12) is the revert: the completion is gated on
+                              `paid_ceiling_applied` again, which is TRUE for any couponed order, so
+                              a 5.00 coupon loses 15.00 of the customer's tax. (12b) is the same
+                              revert seen on the SCREEN, whose `includes_tax` flag carried the same
+                              wrong signature. (13) drops the discriminator's coupon arm, so a
+                              couponed order reads as inclusive. (14) makes the inclusive arm answer
+                              `TAX_ON_TOP`, which refunds the shipping a merchant kept under the name
+                              of tax. (15) asserts the premise that every branch populates the key.
+  `F2`  THE CURRENCY (16).    the denomination check is removed, so a ledger row in USD bounds a
+                              ceiling in SYP and a fully owed refund settles at an exchange rate.
+  `F3`  THE ZERO BOUND (17-18). (17) is the revert: a bound of 0.00 from a non-nil source applies
+                              nothing, so a `paid`/0.00 row beside a NULL total admits the whole
+                              goods ceiling. (18) leaves the figure right and the SENTENCE wrong,
+                              which is the GAP-316 half.
+  `F4`  THE PERMANENT REFUSAL (19-20). (19) removes the arm, so a line return followed by a COD
+                              collection makes the rest permanently unrefundable. (20) widens it to
+                              every order, which is the `J39`-b gap coming back by another name.
+  `F11` THE AUDIT ROW (21).   the ceiling is not cent-aligned, so the payout exceeds the ceiling its
+                              own audit row records.
+
 TWO SURVIVORS, BOTH KEPT WITH THEIR ARGUMENT RATHER THAN DELETED -- deleting a mutation because it
-survives is how a mutation report becomes a formality.
+survives is how a mutation report becomes a formality. Every one of the thirteen mutations added for
+`F1`-`F4`/`F11` is CAUGHT.
+
+AND FIVE OF THOSE TWELVE DID NOT APPLY ON THEIR FIRST RUN, which is the harness earning its keep and
+worth recording rather than quietly fixing: four anchors were stale (the `F3` fix had split the
+clamp's own condition, which mutation 10 anchors on) and the other five were written as Python
+DOUBLE-quoted strings containing `\\$`, an invalid escape Python preserves verbatim -- exactly the
+failure `mutate.py`'s own docstring records costing six meaningless runs on 2026-11-21. Four reported
+`anchor appears 0 times -- NOT APPLIED`. **The fifth was WORSE: mutation 12's REPLACEMENT carried the
+literal backslashes, so the mutated PHP did not parse and the run reported CAUGHT on a syntax error
+rather than on the gate.** A mutation that reads CAUGHT for the wrong reason is the one failure a
+mutation report cannot survive, and only reading each line of the report caught it.
 
   2b. THE SAME CHANGE AS 2, DRIVEN THROUGH THE DOOR, AND IT SURVIVES. This is the finding of the
       first run and it changed the code under test: deleting `$wholeOrder` from the completion's
@@ -116,29 +156,29 @@ MUTATIONS = [
     Mutation(
         '2 the completion ignores the whole-order predicate, driven at the SEAM',
         SERVICE,
-        'if ($amount > 0 && $wholeOrder && $tax > 0 && ! $bounded) {',
-        'if ($amount > 0 && $tax > 0 && ! $bounded) {',
+        'if ($amount > 0 && $wholeOrder && $tax > 0 && $chargeShape === self::CHARGE_TAX_ON_TOP) {',
+        'if ($amount > 0 && $tax > 0 && $chargeShape === self::CHARGE_TAX_ON_TOP) {',
         FIGURE, 'test_the_completion_refuses_a_tax_arm_a_partial_entitlement_should_not_carry',
     ),
     Mutation(
         '2b THE SAME MUTATION through the DOOR, which cannot see it -- kept, not deleted',
         SERVICE,
-        'if ($amount > 0 && $wholeOrder && $tax > 0 && ! $bounded) {',
-        'if ($amount > 0 && $tax > 0 && ! $bounded) {',
+        'if ($amount > 0 && $wholeOrder && $tax > 0 && $chargeShape === self::CHARGE_TAX_ON_TOP) {',
+        'if ($amount > 0 && $tax > 0 && $chargeShape === self::CHARGE_TAX_ON_TOP) {',
         FIGURE, 'test_a_partial_return_acquires_no_tax',
     ),
     Mutation(
-        '2c the completion ignores the CLAMP, so an inclusive order refunds the kept shipping as tax',
+        '2c the completion ignores the CHARGE SHAPE, so an inclusive order refunds the kept shipping as tax',
         SERVICE,
-        'if ($amount > 0 && $wholeOrder && $tax > 0 && ! $bounded) {',
+        'if ($amount > 0 && $wholeOrder && $tax > 0 && $chargeShape === self::CHARGE_TAX_ON_TOP) {',
         'if ($amount > 0 && $wholeOrder && $tax > 0) {',
         FIGURE, 'test_an_inclusive_tax_order_is_not_completed_because_its_goods_already_carry_the_tax',
     ),
     Mutation(
         '3 a REFUSED request is completed, turning a refusal into a tax-sized payout',
         SERVICE,
-        'if ($amount > 0 && $wholeOrder && $tax > 0 && ! $bounded) {',
-        'if ($wholeOrder && $tax > 0 && ! $bounded) {',
+        'if ($amount > 0 && $wholeOrder && $tax > 0 && $chargeShape === self::CHARGE_TAX_ON_TOP) {',
+        'if ($wholeOrder && $tax > 0 && $chargeShape === self::CHARGE_TAX_ON_TOP) {',
         FIGURE, 'test_a_signed_request_is_still_refused_and_does_not_become_a_tax_refund',
     ),
     Mutation(
@@ -215,10 +255,10 @@ MUTATIONS = [
 
     # ---- J39-d, THE CLEANUPS ---------------------------------------------------------------- #
     Mutation(
-        '10 the bound compares raw doubles again (14.40% of consistent orders fire)',
+        '10 the bound compares raw doubles again (a seventh of consistent orders fire)',
         SERVICE,
-        'if ($bound > 0 && $this->cents($limit) > $this->cents($bound)) {',
-        'if ($bound > 0 && $limit > $bound) {',
+        'if ($this->cents($limit) > $this->cents($bound)) {',
+        'if ($limit > $bound) {',
         FIGURE, 'test_the_bound_does_not_fire_on_a_binary_representation_difference',
     ),
     Mutation(
@@ -234,6 +274,102 @@ MUTATIONS = [
         '$recorded = $this->recordedTax($order);',
         '$recorded = $order->tax_price ?? null;',
         TAX, 'test_an_unreadable_recorded_tax_is_withheld_rather_than_guessed',
+    ),
+
+    # ---- F1, THE COUPON THAT LOST THE TAX --------------------------------------------------- #
+    Mutation(
+        '12 THE REVERT: the completion is gated on the CLAMP again, so a coupon loses the tax',
+        SERVICE,
+        'if ($amount > 0 && $wholeOrder && $tax > 0 && $chargeShape === self::CHARGE_TAX_ON_TOP) {',
+        "if ($amount > 0 && $wholeOrder && $tax > 0 && ! (bool) ($entitlement['paid_ceiling_applied'] ?? false)) {",
+        FIGURE, 'test_a_coupon_smaller_than_the_tax_no_longer_loses_the_difference',
+    ),
+    Mutation(
+        '12b the SCREEN carried the same wrong signature, and the revert is visible there too',
+        CONTROLLER,
+        "'includes_tax' => $entitlement['tax'] > 0\n"
+        "                        && $entitlement['whole_order_returned']\n"
+        "                        && $entitlement['charge_shape'] === \\App\\Services\\RefundIntegrityService::CHARGE_TAX_ON_TOP,",
+        "'includes_tax' => $entitlement['tax'] > 0 && ! $entitlement['paid_ceiling_applied'],",
+        FIGURE, 'test_the_screen_tells_a_couponed_merchant_the_tax_will_be_added',
+    ),
+    Mutation(
+        '12c the revert, seen on the PART-PAID order whose shortfall F1 removed',
+        SERVICE,
+        'if ($amount > 0 && $wholeOrder && $tax > 0 && $chargeShape === self::CHARGE_TAX_ON_TOP) {',
+        "if ($amount > 0 && $wholeOrder && $tax > 0 && ! (bool) ($entitlement['paid_ceiling_applied'] ?? false)) {",
+        FIGURE, 'test_a_part_paid_order_is_now_completed_up_to_what_arrived',
+    ),
+    Mutation(
+        '13 the discriminator drops its COUPON arm, so a couponed order reads as inclusive',
+        SERVICE,
+        "if ($excess === $coupon) {\n            return self::CHARGE_TAX_ON_TOP;\n        }",
+        '/* mutation: the coupon does not explain the excess */',
+        FIGURE, 'test_the_charge_shape_separates_inclusive_pricing_from_a_coupon',
+    ),
+    Mutation(
+        '14 the discriminator calls an INCLUSIVE order tax-on-top, refunding the kept shipping',
+        SERVICE,
+        'return self::CHARGE_TAX_INSIDE_THE_LINES;',
+        'return self::CHARGE_TAX_ON_TOP;',
+        FIGURE, 'test_an_inclusive_tax_order_is_not_completed_because_its_goods_already_carry_the_tax',
+    ),
+    Mutation(
+        '15 a branch stops populating the key, which withholds the tax silently',
+        SERVICE,
+        "'charge_shape' => $this->howTheTaxWasCharged($order, $orderTotal, $goods, $shipping, $tax),",
+        '/* mutation: this branch says nothing about how the tax was charged */',
+        TAX, 'test_every_entitlement_says_how_the_tax_was_charged',
+    ),
+
+    # ---- F2, THE CURRENCY-BLIND BOUND ------------------------------------------------------- #
+    Mutation(
+        '16 the denomination check goes, so a USD ledger row bounds an SYP ceiling',
+        SERVICE,
+        "if ($orderCurrency !== '' && $ledgerCurrency !== '' && $orderCurrency !== $ledgerCurrency) {",
+        'if (false) {',
+        FIGURE, 'test_a_converted_order_is_not_bounded_by_a_figure_in_the_old_currency',
+    ),
+
+    # ---- F3, THE BOUND THAT WAS NOT APPLIED AT ZERO ----------------------------------------- #
+    Mutation(
+        '17 THE REVERT: a bound of 0.00 applies nothing, so the goods ceiling stands unbounded',
+        SERVICE,
+        'return [0.0, self::BASIS_NO_RECORDED_AMOUNT, true];',
+        'return [$limit, $basis, false];',
+        FIGURE, 'test_no_branch_settles_more_than_the_order_records_as_paid',
+    ),
+    Mutation(
+        '18 the figure is right and the SENTENCE blames the returned goods -- the GAP-316 half',
+        SERVICE,
+        'if ($this->cents($bound) <= 0) {',
+        'if (false) {',
+        FIGURE, 'test_the_door_names_the_missing_figure_rather_than_the_returned_goods',
+    ),
+
+    # ---- F4, THE PERMANENT REFUSAL ---------------------------------------------------------- #
+    Mutation(
+        '19 the arm goes, so a line return then a COD collection is permanently unrefundable',
+        SERVICE,
+        'if (in_array($this->orderPaymentState($order), self::LEDGER_STATES_THAT_RECORD_A_PAYMENT, true)) {',
+        'if (false) {',
+        FIGURE, 'test_a_line_return_then_a_cod_collection_does_not_make_the_rest_unrefundable',
+    ),
+    Mutation(
+        '20 the arm ignores the ORDER\'s own status, which is the J39-b gap under another name',
+        SERVICE,
+        'if (in_array($this->orderPaymentState($order), self::LEDGER_STATES_THAT_RECORD_A_PAYMENT, true)) {',
+        'if (true) {',
+        FIGURE, 'test_f4_does_not_reopen_the_unpaid_order_the_bound_was_written_for',
+    ),
+
+    # ---- F11, THE AUDIT ROW THAT CONTRADICTED ITS OWN PAYOUT -------------------------------- #
+    Mutation(
+        '21 the ceiling is not cent-aligned, so the payout exceeds the limit its audit row names',
+        SERVICE,
+        'return [$this->centAligned($limit), $basis, false];',
+        'return [$limit, $basis, false];',
+        FIGURE, 'test_the_payout_never_exceeds_the_ceiling_its_own_audit_row_records',
     ),
 ]
 

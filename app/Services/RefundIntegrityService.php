@@ -97,12 +97,24 @@ class RefundIntegrityService
      * is nothing to refund at any figure. It is deliberately NOT `BASIS_AMOUNT_PAID` with a zero
      * limit -- a merchant told "the amount was reduced to what you were paid" about an order that
      * was never paid tries a smaller number and is refused identically, which is GAP-316 exactly.
+     *
+     * `BASIS_NO_RECORDED_AMOUNT` is `F3` of the SECOND independent financial review, 2026-11-30,
+     * and it is the second nil basis -- kept separate from `BASIS_NOTHING_PAID` for the same
+     * GAP-316 reason the other five are separate. It means the platform holds NO FIGURE at all to
+     * bound this refund by: the ledger states a payment but records no amount, AND the order
+     * records no total either, so there is nothing for *"never refund more than the eligible
+     * amount actually paid"* to be checked against. Measured on real MariaDB before it existed: a
+     * `paid`/`0.00` row beside a NULL `final_price` admitted the whole goods-and-shipping ceiling,
+     * because {@see boundedByWhatWasPaid()}'s guard was `$bound > 0`. The merchant's remedy is
+     * different from `BASIS_NOTHING_PAID`'s -- record the order's TOTAL, not its payment -- which
+     * is exactly why it needs its own value and its own sentence.
      */
     public const BASIS_GOODS = 'returned_goods';
     public const BASIS_GOODS_AND_SHIPPING = 'returned_goods_and_shipping';
     public const BASIS_GOODS_SHIPPING_AND_TAX = 'returned_goods_shipping_and_tax';
     public const BASIS_AMOUNT_PAID = 'amount_actually_paid';
     public const BASIS_NOTHING_PAID = 'nothing_recorded_as_paid';
+    public const BASIS_NO_RECORDED_AMOUNT = 'no_recorded_amount_to_bound_by';
     public const BASIS_ORDER_TOTAL = 'order_total';
 
     /**
@@ -126,6 +138,8 @@ class RefundIntegrityService
     public const BOUND_NOTHING_PAID = 'store_order_financials.nothing_paid';
     public const BOUND_ORDER_TOTAL = 'orders.final_price_no_financial_row';
     public const BOUND_ORDER_TOTAL_SILENT = 'orders.final_price_ledger_records_no_amount';
+    public const BOUND_ORDER_TOTAL_CURRENCY_MISMATCH = 'orders.final_price_ledger_in_another_currency';
+    public const BOUND_ORDER_TOTAL_ORDER_RECORDS_PAYMENT = 'orders.final_price_order_records_the_payment';
 
     /**
      * Ledger states that mean money arrived, so a zero `paid_amount` beside one of them is a
@@ -160,6 +174,55 @@ class RefundIntegrityService
     public const TAX_WITHHELD_UNREADABLE = 'recorded_tax_unreadable';
     public const TAX_WITHHELD_NO_RECORDED_TOTAL = 'no_recorded_total_to_bound_it';
     public const TAX_WITHHELD_ORDER_TOTAL_FALLBACK = 'order_total_fallback';
+
+    /**
+     * HOW THE TAX WAS CHARGED -- i.e. is `orders.tax_price` already INSIDE the line prices, or was
+     * it added on top of them? `F1` of the SECOND independent financial review, 2026-11-30.
+     * =============================================================================================
+     *
+     * WHY THIS EXISTS, AND WHY IT IS NOT A RESTATEMENT OF `paid_ceiling_applied`. The tax
+     * completion used to be gated on `! $entitlement['paid_ceiling_applied']`, and that flag is
+     * `cents(goods + shipping + tax) > cents(paid_amount)`, which is **TRUE FOR ANY COUPONED
+     * ORDER** because the order's lines are stored PRE-coupon. So the completion was suppressed and
+     * the customer's tax never came back. MEASURED on the canonical 500/20/20 order through the
+     * screen's own posted figure: a 5.00 coupon stored a 520.00 payout against 535.00 charged and
+     * collected, `capped = false`, `tax_added = 0.00`, and the merchant was told nothing.
+     *
+     * **ONE FLAG WAS CARRYING THREE DIFFERENT FACTS** -- inclusive-tax pricing, an un-prorated
+     * coupon, and a part-paid or written-down order -- and the completion needs exactly one of
+     * them. These four values are that one fact, named.
+     *
+     * THE ARITHMETIC, from `Cart::cart_list_cookie()` and `Api\ApiController::cart_list()` read key
+     * by key (see {@see refundEntitlementLimit()}'s docblock for the quotations):
+     *
+     *     exclusive:  final_price = lines − coupon + shipping + tax
+     *     inclusive:  final_price = lines − coupon + shipping          (guest basket only)
+     *
+     * so, with `goods` being the whole order's line value (which is what the whole-order predicate
+     * guarantees):
+     *
+     *     excess := (goods + shipping + tax) − final_price = coupon + (inclusive ? tax : 0)
+     *
+     * THE COUPON IS SUBTRACTED FIRST AND THAT ORDER IS LOAD-BEARING. Comparing the excess with the
+     * TAX alone reads an order whose coupon happens to equal its tax as inclusive -- the 20.00/
+     * 20.00 row of the measured sweep. `CHARGE_TAX_ON_TOP` is therefore tested first.
+     *
+     * `CHARGE_NOT_DECOMPOSABLE` IS THE THIRD SHAPE AND IT IS REAL, not a defensive arm: an order
+     * whose `final_price` a PRIOR SETTLED REFUND has written down has an excess matching neither
+     * expression. The completion is withheld there, which is the conservative direction and the
+     * same answer the old clamp gave. `RefundSettlementCarriesTheTaxTest::
+     * test_the_charge_shape_separates_inclusive_pricing_from_a_coupon` drives all three plus the
+     * collision, in both directions.
+     *
+     * WHAT THIS IS NOT. It is not a claim about the store's CURRENT `price_type` setting -- the
+     * ruling excludes current tax settings in terms -- and it reads no `Tax` row. It is a question
+     * about the four figures the ORDER itself recorded, which is what *"use the original recorded
+     * order amounts"* asks for.
+     */
+    public const CHARGE_TAX_ON_TOP = 'tax_charged_on_top_of_the_lines';
+    public const CHARGE_TAX_INSIDE_THE_LINES = 'tax_already_inside_the_lines';
+    public const CHARGE_NOT_DECOMPOSABLE = 'charge_does_not_decompose';
+    public const CHARGE_NO_RECORDED_TOTAL = 'no_recorded_total_to_decompose';
 
     /**
      * Payment types the merchant settles by hand, for which 'Refunded' is a
@@ -544,6 +607,11 @@ class RefundIntegrityService
             'bound' => $boundSource,
             'bound_amount' => $bound,
             'paid_ceiling_applied' => false,
+            /* `F1`: STATED RATHER THAN COMPUTED FOR THIS ARM. The fallback is reached because the
+               order's LINES record nothing, and the charge cannot be decomposed into components
+               that do not exist. It is not a judgement about the tax: the fallback's `tax` is 0.00
+               and the completion cannot fire on it whatever this says. */
+            'charge_shape' => self::CHARGE_NOT_DECOMPOSABLE,
         ];
 
         /*
@@ -680,7 +748,57 @@ class RefundIntegrityService
             'bound' => $boundSource,
             'bound_amount' => $bound,
             'paid_ceiling_applied' => $paidCeilingApplied,
+            /* `F1`: WHETHER THE TAX IS ALREADY INSIDE THE LINE PRICES -- the ONE fact the
+               completion needs, computed from the components as they were BEFORE the clamp, which
+               is why this call is after them and takes them rather than the clamped `$limit`. */
+            'charge_shape' => $this->howTheTaxWasCharged($order, $orderTotal, $goods, $shipping, $tax),
         ];
+    }
+
+    /**
+     * IS THE RECORDED TAX ALREADY INSIDE THE LINE PRICES? -- `F1`, 2026-11-30.
+     *
+     * The whole argument, the arithmetic it rests on and the measured sweep behind it are on the
+     * `CHARGE_*` constants. This method is only that arithmetic, in cents.
+     *
+     * `(float)` ON THE COUPON AND NOT `toAmount()`, for the same reason {@see amountActuallyPaid()}
+     * gives for `paid_amount`: that helper logs *"Refund amount request carried a sign and was
+     * refused"*, which is a true sentence about a REQUEST and a false one about a stored column. A
+     * negative coupon is a data problem upstream (`GAP-261` records that such rows exist) and it
+     * floors at zero here, which leaves the excess unexplained and withholds the completion --
+     * the conservative direction.
+     *
+     * @param  \App\Models\Order|object $order
+     */
+    private function howTheTaxWasCharged($order, float $orderTotal, float $goods, float $shipping, float $tax): string
+    {
+        if ($this->cents($orderTotal) <= 0) {
+            /* No recorded charge to decompose. The tax arm has already withheld the tax for this
+               shape (`TAX_WITHHELD_NO_RECORDED_TOTAL`), so this is a report, not a second gate. */
+            return self::CHARGE_NO_RECORDED_TOTAL;
+        }
+
+        $excess = $this->cents($goods + $shipping + $tax) - $this->cents($orderTotal);
+
+        if ($excess <= 0) {
+            /* The components do not exceed the charge, so there is nothing to explain: whatever
+               the order was charged, it was at least the three components added up. */
+            return self::CHARGE_TAX_ON_TOP;
+        }
+
+        $coupon = max(0, $this->cents(max(0.0, (float) ($order->coupon_price ?? 0))));
+
+        /* TESTED FIRST, and the order matters -- see the constants' docblock: an order whose coupon
+           equals its tax satisfies both expressions, and it is EXCLUSIVE. */
+        if ($excess === $coupon) {
+            return self::CHARGE_TAX_ON_TOP;
+        }
+
+        if ($excess === $coupon + $this->cents($tax)) {
+            return self::CHARGE_TAX_INSIDE_THE_LINES;
+        }
+
+        return self::CHARGE_NOT_DECOMPOSABLE;
     }
 
     /**
@@ -749,7 +867,54 @@ class RefundIntegrityService
             return [0.0, self::BASIS_NOTHING_PAID, true];
         }
 
-        if ($bound > 0 && $this->cents($limit) > $this->cents($bound)) {
+        if ($this->cents($bound) <= 0) {
+            /*
+             * `F3` OF THE SECOND INDEPENDENT FINANCIAL REVIEW, 2026-11-30 -- AND THE HOLE WAS THE
+             * SHAPE OF THIS GUARD RATHER THAN OF THE DECISION TABLE ABOVE IT.
+             *
+             * This condition was `$bound > 0 && ...`, so a bound of ZERO from a NON-nil source
+             * applied NOTHING and the computed ceiling stood unbounded. MEASURED on real MariaDB:
+             * `payment_status = 'paid'`, `paid_amount = 0.00`, `orders.final_price` NULL -- the
+             * row {@see amountActuallyPaid()} answers `BOUND_ORDER_TOTAL_SILENT` for -- settled
+             * **520.00** against a ledger recording **0.00** collected, and with 9,000.00 of goods
+             * on the lines it settled 9,020.00.
+             *
+             * THAT POPULATION IS PRODUCED BY THE WRITER THIS ARM EXISTS TO ACCOMMODATE.
+             * `createForOrder()` sets `paid_amount = (float) ($order->final_price ?? 0)`, so an
+             * order created `Paid` with no recorded total gets `paid`/`0.00` BY CONSTRUCTION, and
+             * `GAP-294` records that NULL-`final_price` orders exist. The decision table says such
+             * a row is bounded by `orders.final_price` -- and for the only population it was
+             * written for there is no such figure. So the ruling's last sentence had nothing to
+             * check against and was not enforced at all.
+             *
+             * REFUSING IS NOT A NEW MONEY RULE, which is why it is an engineering correction.
+             * Before `J39` existed `RefundAmonut()` passed `$order->final_price` as the ceiling, so
+             * an order with no recorded total was ALREADY refused; `J39`'s goods-based ceiling is
+             * what made it payable. This restores the earlier answer, and the remedy is in the
+             * merchant's hands: recording the order's total gives the bound a figure again.
+             *
+             * `BASIS_NO_RECORDED_AMOUNT` AND NOT `BASIS_NOTHING_PAID`, because the two have
+             * different remedies -- record the TOTAL, not the PAYMENT -- and GAP-316 is about
+             * naming the one the merchant can act on.
+             */
+            Log::warning('Refund entitlement is nil: no recorded amount bounds this refund', [
+                'site' => $site,
+                'order_id' => $order->id ?? null,
+                'computed_ceiling' => (string) $limit,
+                'bound' => $boundSource,
+                'order_total' => (string) $components['order_total'],
+                'reason' => 'The owner ruling of 2026-11-30 bounds a refund by the amount actually '
+                    . 'paid. This order records no payment amount AND no total, so there is no '
+                    . 'figure to bound it by at all, and an unbounded ceiling is not bounded. '
+                    . 'createForOrder() writes paid_amount from orders.final_price, so an order '
+                    . 'created Paid with no total gets this shape by construction (GAP-294). '
+                    . 'Recording the order total makes the refund available again.',
+            ]);
+
+            return [0.0, self::BASIS_NO_RECORDED_AMOUNT, true];
+        }
+
+        if ($this->cents($limit) > $this->cents($bound)) {
             Log::warning('Refund entitlement was bounded by the amount recorded as paid', [
                 'site' => $site,
                 'order_id' => $order->id ?? null,
@@ -769,10 +934,41 @@ class RefundIntegrityService
                     . 'them.',
             ]);
 
-            return [$bound, self::BASIS_AMOUNT_PAID, true];
+            return [$this->centAligned($bound), self::BASIS_AMOUNT_PAID, true];
         }
 
-        return [$limit, $basis, false];
+        return [$this->centAligned($limit), $basis, false];
+    }
+
+    /**
+     * AN AMOUNT AT THE PRECISION THE PAYOUT IS STORED AT -- `F11` of the second independent
+     * financial review, 2026-11-30.
+     *
+     * {@see settlementAmount()} ends `round($amount, 2)`, so that the sum of three `double`
+     * columns cannot carry a femto-cent tail into a money column. The CEILING it is bounded by was
+     * not rounded, so the two disagreed: MEASURED with components 100.125 + 5.005 + 5.005 =
+     * 110.135 and `paid_amount` 110.14, a posted 105.13 stored **110.14** while the
+     * `refund.settled` audit row recorded `cap_limit` **110.135** -- a row saying the payout
+     * exceeded the ceiling it was computed from, which makes it useless as the evidence it exists
+     * to be. The "never more than actually paid" invariant survived (110.14 is what was paid); the
+     * audit row did not.
+     *
+     * `cents()` AND NOT A SEPARATE `floor()`, deliberately: this class already has exactly one
+     * answer to "how many cents is this", and the bound's own comparison uses it. A second
+     * quantisation here would make the ceiling 110.13 while the comparison still read 11014 cents
+     * -- two answers in one class, which is the shape of the defect being fixed rather than a
+     * tighter version of it.
+     *
+     * THE COST, STATED: a three-decimal currency (KWD, BHD, OMR, TND) has its ceiling quantised to
+     * two places. The PAYOUT already was, by the `round()` above, so this adds no new loss -- it
+     * removes a disagreement. Honouring a currency's real minor unit needs a per-currency figure
+     * `currency_rates` does not carry (it has `currency_code`, `currency_name`, `symbol`,
+     * `rate_per_usd`, `is_active` and nothing about precision), and inventing one is a money
+     * decision.
+     */
+    private function centAligned(float $amount): float
+    {
+        return $this->cents($amount) / 100;
     }
 
     /**
@@ -856,7 +1052,9 @@ class RefundIntegrityService
                 ->where('order_id', $orderId)
                 ->where('store_id', $storeId)
                 ->orderBy('id')
-                ->get(['id', 'paid_amount', 'payment_status']);
+                /* `F2`: `currency_code` is read for the denomination check below, which is the one
+                   thing that makes `paid_amount` comparable with the order's own columns. */
+                ->get(['id', 'paid_amount', 'payment_status', 'currency_code']);
         } catch (\Throwable $e) {
             Log::critical('Refund entitlement could not read what was paid; the order total stood in', [
                 'site' => $site,
@@ -909,6 +1107,70 @@ class RefundIntegrityService
         }
 
         if ($paid > 0) {
+            /*
+             * `F2` OF THE SECOND INDEPENDENT FINANCIAL REVIEW, 2026-11-30 -- A BOUND IN ANOTHER
+             * DENOMINATION IS NOT A BOUND, AND THIS ARRIVED WITH THE BOUND ITSELF.
+             *
+             * `StoreCurrencyConversionService::convertStoreCurrentValues()`, reached from the
+             * merchant's own Settings screen through `StoreCurrencyChange::apply()`, rewrites
+             * `orders.product_json` line prices, `delivery_price`, `tax_price`, `coupon_price`,
+             * `return_price`, `final_price` AND `orders.currency_code` for every
+             * `payment_type = 'cod'`, `delivered_status = 0` order -- and touches
+             * `store_order_financials` NOT AT ALL, neither `paid_amount` nor that table's own
+             * `currency_code`. MEASURED on real MariaDB: an order converted to SYP (goods
+             * 6,500,000 / shipping 260,000 / tax 260,000, charged 7,020,000) beside an untouched
+             * ledger row reading `USD` / `540.00` answered `basis = amount_actually_paid`,
+             * `limit = 540.00`, and a posted 6,500,000 SETTLED 540.00 -- with the merchant told
+             * *"the amount was reduced to what this order records as paid"* on a refund that was
+             * fully owed. A 7,019,460.00 shortfall, and the error is a RATIO rather than an amount.
+             *
+             * BEFORE `J39`-b THIS COULD NOT HAPPEN: the bound was `orders.final_price`, which is
+             * in the same denomination as the components by construction.
+             *
+             * NOT CONVERTED HERE, DELIBERATELY. Converting would read `CurrencyRate` -- the
+             * store's CURRENT rates -- which the owner's ruling excludes in terms (*"use the
+             * original recorded order amounts, not current tax settings"* is the same principle),
+             * and would put a rate multiplication on a refund path with no rate history to do it
+             * honestly. The figure is simply not comparable, so the bound falls back to the
+             * order's own recorded total, which IS in the right denomination and IS the bound that
+             * shipped before this ruling.
+             *
+             * BOTH CODES MUST BE PRESENT TO DISAGREE. Either column may be NULL on a historical
+             * row, and "unknown" is not "different" -- treating it as different would quietly
+             * loosen the bound for every order written before `orders.currency_code` existed.
+             *
+             * THE RESIDUAL, STATED RATHER THAN HIDDEN: the two writers derive the code from
+             * DIFFERENT fallback chains (`OrderCurrencyStamp::codeFor()` is
+             * `defult_currancy ?? currency ?? 'USD'`; `createForOrder()` is
+             * `defult_currancy ?? $wallet->currency_code ?? 'USD'`), so a store with no
+             * `defult_currancy` setting and a wallet denominated in something else disagrees with
+             * no conversion having happened, and takes the looser historical bound. That is logged
+             * at `critical` on every such refund rather than left silent, and it is the safe
+             * direction: the cost of a spurious mismatch is a bound one step looser, and the cost
+             * of a missed real one is a refund wrong by an exchange rate.
+             */
+            $orderCurrency = strtoupper(trim((string) ($order->currency_code ?? '')));
+            $ledgerCurrency = strtoupper(trim((string) ($row->currency_code ?? '')));
+
+            if ($orderCurrency !== '' && $ledgerCurrency !== '' && $orderCurrency !== $ledgerCurrency) {
+                Log::critical('Refund entitlement ignored the recorded payment: it is in another currency', [
+                    'site' => $site,
+                    'order_id' => $orderId,
+                    'order_currency' => $orderCurrency,
+                    'ledger_currency' => $ledgerCurrency,
+                    'paid_amount' => (string) $paid,
+                    'order_total' => (string) $orderTotal,
+                    'reason' => 'StoreCurrencyConversionService::convertStoreCurrentValues rewrites '
+                        . 'the order columns and orders.currency_code for a cod, undelivered order '
+                        . 'and does not touch store_order_financials, so the two can be in '
+                        . 'different denominations. Comparing them as numbers made a refund wrong '
+                        . 'by an exchange rate. The order total stands in because it is in the same '
+                        . 'denomination as the components.',
+                ]);
+
+                return [$orderTotal, self::BOUND_ORDER_TOTAL_CURRENCY_MISMATCH];
+            }
+
             return [$paid, self::BOUND_PAID_AMOUNT];
         }
 
@@ -927,7 +1189,89 @@ class RefundIntegrityService
             return [$orderTotal, self::BOUND_ORDER_TOTAL_SILENT];
         }
 
+        /*
+         * `F4` OF THE SECOND INDEPENDENT FINANCIAL REVIEW, 2026-11-30 -- THE SAME RECORDING GAP
+         * WITH THE OTHER RECORD NAMING THE PAYMENT.
+         *
+         * THE SIX-STEP CHAIN, DRIVEN END TO END RATHER THAN READ
+         * (`RefundSettlementCarriesTheTaxTest::test_a_line_return_then_a_cod_collection_does_not_make_the_rest_unrefundable`
+         * executes every link; measured HTTP 422 before this arm existed):
+         *
+         *   a delivered COD order; the owning customer calls `POST api/{slug}/product-return`,
+         *   which writes `orders.return_price` UP and `orders.final_price` DOWN (540.00 -> 240.00)
+         *   and leaves `delivered_status` at 1; the driver collects the written-down total and the
+         *   merchant records it on the panel door, which flips `orders.payment_status` to `Paid`;
+         *   `OrderObserver::updated()` -> `syncFromOrder()` -> `markFinancialAsPaid()` then RETURNS
+         *   BEFORE WRITING ANYTHING, because `SettledOrderRule::isSettled(1, 300)` is true -- the
+         *   `J20` refusal, whose purpose is to withhold the WALLET CREDIT, not to decline to record
+         *   what arrived. So `paid_amount` stays 0.00 and the ledger state stays `unpaid`.
+         *
+         * The shopper then files a refund on the remaining lines and the merchant was refused
+         * *"Nothing has been recorded as paid on this order ... Record the payment against the
+         * order first"* -- PERMANENTLY, because recording it re-enters the same refused credit for
+         * as long as `return_price` is positive. Before `J39`-b the bound was
+         * `orders.final_price`, which this chain writes down but leaves positive, so the remaining
+         * goods were refundable: the slice turned a payable refund into a permanent refusal.
+         *
+         * THIS IS THE ROW ABOVE, NOT A NEW RULE. That row says a ledger state naming a payment
+         * beside a zero amount is a RECORDING GAP rather than evidence that nothing was collected.
+         * Here the record naming the payment is the ORDER's own `payment_status` and the ledger is
+         * the one with no figure. Same disagreement, same evidence, same answer: the order's own
+         * recorded total -- which in this chain is exactly what the driver collected.
+         *
+         * IT DOES NOT REOPEN THE GAP `J39`-b CLOSED. That gap was *"a delivered, **Unpaid**, cod
+         * order admitted 540.00 while paid_amount was 0.00"*: `orders.payment_status` says `Unpaid`
+         * there, so it still falls through to `BOUND_NOTHING_PAID`.
+         * `test_f4_does_not_reopen_the_unpaid_order_the_bound_was_written_for` drives it.
+         *
+         * `normalizePaymentStatus()`'S OWN SPELLINGS, not a bare `=== 'paid'`. That method maps
+         * `paid`/`success`/`succeeded`/`completed` to `paid`, and the order column is free text
+         * written by several doors, so keying on one spelling would answer differently from the
+         * ledger writer for the same order.
+         */
+        if (in_array($this->orderPaymentState($order), self::LEDGER_STATES_THAT_RECORD_A_PAYMENT, true)) {
+            Log::warning('Refund entitlement bounded by the order total: the order records a payment the ledger does not', [
+                'site' => $site,
+                'order_id' => $orderId,
+                'order_payment_status' => (string) ($order->payment_status ?? ''),
+                'ledger_state' => (string) ($row->payment_status ?? ''),
+                'order_total' => (string) $orderTotal,
+                'reason' => 'markFinancialAsPaid() returns before writing when '
+                    . 'SettledOrderRule::isSettled() is true, so a COD order whose line was '
+                    . 'returned and whose remaining total was then collected has orders.'
+                    . 'payment_status Paid beside paid_amount 0.00. That is a recording gap in the '
+                    . 'writer, not evidence that nothing was collected, and refusing it made the '
+                    . 'remaining goods permanently unrefundable.',
+            ]);
+
+            return [$orderTotal, self::BOUND_ORDER_TOTAL_ORDER_RECORDS_PAYMENT];
+        }
+
         return [0.0, self::BOUND_NOTHING_PAID];
+    }
+
+    /**
+     * `orders.payment_status`, in the ledger's own vocabulary -- `F4`, 2026-11-30.
+     *
+     * The ledger column is an enum; the ORDER column is free text that several doors write. This
+     * maps the order's value with the same spellings
+     * `OrderFinancialService::normalizePaymentStatus()` accepts, so the two records of one fact are
+     * compared in one vocabulary rather than by whichever word a particular door happened to use.
+     * Kept here rather than shared: that method is `private` and reaching into it would couple a
+     * read-only refund ceiling to a service that writes the ledger, which is the coupling
+     * {@see amountActuallyPaid()}'s first premise ("one file writes it") depends on NOT existing.
+     * `RefundSettlementCarriesTheTaxTest::test_premise_the_order_payment_vocabulary_matches_the_ledger_writer`
+     * asserts the two agree on every spelling, so they cannot drift.
+     *
+     * @param  \App\Models\Order|object $order
+     */
+    private function orderPaymentState($order): string
+    {
+        return match (strtolower(trim((string) ($order->payment_status ?? '')))) {
+            'paid', 'success', 'succeeded', 'completed' => 'paid',
+            'partial', 'partially_paid' => 'partially_paid',
+            default => '',
+        };
     }
 
     /**
@@ -1106,25 +1450,34 @@ class RefundIntegrityService
      *     contains the tax and is itself bounded by what was actually paid, so a client that posts
      *     a figure already carrying the tax is not topped up past it. No client posts such a figure
      *     today; `RefundTaxEntitlementTest` does, and the API could.
-     *   * THE COMPLETION IS WITHHELD WHEN THE CEILING WAS ITSELF BOUNDED, and this is the
-     *     subtlest rule here. `paid_ceiling_applied` means `goods + shipping + tax` came to MORE
-     *     than the order records as paid -- and this class's own `J39` analysis already says what
-     *     that signature means. On an INCLUSIVE-tax order (a guest basket, where
-     *     `Cart::cart_list_cookie()` records the tax and does NOT add it to the charge) the tax is
-     *     already inside the line prices, so *"the returned goods therefore already give it back,
-     *     and adding it on top would refund it twice"*; on a couponed order the lines are stored
-     *     PRE-coupon and already over-state what arrived. In both shapes the three components are
-     *     not a trustworthy decomposition of the charge, so topping a figure up from them would
-     *     invent money -- bounded money, but invented. MEASURED on the inclusive fixture (500.00
-     *     goods, 20.00 shipping, 20.00 recorded tax, 520.00 charged): a merchant who does not tick
-     *     the shipping box posts 500.00, and with this ungated the completion would raise it to
-     *     520.00 -- refunding the shipping they chose to keep, under the name of tax, which is the
-     *     `J1` family of decisions and not this one.
-     *     THE COST OF THE RULE, STATED: a part-paid EXCLUSIVE order is not completed either, so
-     *     its refund can fall short of the bound by the clamp's own margin. That is the
-     *     conservative direction, and it is not silent -- the clamp logs on exactly these orders
-     *     (*"Refund entitlement was bounded by the amount recorded as paid"*), so a withheld
-     *     completion is readable from the line that caused it rather than needing one of its own.
+     *   * THE COMPLETION IS WITHHELD WHEN THE TAX IS ALREADY INSIDE THE LINE PRICES, and this is
+     *     the subtlest rule here. **IT WAS GATED ON `paid_ceiling_applied` UNTIL `F1` OF THE
+     *     SECOND INDEPENDENT FINANCIAL REVIEW, 2026-11-30, AND THAT WAS WRONG BY 19.00 ON A
+     *     539.00 ORDER.** That flag is `cents(goods + shipping + tax) > cents(paid_amount)`, which
+     *     is true for ANY couponed order -- the lines are stored PRE-coupon -- so the completion
+     *     was suppressed and the customer's tax never came back. The intent was right: on an
+     *     INCLUSIVE-tax order (a guest basket, where `Cart::cart_list_cookie()` records the tax and
+     *     does NOT add it to the charge) the tax is already inside the line prices, so *"the
+     *     returned goods therefore already give it back, and adding it on top would refund it
+     *     twice"*. The SIGNATURE was wrong, because one flag was carrying three facts. The gate is
+     *     now {@see howTheTaxWasCharged()}, which asks only that one question, of the order's own
+     *     recorded figures. MEASURED on the inclusive fixture (500.00 goods, 20.00 shipping, 20.00
+     *     recorded tax, 520.00 charged): a merchant who does not tick the shipping box posts
+     *     500.00, and with this ungated the completion would raise it to 520.00 -- refunding the
+     *     shipping they chose to keep, under the name of tax, which is the `J1` family of decisions
+     *     and not this one. That case is unchanged by `F1`.
+     *     THE COST OF THE OLD RULE, WHICH `F1` REMOVES: a part-paid EXCLUSIVE order used to go
+     *     uncompleted too, so its refund fell short of the bound by the clamp's own margin. It is
+     *     now completed up to the bound, because `min(..., $limit)` is what enforces the bound and
+     *     the clamp has already put the bound into `$limit`. Nothing can step over it either way --
+     *     `test_no_branch_settles_more_than_the_order_records_as_paid` asserts that over every
+     *     shape the bound resolves to.
+     *     A WITHHELD COMPLETION IS NO LONGER SILENT. The clamp's own log line
+     *     (*"Refund entitlement was bounded by the amount recorded as paid"*) no longer coincides
+     *     with a withheld completion, so the withholding says so itself: at `info` for the ordinary
+     *     inclusive case and at `warning` for `CHARGE_NOT_DECOMPOSABLE`, which means the order's
+     *     own four figures do not add up to its recorded charge in any way this platform can
+     *     explain.
      *   * `capped` IS NOT RAISED BY THE COMPLETION. It reports whether the MERCHANT'S OWN figure
      *     was reduced. A merchant who asks for exactly their entitlement and is told "the amount
      *     was reduced" gets GAP-316's confidently wrong sentence about a figure nobody reduced.
@@ -1160,11 +1513,20 @@ class RefundIntegrityService
         $wholeOrder = (bool) ($entitlement['whole_order_returned'] ?? false);
         $tax = (float) ($entitlement['tax'] ?? 0.0);
 
-        /* The ceiling having been bounded by what was paid means the components do not decompose
-           the charge -- see the docblock. The figure is then left exactly as the merchant asked. */
-        $bounded = (bool) ($entitlement['paid_ceiling_applied'] ?? false);
+        /*
+         * `F1`: THE TAX IS ONLY ADDED WHEN THE ORDER RECORDS IT AS HAVING BEEN CHARGED ON TOP OF
+         * THE LINE PRICES. This read `! $entitlement['paid_ceiling_applied']`, which is a different
+         * question and answered it wrongly for every couponed order -- see the docblock.
+         *
+         * AN ABSENT KEY WITHHOLDS. `settlementAmount()` is public and takes the entitlement as an
+         * array, so a caller that does not say how the tax was charged has not established the one
+         * fact the completion needs, and the completion is not a default. `refundEntitlementLimit()`
+         * always populates it (asserted by
+         * `RefundTaxEntitlementTest::test_every_entitlement_says_how_the_tax_was_charged`).
+         */
+        $chargeShape = (string) ($entitlement['charge_shape'] ?? '');
 
-        if ($amount > 0 && $wholeOrder && $tax > 0 && ! $bounded) {
+        if ($amount > 0 && $wholeOrder && $tax > 0 && $chargeShape === self::CHARGE_TAX_ON_TOP) {
             $completed = min($amount + $tax, $limit);
             $taxAdded = max(0.0, $completed - $amount);
             $amount = $completed;
@@ -1180,6 +1542,45 @@ class RefundIntegrityService
                         . 'applicable tax actually paid, server-side rather than relying on a '
                         . 'client to send it. The refund screen cannot express a tax figure.',
                 ]);
+            }
+        } elseif ($amount > 0 && $wholeOrder && $tax > 0) {
+            /*
+             * `F1`: A WITHHELD COMPLETION NOW SAYS SO ITSELF.
+             *
+             * Under the old gate a withheld completion always coincided with the clamp's own log
+             * line, and the docblock relied on that rather than logging. It no longer does: a
+             * couponed order is clamped AND completed, while an inclusive order may be neither. So
+             * the withholding is recorded where it happens.
+             *
+             * TWO LEVELS, because the two causes are not equally normal.
+             * `CHARGE_TAX_INSIDE_THE_LINES` is ordinary operation on an inclusive-pricing store.
+             * `CHARGE_NOT_DECOMPOSABLE` means the order's own goods, shipping, tax and coupon do
+             * not add up to its recorded charge in either way this platform knows how to charge
+             * tax -- the reachable cause is a prior settled refund having written `final_price`
+             * down -- and a money column that does not reconcile with its own components is worth
+             * a `warning` even when the conservative answer is taken.
+             */
+            $notDecomposable = $chargeShape === self::CHARGE_NOT_DECOMPOSABLE;
+
+            $withheld = [
+                'site' => $site,
+                'amount' => (string) $amount,
+                'tax_withheld' => (string) $tax,
+                'charge_shape' => $chargeShape,
+                'order_total' => (string) ($entitlement['order_total'] ?? ''),
+                'goods' => (string) ($entitlement['goods'] ?? ''),
+                'shipping' => (string) ($entitlement['shipping'] ?? ''),
+                'reason' => 'The recorded tax is not added on top of the returned goods unless the '
+                    . 'order records it as having been charged on top of its line prices. An '
+                    . 'inclusive-tax order already gives the tax back with the goods; a charge '
+                    . 'that does not decompose into its own components cannot be topped up from '
+                    . 'them without guessing.',
+            ];
+
+            if ($notDecomposable) {
+                Log::warning('Refund tax withheld: the order charge does not decompose into its own components', $withheld);
+            } else {
+                Log::info('Refund tax not added: the order records the tax inside its line prices', $withheld);
             }
         }
 

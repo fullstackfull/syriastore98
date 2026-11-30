@@ -867,6 +867,89 @@ class RefundTaxEntitlementTest extends SecurityTestCase
     }
 
     /**
+     * `F1` PREMISE: EVERY ENTITLEMENT SAYS HOW THE TAX WAS CHARGED, AND SAYS IT FROM THE KNOWN SET.
+     *
+     * `settlementAmount()` completes the tax only when `charge_shape` is `CHARGE_TAX_ON_TOP`, and
+     * an ABSENT key withholds -- which is the right default for a public method taking an array,
+     * and the wrong thing to leave unasserted: a branch of `refundEntitlementLimit()` that forgot
+     * the key would silently stop refunding the tax, which is the exact defect `F1` corrected,
+     * reintroduced one branch along and invisible to every figure test that happens not to hit it.
+     *
+     * The table is the same one-row-per-branch set as the invariant above, so a new branch has to
+     * be added to both.
+     */
+    public function test_every_entitlement_says_how_the_tax_was_charged(): void
+    {
+        [, $store] = $this->makeTenant();
+        $service = app(RefundIntegrityService::class);
+
+        $full = [
+            ['product_id' => 501, 'qty' => 0, 'final_price' => 0.0, 'refunded_qty' => 3, 'refunded_value' => 300.0],
+            ['product_id' => 502, 'qty' => 0, 'final_price' => 0.0, 'refunded_qty' => 2, 'refunded_value' => 200.0],
+        ];
+        $partial = [
+            ['product_id' => 501, 'qty' => 2, 'final_price' => 200.0, 'refunded_qty' => 1, 'refunded_value' => 100.0],
+            ['product_id' => 502, 'qty' => 2, 'final_price' => 200.0],
+        ];
+        $noCounters = [
+            ['product_id' => 501, 'qty' => 3, 'final_price' => 300.0],
+            ['product_id' => 502, 'qty' => 2, 'final_price' => 200.0],
+        ];
+
+        $known = [
+            RefundIntegrityService::CHARGE_TAX_ON_TOP,
+            RefundIntegrityService::CHARGE_TAX_INSIDE_THE_LINES,
+            RefundIntegrityService::CHARGE_NOT_DECOMPOSABLE,
+            RefundIntegrityService::CHARGE_NO_RECORDED_TOTAL,
+        ];
+
+        /* label => [tax_price, coupon_price, final_price, lines] */
+        $cases = [
+            'exclusive tax, whole order' => [20, 0, 540, $full],
+            'inclusive tax, whole order' => [20, 0, 520, $full],
+            'coupon, whole order' => [20, 50, 490, $full],
+            'total written down by a prior return' => [20, 0, 240, $full],
+            'zero-rated, whole order' => [0, 0, 520, $full],
+            'exclusive tax, partial' => [20, 0, 540, $partial],
+            'inclusive tax, partial' => [20, 0, 520, $partial],
+            'no counters at all (the fallback)' => [20, 0, 540, $noCounters],
+            'unreadable lines (the fallback)' => [20, 0, 540, 'not json at all'],
+            'no recorded total at all' => [20, 0, null, $full],
+            'goods claiming more than the order was for' => [20, 0, 540, [
+                ['product_id' => 501, 'qty' => 0, 'final_price' => 0.0, 'refunded_qty' => 1, 'refunded_value' => 9000.0],
+            ]],
+        ];
+
+        $seen = [];
+
+        foreach ($cases as $label => [$tax, $coupon, $total, $lines]) {
+            $order = $this->makeOrder($store, [
+                'delivered_status' => 1, 'payment_type' => 'cod', 'payment_status' => 'Paid',
+                'product_price' => 500, 'delivery_price' => 20, 'tax_price' => $tax,
+                'coupon_price' => $coupon, 'final_price' => $total,
+                'product_json' => is_string($lines) ? $lines : json_encode($lines),
+            ]);
+
+            $limit = $service->refundEntitlementLimit($order);
+
+            $this->assertArrayHasKey('charge_shape', $limit,
+                $label . ': the completion withholds on an absent key, so a branch that omits it '
+                . 'stops refunding the tax silently');
+            $this->assertContains($limit['charge_shape'], $known,
+                $label . ': and the value has to be one the callers know. Got: '
+                . var_export($limit['charge_shape'], true));
+
+            $seen[$limit['charge_shape']] = true;
+        }
+
+        $this->assertCount(11, $cases, 'premise: every branch of the ceiling is in the table');
+        $this->assertGreaterThanOrEqual(3, count($seen),
+            'THE OTHER HALF: the assertions above are satisfied by a method that returns one '
+            . 'constant, which would be `F1` with the sign reversed. Distinct shapes reached: '
+            . implode(', ', array_keys($seen)));
+    }
+
+    /**
      * THE OTHER HALF, so the invariant above cannot be satisfied by a ceiling of 0.00 everywhere.
      *
      * A bound is only a bound if something is admitted under it. Without this, "limit <=

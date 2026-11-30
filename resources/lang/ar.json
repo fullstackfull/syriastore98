@@ -5434,5 +5434,8 @@
     "The amount was reduced to the value of the returned goods plus the shipping charged.": "خُفِّض المبلغ إلى قيمة المنتجات المرتجعة مضافًا إليها الشحن المحتسب.",
     "The amount was reduced to the value of the returned goods.": "خُفِّض المبلغ إلى قيمة المنتجات المرتجعة.",
     "The amount was reduced to the order total.": "خُفِّض المبلغ إلى إجمالي الطلب.",
-    "The goods, shipping and tax together come to more than this order records as paid, so the refund is limited to what was paid and no tax is added.": "مجموع المنتجات والشحن والضريبة يتجاوز ما يسجله هذا الطلب كمدفوع، لذلك يقتصر الاسترداد على المبلغ المدفوع ولا تُضاف ضريبة."
+    "This order records neither a total nor a payment amount, so no amount can be refunded against it yet. Record the order total first.": "لا يسجل هذا الطلب إجمالياً ولا مبلغاً مدفوعاً، لذلك لا يمكن استرداد أي مبلغ مقابله حتى الآن. سجِّل إجمالي الطلب أولاً.",
+    "The tax on this order is already inside the item prices, so returning the items gives it back and no tax is added on top.": "ضريبة هذا الطلب مُضمَّنة أصلاً في أسعار المنتجات، فإرجاع المنتجات يعيدها، ولا تُضاف ضريبة فوقها.",
+    "This order's goods, shipping and tax do not add up to the amount it records as charged, so no tax is added automatically.": "مجموع المنتجات والشحن والضريبة في هذا الطلب لا يطابق المبلغ المسجل كمحتسب عليه، لذلك لا تُضاف الضريبة تلقائياً.",
+    "The amount is also limited to what this order records as paid.": "كما يقتصر المبلغ على ما يسجله هذا الطلب كمدفوع."
 }

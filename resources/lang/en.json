@@ -5469,5 +5469,8 @@
     "The amount was reduced to the value of the returned goods plus the shipping charged.": "The amount was reduced to the value of the returned goods plus the shipping charged.",
     "The amount was reduced to the value of the returned goods.": "The amount was reduced to the value of the returned goods.",
     "The amount was reduced to the order total.": "The amount was reduced to the order total.",
-    "The goods, shipping and tax together come to more than this order records as paid, so the refund is limited to what was paid and no tax is added.": "The goods, shipping and tax together come to more than this order records as paid, so the refund is limited to what was paid and no tax is added."
+    "This order records neither a total nor a payment amount, so no amount can be refunded against it yet. Record the order total first.": "This order records neither a total nor a payment amount, so no amount can be refunded against it yet. Record the order total first.",
+    "The tax on this order is already inside the item prices, so returning the items gives it back and no tax is added on top.": "The tax on this order is already inside the item prices, so returning the items gives it back and no tax is added on top.",
+    "This order's goods, shipping and tax do not add up to the amount it records as charged, so no tax is added automatically.": "This order's goods, shipping and tax do not add up to the amount it records as charged, so no tax is added automatically.",
+    "The amount is also limited to what this order records as paid.": "The amount is also limited to what this order records as paid."
 }

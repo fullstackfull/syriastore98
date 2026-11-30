@@ -206,6 +206,225 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
             'and the merchant is not told a tax was added when none was');
     }
 
+    /**
+     * `F1` — THE TOP FINDING OF THE SECOND INDEPENDENT FINANCIAL REVIEW: A COUPON SMALLER THAN THE
+     * RECORDED TAX SILENTLY LOST `tax − coupon` ON EVERY FULL REFUND.
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     *
+     * The completion was gated on `! $entitlement['paid_ceiling_applied']`, and that flag is
+     * `cents(goods + shipping + tax) > cents(paid_amount)` — **true for ANY couponed order**,
+     * because the order's lines are stored PRE-coupon. So the completion was suppressed and the
+     * customer's tax never came back. Measured on real MariaDB, posting the maximum figure a real
+     * client can send (the rendered cell plus `delivered_charge`, i.e. 520.00):
+     *
+     *     coupon  charged & paid  ceiling  clamp  payout  tax_added  SHORT BY
+     *     0.00    540.00          540.00   false  540.00  20.00      0.00
+     *     1.00    539.00          539.00   true   520.00   0.00     19.00
+     *     5.00    535.00          535.00   true   520.00   0.00     15.00
+     *     15.00   525.00          525.00   true   520.00   0.00      5.00
+     *     20.00   520.00          520.00   true   520.00   0.00      0.00
+     *     50.00   490.00          490.00   true   490.00   0.00      0.00
+     *
+     * `capped` came back FALSE on the rows that lost money and the reply was the bare "Refund
+     * Amount successfully!", so nothing told the merchant the tax had been withheld — and through
+     * the shipped screen they cannot post a larger figure, because the view has zero editable
+     * `refund_amount` inputs. The one couponed case the slice shipped with used coupon = 50.00, the
+     * single region where the clamp coincidentally lands on the right answer.
+     *
+     * **THE GATE'S INTENT WAS RIGHT AND ITS SIGNATURE WAS WRONG.** `paid_ceiling_applied` is the
+     * signature of THREE different facts — inclusive-tax pricing, an un-prorated coupon, and a
+     * part-paid or written-down order — and the completion needs only the first. The discriminator
+     * is {@see \App\Services\RefundIntegrityService::howTheTaxWasCharged()}, measured below in both
+     * directions on the same fixture family.
+     *
+     * WHY THE EXPECTED FIGURE IS "WHAT WAS CHARGED" ON EVERY ROW: the whole order came back, so the
+     * customer is owed everything they handed over, and `paid_amount` equals the charge here.
+     */
+    public function test_a_coupon_smaller_than_the_tax_no_longer_loses_the_difference(): void
+    {
+        [$operator, $store] = $this->operatorWhoMayRefund();
+
+        /* coupon => what the customer was charged and paid, which is what must come back. */
+        $sweep = [
+            '0.00' => 540.0,
+            '1.00' => 539.0,
+            '5.00' => 535.0,
+            '15.00' => 525.0,
+            '20.00' => 520.0,
+            '50.00' => 490.0,
+        ];
+
+        foreach ($sweep as $coupon => $owed) {
+            $order = $this->paidOrder($store, [
+                'coupon_price' => (float) $coupon,
+                /* EXCLUSIVE pricing with a coupon: the signed-in cart adds the tax on top and then
+                   the coupon comes off the whole thing. */
+                'final_price' => 540.0 - (float) $coupon,
+            ]);
+            $refundId = $this->acceptedWholeOrderReturn($store, $order);
+
+            $this->assertSame($owed, $this->paidAmountOf($order),
+                'coupon ' . $coupon . ' PREMISE: this is what the customer handed over');
+
+            $posted = $this->screenWouldPost($operator, $order, $refundId, true);
+
+            $this->assertSame('$520.00', $posted,
+                'coupon ' . $coupon . ' PREMISE: the screen posts goods + shipping whatever the '
+                . 'coupon is — the cell is the shopper\'s own posted sub-total — so the tax can '
+                . 'only be added server-side. If this figure changes, the client changed.');
+
+            $paid = $this->settle($operator, $order, $refundId, $posted, true);
+
+            $this->assertSame((float) $owed, (float) $paid['amount'],
+                'coupon ' . $coupon . ': a full refund must return the tax the customer actually '
+                . 'paid. Before `F1` this answered 520.00 for every coupon from 1.00 to 15.00, '
+                . 'losing `tax − coupon` with capped = false and no message. Answered: '
+                . $paid['amount']);
+            $this->assertSame(
+                (float) $owed,
+                (float) DB::table('order_refunds')->where('id', $refundId)->value('refund_amount'),
+                'coupon ' . $coupon . ': and the STORED figure is what the customer is owed'
+            );
+        }
+    }
+
+    /**
+     * `F1` ALSO REMOVED A STATED COST, AND A REMOVED COST IS A BEHAVIOUR CHANGE THAT NEEDS PINNING.
+     *
+     * The old gate's documented price was that *"a part-paid EXCLUSIVE order is not completed
+     * either, so its refund can fall short of the bound by the clamp's own margin"*. With the gate
+     * asking about the CHARGE rather than about the clamp, such an order is completed up to the
+     * bound — and nothing can step over it, because `min(…, $limit)` is bounded by the clamp that
+     * already fired. This is the case that says so.
+     *
+     * 530.00 of 540.00 arrived. The merchant does not tick the shipping box, so they keep the
+     * 20.00 delivery: 500.00 of goods plus the 20.00 of tax the customer paid is 520.00, which is
+     * inside what arrived. The old code answered 500.00.
+     */
+    public function test_a_part_paid_order_is_now_completed_up_to_what_arrived(): void
+    {
+        [$operator, $store] = $this->operatorWhoMayRefund();
+        $order = $this->paidOrder($store);
+        $refundId = $this->acceptedWholeOrderReturn($store, $order);
+
+        DB::table('store_order_financials')->where('order_id', $order->id)
+            ->update(['payment_status' => 'partially_paid', 'paid_amount' => 530.00]);
+
+        $entitlement = app(RefundIntegrityService::class)->refundEntitlementLimit(
+            DB::table('orders')->where('id', $order->id)->first()
+        );
+
+        $this->assertTrue($entitlement['paid_ceiling_applied'],
+            'PREMISE: the clamp bit — 540.00 of components against 530.00 collected');
+        $this->assertSame(530.0, $entitlement['limit']);
+        $this->assertSame(RefundIntegrityService::CHARGE_TAX_ON_TOP, $entitlement['charge_shape'],
+            'PREMISE, AND IT IS THE POINT: a part-paid order still records its tax as charged ON '
+            . 'TOP of its lines. The clamp firing says nothing about that.');
+
+        $posted = $this->screenWouldPost($operator, $order, $refundId, false);
+        $this->assertSame('500', $posted, 'PREMISE: the merchant keeps the shipping');
+
+        $paid = $this->settle($operator, $order, $refundId, $posted, false);
+
+        $this->assertSame(520.0, (float) $paid['amount'],
+            'the customer\'s 20.00 of tax comes back, bounded by the 530.00 that arrived. The old '
+            . 'gate answered 500.00 and the slice document called that "the cost of the rule".');
+        $this->assertStringContainsString('tax', (string) $paid['message'],
+            'and the merchant is told the server moved the figure');
+
+        /* `tax_added` is not in the door's JSON -- it is in the audit row, which is the durable
+           record of a payout that grew server-side. */
+        $values = json_decode((string) DB::table('audit_logs')
+            ->where('action', 'refund.settled')->orderByDesc('id')->value('new_values'), true);
+
+        $this->assertSame(20.0, (float) ($values['tax_added'] ?? 0));
+        $this->assertSame(530.0, (float) ($values['cap_limit'] ?? 0),
+            'and the audit row records the bound that was actually applied');
+    }
+
+    /**
+     * `F1`, THE DISCRIMINATOR ITSELF, in both directions and on the shape that collides with it.
+     *
+     * The second review's lead was that `components − charged` equals the TAX for inclusive pricing
+     * and equals `orders.coupon_price` for a coupon, so the two are separable from data the order
+     * already carries. Measured here: they are, PROVIDED the coupon is subtracted first — compare
+     * the excess with the tax alone and an order whose coupon happens to equal its tax reads as
+     * inclusive.
+     *
+     * AND THERE IS A THIRD SHAPE THAT COLLIDES WITH NEITHER, which this asserts rather than hides:
+     * an order whose `final_price` a PRIOR SETTLED REFUND has already written down. Its excess is
+     * the written-down amount, which matches neither arm, so the charge does not decompose and the
+     * completion is WITHHELD — the conservative direction, and the same one the clamp took before.
+     */
+    public function test_the_charge_shape_separates_inclusive_pricing_from_a_coupon(): void
+    {
+        [, $store] = $this->operatorWhoMayRefund();
+        $service = app(RefundIntegrityService::class);
+
+        $whole = [
+            ['product_id' => 501, 'qty' => 0, 'final_price' => 0.0, 'refunded_qty' => 3, 'refunded_value' => 300.0],
+            ['product_id' => 502, 'qty' => 0, 'final_price' => 0.0, 'refunded_qty' => 2, 'refunded_value' => 200.0],
+        ];
+
+        /*
+         * label => [final_price, coupon, paid_amount override or null, expected shape, what a
+         * posted 520.00 must settle at].
+         *
+         * THE SETTLED FIGURE IS ASSERTED, NOT `tax_added > 0`, and the first form of this case got
+         * that wrong: on the coupon-EQUALS-tax row the shape is `TAX_ON_TOP` and `tax_added` is
+         * still 0.00, because the clamp has already put the bound (520.00) into the ceiling and
+         * the posted figure is already 520.00 — there is nothing left to add, which is the right
+         * answer and not a withheld completion. A "did the tax get added" assertion cannot tell
+         * those two apart; "what left the business" can.
+         */
+        $cases = [
+            'exclusive, no coupon' => [540, 0, null, RefundIntegrityService::CHARGE_TAX_ON_TOP, 540.0],
+            'exclusive, coupon 5 (the F1 defect)' => [535, 5, null, RefundIntegrityService::CHARGE_TAX_ON_TOP, 535.0],
+            'exclusive, coupon EQUAL to the tax' => [520, 20, null, RefundIntegrityService::CHARGE_TAX_ON_TOP, 520.0],
+            'exclusive, coupon larger than the tax' => [490, 50, null, RefundIntegrityService::CHARGE_TAX_ON_TOP, 490.0],
+            'inclusive, no coupon' => [520, 0, null, RefundIntegrityService::CHARGE_TAX_INSIDE_THE_LINES, 520.0],
+            'inclusive, coupon 5' => [515, 5, null, RefundIntegrityService::CHARGE_TAX_INSIDE_THE_LINES, 515.0],
+            /*
+             * THE THIRD SHAPE. A prior SETTLED refund wrote `final_price` down from 540.00 to
+             * 240.00 and `paid_amount` is PRESERVED at 540.00 (no refund path writes it), so the
+             * clamp does NOT bite and the discriminator is the only thing deciding. Its excess is
+             * 300.00, which is neither the coupon nor coupon + tax, so the charge does not
+             * decompose and the completion is withheld: 520.00 settles, not 540.00.
+             */
+            'a prior return wrote the total down' => [240, 0, 540.00, RefundIntegrityService::CHARGE_NOT_DECOMPOSABLE, 520.0],
+        ];
+
+        foreach ($cases as $label => [$total, $coupon, $paidOverride, $expected, $settlesAt]) {
+            $order = $this->paidOrder($store, [
+                'final_price' => $total,
+                'coupon_price' => $coupon,
+                'product_json' => json_encode($whole),
+            ]);
+
+            if ($paidOverride !== null) {
+                DB::table('store_order_financials')->where('order_id', $order->id)
+                    ->update(['payment_status' => 'paid', 'paid_amount' => $paidOverride]);
+            }
+
+            $entitlement = $service->refundEntitlementLimit(
+                DB::table('orders')->where('id', $order->id)->first()
+            );
+
+            $this->assertSame($expected, $entitlement['charge_shape'], $label);
+
+            /* THE OTHER HALF: what the shape DOES to the money, so the discriminator cannot be
+               right about the name and wrong about the figure. */
+            $settled = $service->settlementAmount('520', $entitlement);
+
+            $this->assertSame($settlesAt, $settled['amount'],
+                $label . ': the figure that leaves the business must follow the shape');
+        }
+
+        $this->assertCount(7, $cases,
+            'premise: every shape the discriminator answers, plus the collision the review asked '
+            . 'to be looked for, is in the table');
+    }
+
     /** A PARTIAL return must not acquire tax — the predicate is the ceiling's own. */
     public function test_a_partial_return_acquires_no_tax(): void
     {
@@ -265,6 +484,11 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
             'bound' => RefundIntegrityService::BOUND_PAID_AMOUNT,
             'bound_amount' => 540.0,
             'paid_ceiling_applied' => false,
+            /* `F1`: the completion's gate is now the CHARGE SHAPE rather than the clamp, and an
+               absent key withholds, so this synthetic entitlement has to say that the tax was
+               charged on top -- otherwise the control below would pass for the wrong reason and
+               the case would stop measuring the whole-order predicate at all. */
+            'charge_shape' => RefundIntegrityService::CHARGE_TAX_ON_TOP,
         ];
 
         $settled = $service->settlementAmount('100', $partialWithATaxFigure);
@@ -395,6 +619,97 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
         $this->assertStringContainsString('20.00', $html, 'and with the figure');
         $this->assertStringContainsString('540.00', $html,
             'and the total that will actually leave the business');
+    }
+
+    /**
+     * `F1` ON THE SCREEN, which carried the same wrong signature as the payout.
+     *
+     * `show()` computed `includes_tax` as `tax > 0 && ! paid_ceiling_applied`, so on a couponed
+     * order the screen ALSO told the merchant that no tax would be added — which was true, and was
+     * the defect. The hint and the payout now ask the same question, so the screen cannot say one
+     * thing while the server does another.
+     *
+     * THE HINT'S OLD "no tax is added" ARM IS GONE RATHER THAN REWORDED, and its string is removed
+     * from both language files: the clamp and the tax are two independent facts, and one sentence
+     * asserting both was wrong about the second for every couponed order.
+     */
+    public function test_the_screen_tells_a_couponed_merchant_the_tax_will_be_added(): void
+    {
+        [$operator, $store] = $this->operatorWhoMayRefund();
+        $order = $this->paidOrder($store, ['coupon_price' => 5, 'final_price' => 535]);
+        $refundId = $this->acceptedWholeOrderReturn($store, $order);
+
+        $html = $this->renderScreen($operator, $order);
+
+        $this->assertStringContainsString('the tax recorded on the order is added to the refund automatically', $html,
+            'the screen said the opposite on exactly the orders that lost the tax');
+        $this->assertStringContainsString('limited to what this order records as paid', $html,
+            'AND the bound is still disclosed — the two are separate sentences now, because they '
+            . 'are separate facts and a couponed order has both');
+        $this->assertStringNotContainsString('no tax is added', $html,
+            'and the sentence that asserted both at once is gone, not reworded');
+        $this->assertGreaterThan(0, $refundId);
+    }
+
+    /**
+     * `F1` ON THE SCREEN, the inclusive half: the merchant is told WHY no tax is added, in Arabic
+     * as well, because a half-translated financial hint is the defect
+     * `RefusalReasonsAreTranslatedTest` exists for one screen along.
+     */
+    public function test_the_screen_explains_an_inclusive_order_in_both_languages(): void
+    {
+        [$operator, $store] = $this->operatorWhoMayRefund();
+        $order = $this->paidOrder($store, ['final_price' => 520]);
+        $refundId = $this->acceptedWholeOrderReturn($store, $order);
+
+        $english = $this->renderScreen($operator, $order);
+
+        $this->assertStringContainsString('already inside the item prices', $english,
+            'the merchant keeps the tax out of the payout and is told the reason, which the old '
+            . 'chain gave as "the refund is limited to what was paid" — the clamp, not the cause');
+
+        app()->setLocale('ar');
+
+        $arabic = $this->renderScreen($operator, $order);
+
+        $this->assertStringContainsString('مُضمَّنة أصلاً في أسعار المنتجات', $arabic,
+            'and an Arabic merchant gets the same explanation');
+        $this->assertStringNotContainsString('already inside the item prices', $arabic,
+            'with no English sentence beside it');
+        $this->assertGreaterThan(0, $refundId);
+    }
+
+    /**
+     * `F1`'s THIRD ARM ON THE SCREEN, which no other case renders.
+     *
+     * `CHARGE_NOT_DECOMPOSABLE` is the rarest of the three shapes — an order whose `final_price` a
+     * prior settled refund wrote down — and it has its own Blade branch and its own translated
+     * string. A view branch nothing renders is a branch nobody has read: this renders it in both
+     * directions, which is CLAUDE.md's standing rule for any UI change.
+     */
+    public function test_the_screen_explains_a_charge_that_does_not_decompose(): void
+    {
+        [$operator, $store] = $this->operatorWhoMayRefund();
+        /* A prior settled refund wrote 540.00 down to 240.00; `paid_amount` is preserved. */
+        $order = $this->paidOrder($store, ['final_price' => 240]);
+        $refundId = $this->acceptedWholeOrderReturn($store, $order);
+
+        DB::table('store_order_financials')->where('order_id', $order->id)
+            ->update(['payment_status' => 'paid', 'paid_amount' => 540.00]);
+
+        $english = $this->renderScreen($operator, $order);
+
+        $this->assertStringContainsString('do not add up to the amount it records as charged', $english,
+            'the merchant is told the order does not reconcile, rather than being told nothing');
+
+        app()->setLocale('ar');
+
+        $arabic = $this->renderScreen($operator, $order);
+
+        $this->assertStringContainsString('لا يطابق المبلغ المسجل كمحتسب عليه', $arabic);
+        $this->assertStringNotContainsString('do not add up to the amount', $arabic,
+            'with no English sentence beside it');
+        $this->assertGreaterThan(0, $refundId);
     }
 
     public function test_the_refund_screen_shows_the_tax_it_will_pay_out_in_arabic(): void
@@ -543,6 +858,300 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
             . 'paid, so nothing may be refunded whatever the lines say');
         $this->assertSame(RefundIntegrityService::BASIS_NOTHING_PAID, $limit['basis'],
             'and the basis names the real cause, so the controller can choose the right sentence');
+    }
+
+    /**
+     * `F3` — "NEVER MORE THAN ACTUALLY PAID" WAS UNENFORCED FOR THE ONE POPULATION THE ARM EXISTS
+     * FOR, and the hole was the shape of its own guard rather than of its decision table.
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     *
+     * The second independent financial review of `bcb23ad2e` measured this on real MariaDB:
+     *
+     *     ledger=paid  paid=0.00  final_price=NULL  -> bound_amount=0.00  limit=520.00
+     *                                                  request 9,999,999 SETTLES 520.00
+     *     ledger=paid  paid=0.00  final_price=''    -> SETTLES 520.00
+     *     ledger=paid  paid=0.00  final_price=0     -> SETTLES 520.00
+     *
+     * `amountActuallyPaid()` answers `[0.0, BOUND_ORDER_TOTAL_SILENT]` for that row — a RECORDING
+     * gap, by its own decision table, bounded by `orders.final_price` — and then there is no such
+     * figure. `boundedByWhatWasPaid()`'s guard is `$bound > 0`, so it applied NOTHING and the
+     * goods-and-shipping ceiling stood unbounded.
+     *
+     * THE POPULATION IS PRODUCED BY THE EXACT WRITER THE ARM EXISTS TO ACCOMMODATE.
+     * `createForOrder()` sets `paid_amount = (float) ($order->final_price ?? 0)`, so an order
+     * created `Paid` with no recorded total gets `paid`/`0.00` BY CONSTRUCTION — and `GAP-294`
+     * records that NULL-`final_price` orders exist. With lines claiming 9,000.00 of goods it
+     * settled 9,020.00 against a ledger recording 0.00 collected, and because the payment type is
+     * offline `resolveRefundStatus()` returns `Refunded`: the merchant hands the cash back, and
+     * `OrderEntitlementReversal::amountToReverse()` falls back to `paid_amount = 0.00`, so the
+     * wallet is debited 0.00 and nothing in the books records the outflow.
+     *
+     * THE MAGNITUDE IS PRE-EXISTING — the range's parent `a3db891ff` had no bound at all — so this
+     * is an INCOMPLETE implementation of the ruling rather than a regression. It is also NOT a
+     * money ruling to close: before `J39` existed `RefundAmonut()` passed `$order->final_price` as
+     * the ceiling, so an order with no recorded total was ALREADY refused. `J39`'s goods-based
+     * ceiling made it payable; this restores the earlier answer and names the cause.
+     */
+    public function test_a_ledger_that_records_no_amount_on_an_order_with_no_total_bounds_a_refund_at_nothing(): void
+    {
+        [, $store] = $this->operatorWhoMayRefund();
+        $service = app(RefundIntegrityService::class);
+
+        /* All THREE shapes the review measured. `orders.final_price` is a nullable `float`, so an
+           empty string reaches it on SQLite (type affinity) and is coerced to 0 on MySQL under
+           `strict => false` — both are the same question to this method and both are driven. */
+        foreach (['NULL' => null, 'empty string' => '', 'zero' => 0] as $label => $recordedTotal) {
+            $order = $this->paidOrder($store, [], [
+                ['product_id' => 501, 'qty' => 0, 'final_price' => 0.0, 'refunded_qty' => 3, 'refunded_value' => 300.0],
+                ['product_id' => 502, 'qty' => 0, 'final_price' => 0.0, 'refunded_qty' => 2, 'refunded_value' => 200.0],
+            ]);
+
+            /* RAW on purpose: this is the shape `createForOrder()` writes for such an order, and
+               writing it through the model would re-run the observer. */
+            DB::table('orders')->where('id', $order->id)->update(['final_price' => $recordedTotal]);
+            DB::table('store_order_financials')->where('order_id', $order->id)->update([
+                'payment_status' => 'paid',
+                'paid_amount' => 0.00,
+            ]);
+
+            $row = DB::table('orders')->where('id', $order->id)->first();
+
+            $this->assertSame(
+                0.0,
+                (float) DB::table('store_order_financials')->where('order_id', $order->id)->value('paid_amount'),
+                $label . ' PREMISE: the ledger records a payment and no amount'
+            );
+
+            $entitlement = $service->refundEntitlementLimit($row);
+
+            $this->assertSame(
+                RefundIntegrityService::BOUND_ORDER_TOTAL_SILENT,
+                $entitlement['bound'],
+                $label . ' PREMISE: this is the GAP-294 recording-gap shape, not "nothing paid". '
+                . 'If that ever changes this case is measuring a different row.'
+            );
+            $this->assertSame(0.0, (float) $entitlement['bound_amount'],
+                $label . ' PREMISE: and the figure its decision table names does not exist');
+
+            $settled = $service->settlementAmount('9999999', $entitlement);
+
+            $this->assertSame(
+                0.0,
+                $settled['amount'],
+                $label . ': the ledger records 0.00 collected and the order records no total, so '
+                . 'there is NO figure to honour "never refund more than the eligible amount '
+                . 'actually paid" against — and a ceiling with no bound is not bounded. This '
+                . 'settled ' . $settled['amount'] . '.'
+            );
+            $this->assertSame(
+                RefundIntegrityService::BASIS_NO_RECORDED_AMOUNT,
+                $entitlement['basis'],
+                $label . ': and the basis names the real cause, so the door can say which figure '
+                . 'is missing instead of blaming the returned goods'
+            );
+        }
+    }
+
+    /**
+     * `F3`, AT THE DOOR: the merchant is told WHICH figure is missing.
+     *
+     * GAP-316's rule. "This refund request records no returned goods with any value" is false for
+     * an order whose every unit came back, and "nothing has been recorded as paid" is the wrong
+     * half of the story for a ledger row that states a payment — the missing figure is the order's
+     * own total, which is the one thing the merchant can record.
+     */
+    public function test_the_door_names_the_missing_figure_rather_than_the_returned_goods(): void
+    {
+        [$operator, $store] = $this->operatorWhoMayRefund();
+        $order = $this->paidOrder($store);
+        $refundId = $this->acceptedWholeOrderReturn($store, $order);
+
+        DB::table('orders')->where('id', $order->id)->update(['final_price' => null]);
+        DB::table('store_order_financials')->where('order_id', $order->id)->update([
+            'payment_status' => 'paid',
+            'paid_amount' => 0.00,
+        ]);
+
+        $refused = $this->settleRaw($operator, $order->fresh(), $refundId, '9999999', true);
+
+        $this->assertSame(422, $refused->status(), (string) $refused->getContent());
+        $this->assertStringContainsString('no recorded total', (string) $refused->getContent(),
+            'the sentence must name the figure that is missing. Response: ' . $refused->getContent());
+        $this->assertSame(
+            0.0,
+            (float) DB::table('order_refunds')->where('id', $refundId)->value('refund_amount'),
+            'and no money figure is recorded'
+        );
+    }
+
+    /**
+     * `F2` — THE BOUND WAS CURRENCY-BLIND, AND NEWLY SO.
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     *
+     * `StoreCurrencyConversionService::convertStoreCurrentValues()` — reached from the merchant's
+     * own Settings screen through `StoreCurrencyChange::apply()` — rewrites `orders.product_json`
+     * line prices, `delivery_price`, `tax_price`, `coupon_price`, `return_price`, `final_price` AND
+     * `orders.currency_code` for every `payment_type = 'cod'`, `delivered_status = 0` order. It
+     * does **not** touch `store_order_financials` at all: neither `paid_amount` nor that table's
+     * own `currency_code`.
+     *
+     * So the ceiling is in the order's NEW denomination and the bound is in the ledger's OLD one,
+     * and `boundedByWhatWasPaid()` compared them as numbers. Measured by the second independent
+     * financial review on real MariaDB:
+     *
+     *     order columns converted to SYP (goods 6,500,000 / ship 260,000 / tax 260,000,
+     *                                     charged 7,020,000)
+     *     ledger row untouched: currency_code USD, paid_amount 540.00
+     *     -> basis=amount_actually_paid  clamped=true  limit=540.00
+     *        posted 6,500,000  SETTLES 540.00  capped=true
+     *
+     * — and the merchant is told *"The amount was reduced to what this order records as paid, which
+     * is the most that can be refunded."* on a refund that was fully owed, with a **7,019,460.00**
+     * shortfall. BEFORE `J39`-b the bound was `orders.final_price`, the same denomination as the
+     * components, so no mismatch was possible: this arrived with the bound.
+     *
+     * THE WINDOW IS NARROW AND THE ERROR IS A RATIO, NOT AN AMOUNT. `cod`, undelivered at the time
+     * of the change, already flipped to `Paid` (`OrderController::order_payment_status()` has, by
+     * its own docblock, no `delivered_status` predicate of any kind), then delivered, then
+     * returned.
+     *
+     * THE FIX IS NOT A CONVERSION. Converting the bound at refund time would read `CurrencyRate` —
+     * the store's CURRENT rates — which the ruling excludes in terms, and would put a rate
+     * multiplication on a refund path. A figure in another denomination is simply not a bound for
+     * this ceiling, so the historical bound in the RIGHT denomination applies and the disagreement
+     * is logged at `critical`.
+     */
+    public function test_a_converted_order_is_not_bounded_by_a_figure_in_the_old_currency(): void
+    {
+        [, $store] = $this->operatorWhoMayRefund();
+
+        DB::table('currency_rates')->insert([
+            'store_id' => $store->id, 'currency_code' => 'SYP',
+            /* NOT NULL and no default. */
+            'currency_name' => 'Syrian Pound', 'symbol' => 'ل.س',
+            'rate_per_usd' => 13000, 'is_active' => 1,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        /* The conversion's own predicate: `cod` and NOT YET DELIVERED. The order is flipped to
+           `Paid` first, which is what gives the ledger row a positive `paid_amount` in USD. */
+        $order = $this->paidOrder($store, ['delivered_status' => 0], [
+            ['product_id' => 501, 'name' => 'Alpha', 'variant_id' => 0, 'qty' => 3,
+                'orignal_price' => 100, 'total_orignal_price' => 300, 'final_price' => 300],
+            ['product_id' => 502, 'name' => 'Beta', 'variant_id' => 0, 'qty' => 2,
+                'orignal_price' => 100, 'total_orignal_price' => 200, 'final_price' => 200],
+        ]);
+
+        $this->assertSame(540.0, $this->paidAmountOf($order),
+            'PREMISE: 540.00 USD arrived and the ledger records it');
+        $this->assertSame(
+            strtoupper((string) DB::table('orders')->where('id', $order->id)->value('currency_code')),
+            strtoupper((string) DB::table('store_order_financials')->where('order_id', $order->id)->value('currency_code')),
+            'PREMISE, AND IT MATTERS: the two writers AGREE before the conversion, so whatever this '
+            . 'case measures afterwards was caused by the conversion and not by the fixture'
+        );
+
+        /* THE REAL SERVICE, through the entry point the Settings screen uses. */
+        $converted = \App\Services\StoreCurrencyChange::apply($store->id, 'USD', 'SYP');
+        $this->assertTrue($converted, 'PREMISE: the conversion ran');
+
+        $row = DB::table('orders')->where('id', $order->id)->first();
+
+        $this->assertSame(7020000.0, (float) $row->final_price,
+            'PREMISE: the ORDER is now denominated in SYP — 6,500,000 goods + 260,000 shipping + '
+            . '260,000 tax');
+        $this->assertSame('SYP', strtoupper((string) $row->currency_code));
+        $this->assertSame(
+            'USD',
+            strtoupper((string) DB::table('store_order_financials')->where('order_id', $order->id)->value('currency_code')),
+            'PREMISE: and the LEDGER row was not touched — this is the whole finding'
+        );
+        $this->assertSame(540.0, $this->paidAmountOf($order), 'PREMISE: nor was its figure');
+
+        /* Deliver it, return every unit through the storefront door, and read the ceiling. */
+        DB::table('orders')->where('id', $order->id)->update(['delivered_status' => 1]);
+        $refundId = $this->acceptedWholeOrderReturn($store, $order->fresh());
+
+        $entitlement = app(RefundIntegrityService::class)->refundEntitlementLimit(
+            DB::table('orders')->where('id', $order->id)->first()
+        );
+
+        $this->assertSame(
+            RefundIntegrityService::BOUND_ORDER_TOTAL_CURRENCY_MISMATCH,
+            $entitlement['bound'],
+            'a figure recorded in another currency is not a bound on this ceiling, and the caller '
+            . 'has to be able to tell that from a figure that genuinely bound it'
+        );
+        $this->assertSame(7020000.0, $entitlement['limit'],
+            'so the bound is the order\'s own recorded total, in the order\'s own denomination — '
+            . 'which is exactly the bound that shipped before J39-b and cannot be a ratio out. '
+            . 'This answered 540.00, a 7,019,460.00 shortfall on a refund that was fully owed.');
+        $this->assertFalse($entitlement['paid_ceiling_applied'],
+            'and the merchant is not told their figure was reduced to what was paid');
+
+        $service = app(RefundIntegrityService::class);
+
+        $this->assertSame(6760000.0, $service->settlementAmount('6500000', $entitlement)['amount'],
+            'posting the GOODS alone, the server completes the tax and leaves the shipping the '
+            . 'merchant did not tick: 6,500,000 + 260,000. This answered 540.00.');
+        $this->assertSame(7020000.0, $service->settlementAmount('6760000', $entitlement)['amount'],
+            'and with the shipping ticked the whole charge comes back, in the currency the order '
+            . 'now records. 540.00 was a 7,019,460.00 shortfall on a refund that was fully owed.');
+        $this->assertGreaterThan(0, $refundId);
+    }
+
+    /**
+     * `F4` PREMISE: the two records of "was this order paid" are read in ONE vocabulary.
+     *
+     * `RefundIntegrityService::orderPaymentState()` maps `orders.payment_status` -- free text, and
+     * several doors write it -- into the enum `store_order_financials.payment_status` uses, so that
+     * the comparison that decides a refund's bound cannot answer differently from the writer that
+     * fills the ledger. Both are private, so both are driven by reflection: the point is that they
+     * AGREE on every spelling the writer accepts, and a new spelling in either must be added to
+     * both or this fails naming it.
+     */
+    public function test_premise_the_order_payment_vocabulary_matches_the_ledger_writer(): void
+    {
+        $refund = new \ReflectionMethod(RefundIntegrityService::class, 'orderPaymentState');
+        $refund->setAccessible(true);
+
+        $ledger = new \ReflectionMethod(\App\Services\OrderFinancialService::class, 'normalizePaymentStatus');
+        $ledger->setAccessible(true);
+
+        $service = app(RefundIntegrityService::class);
+        $writer = app(\App\Services\OrderFinancialService::class);
+
+        $spellings = [
+            'Paid', 'paid', ' PAID ', 'success', 'succeeded', 'completed',
+            'partial', 'partially_paid',
+            'Unpaid', 'pending', 'processing', 'refund', 'refunded',
+            'cancel', 'cancelled', 'canceled', '', 'something nobody writes',
+        ];
+
+        $recordsAPayment = 0;
+
+        foreach ($spellings as $spelling) {
+            $ledgerAnswer = (string) $ledger->invoke($writer, $spelling);
+            $refundAnswer = (string) $refund->invoke($service, (object) ['payment_status' => $spelling]);
+
+            $expected = in_array($ledgerAnswer, RefundIntegrityService::LEDGER_STATES_THAT_RECORD_A_PAYMENT, true)
+                ? $ledgerAnswer
+                : '';
+
+            $this->assertSame($expected, $refundAnswer,
+                'the refund ceiling and the ledger writer must agree about "' . $spelling . '": '
+                . 'the writer says "' . $ledgerAnswer . '" and the ceiling says "' . $refundAnswer
+                . '". A spelling added to one and not the other decides a refund bound on a word.');
+
+            if ($expected !== '') {
+                $recordsAPayment++;
+            }
+        }
+
+        $this->assertSame(8, $recordsAPayment,
+            'PREMISE: the table really exercises the spellings that DO record a payment, so the '
+            . 'assertion above cannot be satisfied by everything answering "". Counted: '
+            . $recordsAPayment);
     }
 
     /** PREMISE: no refund path writes `paid_amount`, which is what makes it usable as the bound. */
@@ -755,6 +1364,71 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
     }
 
     /**
+     * `F11` — THE PAYOUT EXCEEDED THE CEILING ITS OWN AUDIT ROW RECORDED.
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     *
+     * `settlementAmount()` ends `round($amount, 2)` so that a femto-cent tail cannot reach a money
+     * column. The ceiling it is bounded by was NOT rounded, so the two disagreed by up to half a
+     * cent. Measured by the second independent financial review: components 100.125 + 5.005 +
+     * 5.005 = **110.135**, `paid_amount` 110.14, a posted 105.13 stored **110.14** while `cap_limit`
+     * in the `refund.settled` audit row read **110.135**.
+     *
+     * The "never more than actually paid" invariant SURVIVES that (110.14 is what was paid), so
+     * this is half a cent plus an internally contradictory audit row — an audit row that says a
+     * payout was larger than the ceiling it was computed from is unusable as evidence, which is the
+     * whole reason that row carries `cap_limit` at all.
+     *
+     * THE FIX IS ONE NOTION OF CENTS APPLIED TO BOTH FIGURES, in {@see
+     * \App\Services\RefundIntegrityService::boundedByWhatWasPaid()}, which is the single exit every
+     * ceiling leaves through. It is the same quantisation `round($amount, 2)` already applied to the
+     * payout, now applied to the ceiling as well, using the same `cents()` helper the bound's own
+     * comparison uses — so a third answer to "how many cents is this" cannot appear.
+     *
+     * THE COST, NAMED: a three-decimal currency (KWD, BHD, OMR, TND) has its ceiling quantised to
+     * two places, exactly as its payout already was. Honouring a currency's real minor unit needs a
+     * per-currency figure that `currency_rates` does not carry, and inventing one is a money
+     * decision rather than an engineering correction, so it is recorded and not guessed.
+     */
+    public function test_the_payout_never_exceeds_the_ceiling_its_own_audit_row_records(): void
+    {
+        [$operator, $store] = $this->operatorWhoMayRefund();
+
+        $order = $this->paidOrder($store, [
+            'product_price' => 100.125, 'delivery_price' => 5.005, 'tax_price' => 5.005,
+            'coupon_price' => 0, 'final_price' => 110.135,
+        ], [
+            ['product_id' => 501, 'name' => 'Alpha', 'variant_id' => 0, 'qty' => 3, 'final_price' => 100.125],
+        ]);
+
+        DB::table('store_order_financials')->where('order_id', $order->id)
+            ->update(['payment_status' => 'paid', 'paid_amount' => 110.14]);
+
+        $refundId = $this->acceptedReturn($store, $order, [501], [3], 100.125);
+
+        $paid = $this->settle($operator, $order, $refundId, '105.13', false);
+
+        $values = json_decode((string) DB::table('audit_logs')
+            ->where('action', 'refund.settled')->orderByDesc('id')->value('new_values'), true);
+
+        $this->assertSame(110.14, (float) ($values['cap_limit'] ?? 0),
+            'the audit row\'s ceiling is the one the payout was actually bounded by. It read '
+            . '110.135 while the payout was 110.14, so the row said the payout exceeded its own '
+            . 'ceiling.');
+        $this->assertSame((float) $paid['amount'], (float) ($values['refund_amount'] ?? 0),
+            'premise: the row records the figure that was stored');
+        $this->assertLessThanOrEqual(
+            (float) ($values['cap_limit'] ?? 0),
+            (float) $paid['amount'],
+            'and the payout is not larger than the ceiling its own audit row names'
+        );
+        $this->assertSame(
+            (float) $paid['amount'],
+            (float) DB::table('order_refunds')->where('id', $refundId)->value('refund_amount'),
+            'and the stored figure is the one reported'
+        );
+    }
+
+    /**
      * (b) THE BOUND APPLIES TO A PARTIAL RETURN TOO, AND THAT IS DELIBERATE.
      *
      * The docblocks and the two existing test files present the clamp as whole-order-only, because
@@ -784,6 +1458,180 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
         $this->assertFalse($limit['whole_order_returned'],
             'PREMISE: this is a PARTIAL return, so the case is about the bound and not the arms');
         $this->assertSame(0.0, $limit['tax'], 'and it acquires no tax');
+    }
+
+    /**
+     * `F4` — A LINE RETURN FOLLOWED BY A COD COLLECTION MADE THE REST PERMANENTLY UNREFUNDABLE.
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     *
+     * THE SIX-STEP CHAIN, DRIVEN END TO END HERE RATHER THAN READ. The second independent financial
+     * review verified each link by reading and executed only the `isSettled` step, so this case
+     * exists to settle it by execution.
+     *
+     *   1. a delivered COD order, `Unpaid` (so the ledger row is `unpaid` / 0.00);
+     *   2. the OWNING CUSTOMER calls `POST api/{slug}/product-return` (`routes/api.php` ->
+     *      `Api\ApiController::product_return()` -> `Order::product_return()`), which restocks the
+     *      line and writes `orders.return_price` UP and `orders.final_price` DOWN;
+     *   3. the driver collects the written-down total, and the merchant records it by flipping
+     *      `orders.payment_status` to `Paid` on the panel door
+     *      (`OrderController::order_payment_status()`, which by its own docblock has no
+     *      `delivered_status` predicate of any kind);
+     *   4. `$order->save()` reaches `OrderObserver::updated()` ->
+     *      `OrderFinancialService::syncFromOrder()` -> `markFinancialAsPaid()`, which RETURNS
+     *      BEFORE WRITING ANYTHING because `SettledOrderRule::isSettled(1, <return_price>)` is true
+     *      -- the `J20` refusal, whose purpose is to withhold the WALLET CREDIT. `paid_amount`
+     *      stays 0.00 and the ledger state stays non-`paid`;
+     *   5. the shopper files a refund request on the remaining lines;
+     *   6. the merchant presses *Refund Amount* and is refused with *"Nothing has been recorded as
+     *      paid on this order, so there is nothing to refund. Record the payment against the order
+     *      first."* -- advice the platform will not honour, because recording the payment re-enters
+     *      the same refused credit for as long as `return_price` stays positive.
+     *
+     * IT IS NEW. Before `J39`-b the bound was `orders.final_price`, which this chain writes DOWN but
+     * leaves positive, so the remaining goods were refundable. The slice turned a payable refund
+     * into a permanent refusal for this population.
+     *
+     * THE FIX IS THE DECISION TABLE'S OWN EXISTING ARM, EXTENDED BY ONE ROW RATHER THAN A NEW RULE.
+     * `amountActuallyPaid()` already treats "the LEDGER states a payment but records no amount" as
+     * a RECORDING GAP and bounds it by `orders.final_price` (`BOUND_ORDER_TOTAL_SILENT`, GAP-294).
+     * This is the same disagreement with the other record naming the payment: the ORDER says paid,
+     * the ledger has no figure. And it does NOT reopen the gap `J39`-b closed — that order was
+     * `Unpaid` on `orders.payment_status` too, and the control below drives exactly it.
+     */
+    public function test_a_line_return_then_a_cod_collection_does_not_make_the_rest_unrefundable(): void
+    {
+        [$operator, $store] = $this->operatorWhoMayRefund();
+
+        $merchant = User::find($store->created_by);
+        $this->grantPermission($merchant, 'Manage Order');
+
+        $order = $this->unpaidOrder($store, [], [
+            ['product_id' => 501, 'name' => 'Alpha', 'variant_id' => 0, 'qty' => 3, 'final_price' => 300],
+            ['product_id' => 502, 'name' => 'Beta', 'variant_id' => 0, 'qty' => 2, 'final_price' => 200],
+        ]);
+
+        $shopper = Customer::where('id', $order->customer_id)->withoutGlobalScopes()->first();
+
+        /* STEP 2 — the owning customer's own line return, through the real route. */
+        $returned = $this->withHeaders([
+            'Authorization' => 'Bearer ' . $shopper->createToken('f4')->plainTextToken,
+        ])->postJson('/api/' . $store->slug . '/product-return', [
+            'order_id' => $order->id, 'product_id' => 501, 'variant_id' => 0,
+        ]);
+
+        $returned->assertStatus(200);
+
+        $afterReturn = DB::table('orders')->where('id', $order->id)->first();
+
+        $this->assertGreaterThan(0, (float) $afterReturn->return_price,
+            'PREMISE (step 2): the line return wrote return_price UP. ' . $returned->getContent());
+        $this->assertSame(240.0, (float) $afterReturn->final_price,
+            'PREMISE: and the order total DOWN — 540.00 less the 300.00 line that came back');
+        $this->assertSame(1, (int) $afterReturn->delivered_status,
+            'PREMISE: a LINE return does not move delivered_status, which is what makes '
+            . 'SettledOrderRule read return_price instead');
+
+        $this->assertTrue(
+            \App\Services\SettledOrderRule::isSettled($afterReturn->delivered_status, $afterReturn->return_price),
+            'PREMISE (step 4): this is the predicate markFinancialAsPaid() refuses on'
+        );
+
+        /* STEP 3 — the merchant records the collection on the panel door. The handler answers
+           JSON, so the ANSWER is asserted rather than the status code: a 200 on this door is also
+           what a module gate's `redirect()->route('dashboard')` photographs as. */
+        $flip = $this->actingAs($merchant, 'web')
+            ->post(route('order.payment.status'), [
+                'order_id' => $order->id,
+                'payment_status' => 'Paid',
+            ]);
+
+        $flip->assertStatus(200);
+        $this->assertSame('success', (string) ($flip->json('status') ?? ''),
+            'PREMISE (step 3): the panel door accepted the payment. ' . $flip->getContent());
+
+        $this->assertSame('Paid', (string) DB::table('orders')->where('id', $order->id)->value('payment_status'),
+            'PREMISE (step 3): the ORDER records the payment');
+        $this->assertSame(0.0, $this->paidAmountOf($order),
+            'PREMISE (step 4): and the LEDGER does not — markFinancialAsPaid() returned before '
+            . 'writing anything, which is the J20 refusal of the wallet credit');
+        $this->assertNotSame('paid', strtolower((string) DB::table('store_order_financials')
+            ->where('order_id', $order->id)->value('payment_status')),
+            'PREMISE: nor does its state');
+
+        /*
+         * STEP 5 — the shopper files a refund request on what is left, through the storefront door.
+         * NOT a whole-order return: `Order::product_return()` writes `['return' => 1]` on the line
+         * it took back and LEAVES its `qty`, so line 501 still reads `qty 3` and the ceiling's
+         * whole-order predicate is false. The first form of this case rewrote `product_json` by
+         * hand to drop 501, which made it look like a whole-order return and collected a 20.00 tax
+         * term the real chain does not reach — a fixture asserting a figure the product cannot
+         * produce.
+         */
+        /* `quantity[]` is indexed by LINE POSITION, not by ticked box (the handler says so in
+           terms), and line 0 is still 501 — so the units are [0, 2]. */
+        $refundId = $this->acceptedReturn($store, $order->fresh(), [502], [0, 2], 200);
+
+        /* STEP 6 — and the merchant may refund. */
+        $entitlement = app(RefundIntegrityService::class)->refundEntitlementLimit(
+            DB::table('orders')->where('id', $order->id)->first()
+        );
+
+        $this->assertSame(
+            RefundIntegrityService::BOUND_ORDER_TOTAL_ORDER_RECORDS_PAYMENT,
+            $entitlement['bound'],
+            'the ORDER records a payment and the ledger has no figure for it — a disagreement '
+            . 'between two records of the same fact, which the decision table already treats as a '
+            . 'recording gap rather than as evidence that nothing was collected'
+        );
+        $this->assertSame(240.0, $entitlement['bound_amount'],
+            'and the figure is the order\'s own written-down total, which is what the driver '
+            . 'actually collected');
+        $this->assertFalse($entitlement['whole_order_returned'],
+            'PREMISE: line 501 still carries its qty, so this is a PARTIAL return and no tax or '
+            . 'shipping term is in play — the case is about the bound alone');
+        $this->assertSame(200.0, $entitlement['limit'],
+            'the ceiling is the returned goods, bounded by a figure that now exists');
+
+        $settled = $this->settle($operator, $order->fresh(), $refundId, '200', false);
+
+        $this->assertSame(200.0, (float) $settled['amount'],
+            'so the remaining goods are refundable. This answered a 422 — "Nothing has been '
+            . 'recorded as paid on this order, so there is nothing to refund. Record the payment '
+            . 'against the order first." — permanently, because recording the payment re-enters '
+            . 'the same refused credit. Response: ' . json_encode($settled));
+        $this->assertSame(
+            200.0,
+            (float) DB::table('order_refunds')->where('id', $refundId)->value('refund_amount'),
+            'and the figure is stored'
+        );
+    }
+
+    /**
+     * `F4`'s CONTROL, on the same door: the gap `J39`-b actually closed stays closed.
+     *
+     * The measured gap was *"a delivered, **Unpaid**, cod order admitted 540.00 while paid_amount
+     * was 0.00"*. `F4`'s fix reads `orders.payment_status`, so this drives the order that does NOT
+     * record a payment and asserts it is still refused — otherwise the fix would be the gap coming
+     * back by another name.
+     */
+    public function test_f4_does_not_reopen_the_unpaid_order_the_bound_was_written_for(): void
+    {
+        [, $store] = $this->operatorWhoMayRefund();
+
+        $order = $this->unpaidOrder($store, [], [
+            ['product_id' => 501, 'qty' => 0, 'final_price' => 0.0, 'refunded_qty' => 3, 'refunded_value' => 300.0],
+            ['product_id' => 502, 'qty' => 0, 'final_price' => 0.0, 'refunded_qty' => 2, 'refunded_value' => 200.0],
+        ]);
+
+        $entitlement = app(RefundIntegrityService::class)->refundEntitlementLimit(
+            DB::table('orders')->where('id', $order->id)->first()
+        );
+
+        $this->assertSame(RefundIntegrityService::BOUND_NOTHING_PAID, $entitlement['bound'],
+            'neither record names a payment, so nothing is refundable — and the ORDER\'s own '
+            . 'status is what separates this from F4\'s chain');
+        $this->assertSame(0.0, $entitlement['limit']);
+        $this->assertSame(RefundIntegrityService::BASIS_NOTHING_PAID, $entitlement['basis']);
     }
 
     /**
@@ -878,6 +1726,14 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
             'nothing paid' => [false, 540, 0, $whole, false, null],
             'no ledger row at all' => [true, 540, 0, $whole, true, null],
             'ledger states paid but records no amount' => [true, 540, 0, $whole, false, ['payment_status' => 'paid', 'paid_amount' => 0.00]],
+            /*
+             * `F3` — THE ROW THIS TABLE EXCLUDED BY CONSTRUCTION, and the `else` branch below said
+             * so in its own message. The ledger states a payment, records no amount, AND the order
+             * records no total, so the figure its decision table names does not exist. The second
+             * independent financial review measured 520.00 settled here against a ledger recording
+             * 0.00 collected; `$bound > 0` meant the bound applied nothing.
+             */
+            'ledger states paid, no amount, and the order records no total' => [true, null, 0, $whole, false, ['payment_status' => 'paid', 'paid_amount' => 0.00]],
         ];
 
         $admitted = 0;
@@ -917,9 +1773,10 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
                 $this->assertSame(
                     0.0,
                     $settled['amount'],
-                    $label . ': with no figure to bound by, the only safe answer is nothing — and '
-                    . 'the goods-and-shipping ceiling for an order with NO recorded total is the '
-                    . 'one documented exception, which this table does not contain.'
+                    $label . ': with no figure to bound by, the only safe answer is nothing. `F3` '
+                    . 'added the row that measures this rather than excluding it — a goods-and-'
+                    . 'shipping ceiling with no bound at all is not bounded, and the shape is '
+                    . 'produced by `createForOrder()` itself.'
                 );
             }
 
@@ -931,11 +1788,12 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
             }
         }
 
-        $this->assertCount(10, $cases, 'premise: every shape the bound resolves to is in the table');
-        $this->assertGreaterThanOrEqual(8, $admitted,
+        $this->assertCount(11, $cases, 'premise: every shape the bound resolves to is in the table');
+        $this->assertGreaterThanOrEqual(9, $admitted,
             'THE OTHER HALF, so the invariant cannot be satisfied by refusing everything: at least '
-            . 'eight of the ten shapes must still admit a positive refund. Only "nothing paid" is '
-            . 'meant to answer 0.00. Admitted: ' . $admitted);
+            . 'nine of the eleven shapes must still admit a positive refund. Only "nothing paid" '
+            . 'and `F3`\'s "no amount and no recorded total" are meant to answer 0.00. Admitted: '
+            . $admitted);
     }
 
     /*
@@ -983,7 +1841,7 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
         }
 
         $this->assertSame(
-            ['RefundCapBasisTest' => 16, 'RefundTaxEntitlementTest' => 22, 'RefundSettlementCarriesTheTaxTest' => 25],
+            ['RefundCapBasisTest' => 16, 'RefundTaxEntitlementTest' => 23, 'RefundSettlementCarriesTheTaxTest' => 39],
             $measured,
             'THE CASE COUNTS MOVED. That is allowed -- but the two documents quote them, so they '
             . 'have to move together, and this line is where a reader is told to go and change '
@@ -1015,6 +1873,80 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
         $this->assertGreaterThanOrEqual(4, $quoted,
             'PREMISE: the documents really do quote these figures. A regex that matched nothing '
             . 'would make every assertion above vacuous, which is how the 19 survived.');
+    }
+
+    /**
+     * `F8` — THE MUTATION COUNT DISAGREED IN THREE PLACES, AND NOTHING CHECKED ANY OF THEM.
+     *
+     * The second independent financial review executed `mutate-j39-batch-five.py` and got **16
+     * mutations, 14 CAUGHT, 2 SURVIVED**. The completion document said *"fifteen one-change reverts
+     * … 13 caught"*; the script's own docstring said *"Eleven one-change mutations"*. Three
+     * figures, three different numbers, one script — and the commit that introduced the figures
+     * (`1b26ac5c2`) was written to enforce exactly the rule they broke.
+     *
+     * KEYED ON THE SCRIPT, so it cannot be satisfied by editing a document. The count is read from
+     * the mutation LIST and not from the prose: the module docstring is stripped first, because it
+     * discusses the mutations at length and a census that reads it would be satisfied by a sentence
+     * about mutations — the inflation CLAUDE.md records eight times. The DECLARED survivors are read
+     * from the docstring, since that is where a survivor's argument has to live.
+     *
+     * WHAT IS NOT ASSERTED, and why: whether each mutation is actually caught. That needs the
+     * suite run 27 times over, which is the script's job and takes minutes. This asserts that the
+     * FIGURES quoted about it are the figures it holds, which is what drifted.
+     */
+    public function test_the_documents_quote_the_real_mutation_count(): void
+    {
+        $script = (string) file_get_contents(base_path('tests/Support/bin/mutate-j39-batch-five.py'));
+
+        /* The module docstring is everything between the first pair of `"""`. */
+        $parts = explode('"""', $script, 3);
+
+        $this->assertCount(3, $parts, 'PREMISE: the script still opens with a module docstring');
+
+        [, $docstring, $list] = $parts;
+
+        $declared = preg_match_all('/^    Mutation\($/m', $list);
+
+        $this->assertSame(28, $declared,
+            'THE MUTATION COUNT MOVED. That is allowed — but the script\'s own docstring and '
+            . 'docs/development/phase-4/PHASE-04-J39-REFUND-FIGURE-COMPLETION.md both quote it, so '
+            . 'all three move together. Counted in the list: ' . $declared);
+
+        $this->assertStringContainsString('TWENTY-EIGHT one-change mutations', $docstring,
+            'the script has to say how many it holds, in words a reader of the file sees first');
+        $this->assertStringContainsString('26 CAUGHT and 2 declared survivors', $docstring,
+            'and what the run answers, because "all caught" and "two kept with their argument" are '
+            . 'different claims');
+
+        /* The two declared survivors, by the numbers the docstring argues for. */
+        foreach (['  2b.', '  11b.'] as $survivor) {
+            $this->assertStringContainsString($survivor, $docstring,
+                'a survivor is only acceptable with its argument written down: ' . $survivor);
+        }
+
+        $document = (string) file_get_contents(
+            base_path('docs/development/phase-4/PHASE-04-J39-REFUND-FIGURE-COMPLETION.md')
+        );
+
+        $this->assertStringContainsString('twenty-eight one-change mutations', $document,
+            'and the completion document quotes the same figure. It said "fifteen" against a '
+            . 'script holding sixteen, and nothing checked it.');
+        $this->assertStringContainsString('26 caught, 2 declared survivors', $document);
+
+        /*
+         * THE STALE FIGURE IS QUOTED IN THE DOCUMENT ON PURPOSE -- §7 records what `F8` found, and
+         * this project's convention is to invert a wrong figure rather than delete it. So the
+         * absence assertion is SCOPED to the part of the document that makes claims, which is
+         * everything before the findings record. A whole-document `assertStringNotContainsString`
+         * fails on the sentence correcting the error, which is CLAUDE.md's prose-satisfies-a-census
+         * trap with the sign reversed -- and it did fail on exactly that.
+         */
+        $claims = explode('## 7. The SECOND independent financial review', $document, 2);
+
+        $this->assertCount(2, $claims, 'PREMISE: the findings record is still a section of its own');
+        $this->assertStringNotContainsString('13 caught', $claims[0],
+            'the stale figure is corrected where the document makes its claims, and survives only '
+            . 'in the record of having been wrong');
     }
 
     /*

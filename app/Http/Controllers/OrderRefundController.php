@@ -522,12 +522,30 @@ class OrderRefundController extends Controller
                     'shipping' => currency_format_with_sym($entitlement['shipping'], $store->id),
                     'tax' => currency_format_with_sym($entitlement['tax'], $store->id),
                     'limit' => currency_format_with_sym($entitlement['limit'], $store->id),
-                    /* The tax is only ADDED when the ceiling was not bounded by what was paid --
-                       see `settlementAmount()`'s docblock -- so the sentence the screen shows has
-                       to ask the same question the payout asks. */
-                    'includes_tax' => $entitlement['tax'] > 0 && ! $entitlement['paid_ceiling_applied'],
+                    /*
+                     * THE SENTENCE THE SCREEN SHOWS ASKS THE SAME QUESTION THE PAYOUT ASKS, and
+                     * `F1` of the second independent financial review is that the question was the
+                     * wrong one in BOTH places. `includes_tax` read
+                     * `! $entitlement['paid_ceiling_applied']`, so on every couponed order the
+                     * screen also told the merchant no tax would be added -- which was true, and
+                     * was the defect. The flags below are the shape the payout now reads, so the
+                     * two still cannot disagree.
+                     */
+                    'includes_tax' => $entitlement['tax'] > 0
+                        && $entitlement['whole_order_returned']
+                        && $entitlement['charge_shape'] === \App\Services\RefundIntegrityService::CHARGE_TAX_ON_TOP,
+                    'tax_inside_the_lines' => $entitlement['tax'] > 0
+                        && $entitlement['whole_order_returned']
+                        && $entitlement['charge_shape'] === \App\Services\RefundIntegrityService::CHARGE_TAX_INSIDE_THE_LINES,
+                    'tax_not_decomposable' => $entitlement['tax'] > 0
+                        && $entitlement['whole_order_returned']
+                        && $entitlement['charge_shape'] === \App\Services\RefundIntegrityService::CHARGE_NOT_DECOMPOSABLE,
                     'bounded_by_what_was_paid' => (bool) $entitlement['paid_ceiling_applied'],
                     'nothing_paid' => $entitlement['basis'] === \App\Services\RefundIntegrityService::BASIS_NOTHING_PAID,
+                    /* `F3`: a DIFFERENT nil cause with a different remedy -- record the order's
+                       total, not its payment -- so it gets its own sentence rather than the one
+                       above, which would send the merchant to fix the wrong thing. */
+                    'no_recorded_amount' => $entitlement['basis'] === \App\Services\RefundIntegrityService::BASIS_NO_RECORDED_AMOUNT,
                 ];
             }
 
@@ -1815,7 +1833,23 @@ class OrderRefundController extends Controller
                     );
                 }
 
-                if ($entitlement['basis'] !== \App\Services\RefundIntegrityService::BASIS_ORDER_TOTAL) {
+                /*
+                 * `F3` ADDS A FIFTH CAUSE AND DELIBERATELY DOES NOT ADD A FIFTH SENTENCE.
+                 *
+                 * `BASIS_NO_RECORDED_AMOUNT` means the platform holds no figure to bound the
+                 * refund by: the ledger states a payment and records no amount, and the order
+                 * records no total either. The cause the merchant can act on is the ORDER'S
+                 * TOTAL -- and the two sentences below already say exactly that, correctly, and
+                 * already separate "recorded as zero" from "not recorded at all". So this basis
+                 * joins the arm whose sentences are true for it rather than growing a sixth
+                 * string: one more way to say the same thing is one more thing to translate and
+                 * one more thing to drift. Telling this merchant "this refund request records no
+                 * returned goods with any value" would be GAP-316 exactly -- every unit came back.
+                 */
+                if (! in_array($entitlement['basis'], [
+                    \App\Services\RefundIntegrityService::BASIS_ORDER_TOTAL,
+                    \App\Services\RefundIntegrityService::BASIS_NO_RECORDED_AMOUNT,
+                ], true)) {
                     return $this->refundDenied(
                         'This refund request records no returned goods with any value, so there is nothing to refund against it.',
                         422

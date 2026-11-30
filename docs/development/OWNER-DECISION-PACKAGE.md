@@ -1137,7 +1137,8 @@ method, so **the cap reports when it bites**: the 540.00-for-100.00 case is capp
 `ReturnEntitlementAndRecordRetentionTest` were **INVERTED, not deleted**, with the same figures and
 the same fixture; `tests/Feature/Commerce/RefundCapBasisTest` (16 cases) and
 `tests/Support/Security/bin/verify-refund-entitlement-cap-on-mysql.php` (38 checks on MariaDB
-10.11.14, 0 failures) carry the rest.
+10.11.14, 0 failures at that commit; **66 checks, 0 failures** today, the later sections having been
+added by each ruling since) carry the rest.
 
 **EXTENDED 2026-11-30 — THE TAX RESIDUAL IS NOW DECIDED. The owner's words, verbatim: "A full
 refund must include the applicable tax actually paid by the customer, in addition to the refundable
@@ -1156,7 +1157,7 @@ enforces the last sentence: the ceiling is bounded by the order's own recorded t
 inclusive-tax pricing on guest orders (`Cart::cart_list_cookie()` records the tax and does not add
 it to the charge, while `Api\ApiController::cart_list()` adds it unconditionally — both read) and an
 un-prorated coupon, and which is what makes a total a prior return wrote down the bound. Evidence:
-`tests/Feature/Commerce/RefundTaxEntitlementTest` (22 cases), the three INVERTED pins in
+`tests/Feature/Commerce/RefundTaxEntitlementTest` (23 cases), the three INVERTED pins in
 `RefundCapBasisTest`, and §H / §I of the MySQL harness. (**That count read 19 until 2026-11-30, in
 this file and in the gap register, and the file had 22** — three cases arrived in a later commit that
 touched neither document, while that commit's own message quoted the rule that a duplicated figure is
@@ -1206,6 +1207,55 @@ fix), its application to a PARTIAL return is documented and pinned as deliberate
 `stdClass`. **`J39` remains PARTIALLY IMPLEMENTED until the further independent financial review of
 the new figure that the owner required has happened**; the engineering is done and the review is not
 this workstream's to sign.
+
+**THAT REVIEW HAS NOW HAPPENED, AND IT RETURNED *DO NOT INTEGRATE* — 2026-11-30, second pass over
+`bcb23ad2e`.** Twelve findings; the three blocking ones are fixed as engineering corrections under
+the owner's standing authorisation to do so, each reproduced as a failing test before anything was
+changed and each fix reverted afterwards to confirm the test reddens again. Full record, with the
+measured figures before and after, in §7 of
+`docs/development/phase-4/PHASE-04-J39-REFUND-FIGURE-COMPLETION.md`.
+
+* **F1 (top finding).** The completion was gated on `paid_ceiling_applied`, which is TRUE for any
+  couponed order because the lines are stored pre-coupon — so **a full refund of a 535.00 order
+  carrying a 5.00 coupon stored 520.00 and withheld 15.00 of the customer's own tax, with
+  `capped = false` and no message.** The paragraph above calling that clamp *"the signature of
+  INCLUSIVE-tax pricing or an un-prorated coupon"* is the error, named: one flag was carrying three
+  facts and the completion needs one of them. The gate is now
+  `RefundIntegrityService::howTheTaxWasCharged()`, which asks only whether the order records the tax
+  as charged ON TOP of its line prices, from the order's own figures. The inclusive case is
+  unchanged; the part-paid shortfall this document stated as "the cost of the rule" is gone with it.
+* **F2.** The bound was currency-blind. `StoreCurrencyConversionService::convertStoreCurrentValues()`
+  rewrites the order's money columns and `orders.currency_code` and does not touch
+  `store_order_financials`, so an order converted to SYP (charged 7,020,000) was bounded by a USD
+  ledger row of 540.00 and **settled 540.00 — a 7,019,460.00 shortfall, an error that is a ratio**.
+  A figure in another denomination is no longer treated as a bound.
+* **F3.** *"Never refund more than the eligible amount actually paid"* was **unenforced for the one
+  population the arm was written for**: `boundedByWhatWasPaid()`'s guard was `$bound > 0`, so a
+  `paid` / `0.00` ledger row beside a NULL `final_price` — the shape `createForOrder()` writes by
+  construction — admitted the whole goods ceiling (520.00 measured, 9,020.00 with larger lines).
+  Now refused, with a sentence naming the order's missing TOTAL rather than its payment.
+* **F4.** A line return followed by a COD collection made the rest of the order **permanently**
+  unrefundable, because `markFinancialAsPaid()` refuses a settled order and so never records what
+  the driver collected. Driven end to end; the bound now reads the order's own `payment_status` as
+  the other record of the same fact, and the `Unpaid` order `J39`-b was written for is still refused.
+* **F5 — A CORRECTION TO THIS DOCUMENT RATHER THAN TO THE CODE.** `J39`-b above is framed as "the
+  measured gap closed". The review's point stands: COD orders are created `Pending` by **D-06** and
+  `paid_amount` becomes positive only when a human flips `orders.payment_status`, so the refusal
+  applies to a POPULATION — every COD order nobody has marked paid — and not to an edge case. The
+  behaviour is the ruling and is not changed; the framing is.
+* **F8, F9, F11** are figure and evidence corrections (a mutation count that disagreed in three
+  places, a 14.40% headline that was not reproducible from this repository, and a payout that
+  exceeded the ceiling its own audit row recorded by half a cent). All three fixed; the incidence
+  generator is now committed.
+* **F6 / F6b / F7, F10, F12 are NOT fixed and are named with a disposition each** in §7 — two
+  merchant-facing hints and one stale refusal sentence (copy decisions), a raw-double comparison in
+  `cappedRefundAmount()` for which the reviewer could construct no reachable client figure, and the
+  completion's `info` log line sitting outside an inventory that covers `critical` and `warning` by
+  design.
+
+**`J39` THEREFORE REMAINS PARTIALLY IMPLEMENTED.** The three blocking findings are closed by
+engineering correction; whether the corrected figure is accepted is the owner's, and integration is
+not this workstream's to perform.
 
 **THREE RESIDUALS OF THE IMPLEMENTATION, named rather than left to be found.** (1) **TAX WAS OUTSIDE
 THE CEILING — NO LONGER, see the 2026-11-30 extension above.** As first ruled: `orders.tax_price` is
