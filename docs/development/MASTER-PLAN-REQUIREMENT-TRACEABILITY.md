@@ -3961,6 +3961,53 @@ against a pre-reorganization original.
 >
 > Evidence: the gap register row, and the phase-3 evidence document named there. The
 > original wording of this section is kept below unchanged.
+>
+> **PINNED END TO END 2026-11-30.** The next action below asks for three things — a field, a
+> RENDER, and a test that EVERY article carries one. The first was delivered on 2026-11-25 and the
+> third was delivered for front matter and for the index. What nothing asserted was the second
+> applied to the third: the only test that rendered a PAGE rendered **one of sixteen**
+> (`ArticleFreshnessLabelRendersPerLocaleTest`, `getting-started/create-your-account`), and the
+> other two assertions read the view's SOURCE. A template assertion cannot answer "does a reader
+> see it": a view renders inside a layout, behind a controller, after a locale resolver, and any of
+> the three can drop a field the template is willing to print.
+>
+> `ArticleFreshnessLabelRendersForEveryArticleTest` now drives the real route for **all 32 pages**
+> — 16 articles × 2 locales — and reads each result as a **DOM**: exactly one `<time>`, its
+> `datetime` equal to that article's own front-matter value, and its **visible text** equal to the
+> date as the product formats it for that reader, with the bare ISO string refused as visible text
+> on the Arabic page. Measured: 34 tests, all green at first run, so this records
+> behaviour that was already correct and is now unable to decay silently. Nothing is hard-coded —
+> every expected value is computed from the file's own front matter, because all 32 articles carry
+> the same date today and a literal would outlive the corpus.
+>
+> Seven mutations, each applied through `tests/Support/bin/mutate.py` and each **CAUGHT**: the
+> `<time>` element deleted; the localisation reverted to the bare ISO string (the defect fixed on
+> 2026-11-26); the `datetime` attribute stopped carrying the article's own date; the label dropped;
+> the library stopped carrying the field; **one Arabic article's `updated` line removed (1 failed,
+> 31 passed — the census really is per article and really reaches the Arabic half)**; and
+> `TimelineMoment::locale()`'s `ar_SY` replaced by `ar`. The last one SURVIVED the first run, and
+> the reason is worth recording: the per-article cases compute their expected value through the
+> product's own formatter, so both sides of the comparison moved together. It is now pinned once,
+> independently, by asking Carbon for `ar_SY` directly — `ar` yields the transliterated `نوفمبر`
+> where a Syrian merchant writes `تشرين الثاني`.
+>
+> **AND ONE REAL HOLE WAS FOUND AND CLOSED IN THE EXISTING CENSUS.** `DocumentationArticleFreshnessTest`
+> required `updated` to match `^\d{4}-\d{2}-\d{2}$` and nothing more, while
+> `DocumentationLibrary::isoDate()` also calls `checkdate`. Measured by writing `updated:
+> 2026-02-31` into a real Arabic article: the file-level census — the one whose message names the
+> file and tells a writer what to put in it — **passed on all 32 files**, while the rendered page
+> carried no `<time>` element at all. The library census and the new DOM census both caught it, so
+> it could not have reached a reader; what was wrong is that the census reporting on the files
+> meant something different by "valid" than the parser does. `status: draft` is where the
+> containment ran out: the library census reads `articles()`, which is published-only. The calendar
+> predicate is now asserted there too, red-then-green against that same mutation.
+>
+> **Still remaining, unchanged:** the release clause is owner decision I19, and the `0` in
+> `DocumentationReleaseLabelTest::test_the_two_locales_declare_the_same_release_labels` is the
+> record of it. **The status label above is deliberately NOT moved.** It feeds the
+> `| 03 Storefront … | 38 | 14 |` matrix row, which `MasterPlanTraceabilityCountsTest::test_the_instruction_file_quotes_the_per_phase_figures`
+> asserts against the figure quoted in `CLAUDE.md` §4 — two files this workstream is not authorised
+> to edit. Moving it is one integrator change to all three at once, not three changes.
 
 - **Requirement (original wording / faithful reference):** "Establish... version labels..."
 - **Source:** `docs/development/phase-3/PHASE-03-EXECUTION-PREP.md §Workstreams / 03-D (line ~165)`
@@ -3994,6 +4041,41 @@ against a pre-reorganization original.
 > than trusted, and the browser journey crawl of the eleven public surfaces remains a manual tool.
 > The status label above is left for the integrator to move, because the per-phase figures it feeds
 > are quoted in files this workstream may not edit.
+>
+> **THE ASSET CLASS, 2026-11-30 — A CONTROL THAT REFUSED EVERY FILE WAS NOT CHECKING FILES.**
+> Re-measured against the validator itself at `3fa8b59ed`: `/css/store-syria-ds.css`,
+> `/favicon.ico`, `/robots.txt` and `/images/product-placeholder.png` — four files this application
+> serves, all tracked in git — were **all refused**, with the *same sentence* as
+> `/images/no-such-image-xyzzy.png`: "matches no static route in this application". The cause is
+> that `public/` is the document root, so an image or a download is served by the web server and
+> `Route::getRoutes()` knows nothing about it; resolving an asset path against the route table
+> answers "no" for every asset there has ever been. The corpus holds no image today
+> (`grep -rn '!\[' resources/docs/` finds nothing), so what this actually blocked was **the first
+> screenshot anybody adds to a help article**, failing the build with a message pointing at the one
+> place that could not have helped — the kind of cost that makes writers route around a control.
+>
+> **And the rejection fixture for it was passing for the wrong reason.** `image with a dead
+> internal source` expected `matches no static route`, and got it — not because the file was
+> missing but because no asset path can ever be a route. It would have gone on passing with a file
+> check deleted, which is this repository's recorded failure shape (`GAP-307`, and the
+> `#what-you-need` "good link" on this very surface) in its exact form.
+>
+> An asset destination is now resolved against `public/` **after** the route table and **before**
+> the refusal, with `realpath` containment in both the literal and percent-encoded spellings, and
+> with a reason disjoint from the page reason so neither branch can satisfy the other's fixtures.
+> The ordering is measured, not tidy: two static GET routes of this application —
+> `livewire/livewire.js` and `livewire/livewire.min.js.map` — look exactly like files, are served
+> by the **router**, and have nothing of that name under `public/`, so asking the filesystem first
+> would refuse them. 95 tests, 228 assertions. Six mutations, all **CAUGHT**: the branch removed
+> (the pre-change state); a missing file accepted; the containment guard deleted; every path
+> treated as a file (collapsing the two reasons); the filesystem asked before the route table; and
+> the acceptance fixtures re-pointed at a file that is not there (the premise that stops a "good
+> link" fixture naming something absent).
+>
+> **The requirement's own next action is satisfied and the mechanism is standing**, in the Unit
+> suite, which `.github/workflows/ci.yml` runs as "Unit suite -- BLOCKING". **No CI change was
+> needed and none was made.** The journey crawl remains manual, which the plan line permits
+> ("EITHER run the journey crawl in CI OR add a corpus-wide … assertion").
 
 - **Requirement (original wording / faithful reference):** "Establish... link checking..."
 - **Source:** `docs/development/phase-3/PHASE-03-EXECUTION-PREP.md §Workstreams / 03-D (line ~165)`

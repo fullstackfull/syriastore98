@@ -155,6 +155,28 @@ class DocumentationArticleFreshnessTest extends TestCase
             . '`<time datetime="...">`, where anything else is invalid HTML and unreadable to a '
             . 'machine.');
 
+        /* THE PATTERN IS NOT THE PREDICATE, AND THIS TEST WAS THE ONE PLACE THAT CONFUSED THEM.
+           Measured 2026-11-30 by writing `updated: 2026-02-31` into a real Arabic article: this
+           case PASSED on all 32 files while `DocumentationLibrary::isoDate()` emptied the value
+           (it calls `checkdate`, for the reason its own comment gives) and the rendered page
+           carried no `<time>` element at all. Two other tests did catch it — the library census
+           below and `ArticleFreshnessLabelRendersForEveryArticleTest` — so the defect could not
+           reach a reader; what WAS wrong is that the file-level census, the one whose message
+           names the file and tells a writer what to put in it, reported the file as correct. A
+           census that says "every article carries a valid date" has to mean the same thing by
+           "valid" as the parser does, or its green is about a different question.
+
+           `status: draft` is where the containment runs out: the library census reads
+           `articles()`, which is published-only, so an unpublished article with an impossible date
+           is seen by neither of the other two and only this assertion covers it. */
+        [$year, $month, $day] = array_map('intval', explode('-', $meta[self::KEY]));
+
+        $this->assertTrue(checkdate($month, $day, $year),
+            str_replace(dirname(__DIR__, 3) . '/', '', $file) . ': `' . self::KEY . '` is `'
+            . $meta[self::KEY] . '`, which matches the ISO pattern and is not a day that exists. '
+            . '`DocumentationLibrary::isoDate()` empties it, the view guards on empty, and the '
+            . 'page then shows a reader no date at all — so the pattern alone is not the test.');
+
         /* A date in the future is the shape a copy-paste or a wrong year leaves behind, and it
            makes the article look fresher than it is — the exact failure this field exists to
            prevent. */
