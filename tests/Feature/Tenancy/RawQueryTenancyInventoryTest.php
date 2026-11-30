@@ -818,7 +818,16 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            moved this number and no two of them could see each other -- 278 at the candidate, 281
            after ORD-008, 282 after J48 (that one the integrator's own lockForUpdate), 283 now.
            Measured on the integrated tree every time; never added up from the branches. */
-        $this->assertSame(['app' => 283, 'packages' => 45], $perDir,
+        /* 283 -> 285 on 2026-11-30 [`J30` / `P06-SUPPORT`]: the two `DB::table('audit_logs')`
+           reads in the `support:access-gap` console command. THIS RATCHET WAS ALREADY RED BEFORE
+           THE FIVE MERGES THAT FOLLOWED IT, and that is worth recording because it says what the
+           gate did and did not cover: the two sites arrived with the `ws/p9-kyc` merge
+           (998fa4a71), the gate run after that merge covered Unit and Contract only, and the
+           Feature suite was not re-run until the next integration milestone. Verified by running
+           these two censuses at 355e932a6 -- the commit BEFORE the five later merges -- where the
+           same 6 cases fail. So the merges did not introduce it and the gap was in the gating,
+           not in the code. */
+        $this->assertSame(['app' => 285, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -978,7 +987,8 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            `store_id`-predicated `lockForUpdate()` in `WarehouseInventory::updateWarehouse()`. */
 /* 323 -> 324 [2026-11-29, `J20` / `GAP-257`]: the one `OrderFinancialService` statement
            counted above. First-party, and it names `store_id`. */
-                        $this->assertSame(328, array_sum($perDir));
+                /* 328 -> 330 [2026-11-30, `J30`]: the two `audit_logs` reads counted above. */
+        $this->assertSame(330, array_sum($perDir));
     }
 
     /**
@@ -1005,6 +1015,12 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             // would refuse a bid the page invited. `product_id` is globally unique, since `Product`
             // carries no scope at all, so keying on it does identify one store's product.
             'auction_product_bids' => [1, 1],
+            // J30 (2026-11-30): `audit_logs`'s two sites are both inside the `support:access-gap`
+            // console command and both unscoped BY DESIGN -- a `store_id` predicate would drop the
+            // null-attributed operator rows the report exists to count. The full reasoning is in
+            // the tenant-discriminated list below, where the console-only property it rests on is
+            // ASSERTED rather than written down.
+            'audit_logs' => [2, 2],
             /* ---------------------------------------------------------------------------------
                OPS-001 (2026-11-26): FOUR NEW TABLES, every one of the framework's own, and every
                one unscoped BECAUSE IT HAS NO `store_id` COLUMN TO SCOPE BY.
@@ -1540,7 +1556,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // `OrderFinancialService::markFinancialAsPaid()`, which names its table as a literal and so
         // IS attributable -- it lands in the `orders` row above (11 -> 12) with that row's unscoped
         // count unchanged at 1, because the statement carries `->where('store_id', ...)`.
-        $this->assertSame(225, array_sum(array_map(fn ($r) => $r[0], $actual)),
+        $this->assertSame(227, array_sum(array_map(fn ($r) => $r[0], $actual)),
             'THE FIGURES INSIDE THIS MESSAGE ARE THE 2026-11-02 MEASUREMENT AND ARE NOT RATCHETED; '
             . 'the current totals are the ones ASSERTED above and in the dated notes beside them. '
             . 'That split is itself one of this file\'s findings, recorded rather than tidied away '
@@ -1664,7 +1680,8 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            number: `ReturnInspection`'s three carry explicit `store_id` predicates, and
            `ModuleTrust`'s two are on a table with no such column and are unattributable to a
            literal, so neither pair reaches this map at all. */
-        $this->assertSame(102, array_sum(array_map(fn ($r) => $r[1], $actual)));
+/* 102 -> 104 [2026-11-30, `J30`]: the two unscoped `audit_logs` reads. */
+        $this->assertSame(104, array_sum(array_map(fn ($r) => $r[1], $actual)));
     }
 
     /**
@@ -1680,6 +1697,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
     public function test_only_these_tables_are_both_tenant_discriminated_and_rawly_unscoped(): void
     {
         $discriminated = [];
+        $discriminatedSites = [];
         $foreignNamespace = [];
         $foreignNamespaceSites = [];
         $notDiscriminated = [];
@@ -1760,6 +1778,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
                 $foreignNamespaceSites[$table] = $info['unscoped'];
             } else {
                 $discriminated[$table] = count($info['unscoped']);
+                $discriminatedSites[$table] = $info['unscoped'];
             }
         }
 
@@ -1773,6 +1792,11 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // classification below is answering a different question than it claims to and must be
         // re-read before any entry in it is trusted.
         $this->assertSame([
+            /* J30 (2026-11-30): `audit_logs.store_id` is `unsignedBigInteger(...)->nullable()`,
+               so it satisfies this map's premise -- it can hold `stores.id` and is not one of the
+               three textual Zid discriminators. Its NULLABILITY is load-bearing and is the reason
+               its unscoped reads must stay unscoped; see the note in the list below. */
+            'audit_logs' => 'integer',
             'customers' => 'integer',
             'order_refunds' => 'integer',
             /* P4-F131: `orders` joins this list because `orderRowSurvived()` reads it rawly with
@@ -1814,6 +1838,33 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             // deleted, because the reason it was a false positive is the same reason the handler
             // that produced it could not be made correct in place:
             //
+            /* J30 / P06-SUPPORT (2026-11-30). `audit_logs` joins this list because
+               `SupportAccessGapReport` reads it rawly, TWICE, with no `store_id` predicate --
+               deliberately, and a predicate here would BREAK the measurement rather than tighten
+               it. Two independent reasons, both measured:
+
+               1. THE FIGURE IS THE PLATFORM'S BY DEFINITION. The command is `support:access-gap`,
+                  whose own description reads "Read-only count of support access taken without
+                  merchant consent (J30: measure before enforcing)". The owner's J30 decision was
+                  *measure first, then enforce*, so a count that spanned only one tenant would
+                  answer a different question than the one the decision asked.
+
+               2. THE COLUMN IS NULLABLE WITH MEANING, which is the sharper reason.
+                  `AuditAttribution::storeFor()` gives the operator `null` rather than a fabricated
+                  tenant when the action carries no store-bearing subject, and the console, a queue
+                  job and a storefront request all resolve `null` too. That class exists BECAUSE
+                  `getCurrentStore()` used to file every operator action under store 1. So
+                  `where('store_id', ...)` would silently DROP every null-attributed row -- exactly
+                  the platform-wide operator population this report counts -- and the report would
+                  then read "fewer violations" rather than "I filtered some out". A predicate here
+                  makes the instrument lie in the direction that hides the finding.
+
+               Read-only, console-only, reached by no HTTP route and no authenticated principal.
+               That last property is ASSERTED below rather than written down -- the same control
+               the independent review asked for on the Zid bucket, and for the same reason: the
+               first version of that comment asserted a schedule that did not exist. */
+            'audit_logs' => 2,
+
             // `customers` -- NOT a tenancy finding, and this note is a CORRECTION of what was
             // first written here. The first version of this comment called it "the one that
             // matters most" on the reasoning that Customer is now an allowlisted Eloquent model
@@ -1972,6 +2023,31 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             . '`store_id` predicate changed. Each statement here is an unconstrained cross-tenant '
             . 'query that NO global scope can reach; the remedy is an explicit predicate at the '
             . 'call site, in files this workstream does not own.');
+
+        /*
+         * THE PROPERTY `audit_logs`'S ENTRY RESTS ON, ASSERTED RATHER THAN WRITTEN DOWN.
+         *
+         * Its note argues the two statements are not a cross-tenant exposure because the caller is
+         * not a tenant: both are inside a console command, reached by no HTTP route and no
+         * authenticated principal. If either ever appears in a controller, a middleware or a
+         * service reachable from a request, that argument stops being true at that moment -- and
+         * this fails, which is the correct outcome. Do NOT answer a failure here by adding a
+         * `store_id` predicate: reason 2 of the note above explains why that would hide rows
+         * rather than protect them.
+         */
+        $auditOutsideConsole = [];
+
+        foreach ($discriminatedSites['audit_logs'] ?? [] as $site) {
+            if (! str_starts_with($site, 'app/Console/Commands/')) {
+                $auditOutsideConsole[] = $site;
+            }
+        }
+
+        $this->assertSame([], $auditOutsideConsole, 'An unscoped raw `audit_logs` statement is no '
+            . 'longer inside a console command. The entry for it in the list above is justified '
+            . 'ONLY by the caller not being a tenant, so that justification must be re-read before '
+            . 'this assertion is changed -- and the remedy is not a `store_id` predicate, which '
+            . 'would drop the null-attributed operator rows the gap report exists to count.');
 
         $this->assertSame([
             // TABLES WITH A `store_id` COLUMN THAT IS NOT A STORE SYRIA TENANT DISCRIMINATOR.
