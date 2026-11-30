@@ -3,11 +3,39 @@
 namespace Tests;
 
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use Illuminate\Support\Facades\Storage;
 use Tests\Support\ComposerClassLoaderGuard;
 use Tests\Support\TestDatabaseGuard;
 
 abstract class TestCase extends BaseTestCase
 {
+    /**
+     * The disk whose PRODUCTION root is the repository working tree.
+     *
+     * `config/filesystems.php`: `'theme' => ['driver' => 'local', 'root' => base_path('')]`. Every
+     * upload the platform takes goes through it -- `Utility::upload_file()`,
+     * `keyWiseUpload_file()`, `jsonUpload_file()`, helper.php's `multi_upload_file()` -- with a
+     * `$path` their callers build as `uploads/<store id>`.
+     */
+    private const DISK_ROOTED_AT_THE_REPOSITORY = 'theme';
+
+    /**
+     * Set to true ONLY by a test whose subject reads or writes `base_path('uploads')` directly,
+     * outside the `Storage` facade, so that the disk and the files have to be the same tree.
+     *
+     * Such a test owns the consequence: it must remove in `tearDown()` whatever it and the handler
+     * it drives put there, pass or fail. The set of classes that declare it is ratcheted by
+     * `Tests\Unit\Ci\TestUploadsStayOutOfTheWorkingTreeTest::test_the_set_of_classes_that_keep_the_real_theme_disk_is_declared()`,
+     * so a new one is read rather than absorbed.
+     *
+     * ONE CLASS NEEDS IT, found by auditing every test that both carries a file and names
+     * `base_path()` (22 classes; the other 21 are unaffected because the readers and deleters of a
+     * stored upload -- `App\Services\StoredUpload`, `StoredPathPolicy` -- work on `base_path()` and
+     * `File::`, with the `Storage` facade nowhere in their path, so faking the disk cannot make
+     * them answer differently).
+     */
+    protected bool $usesTheRealThemeDisk = false;
+
     /**
      * DEFENCE IN DEPTH ONLY -- this is NOT the primary isolation control.
      *
@@ -60,5 +88,48 @@ abstract class TestCase extends BaseTestCase
         // because RefreshDatabase has rolled the add_on_managers rows back. It sits here only to
         // keep the isolation assertion above it first.
         ComposerClassLoaderGuard::forgetWorkdoMisses();
+
+        /*
+         * THE SUITE DOES NOT WRITE UPLOADS INTO THE CHECKOUT. Default-deny, for every test.
+         *
+         * MEASURED on a clean worktree, before this line existed:
+         *
+         *     php artisan test tests/Feature/Commerce/BackorderChoiceIsExplicitTest.php
+         *     git status --porcelain
+         *     ?? uploads/2/42_1796058860_cover.jpg          (six)
+         *     ?? uploads/uploads/2/14_1796058861_one.jpg    (six)
+         *
+         * Twelve real JPEGs from thirteen tests, every run, and nothing in that file is wrong: the
+         * `theme` disk's root IS the repository, so a product POST with an image writes into the
+         * checkout by DEFAULT and a test had to opt out to avoid it. Four hand sweeps across
+         * worktrees preceded anybody reading the mechanism, and `d55524d46` committed twelve of
+         * them through a `git add -A` (443 tracked files became 455; fixed forward in `bcb23ad2e`).
+         * A committed one fails the required CI job
+         * `.github/scripts/guard-no-new-root-uploads.sh`, because a file that EXISTS under the
+         * repository-root `uploads/` is served directly by the webserver with no application and no
+         * authorisation -- P1-OWN-10, owner decision 11.
+         *
+         * WHY IN THE BASE CLASS AND NOT IN THE TESTS THAT UPLOAD. A list of "tests that upload" is
+         * keyed on spelling, and CLAUDE.md records eight censuses that were short by the one
+         * spelling nobody thought of; this one would have to cover `UploadedFile::fake()`, a real
+         * `new UploadedFile`, a raw array, a route that fetches and resizes a remote image, and
+         * whatever the next surface does. The root of a disk is not a per-test decision at all --
+         * it is a property of the environment -- so it is set once, here, where no new test can
+         * forget it.
+         *
+         * `Tests\Support\MakesKycFixtures` states the opposite preference for the `kyc` disk, and
+         * it is right about that one: a test that ASSERTS ABOUT a disk's contents should show that
+         * it faked it. This disk is not asserted about by the tests that soil it; they do not know
+         * it exists.
+         *
+         * It is also idempotent with an explicit `Storage::fake('theme')` in a test's own setUp --
+         * twenty classes have one and they keep working -- because the fake replaces the resolved
+         * disk rather than mutating the configuration. `config/filesystems.php` IS NOT TOUCHED:
+         * production still writes where it writes, which is P1-OWN-10's subject and the owner's
+         * decision, not a side effect of cleaning the suite.
+         */
+        if (! $this->usesTheRealThemeDisk) {
+            Storage::fake(self::DISK_ROOTED_AT_THE_REPOSITORY);
+        }
     }
 }

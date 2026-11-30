@@ -34,6 +34,23 @@
 require __DIR__ . '/../vendor/autoload.php';
 
 use Tests\Support\TestDatabaseGuard;
+use Tests\Support\TestStorageIsolation;
+
+/**
+ * LAYER 0c -- THIS PROCESS GETS ITS OWN FAKE-DISK ROOTS.
+ *
+ * `Storage::fake()` roots at `storage/framework/testing/disks/<disk>`, shared by every PHPUnit
+ * process in this worktree, and empties it on each call. Two runs in one tree therefore clear each
+ * other's fixtures and the failure reads exactly like a regression (CLAUDE.md §3, `GAP-314`).
+ * `TestStorageIsolation` sets the framework's own `TEST_TOKEN`, which `Storage::fake()` appends to
+ * the root, so each process writes somewhere of its own. See that class for why it is $_SERVER
+ * only, and why no parallel-testing hook can fire off the back of it.
+ *
+ * Here rather than in Tests\TestCase because it is once per PROCESS, not once per test, and
+ * because the shutdown handler that removes the directory must be registered before anything
+ * creates one.
+ */
+TestStorageIsolation::isolateFakeDisksPerProcess(dirname(__DIR__));
 
 $fail = static function (string $detail, ?string $connection, ?string $database): void {
     fwrite(STDERR, PHP_EOL . str_repeat('=', 78) . PHP_EOL);

@@ -58,6 +58,33 @@ class MerchantCategoryOwnershipTest extends SecurityTestCase
 {
     use RefreshDatabase;
 
+    /**
+     * THIS FILE KEEPS THE REAL `theme` DISK, AND THE REASON IS ONE ASSERTION IN IT.
+     *
+     * `Tests\TestCase::setUp()` fakes that disk for every test, because its production root is the
+     * repository working tree (`config/filesystems.php`), so a product or category upload driven by
+     * a test lands in the checkout -- twelve real JPEGs per run of one Commerce file, and twelve
+     * committed once by a `git add -A`.
+     *
+     * The audit that accompanied that change read every test class that both carries a file and
+     * names `base_path()` (22 of them) and found exactly ONE assertion the fake would make vacuous:
+     * the last one in `test_a_cross_store_update_with_an_image_unlinks_nothing_and_debits_nobody`,
+     * which reads `base_path('uploads/<store A id>')` through `snapshotOf()` to prove that the
+     * refused cross-store update did not leave the attacker's image in their OWN media tree. With
+     * the disk faked, `update()`'s upload goes elsewhere, nothing ever appears in that directory,
+     * and the assertion would hold whether or not `Utility::upload_file` ran before the refusal --
+     * which is the entire thing it was added to measure. Every other class is unaffected because the
+     * READERS and DELETERS of a stored upload (`App\Services\StoredUpload`, `StoredPathPolicy`) work
+     * on `base_path()` and `File::`, with the `Storage` facade nowhere in their path.
+     *
+     * So this class runs in the environment it was written for, and it already owns the consequence:
+     * `$uploadBaselines` is swept in `tearDown()` whatever the outcome -- see its own note, which
+     * records the leak that taught it -- which is why this file was never one of the ones leaving
+     * artefacts behind. Declared in
+     * `Tests\Unit\Ci\TestUploadsStayOutOfTheWorkingTreeTest::test_the_set_of_classes_that_keep_the_real_theme_disk_is_declared()`.
+     */
+    protected bool $usesTheRealThemeDisk = true;
+
     /** @var list<string> */
     private array $scratchFiles = [];
 
