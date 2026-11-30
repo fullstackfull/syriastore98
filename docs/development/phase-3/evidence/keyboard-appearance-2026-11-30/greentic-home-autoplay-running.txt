@@ -1,0 +1,50 @@
+Capturing the storefront surfaces through the Feature test...
+
+   PASS  Tests\Feature\Storefront\StorefrontKeyboardMeasurementTest
+  ✓ every measured surface is the surface the theme and the direction i… 3.56s  
+  ✓ every measured surface is the surface the theme and the direction i… 0.74s  
+  ✓ every measured surface is the surface the theme and the direction i… 1.03s  
+  ✓ every measured surface is the surface the theme and the direction i… 0.77s  
+  ✓ every measured surface is the surface the theme and the direction i… 1.18s  
+  ✓ every measured surface is the surface the theme and the direction i… 1.06s  
+
+  Tests:    6 passed (150 assertions)
+  Duration: 8.51s
+
+SS_SF_ONLY="home-greentic" -- NARROWED RUN. These figures are not the published set; re-run with the variable unset for that.
+
+2 captures. Self-test: off
+
+
+PER PAGE
+surface/theme/lang/appearance            dir  inj  tabbable stops  noInd weak offsc namel inver unre click  minRing
+home greentic/ar/light                  rtl  255  28       28     0     1    0     0     1     1    0      1.04:1
+home greentic/ar/dark                   rtl  255  28       28     0     1    0     0     1     1    0      2.47:1
+home greentic/en/light                  ltr  255  28       28     0     1    0     0     1     1    0      1.04:1
+home greentic/en/dark                   ltr  255  28       28     0     1    0     0     1     1    0      2.47:1
+
+WEAKINDICATOR — 4 finding(s), first 12:
+  home greentic/ar/light: input "إدخال البريد الإلكتروني" 1.04:1 — outline offset 2 drawn on the parent: ring 79,119,192 on rgb(57, 132, 60) = 1.04:1 (against the element it would read 1.04:1)
+  home greentic/ar/dark: input "إدخال البريد الإلكتروني" 2.47:1 — outline offset 2 drawn on the parent: ring 104,203,225 on rgb(57, 132, 60) = 2.47:1 (against the element it would read 7.60:1)
+  home greentic/en/light: input "enter email" 1.04:1 — outline offset 2 drawn on the parent: ring 79,119,192 on rgb(57, 132, 60) = 1.04:1 (against the element it would read 1.04:1)
+  home greentic/en/dark: input "enter email" 2.47:1 — outline offset 2 drawn on the parent: ring 104,203,225 on rgb(57, 132, 60) = 2.47:1 (against the element it would read 7.60:1)
+
+ORDER — 4 finding(s), first 12:
+  home greentic/ar/light:  — tab moved UP the page, from y=3094 to y=3041 [a "وسائل التواصل الاجتماعي" -> a "(555) 123-4567"]
+  home greentic/ar/dark:  — tab moved UP the page, from y=3094 to y=3041 [a "وسائل التواصل الاجتماعي" -> a "(555) 123-4567"]
+  home greentic/en/light:  — tab moved UP the page, from y=3094 to y=3041 [a "Social media" -> a "(555) 123-4567"]
+  home greentic/en/dark:  — tab moved UP the page, from y=3094 to y=3041 [a "Social media" -> a "(555) 123-4567"]
+
+UNREACHED — 4 finding(s), first 12:
+  home greentic/ar/light: div "Next slide"
+  home greentic/ar/dark: div "Next slide"
+  home greentic/en/light: div "Next slide"
+  home greentic/en/dark: div "Next slide"
+
+PER APPEARANCE
+  light  pages=2   stops=56    no-indicator=0    weak-indicator=2    offscreen=0    nameless=0    order-inversions=2    click-only=0    unreached=2    worst-ring=1.04:1
+  dark   pages=2   stops=56    no-indicator=0    weak-indicator=2    offscreen=0    nameless=0    order-inversions=2    click-only=0    unreached=2    worst-ring=2.47:1
+
+142 checks on 4 pages (2 appearances x 2 captures). 0 premise/structural failure(s), of which 0 are captures that did not re-theme. 12 off-origin request(s) aborted.
+FINDINGS  no-indicator=0  weak-indicator=4  offscreen-focus=0  nameless=0  order-inversions=4  click-only=0  unreached=4
+EXIT=1
