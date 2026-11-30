@@ -76,6 +76,38 @@ use Tests\Unit\Security\UnescapedOutputCensusTest;
  * A CONSEQUENCE WORTH THE OWNER'S ATTENTION, and it is not about a browser: because `apply()`
  * refuses a snapshot wholesale, a (store, theme) pair holding even one affected row **cannot
  * publish or roll back at all**. `blockedSnapshots` counts those pairs.
+ *
+ * ## THE ONE SENTENCE THIS LIMB PRODUCES, AND THE HANDOFF FOR IT
+ *
+ * `J43`'s `T` disposition currently reads **"refused at the writer"**. Nothing in `GAP-392` makes
+ * that unqualified form true, because the validator gates writes and never retro-validates, so it
+ * should read:
+ *
+ *     refused at the writer for writes made since the validator landed
+ *
+ * and 71 raw-print sites rest on the difference. It belongs in **TWO** places, neither of which is
+ * this lane's:
+ *
+ *   - `Tests\Unit\Security\UnescapedOutputCensusTest::DISPOSITIONS`, entry `T` -- the constant the
+ *     census asserts in both directions;
+ *   - `docs/security/J43-OUTPUT-ESCAPING-CENSUS.md`, which states the disposition to the owner, in
+ *     the `T` paragraph AND in the totals line near the top -- BOTH occurrences, or the unqualified
+ *     claim is still on the page the owner reads.
+ *
+ * The edit was made in this branch and then REVERTED on the integrator's instruction: the `J43`
+ * disposition-`M` lane is editing both files, and two lanes editing one census is how a
+ * contribution is lost at a merge. It is recorded here instead, and
+ * `ThemeSettingRetroSweepTest::test_the_time_bound_this_limb_establishes_is_recorded_with_its_handoff`
+ * asserts it stays recorded. **It is not applied, and this sweep does not pretend otherwise.**
+ *
+ * ## WHAT THIS FILE READS THAT IT DOES NOT OWN
+ *
+ * `rawPrintMap()` reads `UnescapedOutputCensusTest::INVENTORY` by REFLECTION -- a read, never an
+ * edit -- because a second list of "settings printed raw" would drift from the census the claim
+ * rests on. That couples this sweep to a file another lane is changing: a change to the `T` entries
+ * moves `$map['sites']` and the reachability figures, and a change to the `M` entries does not.
+ * Reading the census is still right; duplicating it would be a second source of truth, which is the
+ * failure this instrument exists to avoid.
  */
 final class ThemeSettingRetroSweep
 {
@@ -94,6 +126,51 @@ final class ThemeSettingRetroSweep
     public const REACH_STOREFRONT_LEAF = 'storefront-raw: a repeater leaf of it is printed unescaped';
     public const REACH_PANEL_NAMED = 'panel-raw: printed unescaped in the merchant editor only';
     public const REACH_NOT_FOUND = 'no raw-print site found by this instrument';
+
+    /**
+     * WHICH OF `GAP-392`'S TWO EXPRESSION SHAPES A HANDLER FINDING IS, because the owner's row
+     * records two and one refusal reason covers both.
+     *
+     * The live rule is a UNION, so every one of these spellings comes back with the same sentence
+     * (*"contains an inline event handler attribute"*) and a count by reason cannot separate them.
+     * The attribution is therefore made by re-asking the question with the rule as it stood BEFORE
+     * each round:
+     *
+     *   round 0  `~<[a-z][^>]*\son[a-z]+\s*=~i`        -- what the rule was when `GAP-392` opened
+     *   round 1  separator `[\s/]`, old `[^>]*` segment -- shape 1 closed, shape 2 still open
+     *   live     read from the validator's own constant  -- both closed
+     *
+     * A value round 0 already refused PRE-DATES the finding. One round 1 refuses but round 0 does
+     * not is SHAPE 1, the solidus separator. One only the live rule refuses is SHAPE 2, the
+     * tag-internals segment that `[^>]*` could not cross.
+     *
+     * THE TWO HISTORICAL FORMS ARE HARD-CODED AND THAT IS NOT THE DRIFT THIS FILE AVOIDS ELSEWHERE:
+     * they are HISTORY, fixed by `GAP-392`'s row, and cannot go stale. The LIVE rule is still read
+     * out of the class, and `ThemeSettingRetroSweepTest` pins the attribution against it from both
+     * ends -- a shape-1 and a shape-2 sample the live rule refuses and round 0 admits -- so an edit
+     * to the live rule that made the attribution meaningless fails a test rather than quietly
+     * relabelling findings.
+     */
+    public const SHAPE_PRE_EXISTING = 'a handler shape the rule already refused before GAP-392';
+    public const SHAPE_SEPARATOR = 'GAP-392 shape 1: the solidus separator (round 1 closed it)';
+    public const SHAPE_TAG_INTERNALS = 'GAP-392 shape 2: a quoted `>` inside the tag (round 2 closed it)';
+    public const SHAPE_NOT_A_HANDLER = 'not a handler finding, so neither shape applies';
+    public const SHAPE_UNATTRIBUTED = 'a handler finding neither historical form explains';
+
+    /**
+     * THE ENGINE GAVE UP, SO NO SHAPE CAN BE ATTRIBUTED -- AND THAT IS NOT THE SAME ANSWER AS
+     * "not a handler finding". A value `checkFreeText()` failed closed on may well BE a handler;
+     * nothing measured which, and the historical expressions cannot decide it either. Reporting it
+     * under `SHAPE_NOT_A_HANDLER` would put it in the bucket that reads as reassuring, which is the
+     * fail-open this instrument exists to avoid in its other half.
+     */
+    public const SHAPE_UNDECIDABLE = 'the rule could not decide this value, so no shape is attributed';
+
+    /** The rule as it stood when `GAP-392` was opened. History; see the shape constants. */
+    private const ROUND_0_HANDLER = '~<[a-z][^>]*\son[a-z]+\s*=~i';
+
+    /** The rule after round 1 closed the separator and before round 2 closed the segment. */
+    private const ROUND_1_HANDLER = '~<[a-z][^>]*[\s/]on[a-z]+\s*=~i';
 
     /** How `ThemeSettingValidator::checkRepeater()` wraps a leaf's own refusal reason. */
     public const REPEATER_PREFIX = 'contains an entry that ';
@@ -302,7 +379,7 @@ final class ThemeSettingRetroSweep
     /**
      * One stored row, judged by the live rule.
      *
-     * @return array{refused: bool, reason: string|null, kind: string, reach: string, activeTheme: bool}
+     * @return array{refused: bool, reason: string|null, kind: string, shape: string, reach: string, activeTheme: bool, accepted: array<string, string>}
      */
     public function judge(mixed $storeId, ?string $theme, ?string $name, mixed $value): array
     {
@@ -314,20 +391,110 @@ final class ThemeSettingRetroSweep
          * but it would also let `canonicalise()`'s payload-level rules speak for a row that is not
          * the one being judged -- and the report needs a reason per row, not per save.
          */
+        /*
+         * A `try`/`catch` ROUND THIS WAS WRITTEN AND THEN REMOVED, AND THE REASON IS WORTH THE
+         * SENTENCE. `validate()` ends by calling `ThemePayload::canonicalise()`, which THROWS over
+         * `MAX_VALUE_BYTES`, and the stored column is `longtext` -- so a legacy value larger than
+         * the 256 KiB write ceiling is a row this corpus really can hold. Catching that and
+         * reporting it as a refusal LOOKED like the fix for a row landing in the unclassified
+         * bucket.
+         *
+         * IT WAS A FIX FOR A DEFECT THAT WAS NOT THERE, and a mutation found that out: with the
+         * catch narrowed to a class the exception is not, the over-ceiling test still PASSED. The
+         * measured reason is that `checkValue()` tests `strlen($string) > MAX_VALUE_BYTES` and
+         * RETURNS a reason of its own, several steps before `canonicalise()` is reached, so an
+         * over-ceiling row was always reported as a refusal and the catch never ran. The remaining
+         * throw paths in `canonicalise()` -- an empty name, a non-scalar value -- are not reachable
+         * from here either: an empty name has no declared type and is refused before it, and a
+         * non-scalar from a PDO row is a shape no driver produces.
+         *
+         * So the catch is gone. An unreached path that would have turned any throwable into a
+         * findings row is worse than none: `sweep()` already files a row it cannot judge in the
+         * unclassified bucket, under its own reason, which is the honest answer for a shape nobody
+         * anticipated. CLAUDE.md §2's rule, applied to a defence rather than to a fix -- a control
+         * no test can drive is not a control, and this one was asserting a sentence about itself.
+         */
         $errors = $this->validator->validate($theme, [$name => $value]);
         $reasons = $this->validator->errors();
-
         $reason = $reasons === [] ? null : (string) reset($reasons);
 
         return [
             'refused' => $reason !== null,
             'reason' => $reason,
             'kind' => $reason === null ? '' : $this->kindOf($reason),
+            'shape' => $reason === null ? self::SHAPE_NOT_A_HANDLER : self::shapeOf($reason, $value),
             'reach' => $this->reachOf($name),
             'activeTheme' => $theme !== ''
                 && ($this->activeThemeByStore[(int) $storeId] ?? null) === $theme,
             'accepted' => $errors,
         ];
+    }
+
+    /**
+     * The live event-handler rule's own pattern and reason, read from the validator's table.
+     *
+     * Found by its REASON rather than by its position: the table is ordered by nothing in
+     * particular and an index would be a line citation in another syntax.
+     *
+     * @return array{0: string, 1: string} pattern, reason
+     */
+    public static function liveHandlerRule(): array
+    {
+        foreach (self::markupReasons() as $pattern => $reason) {
+            if (str_contains($reason, 'inline event handler')) {
+                return [(string) $pattern, (string) $reason];
+            }
+        }
+
+        throw new \RuntimeException(
+            'the inline event-handler rule is no longer in ThemeSettingValidator::REFUSED_IN_FREE_TEXT '
+            . 'under a reason naming it, so GAP-392 shape attribution cannot be made. Fix the read '
+            . 'rather than reporting every handler finding as unattributed.');
+    }
+
+    /**
+     * Which of `GAP-392`'s two shapes this value is, or that it is not a handler finding at all.
+     *
+     * `preg_match()`'s third outcome is respected here too: a value the engine gives up on cannot
+     * be attributed, and saying so is the honest answer. It is already counted as undecidable.
+     */
+    public static function shapeOf(string $reason, mixed $value): string
+    {
+        [$live, $liveReason] = self::liveHandlerRule();
+
+        $inner = str_starts_with($reason, self::REPEATER_PREFIX)
+            ? substr($reason, strlen(self::REPEATER_PREFIX))
+            : $reason;
+
+        if ($inner === ThemeSettingValidator::ENGINE_GAVE_UP) {
+            return self::SHAPE_UNDECIDABLE;
+        }
+
+        if ($inner !== $liveReason) {
+            return self::SHAPE_NOT_A_HANDLER;
+        }
+
+        $text = is_scalar($value) ? (string) $value : '';
+
+        $round0 = @preg_match(self::ROUND_0_HANDLER, $text);
+        $round1 = @preg_match(self::ROUND_1_HANDLER, $text);
+
+        if ($round0 === 1) {
+            return self::SHAPE_PRE_EXISTING;
+        }
+
+        if ($round1 === 1) {
+            return self::SHAPE_SEPARATOR;
+        }
+
+        /* The engine gave up on one of the historical forms, so neither can rule a shape out. */
+        if ($round0 === false || $round1 === false) {
+            return self::SHAPE_UNATTRIBUTED;
+        }
+
+        return @preg_match($live, $text) === 1
+            ? self::SHAPE_TAG_INTERNALS
+            : self::SHAPE_UNATTRIBUTED;
     }
 
     private function kindOf(string $reason): string
@@ -372,7 +539,7 @@ final class ThemeSettingRetroSweep
      * The whole corpus, swept.
      *
      * @param  iterable<array<string, mixed>|\ArrayAccess<string, mixed>>  $rows
-     * @return array{rows: int, refused: int, byKind: array<string, int>, byReason: array<string, int>, byReach: array<string, int>, onActiveTheme: int, findings: list<array<string, mixed>>, blockedSnapshots: array<string, int>, errors: list<string>, map: array<string, mixed>}
+     * @return array{rows: int, refused: int, byKind: array<string, int>, byReason: array<string, int>, byReach: array<string, int>, byShape: array<string, int>, byStore: array<string, int>, bySetting: array<string, int>, onActiveTheme: int, findings: list<array<string, mixed>>, blockedSnapshots: array<string, int>, errors: list<string>, map: array<string, mixed>, latch: string}
      */
     public function sweep(iterable $rows): array
     {
@@ -387,11 +554,15 @@ final class ThemeSettingRetroSweep
                 self::REACH_PANEL_NAMED => 0,
                 self::REACH_NOT_FOUND => 0,
             ],
+            'byShape' => [],
+            'byStore' => [],
+            'bySetting' => [],
             'onActiveTheme' => 0,
             'findings' => [],
             'blockedSnapshots' => [],
             'errors' => [],
             'map' => $this->map,
+            'latch' => '(no corpus handle was given to this sweep)',
         ];
 
         foreach ($rows as $row) {
@@ -431,6 +602,9 @@ final class ThemeSettingRetroSweep
             $report['byReason'][(string) $verdict['reason']] =
                 ($report['byReason'][(string) $verdict['reason']] ?? 0) + 1;
             $report['byReach'][$verdict['reach']]++;
+            $report['byShape'][$verdict['shape']] = ($report['byShape'][$verdict['shape']] ?? 0) + 1;
+            $report['byStore'][(string) $storeId] = ($report['byStore'][(string) $storeId] ?? 0) + 1;
+            $report['bySetting'][(string) $name] = ($report['bySetting'][(string) $name] ?? 0) + 1;
 
             if ($verdict['activeTheme']) {
                 $report['onActiveTheme']++;
@@ -447,6 +621,7 @@ final class ThemeSettingRetroSweep
                 'bytes' => strlen(is_scalar($value) ? (string) $value : ''),
                 'reason' => (string) $verdict['reason'],
                 'kind' => $verdict['kind'],
+                'shape' => $verdict['shape'],
                 'reach' => $verdict['reach'],
                 'activeTheme' => $verdict['activeTheme'],
                 'excerpt' => self::excerpt($value),
@@ -454,9 +629,195 @@ final class ThemeSettingRetroSweep
         }
 
         arsort($report['byReason']);
+        arsort($report['byShape']);
+        arsort($report['bySetting']);
+        ksort($report['byStore']);
         ksort($report['blockedSnapshots']);
 
         return $report;
+    }
+
+    /**
+     * The whole corpus, swept through a handle that cannot write.
+     *
+     * This is the only entry point the instrument uses, and it exists so that the sweep's own report
+     * can state WHICH read-only control was holding the connection while it ran, in that control's
+     * own words, rather than the script asserting it alongside.
+     *
+     * @return array<string, mixed>
+     */
+    public function sweepCorpus(ReadOnlyPdoConnection $corpus, string $table = 'theme_customizes'): array
+    {
+        /*
+         * THE TABLE NAME IS NOT INTERPOLATED FROM ANYTHING A CALLER TYPES AT RUN TIME. It is an
+         * identifier, so it cannot be bound -- and `sprintf`, `implode` and a bare variable are
+         * each a concatenation shape a census keyed on `'literal' . $var` does not see (CLAUDE.md
+         * §1). So it is checked against the one shape an identifier may have before it is used.
+         */
+        if (preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $table) !== 1) {
+            throw new \InvalidArgumentException(
+                "'{$table}' is not a bare table identifier, and this sweep will not build a "
+                . 'statement out of anything else.');
+        }
+
+        $report = $this->sweep($corpus->each(
+            'SELECT id, store_id, theme_id, name, value FROM ' . $table . ' ORDER BY id'
+        ));
+
+        $report['latch'] = $corpus->latch();
+
+        return $report;
+    }
+
+    /**
+     * The report, for a person to act on.
+     *
+     * COUNTS, NEVER PERCENTAGES, and never a sample presented as a total: the findings section says
+     * how many of how many it is printing, every time, including when those two numbers are equal.
+     * CLAUDE.md §7 -- four completeness claims in this project have described a subset as the whole.
+     *
+     * THE SECTIONS THE OWNER DECIDES ON ARE THE ONES THAT ARE PRINTED EVEN WHEN THEY ARE EMPTY:
+     * the unclassified bucket, the blind spots and the read-only control. A section that disappears
+     * when it is zero reads as a clean bill of health, and it is not one.
+     *
+     * @param  array<string, mixed>  $report  as `sweep()` returns it
+     */
+    public static function render(array $report, int $findingLimit = 50): string
+    {
+        $out = [];
+        $out[] = 'GAP-392 RETRO-VALIDATION SWEEP -- REPORT ONLY, NOTHING WAS WRITTEN';
+        $out[] = str_repeat('=', 97);
+        $out[] = '';
+        $out[] = 'The question: of the theme settings ALREADY STORED, which would the CURRENT';
+        $out[] = 'ThemeSettingValidator refuse? The validator gates WRITES and never retro-validates, so';
+        $out[] = 'J43\'s `T` disposition is true of writes made since it landed and is unmeasured on any';
+        $out[] = 'database that predates it. This is the measurement, and it is not a remediation: the';
+        $out[] = 'owner chose report-only and a migration is a decision they have not taken.';
+        $out[] = '';
+        $out[] = 'read-only control on the corpus handle : ' . (string) ($report['latch'] ?? '(not stated)');
+        $out[] = '';
+        $out[] = 'ROWS';
+        $out[] = sprintf('  rows read                  %d', (int) $report['rows']);
+        $out[] = sprintf('  rows the rule would refuse  %d', (int) $report['refused']);
+        $out[] = sprintf('  rows it could not judge     %d   <- not clean and not refused; its own outcome',
+            count((array) $report['errors']));
+        $out[] = sprintf('  rows on the store\'s ACTIVE theme  %d   (a row on another theme is stored, never rendered)',
+            (int) $report['onActiveTheme']);
+        $out[] = '';
+
+        $out[] = 'BY KIND -- "would be refused" is not the same question as "is dangerous"';
+        foreach ((array) $report['byKind'] as $kind => $count) {
+            $out[] = sprintf('  %-14s %d', $kind, (int) $count);
+        }
+        $out[] = '';
+
+        $out[] = 'BY REASON -- the validator\'s own sentences, not this instrument\'s';
+        $out = array_merge($out, self::block((array) $report['byReason'], '(none)'));
+        $out[] = '';
+
+        $out[] = 'BY GAP-392 EXPRESSION SHAPE -- one refusal reason covers both, so they are re-asked';
+        $out[] = 'of the rule as it stood before each round. See ThemeSettingRetroSweep::shapeOf().';
+        $out = array_merge($out, self::block((array) $report['byShape'], '(no handler findings)'));
+        $out[] = '';
+
+        $out[] = 'BY REACH -- where the value is PRINTED, per the J43 census\'s own `T` entries';
+        $out = array_merge($out, self::block((array) $report['byReach'], '(none)'));
+        $out[] = '  "' . self::REACH_NOT_FOUND . '" is the absence of a FINDING, never the presence of';
+        $out[] = '  safety: the computed-subscript sites below are why.';
+        $out[] = '';
+
+        $out[] = 'BY STORE -- store_id => affected rows';
+        $out = array_merge($out, self::block((array) $report['byStore'], '(none)'));
+        $out[] = '';
+
+        $out[] = 'BY SETTING KEY -- name => affected rows';
+        $out = array_merge($out, self::block((array) $report['bySetting'], '(none)'));
+        $out[] = '';
+
+        $out[] = '(store, theme) PAIRS THAT CANNOT PUBLISH OR ROLL BACK AT ALL';
+        $out[] = '  ThemePublishingService::apply() re-validates a whole snapshot and refuses it entirely';
+        $out[] = '  if any value fails, so one affected row blocks the pair.';
+        $out = array_merge($out, self::block((array) $report['blockedSnapshots'], '(none)'));
+        $out[] = '';
+
+        $out[] = 'WHAT THIS INSTRUMENT COULD NOT CLASSIFY -- printed even when empty';
+        $errors = (array) $report['errors'];
+        if ($errors === []) {
+            $out[] = '  (no row raised while being judged)';
+        } else {
+            foreach ($errors as $error) {
+                $out[] = '  ' . (string) $error;
+            }
+        }
+        $out[] = '';
+
+        $map = (array) ($report['map'] ?? []);
+        $out[] = 'THE REACHABILITY MAP\'S OWN BLIND SPOTS -- printed even when empty';
+        $out[] = sprintf('  J43 `T` sites read: %d', (int) ($map['sites'] ?? 0));
+        $out[] = '  computed subscripts (the name is assembled at render time, so no setting can be';
+        $out[] = '  named for these sites):';
+        foreach (((array) ($map['computedSubscriptSites'] ?? [])) ?: ['(none)'] as $site) {
+            $out[] = '    ' . (string) $site;
+        }
+        $out[] = '  loop or object leaves whose source could not be traced to a setting:';
+        foreach (((array) ($map['unresolvedLeafSites'] ?? [])) ?: ['(none)'] as $site) {
+            $out[] = '    ' . (string) $site;
+        }
+        $out[] = '';
+
+        $findings = (array) $report['findings'];
+        $out[] = sprintf('FINDINGS -- printing %d of %d', min($findingLimit, count($findings)), count($findings));
+        if ($findings === []) {
+            $out[] = '  (none)';
+        }
+
+        foreach (array_slice($findings, 0, $findingLimit) as $finding) {
+            $out[] = sprintf('  store %s / theme %s / %s  (%s bytes)%s',
+                (string) ($finding['store_id'] ?? '?'),
+                (string) ($finding['theme_id'] ?? '?'),
+                (string) ($finding['name'] ?? '?'),
+                (string) ($finding['bytes'] ?? '?'),
+                ($finding['activeTheme'] ?? false) ? '  [ACTIVE THEME]' : '');
+            $out[] = '      reason : ' . (string) ($finding['reason'] ?? '');
+            $out[] = '      kind   : ' . (string) ($finding['kind'] ?? '');
+            $out[] = '      shape  : ' . (string) ($finding['shape'] ?? '');
+            $out[] = '      reach  : ' . (string) ($finding['reach'] ?? '');
+            $out[] = '      value  : ' . (string) ($finding['excerpt'] ?? '');
+        }
+
+        if (count($findings) > $findingLimit) {
+            $out[] = sprintf('  ... %d further findings not printed. The COUNTS above are over all %d.',
+                count($findings) - $findingLimit, count($findings));
+        }
+
+        $out[] = '';
+        $out[] = 'WHAT THIS REPORT DOES NOT SAY. It is a statement about the database it was pointed at and';
+        $out[] = 'about nothing else. A sweep that has not read a given corpus makes no claim about that';
+        $out[] = 'corpus, and a zero here is evidence only about the rows above.';
+        $out[] = '';
+
+        return implode("\n", $out) . "\n";
+    }
+
+    /**
+     * One `label => count` block, or a stated placeholder when it is empty.
+     *
+     * @param  array<string, int>  $counts
+     * @return list<string>
+     */
+    private static function block(array $counts, string $whenEmpty): array
+    {
+        if ($counts === []) {
+            return ['  ' . $whenEmpty];
+        }
+
+        $lines = [];
+
+        foreach ($counts as $label => $count) {
+            $lines[] = sprintf('  %6d  %s', (int) $count, (string) $label);
+        }
+
+        return $lines;
     }
 
     /**
