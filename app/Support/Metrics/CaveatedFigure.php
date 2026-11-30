@@ -223,6 +223,51 @@ final class CaveatedFigure implements ArrayAccess, JsonSerializable
             }
         }
 
+        /*
+         * A BLOCKED FIGURE MAY NOT CARRY A NUMBER. P05-04, and it is the owner's instruction rather
+         * than engineering's taste: section 9 is BLOCKED, not qualified, and `MetricCaveat::BLOCKING`
+         * holds it because "Review P4-F134 and P4-F135 before using coupon-redemption records as
+         * authoritative data".
+         *
+         * MEASURED BEFORE THIS GUARD EXISTED, by rendering the real components: a blocking caveat
+         * beside a value produced byte-for-byte the markup of a trustworthy tile -- the value span,
+         * the period, and the disqualification as ONE muted `.ss-stat__hint` sentence among however
+         * many the figure carried. And `isAuthoritative()` had no consumer anywhere outside this
+         * namespace to notice: not a view, not an export, not a mail. So the flag that separates
+         * "qualified" from "must not be presented as fact" was computed and read by nobody.
+         *
+         * `MerchantAnalyticsFigures::redemptions()` already withholds the number for this caveat and
+         * argues the case in its own docblock -- "A merchant who is shown a figure and a sentence
+         * saying it cannot be trusted will read the figure." That was right, and it was a PER-VIEW
+         * decision, which is the exact failure mode this class exists to abolish: a per-view caveat
+         * is one somebody forgets on the next view, and the next surface to show a coupon figure
+         * would have had to remember it unaided.
+         *
+         * IT REFUSES THE NUMBER, NOT THE CAVEAT. `value === null` is the audited honest state --
+         * `<x-ss.stat>` renders it as `Not available` in `.ss-stat--unavailable`'s smaller,
+         * non-figure weight so it cannot read as a zero -- and the caveat KEYS survive it, so an
+         * export or a gate can still see the figure is blocked and by what. `statedAs` cannot buy
+         * the number either: re-wording the blocking caveat into a reassuring sentence while
+         * printing the figure is the worst reachable state of this mechanism.
+         *
+         * A SET'S DISCLOSURE IS UNAFFECTED: `forFigures()` has no value by construction.
+         *
+         * It decides nothing reserved to D1/D2 and adds no predicate: a figure that was never
+         * allowed to be presented as fact simply stops being presented as one.
+         */
+        if ($value !== null && ! $authoritative) {
+            $blocking = array_values(array_filter(
+                $caveats,
+                static fn (string $caveat): bool => MetricCaveat::exists($caveat) && MetricCaveat::isBlocking($caveat)
+            ));
+
+            throw new InvalidArgumentException(
+                'This figure carries a BLOCKING caveat (' . ($blocking === [] ? 'unspecified' : implode(', ', $blocking))
+                . ') and may not be presented as a number: pass null as the value and say why in $meaning, '
+                . 'which renders as the honest "Not available" state. Carried: ' . implode(', ', $caveats) . '.'
+            );
+        }
+
         return new self(
             $value,
             $period,
