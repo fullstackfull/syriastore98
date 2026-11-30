@@ -1034,11 +1034,35 @@ class OperatorPlanDeletionApprovalTest extends SecurityTestCase
      * the router, so the collection is restored by hand in a `finally` — a leaked route would
      * make the census above fail in whichever ORDER PHPUnit happened to run them, which is the
      * shape of a harness defect that reads as a real finding.
+     *
+     * ─────────────────────────────────────────────────────────────────────────────────────────
+     *  AND THE FIRST DRAFT OF THAT RESTORE WAS A NO-OP. MEASURED, not reasoned about.
+     * ─────────────────────────────────────────────────────────────────────────────────────────
+     *
+     * `$before = Route::getRoutes()` hands back the LIVE collection object, not a copy, so
+     * `Route::post()` mutates the very thing being held as the snapshot and
+     * `Route::setRoutes($before)` then restores the mutated state. Driven directly against a
+     * booted application: 1490 routes, add one, restore, **1491** — and `probe/leak-a` was still
+     * in the table. So the sentence above was false about its own code, and the defect it
+     * describes was the defect it had: `PlatformOperatorOnlyPrincipalTest` would have measured a
+     * blast radius of 58 against its declared 57, and
+     * `HostUtilityCensusPopulationTest` an undeclared operator route — both reading as findings
+     * about the application in whichever process PHPUnit put them.
+     *
+     * `clone` fixes it because `RouteCollection`'s state is plain PHP ARRAYS, which copy by
+     * value on a shallow clone: same probe, 1491 → restore → **1491 and no probe route**. The
+     * `Route` objects inside are shared, which is correct — nothing here mutates one.
+     *
+     * AND THE RESTORE IS NOW ASSERTED, in this case, rather than trusted. A restore that stops
+     * working must fail HERE, where the reason is one line away, and not in another file's
+     * census where it reads as a real change to the operator surface.
      */
     #[Test]
     public function test_the_census_reports_a_newly_added_operator_route_as_undeclared(): void
     {
-        $before = \Illuminate\Support\Facades\Route::getRoutes();
+        /* A CLONE, not the live collection — see the docblock. `getRoutes()` returns the object
+           `Route::post()` is about to mutate, so holding it is holding nothing. */
+        $before = clone \Illuminate\Support\Facades\Route::getRoutes();
 
         $this->assertNotContains(
             'App\Http\Controllers\PlanController@edit',
@@ -1078,7 +1102,20 @@ class OperatorPlanDeletionApprovalTest extends SecurityTestCase
             );
         } finally {
             \Illuminate\Support\Facades\Route::setRoutes($before);
+            \Illuminate\Support\Facades\Route::getRoutes()->refreshActionLookups();
         }
+
+        $this->assertNotContains(
+            'App\\Http\\Controllers\\PlanController@edit',
+            $this->gatedOperatorHandlers(),
+            'THE PROBE ROUTE LEAKED. It is still on the operator surface after this case, so '
+            . 'every census in this process now measures one route too many — '
+            . '`PlatformOperatorOnlyPrincipalTest` reads a blast radius of 58 against its '
+            . 'declared 57, and `HostUtilityCensusPopulationTest` reads an undeclared operator '
+            . 'route. Both would read as findings about the application and neither would be. '
+            . 'The restore must take a CLONE: `Route::getRoutes()` returns the live object that '
+            . '`Route::post()` mutates, so restoring it restores the mutation.'
+        );
     }
 
     /** @return list<string> distinct handler names of every route carrying `PlatformOperatorOnly` */

@@ -267,6 +267,18 @@ real `PlatformOperatorOnly` at runtime and asserts the census then reports it un
 the route collection in a `finally` — a leaked route would redden the census above in whichever
 order PHPUnit happened to run the two, which is a harness defect that reads as a real finding.
 
+**AND THAT CASE'S OWN RESTORE WAS A NO-OP WHEN IT WAS FIRST COMMITTED.** Measured against a
+booted application rather than reasoned about: `Route::getRoutes()` returns the **live**
+collection, so holding it as a snapshot and calling `Route::setRoutes()` on it restores the
+mutation — 1490 routes, add one, restore, **1491**, with the probe route still on the operator
+surface. The docblock describing the hazard had the hazard. A leaked operator route would have
+made `PlatformOperatorOnlyPrincipalTest` read a blast radius of **58** against its declared 57
+and `HostUtilityCensusPopulationTest` read an **undeclared operator route** — two findings about
+the application that would both have been this file's fault, in whichever process PHPUnit put
+them. `clone` fixes it because `RouteCollection`'s state is plain arrays, which copy by value on
+a shallow clone; the restore is now **asserted** in the same case, and mutation 31 is aimed at
+the harness rather than the application for that reason.
+
 **One blind spot of keying on the handler is closed rather than stated:** every closure route
 reports its action name as the single string `Closure`, so a third closure on the operator surface
 would inherit the existing disposition and land silently. There are two (the `zid` diagnostics) and
@@ -291,7 +303,7 @@ now been run:
 | `tests/Unit/Security` + `TranslationFileIntegrityTest` | **271 passed, 1 skipped** |
 | `tests/Feature/Saas` | **238 passed** |
 | `PlatformOperatorOnlyPrincipalTest`, `HostUtilityCensusPopulationTest` | **passed** |
-| `mutate-iam003.py` | **30 mutations, 30 CAUGHT, 0 survived** |
+| `mutate-iam003.py` | **31 mutations, 31 CAUGHT, 0 survived** |
 
 **Two harness lessons were produced by the mutation run itself**, and both were reported by
 `mutate.py`'s own guard as *"anchor x0 — NOT APPLIED, proves nothing"* rather than as survivors,

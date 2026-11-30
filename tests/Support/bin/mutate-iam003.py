@@ -82,6 +82,15 @@ forged row, and a replayed approval.
         `actions` entry's label key so `labelFor()` falls back to the raw action key, which this
         screen prints where a label goes.
 
+  31.   THE PROBE ROUTE DOES NOT LEAK, and this is the one mutation aimed at the HARNESS rather
+        than at the application -- deliberately, because the leak was real. `Route::getRoutes()`
+        returns the LIVE collection, so holding it as a snapshot and restoring it restores the
+        mutation: measured at 1490 routes -> add one -> restore -> 1491, with the probe route
+        still on the operator surface. A leaked operator route makes
+        `PlatformOperatorOnlyPrincipalTest` read a blast radius of 58 against its declared 57 and
+        `HostUtilityCensusPopulationTest` read an undeclared operator route -- two findings about
+        the application that would both have been this file's fault.
+
 Run: `python3 tests/Support/bin/mutate-iam003.py` from the repository root.
 """
 
@@ -399,6 +408,14 @@ MUTATIONS = [
         new="            'labelXX' => 'Delete a subscription plan',",
         test_file=DELETE_TEST,
         filter='test_a_pending_plan_deletion_renders_translated_in_both_directions',
+    ),
+    Mutation(
+        name="31. the probe route's restore holds the LIVE collection instead of a clone (it leaks)",
+        path=DELETE_TEST,
+        old='        $before = clone \\Illuminate\\Support\\Facades\\Route::getRoutes();',
+        new='        $before = \\Illuminate\\Support\\Facades\\Route::getRoutes();',
+        test_file=DELETE_TEST,
+        filter='test_the_census_reports_a_newly_added_operator_route_as_undeclared',
     ),
 ]
 
