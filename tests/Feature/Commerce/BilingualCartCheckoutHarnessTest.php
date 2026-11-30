@@ -156,6 +156,32 @@ use Tests\Feature\Security\SecurityTestCase;
  * `test_no_workdo_module_is_loaded_so_these_are_the_first_party_cart_paths` asserts that premise
  * rather than leaving it implicit, because a module silently loading would change which code the
  * rest of the file measures.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * THE ONE GAP THIS FILE NAMED FOR ITSELF IS NOW CLOSED BY A SECOND HARNESS (2026-11-30).
+ *
+ * `GAP-128`'s remaining entry, verbatim: *"no rendered-browser capture, so **visual** RTL
+ * correctness is not measured — only `dir`, `lang` and string content — which matters because the
+ * storefront loads the runtime Tailwind JIT CDN."* That is now
+ * `tests/Support/bin/measure-bilingual-cart-checkout-live.cjs`, with its server half
+ * `render-bilingual-cart-checkout.php`. It is a script and not a test case deliberately: it needs
+ * Chromium, and a conditionally-skipped test would break the declared known-outcome set.
+ *
+ * MEASURED, 12 configurations (cart and checkout x ar/en x light, dark-by-attribute and
+ * dark-by-OS-preference), `APP_DEBUG=false` with `.phpdebugbar` excluded by ancestor:
+ *
+ *     direction  the DOM-first child of a laid-out basket row is RIGHT of the DOM-last in all six
+ *                Arabic runs and LEFT in all six English runs — geometry, not the attribute
+ *     contrast   26 (cart) and 44 (checkout) text nodes measured per run against their COMPOSITED
+ *                backdrop; 0 below the WCAG 1.4.3 floor
+ *     premises   the design-system stylesheet really loaded, and the basket really rendered (60
+ *                and 48 elements), neither of which this file can see
+ *
+ * The complements are deliberate and neither is sufficient alone: this file reads the LANGUAGE of
+ * what is printed, which a browser harness cannot judge, and it drives all FOUR layouts; the
+ * browser harness reads the PAINT and the LAYOUT of one theme, which no response assertion can
+ * reach. The script's `--self-test` corrupts the capture once per detector and refuses to report
+ * anything if a detector fails to notice.
  */
 class BilingualCartCheckoutHarnessTest extends SecurityTestCase
 {
