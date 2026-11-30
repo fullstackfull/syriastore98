@@ -198,8 +198,8 @@ against a pre-reorganization original.
 | status | count |
 |---|---|
 | VERIFIED COMPLETE | **183** |
-| PARTIALLY IMPLEMENTED | **120** |
-| NOT IMPLEMENTED | **9** |
+| PARTIALLY IMPLEMENTED | **122** |
+| NOT IMPLEMENTED | **7** |
 | IMPLEMENTED - VERIFICATION INCOMPLETE | **26** |
 | OWNER-APPROVED DEFERRED | **17** |
 | OWNER DECISION REQUIRED | **13** |
@@ -5135,7 +5135,7 @@ carries a caveat today", and as of P5-10 two do.)*
 
 ### `P05-11` — P5-9 Loyalty
 
-**Status: NOT IMPLEMENTED**
+**Status: PARTIALLY IMPLEMENTED** *(corrected 2026-11-30: the metric and the merchant surface shipped 2026-11-29, which is what the Gap line asked for)*
 
 - **Requirement (original wording / faithful reference):** "loyalty" is named in the owner-derived Phase 05 scope in two places: CLAUDE.md §4 ("campaigns, loyalty, reports and trustworthy analytics") and the plan's own scope statement ("...coupon and promotion analytics, loyalty, retention, marketing performance..."). PHASE-04-FINAL-REPORT.md §8 repeats it: "Phase 05 is Marketing & Analytics ... campaigns, loyalty, reports and trustworthy analytics."
 - **Source:** `CLAUDE.md §4; docs/development/phase-5/PHASE-05-EXECUTION-PLAN.md §5; docs/development/phase-4/PHASE-04-FINAL-REPORT.md §8`
@@ -5839,7 +5839,7 @@ carries a caveat today", and as of P5-10 two do.)*
 
 ### `SUPPORT-002` — SUPPORT. Merchant support
 
-**Status: NOT IMPLEMENTED**
+**Status: PARTIALLY IMPLEMENTED** *(corrected 2026-11-30 — this row read NOT IMPLEMENTED against a substantially built requirement; see Actual behaviour)*
 
 - **Requirement (original wording / faithful reference):** «مساعدة سياقية وإعلانات للويب وFlutter.» — *Contextual help and announcements, for web and Flutter*. **Per-id text is derivable** (the family's text count equals its id count); the id-to-bullet pairing is the register's ordered reading.
 - **Source:** `docs/development/master-plan/DECISION-ID-REGISTER.md §2, the SUPPORT table, row 2; carried as GAP-176`
@@ -5848,9 +5848,10 @@ carries a caveat today", and as of P5-10 two do.)*
 - **Actual behaviour:** **ABSENT on both halves, and I re-measured the load-bearing half in this pass.** `GAP-176` records no announcement table, model, route or view and no contextual-help system. The claim that decides the Flutter half is that `routes/api.php` carries no ticket or help endpoint at all: measured here, a case-insensitive search of `routes/api.php` for `ticket`, `help`, `announce` and `faq` returns **zero** matches. **So the Flutter half has no surface to reach parity with** — this is not a parity defect, it is an absent capability on both clients. The requirement names both explicitly («للويب وFlutter»), so a web-only announcement system would satisfy half of it.
 - **Implementation:** None. Nothing implements either clause.
 - **Evidence:** `GAP-176` in `MASTER-PLAN-GAP-REGISTER.md`; `routes/api.php` searched in this pass (0 matches for `ticket|help|announce|faq`)
-- **Gap:** **(a) Missing functionality:** the whole requirement, both clauses, both clients. An announcement system needs a new table, which CLAUDE.md §2 makes an owner escalation. **(b) Owner decision:** the migration, and what "contextual" is to mean — the recovered text is one line and does not say. **(c) Missing verification:** not applicable; there is nothing to verify. **(d) Human acceptance:** not applicable. **This is NOT recorded as OWNER-APPROVED DEFERRED:** no owner decision defers it, and per CLAUDE.md §4.1 an engineering report deferring something is not one.
-- **Responsible:** owner (scope and the migration), then Phase 06
-- **Next action:** Scope the announcement and contextual-help surfaces with the owner, web and Flutter together, and note that Flutter parity needs API endpoints that do not exist yet.
+- **THIS ROW WAS FACTUALLY FALSE UNTIL 2026-11-30, in the direction that understates delivery.** It read *"(a) Missing functionality: the whole requirement, both clauses, both clients"* and *"(c) Missing verification: not applicable; there is nothing to verify"*. **Both clauses are built on both clients.** Measured on the integrated tree: contextual help is `app/Support/Help/ContextualHelp.php` + `resources/views/help/index.blade.php` + 2 `merchant.help` route declarations + the `x-ss.contextual-help-link` header control; announcements are `app/Http/Controllers/MerchantAnnouncementController.php` + `app/Support/Help/MerchantAnnouncements.php` + `resources/views/announcements/index.blade.php` + 3 `merchant.announcements` declarations + the `x-ss.announcements-link` header control; **the migration exists** (`2026_11_26_000300_create_platform_maintenance_announcements_table.php`); five test files cover them; and the Flutter half is `lib/view/screen/announcement_screen/announcement_screen.dart` with `test/controllers/announcement_help_sheet_reopen_test.dart`. **This is the SEVENTH instance of the absent-versus-present inversion `CLAUDE.md` §4.1 records** (`EX-010`, `GAP-195`…`GAP-199`, `GAP-197`), and the first in which the error understated rather than overstated what exists — a reader acting on this row would have rebuilt a delivered feature.
+- **Gap:** **(a) Missing functionality:** the surface COVERAGE of contextual help, not its mechanism. `ContextualHelp::surfaceForRoute()` answers null for most of the panel and its own docblock records that as expected rather than a defect, so a screen gains help by a one-line addition to `routeSegments()` — the open question is how many of the 334 merchant screens must have it, which the one-line recovered requirement does not say. **(b) Owner decision:** what "contextual" is to mean, i.e. that coverage — the migration question is CLOSED, since the table shipped. **(c) Missing verification:** human acceptance, and the Flutter surfaces have no mobile build or device evidence because no Android SDK exists in any container used so far. **(d) Human acceptance:** not applicable. **This is NOT recorded as OWNER-APPROVED DEFERRED:** no owner decision defers it, and per CLAUDE.md §4.1 an engineering report deferring something is not one.
+- **Responsible:** owner (the COVERAGE question only), then Phase 06 for whatever it answers
+- **Next action:** Put the coverage question to the owner — how many merchant screens must carry contextual help — and nothing else. **Do not re-scope the mechanism or the migration; both shipped.** Flutter parity for the announcement FEED exists; what has never been possible in any container is a mobile build or device evidence.
 
 ### `SUPPORT-003` — SUPPORT. Merchant support
 

@@ -454,7 +454,7 @@ branch name does not narrow it.
 > report deferring something is not an owner deferral.**
 >
 > **Current figures (gate-enforced): 399 known requirements, 183 verified complete, 216 not.** The
-> register holds **388** rows. Remaining: NOT IMPLEMENTED 9, PARTIALLY IMPLEMENTED 120.
+> register holds **388** rows. Remaining: NOT IMPLEMENTED 7, PARTIALLY IMPLEMENTED 122.
 >
 > > **THE ROW COUNT WAS STALE AT 279 AND NOTHING ASSERTED IT — corrected 2026-11-26, and now
 > > gate-enforced.** The register's own header carries the figure and `GapRegisterConsistencyTest`
