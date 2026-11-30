@@ -56,12 +56,26 @@ namespace App\Support\Theme;
  * refusal naming the field, not a value quietly mangled into something they did not write. Silent
  * mutation is what S-09 is; an explicit refusal is a validator.
  *
+ * ONE REFUSAL IS NOT ABOUT THE VALUE'S CONTENT AT ALL. `ENGINE_GAVE_UP` fires when PCRE cannot
+ * decide a free-text value, which is reachable only well above anything a theme ships; it is there
+ * because `preg_match()` has three outcomes and the loop used to read the third as "nothing found".
+ * See `checkFreeText()`.
+ *
  * Existing stored values are never retro-validated. The legacy corpus already contains markup
  * (`footer_description` = `<p>Legacy <b>HTML</b> already stored</p>`), and rewriting it would be a
  * destructive update of published settings, which the directive forbids. This gates WRITES.
  */
 final class ThemeSettingValidator
 {
+    /**
+     * The refusal when the expression engine cannot decide a free-text value.
+     *
+     * A CONSTANT, not an inline literal, for the reason `App\Http\Middleware\XSS::STRIPPED_SUBSTRINGS`
+     * is one: the test that proves the fail-closed path works has to measure THIS string rather than
+     * a copy of it, or the test would keep reading green after the production message changed.
+     */
+    public const ENGINE_GAVE_UP = 'could not be judged by the markup rules: the expression engine gave up on a value this large and this quote-dense. Shorten it, or remove the quoting';
+
     /** A refusal reason per rejected field, as `name => why`. */
     private array $errors = [];
 
@@ -98,13 +112,55 @@ final class ThemeSettingValidator
          * starts an attribute name with U+FFFD, so `<img` + NUL + `onerror=` fires nothing. It is
          * refused below by the NUL rule, which is a different reason, and the test asserts WHICH.
          *
-         * A DENYLIST OVER MARKUP IS STILL A DENYLIST. This widening closes the separator position
-         * and claims nothing about the rest of the expression; the structural answer is an
-         * allowlist applied where the value is PRINTED (`App\Support\Html\RichText::clean()` is the
-         * project's), which is an output-side decision the owner has not taken yet. Do not read
-         * this entry as "all inline handlers are now unreachable".
+         * ROUND 2 -- THE TAG-INTERNALS SEGMENT. `[^>]*` cannot cross a `>`, and HTML5 **can**:
+         * attribute-value-double-quoted and -single-quoted consume everything up to the matching
+         * quote, `>` included. So a tag carrying `alt=">"` moved its handler past the point this
+         * rule stopped looking, and the separator fix of round 1 did not touch that. Measured in the
+         * same browser probe, extended: of the spellings Chromium gives a live `on...` handler, the
+         * round-1 rule admitted EIGHT, every one of them this shape. Only a QUOTED value can do it --
+         * in attribute-value-unquoted a `>` ends the tag.
+         *
+         * THE SEGMENT IS A UNION, AND THE SECOND BRANCH IS THE OLD ONE VERBATIM:
+         *
+         *     (?: (?:[^>"']|"[^"]*"|'[^']*')*   |   [^>]* )
+         *          ^ HTML5's model: plain chars,     ^ round 1's segment, kept
+         *            or a PAIRED quoted run
+         *
+         * Measured on eleven live and twelve legitimate values: the union refuses everything the old
+         * segment refused PLUS the eight new spellings, and admits every legitimate value the old
+         * segment admitted. A strict superset of refusals; nothing removed.
+         *
+         * THE SECOND BRANCH IS NOT REDUNDANT, and this was measured rather than argued. With only
+         * the first branch, two values the old segment refused became admitted -- an UNBALANCED
+         * quote (`<img alt=" onerror=...>`) and a handler written INSIDE a quoted value. Both are
+         * inert alone; the unbalanced one is NOT inert in company. Measured in a browser: such a
+         * value swallows the markup printed after it, so a SECOND printed setting supplying
+         * `" onerror=...>` composes with it into a live handler -- and that second value contains no
+         * `<`, so no rule here would refuse it. The layouts print `joinus_heading` beside
+         * `joinus_description`, and `menubar_page_name` beside `menubar_page_contant`, so two
+         * adjacent settings is the normal case, not a contrived one. Dropping an accidental refusal
+         * is how a fix removes a control nobody wrote down.
+         *
+         * AND THE TOLERANT FORM WAS REJECTED ON A MEASUREMENT. Allowing an UNTERMINATED quoted run
+         * (`"[^"]*"?`) also keeps that refusal -- and it lets the scan leave the tag through a lone
+         * quote and run on into prose, so `<a href="/x">x one = 1</a>` is refused. That is ordinary
+         * merchant copy, and refusing it would be the S-09 failure mode this class exists to avoid.
+         *
+         * PCRE's `\x27` is the apostrophe, written that way so the pattern needs no PHP-level quote
+         * escaping and stays readable next to the `"` it mirrors.
+         *
+         * THE NESTED ALTERNATION CAN MAKE THE ENGINE GIVE UP, WHICH IS WHY `checkFreeText()` NOW
+         * FAILS CLOSED. See its docblock: `preg_match()` returns `false` at about 24.5 KiB of
+         * quote-dense text in one tag, well under the 256 KiB value ceiling.
+         *
+         * A DENYLIST OVER MARKUP IS STILL A DENYLIST. Two shapes have now been found and closed, and
+         * the honest claim is that the rule is **no longer short by a spelling anyone has found** --
+         * not that it is sound. The structural answer is an allowlist applied where the value is
+         * PRINTED (`App\Support\Html\RichText::clean()` is the project's), which is an output-side
+         * decision the owner has deliberately kept open as `J43`'s question. Do not read this entry
+         * as "all inline handlers are now unreachable".
          */
-        '~<[a-z][^>]*[\s/]on[a-z]+\s*=~i'
+        '~<[a-z](?:(?:[^>"\x27]|"[^"]*"|\x27[^\x27]*\x27)*|[^>]*)[\s/]on[a-z]+\s*=~i'
             => 'contains an inline event handler attribute (onclick, onerror and similar)',
         /*
          * `javascript:` and `vbscript:` are never legitimate shop copy, so they are refused
@@ -241,11 +297,43 @@ final class ThemeSettingValidator
         };
     }
 
+    /**
+     * THIS FAILS CLOSED, AND IT DID NOT BEFORE — the round-2 fix above opened the hole this closes.
+     *
+     * `preg_match()` has THREE outcomes, not two: 1, 0, and **`false`** when PCRE gives up. The
+     * original loop compared `=== 1`, so `false` fell through as "no markup found" and the value was
+     * ACCEPTED. Measured: the round-2 union's nested alternation reaches
+     * `PREG_JIT_STACKLIMIT_ERROR` at about **24.5 KiB** of quote-dense text inside one tag
+     * (binary-searched: 8,185 `"q"` groups error, 8,184 do not), which is comfortably under
+     * `ThemePayload::MAX_VALUE_BYTES` of 256 KiB and therefore reachable by a posted value. The
+     * round-1 segment returned 1 for those same inputs, and no input was found that makes any of the
+     * other seven patterns error — so this is a hole the fix opened rather than one it inherited,
+     * and closing it is part of the fix.
+     *
+     * A VALUE THE RULES CANNOT JUDGE IS REFUSED, not stored. That is the only safe reading of "I do
+     * not know", and it costs a merchant nothing they would notice: the largest value any shipped
+     * theme declares is 1,437 bytes, and the refusal names its own reason so the message is
+     * actionable rather than mysterious.
+     *
+     * NOTHING IS LOGGED HERE on purpose. A logging call in `app/` is an entry in
+     * `docs/security/P01-OBSERVABILITY-INVENTORY.md`, keyed on `file:line`, and a refusal that
+     * already reaches the person who typed the value does not need a second destination. (The
+     * facade's name is deliberately NOT written out in this comment: `SecurityLogInventoryTest`
+     * censuses `app/` for exactly that identifier, and CLAUDE.md records eight occasions where
+     * prose ABOUT a thing a census measures satisfied or broke the census. It did not match this
+     * sentence -- it needs the call parens -- but the margin was one character.)
+     */
     private function checkFreeText(string $value): ?string
     {
         foreach (self::REFUSED_IN_FREE_TEXT as $pattern => $why) {
-            if (preg_match($pattern, $value) === 1) {
+            $matched = preg_match($pattern, $value);
+
+            if ($matched === 1) {
                 return $why;
+            }
+
+            if ($matched === false) {
+                return self::ENGINE_GAVE_UP;
             }
         }
 

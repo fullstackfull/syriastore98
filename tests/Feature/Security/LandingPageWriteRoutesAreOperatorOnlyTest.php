@@ -96,13 +96,22 @@ final class LandingPageWriteRoutesAreOperatorOnlyTest extends SecurityTestCase
      *     __('Permission denied')   -> 'Permission denied '      (this guard)
      *     __('Permission denied ')  -> 'Permission denied '      (PlanModuleCheck, key not in en.json)
      *
-     * CLAUDE.md and `HelpdeskTicketOwnershipTest` both say the plan gate is told apart from this
-     * guard by that trailing space. **In English it is not: the two are byte-identical.** The flash
-     * still separates this guard from `DisabledModuleRouteGuard` (`This add-on is not available.`)
-     * and from the module's own handlers (`Permission Denied.` / `Permission Denied!`), which are
-     * the controls actually on these routes — and the premise test below asserts `PlanModuleCheck`
-     * is not in the expanded stack, so the attribution does not rest on a string that cannot carry
-     * it. Reported for correction rather than worked around.
+     * ONE DOCUMENT IN THIS REPOSITORY SAYS OTHERWISE, AND THIS FILE NAMED THE WRONG ONE FIRST.
+     * `.claude/skills/store-syria-laravel-tenancy/SKILL.md` §6 item 16 says this guard's flash
+     * *"differs from the plan gate's `Permission denied `"*. **In English it does not: the two are
+     * byte-identical**, because the translator maps the guard's key onto the plan gate's literal.
+     * An earlier version of this docblock attributed that claim to CLAUDE.md and to
+     * `HelpdeskTicketOwnershipTest`, and an independent check refuted BOTH halves — CLAUDE.md has
+     * zero occurrences of it, and `HelpdeskTicketOwnershipTest::refusedByTheGuard()` simply asserts
+     * `__('Permission denied')`, which is correct and claims nothing about the plan gate. Corrected
+     * here rather than left standing: a citation that names the wrong document is the defect
+     * CLAUDE.md's cite-the-method rule exists to stop, and I committed one.
+     *
+     * The flash still separates this guard from `DisabledModuleRouteGuard` (`This add-on is not
+     * available.`) and from the module's own handlers (`Permission Denied.` / `Permission Denied!`),
+     * which are the controls actually on these routes — and the premise test below asserts
+     * `PlanModuleCheck` is not in the expanded stack, so the attribution does not rest on a string
+     * that cannot carry it.
      */
     private const GUARD_REFUSAL_KEY = 'Permission denied';
 
