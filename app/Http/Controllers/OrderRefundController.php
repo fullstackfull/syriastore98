@@ -1602,9 +1602,34 @@ class OrderRefundController extends Controller
         // refuses a signed request, which the controller's own
         // preg_replace('/[^0-9.]/', '') would have turned from '-500' into a
         // positive 500.
+        /*
+         * J39 / `RET-005` -- THE CEILING IS WHAT CAME BACK, NOT WHAT THE ORDER WAS FOR.
+         * =========================================================================================
+         *
+         * OWNER DECISION, 2026-11-29, verbatim: **"Goods plus shipping."**
+         *
+         * WHAT STOOD HERE PASSED `$order->final_price` AS THE LIMIT, so the ceiling on a refund was
+         * the ORDER'S OWN TOTAL however little had come back. MEASURED: a one-unit return worth
+         * 100.00 on a 540.00 order admitted a **540.00** refund -- and because 540.00 WAS the
+         * ceiling, `capped` came back `false`, so the merchant was not even told the amount was at
+         * the limit. The cap could not report, because it never bit.
+         *
+         * {@see \App\Services\RefundIntegrityService::refundEntitlementLimit()} computes the
+         * ceiling from the ORDER'S OWN LINES -- the per-line `refunded_value` counters the
+         * storefront request writes server-side -- plus `delivery_price` when every line and every
+         * unit has come back. Nothing is read from the request, and nothing about the ORDER is
+         * recomputed or rewritten: this is a ceiling, not a calculation.
+         *
+         * `cappedRefundAmount()` IS UNCHANGED AND STILL DOES THE CAPPING. It remains the one place
+         * that coerces the merchant's typed figure, refuses a signed one and reports whether the
+         * limit bit; only the LIMIT it is handed is different. So its own tests, its two MySQL
+         * harnesses and the sign-refusal behaviour all still describe the live primitive.
+         */
+        $entitlement = $refundIntegrity->refundEntitlementLimit($order, __METHOD__);
+
         $capped = $refundIntegrity->cappedRefundAmount(
             $request->refund_amount,
-            $order->final_price,
+            $entitlement['limit'],
             __METHOD__
         );
 
@@ -1650,6 +1675,21 @@ class OrderRefundController extends Controller
              * merchant-facing financial refusal is a content decision and is not invented here.
              */
             if ($capped['limit'] <= 0) {
+                /*
+                 * J39 ADDS A THIRD CAUSE HERE, AND GAP-316'S WHOLE POINT IS THAT THE SENTENCE MUST
+                 * NAME THE REAL ONE. The ceiling is no longer always the order total, so a zero
+                 * ceiling now has two quite different meanings: the order has no usable total (the
+                 * two sentences below, unchanged), or the lines say nothing of value came back. A
+                 * merchant told "this order's total is not a positive amount" about a 540.00 order
+                 * would be given the same confidently wrong answer GAP-316 was raised to remove.
+                 */
+                if ($entitlement['basis'] !== \App\Services\RefundIntegrityService::BASIS_ORDER_TOTAL) {
+                    return $this->refundDenied(
+                        'This refund request records no returned goods with any value, so there is nothing to refund against it.',
+                        422
+                    );
+                }
+
                 $totalIsRecorded = $order->final_price !== null && trim((string) $order->final_price) !== '';
 
                 return $this->refundDenied(
@@ -1855,6 +1895,10 @@ class OrderRefundController extends Controller
             'refund_amount' => $amount,
             'requested_amount' => $request->refund_amount,
             'capped' => (bool) $capped['capped'],
+            /* J39: WHICH ceiling applied, so a capped payout is reconstructible from the audit row
+               alone. `limit` without `basis` cannot be told apart from an order total. */
+            'cap_basis' => (string) $entitlement['basis'],
+            'cap_limit' => (float) $entitlement['limit'],
             'shipping_zeroed' => $request->isTrendingChecked == 'true',
         ], $currentStatus);
 
@@ -1866,8 +1910,28 @@ class OrderRefundController extends Controller
             ? __('Refund Amount successfully!')
             : __('Refund approved. No gateway refund was issued, so the money has not been returned yet.');
 
+        /*
+         * J39 -- THE CAP REPORTS WHAT IT WAS REDUCED **TO**.
+         *
+         * One sentence said "reduced to the order total" whatever the ceiling was. Under the
+         * owner's ruling that sentence is false for every refund whose ceiling is the goods, which
+         * is now the ordinary case -- and a merchant who is told the wrong ceiling tries a figure
+         * that is refused again, which is exactly the GAP-316 failure mode one branch above.
+         *
+         * TRANSLATION, stated rather than assumed: all three go through `__()` and none has an
+         * `ar.json` entry, exactly like the sentence they replace, which had none either. Arabic
+         * copy for a merchant-facing financial message is a content decision and is not invented
+         * here.
+         */
         if ($capped['capped']) {
-            $message .= ' ' . __('The amount was reduced to the order total.');
+            $message .= ' ' . __(match ($entitlement['basis']) {
+                \App\Services\RefundIntegrityService::BASIS_GOODS_AND_SHIPPING
+                    => 'The amount was reduced to the value of the returned goods plus the shipping charged.',
+                \App\Services\RefundIntegrityService::BASIS_GOODS
+                    => 'The amount was reduced to the value of the returned goods.',
+                default
+                    => 'The amount was reduced to the order total.',
+            });
         }
 
         return response()->json([

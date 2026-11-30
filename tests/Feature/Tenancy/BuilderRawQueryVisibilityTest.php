@@ -211,7 +211,7 @@ class BuilderRawQueryVisibilityTest extends TestCase
                file with their predicates and their tables beside
                `RawQueryTenancyInventoryTest`'s own per-directory assertion. The codebase changed;
                this instrument did not. */
-            /* 278 -> 281 on 2026-11-29 [`ORD-008`], AND THIS FILE'S OWN RULE WAS FOLLOWED
+/* 278 -> 281 on 2026-11-29 [`ORD-008`], AND THIS FILE'S OWN RULE WAS FOLLOWED
                RATHER THAN QUOTED, exactly as the note above it records: the message below says
                "do NOT adjust this to match: find out which census changed", so the three
                statements were located and read BEFORE this figure moved. They are the stage read,
@@ -226,16 +226,30 @@ class BuilderRawQueryVisibilityTest extends TestCase
                contains no `DB::raw`, `selectRaw`, `whereRaw`, `havingRaw` or `orderByRaw` at all,
                so the invisible-site count below does not move and no new dynamic fragment needs
                declaring. */
-            /* 281 -> 282 on 2026-11-30 [`P04-P4-02` hardening]: the `store_id`-predicated
+/* 281 -> 282 on 2026-11-30 [`P04-P4-02` hardening]: the `store_id`-predicated
                `lockForUpdate()` added to `WarehouseInventory::updateWarehouse()`. It contains no
                `DB::raw`, `selectRaw`, `whereRaw`, `havingRaw` or `orderByRaw`, so the
                INVISIBLE-site count below does not move and no new dynamic fragment needs
                declaring -- same disposition as the ORD-008 note above. */
-            ['app' => 282, 'packages' => 45],
+/* 278 -> 279 on 2026-11-29 [`J20` / `GAP-257`], AND THIS FILE'S OWN RULE FOLLOWED
+               RATHER THAN QUOTED -- the message below says "do NOT adjust this to match: find out
+               which census changed", so the statement was located and read BEFORE this figure
+               moved. It is ONE statement, `OrderFinancialService::markFinancialAsPaid()`'s locked
+               read of the order a financial row belongs to, which the owner's "terminal for credit"
+               ruling needs before it may credit a wallet. It names `store_id`, it is written in the
+               builder's own vocabulary with no raw SQL fragment of any kind, so the invisible-site
+               count below does not move and nothing new needs declaring. The codebase changed; this
+               instrument did not. */
+                                /* 282 -> 283 on 2026-11-30 [`J39`/`J20`]: one more raw entry point, whose `store_id`
+           comes from the ORDER'S FINANCIAL ROW and never from a caller. THREE successive merges
+           moved this number and no two of them could see each other -- 278 at the candidate, 281
+           after ORD-008, 282 after J48 (that one the integrator's own lockForUpdate), 283 now.
+           Measured on the integrated tree every time; never added up from the branches. */
+            ['app' => 283, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight, '
-            . 'whose assertion is `[app => 282, packages => 45]`. A disagreement means one of the '
+            . 'whose assertion is `[app => 283, packages => 45]`. A disagreement means one of the '
             . 'two moved, and the blind-spot figures below are measured against nothing until it is '
             . 'resolved. Do NOT adjust this to match: find out which census changed.'
         );

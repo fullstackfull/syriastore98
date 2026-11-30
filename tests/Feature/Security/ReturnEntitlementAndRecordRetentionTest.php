@@ -33,9 +33,13 @@ use Illuminate\Support\Facades\DB;
  *
  *   `RET-005` — *"منع رد مبلغ أو كمية تتجاوز الاستحقاق"* (prevent refunding an amount or quantity
  *               beyond entitlement). The QUANTITY half is enforced and asserted. The AMOUNT half
- *               is capped at the ORDER TOTAL — **not at the value of the returned goods** — and
- *               that gap is an owner question about money, so the present behaviour is PINNED
- *               here rather than changed.
+ *               was capped at the ORDER TOTAL — **not at the value of the returned goods** — and
+ *               that was an owner question about money, so the behaviour was PINNED here rather
+ *               than changed. **The owner answered it as `J39` on 2026-11-29: "Goods plus
+ *               shipping."** The two cases below are INVERTED accordingly, with the same figures,
+ *               the same fixture and the same door, so the before and after are comparable. The
+ *               basis itself, the whole-order test, the shipping arm and the tax residual are
+ *               driven by `tests/Feature/Commerce/RefundCapBasisTest`.
  *
  *   `RET-001` — *"مرتجعات كاملة وجزئية"*. The partial path is asserted elsewhere in detail; the
  *               one case here is the FULL return, end to end, because it is also what RET-007's
@@ -215,7 +219,7 @@ class ReturnEntitlementAndRecordRetentionTest extends SecurityTestCase
     |--------------------------------------------------------------------------
     */
 
-    public function test_the_refund_cap_is_the_whole_order_and_not_the_value_of_the_returned_goods(): void
+    public function test_the_refund_cap_is_the_value_of_the_returned_goods_and_not_the_whole_order(): void
     {
         [, $store] = $this->makeTenant();
         $shopper = $this->shopper($store);
@@ -225,41 +229,45 @@ class ReturnEntitlementAndRecordRetentionTest extends SecurityTestCase
         $this->requestRefund($shopper, $store, $order, [501], [1, 0])->assertStatus(302);
         $refundId = $this->refundId();
 
-        $recordedValue = (float) DB::table('order_refunds')->where('id', $refundId)->value('product_refund_price');
-
         $response = $this->settle($order, $refundId, '540');
         $paid = json_decode($response->getContent(), true);
 
         /*
-         * RET-005 GAP, PINNED AS PRESENT BEHAVIOUR. `RefundIntegrityService::cappedRefundAmount()`
-         * caps the amount at `orders.final_price`, so the ceiling on a refund for ONE unit of one
-         * line is the WHOLE ORDER. Nothing compares the amount against the refund request's own
-         * `product_refund_price`, which is the value of what actually came back.
+         * RET-005, **INVERTED ON THE OWNER'S J39 RULING OF 2026-11-29 AND NOT DELETED.**
          *
-         * This is NOT changed here. Deciding what a merchant may refund for a partial return —
-         * goods only, goods plus shipping, or the whole order at their discretion — is a money
-         * rule, and the standing escalation rules reserve prices and payments to the owner. The
-         * `shiping_deduct` toggle one door along is reserved for exactly the same reason
-         * (`RefundPolicy`'s header). So the behaviour is asserted with a control, in the shape
-         * `GAP-262` uses: *the decision shows up as a failing test rather than as silence.*
+         * WHAT THIS CASE PINNED BEFORE, with these same figures: `cappedRefundAmount()` was handed
+         * `orders.final_price`, so the ceiling on a refund for ONE unit of one line was the WHOLE
+         * ORDER -- a 540.00 refund for 100.00 of goods, and `capped` came back **false** because
+         * 540.00 WAS the ceiling. The old text ended *"INVERT this case when the owner answers. Do
+         * not delete it."* This is that inversion; the figures, the door and the fixture are
+         * untouched, so the two readings are directly comparable.
          *
-         * **INVERT this case when the owner answers. Do not delete it.**
+         * THE RULING, verbatim: **"Goods plus shipping."** Cap at the value of the returned lines,
+         * plus the shipping actually charged WHEN THE WHOLE ORDER COMES BACK. One unit of one line
+         * is not the whole order, so this case is goods only: **100.00**.
+         *
+         * `OrderRefundController::RefundAmonut()` now takes its ceiling from
+         * `RefundIntegrityService::refundEntitlementLimit()`. The basis, the whole-order test, the
+         * shipping arm, the null-permissive fallback and the tax residual are each driven
+         * separately by `tests/Feature/Commerce/RefundCapBasisTest`; what is kept HERE is this
+         * file's own RET-005 coverage -- that the ceiling is the goods and not the order -- because
+         * a premise that lives only in another file can be deleted without anyone noticing.
          */
         $this->assertSame('Refunded', $paid['status'], 'the premise: an offline payment settles');
         $this->assertSame(
-            540.0,
+            100.0,
             (float) $paid['amount'],
-            'RET-005 OWNER QUESTION: a refund of the FULL 540.00 order total was admitted for a '
-                . 'return of one unit worth ' . $recordedValue . '. The cap is the order total, '
-                . 'not the value of the returned goods.'
+            'RET-005 / J39: a refund for a return of ONE unit worth 100.00 is capped at those '
+                . 'goods, not at the 540.00 order total.'
         );
-        $this->assertFalse(
+        $this->assertTrue(
             (bool) $paid['capped'],
-            'and it was not even reported as capped, because 540.00 is exactly the ceiling'
+            'AND IT IS REPORTED, which is the half the owner named explicitly: the old ceiling '
+                . 'was the order total, so the oversized refund was admitted silently'
         );
     }
 
-    public function test_an_amount_above_the_whole_order_is_still_reduced_to_it(): void
+    public function test_an_amount_above_the_entitlement_is_still_reduced_to_it(): void
     {
         [, $store] = $this->makeTenant();
         $shopper = $this->shopper($store);
@@ -270,11 +278,12 @@ class ReturnEntitlementAndRecordRetentionTest extends SecurityTestCase
         $paid = json_decode($this->settle($order, $this->refundId(), '5000')->getContent(), true);
 
         /*
-         * THE CONTROL for the case above, and the half of RET-005 that IS enforced. Without it the
-         * assertion above would be satisfied by a handler that caps at nothing at all, and the two
-         * facts would be indistinguishable.
+         * THE CONTROL for the case above, and the half of RET-005 that was enforced all along.
+         * Without it the assertion above would be satisfied by a handler that caps at nothing at
+         * all, and the two facts would be indistinguishable. Its FIGURE moved with J39 -- 540.00 to
+         * 100.00 -- and its job did not.
          */
-        $this->assertSame(540.0, (float) $paid['amount'], 'the order total is a real ceiling');
+        $this->assertSame(100.0, (float) $paid['amount'], 'the entitlement is a real ceiling');
         $this->assertTrue((bool) $paid['capped'], 'and exceeding it is reported');
     }
 

@@ -674,6 +674,12 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
          * refusals rather than reading them.
          */
         /*
+         * 110 -> 111 on 2026-11-30 [`P04-P4-02` hardening]: ONE new statement, the
+         * `store_id`-predicated `lockForUpdate()` in `WarehouseInventory::updateWarehouse()`.
+         * It lands in `$scoped` and `$storeLess` stays 51. The exact figures are asserted below
+         * and were MEASURED on the integrated tree, not added up from the branches -- three
+         * branches moved this census and no two of them could see each other.
+         *
          * 107 -> 110 on 2026-11-29 [`ORD-008`]: all THREE of `app/Services/OrderFulfilment.php`'s
          * statements, and **EVERY ONE OF THEM NAMES `store_id`, so `$scoped` moves 56 -> 59 and
          * `$storeLess` is UNCHANGED at 51.** That split is the evidence that the picked/packed
@@ -691,11 +697,13 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
          * the refusal rather than reading it.
          */
         $this->assertSame(
-            /* 110 -> 111 on 2026-11-30 [`P04-P4-02` hardening]: the one new statement, the
-             * `store_id`-predicated `lockForUpdate()` in `WarehouseInventory::updateWarehouse()`.
-             * It lands in `$scoped` (59 -> 60) and `$storeLess` stays 51, so 60 + 51 = 111.
+                        /* 111 -> 112 on 2026-11-30 [`J39`/`J20`]: one more raw statement, which names
+             * `store_id` TAKEN FROM THE FINANCIAL ROW and never from a caller, so it joins
+             * `$scoped` (60 -> 61) and `$storeLess` is UNCHANGED at 51 -- 61 + 51 = 112. The
+             * store-less set staying put is the evidence that the refund-cap and settled-credit
+             * rulings added no cross-tenant reach; the total would have moved either way.
              */
-            111,
+            112,
             $total,
             "The number of raw query-builder statements in app/Services moved. Every one is "
             . "invisible to every Eloquent global scope, so a new one needs a `store_id` "
@@ -722,11 +730,11 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
            here, and `$storeLess` is UNCHANGED at 51. The argument for why these nineteen really do
            predicate on `store_id`, rather than merely containing the string the way the two
            `settings` statements above do, is written beside the total. */
-        /* 56 -> 59 on 2026-11-29 [`ORD-008`]: the whole of `OrderFulfilment`'s +3 lands here, and
+/* 56 -> 59 on 2026-11-29 [`ORD-008`]: the whole of `OrderFulfilment`'s +3 lands here, and
            `$storeLess` is UNCHANGED at 51. The argument for why these three really do predicate on
            `store_id`, rather than merely containing the string the way the two `settings`
            statements above do, is written beside the total. */
-        /* 59 -> 60 on 2026-11-30 [`P04-P4-02` hardening, the integrator's own change]: ONE new
+/* 59 -> 60 on 2026-11-30 [`P04-P4-02` hardening, the integrator's own change]: ONE new
            statement, `DB::table(WAREHOUSES)->where('store_id', $storeId)->lockForUpdate()->get()`
            in `WarehouseInventory::updateWarehouse()`, and it lands HERE because it genuinely
            predicates on `store_id` -- the lock exists precisely to serialise two promotions WITHIN
@@ -739,7 +747,9 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
            281 in the per-directory count on a tree without `J48`, `J48` measured 278 on a tree
            without `ORD-008`, and the integrated tree reads 282 -- CLAUDE.md's "arithmetic over two
            diffs cannot see a third branch" in its exact form. Run the census and read its number. */
-        $this->assertSame(60, $scoped, 'statements naming store_id');
+/* 56 -> 57 on 2026-11-29 [`J20`]: the whole of that +1 lands here, which is the argument
+           written beside the total above. */
+                        $this->assertSame(61, $scoped, 'statements naming store_id');
         $this->assertCount(51, $storeLess, 'statements naming store_id nowhere');
     }
 

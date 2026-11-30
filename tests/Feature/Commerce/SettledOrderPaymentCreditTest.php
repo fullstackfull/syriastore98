@@ -31,18 +31,24 @@ use Tests\Feature\Security\SecurityTestCase;
  *
  *   A  cancelled (2), reversal ran, financial row `cancelled`   -> CAUGHT, no credit
  *   B  refunded,      reversal ran, financial row `refunded`    -> CAUGHT, no credit
- *   C  RETURNED (3),  no reversal exists for a return at all    -> MISSED, credits customer_total
- *   D  cancelled (2), financial row left non-terminal           -> MISSED, credits customer_total
+ *   C  RETURNED (3),  no reversal exists for a return at all    -> WAS MISSED; now CAUGHT (J20)
+ *   D  cancelled (2), financial row left non-terminal           -> WAS MISSED; now CAUGHT (J20)
  *                     (a reversal that threw; or a cancellation predating P4-F124, whose
  *                      unconditional update wrote the row back to `unpaid` AFTER the debit — the
  *                      ledger then holds TWO `order_paid` credits and one debit for one order)
  *
- * NOTHING IN THIS FILE CHANGES A FIGURE, AND THAT IS THE POINT. Both dispositions the register
- * names for the money half — treat `delivered_status` 2/3 as terminal for the `paid` direction, or
- * route a settled-order correction through the finance surface — change WHEN A MERCHANT IS
- * CREDITED, which CLAUDE.md §2 reserves to the owner. So the money behaviour is PINNED here as it
- * is, with figures, so the decision shows up as a failing test rather than as silence. Invert the
- * `test_*_is_not_covered_*` cases when the owner takes it; do not relax them.
+ * THE MONEY HALF WAS PINNED HERE AS IT WAS, with figures, so the owner's decision would show up as
+ * a failing test rather than as silence — and the file's own instruction was *"invert the
+ * `test_*_is_not_covered_*` cases when the owner takes it; do not relax them."*
+ *
+ * **THE OWNER TOOK IT ON 2026-11-29, verbatim: "Terminal for credit, pay what it is now worth."**
+ * Cases C, D and C' are INVERTED accordingly — same fixtures, same door, same sequences, so the
+ * before and after are directly comparable — and C''s audit-line residual is inverted with them,
+ * because the predicate was widened to the platform's own `delivered_status = 3 OR return_price > 0`
+ * in ONE shared copy that both doors read. The RULE itself, its truth table, the figure on a
+ * non-settled order and the fact that the refusal lives where BOTH callers of
+ * `markFinancialAsPaid()` inherit it are driven by `SettledOrderCreditRuleTest`; this file keeps the
+ * four end-to-end cases, which are the ones the register's own measurement was made of.
  *
  * WHAT THIS FILE DOES CLOSE is the register's own stated mitigation. The row says "An audit line
  * already ships (`Log::warning('Payment status changed on a settled order')` ...), so a double
@@ -245,21 +251,24 @@ class SettledOrderPaymentCreditTest extends SecurityTestCase
      *
      * MEASURED: wallet 0.00 -> 100.00 on an order whose goods came back.
      */
-    public function test_case_c_a_paid_on_a_returned_order_is_not_covered_by_the_guard(): void
+    public function test_case_c_a_paid_on_a_returned_order_now_credits_nothing(): void
     {
         [$merchant, $store, $order] = $this->merchantWithOrder();
 
         $this->setDeliveredStatus($order, HomeController::ORDER_STATUS_RETURN);
 
         $this->assertSame('unpaid', $this->financialStatus($order),
-            'a return left the financial row terminal, which would make this case moot');
+            'THE PREMISE OF THE CASE IS UNCHANGED AND IS WHAT MAKES THE INVERSION MEAN ANYTHING: '
+            . 'the financial row is still NOT terminal, so the old P4-F124 guard still has '
+            . 'nothing to see. What refuses now is the ORDER\'s own settled state.');
 
         $this->postPaidThroughThePanel($merchant, $order);
 
-        $this->assertEquals(100.00, $this->walletBalance($store),
-            'GAP-257 case C changed behaviour. If the owner has taken the money half of J20, '
-            . 'this expectation must be INVERTED to 0.00, not relaxed.');
-        $this->assertSame(1, $this->creditCount($order));
+        $this->assertEquals(0.00, $this->walletBalance($store),
+            'INVERTED on the owner\'s J20 ruling of 2026-11-29 -- "Terminal for credit, pay what '
+            . 'it is now worth." This case measured 100.00 into the wallet of an order whose '
+            . 'goods came back. Same fixture, same door, same figures: now 0.00.');
+        $this->assertSame(0, $this->creditCount($order));
     }
 
     /**
@@ -284,7 +293,7 @@ class SettledOrderPaymentCreditTest extends SecurityTestCase
      * MEASURED: the ledger ends holding TWO `order_paid` credits and ONE `order_cancelled` debit
      * for ONE order, and the wallet keeps 100.00 of a cancelled order's value.
      */
-    public function test_case_d_a_paid_on_a_cancellation_with_a_non_terminal_row_credits_twice(): void
+    public function test_case_d_a_paid_on_a_cancellation_with_a_non_terminal_row_no_longer_credits_twice(): void
     {
         [$merchant, $store, $order] = $this->merchantWithOrder(['payment_status' => 'Paid']);
 
@@ -323,12 +332,14 @@ class SettledOrderPaymentCreditTest extends SecurityTestCase
 
         $this->postPaidThroughThePanel($merchant, $order);
 
-        $this->assertEquals(100.00, $this->walletBalance($store),
-            'GAP-257 case D changed behaviour. If the owner has taken the money half of J20, '
-            . 'this expectation must be INVERTED to 0.00, not relaxed.');
-        $this->assertSame(2, $this->creditCount($order),
-            'the ledger should hold two order_paid credits for one order here — that is the '
-            . '"credit the merchant a second time" P4-F124\'s docblock names');
+        $this->assertEquals(0.00, $this->walletBalance($store),
+            'INVERTED on J20. This case measured the wallet KEEPING 100.00 of a cancelled '
+            . 'order\'s value after a second credit. Same sequence, same fixture: now 0.00.');
+        $this->assertSame(1, $this->creditCount($order),
+            'and the ledger holds ONE order_paid credit against its one order_cancelled debit, '
+            . 'where it used to hold TWO against one -- the literal "credit the merchant a second '
+            . 'time" P4-F124\'s own docblock names. The FIRST credit is not retracted: it really '
+            . 'happened, and the debit beside it is what reverses it.');
     }
 
     /**
@@ -352,7 +363,7 @@ class SettledOrderPaymentCreditTest extends SecurityTestCase
      * discovered separately: whichever way the credit-on-a-settled-order rule goes, the figure
      * question (original total or current total) has to be answered with it.
      */
-    public function test_case_c_prime_the_credit_is_the_pre_return_total_not_the_current_one(): void
+    public function test_case_c_prime_a_line_level_return_credits_nothing_and_is_now_traced(): void
     {
         [$merchant, $store, $order] = $this->merchantWithOrder();
 
@@ -413,8 +424,10 @@ class SettledOrderPaymentCreditTest extends SecurityTestCase
          * both copies, so it is recorded on `J20` with this figure rather than taken here.
          */
         $this->assertSame(HomeController::ORDER_STATUS_DELIVERED, (int) $raw->delivered_status,
-            'product_return() now moves the order out of Delivered. If it sets 3, the audit-line '
-            . 'assertion below must be INVERTED, because the trace would then cover this shape.');
+            'PRESERVED, because it is the whole reason the predicate had to be widened rather than '
+            . 'left at `delivered_status` 2 or 3: `product_return()` does NOT move the order out '
+            . 'of Delivered. If this ever changes, the audit assertion below stops measuring the '
+            . 'LINE-level shape and must be re-keyed.');
 
         $lines = [];
         Log::listen(function ($message) use (&$lines) {
@@ -425,17 +438,26 @@ class SettledOrderPaymentCreditTest extends SecurityTestCase
 
         $this->postPaidThroughThePanel($merchant, $order);
 
-        $this->assertEquals(100.00, $this->walletBalance($store),
-            'GAP-257 changed behaviour. The merchant is credited the PRE-RETURN 100.00 while the '
-            . 'order says 10.00 is owed. If the owner has taken J20, INVERT this to whichever '
-            . 'figure the decision names — 0.00 if a returned order may not be credited, or 10.00 '
-            . 'if it may be credited at its current worth — and do not relax it.');
+        $this->assertEquals(0.00, $this->walletBalance($store),
+            'INVERTED on J20, AND THE RULING ANSWERED BOTH HALVES OF THIS CASE AT ONCE. It '
+            . 'measured the merchant credited the PRE-RETURN 100.00 while the order said 10.00 '
+            . 'was owed. "Terminal for credit" answers the DIRECTION: a returned order credits '
+            . 'nothing, so 0.00. "Pay what it is now worth" answers the FIGURE, and it is what '
+            . 'makes the remaining 10.00 creditable through the finance surface rather than '
+            . 'through this door -- the figure half is driven on a NON-settled order by '
+            . '`SettledOrderCreditRuleTest::test_the_credit_is_the_orders_current_worth_*`, '
+            . 'because here the direction refuses before any figure is read.');
 
-        $this->assertCount(0, $lines,
-            'RESIDUAL, asserted so it is not read as covered: a LINE-level return leaves '
-            . 'delivered_status at 1, so neither door\'s audit line fires for the shape that '
-            . 'credits the wrong figure. Recorded on J20. If the predicate is widened, INVERT '
-            . 'this to 1 and say which change did it.');
+        $this->assertCount(1, $lines,
+            'INVERTED: the audit predicate was widened to `delivered_status = 3 OR return_price '
+            . '> 0` -- the platform\'s own wider definition of returned -- in ONE shared copy '
+            . '(`SettledOrderRule::isSettled()`) that both doors read, so a LINE-level return is '
+            . 'now inside the trace. It was outside both while being exactly the shape that '
+            . 'credited the wrong figure.');
+        $this->assertSame($order->id, $lines[0]['order_id'] ?? null);
+        $this->assertEquals(90.00, (float) ($lines[0]['return_price'] ?? 0),
+            'and the line names the return_price that brought it into scope, so an operator can '
+            . 'tell a LINE-level return from an order-level one');
     }
 
     /*

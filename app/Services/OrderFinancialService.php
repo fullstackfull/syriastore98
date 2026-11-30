@@ -8,6 +8,7 @@ use App\Models\StoreWallet;
 use App\Models\StoreWalletTransaction;
 use App\Models\Setting;
 use App\Services\OrderEntitlementReversal;
+use App\Services\SettledOrderRule;
 use App\Services\StoreWalletProvisioning;
 use Illuminate\Support\Facades\DB;
 
@@ -505,14 +506,23 @@ class OrderFinancialService
              * no-op. A merchant who genuinely must restore a reversed entitlement still can, by
              * naming the figure and the reason.
              *
-             * WHAT IT DOES **NOT** DECIDE, so GAP-257's own two dispositions stay the owner's:
-             * nothing here reads `orders.delivered_status`, so a RETURNED-but-unrefunded order's
-             * `Paid` still credits -- measured as a RESTORED single credit rather than a double one
-             * (`TerminalEntitlementSecondCreditTest::test_measured_a_returned_order_*`), which is
-             * why it is a rule question and not this defect. And the "deliberate correction through
-             * the finance surface" that `syncFromOrder()` promises **does not exist**: this closes
-             * the accidental route, it does not build the deliberate one. Reported as an owner item
-             * rather than invented here.
+             * WHAT IT DID **NOT** DECIDE, AND WHAT HAS SINCE BEEN DECIDED. This guard reads only
+             * the financial row, so a RETURNED-but-unrefunded order's `Paid` still credited --
+             * measured as a RESTORED single credit rather than a double one
+             * (`TerminalEntitlementSecondCreditTest`'s returned-order case) -- which is why it was
+             * a rule question and not this defect, and GAP-257's two dispositions stayed the
+             * owner's.
+             *
+             * **THE OWNER TOOK THEM BOTH ON 2026-11-29 AS `J20`: "Terminal for credit, pay what it
+             * is now worth."** The guard immediately below this one is that ruling, and it asks the
+             * ORDER rather than the row. So the sentence above now describes what THIS guard does
+             * not cover, not what the method does not cover. The returned-order case is INVERTED
+             * accordingly.
+             *
+             * And the "deliberate correction through the finance surface" that `syncFromOrder()`
+             * promises still **does not exist** as a new door: these guards close the accidental
+             * route, and the deliberate one is the EXISTING `addBalance()` named above. That is
+             * what the ruling means by routing a late payment through the finance surface.
              *
              * `syncFromOrder()`'s OWN GUARD STAYS. It is not redundant: it also stops that method's
              * closing unconditional `update(['payment_status' => $orderStatus])` from overwriting a
@@ -537,6 +547,105 @@ class OrderFinancialService
                 return;
             }
 
+            /*
+             * J20 / GAP-257 -- A SETTLED ORDER IS TERMINAL FOR THE CREDIT DIRECTION.
+             * =====================================================================================
+             *
+             * OWNER DECISION, 2026-11-29, verbatim: **"Terminal for credit, pay what it is now
+             * worth."**
+             *
+             * THE GUARD ABOVE READS THE FINANCIAL ROW, AND TWO REAL STATES REACH HERE WITHOUT IT
+             * BEING TERMINAL -- both MEASURED through the real panel route in
+             * `SettledOrderPaymentCreditTest`, not traced:
+             *
+             *   (C) A RETURNED ORDER. **Nothing calls `OrderEntitlementReversal` for a return at
+             *       all** -- the row is moved to `refunded` only by `OrderRefundController` -- so a
+             *       returned-but-not-refunded order's row sits at `unpaid` and a late `Paid` moved
+             *       the wallet 0.00 -> 100.00 on a fixture whose goods had come back.
+             *   (D) A CANCELLATION WHOSE ROW IS NON-TERMINAL: a `reverseOrLog()` whose reversal
+             *       threw, or a cancellation predating P4-F124, whose unconditional update wrote the
+             *       row back AFTER the debit. The ledger ended holding TWO `order_paid` credits and
+             *       ONE `order_cancelled` debit for one order, and the wallet kept 100.00 of a
+             *       cancelled order's value. That is the "credit the merchant a second time"
+             *       P4-F124's own docblock names, measured rather than inferred.
+             *
+             * SO THE QUESTION IS ASKED OF THE ORDER, NOT ONLY OF THE LEDGER ROW. The financial
+             * row's state records whether a reversal RAN; the order records whether the goods came
+             * back. They are different facts and only the second one answers "is the merchant
+             * entitled to this money".
+             *
+             * IT IS HERE AND NOT IN A CALLER, AND THAT IS GAP-257'S OWN LESSON APPLIED. P4-F124 put
+             * the sibling check in `syncFromOrder()`, one caller deep, and this method's OTHER
+             * caller is the finance surface -- so the control was bypassable through the very door
+             * that was nominated as the safe route. Both callers now inherit this one.
+             *
+             * NOTHING IS REFUSED AT THE DOOR, which is the other half of the ruling and the
+             * opposite error that is already on record. `order_payment_status` still writes
+             * `orders.payment_status`, still answers success, and still leaves the audit line
+             * naming the actor and both values -- a genuine late payment on a settled order HAS to
+             * stay recordable, because refusing it is the regression the settled-order echo fix
+             * exists to close. What is withheld is the WALLET CREDIT, and the deliberate route to
+             * that already exists and is a different door: `StoreFinanceController::addBalance()`,
+             * gated on `Add Finance Balance`, validating an explicit `amount` and REQUIRING a
+             * `description`. No capability is lost; a silent, unamounted, full-total duplicate of
+             * it is.
+             *
+             * THE ROW IS LEFT ALONE RATHER THAN WRITTEN `paid`, deliberately. A financial row
+             * reading `paid` whose money never entered the wallet would make
+             * {@see self::markFinancialAsUnpaid()} and
+             * `OrderEntitlementReversal::amountToReverse()` later DEBIT a credit that was never
+             * made -- both fall back to `paid_amount`. The same shape as the guard above, for the
+             * same reason.
+             *
+             * `$settledOrder` IS READ RAW AND SCOPED TO THE FINANCIAL ROW'S OWN STORE. Raw because
+             * this runs inside the transaction and `Order` is `Cachable`, so an Eloquent read can
+             * serve a row from before the write that brought us here; scoped because
+             * `ServiceLayerRawQueryInventoryTest`'s rule is that a raw statement names its tenant
+             * at the call site -- no global scope can see one, and `Order` is not in
+             * `config/tenancy.php`'s `scoped_models` in any case.
+             *
+             * AN UNREADABLE ORDER DOES NOT REFUSE. `SettledOrderRule::isSettled(null, null)` is
+             * false, so the credit falls back to the historical snapshot exactly as it always did.
+             * Failing closed there would withhold a legitimate credit on the strength of missing
+             * data; it is logged instead.
+             *
+             * AND THAT BRANCH IS DEFENSIVE RATHER THAN A WORKFLOW -- MEASURED, after the first
+             * draft of its test claimed the opposite. "A financial row whose order was deleted"
+             * cannot happen: `fk_order_financial_order` is `cascadeOnDelete()`, so deleting an
+             * order takes the financial row with it and this method finds no row at all. The one
+             * shape that reaches the branch is an order and a financial row naming DIFFERENT
+             * stores, which nothing in the product writes. Both halves are asserted by
+             * `SettledOrderCreditRuleTest`, so the claim cannot decay into the one that was wrong.
+             */
+            $settledOrder = DB::table('orders')
+                ->where('id', $financial->order_id)
+                ->where('store_id', $financial->store_id)
+                ->first(['delivered_status', 'return_price', 'final_price']);
+
+            if ($settledOrder === null) {
+                \Log::warning('Crediting a financial record whose order row could not be read; the historical total was used.', [
+                    'financial_id' => (int) $financial->id,
+                    'order_id' => (int) $financial->order_id,
+                    'store_id' => (int) $financial->store_id,
+                ]);
+            }
+
+            if ($settledOrder !== null && SettledOrderRule::isSettled(
+                $settledOrder->delivered_status,
+                $settledOrder->return_price
+            )) {
+                \Log::warning('Refused to credit a settled order; its goods were cancelled or returned.', [
+                    'financial_id' => (int) $financial->id,
+                    'order_id' => (int) $financial->order_id,
+                    'store_id' => (int) $financial->store_id,
+                    'delivered_status' => $settledOrder->delivered_status,
+                    'return_price' => $settledOrder->return_price,
+                    'entitlement_state' => (string) $financial->payment_status,
+                ]);
+
+                return;
+            }
+
             $wallet = StoreWallet::where(
                     'id',
                     $financial->wallet_id
@@ -545,10 +654,46 @@ class OrderFinancialService
                 ->firstOrFail();
 
             /*
-             * المبلغ الأصلي يظل بعملة الـOrder.
+             * J20 -- "PAY WHAT IT IS NOW WORTH." The figure half of the same ruling.
+             * =====================================================================================
+             *
+             * THE VARIABLE IS `$creditableAmount` AND WAS `$originalAmount`, which is not tidying: the
+     * figure is no longer the original anything, and a name that says it is would be the next
+     * reader's wrong premise.
+     *
+     * THIS WAS `$financial->customer_total` -- the order's ORIGINAL total, snapshotted by
+             * `createForOrder()` and deliberately never moved ("السجل التاريخي يبقى بقيمته
+             * الأصلية"). `orders.final_price` is what the order is worth NOW, and the two diverge
+             * whenever anything has written the order down. MEASURED on GAP-257: a 90.00 line
+             * returned out of a 100.00 order left `final_price` 10.00 and `return_price` 90.00 with
+             * `customer_total` still 100.00 -- and the credit was 100.00, i.e. 90.00 for goods the
+             * merchant had back.
+             *
+             * `customer_total` IS NOT REWRITTEN. The historical snapshot stays exactly as it was;
+             * this changes what is PAID, not the record of what was ordered. `paid_amount` below
+             * records the figure that actually entered the wallet, which is what both
+             * `markFinancialAsUnpaid()` and `OrderEntitlementReversal::amountToReverse()` fall back
+             * to -- so a reversal can never take back more than was credited.
+             *
+             * FLOORED AT ZERO, and that floor is defensive rather than reachable, which is worth
+             * saying so it is not read as covering a live case. `GAP-261` records that a coupon
+             * exceeding a returned total can drive `final_price` NEGATIVE -- but every route that
+             * does so also writes `return_price`, which makes the order settled and refuses the
+             * credit above before this line is reached. What the floor protects is the arithmetic:
+             * a negative figure on a transaction whose `direction` is `credit` would DEBIT the
+             * wallet while the ledger said money came in.
+             *
+             * THE CURRENCY IS UNCHANGED AND IS WHY THIS SUBSTITUTION IS SAFE AT ALL. Both columns
+             * are denominated in the ORDER's currency -- `createForOrder()` takes `customer_total`
+             * from `orders.final_price` and `currency_code` from the same order -- so the
+             * conversion below is handed the same scale it always was.
+             *
+             * A NON-NUMERIC OR ABSENT `final_price` falls back to the snapshot, which is the
+             * pre-ruling behaviour, rather than crediting zero.
              */
-            $originalAmount =
-                (float) $financial->customer_total;
+            $creditableAmount = $settledOrder !== null && is_numeric($settledOrder->final_price)
+                ? max(0.0, (float) $settledOrder->final_price)
+                : (float) $financial->customer_total;
 
             $financialCurrency =
                 $financial->currency_code
@@ -564,7 +709,7 @@ class OrderFinancialService
             $walletAmount = app(
                 StoreCurrencyConversionService::class
             )->convertAmount(
-                $originalAmount,
+                $creditableAmount,
                 $financialCurrency,
                 $walletCurrency,
                 (int) $financial->store_id
@@ -583,12 +728,29 @@ class OrderFinancialService
 
             /*
              * السجل التاريخي يبقى بقيمته الأصلية.
+             *
+             * J20: AND IT STILL DOES -- `customer_total` is not in this write list and never was.
+             * What changed is `paid_amount`, which records what ACTUALLY entered the wallet rather
+             * than what the order originally came to. The sentence above is about the snapshot, and
+             * the snapshot is untouched.
              */
             DB::table('store_order_financials')
                 ->where('id', $financial->id)
                 ->update([
                     'payment_status' => 'paid',
-                    'paid_amount' => $originalAmount,
+                    'paid_amount' => $creditableAmount,
+                    /*
+                     * J20 RESIDUAL, NAMED HERE BECAUSE IT IS NOW REACHABLE WHERE IT WAS NOT. With
+                     * the credit taken from the order's CURRENT worth, a row can read
+                     * `customer_total` 100.00, `paid_amount` 60.00 and `remaining_amount` 0.00 --
+                     * which is correct (nothing is outstanding; the order is worth less) but looks
+                     * arithmetically odd. The zero is NOT changed, and the two readers of this
+                     * column are unaffected: `Support\Metrics\UnpaidOrders` sums it only for rows
+                     * whose status is `cod`, `pending` or `unpaid`, never `paid`, and the finance
+                     * index merely prints it. Writing `customer_total - paid_amount` here instead
+                     * would assert that the difference is still OWED, which is the opposite of
+                     * what a marked-down order means.
+                     */
                     'remaining_amount' => 0,
                     'paid_at' => now(),
                     'updated_at' => now(),

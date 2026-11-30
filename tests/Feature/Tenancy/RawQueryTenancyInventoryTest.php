@@ -789,7 +789,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
                  `wholesale_products` tier read, UNSCOPED ON PURPOSE -- the new row in the per-table
                  map below carries the argument, and it is the only one of the six that reaches that
                  map's unscoped total at all. */
-        /* 278 -> 281 on 2026-11-29 [`ORD-008`]. THREE statements, all in
+/* 278 -> 281 on 2026-11-29 [`ORD-008`]. THREE statements, all in
            `app/Services/OrderFulfilment.php`: the stage read, the `upsert()` and the `delete()`.
            Every one names `store_id` as a PREDICATE (or, for the `upsert()`, as a
            key column and a conflict target), and every store id arrives from an order a policy has
@@ -798,7 +798,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            51. The table is `order_fulfilment_stages`, named through a class constant exactly as
            `order_return_inspections` is, so this per-table map cannot key on it and the service
            census classifies it instead. */
-                /* 281 -> 282 on 2026-11-30 [`P04-P4-02` hardening]: ONE new raw entry point, the
+/* 281 -> 282 on 2026-11-30 [`P04-P4-02` hardening]: ONE new raw entry point, the
            `store_id`-predicated `lockForUpdate()` added to `WarehouseInventory::updateWarehouse()`
            to serialise two concurrent default-warehouse promotions within one store.
            `createWarehouse()`'s existence read moved inside its own transaction in the same change
@@ -806,7 +806,19 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            branch could have predicted it -- `ORD-008` declared 281 without `J48` in the tree and
            `J48` declared 278 without `ORD-008`; the integrated tree reads 282. Run it, do not add
            the two diffs. */
-        $this->assertSame(['app' => 282, 'packages' => 45], $perDir,
+/*  +1  `app/Services/OrderFinancialService.php` [`J20` / `GAP-257`, `ws/p7-money`]. The
+                locked transaction's read of the ORDER a financial row belongs to, which the owner's
+                "terminal for credit, pay what it is now worth" ruling needs before it may credit a
+                wallet. **It names `store_id`, taken from the financial row the method was already
+                given, so the `orders` row in the per-table map below moves 11 -> 12 while that
+                row's UNSCOPED count is UNCHANGED at 1.** That split is the evidence; this total
+                would have moved either way. */
+                                /* 282 -> 283 on 2026-11-30 [`J39`/`J20`]: one more raw entry point, whose `store_id`
+           comes from the ORDER'S FINANCIAL ROW and never from a caller. THREE successive merges
+           moved this number and no two of them could see each other -- 278 at the candidate, 281
+           after ORD-008, 282 after J48 (that one the integrator's own lockForUpdate), 283 now.
+           Measured on the integrated tree every time; never added up from the branches. */
+        $this->assertSame(['app' => 283, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -960,11 +972,13 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         /* 292 -> 298 [2026-11-26, the integration reconciliation]: the same six counted above
            (253 + 45), from `ws/p4-ret`, `ws/p6-market` and `ws/p4-price`. Nothing in `packages/`
            moved, which is itself worth recording -- all six are first-party. */
-        /* 323 -> 326 [2026-11-29, `ORD-008`]: the same three counted above, all in
+/* 323 -> 326 [2026-11-29, `ORD-008`]: the same three counted above, all in
            `app/Services/OrderFulfilment.php`. Nothing in `packages/` moved. */
-        /* 326 -> 327 [2026-11-30, `P04-P4-02` hardening]: the one counted above, the
+/* 326 -> 327 [2026-11-30, `P04-P4-02` hardening]: the one counted above, the
            `store_id`-predicated `lockForUpdate()` in `WarehouseInventory::updateWarehouse()`. */
-        $this->assertSame(327, array_sum($perDir));
+/* 323 -> 324 [2026-11-29, `J20` / `GAP-257`]: the one `OrderFinancialService` statement
+           counted above. First-party, and it names `store_id`. */
+                        $this->assertSame(328, array_sum($perDir));
     }
 
     /**
@@ -1162,7 +1176,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             // 10 -> 11 [GAP-140]: the refund door's in-transaction `product_json` re-read. The
             // UNSCOPED half does not move -- it writes `orders.store_id` at the call site -- and
             // that is the column this row exists to ratchet.
-            'orders' => [11, 1],
+            'orders' => [12, 1],
             /* OPS-001: `otp_integrations` DOES carry a `store_id`, and both sites are deliberately
                platform-wide: the figures are how many stores have configured an SMS or WhatsApp
                provider and how many of those have it switched on, which is a statement about the
@@ -1522,7 +1536,11 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // constants, so they join the unattributable remainder for the same reason
         // `ReturnInspection`'s three and `ModuleTrust`'s two did. The per-directory total above
         // moved by nineteen; this one moves by two, and the difference is that remainder.
-        $this->assertSame(224, array_sum(array_map(fn ($r) => $r[0], $actual)),
+        // 224 -> 225 [2026-11-29, `J20` / `GAP-257`]: the `orders` read in
+        // `OrderFinancialService::markFinancialAsPaid()`, which names its table as a literal and so
+        // IS attributable -- it lands in the `orders` row above (11 -> 12) with that row's unscoped
+        // count unchanged at 1, because the statement carries `->where('store_id', ...)`.
+        $this->assertSame(225, array_sum(array_map(fn ($r) => $r[0], $actual)),
             'THE FIGURES INSIDE THIS MESSAGE ARE THE 2026-11-02 MEASUREMENT AND ARE NOT RATCHETED; '
             . 'the current totals are the ones ASSERTED above and in the dated notes beside them. '
             . 'That split is itself one of this file\'s findings, recorded rather than tidied away '

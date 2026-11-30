@@ -80,6 +80,17 @@ class RefundIntegrityService
     public const STATUS_APPROVED_NOT_SETTLED = 'Accept';
 
     /**
+     * The three bases {@see refundEntitlementLimit()} can cap against, named so the caller can
+     * tell a merchant WHAT their amount was reduced to rather than guessing.
+     *
+     * `BASIS_ORDER_TOTAL` is the pre-J39 ceiling and survives only as the null-permissive fallback
+     * for an order whose lines record nothing -- see that method's docblock for why that is kept.
+     */
+    public const BASIS_GOODS = 'returned_goods';
+    public const BASIS_GOODS_AND_SHIPPING = 'returned_goods_and_shipping';
+    public const BASIS_ORDER_TOTAL = 'order_total';
+
+    /**
      * Payment types the merchant settles by hand, for which 'Refunded' is a
      * true statement without any gateway call.
      *
@@ -261,6 +272,172 @@ class RefundIntegrityService
     public function mayRecordAsSettled($paymentType): bool
     {
         return $this->resolveRefundStatus($paymentType, 0, __METHOD__) === self::STATUS_SETTLED;
+    }
+
+    /**
+     * WHAT A REFUND MAY BE CAPPED AGAINST — the OWNER'S J39 / `RET-005` RULING, 2026-11-29.
+     * =============================================================================================
+     *
+     * **"Goods plus shipping."** Verbatim. Cap at the value of the returned lines, plus the
+     * shipping actually charged **when the whole order comes back**.
+     *
+     * WHAT THIS REPLACES, measured before it existed: `RefundAmonut()` passed `$order->final_price`
+     * as the ceiling, so the limit on a refund was the ORDER'S OWN TOTAL however little had come
+     * back. A one-unit return worth 100.00 on a 540.00 order admitted a **540.00** refund, and
+     * because 540.00 WAS the ceiling it was not even reported as capped. Both halves of that are
+     * closed: `cappedRefundAmount()` now receives the limit this method computes, and it therefore
+     * reports `capped` at the figure a merchant can actually be refused on.
+     *
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     * "THE WHOLE ORDER CAME BACK" — SAID EXACTLY, because the ruling turns on it
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     *
+     * EVERY LINE AND EVERY UNIT, read from the order's own `product_json`:
+     *
+     *   1. every line has nothing left on it — its remaining `qty` is 0; and
+     *   2. at least one unit is recorded as returned — some line carries a positive `refunded_qty`.
+     *
+     * Condition 2 is what stops an order nobody returned anything from (no counters, every line at
+     * `qty 0` only because the data says so) from being read as a whole-order return and collecting
+     * the shipping. A line whose `qty` is not a readable number counts as NOT empty, so an
+     * unreadable shape WITHHOLDS the shipping rather than granting it — the conservative direction
+     * for a money ceiling, and the same posture `product_return()` takes on a shape it cannot read.
+     *
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     * THE GOODS FIGURE IS SERVER-COMPUTED, AND THAT IS THE WHOLE REASON IT IS NOT THE OBVIOUS ONE
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     *
+     * `order_refunds.product_refund_price` looks like the answer and is NOT usable: it is the
+     * SHOPPER'S own `product_sub_total`, posted to the storefront door and stored after nothing but
+     * a 32-character truncation. CLAUDE.md's standing rule is that a predicate built from
+     * caller-supplied input is not a check. The authoritative figure is the per-line
+     * `refunded_value` counter, which `AccountProfileController::order_refund_request()` computes
+     * as `priceBefore - final_price` for each line it reduces — the same counter `RET-007`'s
+     * "the original sale is reconstructable" claim already rests on, so this reads evidence the
+     * platform already maintains rather than introducing a second record of the same fact.
+     *
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     * THE FALLBACK IS NULL-PERMISSIVE, DELIBERATELY, AND IT IS THE RISKIEST THING HERE
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     *
+     * When NO line carries a counter at all — a legacy order, a refund row written by hand, or an
+     * order whose lines were replaced — the limit falls back to the order total, which is exactly
+     * the pre-ruling ceiling. Capping such a refund at 0.00 would make every pre-existing refund
+     * unpayable, which is a worse outcome than the one the ruling exists to prevent and is not what
+     * was asked for. It is the same reasoning `RefundStock`'s clamp records for the same counter,
+     * and it is LOGGED so a rising count is visible rather than silent.
+     *
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     * WHAT THIS DOES **NOT** DECIDE, named rather than left to be rediscovered
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     *
+     * TAX. `orders.tax_price` is a third, order-level column and is neither goods nor shipping, so
+     * on a 500.00 + 20.00 delivery + 20.00 tax order a FULL return caps at **520.00** and the
+     * 20.00 of tax the customer paid sits outside the ceiling. The ruling says goods plus shipping
+     * and names no tax arm; inventing one would be writing a money rule. Asserted, not glossed, by
+     * `RefundCapBasisTest::test_a_full_order_return_caps_at_the_goods_plus_the_shipping`.
+     *
+     * A COUPON. The goods figure is the per-line value AFTER whatever the order's coupon already
+     * took off those lines, because `refunded_value` is a difference of two stored line prices.
+     * Nothing here prorates a flat coupon, for the same reason `product_return()`'s own note gives:
+     * a guessed share written into a money column is worse than an unapportioned one.
+     *
+     * NOTHING ABOUT CALCULATION. No price, tax or shipping figure is computed or rewritten here.
+     * This answers one question — how much MAY be recorded — and the caller still does the
+     * capping, so `cappedRefundAmount()`'s own arithmetic, coercion and sign refusal are untouched.
+     *
+     * @param  \App\Models\Order|object $order  The order the refund is against.
+     * @return array{limit: float, basis: string, goods: float, shipping: float, order_total: float, whole_order_returned: bool}
+     */
+    public function refundEntitlementLimit($order, string $site = __CLASS__): array
+    {
+        $orderTotal = $this->toAmount($order->final_price ?? null);
+
+        $fallback = [
+            'limit' => $orderTotal,
+            'basis' => self::BASIS_ORDER_TOTAL,
+            'goods' => 0.0,
+            'shipping' => 0.0,
+            'order_total' => $orderTotal,
+            'whole_order_returned' => false,
+        ];
+
+        $lines = json_decode((string) ($order->product_json ?? ''), true);
+
+        if (! is_array($lines) || $lines === []) {
+            Log::warning('Refund entitlement fell back to the order total: the order carries no readable lines', [
+                'site' => $site,
+                'order_id' => $order->id ?? null,
+                'order_total' => (string) $orderTotal,
+            ]);
+
+            return $fallback;
+        }
+
+        $goods = 0.0;
+        $returnedUnits = 0;
+        $anyCounter = false;
+        $everyLineEmpty = true;
+
+        foreach ($lines as $line) {
+            if (! is_array($line)) {
+                /* A non-canonical shape this method cannot read. The fallback is the honest
+                   answer, and it is the same one the caller had before this method existed. */
+                Log::warning('Refund entitlement fell back to the order total: a line is not an array', [
+                    'site' => $site,
+                    'order_id' => $order->id ?? null,
+                ]);
+
+                return $fallback;
+            }
+
+            $refundedQty = isset($line['refunded_qty']) && is_numeric($line['refunded_qty'])
+                ? (int) $line['refunded_qty']
+                : 0;
+
+            $refundedValue = isset($line['refunded_value']) && is_numeric($line['refunded_value'])
+                ? (float) $line['refunded_value']
+                : 0.0;
+
+            if ($refundedQty > 0 || array_key_exists('refunded_value', $line)) {
+                $anyCounter = true;
+            }
+
+            $returnedUnits += max(0, $refundedQty);
+            $goods += max(0.0, $refundedValue);
+
+            /* `null` for an unreadable quantity, and `null` is NOT empty -- see the docblock. */
+            $remaining = isset($line['qty']) && is_numeric($line['qty']) ? (float) $line['qty'] : null;
+
+            if ($remaining === null || $remaining > 0) {
+                $everyLineEmpty = false;
+            }
+        }
+
+        if (! $anyCounter) {
+            Log::warning('Refund entitlement fell back to the order total: no line records what it lost', [
+                'site' => $site,
+                'order_id' => $order->id ?? null,
+                'order_total' => (string) $orderTotal,
+            ]);
+
+            return $fallback;
+        }
+
+        $wholeOrderReturned = $everyLineEmpty && $returnedUnits > 0;
+
+        $shipping = $wholeOrderReturned
+            ? $this->toAmount($order->delivery_price ?? null)
+            : 0.0;
+
+        return [
+            'limit' => $goods + $shipping,
+            'basis' => $wholeOrderReturned ? self::BASIS_GOODS_AND_SHIPPING : self::BASIS_GOODS,
+            'goods' => $goods,
+            'shipping' => $shipping,
+            'order_total' => $orderTotal,
+            'whole_order_returned' => $wholeOrderReturned,
+        ];
     }
 
     /**

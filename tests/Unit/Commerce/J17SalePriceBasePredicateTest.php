@@ -138,6 +138,36 @@ final class J17SalePriceBasePredicateTest extends TestCase
         $this->assertStringNotContainsString('$product->sale_price ?? $product->final_price', $flashSale,
             'and `saleDiscount()` must not go back to the `??` chain whose second operand is dead '
             . 'against a NOT NULL column.');
+
+        /*
+         * ROUTE THREE'S CALL SITES, ADDED 2026-11-30 AFTER AN INDEPENDENT REVIEW SHOWED THIS
+         * CENSUS COULD NOT SEE THEM.
+         *
+         * `FlashSale::saleDiscount()` takes its base as an ARGUMENT, and route three's three
+         * arguments live in `ProductController::product_price()` -- including the outermost `else`,
+         * the arm taken when the wholesale module is simply off, i.e. the ordinary storefront. The
+         * review drove the gap: revert that ONE argument to `($product->sale_price ??
+         * $product->final_price)` and `POST {slug}/product_price` answers `final_price 0.00` for a
+         * 100.00 product again, with no module and no flash sale -- while THIS SUITE STAYS GREEN,
+         * because the re-introduced string lands in a file the loop above never read. Only a
+         * Feature case reddened, and `CLAUDE.md` section 3 records that CI skips the Feature suite
+         * entirely when Unit is red.
+         *
+         * So the argument at the call site is as load-bearing as the predicate inside the
+         * function, and it is pinned in the BLOCKING suite now. Both directions: the file must
+         * name the predicate, and must not carry the dead `??` chain back.
+         */
+        $controller = $this->sourceWithoutComments('app/Http/Controllers/ProductController.php');
+
+        $this->assertStringContainsString('SalePriceBase', $controller,
+            'ProductController::product_price() passes route three\'s base to '
+            . 'FlashSale::saleDiscount() as an ARGUMENT, so this file must name the shared '
+            . 'predicate too. Without this assertion a revert of the live storefront arm leaves '
+            . 'the blocking suite green.');
+
+        $this->assertStringNotContainsString('$product->sale_price ?? $product->final_price', $controller,
+            'and route three\'s arguments must not go back to the `??` chain whose second operand '
+            . 'is dead against a NOT NULL column -- that chain is the original GAP-310 figure.');
     }
 
     /**

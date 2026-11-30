@@ -89,8 +89,21 @@ use Tests\TestCase;
  * control cases below drive that path and assert the guard still holds there, so this finding
  * cannot be mistaken for a re-report of the row: `test_control_*`. And the RETURNED-order case the
  * row calls most likely is measured on its own terms rather than assumed --
- * `test_measured_a_returned_order_*` -- because its arithmetic is a restored single credit, not a
- * double one, and the distinction is the whole reason this file exists.
+ * `test_a_returned_orders_later_paid_*` -- because its arithmetic was a restored single credit, not
+ * a double one, and the distinction is the whole reason this file exists.
+ *
+ * **THE MONEY HALF OF GAP-257 WAS DECIDED ON 2026-11-29 AS `J20`: "Terminal for credit, pay what it
+ * is now worth."** So the one case in this file that pinned the open behaviour -- and whose own text
+ * said it *"must NOT be inverted, because it asserts the present behaviour of a path nobody has
+ * authorised changing"* -- is now INVERTED, with the same fixture and the same sequence: a returned
+ * order's later `Paid` credits nothing. The arithmetic point it made is kept rather than dropped,
+ * because the ledger shape is still asserted and the ORIGINAL credit must survive the refusal.
+ *
+ * AND THE REFUSAL THAT CLOSES THIS FILE'S OWN FINDING IS NOW JOINED BY A SECOND ONE IN THE SAME
+ * METHOD, for the same placement reason this file spent its header establishing: the settled-order
+ * guard is inside `markFinancialAsPaid()`, so BOTH callers inherit it. The two control cases above
+ * -- the finance surface settling an ordinary unpaid order, and reversing an ordinary settlement --
+ * are what stop that guard from being mistaken for a blanket refusal.
  *
  * NO CAPABILITY IS REMOVED BY THE FIX, which is what makes it a defect fix rather than a money-rule
  * change. The deliberate re-credit route already exists and is a different door:
@@ -464,25 +477,28 @@ class TerminalEntitlementSecondCreditTest extends TestCase
     // =============================================================================================
 
     /**
-     * GAP-257's CASE (1) IS NOT A DOUBLE CREDIT, AND SAYING SO IS PART OF THE ANSWER.
+     * GAP-257's CASE (1), **INVERTED ON THE OWNER'S J20 RULING OF 2026-11-29 AND NOT DELETED.**
      *
-     * The row reads: *"a RETURNED (3) order generally -- the financial row is moved to `refunded`
-     * only by `OrderRefundController`, so a returned-but-not-yet-refunded order's `Paid` credits
-     * the full `customer_total`"*. Driven: that is true and it is a RESTORED single credit, because
-     * the move away from `paid` debited on the way out. The wallet nets to one credit, the ledger
-     * holds one credit and one debit, and the financial row is `paid` -- which is a defensible
-     * state for a return nobody has refunded yet.
+     * WHAT THIS MEASURED BEFORE, with the same fixture and the same sequence: a returned order's
+     * later `Paid` credited the merchant again, and the point this case made was that the
+     * arithmetic was a RESTORED single credit rather than a double one -- the move away from `paid`
+     * had debited on the way out, so the wallet netted to one credit and the ledger held one credit
+     * and one debit. *"The harm the row names is real but it is ENTITLEMENT rather than arithmetic:
+     * the merchant is credited while the goods are back."* The case then said it must NOT be
+     * inverted, because it asserted *"the present behaviour of a path nobody has authorised
+     * changing."*
      *
-     * The harm the row names is real but it is ENTITLEMENT rather than arithmetic: the merchant is
-     * credited while the goods are back. That is the `delivered_status`-aware rule its disposition
-     * (a) proposes, and it is a money-rule change belonging with an owner decision -- so it is
-     * measured here and left alone, with the figures recorded so the owner is deciding against
-     * numbers rather than a description.
+     * **THAT PATH IS NOW AUTHORISED.** The owner's words, verbatim: "Terminal for credit, pay what
+     * it is now worth." So the entitlement question this case recorded is answered, and the figure
+     * moves: the later `Paid` credits **nothing**, and the wallet ends at 0.00 with the goods back.
      *
-     * This case is NOT inverted by the fix in this change and must not be: it asserts the present
-     * behaviour of a path nobody has authorised changing.
+     * THE ARITHMETIC POINT IS KEPT, which is why this is an inversion rather than a rewrite. The
+     * ledger shape is still asserted, and what it says is now ONE credit and ONE debit for the
+     * whole sequence -- the first credit is not retracted, because it really happened, and the
+     * debit beside it is what reverses it. A refusal that also erased the original credit would be
+     * a different and worse behaviour, and this is what would say so.
      */
-    public function test_measured_a_returned_order_restores_one_credit_rather_than_doubling_it(): void
+    public function test_a_returned_orders_later_paid_no_longer_credits_the_merchant(): void
     {
         $f = $this->seedFixture();
 
@@ -496,19 +512,23 @@ class TerminalEntitlementSecondCreditTest extends TestCase
         $order->save();
 
         $this->assertSame(0.0, $this->walletBalance($f['walletId']),
-            'premise: the move off Paid debited, which is why the next credit is a RESTORED one');
+            'premise: the move off Paid debited, which is what made the next credit a RESTORED one '
+            . 'before J20 -- and is why a 0.00 below is a refusal rather than an arithmetic '
+            . 'accident');
 
         /* A later `Paid` -- the COD bag handed back, a correction, a late callback. */
         $order = Order::withoutGlobalScopes()->findOrFail($f['orderId']);
         $order->payment_status = 'Paid';
         $order->save();
 
-        $this->assertSame(250.0, $this->walletBalance($f['walletId']),
-            'MEASURED, NOT ASSERTED AS CORRECT: a returned order can be credited again, because '
-            . 'nothing on the `syncFromOrder` path reads `delivered_status`. The arithmetic is a '
-            . 'single net credit -- this is the figure, not an endorsement.');
-        $this->assertSame(1, $this->creditCount($f['walletId']) - 1,
-            'the ledger should hold exactly two credits and one debit for this sequence; it holds '
+        $this->assertSame(0.0, $this->walletBalance($f['walletId']),
+            'J20: a RETURNED order is terminal for the credit direction, so the merchant is not '
+            . 'credited while the goods are back. This measured 250.0 and is INVERTED, not '
+            . 'relaxed. Ledger: ' . json_encode($this->ledger($f['walletId'])));
+        $this->assertSame(1, $this->creditCount($f['walletId']),
+            'and the ONE original credit stands -- it really happened, and the debit beside it is '
+            . 'what reverses it. A refusal that also erased the first credit would be a different '
+            . 'and worse behaviour; this is what would say so. Ledger: '
             . json_encode($this->ledger($f['walletId'])));
         $this->assertSame(3, (int) DB::table('orders')->where('id', $f['orderId'])->value('delivered_status'),
             'premise: the order really is RETURNED');

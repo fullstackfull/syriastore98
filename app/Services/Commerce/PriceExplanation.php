@@ -80,7 +80,7 @@ final class PriceExplanation
     /**
      * Which engine will charge this line, resolved the way the cart readers resolve it.
      *
-     * `ApiController::cart_list()` and `Cart::cart_data()` both branch on
+     * `ApiController::cart_list()` and `Cart::cart_list_cookie()` both branch on
      * `module_is_active('WholesaleProduct')` first, and only the `SizeGuideline` arm — which has no
      * module in this repository — falls back to `Product::ProductPrice()`. `class_exists` is
      * checked as well because the `add_on_managers` row controls reachability while `loadAddons()`
@@ -159,7 +159,24 @@ final class PriceExplanation
             : $product->price), 2);
 
         $salePrice = round((float) $product->sale_price, 2);
-        $usesSalePrice = $variantId === 0 && ! empty($product->sale_price);
+        /*
+         * `SalePriceBase::present()`, NOT `! empty()` -- corrected 2026-11-30 after an independent
+         * review found the two layers of this method disagreeing on exactly the spelling the
+         * predicate exists for. Layer 2 thirty lines below takes its base from
+         * `SalePriceBase::baseFor()`, whose `present()` is `(float) $x !== 0.0` BECAUSE
+         * `empty('0.00')` is FALSE and some readers see this column as a string. On that input
+         * layer 1 added a -100.00 `sale_price_override` and set the base to 0.0 while layer 2's
+         * base was 100.00, so the breakdown would not reconcile.
+         *
+         * Latent rather than live, and measured before being called either: `Product` declares no
+         * `$casts`, the column is a MySQL `double`, and `forProduct()` always hands this an
+         * Eloquent model -- so the value is a float here and `'0.00'` is only reachable on the raw
+         * read paths `present()`'s own docblock names. It also failed SAFE, to
+         * `reconciled => false`, which is the designed refusal rather than a wrong price. Fixed
+         * anyway: two layers of one method disagreeing about one predicate is how the next reader
+         * is misled.
+         */
+        $usesSalePrice = $variantId === 0 && \App\Support\Commerce\SalePriceBase::present($product->sale_price);
 
         $components[] = self::component('base_list_price', __('List price'), $list,
             $variantId > 0 ? __('The variant\'s own price.') : __('The product\'s `price` column.'));

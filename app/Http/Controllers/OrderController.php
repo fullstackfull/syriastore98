@@ -2665,12 +2665,21 @@ public function store(Request $request)
          *     the debit). Measured: the ledger ends with TWO `order_paid` credits and one
          *     `order_cancelled` debit for one order, and the wallet keeps 100.00.
          *
-         * THIS IS AN AUDIT LINE AND NOT A REFUSAL, and the distinction is the whole point. Both
-         * candidate fixes for the money half -- treating `delivered_status` 2/3 as terminal for the
-         * `paid` direction, or routing a settled-order correction through the finance surface --
-         * change WHEN A MERCHANT IS CREDITED, which CLAUDE.md §2 reserves to the owner. Refusing
-         * here would also re-break recording a genuine late payment on a settled order, which is
-         * the regression the echo fix exists to close.
+         * THIS IS AN AUDIT LINE AND NOT A REFUSAL, and the distinction is the whole point. It was
+         * written while both candidate fixes for the money half -- treating `delivered_status` 2/3
+         * as terminal for the `paid` direction, or routing a settled-order correction through the
+         * finance surface -- were reserved to the owner.
+         *
+         * **THE OWNER TOOK THEM BOTH ON 2026-11-29 AS `J20`: "Terminal for credit, pay what it is
+         * now worth."** THIS LINE IS STILL AN AUDIT LINE AND STILL NOT A REFUSAL, which is exactly
+         * what the ruling asked for: refusing HERE would re-break recording a genuine late payment
+         * on a settled order, the regression the echo fix exists to close. The CREDIT is refused
+         * one layer down, in `OrderFinancialService::markFinancialAsPaid()`, where both callers of
+         * the credit inherit it -- so this handler still writes `payment_status`, still answers
+         * success, and the wallet simply does not move. The deliberate route to the credit is the
+         * existing `StoreFinanceController::addBalance()`, with an explicit amount and a reason.
+         * The two measurements above are therefore the BEFORE figures; both now read 0.00, and
+         * `SettledOrderPaymentCreditTest` carries them inverted.
          *
          * WHAT IS FIXED IS THAT ON THIS DOOR NOBODY COULD TELL. The same line has shipped on the
          * admin API twin (`Api\DashboardController`) since the echo fix, and that site's own
@@ -2678,9 +2687,28 @@ public function store(Request $request)
          * ability, with no `delivered_status` predicate of any kind. GAP-257's recorded mitigation
          * is "an audit line already ships, so a double credit is reconstructible in the meantime";
          * it shipped on one of the two doors. The predicate is identical to the twin's so the two
-         * traces are comparable: a settled `delivered_status`, and a value that actually moves.
+         * traces are comparable. Under `J20` it is no longer duplicated at all: both doors read
+         * the ONE copy, `SettledOrderRule::isSettled()`, and so does the credit guard -- see below.
          */
-        if (in_array((int) $order->delivered_status, [2, 3], true)
+        /*
+         * J20 -- THE PREDICATE IS ONE COPY NOW, AND IT IS WIDER.
+         *
+         * OWNER DECISION 2026-11-29. This read
+         * `in_array((int) $order->delivered_status, [2, 3], true)`, and the same literal list lived
+         * in the twin door -- so the rule had TWO copies, which is the drift this codebase records
+         * as its own defect class. `SettledOrderRule::isSettled()` is the single copy, and the
+         * credit refusal in `OrderFinancialService::markFinancialAsPaid()` reads the same one, so
+         * the trace and the money rule cannot disagree about what "settled" means.
+         *
+         * AND THE WIDENING IS THE POINT, not tidiness. `Order::product_return()` -- the LINE-level
+         * return -- does NOT move `delivered_status`; it stays 1, and writes `return_price` and
+         * `final_price` down. The order-level `3` comes from `order_status_change()`'s `return`
+         * arm, which leaves `final_price` alone. So TWO different things are called a return, and
+         * the old list covered the one that does not touch the money while missing the one that
+         * does. `delivered_status = 3 OR return_price > 0` is the platform's own wider test,
+         * already used by `Api\ApiController`'s returned-orders query.
+         */
+        if (\App\Services\SettledOrderRule::isSettled($order->delivered_status, $order->return_price)
             && strcasecmp((string) $newPaymentStatus, $oldPaymentStatus) !== 0
         ) {
             \Illuminate\Support\Facades\Log::warning('Payment status changed on a settled order', [
@@ -2689,6 +2717,9 @@ public function store(Request $request)
                 'store_id' => $order->store_id,
                 'actor_id' => auth()->id(),
                 'delivered_status' => (int) $order->delivered_status,
+                /* J20: so an operator can tell a LINE-level return (delivered_status 1, a positive
+                   return_price) from an order-level one. The two are different doors. */
+                'return_price' => $order->return_price,
                 'old_payment_status' => $oldPaymentStatus,
                 'new_payment_status' => $newPaymentStatus,
             ]);

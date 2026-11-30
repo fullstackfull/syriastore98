@@ -872,6 +872,35 @@ run_one verify-support-access-grants-on-mysql \
 # NO ENVIRONMENT AT ALL -- flags only, after the `--`.
 run_one verify-ops-measurements-on-mysql \
   -- "--socket=${SOCK}" "--host=${HOST}" "--port=${PORT}" "--user=${USER_NAME}" "--pass=${PASS}"
+# J39 / RET-005 -- THE REFUND ENTITLEMENT CEILING. The owner's ruling of 2026-11-29 ("goods plus
+# shipping") caps a refund at the returned lines' own `refunded_value` counters plus
+# `orders.delivery_price` when the whole order comes back. Every input comes OUT OF A COLUMN, and
+# three of those columns behave differently here than under SQLite: `delivery_price` is a
+# `float()`, i.e. a MySQL DOUBLE (§C sums a JSON-decoded goods figure with it and requires exact
+# cents, 2500000.49 + 0.07 included); `strict => false` coerces a non-numeric string into it where
+# SQLite stores the text (§E); and `orders.product_json` is `text()`, 65,535 bytes, which this
+# engine TRUNCATES silently -- so past roughly 792 lines the json stops decoding and the ceiling
+# reverts to the ORDER TOTAL (§F). That last one is the finding, and it is REPORTED: the fallback is
+# the deliberate null-permissive branch, and narrowing it would make every legacy refund unpayable.
+run_one verify-refund-entitlement-cap-on-mysql \
+  "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
+  "FRESH_MYSQL_DATABASE=refund_entitlement_cap_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" "FRESH_MYSQL_PASSWORD=${PASS}"
+
+# J20 / GAP-257 -- THE SETTLED-ORDER CREDIT RULE AND ITS FIGURE. The owner's ruling of 2026-11-29
+# ("terminal for credit, pay what it is now worth") refuses a wallet credit for a cancelled or
+# returned order and changes WHICH COLUMN TYPE the credit comes from: `customer_total` is
+# `decimal(15,2)` and `orders.final_price` is a `float()`, i.e. a DOUBLE -- so a figure that could
+# never carry a sub-cent now can, while `paid_amount`, `available_balance` and the ledger's `amount`
+# are all `decimal(15,2)`. §D drives a 60.005 credit through all three and requires them to AGREE,
+# which is what decided that no rounding is needed at the source; SQLite stores 60.005 verbatim in
+# every one of them and cannot ask the question. §C measures the `cascadeOnDelete()` that refuted a
+# Feature test's first premise -- a financial row cannot outlive its order -- and §E measures
+# `strict => false` coercing '90abc' into `return_price`, which decides whether the widened
+# predicate reads it as a return.
+run_one verify-settled-order-credit-on-mysql \
+  "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
+  "FRESH_MYSQL_DATABASE=settled_order_credit_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" "FRESH_MYSQL_PASSWORD=${PASS}"
+
 
 echo "==========================================================================="
 echo "passed: ${#PASSED[@]}   failed: ${#FAILED[@]}   skipped: ${#SKIPPED[@]}"
