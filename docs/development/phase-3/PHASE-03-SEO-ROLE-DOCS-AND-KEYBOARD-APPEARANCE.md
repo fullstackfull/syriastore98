@@ -60,6 +60,14 @@ quietly telling a crawler a different price.
 **No money path was touched.** Not the hook, not `Product::ProductPrice()`, not a controller. The
 whole change is in `StorefrontSeo`, which is read-only over the catalogue.
 
+**The cost, stated rather than left to be discovered.** `ProductPrice()` reads `Tax`, `TaxMethod`,
+`TaxOption` and `FlashSale`, so the block adds **one** such call per product page — on a page that
+already makes that call for the displayed price and again for each of the twenty related products
+the controller loads. It is a read, it is on an indexable page only (a `noindex` product page
+returns before the call), and the structured data is not emitted on any other route. Page weight
+and query count on the storefront are `P03-E-02` / `GAP-112`, which this package does not touch
+and does not claim to have improved.
+
 ### 1.2 What the node claims, and what it deliberately does not
 
 | Claimed | Why |
