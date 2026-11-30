@@ -1800,11 +1800,20 @@ class OrderRefundController extends Controller
              * NOTHING ELSE CHANGES: same refusal, same 422, no money moves, and the cap itself is
              * untouched (`RefundIntegrityTest` owns that). Only the sentence differs.
              *
-             * TRANSLATION, STATED RATHER THAN ASSUMED: both sentences go through `refundDenied()`,
-             * which wraps in `__()`, and neither has an `ar.json` entry -- exactly like the message
-             * they sit beside, which has none either (nor does 'Refund request not found.'). So this
-             * is no worse than the branch it joins, and it is NOT done: Arabic copy for a
-             * merchant-facing financial refusal is a content decision and is not invented here.
+             * TRANSLATION -- AND IT IS NOW DONE, WHICH THIS PARAGRAPH USED TO ARGUE AGAINST.
+             * It said both sentences go through `refundDenied()` (which wraps in `__()`), that
+             * neither had an `ar.json` entry, and that *"Arabic copy for a merchant-facing
+             * financial refusal is a content decision and is not invented here."* That posture
+             * stopped being the project's: the `J39`-b refusal beside them and all SIX cap-basis
+             * hints below were translated, leaving exactly three sentences on this branch
+             * rendering ENGLISH on an Arabic merchant's screen -- and no ratchet could see it,
+             * because the Arabic ratchet compares `en.json` with `ar.json` and these three were in
+             * NEITHER. Translating an existing English sentence is not inventing a financial
+             * statement; it is making one an Arabic merchant can read, which CLAUDE.md requires in
+             * both directions. All three are now in both files.
+             * ('Refund request not found.' is untouched: it is a generic not-found message shared
+             * with three other doors, not a financial sentence, and changing it is that shape's
+             * decision rather than this branch's.)
              */
             if ($capped['limit'] <= 0) {
                 /*
@@ -1866,8 +1875,38 @@ class OrderRefundController extends Controller
                 );
             }
 
+            /*
+             * `F7` OF THE SECOND INDEPENDENT FINANCIAL REVIEW, 2026-11-30 -- THE CLAUSE NAMED THE
+             * ORDER TOTAL AS THE BOUND, AND `J39` STOPPED THE ORDER TOTAL BEING THE BOUND.
+             *
+             * This read *"... no greater than the order total."* That was accurate when it was
+             * written: `RefundAmonut()` passed `$order->final_price` as the ceiling. `J39`
+             * replaced it with the value of the returned LINES, plus shipping and tax when the
+             * whole order comes back, bounded by what `store_order_financials` records as paid --
+             * so on every PARTIAL return the sentence quoted a figure that is not the limit.
+             * MEASURED: one unit of three back, worth 100.00, on an order recorded at 320.00; the
+             * ceiling is 100.00 and the merchant was told their amount had to be no greater than
+             * 320.00. That is GAP-316 -- the defect this whole branch was rewritten for -- one
+             * sentence further down, and the review listed it as the "stale, wrong, untranslated
+             * refusal on a live path".
+             *
+             * THE CAUSE IT NAMES IS UNCHANGED, which is the point: the amount really was not a
+             * positive number (`toAmount()` collapses a signed, empty or non-numeric request to
+             * 0.00 and this branch is where that lands), and `RefundRefusalNamesTheCauseTest`'s
+             * two existing controls still assert exactly that wording. Only the clause describing
+             * the BOUND moves, and it now points at the figure the screen already renders from
+             * `$refundEntitlement['limit']` rather than at a column that is no longer the limit.
+             *
+             * NO FIGURE IS INTERPOLATED, deliberately. Printing the ceiling here would put a money
+             * amount in a refusal string, which needs `currency_format_with_sym()` and a store id
+             * on a path that has neither in hand, and would make the sentence untranslatable as
+             * one key. The screen shows the figure; this says which figure it is.
+             *
+             * AND IT IS TRANSLATED. The old string had no entry in either language file -- the
+             * other half of the review's "untranslated" -- and the replacement has one in both.
+             */
             return $this->refundDenied(
-                'A refund amount must be a positive number no greater than the order total.',
+                'A refund amount must be a positive number, and no greater than the refundable amount shown for this order.',
                 422
             );
         }
@@ -2150,13 +2189,17 @@ class OrderRefundController extends Controller
          * is now the ordinary case -- and a merchant who is told the wrong ceiling tries a figure
          * that is refused again, which is exactly the GAP-316 failure mode one branch above.
          *
-         * TRANSLATION, stated rather than assumed: all FIVE arms go through `__()` and NONE has an
-         * `ar.json` entry -- measured by grep over `resources/lang/ar.json` on 2026-11-30 -- exactly
-         * like the sentence they replace, which had none either. (This said "all three" until the
-         * tax ruling added two arms; a count in a comment is only safe if something checks it, and
-         * nothing checks this one, so it is spelled as the arm count a reader can see below.)
-         * Arabic copy for a merchant-facing financial message is a content decision and is not
-         * invented here.
+         * TRANSLATION -- AND THIS CLAIM WAS STALE, WHICH IS WHY IT NOW NAMES WHAT HOLDS IT.
+         * It said *"all FIVE arms go through `__()` and NONE has an `ar.json` entry -- measured by
+         * grep over `resources/lang/ar.json` on 2026-11-30"*, and by then it was FALSE: the tax
+         * ruling's own commit had added Arabic for these sentences. Re-measured: all five arms go
+         * through `__()`, they produce SIX sentences (the paid-bound arm branches in two), and
+         * **every one of the six has an entry in both `ar.json` and `en.json`.** A comment is not
+         * a measurement -- the symmetry is held by
+         * `TranslationFileIntegrityTest::test_arabic_declares_no_key_english_has_dropped` and
+         * `ArabicInventoryRatchetTest`, and the count of ARMS is the one a reader can see below.
+         * (This also said "all three" before the tax ruling added two arms. Twice wrong in the
+         * same comment is the argument for naming the ratchet instead of the grep.)
          */
         if ($capped['capped']) {
             $message .= ' ' . __(match ($entitlement['basis']) {

@@ -83,9 +83,9 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/CodCollectionService.php:187` | COD collection cannot be recorded: cod_collection_events has no table |
 | `app/Services/OrderEntitlementReversal.php:133` | Entitlement reversal failed; the order was still cancelled or refunded. |
 | `app/Services/OrderEntitlementReversal.php:256` | Entitlement reversal could not find the wallet named by the financial record. |
-| `app/Services/RefundIntegrityService.php:1059` | Refund entitlement could not read what was paid; the order total stood in |
-| `app/Services/RefundIntegrityService.php:1101` | Refund entitlement read the first of several financial records for one order |
-| `app/Services/RefundIntegrityService.php:1156` | Refund entitlement ignored the recorded payment: it is in another currency |
+| `app/Services/RefundIntegrityService.php:1077` | Refund entitlement could not read what was paid; the order total stood in |
+| `app/Services/RefundIntegrityService.php:1119` | Refund entitlement read the first of several financial records for one order |
+| `app/Services/RefundIntegrityService.php:1174` | Refund entitlement ignored the recorded payment: it is in another currency |
 | `app/Services/PaymentService.php:232` | Insufficient stock on an order path that cannot refuse; order kept, stock oversold |
 | `app/Services/PaymentService.php:3368` | Order write failed and was rolled back; stock decrements were given back |
 | `app/Services/ProductStockService.php:146` | Stock decremented below zero on an order path that cannot refuse |
@@ -283,7 +283,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/OrderController.php:442` | Manual order total did not match its components; the computed total was stored |
 | `app/Http/Controllers/OrderRefundController.php:1161` | Refund restock skipped a line with an unusable quantity |
 | `app/Http/Controllers/OrderRefundController.php:1177` | Refund restock clamped to the units the order lines lost |
-| `app/Http/Controllers/OrderRefundController.php:2018` | Refund settled but the order totals were left unchanged: product_json is unparseable |
+| `app/Http/Controllers/OrderRefundController.php:2057` | Refund settled but the order totals were left unchanged: product_json is unparseable |
 | `app/Http/Controllers/OrderRefundController.php:277` | Refund transition refused: unrecognised current state |
 | `app/Http/Controllers/OrderRefundController.php:299` | Refund transition refused: illegal transition |
 | `app/Http/Controllers/OrderRefundController.php:348` | Refund restock withheld a line from sale: its recorded condition is not resellable |
@@ -460,15 +460,15 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/RefundIntegrityService.php:641` | Refund entitlement fell back to the order total: the order carries no readable lines |
 | `app/Services/RefundIntegrityService.php:659` | Refund entitlement fell back to the order total: a line is not an array |
 | `app/Services/RefundIntegrityService.php:691` | Refund entitlement fell back to the order total: no line records what it lost |
-| `app/Services/RefundIntegrityService.php:856` | Refund entitlement is nil: the order records no payment to refund |
-| `app/Services/RefundIntegrityService.php:918` | Refund entitlement was bounded by the amount recorded as paid |
-| `app/Services/RefundIntegrityService.php:1072` | Refund entitlement bounded by the order total: the order has no financial record |
-| `app/Services/RefundIntegrityService.php:1178` | Refund entitlement bounded by the order total: the financial record states a payment but no amount |
-| `app/Services/RefundIntegrityService.php:1344` | Refund entitlement withheld the tax: the recorded tax is not a number |
-| `app/Services/RefundIntegrityService.php:1363` | Refund entitlement withheld the tax: the order records no total to bound it by |
-| `app/Services/RefundIntegrityService.php:900` | Refund entitlement is nil: no recorded amount bounds this refund |
-| `app/Services/RefundIntegrityService.php:1233` | Refund entitlement bounded by the order total: the order records a payment the ledger does not |
-| `app/Services/RefundIntegrityService.php:1581` | Refund tax withheld: the order charge does not decompose into its own components |
+| `app/Services/RefundIntegrityService.php:874` | Refund entitlement is nil: the order records no payment to refund |
+| `app/Services/RefundIntegrityService.php:936` | Refund entitlement was bounded by the amount recorded as paid |
+| `app/Services/RefundIntegrityService.php:1090` | Refund entitlement bounded by the order total: the order has no financial record |
+| `app/Services/RefundIntegrityService.php:1196` | Refund entitlement bounded by the order total: the financial record states a payment but no amount |
+| `app/Services/RefundIntegrityService.php:1362` | Refund entitlement withheld the tax: the recorded tax is not a number |
+| `app/Services/RefundIntegrityService.php:1381` | Refund entitlement withheld the tax: the order records no total to bound it by |
+| `app/Services/RefundIntegrityService.php:918` | Refund entitlement is nil: no recorded amount bounds this refund |
+| `app/Services/RefundIntegrityService.php:1251` | Refund entitlement bounded by the order total: the order records a payment the ledger does not |
+| `app/Services/RefundIntegrityService.php:1599` | Refund tax withheld: the order charge does not decompose into its own components |
 | `app/Services/RefundPolicy.php:171` | A store refund policy could not be read; the action was refused |
 | `app/Services/Reports/ScheduledReportRunner.php:197` | scheduled analytics report: stored recipient differs from the owner address; using the owner |
 | `app/Services/Reports/ScheduledReportRunner.php:247` | scheduled analytics report failed |

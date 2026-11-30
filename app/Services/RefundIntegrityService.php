@@ -812,15 +812,33 @@ class RefundIntegrityService
      * ─────────────────────────────────────────────────────────────────────────────────────────────
      *
      * This compared raw doubles. Over 40,000 CONSISTENT synthetic orders -- orders whose recorded
-     * total IS the exact decimal sum of their three components -- the raw comparison fired on
-     * **14.40%** of them (5,760), largest spurious reduction **9.095e-13**. No money moves at that
-     * size, and that is exactly what made it worth fixing rather than ignoring: each one wrote
-     * `cap_basis = amount_actually_paid` into `audit_logs` and emitted a warning naming three
-     * causes that applied to NONE of them -- and that warning is this control's only
-     * observability, so 14% noise is how a real clamp gets rubber-stamped. In cents the same
-     * 40,000 fire **0** times. Re-measured after the change, both ways.
+     * total IS the exact decimal sum of their three components, so every fire is spurious by
+     * construction -- the raw comparison fired on **roughly a seventh** of them. In cents the same
+     * 40,000 fire **0** times, and THAT is the load-bearing figure: it is not a sampling result,
+     * because a consistent order's components and its total are the same integer number of cents,
+     * so the comparison cannot fire. Why it was worth fixing at a femto-cent, where no money
+     * moves: each fire wrote `cap_basis = amount_actually_paid` into `audit_logs` and emitted a
+     * warning naming three causes that applied to NONE of them -- and that warning is this
+     * control's only observability, so noise that common is how a real clamp gets rubber-stamped.
+     *
+     * **"ROUGHLY A SEVENTH" AND NOT A ONE-DECIMAL FIGURE -- `F9` OF THE SECOND INDEPENDENT
+     * FINANCIAL REVIEW, AND THIS DOCBLOCK IS ONE OF THE SIX PLACES THAT CARRIED THE ERROR.** It
+     * said **14.40%** (5,760 orders), largest spurious reduction **9.095e-13**, from a generator
+     * that was NOT committed -- so the figure could not be reproduced from this repository, and
+     * the review's own generator returned **16.54%** over the same 40,000. Both are right about
+     * their own inputs: THE PERCENTAGE IS A FUNCTION OF A DISTRIBUTION THAT WAS NEVER STATED, and
+     * so is the largest reduction, which is bounded by the double's spacing at the magnitudes
+     * drawn rather than by the sample size. The generator is now committed, with its distribution
+     * and its seed, as `tests/Support/Security/bin/measure-refund-bound-cents-incidence.php`:
+     * 5,871 fires (14.68%) at seed 20261130, 0 in cents, largest spurious reduction 1.81899e-12.
+     * Three generators agree on the order of magnitude and on nothing finer, which is why only the
+     * order of magnitude is quoted here. The figures are kept in step across the five files that
+     * quote them by `RefundSettlementCarriesTheTaxTest::test_the_documents_quote_the_committed_incidence_generator`.
+     *
      * `RefundSettlementCarriesTheTaxTest::test_the_bound_does_not_fire_on_a_binary_representation_difference`
-     * pins one of the 5,760 (499.00 + 19.07 + 19.07 against a recorded 537.14).
+     * pins one such triple (499.00 + 19.07 + 19.07 against a recorded 537.14). It comes from the
+     * original, uncommitted generator and is KEPT rather than replaced with the committed script's
+     * own first firing triple, so the case does not move with a seed.
      *
      * ─────────────────────────────────────────────────────────────────────────────────────────────
      * IT APPLIES TO A PARTIAL RETURN TOO, AND THAT IS DELIBERATE

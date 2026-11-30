@@ -49,7 +49,9 @@
  *      DIFFERENT widths), `F3` (a `paid`/`0.00` row beside a NULL, an EMPTY STRING and a zero
  *      `final_price` -- three shapes this engine's `strict => false` coercion decides differently
  *      from SQLite), `F4` (a line return followed by a COD collection the ledger never recorded)
- *      and `F11` (a `decimal(15,2)` bound against a sum of three DOUBLEs). Each carries its own
+ *      `F10` (the cap's own comparison is still raw doubles; the REACHABILITY claim is measured
+ *      here off four column types in one sum, not just over SQLite) and `F11` (a `decimal(15,2)`
+ *      bound against a sum of three DOUBLEs). Each carries its own
  *      CONTROL, because every one of the three blocking fixes could be satisfied by refusing more.
  *      ONE EXISTING CHECK IN §I IS INVERTED BY `F3`, with its old figures quoted in place.
  *
@@ -1028,7 +1030,13 @@ try {
      * THE CENTS COMPARISON, on columns the engine round-trips. 499.00 + 19.07 + 19.07 is
      * 537.1400000000001 in IEEE-754 and the order records 537.14, so the raw comparison this
      * clamp used to make fired and wrote `cap_basis = amount_actually_paid` into audit_logs.
-     * Measured over 40,000 consistent synthetic orders: 14.40% fired, largest reduction 9.095e-13.
+     * Measured over 40,000 consistent synthetic orders -- ones whose recorded total IS the exact
+     * decimal sum of their components, so every fire is spurious -- ROUGHLY A SEVENTH fired, and
+     * **0** fire in cents. The one-decimal figure this comment used to quote (14.40%, largest
+     * reduction 9.095e-13) came from an uncommitted generator and was `F9` of the second
+     * independent financial review: it is a function of a distribution that was never stated. The
+     * generator is now `tests/Support/Security/bin/measure-refund-bound-cents-incidence.php`,
+     * which states its distribution and its seed and answers 14.68% / 0 / 1.81899e-12.
      */
     $representation = $orderWith(
         [['product_id' => 501, 'qty' => 0, 'final_price' => 0.00, 'refunded_qty' => 1, 'refunded_value' => 499.00]],
@@ -1052,8 +1060,8 @@ try {
         $service->refundEntitlementLimit($representation, 'j39d')['paid_ceiling_applied'] === false
             && $service->refundEntitlementLimit($representation, 'j39d')['basis'] === RefundIntegrityService::BASIS_GOODS_SHIPPING_AND_TAX,
         'basis=' . $service->refundEntitlementLimit($representation, 'j39d')['basis']
-        . ' -- in raw doubles 499.00 + 19.07 + 19.07 > 537.14 is TRUE, which is why 14.40% of '
-        . 'consistent orders were reported as clamped'
+        . ' -- in raw doubles 499.00 + 19.07 + 19.07 > 537.14 is TRUE, which is why roughly a '
+        . 'seventh of consistent orders were reported as clamped'
     );
 
     // ─────────────────────────── [L] the second financial review's findings
@@ -1308,6 +1316,73 @@ try {
         'and the DECIMAL bound is still honoured exactly, mixed with three DOUBLEs',
         (int) round($f11Settled['amount'] * 100) <= (int) round(110.14 * 100),
         'amount=' . var_export($f11Settled['amount'], true)
+    );
+
+    /*
+     * ---- F10: THE CAP STILL COMPARES RAW DOUBLES, AND ON THIS ENGINE IT STILL DOES NOT FIRE ----
+     *
+     * `cappedRefundAmount()`'s own `if ($amount > $limit)` was never moved to cents when the
+     * BOUND's comparison was (`J39`-d). The review could construct no reachable client figure that
+     * trips it and the disposition was to leave the live primitive alone. The suite pins the two
+     * facts that makes it unreachable -- one application caller, and a ceiling that is cent-aligned
+     * on every exit -- but it pins them over SQLite, and this whole file exists because the inputs
+     * come out of COLUMNS. Here the ceiling is built from a `double` `delivery_price`, a `double`
+     * `tax_price`, a JSON-decoded `refunded_value` and a `decimal(15,2)` `paid_amount`, which is
+     * four types in one sum rather than one, and the request side is the decimal string a client
+     * posts.
+     *
+     * THE SHAPE IS CHOSEN TO MAKE THE ALIGNMENT LOAD-BEARING, the same way the suite's case is:
+     * 500.00 + 19.07 + 19.07 is **538.14000000000010** as a double while its cent-aligned value is
+     * 538.13999999999999, and a `paid_amount` of 600.00 puts the bound ABOVE the ceiling so the
+     * UNCLAMPED exit is the one taken. Posting exactly the ceiling must not be reported as capped:
+     * if it were, the merchant would be told their own figure was reduced when nothing reduced it,
+     * which is GAP-316 arriving by a femto-cent.
+     *
+     * NOT A FIX, AND NOTHING HERE ASKS FOR ONE. It is the reachability claim, measured on the
+     * engine the claim is about.
+     */
+    $f10 = $reviewOrder(
+        [
+            'product_json' => json_encode([
+                ['product_id' => 501, 'qty' => 0, 'final_price' => 0.00, 'refunded_qty' => 3, 'refunded_value' => 300.00],
+                ['product_id' => 502, 'qty' => 0, 'final_price' => 0.00, 'refunded_qty' => 2, 'refunded_value' => 200.00],
+            ]),
+            'product_price' => 500.00,
+            'delivery_price' => 19.07,
+            'tax_price' => 19.07,
+            'final_price' => 600.00,
+        ],
+        ['customer_total' => 600.00, 'payment_status' => 'paid', 'paid_amount' => 600.00]
+    );
+
+    $f10Limit = $service->refundEntitlementLimit($f10, 'f10');
+
+    check(
+        'F10 premise: the engine gives a ceiling whose own components do NOT sum to it, unclamped',
+        $f10Limit['paid_ceiling_applied'] === false
+            && ((float) $f10Limit['goods'] + (float) $f10Limit['shipping'] + (float) $f10Limit['tax'])
+                !== (float) $f10Limit['limit'],
+        'limit=' . var_export($f10Limit['limit'], true)
+        . ' raw=' . var_export((float) $f10Limit['goods'] + (float) $f10Limit['shipping'] + (float) $f10Limit['tax'], true)
+        . ' clamped=' . var_export($f10Limit['paid_ceiling_applied'], true)
+        . ' -- without this the check below measures the clamp, not the alignment'
+    );
+
+    $f10Posted = number_format((float) $f10Limit['limit'], 2, '.', '');
+    $f10Settled = $service->settlementAmount($f10Posted, $f10Limit, 'f10');
+
+    check(
+        'F10: posting EXACTLY the ceiling off real columns is not reported as capped',
+        $f10Settled['capped'] === false && $cent((float) $f10Settled['amount'], (float) $f10Limit['limit']),
+        'posted=' . $f10Posted . ' capped=' . var_export($f10Settled['capped'], true)
+        . ' amount=' . var_export($f10Settled['amount'], true)
+        . ' limit=' . var_export($f10Limit['limit'], true)
+    );
+
+    check(
+        'and the control: a figure ABOVE the ceiling is still capped, so F10 is not a blanket pass',
+        $service->settlementAmount('999999', $f10Limit, 'f10')['capped'] === true,
+        'capped=' . var_export($service->settlementAmount('999999', $f10Limit, 'f10')['capped'], true)
     );
 
     // ─────────────────────────── [G] the control

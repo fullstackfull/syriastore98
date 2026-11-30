@@ -266,4 +266,94 @@ class RefundRefusalNamesTheCauseTest extends SecurityTestCase
             . 'amount was the problem, which it is. Message: ' . $message
         );
     }
+
+    /**
+     * `F7` OF THE SECOND INDEPENDENT FINANCIAL REVIEW, 2026-11-30 -- THE SENTENCE THIS BRANCH ENDS
+     * ON STILL NAMED THE ORDER TOTAL AS THE BOUND, WHICH `J39` STOPPED BEING.
+     * ============================================================================================
+     *
+     * The review listed *"one stale, wrong, untranslated refusal on a live path"* and did not name
+     * it. It is this one: *"A refund amount must be a positive number no greater than the order
+     * total."* Both halves of the clause were true when it was written -- `RefundAmonut()` passed
+     * `$order->final_price` as the ceiling -- and `J39` replaced that ceiling with the returned
+     * goods, plus shipping and tax on a whole-order return, bounded by what was actually paid. The
+     * ORDER TOTAL is now an upper bound on the ceiling and not the ceiling, so on every PARTIAL
+     * return the sentence quotes a figure that is not the limit.
+     *
+     * THE FIXTURE IS WHAT MAKES THE TWO FIGURES DISAGREE, and it is why the existing control above
+     * could not see this: its `product_json` carries no line counter, so the entitlement takes the
+     * null-permissive fallback and the ceiling IS the order total -- the one shape for which the
+     * old sentence is still accurate. Here one unit of three has come back, worth 100.00 against a
+     * recorded total of 320.00, so the ceiling is **100.00** and the sentence was naming 320.00.
+     *
+     * IT IS THE SAME DEFECT AS GAP-316, WHICH THIS FILE EXISTS FOR, one branch further down: a
+     * refusal that names a figure the merchant cannot act on. A merchant reading it tries 320.00
+     * and is refused, then 200.00, and is refused.
+     *
+     * WHAT IS **NOT** CHANGED, because it would be a money rule rather than a sentence: the
+     * refusal, the 422, the ceiling, and the fact that a non-positive or unreadable request
+     * collapses to 0.00 and is refused. Only the clause describing the bound is corrected, and it
+     * now points at the figure the SCREEN already shows the merchant (`refundEntitlement.limit`,
+     * rendered by `order/refund_details.blade.php`) instead of at a column that is no longer the
+     * limit. `AMOUNT_WORDING` is deliberately still the assertion the two cases above make, so
+     * this is demonstrably a change to the clause and not to the cause.
+     *
+     * AND IT IS TRANSLATED, which the review's word "untranslated" is the other half of. The old
+     * string had no entry in either language file; the replacement has one in both, which
+     * `TranslationFileIntegrityTest` and `ArabicInventoryRatchetTest` then hold symmetric.
+     */
+    #[Test]
+    public function test_a_refusal_on_a_partial_return_does_not_name_the_order_total_as_the_bound(): void
+    {
+        [$merchant, $store] = $this->tenant();
+        $order = $this->orderWithTotal($store, $this->shopper($store), 320);
+
+        /*
+         * ONE UNIT OF THREE BACK, worth 100.00. The counter is what takes the entitlement off the
+         * fallback, and `qty` 2 remaining is what keeps it a PARTIAL return -- so neither the
+         * shipping nor the tax joins the ceiling and it is the goods figure alone.
+         *
+         * WRITTEN THROUGH ELOQUENT, AND THE FIRST DRAFT OF THIS CASE DID NOT. `Order` is
+         * `Cachable`, so a `DB::table('orders')->update()` leaves `Order::find()` -- and route
+         * model binding -- serving the pre-write row: the premise below read `basis = order_total`
+         * and `limit = 320.00` off the ORIGINAL `product_json` and the case failed for a reason
+         * that had nothing to do with F7. Exactly the false reading CLAUDE.md's model-caching
+         * paragraph records. `save()` flushes.
+         */
+        $order->product_json = json_encode([[
+            'product_id' => 0, 'name' => 'Widget', 'variant_id' => 0,
+            'qty' => 2, 'final_price' => 200,
+            'refunded_qty' => 1, 'refunded_value' => 100.00,
+        ]]);
+        $order->save();
+
+        $entitlement = app(\App\Services\RefundIntegrityService::class)
+            ->refundEntitlementLimit(Order::find($order->id), __METHOD__);
+
+        $this->assertSame(100.0, (float) $entitlement['limit'],
+            'PREMISE: the ceiling is the returned goods, 100.00 -- NOT the 320.00 total. Without '
+            . 'this the case cannot tell the two sentences apart. Basis: ' . $entitlement['basis']);
+
+        $refundId = $this->refundRow($order, $store);
+
+        $this->actingAs(User::find($merchant->id));
+
+        [$status, $message] = $this->payOut($order, $refundId, '0');
+
+        $this->assertSame(422, $status, 'the refusal itself is unchanged by F7');
+
+        $this->assertStringContainsString(self::AMOUNT_WORDING, $message,
+            'and so is the cause it names: the amount really was not a positive number. '
+            . 'Message: ' . $message);
+
+        $this->assertStringNotContainsString('order total', $message,
+            'F7: the ceiling on this order is 100.00 and the order total is 320.00, so a refusal '
+            . 'telling the merchant their amount must be "no greater than the order total" names '
+            . 'a figure that is not the limit -- GAP-316 one branch further down. Message: '
+            . $message);
+
+        $this->assertStringContainsString('refundable amount', $message,
+            'the clause has to point at the figure the screen actually shows, which is the '
+            . 'entitlement. Message: ' . $message);
+    }
 }

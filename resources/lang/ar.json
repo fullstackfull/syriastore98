@@ -5437,5 +5437,9 @@
     "This order records neither a total nor a payment amount, so no amount can be refunded against it yet. Record the order total first.": "لا يسجل هذا الطلب إجمالياً ولا مبلغاً مدفوعاً، لذلك لا يمكن استرداد أي مبلغ مقابله حتى الآن. سجِّل إجمالي الطلب أولاً.",
     "The tax on this order is already inside the item prices, so returning the items gives it back and no tax is added on top.": "ضريبة هذا الطلب مُضمَّنة أصلاً في أسعار المنتجات، فإرجاع المنتجات يعيدها، ولا تُضاف ضريبة فوقها.",
     "This order's goods, shipping and tax do not add up to the amount it records as charged, so no tax is added automatically.": "مجموع المنتجات والشحن والضريبة في هذا الطلب لا يطابق المبلغ المسجل كمحتسب عليه، لذلك لا تُضاف الضريبة تلقائياً.",
-    "The amount is also limited to what this order records as paid.": "كما يقتصر المبلغ على ما يسجله هذا الطلب كمدفوع."
+    "The amount is also limited to what this order records as paid.": "كما يقتصر المبلغ على ما يسجله هذا الطلب كمدفوع.",
+    "A refund amount must be a positive number, and no greater than the refundable amount shown for this order.": "يجب أن يكون مبلغ الاسترداد رقمًا موجبًا، وألا يتجاوز المبلغ القابل للاسترداد المعروض لهذا الطلب.",
+    "This refund request records no returned goods with any value, so there is nothing to refund against it.": "لا يسجل طلب الاسترداد هذا أي منتجات مرتجعة لها قيمة، لذلك لا يوجد مبلغ يمكن استرداده مقابله.",
+    "This order's total is not a positive amount, so there is nothing to refund against it.": "إجمالي هذا الطلب ليس مبلغًا موجبًا، لذلك لا يوجد مبلغ يمكن استرداده مقابله.",
+    "This order has no recorded total, so a refund cannot be checked against it. The order total has to be recorded before a refund amount can be entered.": "لا يوجد إجمالي مسجّل لهذا الطلب، لذلك لا يمكن التحقق من الاسترداد مقابله. يجب تسجيل إجمالي الطلب قبل إدخال مبلغ الاسترداد."
 }

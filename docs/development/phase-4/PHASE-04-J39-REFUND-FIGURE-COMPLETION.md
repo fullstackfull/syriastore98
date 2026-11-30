@@ -227,10 +227,15 @@ coupon floor.
 ### `J39`-d — the three cleanups
 
 1. **The bound compares cents.** Measured over **40,000** consistent synthetic orders — orders whose
-   recorded total IS the exact decimal sum of their three components — the raw-double comparison
-   fired on **5,760 (14.40%)**, largest spurious reduction **9.095e-13**. In cents: **0**.
-   Re-measured by `php` over the same generator after the change (§4). One of the 5,760 is pinned as
-   a case: 499.00 + 19.07 + 19.07 against a recorded 537.14.
+   recorded total IS the exact decimal sum of their three components, so every fire is spurious by
+   construction — the raw-double comparison fired on **roughly a seventh** of them. **In cents: 0**,
+   and that is the load-bearing figure, because it is not a sampling result: such an order's
+   components and its total are the same integer number of cents. The percentage is a function of
+   the distribution and is quoted as an order of magnitude only — this line said "5,760 (14.40%),
+   largest spurious reduction 9.095e-13" from a generator that was not committed, which was `F9`
+   of the second independent review; the committed generator and what is and is not a property of
+   the distribution are in §4. One such triple is pinned as a case: 499.00 + 19.07 + 19.07 against
+   a recorded 537.14.
    `round()` before the integer cast, deliberately: `(int) (0.29 * 100)` is 28, which would make the
    comparison wrong in the money-moving direction.
 2. **The clamp applies to a partial return too, and that is deliberate.** The ruling scopes the
@@ -261,8 +266,8 @@ php artisan test tests/Feature/Commerce/RefundSettlementCarriesTheTaxTest.php \
                  tests/Feature/Commerce/RefundCapBasisTest.php \
                  tests/Feature/Commerce/RefundBelongsToTheOrderTest.php
 
-# the mutations: twenty-eight one-change mutations, each applied alone and restored byte-for-byte.
-# 26 caught, 2 declared survivors, kept with their argument in the script's own docstring; the
+# the mutations: thirty-one one-change mutations, each applied alone and restored byte-for-byte.
+# 29 caught, 2 declared survivors, kept with their argument in the script's own docstring; the
 # first of them is what added the seam case and the inclusive rule above. (All three figures here
 # were wrong before `F8` of the second independent financial review -- that section quotes them --
 # and all three are now asserted against the script by
@@ -390,6 +395,33 @@ and the tax turned out to be independent facts rather than one arm:
 * `F3`'s new refusal at the door adds **no** string: it joins the arm whose two existing sentences
   are already true for it, which is also the arm this section records as deliberately untranslated.
   So the untranslated set above is unchanged in size and in membership.
+
+**AND THE SECOND PASS EMPTIED THE "LEFT UNTRANSLATED" SET, WHICH THIS SECTION ARGUED AGAINST DOING.**
+Four keys added to both files (`ar.json` 5,439 → 5,443; `en.json` 5,474 → 5,478): `F7`'s replacement
+sentence, plus the three refusals the paragraph above named and left.
+
+The argument for leaving them was that *"rewording a merchant-facing financial refusal the owner has
+not ruled on is content work"*. That argument is sound for REWORDING and it does not reach
+TRANSLATING — and the two had been conflated, which is how three sentences on a live merchant path
+came to render **English on an Arabic merchant's screen**. The posture had also stopped being the
+project's own: this very section records translating all five capped-message arms rather than leaving
+them half in each language, and `J39`-b's refusal sits beside these three with an Arabic value. So
+five sentences on one branch were translated and three were not, for no reason that survives being
+written down.
+
+**NO RATCHET COULD HAVE FOUND THEM**, which is the part worth keeping. `ArabicInventoryRatchetTest`
+compares `en.json` against `ar.json` and requires every English key with no Arabic row to be a
+payment-gateway brand — and these three were in **NEITHER FILE**, so they were invisible to it.
+`__()` falls back to the key, so the English prints and nothing fails. The gap is between the CODE
+and `en.json`, and no census covers that for this door; the shape
+`RefusalReasonsAreTranslatedTest` would need is still the one this section describes (its regex
+reads `__('…')` literals, while these are arguments to `refundDenied()`) and is still not done.
+
+`F7`'s own sentence is the one the owner has not ruled on, and it is NOT reworded on anyone's
+authority: its false clause is corrected to name a figure the screen already shows, which §7 argues
+is an honesty correction rather than a content decision. `'Refund request not found.'` stays
+untranslated and out of this set: it is a generic not-found message shared with three other doors
+rather than a financial sentence.
 
 ---
 
@@ -597,14 +629,33 @@ correction's to make.
 
 The review executed the script and got **16 mutations, 14 CAUGHT, 2 SURVIVED**. The completion
 document said *"fifteen one-change reverts … 13 caught"*; the script's docstring said *"Eleven
-one-change mutations"*. The script now holds **28**, answers **26 caught, 2 declared survivors**,
+one-change mutations"*. The script now holds **31**, answers **29 caught, 2 declared survivors** (28 and 26 after the
+first pass; `F7` and `F10` added three more),
 and all three figures are asserted against the script itself by
 `RefundSettlementCarriesTheTaxTest::test_the_documents_quote_the_real_mutation_count` — the rule
 commit `1b26ac5c2` was written to enforce.
 
-### F9 — FIXED. The 14.40% headline is now reproducible
+### F9 — FIXED. The headline is reproducible, and the old one no longer stands as a claim anywhere
 
 The generator is committed. See §4 for what is and is not a property of the distribution.
+
+**THE SECOND HALF, DONE ON A SECOND PASS: committing the generator corrected §4 and left the
+unreproducible figure standing as a measurement in four other places** — this document's own §2,
+`RefundIntegrityService::boundedByWhatWasPaid()`'s docblock, §D of
+`RefundSettlementCarriesTheTaxTest`, and §K of the MySQL harness, plus `(d)` of the owner decision
+package and the gap register row. A figure corrected in the document that explains it and left in
+the code that implements it is still an unreproducible figure; all of them now quote the committed
+generator (14.68% / 0 / 1.81899e-12 at seed 20261130) or the order of magnitude, with the old one
+kept as the record of having been wrong.
+
+**AND IT IS RATCHETED, which is `F8`'s rule with a different number.**
+`RefundSettlementCarriesTheTaxTest::test_the_documents_quote_the_committed_incidence_generator`
+asserts that the generator still declares the 40,000/20261130 defaults the figures were drawn at,
+that all five quoting files name the script and its figure, and that none of them presents the
+one-decimal figure as a claim. **Its first run failed on its own source**, because a needle written
+as one literal is found in the assertion that looks for it; the needles are assembled from pieces
+and the docblock deliberately does not spell them out. Revert-proved: putting the old figure back in
+the service docblock reddens it (1 failed, 6 assertions), restoring it passes (26 assertions).
 
 ### F11 — FIXED. `round($amount, 2)` made the payout exceed the ceiling its own audit row recorded
 
@@ -621,7 +672,46 @@ needs a per-currency figure `currency_rates` does not carry (it has `currency_co
 `currency_name`, `symbol`, `rate_per_usd`, `is_active` and nothing about precision), so that is
 recorded and not invented.
 
-### The five findings left, with a disposition each
+### F7 — FIXED on a second pass. The refusal still named the order total as the bound
+
+The review listed *"one stale, wrong, untranslated refusal on a live path"* and did not name it. It
+is the sentence `RefundAmonut()` ends its zero-amount branch on:
+
+    'A refund amount must be a positive number no greater than the order total.'
+
+Both halves were true when written — that method passed `$order->final_price` as the ceiling — and
+`J39` replaced the ceiling with the returned lines' value, plus shipping and tax on a whole-order
+return, bounded by what was paid. So on every PARTIAL return the sentence quoted a figure that is
+not the limit. Measured through the real handler:
+
+```
+one unit of three back, worth 100.00, on an order recorded at 320.00 and paid in full
+  ceiling (basis returned_goods) 100.00
+  posted '0' -> HTTP 422 "A refund amount must be a positive number no greater than the order total."
+```
+
+A merchant reading that tries 320.00, then 200.00, and is refused identically — **GAP-316, the
+defect this whole branch was rewritten for, one sentence further down.** The clause now reads *"and
+no greater than the refundable amount shown for this order"*, pointing at the figure the screen
+already renders from `$refundEntitlement['limit']`.
+
+**WHAT IS NOT CHANGED, deliberately:** the refusal, the 422, the ceiling, and the fact that a
+signed, empty or non-numeric request collapses to 0.00 and is refused. `AMOUNT_WORDING` — the
+assertion the file's two existing controls make — is still `'must be a positive number'`, so this is
+demonstrably a change to the clause and not to the cause. **No figure is interpolated:** printing
+the ceiling needs `currency_format_with_sym()` and a store id this path does not have in hand, and
+would make the sentence untranslatable as one key.
+
+**AND IT IS TRANSLATED**, which is the other half of the review's "untranslated": the old string had
+no entry in either language file, the replacement has one in both (`en.json` 5,474 → 5,475,
+`ar.json` 5,439 → 5,440). Pinned by
+`RefundRefusalNamesTheCauseTest::test_a_refusal_on_a_partial_return_does_not_name_the_order_total_as_the_bound`
+and mutation-proved (24, CAUGHT). **The reproduction's own first draft failed for the wrong reason:**
+it wrote `product_json` with `DB::table('orders')->update()`, and `Order` is `Cachable`, so
+`Order::find()` served the pre-write row and the premise read `basis = order_total` / `limit =
+320.00`. Written through Eloquent it reproduces. Exactly CLAUDE.md's model-caching trap.
+
+### The findings left, with a disposition each
 
 * **F5 — the unpaid-refusal blast radius is a POPULATION, not a gap, and this document should not
   have framed it as "the measured gap closed".** COD orders are created `Pending` by owner decision
@@ -631,19 +721,34 @@ recorded and not invented.
   the population is the merchant's own workflow, and the remedy (record the payment) is one the
   merchant can reach. **Not changed, because changing it is a money rule** — admitting a refund on
   an order the platform records as unpaid is precisely what the ruling forbids.
-* **F6 / F6b / F7 — merchant-facing, NOT FIXED, named.** (a) a ceiling the screen cannot reach: the
-  breakdown's "most that can be refunded" can exceed what the cell will post, because
-  `updateFinalPrice()` echoes the merchant's own arithmetic — §2 states why that is preferred to
-  losing the audit trail of the completion. (b) two hints that name the wrong cause in shapes this
-  pass did not touch. (c) one stale, wrong, untranslated refusal on a live path. All three are
-  copy and disclosure rather than figures, and a merchant-facing financial sentence is a content
-  decision; they are listed here so the next pass does not rediscover them.
-* **F10 — `cappedRefundAmount()` still compares raw doubles. NOT FIXED, and the review could not
-  construct a real client figure that trips it.** The ceiling it is handed is now cent-aligned
-  (`F11`), which removes the side of the comparison a tail could come from; the request side is a
-  string the client posts, normalised by `preg_replace('/[^0-9.]/', '')`. Left alone deliberately:
-  that method is the live primitive whose own tests and two MySQL harnesses describe what runs, and
-  changing its arithmetic on an unreachable shape is the kind of churn a money path does not need.
+* **F6 / F6b — merchant-facing, NOT FIXED, named. F7 IS FIXED; see above.** (a) a ceiling the
+  screen cannot reach: the breakdown's "most that can be refunded" can exceed what the cell will
+  post, because `updateFinalPrice()` echoes the merchant's own arithmetic — §2 states why that is
+  preferred to losing the audit trail of the completion. (b) two hints that name the wrong cause in
+  shapes this pass did not touch. Both are copy and disclosure rather than figures, and a
+  merchant-facing financial sentence is a content decision; they are listed here so the next pass
+  does not rediscover them. **The third item is `F7` and it was not a content decision**, which is
+  why it moved out of this bullet: it was a sentence making a FALSE statement about the ceiling.
+* **F10 — `cappedRefundAmount()` still compares raw doubles, and the arithmetic is still not
+  changed. THE DISPOSITION IS THE SAME AND IT IS NOW EVIDENCE RATHER THAN JUDGEMENT.** The ceiling
+  it is handed is cent-aligned (`F11`), which removes the side of the comparison a tail could come
+  from; the request side is a string the client posts, normalised by `preg_replace('/[^0-9.]/', '')`
+  and read by `strtod`. Both are correctly rounded, so for any two-decimal figure they produce the
+  same double and the comparison cannot fire spuriously; more precision than that is a real excess
+  and capping it is correct. Changing a live money primitive on an unreachable shape is churn a
+  money path does not need — **but "unreachable" was a claim about the code and nothing checked it.**
+  `test_f10_the_only_live_caller_of_the_cap_hands_it_a_cent_aligned_ceiling` now pins the two facts
+  it rests on: **exactly one application caller** (census over `app/`, keyed on the call — keyed on
+  the spelling it matches three docblocks in `OrderRefundController` that merely discuss the
+  method), and **every ceiling cent-aligned on every exit**. A second caller fails it, which is the
+  one thing that would reopen the question.
+  **ITS FIRST VERSION MEASURED THE WRONG THING AND THE MUTATION HARNESS SAID SO.** It drove four
+  order shapes and mutation 22 — `centAligned()` removed from the UNCLAMPED exit — **SURVIVED all
+  four**, because every shape was clamped and so left `boundedByWhatWasPaid()` by the clamp's exit:
+  the case was measuring the clamp again. A tail-carrying component sum BELOW the bound separates
+  them (500.00 + 19.07 + 19.07 is 538.14000000000010 as a double against a 600.00 bound), and the
+  case now asserts that such a shape was reached rather than trusting the arithmetic. Both
+  mutations are CAUGHT and both are on the permanent roster.
 * **F12 — the completion's log line is `info`, outside the observability inventory. NOT FIXED,
   named.** `SecurityLogInventoryTest` covers `critical` and `warning` only, by that file's own
   design, so an `info` line cannot be inventoried without widening the inventory. The two lines this
@@ -651,3 +756,17 @@ recorded and not invented.
   completion `warning`s — are inventoried. The completion's own `info` stays `info`, because a
   correctly completed refund is not a warning; the figure it reports is in the audit row, which is
   the durable record.
+  **VERIFIED RATHER THAN ASSERTED on the second pass:** `SecurityLogInventoryTest::LEVELS` is
+  literally `['critical', 'warning']`, so the census cannot see an `info` line at all — widening it
+  is a change to that file's design and not to this slice. The claim that the new `critical` and
+  `warning` lines ARE inventoried is held in BOTH directions by
+  `test_the_observability_inventory_matches_the_source` (6 passed, 28 assertions), which fails on an
+  undocumented source line AND on an inventory row with no source line.
+  **AND IT FOUND SOMETHING THIS SLICE HAD TO FIX:** that inventory is keyed on `file:LINE`, so the
+  docblock corrections `F9` required shifted **13 rows** out of alignment — 12 in
+  `RefundIntegrityService` and one in `OrderRefundController` — and the census failed. They are
+  re-derived from source, not adjusted by the offset. **This is a standing fragility worth naming
+  for whoever owns that file:** any comment added anywhere in `app/` above a `critical` or `warning`
+  call breaks a census that is otherwise unrelated to the change, which is the opposite of
+  CLAUDE.md's "cite a METHOD, never a line number". Not changed here — re-keying the inventory is
+  that file's decision and touches 480-odd rows.

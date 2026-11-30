@@ -1326,14 +1326,24 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
      * (a) THE CLAMP COMPARED RAW DOUBLES AND FIRED ON A BINARY REPRESENTATION DIFFERENCE.
      *
      * MEASURED over 40,000 consistent synthetic orders — orders whose recorded total IS the exact
-     * decimal sum of their three components — the raw comparison fired on **14.40%** of them
-     * (5,760), largest spurious reduction **9.095e-13**. No money moves at that size, but each one
-     * writes `cap_basis = amount_actually_paid` into `audit_logs` and emits a warning naming three
-     * causes that apply to NONE of them, and that warning is the control's only observability.
-     * In cents the same 40,000 fire **0** times.
+     * decimal sum of their three components, so every fire is spurious by construction — the raw
+     * comparison fired on **roughly a seventh** of them. In cents the same 40,000 fire **0**
+     * times. No money moves at a femto-cent, but each fire writes
+     * `cap_basis = amount_actually_paid` into `audit_logs` and emits a warning naming three causes
+     * that apply to NONE of them, and that warning is the control's only observability.
      *
-     * The triple below is one of the 5,760, chosen to look like real money: 499.00 of goods, 19.07
-     * of shipping, 19.07 of tax, recorded total 537.14, float sum 537.1400000000001.
+     * **THE ONE-DECIMAL FIGURE IS GONE ON PURPOSE — `F9`.** This said **14.40%** (5,760), largest
+     * spurious reduction **9.095e-13**, from a generator that was not committed; the review's own
+     * returned **16.54%** over the same 40,000. The percentage and the largest reduction are both
+     * functions of a distribution that was never stated. The generator is now
+     * `tests/Support/Security/bin/measure-refund-bound-cents-incidence.php`, which states both and
+     * answers 5,871 (14.68%) / 0 / 1.81899e-12 at seed 20261130. The CENTS figure is the
+     * load-bearing one and it is not a sampling result.
+     *
+     * The triple below is one such order, chosen to look like real money: 499.00 of goods, 19.07
+     * of shipping, 19.07 of tax, recorded total 537.14, float sum 537.1400000000001. It is from
+     * the ORIGINAL generator and is kept rather than re-drawn, so the case does not move with a
+     * seed.
      */
     public function test_the_bound_does_not_fire_on_a_binary_representation_difference(): void
     {
@@ -1841,7 +1851,7 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
         }
 
         $this->assertSame(
-            ['RefundCapBasisTest' => 16, 'RefundTaxEntitlementTest' => 23, 'RefundSettlementCarriesTheTaxTest' => 39],
+            ['RefundCapBasisTest' => 16, 'RefundTaxEntitlementTest' => 23, 'RefundSettlementCarriesTheTaxTest' => 41],
             $measured,
             'THE CASE COUNTS MOVED. That is allowed -- but the two documents quote them, so they '
             . 'have to move together, and this line is where a reader is told to go and change '
@@ -1907,14 +1917,14 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
 
         $declared = preg_match_all('/^    Mutation\($/m', $list);
 
-        $this->assertSame(28, $declared,
+        $this->assertSame(31, $declared,
             'THE MUTATION COUNT MOVED. That is allowed — but the script\'s own docstring and '
             . 'docs/development/phase-4/PHASE-04-J39-REFUND-FIGURE-COMPLETION.md both quote it, so '
             . 'all three move together. Counted in the list: ' . $declared);
 
-        $this->assertStringContainsString('TWENTY-EIGHT one-change mutations', $docstring,
+        $this->assertStringContainsString('THIRTY-ONE one-change mutations', $docstring,
             'the script has to say how many it holds, in words a reader of the file sees first');
-        $this->assertStringContainsString('26 CAUGHT and 2 declared survivors', $docstring,
+        $this->assertStringContainsString('29 CAUGHT and 2 declared survivors', $docstring,
             'and what the run answers, because "all caught" and "two kept with their argument" are '
             . 'different claims');
 
@@ -1928,10 +1938,10 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
             base_path('docs/development/phase-4/PHASE-04-J39-REFUND-FIGURE-COMPLETION.md')
         );
 
-        $this->assertStringContainsString('twenty-eight one-change mutations', $document,
+        $this->assertStringContainsString('thirty-one one-change mutations', $document,
             'and the completion document quotes the same figure. It said "fifteen" against a '
             . 'script holding sixteen, and nothing checked it.');
-        $this->assertStringContainsString('26 caught, 2 declared survivors', $document);
+        $this->assertStringContainsString('29 caught, 2 declared survivors', $document);
 
         /*
          * THE STALE FIGURE IS QUOTED IN THE DOCUMENT ON PURPOSE -- §7 records what `F8` found, and
@@ -1947,6 +1957,251 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
         $this->assertStringNotContainsString('13 caught', $claims[0],
             'the stale figure is corrected where the document makes its claims, and survives only '
             . 'in the record of having been wrong');
+    }
+
+    /**
+     * `F10` OF THE SECOND INDEPENDENT FINANCIAL REVIEW, SETTLED BY EVIDENCE RATHER THAN BY
+     * ASSERTION -- `cappedRefundAmount()` STILL COMPARES RAW DOUBLES, AND NO LIVE SHAPE REACHES IT.
+     * ============================================================================================
+     *
+     * The review found that `cappedRefundAmount()`'s own `if ($amount > $limit)` was never moved
+     * to cents when the BOUND's comparison was (`J39`-d), and could construct no client figure
+     * that trips it. The slice's disposition was to leave it alone -- *"that method is the live
+     * primitive whose own tests and two MySQL harnesses describe what runs, and changing its
+     * arithmetic on an unreachable shape is the kind of churn a money path does not need"*. That
+     * is a reasonable call and it was recorded as a JUDGEMENT. This is the measurement that makes
+     * it a finding, because "unreachable" is a claim about the code and nothing checked it.
+     *
+     * THE TWO FACTS THAT TOGETHER CLOSE IT, and neither alone does:
+     *
+     *   1. THERE IS EXACTLY ONE CALLER IN THE APPLICATION, and it is `settlementAmount()`, which
+     *      hands over `$entitlement['limit']`. Census over every PHP file under `app/`, keyed on
+     *      the CALL and not on the spelling -- the same census shape, and the same reason, as
+     *      {@see test_premise_no_refund_path_writes_the_paid_amount}: keyed on the spelling this
+     *      matches three docblocks in `OrderRefundController` that discuss the method.
+     *   2. EVERY `limit` IS CENT-ALIGNED. Each arm of `refundEntitlementLimit()` returns through
+     *      `boundedByWhatWasPaid()`, which ends in `centAligned()` on all three of its exits
+     *      (`F11`). So the LIMIT side of the comparison carries no sub-cent tail at all.
+     *
+     * WHY THAT IS ENOUGH, stated as arithmetic rather than as confidence. `toAmount()` builds the
+     * request side with `(float)` over `preg_replace('/[^0-9.]/', '', ...)`, i.e. `strtod` of a
+     * decimal string; `centAligned()` builds the limit as `cents / 100`. Both are correctly
+     * rounded, so for any two-decimal figure they produce the SAME double and the comparison
+     * cannot fire spuriously. A client posting MORE precision than that -- "110.135" against a
+     * 110.13 ceiling -- is a real excess and capping it is correct, which is why this is not a
+     * defect to fix but a reachability question to answer.
+     *
+     * THE RESIDUAL, NAMED: a caller that passed an UNALIGNED ceiling would reopen it, and the
+     * census above is what stops one appearing. If `cappedRefundAmount()` ever acquires a second
+     * application caller, this test fails and the question is live again -- which is the whole
+     * point of pinning it rather than writing it down.
+     */
+    public function test_f10_the_only_live_caller_of_the_cap_hands_it_a_cent_aligned_ceiling(): void
+    {
+        /* (1) the census. */
+        $callers = [];
+
+        foreach ($this->phpFilesUnderApp() as $file) {
+            $source = (string) file_get_contents($file);
+
+            if (preg_match('/->cappedRefundAmount\s*\(/', $source) === 1) {
+                $callers[] = str_replace(base_path() . '/', '', $file);
+            }
+        }
+
+        $this->assertSame(['app/Services/RefundIntegrityService.php'], $callers,
+            'F10 is unreachable only while the one caller hands the cap a cent-aligned ceiling. A '
+            . 'second application caller reopens the question, because nothing else constrains '
+            . 'what it would pass. Callers found: ' . implode(', ', $callers));
+
+        /* And that caller is `settlementAmount()`, passing the entitlement's own limit. */
+        $service = (string) file_get_contents(base_path('app/Services/RefundIntegrityService.php'));
+
+        $this->assertStringContainsString(
+            '$capped = $this->cappedRefundAmount($requested, $limit, $site);',
+            $service,
+            'the call passes `$limit`, which settlementAmount() takes from $entitlement[\'limit\']'
+        );
+
+        /* (2) the behavioural half: every ceiling the service produces is cent-aligned, and a
+           merchant posting exactly it is NOT told their figure was reduced. */
+        [$operator, $store] = $this->operatorWhoMayRefund();
+
+        $shapes = [
+            'the clean fixture' => ['final_price' => 540.0],
+            /*
+             * THE SHAPE THAT MAKES THE ALIGNMENT LOAD-BEARING, and the first draft of this case had
+             * none -- which the mutation harness said out loud. Every shape it drove was CLAMPED,
+             * so all of them left `boundedByWhatWasPaid()` through the clamp's exit and removing
+             * `centAligned()` from the UNCLAMPED exit changed nothing they could see: the mutation
+             * SURVIVED and the test was measuring the clamp again.
+             *
+             * `goods` is fixed at 500.00 by the fixture's own two lines (300 + 200, counted by the
+             * real storefront door), so the tail has to come from the other two columns:
+             * 500.00 + 19.07 + 19.07 is **538.14000000000010** as a double while its cent-aligned
+             * value is 538.13999999999999. A `final_price` of 600.00 then puts the bound ABOVE the
+             * ceiling, which is what routes it through the unclamped exit. The premise after the
+             * loop asserts that this really happened rather than trusting the arithmetic above.
+             */
+            'a tail-carrying sum BELOW the bound, so the unclamped exit is the one taken' => [
+                'delivery_price' => 19.07, 'tax_price' => 19.07,
+                'coupon_price' => 0, 'final_price' => 600.00,
+            ],
+            'a coupon smaller than the tax' => ['coupon_price' => 5.0, 'final_price' => 535.0],
+        ];
+
+        $refunds = app(\App\Services\RefundIntegrityService::class);
+
+        $alignmentMattered = [];
+
+        foreach ($shapes as $label => $overrides) {
+            $order = $this->paidOrder($store, $overrides);
+            $this->acceptedWholeOrderReturn($store, $order);
+
+            $entitlement = $refunds->refundEntitlementLimit(
+                \App\Models\Order::find($order->id),
+                __METHOD__
+            );
+
+            $limit = (float) $entitlement['limit'];
+
+            $this->assertSame(round($limit, 2), $limit,
+                $label . ': the ceiling carries a sub-cent tail, so the LIMIT side of F10\'s '
+                . 'comparison is no longer aligned and a posted two-decimal figure could trip it. '
+                . 'Limit: ' . var_export($limit, true));
+
+            /* Did the alignment actually do something on an UNCLAMPED exit? If the raw component
+               sum differs from the reported ceiling while the clamp did not fire, it did. */
+            $rawSum = (float) $entitlement['goods']
+                + (float) $entitlement['shipping']
+                + (float) $entitlement['tax'];
+
+            if ($entitlement['paid_ceiling_applied'] === false && $rawSum !== $limit) {
+                $alignmentMattered[] = $label;
+            }
+
+            /* The exact figure, as a client would post it. */
+            $settled = $refunds->settlementAmount(
+                number_format($limit, 2, '.', ''),
+                $entitlement,
+                __METHOD__
+            );
+
+            $this->assertFalse($settled['capped'],
+                $label . ': posting EXACTLY the ceiling was reported as capped, which is F10 '
+                . 'firing on a representation difference -- the merchant is told their own figure '
+                . 'was reduced when nothing reduced it (GAP-316). Limit ' . var_export($limit, true)
+                . ' posted ' . number_format($limit, 2, '.', ''));
+
+            $this->assertSame($limit, (float) $settled['amount'],
+                $label . ': and the payout is the ceiling exactly');
+        }
+
+        $this->assertNotEmpty($alignmentMattered,
+            'PREMISE, AND THE MUTATION HARNESS WROTE IT. No shape above reached the UNCLAMPED exit '
+            . 'of boundedByWhatWasPaid() carrying a sub-cent tail, so nothing here observes '
+            . 'centAligned() on that exit and this case would pass with it removed -- measured: '
+            . 'the mutation SURVIVED. A ceiling whose components sum to something other than the '
+            . 'ceiling, with the clamp not fired, is the one input that separates them.');
+    }
+
+    /**
+     * `F9` OF THE SECOND INDEPENDENT FINANCIAL REVIEW, RATCHETED — THE INCIDENCE FIGURE IS QUOTED
+     * IN FIVE PLACES AND ONLY ONE OF THEM CAN MEASURE IT.
+     *
+     * The 14.40% headline was not reproducible from this repository: the generator behind it was
+     * deliberately not committed, and the review's own returned 16.54% over the same 40,000
+     * orders. That is `F8`'s rule with a different figure — **a duplicated number is only safe if
+     * something checks it** — so this is that check, and it is the reason the fix is not just a
+     * sweep of four files.
+     *
+     * WHAT IS ASSERTED, AND WHY EACH HALF IS NEEDED:
+     *
+     *   1. THE GENERATOR STILL DECLARES THE DEFAULTS THE FIGURES WERE DRAWN AT. A quoted
+     *      percentage is a figure about a distribution and a seed; if either default moves, every
+     *      quotation of it silently stops being reproducible, which is the defect itself.
+     *   2. EVERY FILE THAT QUOTES THE COMMITTED FIGURES QUOTES THE SAME ONES. Four do.
+     *   3. NO FILE PRESENTS THE ONE-DECIMAL FIGURE AS A CURRENT MEASUREMENT. The old number
+     *      SURVIVES ON PURPOSE in each file's own record of having been wrong — this project
+     *      inverts a wrong figure rather than deleting it — so the absence assertion cannot be a
+     *      whole-file `assertStringNotContainsString`. It is keyed on the two phrasings in which
+     *      the old figure was ASSERTED rather than on the digits -- the loop below holds them, and
+     *      this docblock deliberately does not spell them out, because writing a needle in the
+     *      file the needle is searched for is the trap in the paragraph below this one. That is
+     *      the same scoping `test_the_documents_quote_the_real_mutation_count` needed and for the
+     *      same reason: a census keyed on the spelling reads prose correcting the error as the
+     *      error. CLAUDE.md records that trap eight times.
+     *
+     * NOT A RUN OF THE GENERATOR. 40,000 orders of float arithmetic is a statistical measurement
+     * of an IEEE-754 representation, not a behaviour, and its answer moves with the distribution —
+     * asserting on it would ratchet an arbitrary choice. The generator's own docblock says so, and
+     * the BEHAVIOUR is pinned by
+     * {@see test_the_bound_does_not_fire_on_a_binary_representation_difference}.
+     */
+    public function test_the_documents_quote_the_committed_incidence_generator(): void
+    {
+        $generator = base_path('tests/Support/Security/bin/measure-refund-bound-cents-incidence.php');
+
+        $this->assertFileExists($generator,
+            'PREMISE: `F9` was closed by COMMITTING the generator. Without it every percentage '
+            . 'quoted below is unreproducible again, which is the finding.');
+
+        $source = (string) file_get_contents($generator);
+
+        /* (1) the defaults the quoted figures were drawn at. */
+        $this->assertStringContainsString(': 40000;', $source,
+            'the quoted figures are for 40,000 orders; if the default order count moves, the '
+            . 'figures quoted in four other files stop describing a run anyone can repeat');
+        $this->assertStringContainsString(': 20261130;', $source,
+            'and for seed 20261130 — a percentage without its seed is the F9 defect');
+
+        /* (2) every file that quotes the committed run quotes the same run. */
+        $quoters = [
+            'app/Services/RefundIntegrityService.php',
+            'tests/Feature/Commerce/RefundSettlementCarriesTheTaxTest.php',
+            'tests/Support/Security/bin/verify-refund-entitlement-cap-on-mysql.php',
+            'docs/development/OWNER-DECISION-PACKAGE.md',
+            'docs/development/phase-4/PHASE-04-J39-REFUND-FIGURE-COMPLETION.md',
+        ];
+
+        foreach ($quoters as $relative) {
+            $text = (string) file_get_contents(base_path($relative));
+
+            $this->assertStringContainsString('14.68', $text,
+                $relative . ' quotes the incidence, so it quotes the COMMITTED generator\'s figure');
+            $this->assertStringContainsString('measure-refund-bound-cents-incidence.php', $text,
+                $relative . ' has to name the script a reader can run, or the figure is an '
+                . 'assertion again rather than a measurement');
+
+            /*
+             * (3) and does not present the unreproducible one as a measurement.
+             *
+             * THE NEEDLES ARE ASSEMBLED FROM PIECES, AND THAT IS NOT STYLE. This FILE is one of
+             * the five it checks, so a needle written as one literal is found in the assertion
+             * that looks for it: the first run of this test failed on its own source, naming this
+             * file. A self-matching census is the same failure as a census satisfied by the prose
+             * correcting the defect, which CLAUDE.md records eight times -- here with the test
+             * itself as the prose. Concatenation keeps the bytes out of the file while the needle
+             * stays exactly what it claims to be.
+             */
+            $stale = '14.4' . '0%';
+
+            foreach (['fired on **' . $stale . '**', 'on **' . $stale . '** of'] as $claim) {
+                $this->assertStringNotContainsString($claim, $text,
+                    $relative . ': the ' . $stale . ' figure may survive only as the record of '
+                    . 'having been wrong, never as a claim. Found: ' . $claim);
+            }
+        }
+
+        /* And the generator's own docblock keeps all three side by side, which is what makes
+           "roughly a seventh" a statement about three runs rather than a hedge. `$stale` is
+           reused from the loop above for the same reason it is assembled there. */
+        $stale = '14.4' . '0';
+        foreach ([$stale . '%', '16.54%', '14.68%'] as $figure) {
+            $this->assertStringContainsString($figure, $source,
+                'the generator names every figure that has been quoted, so a reader can see that '
+                . 'only the order of magnitude is distribution-free: ' . $figure);
+        }
     }
 
     /*

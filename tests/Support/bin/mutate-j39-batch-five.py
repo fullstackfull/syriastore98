@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-`J39`-a/b/c/d plus `F1`-`F4`/`F11` — MUTATIONS FOR THE OWNER'S RULINGS OF 2026-11-30 AND FOR THE
-SECOND INDEPENDENT FINANCIAL REVIEW'S FINDINGS.
+`J39`-a/b/c/d plus `F1`-`F4`, `F7`, `F10` and `F11` — MUTATIONS FOR THE OWNER'S RULINGS OF
+2026-11-30 AND FOR THE SECOND INDEPENDENT FINANCIAL REVIEW'S FINDINGS.
 
-TWENTY-EIGHT one-change mutations, 26 CAUGHT and 2 declared survivors, each applied alone, run, and
+THIRTY-ONE one-change mutations, 29 CAUGHT and 2 declared survivors, each applied alone, run, and
 reverted byte-for-byte. They attack the claims this slice makes, because a control that cannot fail
 is not a control -- and this slice exists BECAUSE a passing test sat over an unmet requirement for a
 day. The mutation that matters most is (1): it restores the exact code that shipped, and if the new
@@ -62,9 +62,26 @@ GROUPED BY THE RULING THEY ATTACK.
   `F11` THE AUDIT ROW (21).   the ceiling is not cent-aligned, so the payout exceeds the ceiling its
                               own audit row records.
 
+  `F10` THE UNREACHED EXIT (22-23). ADDED ON THE SECOND PASS, AND (22) IS THE ONE THAT CHANGED A
+                              TEST. `F10` was dispositioned "not fixed, no reachable client figure"
+                              -- a judgement about reachability that nothing checked. The case
+                              written to check it drove four order shapes and (22) SURVIVED all
+                              four, because every one of them was CLAMPED and so left
+                              `boundedByWhatWasPaid()` through the clamp's exit: the case was
+                              measuring the clamp, not the alignment. A tail-carrying component sum
+                              BELOW the bound is the input that separates them, and the case now
+                              asserts that such a shape was reached rather than trusting it.
+                              (23) adds a SECOND application caller of `cappedRefundAmount()`,
+                              which is the one thing that would reopen `F10`, and proves the census
+                              is not vacuous.
+  `F7`  THE STALE SENTENCE (24). the refusal at the end of the zero-amount branch names the ORDER
+                              TOTAL as the bound again. `J39` replaced that ceiling with the
+                              returned goods, so on a PARTIAL return the sentence quoted a figure
+                              that is not the limit -- GAP-316 one branch further down.
+
 TWO SURVIVORS, BOTH KEPT WITH THEIR ARGUMENT RATHER THAN DELETED -- deleting a mutation because it
 survives is how a mutation report becomes a formality. Every one of the thirteen mutations added for
-`F1`-`F4`/`F11` is CAUGHT.
+`F1`-`F4`/`F11`, and all three added for `F7`/`F10`, is CAUGHT.
 
 AND FIVE OF THOSE TWELVE DID NOT APPLY ON THEIR FIRST RUN, which is the harness earning its keep and
 worth recording rather than quietly fixing: four anchors were stale (the `F3` fix had split the
@@ -370,6 +387,32 @@ MUTATIONS = [
         'return [$this->centAligned($limit), $basis, false];',
         'return [$limit, $basis, false];',
         FIGURE, 'test_the_payout_never_exceeds_the_ceiling_its_own_audit_row_records',
+    ),
+
+    # ---- F7 AND F10, CLOSED ON THE SECOND PASS ---------------------------------------------- #
+    Mutation(
+        '22 F10: the UNCLAMPED exit stops aligning, which is the exit no earlier case reached',
+        SERVICE,
+        'return [$this->centAligned($limit), $basis, false];',
+        'return [$limit, $basis, false];',
+        FIGURE, 'test_f10_the_only_live_caller_of_the_cap_hands_it_a_cent_aligned_ceiling',
+    ),
+    Mutation(
+        '23 F10: a SECOND application caller of the cap appears, which is what the census is for',
+        CONTROLLER,
+        "$amount = $capped['amount'];",
+        "$amount = $capped['amount'];\n"
+        "        $unusedF10Probe = app(\\App\\Services\\RefundIntegrityService::class)\n"
+        "            ->cappedRefundAmount(1, 1, __METHOD__);",
+        FIGURE, 'test_f10_the_only_live_caller_of_the_cap_hands_it_a_cent_aligned_ceiling',
+    ),
+    Mutation(
+        '24 F7: the refusal names the ORDER TOTAL as the bound again, which J39 stopped it being',
+        CONTROLLER,
+        "'A refund amount must be a positive number, and no greater than the refundable amount shown for this order.',",
+        "'A refund amount must be a positive number no greater than the order total.',",
+        'tests/Feature/Commerce/RefundRefusalNamesTheCauseTest.php',
+        'test_a_refusal_on_a_partial_return_does_not_name_the_order_total_as_the_bound',
     ),
 ]
 

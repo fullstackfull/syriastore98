@@ -1137,7 +1137,7 @@ method, so **the cap reports when it bites**: the 540.00-for-100.00 case is capp
 `ReturnEntitlementAndRecordRetentionTest` were **INVERTED, not deleted**, with the same figures and
 the same fixture; `tests/Feature/Commerce/RefundCapBasisTest` (16 cases) and
 `tests/Support/Security/bin/verify-refund-entitlement-cap-on-mysql.php` (38 checks on MariaDB
-10.11.14, 0 failures at that commit; **66 checks, 0 failures** today, the later sections having been
+10.11.14, 0 failures at that commit; **69 checks, 0 failures** today, the later sections having been
 added by each ruling since) carry the rest.
 
 **EXTENDED 2026-11-30 — THE TAX RESIDUAL IS NOW DECIDED. The owner's words, verbatim: "A full
@@ -1200,9 +1200,15 @@ where it was 40.00. That figure is read as revenue by `GrossMerchandiseValue`,
 `PlatformAnalyticsFigures`, `Customer::total_spend()`, `ActivityLog::totalspend()`,
 `TopSellersByRevenue`, `CustomerDataTable`, `OrderDataTable`, `OrderExport`, `CodCollectionService`
 and `ReportController`, each of which was counting the tax of an order the platform had refunded.
-**(d)** the bound compares CENTS (it fired on **14.40%** of 40,000 consistent synthetic orders,
-largest spurious reduction 9.095e-13, writing a false `cap_basis` into `audit_logs`; **0** after the
-fix), its application to a PARTIAL return is documented and pinned as deliberate, and
+**(d)** the bound compares CENTS (it fired on **roughly a seventh** of 40,000 consistent synthetic
+orders, writing a false `cap_basis` into `audit_logs`; **0** after the fix, which is not a sampling
+result — a consistent order's components and its total are the same integer number of cents. This
+read *"14.40%, largest spurious reduction 9.095e-13"* until `F9` of the second independent review:
+that came from an uncommitted generator, the review's own returned 16.54%, and the percentage is a
+function of a distribution that was never stated. The generator is now committed as
+`tests/Support/Security/bin/measure-refund-bound-cents-incidence.php` — 14.68% / 0 / 1.81899e-12 at
+seed 20261130 — and only the order of magnitude is quoted), its application to a PARTIAL return is
+documented and pinned as deliberate, and
 `TAX_WITHHELD_UNREADABLE` is reachable from the live caller instead of only from the harness's
 `stdClass`. **`J39` remains PARTIALLY IMPLEMENTED until the further independent financial review of
 the new figure that the owner required has happened**; the engineering is done and the review is not
@@ -1247,15 +1253,37 @@ measured figures before and after, in §7 of
   places, a 14.40% headline that was not reproducible from this repository, and a payout that
   exceeded the ceiling its own audit row recorded by half a cent). All three fixed; the incidence
   generator is now committed.
-* **F6 / F6b / F7, F10, F12 are NOT fixed and are named with a disposition each** in §7 — two
-  merchant-facing hints and one stale refusal sentence (copy decisions), a raw-double comparison in
-  `cappedRefundAmount()` for which the reviewer could construct no reachable client figure, and the
-  completion's `info` log line sitting outside an inventory that covers `critical` and `warning` by
-  design.
+* **F7 and F10 were CLOSED on a second pass; F6 / F6b and F12 are NOT fixed and are named with a
+  disposition each** in §7. **(F7)** the refusal ending the zero-amount branch still read *"no
+  greater than the order total"*, which `J39` stopped the ceiling being — measured, a partial
+  return worth 100.00 on an order recorded at 320.00 was told its amount had to be no greater than
+  320.00, which is GAP-316 one sentence further down. The clause now names the refundable amount the
+  screen already shows; the refusal, the 422 and the ceiling are unchanged. **Correcting a false
+  clause is not the content decision this bullet grouped it with**, which is why it moved. **(F10)**
+  `cappedRefundAmount()` still compares raw doubles and its arithmetic is still not changed, but
+  "no reachable client figure" was a judgement nothing checked; it is now evidenced — exactly one
+  application caller, handed a cent-aligned ceiling on every exit, both pinned and mutation-proved,
+  on SQLite and on MariaDB. **(F6 / F6b)** two merchant-facing hints naming the wrong cause in
+  shapes this work did not touch: genuine content decisions, and the owner's. **(F12)** the
+  completion's `info` log line sits outside an inventory whose census is literally
+  `['critical', 'warning']`, so it cannot be inventoried without changing that file's design.
+* **AND THE THREE REFUSAL SENTENCES THIS DOOR LEFT UNTRANSLATED ARE NOW TRANSLATED.** They were in
+  NEITHER language file, so `__()` printed the English key on an Arabic merchant's screen and no
+  ratchet could see it — `ArabicInventoryRatchetTest` compares `en.json` with `ar.json`, and these
+  were in neither. The earlier reasoning ("Arabic copy for a merchant-facing financial refusal is a
+  content decision") is sound for REWORDING and does not reach TRANSLATING; the same slice had
+  already translated five sibling sentences on the same branch.
 
 **`J39` THEREFORE REMAINS PARTIALLY IMPLEMENTED.** The three blocking findings are closed by
 engineering correction; whether the corrected figure is accepted is the owner's, and integration is
 not this workstream's to perform.
+
+**AND THE WIP THAT CARRIED THOSE CORRECTIONS HAS NOW BEEN MEASURED.** It was committed mid-task,
+unverified, saying so itself ("no gates were run on this state, no mutation battery was completed").
+Executed since: `tests/Feature/Commerce` **1,901 passed, 26,701 assertions**; the MariaDB harness
+**66 checks, 0 failures** before the second pass added `F10`'s three, **69** with them; the mutation battery **31 applied,
+29 caught, 2 declared survivors**; and the incidence generator reproduces §4's block exactly. So
+`F1`–`F4` and `F11` are not merely written but proved, on both engines, one mutation at a time.
 
 **THREE RESIDUALS OF THE IMPLEMENTATION, named rather than left to be found.** (1) **TAX WAS OUTSIDE
 THE CEILING — NO LONGER, see the 2026-11-30 extension above.** As first ruled: `orders.tax_price` is
