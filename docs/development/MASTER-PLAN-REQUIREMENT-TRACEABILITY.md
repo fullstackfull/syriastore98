@@ -27,10 +27,10 @@
 
 ## Totals
 
-**379 requirements recovered. 191 VERIFIED COMPLETE. 188 are not.**
+**379 requirements recovered. 192 VERIFIED COMPLETE. 187 are not.**
 
 **Plus 20 recovered on 2026-11-16** and held in the gap register at `COVERAGE NOT ASSESSED`, so the
-project-wide figure is **399 known requirements, 191 verified complete, 208 not.** *(181/189 until 2026-11-26, when `P05-24` was promoted.)* It read 368/198
+project-wide figure is **399 known requirements, 192 verified complete, 207 not.** *(181/189 until 2026-11-26, when `P05-24` was promoted.)* It read 368/198
 until 2026-11-24, when `ADM-001` (the platform command dashboard) and `ADM-002` (Store 360°) were
 found tracked nowhere and became `GAP-231`/`GAP-232`: the 2026-11-16 recovery carried twenty
 never-tracked requirements, not the eighteen first counted.
@@ -197,12 +197,12 @@ against a pre-reorganization original.
 
 | status | count |
 |---|---|
-| VERIFIED COMPLETE | **191** |
+| VERIFIED COMPLETE | **192** |
 | PARTIALLY IMPLEMENTED | **115** |
 | NOT IMPLEMENTED | **7** |
 | IMPLEMENTED - VERIFICATION INCOMPLETE | **25** |
 | OWNER-APPROVED DEFERRED | **18** |
-| OWNER DECISION REQUIRED | **12** |
+| OWNER DECISION REQUIRED | **11** |
 | EXTERNALLY BLOCKED | **9** |
 | ACCEPTED OUT OF SCOPE | **2** |
 
@@ -231,12 +231,12 @@ the ones a reader would assume are accounted for:
 | not in the published list | count | why it matters |
 |---|---|---|
 | `OWNER-APPROVED DEFERRED` | **18** | settled by an owner decision; no engineering is owed |
-| `OWNER DECISION REQUIRED` | **12** | **blocked on the owner, not on engineering** |
+| `OWNER DECISION REQUIRED` | **11** | **blocked on the owner, not on engineering** |
 | `EXTERNALLY BLOCKED` | **9** | needs a credential, a replica or a provider this environment has no authorised route to |
 | `ACCEPTED OUT OF SCOPE` | **2** | named in a scope decision |
 | recovered, never tracked here | **20** | `COVERAGE NOT ASSESSED` in the gap register |
 
-338 + 41 + 20 = 399. The `OWNER DECISION REQUIRED` rows are the operative finding: read against the
+339 + 40 + 20 = 399, against the table's CURRENT counts rather than the published ones (it read `338 + 41 + 20` until 2026-11-30, when `P2.5-K-04` moved from `OWNER DECISION REQUIRED` to `VERIFIED COMPLETE` on the owner decision of that date — one figure out of the four omitted statuses and one into the published subset, which is why the sum is unchanged while two of its terms moved). The `OWNER DECISION REQUIRED` rows are the operative finding: read against the
 published list they look like part of the 120 partial, and they are not — nothing engineering does
 moves them. **There were thirteen when this block was written; `MARKET-003` became the twelfth the
 same day**, by being answered *"Defer it explicitly"* rather than by anything being built, which is
@@ -251,7 +251,7 @@ direction of MORE delivered, not less:
 
 | published | now | what moved it |
 |---|---|---|
-| `VERIFIED COMPLETE` 183 | **191** | `P01-E3` and `P01-F4`, both closed by measurement rather than by new code — see below; `SAAS-004`, closed by an owner decision; `P03-D-05` and `P03-D-06`; then `P03-B-02`, `P03-E-01` and `P03-E-03` |
+| `VERIFIED COMPLETE` 183 | **192** | `P01-E3` and `P01-F4`, both closed by measurement rather than by new code — see below; `SAAS-004`, closed by an owner decision; `P03-D-05` and `P03-D-06`; then `P03-B-02`, `P03-E-01` and `P03-E-03`; then `P2.5-K-04`, closed by the owner decision of 2026-11-30 and the engineering it authorised |
 | `PARTIALLY IMPLEMENTED` 120 | **115** | **it went 120 → 121 → 120 → 118 → 115, which is the trap in one figure:** `SUPPORT-002` and `P05-11` arrived from `NOT IMPLEMENTED`; `P01-E3`, `SAAS-004`, `P03-D-05` and `P03-D-06` left for `VERIFIED COMPLETE`. It was briefly EQUAL to the published figure by a different route, which is not the same as unchanged |
 | `NOT IMPLEMENTED` 9 | **7** | `SUPPORT-002` and `P05-11`, whose rows understated what ships |
 | `IMPLEMENTED - VERIFICATION INCOMPLETE` 26 | **25** | `P01-F4` |
@@ -280,7 +280,7 @@ it cannot drift silently the way a prose figure does.
 |---|---|---|---|
 | 01 Foundation — architecture, security, tenant isolation, pe | 70 | 20 | **50** |
 | 02 Merchant Experience | 114 | 100 | **14** |
-| 2.5 Premium Merchant Experience | 52 | 29 | **23** |
+| 2.5 Premium Merchant Experience | 52 | 30 | **22** |
 | 03 Storefront, Themes, Official Website and Documentation (M | 38 | 19 | **19** |
 | 04 Commerce (P4-0 .. P4-9) | 48 | 19 | **29** |
 | 05 Marketing & Analytics AND 06 SaaS & Premium Super Admin | 57 | 4 | **53** |
@@ -3588,17 +3588,17 @@ it cannot drift silently the way a prose figure does.
 
 ### `P2.5-K-04` — K. Security items the directive named
 
-**Status: OWNER DECISION REQUIRED**
+**Status: VERIFIED COMPLETE**
 
 - **Requirement (original wording / faithful reference):** `P0-USER-DELETION-CASCADE.md` §8.1 — the scoped operator-authorization change: one Laratrust role `platform-operator` carrying exactly `Edit User`.
 - **Source:** `docs/development/phase-2.5/PHASE-2.5-FINAL-ACCEPTANCE-REPORT.md §6.4`
-- **Owner decisions:** none
+- **Owner decisions:** **DECIDED 2026-11-30, recorded verbatim in `OWNER-DECISION-PACKAGE.md`'s *DECIDED 2026-11-30 (batch six)* table:** *"Decline §8.1; the grant stays; gate the merchant-identity door."* Three parts. (1) Directive §8.1 is **declined as superseded**. (2) The operator's automatic per-login user-management grant **is intended and stays** — *"an operator who cannot manage users cannot run the platform; the 'narrow it' option was offered and not taken."* (3) *"`StoreController::edit()`/`update()` gets a permission and a policy."*
 - **Expected behaviour:** Either make the change or report why not, without taking the decision on the owner's behalf.
-- **Actual behaviour:** Measured: the change is a no-op in production and the condition it was written for does not exist. In the production dump there is exactly one operator (user 1), role_user assigns role 1 `super admin`, and permission_role gives that role 75 permissions including Manage/Create/Edit/Delete User and Reset Password — granted by product code (`Utility::addNewData()`) that runs on every successful login. So UserPolicy::update() already admits the live operator. Engineering recommends declining §8.1 as superseded and surfaces the larger question instead: the operator's user-management grant is already live and re-applied at every login — is that intended?
-- **Evidence:** PHASE-2.5-FINAL-ACCEPTANCE-REPORT.md §6.4
-- **Gap:** No owner decision recorded on either question. A related one is also open and untouched: `StoreController::edit/update` rewrites a merchant's name and email gated on `type == 'super admin'` alone — no permission, no policy.
-- **Responsible:** owner dependency
-- **Next action:** Owner: decline §8.1 as superseded (recommended), and rule on whether the operator's automatic per-login user-management grant is intended.
+- **Actual behaviour:** Measured: the change is a no-op in production and the condition it was written for does not exist. In the production dump there is exactly one operator (user 1), role_user assigns role 1 `super admin`, and permission_role gives that role 75 permissions including Manage/Create/Edit/Delete User and Reset Password — granted by product code (`Utility::addNewData()`) that runs on every successful login. So UserPolicy::update() already admits the live operator. Engineering recommended declining §8.1 as superseded and surfaced the larger question instead; **the owner answered both on 2026-11-30 and the engineering the answer authorises has landed.** All three parts are implemented and asserted: (1) **no `platform-operator` role is created** — the absence is asserted against a from-zero migration and against the text of every migration, seeder and `Utility.php`, because "we did not build it" is otherwise unobservable; (2) **`Utility::addNewData()` is untouched**, and the test DRIVES it and reads the grant back rather than asserting from the source; (3) **`StoreController::edit()`/`update()` now ask `StorePolicy::administerIdentity`**, which requires `Edit User` **and** the byte-identical operator comparison that shipped. **Measured through the real route BEFORE the gate:** an operator holding an EMPTY permission set took `users.name` `'ORIG MERCHANT'` → `'REWRITTEN MERCHANT'`, `users.email` → `'attacker@example.test'`, `stores.name`, `stores.slug` `'orig-slug'` → `'rewritten-store'` and `stores.email` in one 302, with `audit_logs` 0 → 0 rows, and `GET /stores/{userId}/edit` answered **200**. **AFTER:** the same request answers 302 with `Permission denied.`, all five columns unchanged, and the read door 302 instead of 200; the operator holding `Edit User` still does the work and the change now writes one `store_identity_updated` audit row naming the actor and both before/after identities. The permission is `Edit User` — the sibling identity door's own ability — asked BEFORE operator status, which is the owner's recorded decision of 2026-11-10 quoted in §8.1 itself (*"Preserve least-privilege authorization ... Do not reorder the policy merely to bypass a permission denial"*) and the same composition `UserPolicy::update()` uses, so the two identity doors cannot drift. The operator comparison is NOT normalised to `UserPolicy::isOperator()`: that would ADMIT a `'Super Admin'` row this door refuses today, against the owner instruction of 2026-11-11, and the disagreement with MySQL's collation stays reported rather than resolved.
+- **Evidence:** PHASE-2.5-FINAL-ACCEPTANCE-REPORT.md §6.4; `OWNER-DECISION-PACKAGE.md` *DECIDED 2026-11-30 (batch six)*; `app/Policies/StorePolicy.php`; `tests/Unit/Security/P25K04StoreIdentityPolicyTest` (9 cases — the policy's truth table, the four unnormalised operator spellings, the declined role's absence and the preserved grant driven through `addNewData()`); `tests/Feature/Security/P25K04MerchantIdentityDoorTest` (10 cases through the real routes, including a premise that the routes carry no `abort()`ing authorization middleware and a premise that the `xss` updater gate did not answer instead of the handler); `tests/Support/bin/mutate-j21-p25k04.py` (13 `P25K04/*` mutations, 12 CAUGHT, 1 declared equivalent).
+- **Gap:** **None on this row.** Two things are deliberately NOT done and are named rather than folded in. The `edit()`/`update()` **route-parameter mismatch** — `edit()` takes a USER id and `update()` a STORE id, so a number that is a valid id of both kinds writes to the wrong store — is pre-existing, operator-only and unchanged; it is recorded on `StoreController::edit()`'s own docblock and is a behavioural change rather than an authorization one. And the `== 'super admin'` / `utf8mb4_unicode_ci` disagreement is preserved on purpose, pinned in the admitting direction by `test_the_operator_test_is_not_broadened`, because resolving it would broaden the door.
+- **Responsible:** closed
+- **Next action:** None. The two named residuals above are separate items and neither is this requirement.
 
 ### `P2.5-K-05` — K. Security items the directive named
 
