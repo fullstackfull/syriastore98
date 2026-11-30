@@ -4951,6 +4951,7 @@
     "This action has no executor configured and cannot be performed.": "لا يوجد مُنفِّذ مُهيّأ لهذا الإجراء، ولا يمكن تنفيذه.",
     "This request could not be decided.": "لم يتمكن النظام من تحديد قرار هذا الطلب.",
     "Disable or re-enable a subscription plan": "إيقاف باقة اشتراك أو إعادة تفعيلها",
+    "Delete a subscription plan": "حذف باقة اشتراك",
     "Refund a plan order and downgrade the merchant to the free plan": "استرداد قيمة طلب باقة وتخفيض التاجر إلى الباقة المجانية",
     "Approve a bank-transfer plan payment": "الموافقة على دفعة باقة بحوالة بنكية",
     "Delete a user, including a merchant tenant root": "حذف مستخدم، بما في ذلك الحساب الجذر لتاجر",

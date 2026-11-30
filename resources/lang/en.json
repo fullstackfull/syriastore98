@@ -4986,6 +4986,7 @@
     "This action has no executor configured and cannot be performed.": "This action has no executor configured and cannot be performed.",
     "This request could not be decided.": "This request could not be decided.",
     "Disable or re-enable a subscription plan": "Disable or re-enable a subscription plan",
+    "Delete a subscription plan": "Delete a subscription plan",
     "Refund a plan order and downgrade the merchant to the free plan": "Refund a plan order and downgrade the merchant to the free plan",
     "Approve a bank-transfer plan payment": "Approve a bank-transfer plan payment",
     "Delete a user, including a merchant tenant root": "Delete a user, including a merchant tenant root",
