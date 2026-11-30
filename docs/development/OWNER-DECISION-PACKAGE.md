@@ -214,6 +214,33 @@ recording the migration as Ran against a structure nobody verified. `down()` rem
 no-op, now asserted rather than read. **Two items of `ORD-008` are still outstanding and are not
 this decision's**: the Flutter client half, and human acceptance.
 
+### ASKED 2026-11-30 — the fourth batch, put to the owner and awaiting an answer
+
+Four decisions were put to the owner on 2026-11-30, chosen on one criterion: **each unblocks a whole
+family rather than a single row, and none of them is engineering's to answer.** Ids are written
+unbolded here on purpose — `OwnerDecisionPackageIntegrityTest` reads a bolded id cell as a
+DECLARATION, and these are already declared in their own sections.
+
+- `J31` — the KYC document list. The owner answered on 2026-11-29 *"Send me the document list; I'll
+  wire the rest."* That list is now
+  `docs/development/phase-6/KYC-DOCUMENT-KINDS-FOR-OWNER-DECISION.md`: six cells (two subject types
+  × three authorities), with the limit of engineering's own knowledge stated **before** the list
+  rather than after it — nothing in it asserts what Syrian law requires or what any contracted
+  payment provider demands. Until a cell is filled, every upload is refused, which is the safe
+  default and is deliberate.
+- `J30` — support access: whether to enforce at the door, and the four values. The point that makes
+  this answerable rather than a guess is that enforcement being off is **not silent**: every
+  ungranted support login already writes a `support_access_ungranted` row, so the size of the gap is
+  countable before it is enforced.
+- `J44` — the text of the five public policies. The one blank in the package that is purely the
+  owner's words.
+- `MARKET-003` / `J33` — the marketplace's commercial model. The requirement's own text makes it
+  conditional on an approval that is nowhere in this repository, so building would be inventing the
+  approval.
+
+**A recommendation is not an approval and this section records none.** When answers arrive they are
+recorded verbatim in a dated DECIDED block above, as the three earlier batches were.
+
 ### Already decided — do not re-ask
 
 **`H1`, `H2`, `H3`, `H4`, `H5`** were decided 2026-11-25 (section H's own heading records it). `J1`…`J9` are recorded in section J's table with their reasoning. Two exclusions were **resolved by measurement** rather than by decision: `EX-011` (nothing deletes merchant data on subscription end — verified by execution, with a standing guard) and `EX-010` (which was **violated**, and is now enforced).
