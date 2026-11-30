@@ -78,9 +78,11 @@ class OrderFulfilment
      * Is the table installed?
      *
      * **THIS IS THE METHOD THAT MAKES THE WHOLE CHANGE SAFE IN PRODUCTION**, following
-     * `WarehouseInventory::available()` and `StockMovement::available()`: the migration is
-     * development-and-test only, so in production the table does not exist and every entry point
-     * here returns its empty answer without touching the database beyond this check.
+     * `WarehouseInventory::available()` and `StockMovement::available()`: the migration has NOT been
+     * run against production and **production execution is not authorised** (the owner's 2026-11-30
+     * decision promotes it into the development and test sequence and withholds exactly that), so
+     * there the table does not exist and every entry point here returns its empty answer without
+     * touching the database beyond this check.
      *
      * Deliberately not memoised, matching its two siblings: a static memo would outlive a
      * `RefreshDatabase` rollback and answer for the previous test's schema.

@@ -750,8 +750,20 @@ fi
 # Now a two-phase handshake (the child writes `.racer-ready` BEFORE waiting; the parent blocks on
 # it), an assertion that the child really was parked, every check unconditional, and the check COUNT
 # declared and asserted so an aborted section is a named shortfall instead of a quieter pass.
+# verify-ord008-migration-on-mysql joins this group on 2026-11-30 because it takes the SAME CLI
+# flags (--socket/--host/--port/--user/--pass) and no environment at all. It answers the owner's
+# five conditions for promoting 2026_11_29_000100_create_order_fulfilment_stages_table into the
+# normal development and test sequence -- fresh installation, upgrade compatibility, rollback
+# safety, existing order integrity, backward API compatibility -- and carries its own NEGATIVE
+# CONTROL, which is why it belongs on a roster rather than in a report: it shows the PRE-PROMOTION
+# revision of the same file accepting four corrupted tables and recording itself as Ran, so a
+# future change that quietly removed the guard would make the control fail instead of the evidence
+# silently becoming a tautology. It was run by hand first (53 checks, 0 failed on 10.11.14-MariaDB)
+# and then wired here. PRODUCTION MIGRATION EXECUTION IS NOT AUTHORISED and the script performs
+# none; every database it touches it created, and its names must contain 'verify'.
 for label in \
   verify-gate-f-migrations-on-mysql \
+  verify-ord008-migration-on-mysql \
   verify-interrupted-theme-migration-on-mysql \
   verify-theme-cache-flush-after-commit-on-mysql \
   verify-theme-order-theme-id-migration-on-mysql \
@@ -900,6 +912,20 @@ run_one verify-refund-entitlement-cap-on-mysql \
 run_one verify-settled-order-credit-on-mysql \
   "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
   "FRESH_MYSQL_DATABASE=settled_order_credit_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" "FRESH_MYSQL_PASSWORD=${PASS}"
+
+# J17 -- ADDED 2026-11-30 BY THE ORD-008 WORKSTREAM, AND IT IS NOT ORD-008's SCRIPT. The closing
+# ratchet below reported it as the ONLY unaccounted script on the branch, which made the runner exit
+# 1 and would have made every other result on it ambiguous. Measured against this branch's own base
+# commit: `verify-j17-sale-price-base-on-mysql.php` arrived with `e92d864b5` and the roster was never
+# updated, so the gap is PRE-EXISTING and nothing to do with ORD-008. It went unnoticed because the
+# four blocking CI gates are Unit, Contract, Feature and the known-outcome gate -- THIS RUNNER IS
+# NOT ONE OF THEM, so "all four gates pass on the integrated tree" is true and silent about it.
+#
+# RUN BY HAND FIRST, not wired blind: 25 checks, 0 failed on 10.11.14-MariaDB ("J17's guard holds on
+# this engine"). It reads the `FRESH_MYSQL_*` convention its neighbours use and takes no flags.
+run_one verify-j17-sale-price-base-on-mysql \
+  "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
+  "FRESH_MYSQL_DATABASE=j17_sale_price_base_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" "FRESH_MYSQL_PASSWORD=${PASS}"
 
 
 echo "==========================================================================="

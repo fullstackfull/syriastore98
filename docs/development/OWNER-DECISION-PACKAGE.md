@@ -185,6 +185,35 @@ stops the measured crash. It does not close the structural window behind it: in
 `restoreStockDecrements()` in the `catch` cannot reach it and **any other throw in that region still
 loses stock**. That is a separate finding and remains open.
 
+### DECIDED 2026-11-30 — `ORD-008`'s migration promotion, recorded verbatim
+
+**CLOSED. Do not re-ask it.** The owner answered on 2026-11-30:
+
+| | decision | the owner's conditions, verbatim |
+|---|---|---|
+| `ORD-008` migration | **Authorize migration promotion into the normal development and test migration sequence.** | *"Verify fresh installation, upgrade compatibility, rollback safety, existing order integrity and backward API compatibility on real MySQL/MariaDB. Production migration execution is NOT authorized."* |
+
+**The id cell is deliberately NOT bolded**, for the reason the 2026-11-29 block gives: this records
+an approval against an existing decision and does not declare a new one, so it must not wear the
+declaration's shape that `OwnerDecisionPackageIntegrityTest` reads.
+
+**THE CONDITION THAT IS EASY TO READ PAST IS THE LAST SENTENCE.** The authorisation covers the
+**development and test** sequence. **Production migration execution is not authorised and has not
+been performed.** Until an owner runs it, `OrderFulfilment::available()` answers false in production
+and no order path behaves differently — the posture `App\Services\OrderFulfilment`'s own docblock
+describes.
+
+**What was delivered against it**, all five conditions measured on 10.11.14-MariaDB by
+`tests/Support/Security/bin/verify-ord008-migration-on-mysql.php` (**53 checks, 0 failed**, on
+`run-mysql-verifications.sh`'s roster), each section named for its condition: FRESH INSTALLATION,
+UPGRADE COMPATIBILITY, ROLLBACK SAFETY, EXISTING ORDER INTEGRITY, BACKWARD API COMPATIBILITY. The
+promotion also replaced the migration's blind `Schema::hasTable()` early return with
+`App\Support\Database\OrderFulfilmentStageSchema::assertCompatible()`, which compares the live
+structure against a measured `SHOW CREATE TABLE` and throws naming every disagreement rather than
+recording the migration as Ran against a structure nobody verified. `down()` remains a documented
+no-op, now asserted rather than read. **Two items of `ORD-008` are still outstanding and are not
+this decision's**: the Flutter client half, and human acceptance.
+
 ### Already decided — do not re-ask
 
 **`H1`, `H2`, `H3`, `H4`, `H5`** were decided 2026-11-25 (section H's own heading records it). `J1`…`J9` are recorded in section J's table with their reasoning. Two exclusions were **resolved by measurement** rather than by decision: `EX-011` (nothing deletes merchant data on subscription end — verified by execution, with a standing guard) and `EX-010` (which was **violated**, and is now enforced).
