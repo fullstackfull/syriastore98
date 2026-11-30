@@ -651,7 +651,13 @@ class RefundIntegrityService
         }
 
         if (! is_numeric($recorded)) {
-            Log::warning('Refund entitlement withheld the tax: the order\'s recorded tax is not a number', [
+            /* NO APOSTROPHE IN THIS MESSAGE, and that is deliberate rather than style.
+               `SecurityLogInventoryTest::censusFromSource()` captures the message with
+               `[\'"]([^\'"]{10,200})`, so an escaped quote TRUNCATES the census key -- this line
+               and the one below would both have been inventoried as "Refund entitlement withheld
+               the tax: the order", two rows with one key, and the resync tool re-points rows by
+               (file, message). Measured on the first run of the resync. */
+            Log::warning('Refund entitlement withheld the tax: the recorded tax is not a number', [
                 'site' => $site,
                 'order_id' => $order->id ?? null,
                 'recorded_tax' => (string) (is_scalar($recorded) ? $recorded : gettype($recorded)),

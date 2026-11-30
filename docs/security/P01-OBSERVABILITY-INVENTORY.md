@@ -90,7 +90,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php:132` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php:207` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php:244` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 305 lines
+### `warning` — 308 lines
 > **[2026-11-26] 238 -> 259. TWENTY-ONE LINES THIS DOCUMENT'S OWN RATCHET COULD NOT SEE.** Not
 > twenty-one new log calls: twenty-one that have been in `app/` all along, invisible because their
 > message sits on the line *after* the call while the census matched one line at a time. The ratchet
@@ -280,7 +280,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/OrderController.php:442` | Manual order total did not match its components; the computed total was stored |
 | `app/Http/Controllers/OrderRefundController.php:1095` | Refund restock skipped a line with an unusable quantity |
 | `app/Http/Controllers/OrderRefundController.php:1111` | Refund restock clamped to the units the order lines lost |
-| `app/Http/Controllers/OrderRefundController.php:1806` | Refund settled but the order totals were left unchanged: product_json is unparseable |
+| `app/Http/Controllers/OrderRefundController.php:1820` | Refund settled but the order totals were left unchanged: product_json is unparseable |
 | `app/Http/Controllers/OrderRefundController.php:277` | Refund transition refused: unrecognised current state |
 | `app/Http/Controllers/OrderRefundController.php:299` | Refund transition refused: illegal transition |
 | `app/Http/Controllers/OrderRefundController.php:348` | Refund restock withheld a line from sale: its recorded condition is not resellable |
@@ -452,11 +452,14 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/ProductStockService.php:228` | Variant stock decrement rejected: insufficient stock |
 | `app/Services/ProductStockService.php:524` | Warehouse sourcing was not recorded for a stock decrement |
 | `app/Services/ProductStockService.php:568` | Could not flush the model cache after a stock change |
-| `app/Services/RefundIntegrityService.php:158` | Refund recorded as approved but NOT settled: no gateway refund was made |
-| `app/Services/RefundIntegrityService.php:258` | Refunds awaiting settlement could not be listed. |
-| `app/Services/RefundIntegrityService.php:368` | Refund entitlement fell back to the order total: the order carries no readable lines |
-| `app/Services/RefundIntegrityService.php:386` | Refund entitlement fell back to the order total: a line is not an array |
-| `app/Services/RefundIntegrityService.php:418` | Refund entitlement fell back to the order total: no line records what it lost |
+| `app/Services/RefundIntegrityService.php:189` | Refund recorded as approved but NOT settled: no gateway refund was made |
+| `app/Services/RefundIntegrityService.php:289` | Refunds awaiting settlement could not be listed. |
+| `app/Services/RefundIntegrityService.php:490` | Refund entitlement fell back to the order total: the order carries no readable lines |
+| `app/Services/RefundIntegrityService.php:508` | Refund entitlement fell back to the order total: a line is not an array |
+| `app/Services/RefundIntegrityService.php:540` | Refund entitlement fell back to the order total: no line records what it lost |
+| `app/Services/RefundIntegrityService.php:586` | Refund entitlement was bounded by the total recorded for the order |
+| `app/Services/RefundIntegrityService.php:660` | Refund entitlement withheld the tax: the recorded tax is not a number |
+| `app/Services/RefundIntegrityService.php:679` | Refund entitlement withheld the tax: the order records no total to bound it by |
 | `app/Services/RefundPolicy.php:171` | A store refund policy could not be read; the action was refused |
 | `app/Services/Reports/ScheduledReportRunner.php:197` | scheduled analytics report: stored recipient differs from the owner address; using the owner |
 | `app/Services/Reports/ScheduledReportRunner.php:247` | scheduled analytics report failed |
@@ -704,6 +707,46 @@ off the order's current worth.
 **Reader: the merchant's own operator, after the fact, not an alert.** Nothing on this platform
 alerts anybody (`J42`), so these are read when a merchant asks why a figure is missing, or during a
 wallet reconciliation against `payments:reconcile`.
+
+### The three rows added 2026-11-30 (the owner's `J39` TAX ruling), with their destination and reader
+
+`app/Services/RefundIntegrityService.php` — *Refund entitlement was bounded by the total recorded
+for the order.*, *Refund entitlement withheld the tax: the recorded tax is not a number.* and
+*Refund entitlement withheld the tax: the order records no total to bound it by.*
+
+**Why they exist.** The owner extended `J39` on 2026-11-30: *"A full refund must include the
+applicable tax actually paid by the customer … Never refund more than the eligible amount actually
+paid."* So a whole-order return's ceiling is now goods + shipping + `orders.tax_price`, bounded by
+the total the order records as charged — and all three of those sentences describe a decision that
+is INVISIBLE to the merchant it affects, which is the same reason the five rows above this one
+exist. A merchant whose figure was reduced, or who expected the tax back and did not get it, cannot
+otherwise ask the right question.
+
+**The BOUND line is the money one, and it is EXPECTED to fire.** `goods + shipping + tax` exceeds
+what the order records as charged in two ordinary, non-faulty shapes, and the line names which:
+INCLUSIVE-TAX PRICING on a guest order (`Cart::cart_list_cookie()` records the tax and does not add
+it to the charge, while `Api\ApiController::cart_list()` adds it unconditionally — both were read),
+and an UN-PRORATED COUPON, the lines being stored pre-coupon while `final_price` is post-coupon. It
+carries the computed ceiling, the recorded total and all three components, which is enough to
+reconstruct the arithmetic after the fact. `warning`, not `critical`: the bound doing its job is
+not a fault. It is worth COUNTING per store, though — a store whose every refund trips it is a
+store on inclusive pricing, and that is a product fact somebody should know.
+
+**The two WITHHELD lines say a control could not be applied**, and they are the pair to the three
+fallback lines above. *Not a number* should essentially never fire on production MySQL: under
+`strict => false` the engine COERCES a non-numeric write into the `double` at write time, so the
+branch is measured UNREACHABLE there (§H.6 of
+`tests/Support/Security/bin/verify-refund-entitlement-cap-on-mysql.php`) and is reached only by an
+engine with type affinity, i.e. the suite's SQLite. If it ever does fire in production, the tax
+column holds something no order writer put there. *No total to bound it by* is the `GAP-294` shape
+— orders really do carry a NULL `final_price` — and it is the honest one to count: the tax is
+withheld because "never more than actually paid" cannot be checked against a charge that was never
+recorded, so a rising rate means taxed refunds are being under-paid for a data reason upstream.
+
+**Destination.** The default channel, as every other row in this inventory.
+
+**Reader: the merchant's own operator, after the fact, not an alert** — `J42` again. Read when a
+merchant asks why a refund was reduced, or why a tax-inclusive order did not refund its tax.
 
 
 ### The row added 2026-11-24 (P06-2B review F9), with its destination and reader
