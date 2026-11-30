@@ -456,10 +456,135 @@ class StorefrontSitemapTest extends TestCase
         $this->assertSame(404, $this->get('/' . $closed->slug . '/sitemap.xml')->getStatusCode());
     }
 
+    /*
+    |--------------------------------------------------------------------------
+    | P03-MP-01 — the two enumerations this controller's own header named as "only work"
+    |
+    | Its "what is not here" list said both `page.article` and `page.custom` were blocked because
+    | they "live in vendored module tables that do not load in any test run", RETRACTED that
+    | reason as false in the same header (`App\Models\Blog` and `App\Models\Page` are HOST models,
+    | both imported by `HomeController`), and recorded the real position: articles were "a
+    | straightforward addition. Nothing blocks it but the work", and custom pages had been blocked
+    | on a LIVE CROSS-TENANT LEAK — `customPage()` read `Page` with no `store_id` predicate — which
+    | is now closed in that handler. So both are work, and this is the work.
+    |--------------------------------------------------------------------------
+    */
+
+    private function makeArticle(Store $store, string $title, string $slug): \App\Models\Blog
+    {
+        return \App\Models\Blog::forceCreate([
+            'title' => $title,
+            'slug' => $slug,
+            'short_description' => 'A short description.',
+            'content' => '<p>Body.</p>',
+            'store_id' => $store->id,
+        ]);
+    }
+
+    private function makePage(Store $store, string $name, string $slug, int $status = 1): \App\Models\Page
+    {
+        return \App\Models\Page::forceCreate([
+            'page_name' => $name,
+            'page_slug' => $slug,
+            'page_content' => '<p>Body.</p>',
+            'page_status' => $status,
+            'store_id' => $store->id,
+        ]);
+    }
+
+    #[Test]
+    public function test_the_sitemap_lists_this_stores_articles(): void
+    {
+        $article = $this->makeArticle($this->storeA, 'Soap and Olive Oil', 'soap-and-olive-oil');
+
+        $this->assertContains(
+            route('page.article', [$this->storeA->slug, $article->slug]),
+            $this->locationsOf($this->get('/' . $this->storeA->slug . '/sitemap.xml')->getContent()),
+            'An article is a store\'s own public content on an indexable route (`page.article` is '
+            . 'in `StorefrontSeo::INDEXABLE_ROUTES`), and a page a crawler is invited to index but '
+            . 'cannot discover is the half of indexing this document exists for.'
+        );
+    }
+
+    #[Test]
+    public function test_the_sitemap_never_lists_another_stores_article(): void
+    {
+        /* THE OTHER STORE'S ARTICLE HAS A DISTINCT SLUG, AND THAT IS WHAT MAKES THIS A TEST.
+           Written first with a SHARED slug and an "A's slug must not appear in a loc" assertion,
+           this case PASSED WITH THE `store_id` PREDICATE REMOVED — measured, mutation A, reported
+           SURVIVED. Every `<loc>` is built from the ROUTE's slug, so an unscoped enumeration still
+           produces URLs under store A's prefix; what leaks is store B's article SLUGS, published
+           under store A's URL and 404 for a shopper. Only a distinct slug can see that. `Blog`
+           carries no global scope and is absent from `scoped_models`, exactly like `Product`. */
+        $theirs = $this->makeArticle($this->storeB, 'Brocade Weaving', 'their-only-article');
+        $mine = $this->makeArticle($this->storeA, 'Soap Making', 'my-only-article');
+
+        $locations = $this->locationsOf($this->get('/' . $this->storeA->slug . '/sitemap.xml')->getContent());
+
+        $this->assertContains(route('page.article', [$this->storeA->slug, $mine->slug]), $locations);
+
+        foreach ($locations as $location) {
+            $this->assertStringNotContainsString(
+                $theirs->slug,
+                $location,
+                sprintf(
+                    'Store A\'s sitemap published store B\'s article slug (id %d). The sitemap is '
+                    . 'an anonymous public document, so an unscoped enumeration discloses one '
+                    . 'tenant\'s content inventory and links a crawler at URLs that do not exist.',
+                    $theirs->id
+                )
+            );
+        }
+    }
+
+    #[Test]
+    public function test_the_sitemap_lists_a_published_custom_page_and_not_an_unpublished_one(): void
+    {
+        $published = $this->makePage($this->storeA, 'Shipping', 'shipping', 1);
+        $draft = $this->makePage($this->storeA, 'Secret Draft', 'secret-draft', 0);
+
+        $locations = $this->locationsOf($this->get('/' . $this->storeA->slug . '/sitemap.xml')->getContent());
+
+        $this->assertContains(route('page.custom', [$this->storeA->slug, $published->page_slug]), $locations);
+
+        $this->assertNotContains(
+            route('page.custom', [$this->storeA->slug, $draft->page_slug]),
+            $locations,
+            '`customPage()` answers only for `page_status = 1`, so listing a draft would publish a '
+            . 'link to a page the handler refuses — and a sitemap must claim exactly what the shop '
+            . 'claims.'
+        );
+    }
+
+    #[Test]
+    public function test_the_sitemap_never_lists_another_stores_custom_page(): void
+    {
+        /* Distinct slugs, for the reason the article case above records in full: every `<loc>` is
+           built from the route's slug, so a shared slug cannot distinguish a leak from a pass. */
+        $theirs = $this->makePage($this->storeB, 'Their Terms', 'their-only-page', 1);
+        $mine = $this->makePage($this->storeA, 'My Terms', 'my-only-page', 1);
+
+        $locations = $this->locationsOf($this->get('/' . $this->storeA->slug . '/sitemap.xml')->getContent());
+
+        $this->assertContains(route('page.custom', [$this->storeA->slug, $mine->page_slug]), $locations);
+
+        foreach ($locations as $location) {
+            $this->assertStringNotContainsString($theirs->page_slug, $location, sprintf(
+                'Store A\'s sitemap published store B\'s page slug (id %d). `Page` carries no '
+                . 'scope at all, and reading it without a `store_id` predicate is the very defect '
+                . '`customPage()` itself had.',
+                $theirs->id
+            ));
+        }
+    }
+
     /** Every URL in the document must be inside this store's own path prefix. */
     #[Test]
     public function test_every_url_is_inside_this_stores_prefix(): void
     {
+        $this->makeArticle($this->storeA, 'An Article', 'an-article');
+        $this->makePage($this->storeA, 'A Page', 'a-page');
+
         $this->makeProduct($this->storeA, $this->merchantA, 'A Soap', 'a-soap');
         $this->makeCategory($this->storeA, 'Soaps', 'soaps');
 
