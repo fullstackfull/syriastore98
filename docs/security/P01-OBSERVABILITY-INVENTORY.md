@@ -417,8 +417,8 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/OrderFinancialService.php:540` | Refused to credit a financial record whose entitlement was reversed. |
 | `app/Services/OrderFinancialService.php:626` | Crediting a financial record whose order row could not be read; the historical total was used. |
 | `app/Services/OrderFinancialService.php:637` | Refused to credit a settled order; its goods were cancelled or returned. |
-| `app/Services/OrderFulfilment.php:138` | An order fulfilment stage could not be read; it reads as not started |
-| `app/Services/OrderFulfilment.php:177` | An order fulfilment stage was refused: it is not one this platform records |
+| `app/Services/OrderFulfilment.php:140` | An order fulfilment stage could not be read; it reads as not started |
+| `app/Services/OrderFulfilment.php:179` | An order fulfilment stage was refused: it is not one this platform records |
 | `app/Services/OrderTaxResolver.php:101` | Checkout: client-supplied tax_price discarded (server value used) |
 | `app/Services/OrderTaxResolver.php:88` | Checkout: non-numeric client tax_price discarded |
 | `app/Services/OrderTotalReconciler.php:173` | Order total reconciliation mismatch (warn-only) |

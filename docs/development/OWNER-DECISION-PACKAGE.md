@@ -263,6 +263,23 @@ completeness" is about.**
 recorded as VERIFIED COMPLETE on the ceiling alone; doing so is the silent scope reduction §4.1
 forbids, and the owner was offered that option explicitly and declined it.
 
+### DECIDED 2026-11-30 (batch six) — four rulings, recorded verbatim
+
+Chosen on one criterion: **each is the whole of a row that no amount of engineering moves.** The
+reconciliation earlier the same day found 12 rows carrying `OWNER DECISION REQUIRED` that read, in
+the published five-figure list, as part of the 120 partial. These are four of them.
+
+| decision | the owner's answer | what it authorises, and the cost named with it |
+|---|---|---|
+| `J27` / `SAAS-004` grace days | **"14 days."** | `config/saas.php`'s grace value becomes **14**. The mechanism is already built and wired at exactly the three doors that open a new order from outside the panel; the ~20 gateway callbacks are deliberately NOT gated, because each continues a checkout that already passed the door. **On day 15 after `plan_expire_date` a lapsed merchant's storefront stops accepting new orders** — existing orders, fulfilment, refunds and the panel are untouched. A non-whole-number reads as unset and never as zero, so a typo cannot start stopping sales. This is the whole of `SAAS-004`'s restriction half. |
+| `D-25` + `P05-16` shared chrome | **"Fix both — contrast now, tap targets now."** | Repaint the ONE colour pair behind all 22 remaining contrast findings (`span.dash-mtext` and the settings tab rail, 2.58:1 dark against a 4.5:1 floor, re-measured over 27 surfaces × 4 combinations, 108 of 108 cells, `APP_DEBUG=false`), and raise the three shared-chrome tap targets to the 44px floor (sidebar search 188×39, rail toggle 30×30, breadcrumb link 35×20). **The cost the owner accepted explicitly: this changes the appearance of every merchant's screen across all 70 modules**, so it needs AR/EN × light/dark captures before and after, and **the owner looks at them before it is called done** — that is part of the decision, not an engineering nicety. |
+| `J21` courier returns | **"No — the courier may not declare a return."** | Remove `return` from the `DeliveryBoy`'s permitted transitions out of `STATE_SHIPPED`. **Why:** measured, no vocabulary rule and no permission applies to a `DeliveryBoy` on that path — a third party to the merchant, admitted with no permission at all, holding a Sanctum token that never expires — and a return credits stock and reverses the merchant's entitlement. **The cost is a real workflow gap and the owner accepted it:** a genuine doorstep refusal has no path and the courier must contact the merchant. The "record it as the courier's claim" option was offered and not taken, so **do not build an intermediate claim state** on this decision. |
+| `P2.5-K-04` operator rights | **"Decline §8.1; the grant stays; gate the merchant-identity door."** | Three parts. (1) Directive **§8.1 is declined as superseded**. (2) The operator's automatic per-login user-management grant **is intended and stays** — an operator who cannot manage users cannot run the platform; the "narrow it" option was offered and not taken. (3) **`StoreController::edit()`/`update()` gets a permission and a policy**: it rewrites a merchant's NAME and EMAIL gated on `type == 'super admin'` alone, and in this codebase that string comparison is the only control on the door. Identity change with no permission, no policy and no audit basis. |
+
+**`J27`'s 14 and the 44px floor are the only two NUMBERS in this batch, and both are now owner
+figures rather than engineering ones** — which is the distinction §4.1 draws between a deferral with
+a decision behind it and an engineering report deferring something.
+
 ### ASKED 2026-11-30 — the fourth batch, put to the owner and awaiting an answer
 
 Four decisions were put to the owner on 2026-11-30, chosen on one criterion: **each unblocks a whole
