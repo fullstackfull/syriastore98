@@ -75,7 +75,36 @@ final class ThemeSettingValidator
     private const REFUSED_IN_FREE_TEXT = [
         '~<\s*/?\s*(script|iframe|object|embed|applet|form|meta|link|base|style|svg)\b~i'
             => 'contains an HTML tag that can execute or exfiltrate (<script>, <iframe>, <style> and similar)',
-        '~<[a-z][^>]*\son[a-z]+\s*=~i'
+        /*
+         * GAP-392. THE SEPARATOR IS `[\s/]`, NOT `\s`, BECAUSE HTML5'S IS.
+         *
+         * This asked for PCRE `\s` immediately before `on`, and a browser does not. HTML5's
+         * before-attribute-name state ends a tag name (or a preceding attribute) on ASCII
+         * whitespace **or on a solidus**: `/` moves the tokenizer to the self-closing-start-tag
+         * state, and anything that is not `>` is reconsumed there as a new attribute name. So the
+         * solidus separates a tag name from an attribute exactly as a space does, and `\s` never
+         * matched it -- measured in a real browser on 2026-11-30, both directions: of the fourteen
+         * spellings Chromium gives a live handler, this rule admitted EIGHT
+         * (`ThemeSettingValidatorTest::separatorSpellingProvider()` is the table, and
+         * `tests/Support/Security/bin/verify-attribute-separators-in-chromium.php` is the probe).
+         *
+         * `\s` IS KEPT RATHER THAN SPELLED OUT. HTML5's set there is TAB, LF, FF and SPACE, with
+         * CR normalised to LF by the input-stream preprocessor; PCRE `\s` is those plus CR plus the
+         * vertical tab, which HTML5 does NOT treat as whitespace -- U+000B in that position becomes
+         * part of an attribute NAME, so it cannot carry the attack. Over-refusing by that one
+         * character is the safe direction for a rule that refuses rather than rewrites.
+         *
+         * NUL IS NOT A SEPARATOR AND MUST NOT BE ADDED HERE: HTML5 takes it as "anything else" and
+         * starts an attribute name with U+FFFD, so `<img` + NUL + `onerror=` fires nothing. It is
+         * refused below by the NUL rule, which is a different reason, and the test asserts WHICH.
+         *
+         * A DENYLIST OVER MARKUP IS STILL A DENYLIST. This widening closes the separator position
+         * and claims nothing about the rest of the expression; the structural answer is an
+         * allowlist applied where the value is PRINTED (`App\Support\Html\RichText::clean()` is the
+         * project's), which is an output-side decision the owner has not taken yet. Do not read
+         * this entry as "all inline handlers are now unreachable".
+         */
+        '~<[a-z][^>]*[\s/]on[a-z]+\s*=~i'
             => 'contains an inline event handler attribute (onclick, onerror and similar)',
         /*
          * `javascript:` and `vbscript:` are never legitimate shop copy, so they are refused
