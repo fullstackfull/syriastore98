@@ -63,7 +63,16 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
         /* 75 -> 76 on 2026-11-30 [ORD-008]: one more bare `Order::find()`, in the fulfilment-stage
            write endpoint. See that shape's disposition for why it reads as unvouched here while
            being gated by `OrderPolicy::updateStatus`. */
-        'none' => 76,   // 76 -> 75 [2026-11-26]: GAP-286 removed the anonymous platform-wide wishlist read; see the note above its deleted disposition
+        /*
+         * 76. The two movements that produced it, newest first, because a single trailing comment
+         * contradicted the value on its own line and an independent review caught it:
+         *   75 -> 76 [2026-11-30]: ORD-008's `Order::find()` in `updateFulfilmentStage`, counted
+         *                          `none` because `Gate::forUser(` is not a PRINCIPAL_TOKEN --
+         *                          honest under-vouching, named in its disposition.
+         *   76 -> 75 [2026-11-26]: GAP-286 removed the anonymous platform-wide wishlist read;
+         *                          see the note above its deleted disposition.
+         */
+        'none' => 76,
     ];
 
     private const TOTAL_SITES = 355;   // 353 -> 354 [2026-11-29]: the one new `parameter` site above

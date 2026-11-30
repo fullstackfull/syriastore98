@@ -669,6 +669,88 @@ class Ord008FulfilmentStageApiDoorTest extends SecurityTestCase
         $this->assertSame('Order not found!', $response->json('data.message'));
     }
 
+    /**
+     * `GAP-393` — THE EXISTENCE ORACLE MUST NOT BE OPEN TO A PRINCIPAL THE TRADE DOES NOT COVER.
+     *
+     * Raised by the independent authorization review of this very endpoint. The case below
+     * (`::test_the_two_refusals_are_told_apart_on_purpose`) pins a DELIBERATE trade for a `User`:
+     * a merchant learns that a foreign order exists, because folding the two refusals together
+     * would tell a store's own staff member that their employer's order does not exist. That
+     * argument is sound and is kept.
+     *
+     * **IT ONLY APPLIES TO A `User`.** A shopper or a driver is refused for EVERY existing order
+     * whatever its tenant, so there is no honesty benefit to buy with the disclosure — they paid
+     * the cost with none of the benefit. And the cost is not hypothetical: `POST api/{slug}/register`
+     * is declared with `['APILog']` and no auth, and ends in `createToken('auth_token',
+     * ['storefront'])`. Abilities are decorative here (CLAUDE.md: `CheckAbilities` is imported in
+     * `routes/api.php` and never used), so two unauthenticated requests mint a token that passes
+     * `custom.auth` on an `api/admin` route. The route carries no `throttle`, so walking
+     * `order_id` 1..N was free.
+     *
+     * So the principal-class limb now runs BEFORE the row is looked up. The merchant-facing
+     * semantics are untouched — this is an ORDERING change, not a change to what a `User` is told.
+     */
+    public function test_a_shopper_cannot_tell_an_existing_order_from_an_absent_one(): void
+    {
+        [, $store] = $this->permittedTenant();
+        $order = $this->orderIn($store, FulfilmentStateMachine::PENDING);
+
+        $customer = Customer::forceCreate([
+            'first_name' => 'Probe', 'last_name' => 'Walker',
+            'email' => 'probe-' . $this->uniqueFixtureRef() . '@example.test',
+            'password' => bcrypt('secret'), 'store_id' => $store->id,
+        ]);
+        $token = 'Bearer ' . $customer->createToken('auth_token')->plainTextToken;
+
+        $existing = $this->withHeader('Authorization', $token)
+            ->postJson(self::URI, ['order_id' => $order->id, 'stage' => FulfilmentStage::PICKED]);
+        $absent = $this->withHeader('Authorization', $token)
+            ->postJson(self::URI, ['order_id' => 999999, 'stage' => FulfilmentStage::PICKED]);
+
+        $this->assertSame(
+            $existing->getStatusCode(),
+            $absent->getStatusCode(),
+            'a shopper token is told apart an order that EXISTS (' . $existing->getStatusCode()
+            . ') from one that does not (' . $absent->getStatusCode() . '), so walking order_id '
+            . 'enumerates the platform. The merchant-side trade does not cover this principal.'
+        );
+        $this->assertSame(
+            (string) $existing->getContent(),
+            (string) $absent->getContent(),
+            'the two answers differ in their BODY, which leaks the same fact the status was made '
+            . 'not to leak'
+        );
+        $this->assertNotSame(401, $existing->getStatusCode(), 'a 401 force-logs-out the shipped app');
+        $this->assertSame(0, DB::table(OrderFulfilment::TABLE)->count());
+    }
+
+    /** The same, for the other half of the tokenable trap. A customer probe alone proves nothing. */
+    public function test_a_driver_cannot_tell_an_existing_order_from_an_absent_one(): void
+    {
+        [, $store] = $this->permittedTenant();
+        $order = $this->orderIn($store, FulfilmentStateMachine::PENDING);
+
+        $driver = DeliveryBoy::forceCreate([
+            'name' => 'Probe Driver',
+            'email' => 'driver-' . $this->uniqueFixtureRef() . '@example.test',
+            'password' => bcrypt('secret'), 'store_id' => $store->id,
+            /* NOT NULL with no model default -- the sibling case measured this as a constraint
+               violation rather than guessing, and the same fixture is reused here. */
+            'created_by' => $store->created_by,
+        ]);
+        $token = 'Bearer ' . $driver->createToken('auth_token')->plainTextToken;
+
+        $existing = $this->withHeader('Authorization', $token)
+            ->postJson(self::URI, ['order_id' => $order->id, 'stage' => FulfilmentStage::PICKED]);
+        $absent = $this->withHeader('Authorization', $token)
+            ->postJson(self::URI, ['order_id' => 999999, 'stage' => FulfilmentStage::PICKED]);
+
+        $this->assertSame($existing->getStatusCode(), $absent->getStatusCode(),
+            'a driver token enumerates the platform by order_id');
+        $this->assertSame((string) $existing->getContent(), (string) $absent->getContent());
+        $this->assertSame(0, DB::table(OrderFulfilment::TABLE)->count());
+    }
+
     public function test_the_two_refusals_are_told_apart_on_purpose(): void
     {
         /*
@@ -756,6 +838,7 @@ class Ord008FulfilmentStageApiDoorTest extends SecurityTestCase
          * so a caller able to name it could sign another member of staff's name to their own work.
          */
         [$merchant, $store] = $this->permittedTenant();
+        [, $foreignStore] = $this->makeTenant();
         $someoneElse = $this->makeStaff($merchant, ['current_store' => $store->id]);
         $order = $this->orderIn($store, FulfilmentStateMachine::PENDING);
 
@@ -765,6 +848,19 @@ class Ord008FulfilmentStageApiDoorTest extends SecurityTestCase
             'recorded_by' => $someoneElse->id,
             'actor_id' => $someoneElse->id,
             'user_id' => $someoneElse->id,
+            /*
+             * `GAP-393` — AND `store_id`, WHICH THE SAME REVIEW FOUND THIS CASE DID NOT SEND.
+             *
+             * The handler's own docblock claims "no `store_id` is accepted at all", and that claim
+             * was pinned by NOTHING: the two store-derivation cases catch a mutant that swaps in
+             * `getCurrentStore()`, but they cannot catch one reading
+             * `$request->input('store_id', $order->store_id)`, because its default is the right
+             * answer and no case sent the key. **This is the identical shape to the `recorded_by`
+             * gap recorded above** — a field nobody sends is a field no mutant has to survive —
+             * found twice in one file, which is why the key is sent here with ANOTHER STORE'S id
+             * rather than a plausible one.
+             */
+            'store_id' => $foreignStore->id,
         ])->assertStatus(200);
 
         $this->assertSame(
@@ -776,6 +872,17 @@ class Ord008FulfilmentStageApiDoorTest extends SecurityTestCase
             (int) $someoneElse->id,
             (int) $merchant->id,
             'the premise: the two principals really are different people'
+        );
+
+        $this->assertSame(
+            (int) $store->id,
+            (int) DB::table(OrderFulfilment::TABLE)->where('order_id', $order->id)->value('store_id'),
+            'the stage row was filed under a store the CALLER named rather than the order\'s own'
+        );
+        $this->assertSame(
+            (int) $store->id,
+            (int) DB::table('audit_logs')->orderByDesc('id')->value('store_id'),
+            'the audit row was filed under a store the CALLER named rather than the order\'s own'
         );
     }
 

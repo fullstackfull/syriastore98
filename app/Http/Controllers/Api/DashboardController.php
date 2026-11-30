@@ -1291,6 +1291,29 @@ $storeId = getCurrentStore();
             ]);
         }
 
+        /*
+         * `GAP-393` -- THE PRINCIPAL IS ESTABLISHED BEFORE THE ROW IS LOOKED UP, AND THE ORDER OF
+         * THESE TWO STATEMENTS IS THE WHOLE FIX.
+         *
+         * Raised by the independent authorization review of this endpoint. The lookup used to run
+         * first, so the deliberate 403-vs-not-found distinction below -- which exists for a `User`,
+         * for three reasons stated at that branch -- was also handed to principals those reasons do
+         * NOT cover. `custom.auth` admits a `Customer` or `DeliveryBoy` token while `Auth::user()`
+         * (the `web` guard) stays null, and `POST api/{slug}/register` is declared with `['APILog']`
+         * and no auth, ending in `createToken(...)`. Abilities are decorative here (CLAUDE.md:
+         * `CheckAbilities` is imported in `routes/api.php` and never used), so TWO UNAUTHENTICATED
+         * REQUESTS mint a token that passes the middleware, and this route carries no `throttle`.
+         * Walking `order_id` from 1 therefore enumerated existing platform orders for free.
+         *
+         * NOTHING ABOUT WHAT A MERCHANT IS TOLD HAS CHANGED. This is an ordering move, and the
+         * staff-honesty argument for the merchant-side trade is correct and kept.
+         */
+        $actor = \Auth::user();
+
+        if (! $actor instanceof \App\Models\User) {
+            return $this->orderPermissionDenied();
+        }
+
         $order = Order::find($request->input('order_id'));
 
         if (! $order) {
@@ -1332,10 +1355,21 @@ $storeId = getCurrentStore();
             ]);
         }
 
-        $actor = \Auth::user();
-
-        if (! $actor instanceof \App\Models\User
-            || ! \Illuminate\Support\Facades\Gate::forUser($actor)->allows('updateStatus', $order)) {
+        /*
+         * THE LIMB ABOVE IS KEPT SEPARATE, AND THE REVIEW CORRECTED THE REASON GIVEN FOR IT.
+         * An earlier docblock claimed a null actor would otherwise reach the policy. Measured
+         * against the vendored framework, it would not: `Gate::canBeCalledWithUser()` defers to
+         * `methodAllowsGuests()`, and `OrderPolicy::updateStatus(User $actor, ...)` is
+         * non-nullable, so a null actor is refused by the gate itself and deleting the limb would
+         * change no response on any of the three tokenable classes.
+         *
+         * IT IS STILL LOAD-BEARING FOR A REASON THAT DOCBLOCK DID NOT NAME: if the default guard
+         * is ever `customers` on this request -- the `actingAs($c, 'customers')` / `GAP-307`
+         * shape -- `Auth::user()` returns a `Customer`, `canBeCalledWithUser()` answers true, and
+         * `$policy->updateStatus($customer, $order)` is a TypeError and an HTTP 500, not a
+         * refusal. The limb turns that into a clean 403.
+         */
+        if (! \Illuminate\Support\Facades\Gate::forUser($actor)->allows('updateStatus', $order)) {
             return $this->orderPermissionDenied();
         }
 

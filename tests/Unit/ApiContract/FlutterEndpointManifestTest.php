@@ -144,7 +144,7 @@ class FlutterEndpointManifestTest extends TestCase
              * (`test/contract/endpoint_contract_test.dart`, 86 -> 87) and its published mirror
              * moved in the same pass.
              */
-            'flutter-endpoints.json no longer holds 94 endpoints. That is not automatically '
+            'flutter-endpoints.json no longer holds the expected number of endpoints. That is not automatically '
             . 'wrong -- repo B may legitimately have added or removed one -- but it must be a '
             . 'REGENERATION rather than an edit, and this number moves in the same commit. If it '
             . 'DROPPED, find out which endpoint left the gate before accepting it.'
