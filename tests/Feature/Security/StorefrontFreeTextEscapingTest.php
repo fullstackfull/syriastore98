@@ -8,7 +8,6 @@ use App\Models\ProductVariant;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Blade;
 use Tests\Support\Security\MinimalRows;
-use Tests\Support\StripsSourceComments;
 use Tests\TestCase;
 
 /**
@@ -54,7 +53,6 @@ final class StorefrontFreeTextEscapingTest extends TestCase
 {
     use MinimalRows;
     use RefreshDatabase;
-    use StripsSourceComments;
 
     /**
      * The sites, as `view => the expression that must be escaped`.
@@ -84,7 +82,16 @@ final class StorefrontFreeTextEscapingTest extends TestCase
      */
     public function test_a_storefront_free_text_sink_is_escaped_when_the_view_is_compiled(string $view, string $expression): void
     {
-        $compiled = Blade::compileString($this->sourceWithoutComments($view));
+        /*
+         * THE RAW FILE, COMMENTS AND ALL, because that is what Blade compiles -- and `compileString`
+         * runs `compileComments()` before `compileEchos()`, so a `{!! !!}` written inside a
+         * `{{-- --}}` never becomes an echo. Stripping first would measure a different document
+         * from the one the page is built from. (The census next door strips, because it reads
+         * source TEXT rather than compiler output, and there a comment really is a false positive:
+         * it reported an empty expression in `components/ss/chip.blade.php` from a comment
+         * explaining that the site was safe.)
+         */
+        $compiled = Blade::compileString($this->raw($view));
 
         $this->assertStringContainsString($expression, $compiled,
             "premise: the compiled view does not mention {$expression} at all, so this test is "
@@ -96,6 +103,16 @@ final class StorefrontFreeTextEscapingTest extends TestCase
             "{$view} prints {$expression} without escaping it. That column is free text somebody "
             . "typed, and this page is read by shoppers: use {{ }}. themes/greentic prints the same "
             . "value with {{ }} and is the reference.\n  " . implode("\n  ", $raw));
+    }
+
+    /** The file as Blade receives it. */
+    private function raw(string $view): string
+    {
+        $path = base_path($view);
+
+        $this->assertFileExists($path, $view . ' is missing');
+
+        return (string) file_get_contents($path);
     }
 
     /**

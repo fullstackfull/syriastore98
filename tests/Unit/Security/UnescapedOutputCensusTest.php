@@ -30,11 +30,11 @@ use Tests\TestCase;
  * and it is why `{!! $review->description !!}` could not hide behind "it looks like the others".
  *
  * **1,979 of the 2,357 raw-print sites are safe by shape. 378 are named here**, out of 1,357 Blade
- * files of which 497 hold a raw print at all. That is the same order as
- * the two earlier partial censuses recorded in `docs/security/P01-SECURITY-WORK-QUEUE.md`
- * (P1-SEC-75 §f counted the `{!!` lines; P1-SEC-80 read "the 405 lines left after the plainly
- * server-made shapes were dropped"). This one differs from both in being executable, in covering
- * all three view trees and the `<?=` spelling, and in having a disposition per site.
+ * files of which 497 hold a raw print at all. That is the same order as the two earlier partial
+ * censuses recorded in `docs/security/P01-SECURITY-WORK-QUEUE.md` -- P1-SEC-75 §f counted the `{!!`
+ * lines, and P1-SEC-80 read *"the 405 lines left after the plainly server-made shapes were
+ * dropped"*. This one differs from both in being executable, in covering all three rendered view
+ * trees and the `<?=` spelling, and in carrying a disposition per site.
  *
  * WHAT A DISPOSITION IS NOT. It is a statement about WHAT the site prints, reached by reading the
  * value's writer and the pins that already exist. It is not a proof that the site is unexploitable:
@@ -47,15 +47,17 @@ use Tests\TestCase;
  * three views have left the inventory altogether, and `variantlist`'s eight sites stay in it as `E`
  * because they still print markup, now escaped where it is built:
  *
- *   1. `themes/stylique/views/main_file.blade.php` prints `$review->description` raw, and
- *      `themes/techzonix` prints the same column raw -- a **shopper's** review text, written through
- *      `POST api/{slug}/add-review` (`ApiController::add_review`), on the storefront HOME page of
- *      every visitor. `themes/greentic` prints the identical value with `{{ }}`, which is both the
- *      evidence that this is an accident and the fix. `config('theme.active')` is `stylique`.
- *   2. `resources/views/front_end/pages/faq.blade.php` prints `$detail->answer` raw while printing
+ *   1. `themes/stylique/views/main_file.blade.php` printed `$review->description` raw and
+ *   2. `themes/techzonix/views/main_file.blade.php` printed the same column raw -- a **shopper's**
+ *      review text, written through `POST api/{slug}/add-review` (`ApiController::add_review()`),
+ *      on the storefront HOME page of every visitor. `themes/greentic` prints the identical value
+ *      with `{{ }}`, which is both the evidence that it was an accident and the fix.
+ *      `config('theme.active')` is `stylique`, so a store with an empty `theme_id` rendered the
+ *      affected copy.
+ *   3. `resources/views/front_end/pages/faq.blade.php` printed `$detail->answer` raw while printing
  *      `$detail->question` with `{{ }}` nine lines above it. The editor behind both is
  *      `Form::textarea` -- a plain field, not a rich-text one.
- *   3. `App\Models\ProductVariant::variantlist()` concatenates a `ProductAttribute::name` and a
+ *   4. `App\Models\ProductVariant::variantlist()` concatenated a `ProductAttribute::name` and a
  *      variant value into HTML with no escaping, and eight views print the result raw: the cart, the
  *      cart sidebar, the checkout, the order detail, the order-list filter and the refund page,
  *      plus two vendored `SkipCart` views. The attribute name is merchant- or staff-written through
@@ -80,12 +82,12 @@ final class UnescapedOutputCensusTest extends TestCase
      * @var array<string, array{0: string, 1: bool}> code => [what it means, rendersInput]
      */
     private const DISPOSITIONS = [
-        'V' => ['a rendered Blade view, or a helper that returns one -- its own prints are sites in this census', false],
-        'E' => ['escaped where the value is built, with a named pin: buildCategoryTree (CategoryTreeEscapingTest), metaKeywordSetting (MetaKeywordSettingEscapingTest), getMenu/getSideMenu (MenuBuilderEscapesStoredValuesTest), PosController (PanelFragmentStoredXssTest), currency_format_with_sym (CurrencySymbolTest), DocumentationRenderer::html, nl2br(e())', false],
+        'V' => ['a rendered Blade view, or a helper that returns one -- its own prints are sites in this census. Product::actionLinks/getProductPrice/ProductcardButton/productSalesPage/Manage*Price render front_end/hooks/*; getMenu/getSideMenu go through generateMenu(), which renders partision/menu-{tree,zones}', false],
+        'E' => ['escaped where the value is built, with a named pin: buildCategoryTree (CategoryTreeEscapingTest), metaKeywordSetting (MetaKeywordSettingEscapingTest), PosController (PanelFragmentStoredXssTest), currency_format_with_sym (CurrencySymbolTest), variantlist (StorefrontFreeTextEscapingTest), DocumentationRenderer::html, nl2br(e())', false],
         'S' => ['a value the server makes -- a number, a date, an id, a route, a locale, or markup this view builds from one', false],
         'L' => ['a library\'s own markup from a server-made argument: NoCaptcha, QrCode::generate, a barcode of an order id, the 2FA QR', false],
         'J' => ['json_encode() into a <script> block. PHP escapes the solidus by default, so a value cannot close the block', false],
-        'F' => ['a flashed application sentence. P1-SEC-75 INT-2 records the one module layout that prints a flash inside a JS string', false],
+        'F' => ['a flashed session message. CLASSIFIED FROM THE SINK, which is the weakest disposition here: the flashes these print are application sentences and validator messages, and a controller that flashed request text or an exception message into one would be a finding this census cannot see. P1-SEC-75 INT-2 is the known instance -- a module layout printing a flash inside a single-quoted JS string, where an apostrophe breaks out -- and it is recorded there as latent, not closed', false],
         'T' => ['a theme setting: raw on output, but REFUSED at the writer by ThemeSettingValidator (ThemeConfigurationService::writeSettings). The control is the writer, not the strip', false],
         'R' => ['RICH TEXT BY DESIGN -- a field the product edits as HTML and renders as HTML. The owner decision is P1-SEC-80 C-5, beside storecss/storejs', true],
         'C' => ['CODE the merchant or operator supplies on purpose: custom CSS, custom JS, a pixel snippet, a chat widget', true],
@@ -360,8 +362,8 @@ final class UnescapedOutputCensusTest extends TestCase
         'resources/views/marketplace/pricing.blade.php :: NoCaptcha::renderJs()' => 'L',
         'resources/views/order/shippinglabel.blade.php :: DNS1D::getBarcodeHTML($order[\'order_id\'], \'C128\')' => 'L',
         'resources/views/order/show.blade.php :: $admin_payment_setting[\'bank_transfer\']' => 'R',
-        'resources/views/partision/sidebar.blade.php :: getMenu()' => 'E',
-        'resources/views/partision/sidebar.blade.php :: getSideMenu()' => 'E',
+        'resources/views/partision/sidebar.blade.php :: getMenu()' => 'V',
+        'resources/views/partision/sidebar.blade.php :: getSideMenu()' => 'V',
         'resources/views/payment/khalti.blade.php :: json_encode(config(\'app.url\'))' => 'J',
         'resources/views/plans/index.blade.php :: strip_tags($plan->description)' => 'S',
         'resources/views/plans/stripe.blade.php :: $admin_payments_details[\'bank_transfer\']' => 'R',
@@ -759,6 +761,23 @@ final class UnescapedOutputCensusTest extends TestCase
 
         $this->assertSame(1883, $byForm, 'the Form::/Html:: figure quoted in the docblock has drifted');
         $this->assertSame(count($unsafe), count(self::INVENTORY), 'inventory size vs measured size');
+
+        /*
+         * THE WHOLE DISTRIBUTION, not just the blocking half. `docs/security/`
+         * `J43-OUTPUT-ESCAPING-CENSUS.md` quotes these numbers to the owner, and a figure a
+         * document repeats is only safe if something checks it (CLAUDE.md §4). Asserted as one map
+         * so that re-dispositioning a site -- which is a judgement, not a measurement -- cannot
+         * happen quietly.
+         */
+        $byCode = array_count_values(array_values(self::INVENTORY));
+        ksort($byCode);
+
+        $this->assertSame(
+            ['C' => 60, 'E' => 44, 'F' => 10, 'J' => 30, 'L' => 30, 'M' => 65, 'R' => 19, 'S' => 15, 'T' => 71, 'V' => 34],
+            $byCode,
+            'the disposition distribution changed. If a site was re-dispositioned, say why in the '
+            . 'entry or in NOTES and update the J43 report, which quotes these figures'
+        );
     }
 
     // =============================================================================================
@@ -805,6 +824,73 @@ final class UnescapedOutputCensusTest extends TestCase
 
         $this->assertSame(144, array_sum($counts),
             'the number of such sites changed; the J43 report and GAP-370 quote this figure');
+    }
+
+    /**
+     * EVERY DOCUMENT THAT QUOTES THE FIGURE QUOTES THE MEASURED ONE.
+     *
+     * The count of surfaces that render typed input without escaping it is the sentence J43 turns
+     * on, so it is repeated in five places: this file's own failure message, the sibling pin, the
+     * gap register's row, the owner decision package and the census report. **A duplicated figure
+     * is only safe if something checks it** -- CLAUDE.md §4 records eleven docblocks carrying a
+     * stale model-caching figure that nothing asserted, and this very figure was already stale once
+     * here: `XssStripMutatesMerchantProseTest` said 155 for an hour after four sinks closed.
+     *
+     * Keyed on the PHRASE and not on a line, and it reads the number that precedes the phrase, so
+     * rewording the sentence around it is free and changing the number is not.
+     */
+    public function test_every_document_that_quotes_the_figure_quotes_the_measured_one(): void
+    {
+        $measured = 0;
+
+        foreach (self::INVENTORY as $code) {
+            if (self::DISPOSITIONS[$code][1]) {
+                $measured++;
+            }
+        }
+
+        $quoting = [
+            'tests/Feature/Security/XssStripMutatesMerchantProseTest.php',
+            'docs/development/MASTER-PLAN-GAP-REGISTER.md',
+            'docs/development/OWNER-DECISION-PACKAGE.md',
+            'docs/security/J43-OUTPUT-ESCAPING-CENSUS.md',
+        ];
+
+        foreach ($quoting as $path) {
+            $text = (string) file_get_contents($this->root() . '/' . $path);
+
+            $found = preg_match_all(
+                '/(\d+)\D{0,24}?render(?:s|ing)? typed input without escaping/i',
+                str_replace(['**', '`'], '', $text),
+                $m
+            );
+
+            $this->assertGreaterThan(0, $found,
+                "{$path} no longer states the figure in the phrase this reads -- \"<n> ... render "
+                . 'typed input without escaping\". Either restore the phrase or remove this path '
+                . 'from the list, but do not leave an unchecked copy of the number behind.');
+
+            /*
+             * AND EVERY OCCURRENCE OF THE PHRASE CARRIES A NUMBER THIS READ. The pattern above
+             * allows at most 24 non-digit characters between the two, so a sentence that puts the
+             * figure further from the phrase would be skipped silently -- which is the shape of
+             * every census that stops looking at part of its subject and reports a clean result.
+             */
+            $this->assertSame(
+                preg_match_all('/render(?:s|ing)? typed input without escaping/i', $text),
+                $found,
+                "{$path} states the phrase more often than it states a number next to it, so one "
+                . 'copy of the figure is not being checked. Put the number within a couple of '
+                . 'words of the phrase.'
+            );
+
+            foreach ($m[1] as $quoted) {
+                $this->assertSame($measured, (int) $quoted,
+                    "{$path} says {$quoted} surfaces render typed input without escaping it; the "
+                    . "census measures {$measured}. Whichever is right, they have to agree -- this "
+                    . 'is the figure the J43 decision turns on.');
+            }
+        }
     }
 
     /**

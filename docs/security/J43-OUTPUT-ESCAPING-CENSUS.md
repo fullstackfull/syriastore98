@@ -24,16 +24,23 @@ before the strip can go. `App\Http\Middleware\XSS` is **unchanged**.
 | raw-print sites (`{!! !!}`, `<?=`, `<?php echo`) | **2,357** |
 | safe by shape (`Form::`/`Html::`, `e()`, `RichText::clean()`, a translated literal, a paginator render) | **1,979** |
 | named in the inventory with a disposition | **378** |
-| **of those, sites that render typed input WITHOUT escaping it** | **144** |
+| **of those, the 144 that render typed input without escaping it** | **144** |
 | …accidental, first-party, no design reason | **0** — four were found and all four are closed |
 | …the rich-text feature, by design (`R`) | **19** |
 | …code the merchant or operator supplies on purpose (`C`) | **60** |
 | …a vendored module's own sink (`M`) | **65** |
 
-The census is executable: `tests/Unit/Security/UnescapedOutputCensusTest` (13 tests, 4,019
-assertions) over `tests/Support/Security/UnescapedOutputCensus`. Every figure above is asserted
-there, in both directions — a new raw print with no disposition fails it, and so does an inventory
-entry that no longer prints raw.
+The remaining 234 dispositions are the ones that do escape, or that print nothing anybody typed:
+`T` 71 (a theme setting, refused at the writer), `E` 44 (escaped where the value is built), `V` 34
+(a rendered Blade view whose own prints are in this census), `J` 30 (`json_encode` into a script),
+`L` 30 (a library's own markup), `S` 15 (a server-made value) and `F` 10 (a flashed message). Every
+one of these figures is asserted in `UnescapedOutputCensusTest::test_the_totals_this_file_states_are_the_measured_ones`.
+
+The census is executable: `tests/Unit/Security/UnescapedOutputCensusTest` over
+`tests/Support/Security/UnescapedOutputCensus`. Every figure above is asserted there, in both
+directions — a new raw print with no disposition fails it, and so does an inventory entry that no
+longer prints raw. The exact test and assertion counts are in §9, from the run, rather than quoted
+here where they would go stale on the next assertion added.
 
 ---
 
@@ -222,4 +229,51 @@ also closes the decode, which is the one place the middleware creates markup tha
 | `C` (60 sites) — whether merchants may supply CSS/JS/pixel code at all | a product decision, the owner's |
 | `M` (65 sites) — the vendored modules' own sinks; each needs a host-side override | read, not executed. `P1-SEC-75 §f` and `P1-SEC-80 §h` already carry the class as leads |
 | The four fixes are **source-and-value level**: the three views are checked through the real Blade compiler and `variantlist()` by its return value. **No browser ran**, and no rendered storefront page was driven end to end | `RichText`'s own gate (`verify-rich-text-in-chromium.php`) is the pattern if a browser lens is wanted |
+| **Ten of the 378 dispositions are `F`, classified from the sink** — a flashed session message. The flashes these print are application sentences and validator messages; a controller that flashed request text or an exception message into one would be a finding this census cannot see from the view. `P1-SEC-75` **INT-2** is the known instance (a module layout printing a flash inside a single-quoted JS string) and is recorded there as latent | a lead, unchanged by this |
+| A yajra DataTable's `rawColumns()` and markup built in PHP are deliberately outside this census | `DataTableRawColumnsTest`, `MenuBuilderEscapesStoredValuesTest`, `ReportChartsEscapeSeriesNamesTest` |
 | Nothing is deployed, and no migration is involved | the owner's |
+
+---
+
+## 9. Evidence, from the runs
+
+| | |
+|---|---|
+| `tests/Unit/Security/UnescapedOutputCensusTest` | **14 tests, 4,034 assertions** |
+| `tests/Feature/Security/XssStripMutatesMerchantProseTest` | **17 tests, 48 assertions** |
+| `tests/Feature/Security/StorefrontFreeTextEscapingTest` | **7 tests, 19 assertions** — 5 of them failing before the fixes |
+| `--testsuite=Unit` | **7,501 passed, 1 skipped** — the branch adds the census's 14 to a 7,487 baseline |
+| `--testsuite=Contract` | **70 passed** |
+| `tests/Feature/Security` | **7,303 passed, 1 skipped** |
+| `tests/Feature/Merchant` | **1,235 passed** |
+| `tests/Unit/Governance` | **47 passed** |
+
+The two Feature figures were measured with the final test COUNTS in place; a later polish pass
+changed assertion counts in the two new files (the sink test compiles the raw view rather than the
+comment-stripped source, which is what Blade actually compiles) and added no test, so the counts
+above stand and the assertion totals for those two files are the ones in the first three rows.
+
+**Revert-and-redden.** Each of the four fixes reverted alone reddens only its own case (`variantlist`
+reddens two, because the second case asserts that an ordinary `Size & Fit` still renders).
+
+**Mutation.** The census: five mutants, four killed — drop a view tree (2 red), drop the `<?=`
+spelling (3 red), whitelist any bare variable as safe (2 red), bypass the comment stripper (2 red).
+The survivor is **equivalent on this tree**: widening the translation rule to accept a variable key
+changes nothing, because no site has that shape. The strings pin: four mutants, four killed — remove
+the strip (9 red), make it case-insensitive (6 red), drop `xss` from a panel route group (1 red), add
+a sixth `withoutMiddleware('xss')` (1 red). The fixes: three mutants, three killed — escape the
+attribute name but not the variant value, `strip_tags` instead of `e()`, and the FAQ answer back to
+`{!! !!}`.
+
+**Teeth.** A throwaway view printing `{!! $product->name !!}` was reported by name; the same print
+inside a `{{-- --}}` comment was not, and the escaped `{{ }}` form was not. Both runs are the reason
+the census reads its source through `Tests\Support\StripsSourceComments`.
+
+**And the comments added beside the four fixes cannot satisfy anything.** Each fix carries a Blade
+comment explaining what it replaced, which is how a census gets fooled (CLAUDE.md §3, eight
+instances). Two checks: the three edited views were compiled through the application's own Blade
+compiler and the output `php -l`'d, all three clean, because `storeUncompiledBlocks()` runs before
+`compileComments()` and a directive name inside a comment has produced three HTTP 500s in this
+repository; and the FAQ echo was put back to `{!! !!}` **with its explanatory comment left in
+place** — the test still failed, because `compileComments()` runs before `compileEchos()` and the
+test reads compiler output rather than source text.

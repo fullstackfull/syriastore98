@@ -20,9 +20,12 @@ use Tests\TestCase;
  * WHY IT IS A PIN AND NOT A ROUND-TRIP TEST YET. The owner's decision is to remove the strip, and
  * made a census the precondition: *"behind a census proving every affected surface escapes on
  * output before removing the strip"*. `tests/Unit/Security/UnescapedOutputCensusTest` is that
- * census and its answer is **no** -- 155 sites render typed input without escaping it, 11 of them
- * open defects. So the strip stays and this file records exactly what it does to merchant prose
- * while it does.
+ * census and its answer is **no** -- **144** sites render typed input without escaping it, and none
+ * of them is an accident: the four accidents it found are closed
+ * (`StorefrontFreeTextEscapingTest`), and what is left is the rich-text feature, code the merchant
+ * supplies on purpose, and the vendored modules. Those three are design decisions needing an owner
+ * disposition rather than view edits (`docs/security/J43-OUTPUT-ESCAPING-CENSUS.md` §6). So the
+ * strip stays, and this file records exactly what it does to merchant prose while it does.
  *
  * WHEN THE STRIP GOES, THIS FILE INVERTS, AND IT IS WRITTEN SO THAT INVERSION IS ONE EDIT:
  * `test_removing_the_strip_restores_every_one_of_them` already asserts, today, that the strip is
@@ -182,11 +185,13 @@ final class XssStripMutatesMerchantProseTest extends TestCase
 
     /**
      * The premise that makes the table matter: `xss` really is on the merchant panel's own writes,
-     * so these are product names, category names, coupon codes and ticket replies.
+     * so the strings above are product names, category names, coupon codes and testimonial text --
+     * these four routes, measured, and not the whole of what GAP-370 lists.
      *
-     * Route NAMES, resolved through the real router. A line number in `routes/web.php` would go
-     * stale on any insertion above it (CLAUDE.md §3), and the two group declarations this covers
-     * have already moved once.
+     * Route NAMES, resolved through the real router, not a line number in `routes/web.php`: an
+     * absolute line citation goes stale on any insertion above it, and citing the METHOD or the name
+     * instead is the convention CLAUDE.md §3 settled on after four of five `place_order:<n>`
+     * citations were measured stale.
      */
     public function test_the_strip_is_on_the_panel_s_own_write_routes(): void
     {

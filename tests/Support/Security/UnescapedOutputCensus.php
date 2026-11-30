@@ -158,16 +158,19 @@ final class UnescapedOutputCensus
      *
      * WHY A PRE-FILTER, AND WHY IT CANNOT HIDE A SITE. Stripping comments only ever DELETES text,
      * so a file whose raw bytes contain no `{!!`, no `<?=` and no `<?php echo` cannot acquire one
-     * by being stripped. (The pathological exception -- a comment sitting between the halves of a
-     * spelling, `{!` then a comment then `! $x !!}` -- is asserted against in
-     * `UnescapedOutputCensusTest::test_stripping_cannot_create_a_raw_print`.)
+     * by being stripped. The pathological exception -- a comment sitting between the halves of a
+     * spelling, `{!` then a comment then `! $x !!}` -- is asserted against, AND every file this
+     * skips is re-read with a comment regex to prove none of them hides one, in
+     * `UnescapedOutputCensusTest::test_stripping_cannot_create_a_raw_print`. So the guarantee is
+     * measured over the real tree rather than argued from the paragraph above.
      *
-     * It is a pre-filter rather than an optimisation: `StripsSourceComments` asserts that stripping
-     * did not empty the file, which is a real guard against a stripper that eats code, and nine
-     * Blade files are empty while a tenth -- `front_end/hooks/product_rating.blade.php` -- is one
-     * Blade comment from its first byte to its last. Reading those through the stripper would fail
-     * its guard, and loosening that guard to suit this census would blunt it for its nine other
-     * callers. None of the ten holds a raw print, so none is skipped on a judgement call.
+     * IT IS A PRE-FILTER AND NOT AN OPTIMISATION, because ten of the files it skips cannot be read
+     * through the stripper at all: nine Blade files are empty, and `front_end/hooks/`
+     * `product_rating.blade.php` is one Blade comment from its first byte to its last.
+     * `StripsSourceComments` asserts that stripping did not empty the file -- a real guard against a
+     * stripper that eats code -- so those ten would fail its guard, and loosening that guard to
+     * suit this census would blunt it for its nine other callers. None of the ten holds a raw
+     * print, so none is skipped on a judgement call.
      *
      * @return list<string>
      */
