@@ -27,8 +27,13 @@ use Tests\Feature\Security\SecurityTestCase;
  * through `Utility::keyWiseUpload_file()`, whose local branch PREPENDS `uploads/` to the same
  * argument -- and every caller already builds that argument as `uploads/<store id>`. So one product
  * stores its cover at `uploads/<id>/` and its gallery at `uploads/uploads/<id>/`, from the same
- * request. `.gitignore` and `App\Support\StoredPathPolicy` both already document the doubled
- * prefix, and 105 files are tracked at it. NOTHING HERE CHANGES IT: this file pins both spellings
+ * request. `.gitignore` and `App\Services\StoredPathPolicy` both already document the doubled
+ * prefix, and 122 of the 443 tracked files are at it, across six store ids (2, 3, 11, 15, 16, 19)
+ * -- measured with `git ls-files uploads/ | grep -c '^uploads/uploads/'`. They arrive in the
+ * initial production import and in `f33e85257` "Update: ... on server", so the DOUBLED PREFIX IS
+ * WHAT PRODUCTION WRITES, not a test artefact; `App\Services\StoredUpload` and
+ * `App\Services\PlatformUploadPolicy` already document it. NOTHING HERE CHANGES IT: this file
+ * pins both spellings
  * as they are, so the clean-tree assertion cannot be satisfied by an upload that silently stopped
  * happening, and so a future change to either prefix is read rather than absorbed.
  *

@@ -29,7 +29,9 @@ abstract class TestCase extends BaseTestCase
      * so a new one is read rather than absorbed.
      *
      * ONE CLASS NEEDS IT, found by auditing every test that both carries a file and names
-     * `base_path()` (22 classes; the other 21 are unaffected because the readers and deleters of a
+     * `base_path()` -- 26 classes by the search recorded in
+     * `Tests\Unit\Ci\TestUploadsStayOutOfTheWorkingTreeTest`, and the whole set is RUN rather
+     * than reasoned about. The other 25 are unaffected because the readers and deleters of a
      * stored upload -- `App\Services\StoredUpload`, `StoredPathPolicy` -- work on `base_path()` and
      * `File::`, with the `Storage` facade nowhere in their path, so faking the disk cannot make
      * them answer differently).

@@ -46,6 +46,26 @@ final class TestStorageIsolation
     private const FAKE_DISK_PARENT = 'storage/framework/testing/disks';
 
     /**
+     * The token THIS class put in `$_SERVER`, or null when somebody else's was left alone.
+     *
+     * Recorded so that
+     * `Tests\Unit\Ci\TestUploadsStayOutOfTheWorkingTreeTest::test_a_faked_disk_roots_somewhere_of_this_processs_own()`
+     * can tell the two cases apart. It has to: the property that matters is "this process's fake
+     * roots are its own", and under `php artisan test --parallel` the runner's own per-worker token
+     * satisfies that while looking nothing like the one below. A test that asserted the shape
+     * `pid<n>` unconditionally would fail the moment anybody used the framework's own parallel
+     * runner -- which is the mechanism this class DEFERS to, so failing on it would be exactly
+     * backwards.
+     */
+    private static ?string $tokenWeSet = null;
+
+    /** The token this class set, or null when a real parallel runner's was already in place. */
+    public static function tokenWeSet(): ?string
+    {
+        return self::$tokenWeSet;
+    }
+
+    /**
      * Give this process its own fake-disk roots, and clean them up when it ends.
      *
      * @param  string  $repositoryRoot  absolute path to the repository root
@@ -59,6 +79,7 @@ final class TestStorageIsolation
 
         $token = 'pid' . getmypid();
         $_SERVER['TEST_TOKEN'] = $token;
+        self::$tokenWeSet = $token;
 
         // A recycled process id could inherit a crashed run's directories. Clear them BEFORE any
         // test reads one: a leftover file would make an "it is empty" assertion fail like a

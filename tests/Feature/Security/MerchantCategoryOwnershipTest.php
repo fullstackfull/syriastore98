@@ -67,7 +67,7 @@ class MerchantCategoryOwnershipTest extends SecurityTestCase
      * committed once by a `git add -A`.
      *
      * The audit that accompanied that change read every test class that both carries a file and
-     * names `base_path()` (22 of them) and found exactly ONE assertion the fake would make vacuous:
+     * names `base_path()` (26 of them) and found exactly ONE assertion the fake would make vacuous:
      * the last one in `test_a_cross_store_update_with_an_image_unlinks_nothing_and_debits_nobody`,
      * which reads `base_path('uploads/<store A id>')` through `snapshotOf()` to prove that the
      * refused cross-store update did not leave the attacker's image in their OWN media tree. With

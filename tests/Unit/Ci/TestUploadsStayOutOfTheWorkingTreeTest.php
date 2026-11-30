@@ -182,28 +182,68 @@ class TestUploadsStayOutOfTheWorkingTreeTest extends TestCase
     #[Test]
     public function test_a_faked_disk_roots_somewhere_of_this_processs_own(): void
     {
-        $this->assertSame(
-            'pid' . getmypid(),
-            $_SERVER['TEST_TOKEN'] ?? null,
-            'tests/bootstrap.php no longer gives this process a TEST_TOKEN, so every PHPUnit process '
-            . 'in this worktree fakes its disks at the same directory and empties it out from under '
-            . 'the others -- the collision CLAUDE.md §3 and GAP-314 record. '
-            . 'Tests\\Support\\TestStorageIsolation::isolateFakeDisksPerProcess() sets it.'
+        $token = (string) ($_SERVER['TEST_TOKEN'] ?? '');
+
+        $this->assertNotSame(
+            '',
+            $token,
+            'NO TEST_TOKEN IS IN FORCE, so every PHPUnit process in this worktree fakes its disks at '
+            . 'the same directory and `Storage::fake()` empties it out from under the others -- the '
+            . 'collision CLAUDE.md §3 and GAP-314 record, where PlatformUploaderTypeTest failed '
+            . 'exactly like a regression while green run alone. '
+            . 'Tests\\Support\\TestStorageIsolation::isolateFakeDisksPerProcess(), called from '
+            . 'tests/bootstrap.php, sets it.'
         );
+
+        /*
+         * WHOSE TOKEN IT IS DECIDES WHAT CAN BE ASSERTED ABOUT ITS SHAPE -- and the thing being
+         * measured is not the shape, it is that THIS process's fake roots are its own. Under
+         * `php artisan test --parallel` the runner sets a per-worker token of its own ('1', '2',
+         * ...) and `TestStorageIsolation` deliberately leaves it alone, because the runner is the
+         * authority on which worker this is. Asserting `pid<n>` unconditionally would fail on the
+         * very mechanism this change defers to.
+         */
+        $ours = \Tests\Support\TestStorageIsolation::tokenWeSet();
+
+        if ($ours !== null) {
+            $this->assertSame(
+                'pid' . getmypid(),
+                $ours,
+                'TestStorageIsolation set a token that does not identify this process, so two '
+                . 'concurrent PHPUnit processes in this worktree could still collide.'
+            );
+            $this->assertSame($ours, $token, 'the token it set is not the one in force.');
+        }
 
         $shared = $this->canonical(storage_path('framework/testing/disks/' . self::REDIRECTED_DISK));
         $mine = $this->canonical((string) Storage::disk(self::REDIRECTED_DISK)->path(''));
 
         $this->assertSame(
-            $shared . '_test_pid' . getmypid(),
+            $shared . '_test_' . $token,
             $mine,
-            'the faked `' . self::REDIRECTED_DISK . '` disk is not at this process\'s own root.'
+            'the faked `' . self::REDIRECTED_DISK . '` disk does not carry the token in its root, so '
+            . '`Storage::fake()` is no longer appending it and the roots are shared again.'
         );
         $this->assertNotSame(
             $shared,
             $mine,
             'THE FAKED DISK IS AT THE SHARED ROOT. A second `php artisan test` in this worktree '
             . 'would empty it mid-run.'
+        );
+
+        /*
+         * AND THE ROOT IS REALLY WRITABLE AND REALLY SEPARATE. Without this the case above is
+         * satisfied by a path string: a root that no adapter can create would still spell correctly.
+         */
+        Storage::disk(self::REDIRECTED_DISK)->put('zz-root-probe.txt', 'mine');
+
+        $this->assertFileExists(
+            $mine . DIRECTORY_SEPARATOR . 'zz-root-probe.txt',
+            'liveness: the per-process root is a path this process cannot actually write into.'
+        );
+        $this->assertFileDoesNotExist(
+            $shared . DIRECTORY_SEPARATOR . 'zz-root-probe.txt',
+            'the write landed in the SHARED root after all, which is the collision this removes.'
         );
     }
 
@@ -282,7 +322,10 @@ class TestUploadsStayOutOfTheWorkingTreeTest extends TestCase
      * and the working tree to be one place -- not for a test that merely happens to upload.
      *
      * THE LIST HAS ONE ENTRY, and it is a measured result rather than a guess. Every test class
-     * that both carries a file and names `base_path()` was read: 22 classes, of which exactly one
+     * that both carries a file and names `base_path()` was read -- 26 by
+     * `grep -rl 'UploadedFile\|->image(\|multi_upload\|->file(' tests/ --include=*Test.php`
+     * intersected with `grep -l 'base_path('`, a figure that MOVES with the spelling of the
+     * search, which is why the set is RUN and not merely counted -- of which exactly one
      * holds an assertion the fake would make VACUOUS. The other 21 are unaffected because the
      * readers and deleters of a stored upload -- `App\Services\StoredUpload`,
      * `App\Services\StoredPathPolicy` -- work on `base_path()` and `File::` with the `Storage`
@@ -339,11 +382,25 @@ class TestUploadsStayOutOfTheWorkingTreeTest extends TestCase
     /**
      * The redirect lives in ONE place, so it has to be the only way in.
      *
-     * `Tests\TestCase` is the single class extending the framework's testing base -- 713 classes
-     * reach it through `SecurityTestCase`, 623 directly -- and a class that extended
-     * `Illuminate\Foundation\Testing\TestCase` itself would boot an application whose `theme` disk
-     * is the repository, with nothing to say so. Three classes extend `PHPUnit\Framework\TestCase`
-     * directly; those boot no application and cannot resolve a disk at all.
+     * `Tests\TestCase` is the single class extending the framework's testing base, and a class that
+     * extended `Illuminate\Foundation\Testing\TestCase` itself would boot an application whose
+     * `theme` disk root is the repository, with nothing to say so.
+     *
+     * MEASURED, by parsing the `extends` of every class under `tests/` and resolving it through the
+     * file's own `use` statements, rather than by recollection -- an earlier draft of this docblock
+     * said "713 through SecurityTestCase, 623 directly" and "three classes extend
+     * `PHPUnit\Framework\TestCase`", and all three figures were wrong:
+     *
+     *     714  SecurityTestCase          -- itself a Tests\TestCase
+     *     406  Tests\TestCase            -- directly
+     *      15  PlanPaymentTestCase       -- itself a Tests\TestCase
+     *     217  PHPUnit\Framework\TestCase
+     *       1  BaseTestCase              -- tests/TestCase.php, the alias of the framework base
+     *
+     * So 1135 classes reach the redirect and 217 do not. THE 217 ARE HARMLESS, and that is checked
+     * rather than assumed: not one of them names `Storage::`, `createApplication` or
+     * `bootstrap/app.php`, so none boots an application or can resolve a disk -- the single hit for
+     * that search is a sentence in a docblock. They read files off the filesystem directly.
      *
      * Comments are stripped before the search: this very docblock names the class it hunts for, and
      * CLAUDE.md records eight censuses satisfied or broken by prose about the thing they measure.
