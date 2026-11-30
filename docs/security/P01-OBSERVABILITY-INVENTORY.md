@@ -70,8 +70,8 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/PaymentController.php:4663` | Order write failed and was rolled back; stock decrements were given back |
 | `app/Http/Controllers/PaymentController.php:473` | Paymera status poll ABANDONED: no API credential is configured |
 | `app/Http/Controllers/PaymentController.php:584` | Paymera callback REJECTED: the payment status could not be established |
-| `app/Http/Controllers/PaymentController.php:5965` | Order write failed before the transaction opened; stock decrements were given back |
-| `app/Http/Controllers/PaymentController.php:6155` | Order write failed and was rolled back; stock decrements were given back |
+| `app/Http/Controllers/PaymentController.php:5981` | Order write failed before the transaction opened; stock decrements were given back |
+| `app/Http/Controllers/PaymentController.php:6171` | Order write failed and was rolled back; stock decrements were given back |
 | `app/Http/Controllers/PaymentController.php:795` | Paymera payment verified but no order was written; the capture is unreconciled |
 | `app/Http/Controllers/PaymentController.php:829` | Paymera write threw and a committed order cannot be ruled out; the claim is kept so no replay can write a second order |
 | `app/Http/Controllers/PaymentController.php:943` | Paymera callback REJECTED: inbound signature not verified |
@@ -321,7 +321,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/PaymentController.php:5073` | Telegram refused an order message |
 | `app/Http/Controllers/PaymentController.php:5079` | Telegram order message could not be sent |
 | `app/Http/Controllers/PaymentController.php:5147` | Whatsapp order writer: posted slug does not match the route slug; the route wins. |
-| `app/Http/Controllers/PaymentController.php:5271` | Order intake refused: this basket is already being written. |
+| `app/Http/Controllers/PaymentController.php:5287` | Order intake refused: this basket is already being written. |
 | `app/Http/Controllers/PaymentController.php:554` | Paymera replay refused: the session presenting the reference did not place the order |
 | `app/Http/Controllers/PaymentController.php:697` | Paymera callback refused: this payment is already being written. |
 | `app/Http/Controllers/PaymentController.php:787` | Paymera callback could not identify the order it created; the pending record names none |
@@ -417,8 +417,8 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/OrderFinancialService.php:540` | Refused to credit a financial record whose entitlement was reversed. |
 | `app/Services/OrderFinancialService.php:626` | Crediting a financial record whose order row could not be read; the historical total was used. |
 | `app/Services/OrderFinancialService.php:637` | Refused to credit a settled order; its goods were cancelled or returned. |
-| `app/Services/OrderFulfilment.php:138` | An order fulfilment stage could not be read; it reads as not started |
-| `app/Services/OrderFulfilment.php:177` | An order fulfilment stage was refused: it is not one this platform records |
+| `app/Services/OrderFulfilment.php:140` | An order fulfilment stage could not be read; it reads as not started |
+| `app/Services/OrderFulfilment.php:179` | An order fulfilment stage was refused: it is not one this platform records |
 | `app/Services/OrderTaxResolver.php:101` | Checkout: client-supplied tax_price discarded (server value used) |
 | `app/Services/OrderTaxResolver.php:88` | Checkout: non-numeric client tax_price discarded |
 | `app/Services/OrderTotalReconciler.php:173` | Order total reconciliation mismatch (warn-only) |

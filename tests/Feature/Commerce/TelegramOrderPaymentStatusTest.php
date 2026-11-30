@@ -148,6 +148,14 @@ class TelegramOrderPaymentStatusTest extends SecurityTestCase
         $product = $this->productIn($store);
         $sid = $this->guestCart($store, $product);
 
+        /*
+         * `GAP-389`: the relay writer now refuses a channel the store has never enabled, so a
+         * merchant who takes orders down this path is a merchant who switched it on. This file's
+         * subject is WHEN the merchant is paid, not whether the channel is offered — the gate's own
+         * two directions are `RelayChannelOrderGateTest`'s.
+         */
+        $this->enableRelayChannel($store, $channel);
+
         $before = (int) DB::table('orders')->count();
 
         $this->withCookie('cart', $sid)

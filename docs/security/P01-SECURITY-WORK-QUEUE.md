@@ -30,6 +30,70 @@ settle it. No secret value appears in this document — only locations, names an
 
 ---
 
+## CLOSED 2026-11-30 (`GAP-389`, `P1-PAY-05`) — the relay checkout recorded a PAID order and credited the merchant's wallet for a payment channel the store had never enabled, on two doors
+
+**Owner-authorised and landed in one change with its register row**, on the owner's publication
+decision of 2026-11-30 (*"publish after the fixes land, placeholders until then"*). Raised by one of
+the three independent reviews required before integrating `I15`, re-confirmed by the integrator, and
+then re-measured here before anything was written.
+
+| | |
+|---|---|
+| **severity as found** | **S1**: anonymous, no session state, no precondition on the store beyond existing. HTTP 200 and a complete sale. |
+| **where** | `App\Http\Controllers\PaymentController::whatsapp()` (`POST {storeSlug?}/telegram` and `POST {storeSlug?}/whatsapp` — `routes/customer.php` points BOTH at that one writer) and `App\Http\Controllers\Api\ApiController::ordersave()` (`POST api/{slug}/order-save`) |
+| **mechanism** | `payment_type` decides `orders.payment_status` through `PaymentVerificationService::resolveOrderPaymentStatus()`, and a `Paid` row makes `OrderFinancialService::createForOrder()` credit the store wallet at once. Neither writer asked whether the store OFFERS the channel the value names. Comment-stripped, `whatsapp()` held **zero** occurrences of `is_telegram_enabled`, `is_whatsapp_enabled` or `getValidPaymentTypes`; `ordersave`'s rule for the field was a bare `required` with no `in:`. |
+| **why it is an omission and not a design choice** | **the gate already existed in first-party code, on the adjacent route in the same controller.** `PaymentController::getWhatsappUrl()` — the `get-massage` route, which writes no order — reads the flag for the route's own store and `abort(403)`s. The ORDER WRITER was the one without it. |
+| **who could reach it** | door 1: **anybody**, with no bearer token, no session and no cookie beyond a cart. door 2: a GENUINE signed-in shopper of that store — the principal `resolveStoreCustomer()` admits — so nothing about authentication was in question on either door. |
+| **measured before** | door 1 (`/telegram`, body `payment_type=whatsapp`, no flag row): HTTP 200 and the writer's success payload; one order, `final_price` 100.00, `product_price` 100.00; stock 50 to 49; `store_order_financials.paid_amount` 100.00 at `payment_status` paid; `store_wallets.available_balance` 100.00 and `total_income` 100.00; one `order_paid` credit of 100.00. door 2 (`order-save`, `payment_type=whatsapp`): HTTP 200 `status: 1`, the same `Paid` order, the same financial record and wallet credit, stock 50 to 48. |
+| **pre-existing, both directions** | `whatsapp` is the spelling already carried by `PaymentVerificationService::OFFLINE_PAYMENT_TYPES` on the base commit, so every figure above was produced WITHOUT decision `I15`; and the same request on that base naming a spelling the constant does not carry wrote `Pending`, credited nothing and created no wallet transaction. `I15` changes only how many spellings reach the hole. |
+| **the fix** | `App\Support\Commerce\RelayChannel` asks the question once for both doors. On the relay writer, before anything is priced, destroyed or locked and before `Session::forget('request_data')`: the channel is resolved from the MATCHED ROUTE NAME (`user.telegram` / `user.whatsapp`), never from the body; a `payment_type` that is not that channel's own spelling is refused; and the store's own `is_<channel>_enabled` row must read the literal `on`. On `order-save`, `App\Rules\StoreOffersRelayChannel` is attached to the existing rule as one expression on one line, so no line in that file moves. |
+| **the refusal shape** | HTTP **200** with `{status: 0}` on both doors — the handler's own envelope. Never 401 and never 403: `ApiResponser::error()` is 200 by default and the shipped Flutter app force-logs-out on any 401. `getWhatsappUrl()`'s `abort(403)` is deliberately NOT copied, because that method returns a bare URL string its caller opens a window on. |
+| **the business rule the owner approved** | a store that HAS the channel enabled sees no change at all; a store that never enabled it stops accepting those orders. Both halves are driven — the no-change half end to end on the shipped journey, with the SERVER's own stored state and the body `payment/whatsapp.blade.php` really posts, which carries no `payment_type` at all. |
+| **evidence** | `tests/Feature/Security/RelayChannelOrderGateTest` (17 cases, both doors, every refusal keyed on its REASON rather than its status, because `error()` answers 200 exactly like success) and `tests/Support/bin/mutate-gap389-relay-channel.py` (12 mutations, all caught, including the two directions that would be worse than the defect: refusing an ENABLED store, and widening the `order-save` rule to every payment type). |
+| **scope held** | no change to `OFFLINE_PAYMENT_TYPES` or `I15`; no throttle on the relay routes (`F95` is the owner's question and the adjacent `get-massage` route already carries one); no change to the relay routes' `auth` posture; no general `payment_type` allowlist — only the two relay spellings are judged, so `cod`, `bank_transfer` and the gateway spellings behave precisely as before. |
+
+### S1, MEASURED AND NOT FIXED — a sibling order writer in the same family reaches the same end state
+
+**Details withheld from this public repository pending remediation, under the owner decision of
+2026-11-30** — the same decision that keeps `GAP-390` to `GAP-392` as placeholders. Found while
+measuring the two doors above, reported to the owner in session on the same day, and **outside the
+authorisation that produced this change**, which named two doors and said not to widen.
+
+What a reader here needs, and all they need: **closing the two doors above does not close the
+family.** One further first-party order writer in the storefront checkout family was driven end to
+end on a store that had never enabled the channel and reached the same recorded state — a `Paid`
+order, a financial record and a wallet credit — with no principal of any kind. It is a
+gateway-return writer, so altering its settlement is a money-path change reserved to the owner
+rather than something to fold into a change authorised for two other handlers.
+
+So: **do not read the row above, or this section, as "the relay-channel family is remediated".**
+And if you are about to remove or weaken a check anywhere in that family and no row explains it,
+STOP and ask the owner.
+
+### S4, recorded and NOT fixed in the same change — `whatsapp()`'s validator has no `return`, so it has never refused anything
+
+`PaymentController::whatsapp()` builds `$validator = \Validator::make($requests_data, $rules)` and,
+on `fails()`, calls `Utility::error([...])` — which merely builds and returns an array — **with no
+`return`**. Every genuine refusal in that method uses `return $this->error(...)`. So the validator
+is inert.
+
+**Measured before deciding, because the method's own docblock warns that requiring stored state
+would refuse a live payment method.** With the channel enabled and no `billing_info` in the body or
+the session: HTTP **500**, `ErrorException: Undefined array key "billing_info"` at
+`PaymentController::whatsapp()`'s guest cart branch, with **0 orders, stock unmoved, the cart line
+intact, no billing row and no wallet credit**. So the failure is already total and nothing is
+half-written — activating the `return` would turn a 500 into a clean `{status: 0}` refusal and move
+no money.
+
+Left alone on purpose. It is a third change on a money path; the owner authorised two additions on
+this writer plus the `order-save` `payment_type` check. And the part of that validator that bears on
+`GAP-389` — the `payment_type` limb — is now subsumed by the channel gate on both relay routes, by a
+check that does not depend on the dormant one. **The remedy is one `return`**, and whoever takes it
+should re-measure the authenticated arm, whose rule set additionally requires `customer_id` against
+the STORED STATE rather than the request.
+
+---
+
 ## S3 — the order-status webhook fires the CALLER's store's URL with the ORDER's data, so a platform operator can post another store's order detail to a merchant's endpoint
 
 **Added 2026-11-09 (P2.5-ORD-12).** Found by the tenant/authz review of the ORD-12 repair, which

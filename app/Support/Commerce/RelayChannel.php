@@ -1,0 +1,190 @@
+<?php
+
+namespace App\Support\Commerce;
+
+use App\Models\Utility;
+use Illuminate\Http\Request;
+
+/**
+ * DOES THIS STORE OFFER THIS RELAY CHANNEL, AND IS THE CALLER ON THE CHANNEL IT NAMES? ONE ANSWER.
+ * =================================================================================================
+ * `GAP-389` / `P04-FIN`. Owner-authorised 2026-11-30.
+ *
+ * WHAT A "RELAY CHANNEL" IS HERE. Two of the platform's payment methods settle by the merchant and
+ * the shopper talking to each other — the order text is pushed to the merchant's WhatsApp number or
+ * Telegram bot and the money is arranged off-platform. Both are merchant-enablable from the payment
+ * settings screen through a `settings` row (`SettingController`'s own gateway table declares the
+ * names: `is_telegram_enabled`, `is_whatsapp_enabled`), and `whatsapp` is in
+ * `PaymentVerificationService::OFFLINE_PAYMENT_TYPES`, which means "settles off-platform by
+ * arrangement, so record Paid at once" — and recording Paid is what credits the merchant's wallet
+ * (`OrderFinancialService::createForOrder()`).
+ *
+ * SO `payment_type` DECIDES WHETHER MONEY IS RECORDED AS RECEIVED, and two order writers accepted it
+ * without ever asking whether the store offers the channel it names:
+ *
+ *   `PaymentController::whatsapp()`      the anonymous relay writer behind BOTH
+ *                                        `POST {storeSlug?}/telegram` and `POST {storeSlug?}/whatsapp`
+ *   `Api\ApiController::ordersave()`     `POST api/{slug}/order-save`, whose rule for the field is a
+ *                                        bare `required` with no `in:`
+ *
+ * THE GATE ALREADY EXISTED, ON THE ADJACENT ROUTE IN THE SAME CONTROLLER, AND THAT IS THE WHOLE
+ * ARGUMENT FOR THIS CLASS. `PaymentController::getWhatsappUrl()` — the `get-massage` route, which
+ * writes no order — does exactly this read and `abort(403)`s. Comment-stripped, `whatsapp()`
+ * contained ZERO occurrences of either flag name, so the ORDER WRITER was the one without it. A
+ * third copy of the predicate is how a family of writers drifts into disagreement; this project has
+ * already measured that happening to the review writers (see `ReviewTargetOwnership`), so the
+ * question is asked in one place and the next writer has something obvious to call.
+ *
+ * ------------------------------------------------------------------------------------------------
+ * THE CHANNEL COMES FROM THE MATCHED ROUTE, NEVER FROM THE REQUEST.
+ * ------------------------------------------------------------------------------------------------
+ * `routes/customer.php` points both relay uris at ONE handler, so the handler cannot tell which
+ * channel it is serving from its arguments. The old code could only have asked the body — and a
+ * predicate built from caller-supplied input is not a check: it compares the caller's own two
+ * values, which is the shape of four separate defects recorded in `CLAUDE.md`. The route NAME is the
+ * one authority the caller does not supply, and it is what `getWhatsappUrl()`'s own sibling reads
+ * from (`$request->input('data.type')`) — the one thing that handler does take from the caller, and
+ * the reason this class does not copy its spelling.
+ *
+ * FAILS CLOSED ON AN UNNAMED OR UNKNOWN ROUTE. `forRouteName()` answers null for anything that is
+ * not one of the two declared names, and the caller refuses on null. A route added or renamed onto
+ * this handler therefore stops taking orders rather than silently taking them for the wrong channel;
+ * `RelayChannelOrderGateTest::test_premise_exactly_two_named_routes_reach_the_relay_order_writer`
+ * asserts the live surface so that outcome is a red test and not a silent outage.
+ *
+ * ------------------------------------------------------------------------------------------------
+ * THE FLAG IS COMPARED TO THE LITERAL `on`, NOT TESTED FOR EMPTINESS.
+ * ------------------------------------------------------------------------------------------------
+ * `getWhatsappUrl()` tests `!== 'on'` and so does this. The settings writer stores whatever the
+ * screen posts and rows predate every rule, so `off`, `1`, `true` and `''` all exist in the wild —
+ * three of which `!empty()` would admit. `Utility::GetValueByName()` supplies NO default for either
+ * name (`Utility::Setting()`'s default map carries `is_cod_enabled` and `is_bank_transfer_enabled`
+ * and not these two), so a store with no row reads as off, which is the default-deny this needs.
+ * Both halves are driven rather than read.
+ *
+ * ------------------------------------------------------------------------------------------------
+ * WHAT THIS DELIBERATELY DOES NOT DO.
+ * ------------------------------------------------------------------------------------------------
+ *  - IT DOES NOT TOUCH `OFFLINE_PAYMENT_TYPES` OR DECISION `I15`. Which spellings settle at once is
+ *    the owner's carve-out and is correct; this is the gate UNDERNEATH it. A channel the store
+ *    offers behaves exactly as it did.
+ *  - IT IS NOT A RATE LIMIT. The relay routes carry no throttle and that is recorded as a separate
+ *    owner question (`F95`); the adjacent `get-massage` route carries one.
+ *  - IT IS NOT AUTHENTICATION. The relay checkout is anonymous by design — the payment pages post
+ *    with no prior session — and requiring a principal there is a product decision, not this one.
+ *  - IT IS NOT A GENERAL `payment_type` ALLOWLIST. Only the two relay spellings are judged. Fifty-one
+ *    other methods have their own enable rows and their own writers, and refusing one of those here
+ *    would stop a live store selling for a reason nobody authorised.
+ */
+final class RelayChannel
+{
+    public const TELEGRAM = 'telegram';
+    public const WHATSAPP = 'whatsapp';
+
+    /** @var list<string> */
+    public const CHANNELS = [self::TELEGRAM, self::WHATSAPP];
+
+    /**
+     * The route names that reach the relay order writer, mapped to the channel each serves.
+     *
+     * Declared here rather than derived from the uri, because a uri is a string the router matches
+     * and a name is a declaration. `routes/customer.php` is the source; the premise test re-reads
+     * the booted router so a drift in either direction fails.
+     *
+     * @var array<string, string>
+     */
+    private const ROUTE_NAMES = [
+        'user.telegram' => self::TELEGRAM,
+        'user.whatsapp' => self::WHATSAPP,
+    ];
+
+    /** @var array<string, string> */
+    private const ENABLE_FLAGS = [
+        self::TELEGRAM => 'is_telegram_enabled',
+        self::WHATSAPP => 'is_whatsapp_enabled',
+    ];
+
+    /**
+     * The two refusal reasons, as constants, because the tests key on the REASON and not on the
+     * status: `ApiResponser::error()` answers HTTP 200 exactly like success, so "it was refused"
+     * and "it succeeded" are the same status code and only the message separates them. Keeping the
+     * strings here means a reworded message cannot silently make a refusal assertion vacuous.
+     */
+    public const CHANNEL_REFUSAL = 'This payment method is not the one this page submits.';
+    public const DISABLED_REFUSAL = 'This payment method is not available for this store.';
+
+    /** The channel a matched route name serves, or null for anything else. */
+    public static function forRouteName($routeName): ?string
+    {
+        if (! is_string($routeName)) {
+            return null;
+        }
+
+        return self::ROUTE_NAMES[$routeName] ?? null;
+    }
+
+    /**
+     * The channel a `payment_type` names, or null when it names none.
+     *
+     * Trimmed and lower-cased to match `PaymentVerificationService::resolveOrderPaymentStatus()`,
+     * which compares against `strtolower(trim($paymentType))` — so a spelling this accepts is a
+     * spelling that reaches `Paid`, and the two cannot disagree about what `whatsapp` means.
+     */
+    public static function canonicalise($paymentType): ?string
+    {
+        if (! is_string($paymentType)) {
+            return null;
+        }
+
+        $value = strtolower(trim($paymentType));
+
+        return in_array($value, self::CHANNELS, true) ? $value : null;
+    }
+
+    /** The `settings` row name a channel is offered through. */
+    public static function flagName(string $channel): string
+    {
+        return self::ENABLE_FLAGS[$channel] ?? '';
+    }
+
+    /**
+     * Has this store switched the channel on?
+     *
+     * Read by NAME AND STORE, like every other setting these handlers read, and never through
+     * `getAdminAllSetting()` — with no arguments that resolves the user from the `web` guard, which
+     * is null for every storefront shopper, and falls through to the lowest-id merchant on the
+     * platform. P1-SEC-21 (b) is that exact defect on the neighbouring read in this same family.
+     */
+    public static function isEnabledFor(string $channel, $storeId): bool
+    {
+        $flag = self::flagName($channel);
+
+        if ($flag === '' || empty($storeId)) {
+            return false;
+        }
+
+        return Utility::GetValueByName($flag, $storeId) === 'on';
+    }
+
+    /**
+     * THE RELAY WRITER'S GATE, BOTH ADDITIONS, IN ONE ANSWER: the reason to refuse, or null.
+     *
+     * Kept as one call so the order writer gains a handful of lines rather than forty — four
+     * inventories in this repository are keyed on `file:line` and `PaymentController.php` is named
+     * by two of them, so the explanation lives here and the handler carries the decision.
+     *
+     * @param  Request  $request       the live request, for its matched route only
+     * @param  mixed    $storeId       the store the ROUTE resolved, never the body's
+     * @param  mixed    $paymentType   the value about to be written to `orders.payment_type`
+     */
+    public static function refusalFor(Request $request, $storeId, $paymentType): ?string
+    {
+        $channel = self::forRouteName($request->route() ? $request->route()->getName() : null);
+
+        if ($channel === null || self::canonicalise($paymentType) !== $channel) {
+            return self::CHANNEL_REFUSAL;
+        }
+
+        return self::isEnabledFor($channel, $storeId) ? null : self::DISABLED_REFUSAL;
+    }
+}

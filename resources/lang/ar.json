@@ -3019,6 +3019,8 @@
     "This order has been canceled.": "هذا الأمر تم إلغاؤه",
     "This order has no product rows stored against it.": "لا توجد منتجات مُسجَّلة على هذا الطلب.",
     "This order is already being created. Please wait a moment and check your orders.": "هذا الطلب قيد الإنشاء بالفعل. يُرجى الانتظار لحظة ثم مراجعة طلباتك.",
+    "This payment method is not the one this page submits.": "طريقة الدفع هذه ليست الطريقة التي ترسلها هذه الصفحة.",
+    "This payment method is not available for this store.": "طريقة الدفع هذه غير متاحة لهذا المتجر.",
     "This order is already being processed. Please wait a moment before trying again.": "هذا الطلب قيد المعالجة بالفعل. يرجى الانتظار لحظة قبل المحاولة مرة أخرى.",
     "This plan includes unlimited storage, so there is no percentage to show.": "تشمل هذه الخطة تخزينًا غير محدود، فلا توجد نسبة لعرضها.",
     "This plan records no storage limit, so there is no percentage to show.": "لا تسجّل هذه الخطة حدًّا للتخزين، فلا توجد نسبة لعرضها.",

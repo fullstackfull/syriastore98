@@ -218,9 +218,9 @@ Column notes, so nothing here is read as more than it is:
 | 50 | `sspay` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `sspay` keys |
 | 51 | `stripe` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `stripe` keys |
 | 52 | `tap` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | PaymentController.php:3501 provider call, answer discarded | UnverifiedGatewayStaysPendingTest | first-party: provider answer discarded |
-| 53 | `telegram` | relay | D | NO GATEWAY | `PaymentVerificationService.php:339` | no | `PaymentController.php:5268` | — | GatewayClassificationInventoryTest | — |
+| 53 | `telegram` | relay | D | NO GATEWAY | `PaymentVerificationService.php:339` | no | `PaymentController.php:5284` | — | GatewayClassificationInventoryTest | — |
 | 54 | `toyyibpay` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | PaymentController.php:3487 request field only | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `toyyibpay` keys |
-| 55 | `whatsapp` | relay | D | NO GATEWAY | `PaymentVerificationService.php:303` | no | `PaymentController.php:5268` | — | PaymentStatusDerivationTest:165 | — |
+| 55 | `whatsapp` | relay | D | NO GATEWAY | `PaymentVerificationService.php:303` | no | `PaymentController.php:5284` | — | PaymentStatusDerivationTest:165 | — |
 | 56 | `xendit` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `Xendit` keys |
 | 57 | `yookassa` | gateway | B | RETIRED | `RetiredGateways.php:63` | no | `PaymentController.php:3701` | — | RetiredProviderSurfaceTest | — |
 

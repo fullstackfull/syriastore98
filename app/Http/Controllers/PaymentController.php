@@ -5162,6 +5162,22 @@ $result = app(\App\Services\StoreNotificationService::class)
         }
 
         /*
+         * GAP-389. THE CHANNEL IS THE MATCHED ROUTE'S, AND THE STORE MUST OFFER IT.
+         *
+         * Both additions, before anything is priced, destroyed or locked -- and before
+         * `Session::forget('request_data')` below, so a shopper refused here can retry the moment
+         * the merchant switches the channel on. The reasoning, the two refusal reasons and why the
+         * route rather than the body decides the channel are all in the gate's own class,
+         * App\Support\Commerce\RelayChannel; the gate that already existed on the adjacent
+         * `get-massage` route is getWhatsappUrl(). Answered with the JSON envelope this method uses
+         * ($this->error() is HTTP 200 {status: 0}), because the only browser caller is the AJAX in
+         * payment/{whatsapp,telegram}.blade.php and it reads `status`.
+         */
+        if ($ssRelayRefusal = \App\Support\Commerce\RelayChannel::refusalFor($request, $store->id, $requests_data['payment_type'] ?? null)) {
+            return $this->error(['message' => __($ssRelayRefusal)]);
+        }
+
+        /*
          * And the state agrees with it from here on. `$requests_data['slug']` is read again lower
          * down -- it is merged into the request for the two apply_coupon() calls -- so leaving
          * the body's value in place would have the handler resolving one store for the order and
