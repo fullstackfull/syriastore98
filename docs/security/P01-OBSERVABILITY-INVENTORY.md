@@ -210,8 +210,8 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/Api/ApiController.php:9507` | payment_sheet: refused, basket holds a non-positive quantity |
 | `app/Http/Controllers/Api/AuthController.php:186` | register: social identity verification refused |
 | `app/Http/Controllers/Api/DashboardController.php:1070` | Payment status changed on a settled order |
-| `app/Http/Controllers/Api/DashboardController.php:2799` | api category delete refused: products would be cascade-deleted with it |
-| `app/Http/Controllers/Api/DashboardController.php:3633` | api variant delete refused: the variant is still referenced |
+| `app/Http/Controllers/Api/DashboardController.php:2833` | api category delete refused: products would be cascade-deleted with it |
+| `app/Http/Controllers/Api/DashboardController.php:3667` | api variant delete refused: the variant is still referenced |
 | `app/Http/Controllers/Api/DeliverySyriaOrderController.php:153` | Delivery Syria invalid credentials |
 | `app/Http/Controllers/Api/DeliverySyriaOrderController.php:323` | Delivery Syria order status transition refused |
 | `app/Http/Controllers/Auth/RegisteredUserController.php:125` | Registration refused: no Role named |
