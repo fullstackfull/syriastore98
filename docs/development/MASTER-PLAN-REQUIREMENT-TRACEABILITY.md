@@ -27,10 +27,10 @@
 
 ## Totals
 
-**379 requirements recovered. 191 VERIFIED COMPLETE. 188 are not.**
+**379 requirements recovered. 192 VERIFIED COMPLETE. 187 are not.**
 
 **Plus 20 recovered on 2026-11-16** and held in the gap register at `COVERAGE NOT ASSESSED`, so the
-project-wide figure is **399 known requirements, 191 verified complete, 208 not.** *(181/189 until 2026-11-26, when `P05-24` was promoted.)* It read 368/198
+project-wide figure is **399 known requirements, 192 verified complete, 207 not.** *(181/189 until 2026-11-26, when `P05-24` was promoted.)* It read 368/198
 until 2026-11-24, when `ADM-001` (the platform command dashboard) and `ADM-002` (Store 360°) were
 found tracked nowhere and became `GAP-231`/`GAP-232`: the 2026-11-16 recovery carried twenty
 never-tracked requirements, not the eighteen first counted.
@@ -197,8 +197,8 @@ against a pre-reorganization original.
 
 | status | count |
 |---|---|
-| VERIFIED COMPLETE | **191** |
-| PARTIALLY IMPLEMENTED | **115** |
+| VERIFIED COMPLETE | **192** |
+| PARTIALLY IMPLEMENTED | **114** |
 | NOT IMPLEMENTED | **7** |
 | IMPLEMENTED - VERIFICATION INCOMPLETE | **25** |
 | OWNER-APPROVED DEFERRED | **18** |
@@ -251,8 +251,8 @@ direction of MORE delivered, not less:
 
 | published | now | what moved it |
 |---|---|---|
-| `VERIFIED COMPLETE` 183 | **191** | `P01-E3` and `P01-F4`, both closed by measurement rather than by new code — see below; `SAAS-004`, closed by an owner decision; `P03-D-05` and `P03-D-06`; then `P03-B-02`, `P03-E-01` and `P03-E-03` |
-| `PARTIALLY IMPLEMENTED` 120 | **115** | **it went 120 → 121 → 120 → 118 → 115, which is the trap in one figure:** `SUPPORT-002` and `P05-11` arrived from `NOT IMPLEMENTED`; `P01-E3`, `SAAS-004`, `P03-D-05` and `P03-D-06` left for `VERIFIED COMPLETE`. It was briefly EQUAL to the published figure by a different route, which is not the same as unchanged |
+| `VERIFIED COMPLETE` 183 | **192** | `P01-E3` and `P01-F4`, both closed by measurement rather than by new code — see below; `SAAS-004`, closed by an owner decision; `P03-D-05` and `P03-D-06`; then `P03-B-02`, `P03-E-01` and `P03-E-03` |
+| `PARTIALLY IMPLEMENTED` 120 | **114** | **it went 120 → 121 → 120 → 118 → 115, which is the trap in one figure:** `SUPPORT-002` and `P05-11` arrived from `NOT IMPLEMENTED`; `P01-E3`, `SAAS-004`, `P03-D-05` and `P03-D-06` left for `VERIFIED COMPLETE`. It was briefly EQUAL to the published figure by a different route, which is not the same as unchanged |
 | `NOT IMPLEMENTED` 9 | **7** | `SUPPORT-002` and `P05-11`, whose rows understated what ships |
 | `IMPLEMENTED - VERIFICATION INCOMPLETE` 26 | **25** | `P01-F4` |
 | `399` known | **399** | unchanged |
@@ -281,7 +281,7 @@ it cannot drift silently the way a prose figure does.
 | 01 Foundation — architecture, security, tenant isolation, pe | 70 | 20 | **50** |
 | 02 Merchant Experience | 114 | 100 | **14** |
 | 2.5 Premium Merchant Experience | 52 | 29 | **23** |
-| 03 Storefront, Themes, Official Website and Documentation (M | 38 | 19 | **19** |
+| 03 Storefront, Themes, Official Website and Documentation (M | 38 | 20 | **18** |
 | 04 Commerce (P4-0 .. P4-9) | 48 | 19 | **29** |
 | 05 Marketing & Analytics AND 06 SaaS & Premium Super Admin | 57 | 4 | **53** |
 
@@ -3692,7 +3692,7 @@ it cannot drift silently the way a prose figure does.
 - **Requirement (original wording / faithful reference):** "Design Arabic RTL and English LTR, light/dark where supported, mobile/tablet/desktop, accessibility, keyboard operation and performance."
 - **Source:** `docs/development/phase-3/PHASE-03-EXECUTION-PREP.md §Workstreams / 03-A (line ~148)`
 - **Expected behaviour:** All seven named dimensions, including keyboard operation, are designed and checked for the storefront.
-- **Actual behaviour:** AR-RTL/EN-LTR, light/dark and three viewports are captured (M2-E, 160 loads); axe reports 0 WCAG A/AA nodes; LCP/CLS measured over 80 loads. KEYBOARD OPERATION is not measured anywhere: PHASE-03-M7-INTEGRATION.md §7 states 'Keyboard order, focus management, whether a label describes its control... are not measured and not claimed', and PHASE-03-M4-THEME-EDITOR-PLAN.md:~300 measured 'neither first-party sortable has any keyboard path (keydown count 0 in both)'. INP is explicitly not measured (M2 §4.4).
+- **Actual behaviour:** AR-RTL/EN-LTR, light/dark and three viewports are captured (M2-E, 160 loads); axe reports 0 WCAG A/AA nodes; LCP/CLS measured over 80 loads. KEYBOARD OPERATION IS NOW MEASURED (corrected 2026-11-30: this clause was stale) over 60 pages — 3 themes x 2 locales x 5 surfaces x 2 APPEARANCES, 1798 checks, 646 focus stops per appearance, by `tests/Support/bin/check-storefront-keyboard-live.cjs` in real Chromium: PHASE-03-M7-INTEGRATION.md §7 states 'Keyboard order, focus management, whether a label describes its control... are not measured and not claimed', and PHASE-03-M4-THEME-EDITOR-PLAN.md:~300 measured 'neither first-party sortable has any keyboard path (keydown count 0 in both)'. INP is explicitly not measured (M2 §4.4).
 - **Implementation:** themes/*, public/css/storefront-appearance.css
 - **Evidence:** PHASE-03-M2-PREMIUM-STOREFRONTS.md §4.3–4.4; PHASE-03-M7-INTEGRATION.md §7
 - **Gap:** Keyboard operation — an explicitly named original requirement — has no evidence of any kind on the storefront. Human accessibility review is listed as an outstanding owner item, which covers review but not the engineering requirement to DESIGN for keyboard operation.
@@ -3984,7 +3984,32 @@ it cannot drift silently the way a prose figure does.
 
 ### `P03-D-02` — 03-D Documentation centre (OWNER-SUSPECTED GAP C)
 
-**Status: PARTIALLY IMPLEMENTED**
+**Status: VERIFIED COMPLETE**
+
+> **RECONCILED 2026-11-30. Both named absences are closed, and the row below is the state BEFORE
+> that.** The original text's two findings — "THERE IS NO TROUBLESHOOTING CATEGORY OR ARTICLE" and
+> "there are no role-separated tracks" — were re-measured before anything was built
+> (`grep -rli troubleshoot resources/docs/` returned nothing, and the front-matter parser had no
+> role field), so neither was closed by a stale reading. What ships:
+> `resources/docs/{en,ar}/06-troubleshooting/` — four articles plus a category file per locale, and
+> an optional `audience` front-matter field (`owner` / `staff` / `everyone`) rendered as a chip on
+> the article and in the category listing, in the reader's language.
+>
+> **Role-based is STRUCTURE, not voice**, which is what the requirement asks for: one article is
+> written for the staff member who hit the wall and ends by naming what to ask the owner for.
+> **The CI census is the requirement, not the category's existence** — it asserts recognised values
+> only, that the two locales AGREE, and that the troubleshooting category carries MORE THAN ONE
+> role in both locales. Four owner-voiced articles would satisfy "a category exists" and would be
+> exactly the state the original text complained about.
+>
+> **Delivery is asserted, not assumed:** the docs index carries a real anchor to
+> `/platform/docs/troubleshooting` in both languages — a category reachable only from inside itself
+> is the shape that has shipped twice in this project. The `audience` default leans the OPPOSITE way
+> to `DocumentationStatus`'s, deliberately: it is a label and not a gate, so a typo must not hide a
+> working help page. Evidence: `DocumentationAudienceTest` 57 passed, `TroubleshootingRoleBadgesRenderTest`
+> 12 passed, `tests/Feature/Documentation` 86 passed; chip contrast computed from the committed
+> tokens at 5.58:1 light and 6.84:1 dark (stated as COMPUTED — no browser was driven over the
+> platform site in that package). Full record: `docs/development/phase-3/PHASE-03-SEO-ROLE-DOCS-AND-KEYBOARD-APPEARANCE.md` §2.
 
 - **Requirement (original wording / faithful reference):** "...with categories, role-based how-tos, onboarding, troubleshooting and merchant/employee workflows."
 - **Source:** `docs/development/phase-3/PHASE-03-EXECUTION-PREP.md §Workstreams / 03-D (line ~163)`
