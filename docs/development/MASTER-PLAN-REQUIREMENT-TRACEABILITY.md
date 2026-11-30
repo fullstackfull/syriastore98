@@ -27,10 +27,10 @@
 
 ## Totals
 
-**379 requirements recovered. 186 VERIFIED COMPLETE. 193 are not.**
+**379 requirements recovered. 188 VERIFIED COMPLETE. 191 are not.**
 
 **Plus 20 recovered on 2026-11-16** and held in the gap register at `COVERAGE NOT ASSESSED`, so the
-project-wide figure is **399 known requirements, 186 verified complete, 213 not.** *(181/189 until 2026-11-26, when `P05-24` was promoted.)* It read 368/198
+project-wide figure is **399 known requirements, 188 verified complete, 211 not.** *(181/189 until 2026-11-26, when `P05-24` was promoted.)* It read 368/198
 until 2026-11-24, when `ADM-001` (the platform command dashboard) and `ADM-002` (Store 360°) were
 found tracked nowhere and became `GAP-231`/`GAP-232`: the 2026-11-16 recovery carried twenty
 never-tracked requirements, not the eighteen first counted.
@@ -197,8 +197,8 @@ against a pre-reorganization original.
 
 | status | count |
 |---|---|
-| VERIFIED COMPLETE | **186** |
-| PARTIALLY IMPLEMENTED | **120** |
+| VERIFIED COMPLETE | **188** |
+| PARTIALLY IMPLEMENTED | **118** |
 | NOT IMPLEMENTED | **7** |
 | IMPLEMENTED - VERIFICATION INCOMPLETE | **25** |
 | OWNER-APPROVED DEFERRED | **18** |
@@ -241,7 +241,9 @@ published list they look like part of the 120 partial, and they are not — noth
 moves them. **There were thirteen when this block was written; `MARKET-003` became the twelfth the
 same day**, by being answered *"Defer it explicitly"* rather than by anything being built, which is
 the only way that column goes down. The count is not restated in prose here on purpose — the table
-above is the one the ratchet checks.
+above is the one the ratchet checks. **And `PARTIALLY IMPLEMENTED` passed back THROUGH the published
+120 on its way to 118** — briefly equal to the figure it had drifted from, by a different route,
+which is the sharpest form of the lesson this block exists for.
 
 **AND FOUR OF THE FIVE ARE STALE, WHILE THEIR SUM IS NOT — which is the trap in quoting a
 selection.** The 2026-11-30 re-trace moved every one of them except the denominator, in the
@@ -249,8 +251,8 @@ direction of MORE delivered, not less:
 
 | published | now | what moved it |
 |---|---|---|
-| `VERIFIED COMPLETE` 183 | **186** | `P01-E3` and `P01-F4`, both closed by measurement rather than by new code — see below; then `SAAS-004`, closed by an owner decision |
-| `PARTIALLY IMPLEMENTED` 120 | **120** | **it moved to 121 and back, which is the trap in one figure:** `SUPPORT-002` and `P05-11` arrived from `NOT IMPLEMENTED`, `P01-E3` left for `VERIFIED COMPLETE`, then `SAAS-004` left too. Equal to the published figure by a different route, not unchanged |
+| `VERIFIED COMPLETE` 183 | **188** | `P01-E3` and `P01-F4`, both closed by measurement rather than by new code — see below; `SAAS-004`, closed by an owner decision; then `P03-D-05` and `P03-D-06` |
+| `PARTIALLY IMPLEMENTED` 120 | **118** | **it went 120 → 121 → 120 → 118, which is the trap in one figure:** `SUPPORT-002` and `P05-11` arrived from `NOT IMPLEMENTED`; `P01-E3`, `SAAS-004`, `P03-D-05` and `P03-D-06` left for `VERIFIED COMPLETE`. It was briefly EQUAL to the published figure by a different route, which is not the same as unchanged |
 | `NOT IMPLEMENTED` 9 | **7** | `SUPPORT-002` and `P05-11`, whose rows understated what ships |
 | `IMPLEMENTED - VERIFICATION INCOMPLETE` 26 | **25** | `P01-F4` |
 | `399` known | **399** | unchanged |
@@ -279,7 +281,7 @@ it cannot drift silently the way a prose figure does.
 | 01 Foundation — architecture, security, tenant isolation, pe | 70 | 20 | **50** |
 | 02 Merchant Experience | 114 | 100 | **14** |
 | 2.5 Premium Merchant Experience | 52 | 29 | **23** |
-| 03 Storefront, Themes, Official Website and Documentation (M | 38 | 14 | **24** |
+| 03 Storefront, Themes, Official Website and Documentation (M | 38 | 16 | **22** |
 | 04 Commerce (P4-0 .. P4-9) | 48 | 19 | **29** |
 | 05 Marketing & Analytics AND 06 SaaS & Premium Super Admin | 57 | 4 | **53** |
 
@@ -4023,7 +4025,7 @@ it cannot drift silently the way a prose figure does.
 
 ### `P03-D-05` — 03-D Documentation centre (OWNER-SUSPECTED GAP C)
 
-**Status: PARTIALLY IMPLEMENTED**
+**Status: VERIFIED COMPLETE**
 
 > **ADVANCED 2026-11-26.** This section read `NOT IMPLEMENTED`. A reader can now tell how old an article is, in their own language: the date renders through `TimelineMoment` with `ar_SY`, so a Syrian reader gets `25 تشرين الثاني 2026`. It previously printed the raw ISO string in both languages, justified by a view comment that was measurably false in this repository. `datetime` stays ISO; `<bdi>` replaced `dir="ltr"` because forcing an LTR base is right for neutral digits and wrong for Arabic words. **Remaining:** "which release it describes" -- `version:` parses and renders but no article declares one, and nothing in the repository carries a version to populate it from. Owner decision I19.
 >
@@ -4081,13 +4083,17 @@ it cannot drift silently the way a prose figure does.
 - **Source:** `docs/development/phase-3/PHASE-03-EXECUTION-PREP.md §Workstreams / 03-D (line ~165)`
 - **Expected behaviour:** Each article carries a version or last-reviewed label so a reader knows whether it still describes the shipped product.
 - **Actual behaviour:** NOT IMPLEMENTED. I read the front matter of resources/docs/en/01-getting-started/*.md and the category files: the keys are title, order, summary, related only. DocumentationLibrary's parser accepts no version, date, author or status key. grep of resources/views/platform/docs/*.blade.php for 'version', 'updated', 'last reviewed' returns nothing — no label is rendered anywhere.
-- **Gap:** A reader cannot tell how old an article is or which release it describes. Not recorded as outstanding anywhere.
-- **Responsible:** phase 03 (unclosed)
-- **Next action:** Add a version or last-reviewed field to front matter, render it, and pin it with a test that every article carries one.
+- **Gap:** **CLOSED 2026-11-30, and the gap was never the behaviour — it was the pin.** Measured before anything was written: all 32 article pages (16 articles × 2 locales) already rendered one `<time>` with the right `datetime` and a locale-correct visible date. The chain read *every file has a date · the index carries it · the template WOULD render it · **one page does***, and that last link is what was missing — `ArticleFreshnessLabelRendersPerLocaleTest` drove 1 of 16 articles. `tests/Feature/Documentation/ArticleFreshnessLabelRendersForEveryArticleTest` now drives the real route for all 32 and reads each as a **DOM** by XPath rather than by substring, because a substring passes on a date that appears only in a `<meta>` tag. Nothing is hard-coded: all 32 articles share one date today, so a literal would outlive the corpus.
+- **And it found a real hole in the existing census, which meant something different by "valid" than the parser does.** The file census required `updated` to match a date-shaped regex and nothing more, while `DocumentationLibrary::isoDate()` also calls `checkdate`. Measured with `updated: 2026-02-31` in a real Arabic article: **the file census passed on all 32 files** — the one census whose message names the file and tells a writer what to put in it — while the rendered page carried no `<time>` at all. The other two instruments caught it, so no reader was ever affected; what was wrong is that the writer-facing control disagreed with the parser. Fixed red-then-green.
+- **The OWNER CARVE-OUT, and why this is still VERIFIED COMPLETE.** The requirement reads "a version **or** last-reviewed label". The last-reviewed branch is delivered, rendered, localised and now pinned per article in both languages. The **version** branch is plumbing only, and deliberately: this application still carries **no release identifier**, re-measured by `DocumentationReleaseLabelTest::test_this_application_still_carries_no_release_identifier`, so a value would have to be INVENTED. That is owner decision `I19`, and `assertSame(0, $withLabel)` is the standing record of its absence. The disjunction is satisfied by the branch that ships; `I19` governs whether the other is ever built.
+- **A mutation survived first and was fixed rather than hidden:** `ar_SY`→`ar` passed all 32 cases, because the per-article expected value is computed *through* the product's own formatter, so both sides moved together. The locale is now pinned once, independently, by asking Carbon for `ar_SY` directly — `ar` gives transliterated `نوفمبر`, `ar_SY` the Levantine `تشرين الثاني`. 13 mutations, all caught, including one Arabic article's `updated` removed (1 failed, 31 passed — the census really is per article and really reaches the Arabic half).
+
+- **Responsible:** closed; the version branch is owner decision `I19`
+- **Next action:** None. Do **not** build the version label without `I19` — there is no release identifier to put in it, and inventing one is what the standing assertion exists to prevent.
 
 ### `P03-D-06` — 03-D Documentation centre
 
-**Status: PARTIALLY IMPLEMENTED**
+**Status: VERIFIED COMPLETE**
 
 > **STRENGTHENED 2026-11-29.** The corpus-wide assertion named below exists and runs in the Unit
 > suite, so link checking is a standing control. What changed is its instrument, and the change was
@@ -4151,9 +4157,12 @@ it cannot drift silently the way a prose figure does.
 - **Actual behaviour:** Partly covered, and honestly scoped. DocumentationLibraryTest::every_related_id_names_a_real_article walks the whole corpus in both locales and fails on any dangling related id — and it runs in the Unit suite, which is a CI gate. platform-site-journeys.cjs crawls every internal href on the eleven public surfaces in both languages and resolves every in-page anchor (64 links / 32 anchors, 0 broken), but it is a manual tool — grep of .github/workflows/ci.yml finds no reference to it — and it covers one article per locale, not all 16. There is no checker for Markdown body links, and none is needed today: `grep -rn '](' resources/docs/` returns zero matches, so the corpus contains no body links at all.
 - **Implementation:** app/Support/Docs/DocumentationLibrary.php::related()
 - **Evidence:** tests/Unit/Platform/DocumentationLibraryTest.php::every_related_id_names_a_real_article; docs/development/phase-3/tools/platform-site-journeys.cjs lines 153-221; evidence/m7-platform-2026-11-15/journeys.json
-- **Gap:** The only link class present in the corpus is checked in CI; the browser crawl that would catch the rest is manual and samples one article per locale. If a body link is ever added, nothing checks it.
-- **Responsible:** phase 03 (unclosed)
-- **Next action:** Either run the journey crawl in CI or add a corpus-wide Markdown link assertion, so link checking is a standing control rather than a one-off run.
+- **Gap:** **CLOSED 2026-11-30 by the second route the next action itself offers.** A corpus-wide link assertion now stands in the **blocking Unit suite**, so link checking is a standing control rather than a one-off run — and it reads the **rendered DOM**, not the Markdown source, which is the only reading that works here (`Str::markdown` is GitHub-flavoured, so bare URLs, bare `www.host` and bare emails become real anchors a regex never sees). A 2026-11-29 session had already replaced the regexes with the renderer; this extended that instrument rather than starting over.
+- **The class that was modelled WRONGLY, and what it was blocking.** `/css/store-syria-ds.css`, `/favicon.ico`, `/robots.txt` and `/images/product-placeholder.png` — four files this application serves, all tracked — were **all refused, with the same sentence as `/images/no-such-image-xyzzy.png`**. `public/` is the document root, so an asset is served by the web server and the router knows nothing about it: resolving asset paths against the route table answers "no" for every asset there has ever been. The corpus has no image yet, so what this refused was **the first screenshot anybody adds to a help article**. **And its rejection fixture was passing for the wrong reason** — it expected "matches no static route" and got it because no asset path *can* be a route, so it would have survived the file check being deleted outright. Assets now resolve against `public/` **after** the route table, `realpath`-contained in both the literal and `%2e%2e` spellings, with `is_file()` so a directory is refused and a reason asserted disjoint from the page reason. **The ordering is measured, not tidy:** `livewire/livewire.js` and `livewire/livewire.min.js.map` look exactly like files, are served by the **router**, and have no file of that name under `public/` — asking the filesystem first would refuse them.
+- **What it does NOT cover, stated rather than implied:** no network check (there is no CI egress, and a 200 today says nothing about tomorrow); a fragment on a Blade page or inside a file is refused rather than trusted; the browser journey crawl stays manual, which the next action's own "EITHER … OR" permits; and `_category.md` bodies are never rendered, so they are not a link class.
+
+- **Responsible:** closed
+- **Next action:** None. The manual journey crawl remains available but is no longer load-bearing — the standing control is the Unit-suite assertion.
 
 ### `P03-D-07` — 03-D Documentation centre
 
