@@ -14,10 +14,24 @@ GAP-392 -- THE THEME-SETTING VALIDATOR'S SEPARATOR CLASS
   2. THE SOLIDUS ALONE            -- `[\\s/]` to `[/]`. Whitespace stops being a separator while the
      solidus starts being one. A test that only drives the new spellings passes this and tells you
      the OLD refusals were never pinned; the five whitespace rows in the provider are there for it.
+     THESE TWO ANCHORS WERE RE-POINTED ONCE. They first named the whole round-1 pattern, and round 2
+     replaced it -- so the harness reported "anchor appears 0 times -- NOT APPLIED, proves nothing",
+     which is the one job it exists for. They now name only the separator class, which is what they
+     were ever about.
   3. THE REASON STRING            -- the event-handler rule keeps refusing but under the tag rule's
      wording. "It was refused" is satisfied; "it was refused BY THIS RULE" is not. CLAUDE.md records
      that a refusal asserted without its reason is one of the ways these tests pass for the wrong
      reason, and this is the mutation that shows the difference.
+  9. THE TAG-INTERNALS SEGMENT    -- round 2 reverted: `[^>]*` cannot cross a `>`, so the eight
+     quoted-value spellings go back to being admitted.
+ 10. THE OLD BRANCH DROPPED       -- the union loses its second alternative, keeping only HTML5's
+     paired-quote model. The eight new spellings stay closed, but TWO values the old segment refused
+     become admitted, and one of them composes with a second printed setting into a live handler.
+     This is the mutation for "a fix must not remove an accidental safety", and the two rows pinned
+     at the end of `quotedAngleBracketProvider()` exist for it.
+ 11. THE FAIL-CLOSED LINE         -- `checkFreeText()` goes back to `=== 1`, so a value the engine
+     gives up on is ADMITTED. The union's nested alternation makes that reachable at ~24.5 KiB, well
+     under the 256 KiB value ceiling.
 
 GAP-391 -- THE LANDING-PAGE WRITE ROUTES
 
@@ -70,16 +84,16 @@ MUTATIONS = [
     Mutation(
         name='1. GAP-392: the separator class reverted to whitespace only',
         path=VALIDATOR,
-        old="'~<[a-z][^>]*[\\s/]on[a-z]+\\s*=~i'",
-        new="'~<[a-z][^>]*\\son[a-z]+\\s*=~i'",
+        old=")[\\s/]on[a-z]+\\s*=~i'",
+        new=")\\son[a-z]+\\s*=~i'",
         test_file=VALIDATOR_TEST,
         filter='test_every_separator_html5_accepts_before_an_attribute_name_is_refused',
     ),
     Mutation(
         name='2. GAP-392: the separator class narrowed to the solidus alone',
         path=VALIDATOR,
-        old="'~<[a-z][^>]*[\\s/]on[a-z]+\\s*=~i'",
-        new="'~<[a-z][^>]*[/]on[a-z]+\\s*=~i'",
+        old=")[\\s/]on[a-z]+\\s*=~i'",
+        new=")[/]on[a-z]+\\s*=~i'",
         test_file=VALIDATOR_TEST,
         filter='test_every_separator_html5_accepts_before_an_attribute_name_is_refused',
     ),
@@ -90,6 +104,30 @@ MUTATIONS = [
         new="=> 'contains an HTML tag that can execute or exfiltrate',",
         test_file=VALIDATOR_TEST,
         filter='test_every_separator_html5_accepts_before_an_attribute_name_is_refused',
+    ),
+    Mutation(
+        name='9. GAP-392 r2: the tag-internals segment reverted to `[^>]*`',
+        path=VALIDATOR,
+        old='\'~<[a-z](?:(?:[^>"\\x27]|"[^"]*"|\\x27[^\\x27]*\\x27)*|[^>]*)[\\s/]on[a-z]+\\s*=~i\'',
+        new="'~<[a-z][^>]*[\\s/]on[a-z]+\\s*=~i'",
+        test_file=VALIDATOR_TEST,
+        filter='test_a_handler_behind_a_quoted_angle_bracket_is_refused',
+    ),
+    Mutation(
+        name='10. GAP-392 r2: the OLD branch dropped from the union (an accidental refusal removed)',
+        path=VALIDATOR,
+        old='(?:(?:[^>"\\x27]|"[^"]*"|\\x27[^\\x27]*\\x27)*|[^>]*)',
+        new='(?:[^>"\\x27]|"[^"]*"|\\x27[^\\x27]*\\x27)*',
+        test_file=VALIDATOR_TEST,
+        filter='test_a_handler_behind_a_quoted_angle_bracket_is_refused',
+    ),
+    Mutation(
+        name='11. GAP-392 r2: checkFreeText() stops failing closed on a PCRE error',
+        path=VALIDATOR,
+        old='\n            if ($matched === false) {\n                return self::ENGINE_GAVE_UP;\n            }\n',
+        new='',
+        test_file=VALIDATOR_TEST,
+        filter='test_a_value_the_engine_cannot_judge_is_refused_rather_than_admitted',
     ),
     Mutation(
         name='4. GAP-391: `POST landingpage` loses its manifest key',

@@ -61,6 +61,27 @@ if (trim((string) $probe) !== 'ok') {
  * The positions covered: after the tag name, after a QUOTED attribute value, after a valueless
  * attribute, and after an UNQUOTED attribute value (the one that is not a separator). The controls
  * at the end are characters that look like separators and are not.
+ *
+ * SECOND ROUND (the `>`-inside-a-quoted-value shape). The rule's tag-internals segment was `[^>]*`,
+ * which cannot cross a `>` -- and HTML5 permits `>` INSIDE A QUOTED ATTRIBUTE VALUE, because
+ * attribute-value-(double|single)-quoted consumes everything up to the matching quote. So a tag
+ * carrying `alt=">"` put the event handler beyond the reach of a rule that stops at the first `>`.
+ * Only a quoted value can do this: in attribute-value-unquoted a `>` ENDS the tag, and that row is
+ * in the table as a control.
+ *
+ * The second-round rows below therefore cover: a `>` in a double- and a single-quoted value; a
+ * quoted `>` followed by a solidus rather than a space; two such values in one tag; a quoted value
+ * holding the OTHER quote character as text; and a tag outside the refused-tag list. The controls
+ * are the shapes that look identical and are inert -- the handler written INSIDE the quoted value,
+ * an UNBALANCED quote, and the unquoted `>` that closes the tag.
+ *
+ * `<body>` IS NOT IN THIS TABLE AND CANNOT BE. The harness parses each string with
+ * `div.innerHTML`, and in that insertion mode the parser DROPS `<body>` entirely -- measured: the
+ * row came back with no element at all, and the self-test refused the run rather than reading that
+ * as "no handler, therefore safe". `<body/onload=...>` stays in
+ * `ThemeSettingValidatorTest::separatorSpellingProvider()`, where the question is only whether the
+ * RULE refuses the string; `<div>` and `<a>` carry the browser half here, with their own handlers,
+ * which is why the detector asks about any `on<letters>` attribute rather than `onerror` alone.
  */
 $rows = [
     ['name' => 'space after a value',      'markup' => '<img src=q onerror=f(1)>',    'expected' => true],
@@ -85,6 +106,35 @@ $rows = [
     ['name' => 'NUL',                      'markup' => "<img src=q\x00onerror=f(1)>", 'expected' => false],
     ['name' => 'a letter (no separator)',  'markup' => '<imgonerror=f(1)>',           'expected' => false],
     ['name' => 'comma',                    'markup' => '<img src=q,onerror=f(1)>',    'expected' => false],
+
+    // ---- second round: a `>` inside a QUOTED attribute value ------------------------------
+    ['name' => 'gt in "value", space',     'markup' => '<img alt=">" onerror=f(1)>',          'expected' => true],
+    ['name' => "gt in 'value', space",     'markup' => "<img alt='>' onerror=f(1)>",          'expected' => true],
+    ['name' => 'gt in "value", solidus',   'markup' => '<img alt=">"/onerror=f(1)>',          'expected' => true],
+    ['name' => 'gt in two "values"',       'markup' => '<img alt=">" title=">" onerror=f(1)>', 'expected' => true],
+    ['name' => 'gt in "value" w/ apost',   'markup' => '<img alt="it\'s > here" onerror=f(1)>', 'expected' => true],
+    ['name' => 'gt in "value" on div',     'markup' => '<div alt=">" onmouseover=f(1)>x</div>', 'expected' => true],
+    ['name' => 'gt in "value" on anchor',  'markup' => '<a alt=">" onfocus=f(1) href=#>x</a>', 'expected' => true],
+    ['name' => 'gt in "value", capitals',  'markup' => '<IMG ALT=">" ONERROR=f(1)>',          'expected' => true],
+
+    // NOT live. Each looks like the rows above and builds no handler.
+    ['name' => 'handler inside "value"',   'markup' => '<img alt=" onerror=f(1)">',           'expected' => false],
+    ['name' => 'unbalanced quote',         'markup' => '<img alt=" onerror=f(1)>',            'expected' => false],
+    ['name' => 'gt unquoted closes tag',   'markup' => '<img alt=> onerror=f(1)>',            'expected' => false],
+
+    /*
+     * ---- THE COST SIDE. Copy a merchant could plausibly write. None of it builds a handler, so
+     * none of it may be refused: a rule that eats ordinary prose is its own defect, and that is the
+     * S-09 failure mode `ThemeSettingValidator`'s docblock exists to avoid. A refusal here FAILS the
+     * run, exactly as a live-and-admitted row does. The last two are the rows that made the
+     * tolerant `"[^"]*"?` form unusable.
+     */
+    ['name' => 'LEGIT anchor + path',      'markup' => '<a href="/catalog">Catalog</a>',        'expected' => false, 'legit' => true],
+    ['name' => 'LEGIT logo img',           'markup' => '<img src="/uploads/logo.png" alt="Our shop">', 'expected' => false, 'legit' => true],
+    ['name' => 'LEGIT legacy bold',        'markup' => '<p>Legacy <b>HTML</b> already stored</p>', 'expected' => false, 'legit' => true],
+    ['name' => 'LEGIT comparison ops',     'markup' => 'Sizes < 10 and > 2 available',          'expected' => false, 'legit' => true],
+    ['name' => 'LEGIT anchor then on=',    'markup' => '<a href="/x">x one = 1</a>',            'expected' => false, 'legit' => true],
+    ['name' => 'LEGIT quoted then on=',    'markup' => '<a href="/x">see "notes" online = yes</a>', 'expected' => false, 'legit' => true],
 ];
 
 $payload = json_encode(array_map(static fn (array $r) => $r['markup'], $rows), JSON_UNESCAPED_SLASHES);
@@ -108,10 +158,17 @@ const { chromium } = require('playwright');
             const host = document.createElement('div');
             host.innerHTML = h;
             const el = host.querySelector('*');
+            // ANY event-handler content attribute, not just `onerror`: the rule is about the
+            // attribute NAME shape `on<letters>`, and the tags below carry different handlers.
+            // `typeof el[name] === 'function'` is the proof the browser COMPILED it into one,
+            // which a mere `hasAttribute` would not establish.
+            const live = el
+                ? Array.from(el.attributes).filter(a => /^on[a-z]+$/.test(a.name) && typeof el[a.name] === 'function')
+                : [];
             return {
                 tag: el ? el.tagName.toLowerCase() : null,
                 attributes: el ? Array.from(el.attributes).map(a => a.name) : [],
-                handler: !!(el && typeof el.onerror === 'function'),
+                handler: live.length > 0,
             };
         }, html);
 
@@ -162,6 +219,8 @@ printf("%-24s  %-18s  %-10s  %-10s  %s\n", 'CANDIDATE', 'BROWSER TAG', 'FIRES', 
 
 $controlFailures = [];
 $admittedAndLive = [];
+$refusedLegitimate = [];
+$refusedButInert = [];
 
 foreach ($rows as $i => $row) {
     $browser = $measured[$i];
@@ -183,6 +242,16 @@ foreach ($rows as $i => $row) {
     if ($fires && ! $refused) {
         $admittedAndLive[] = $row['name'];
     }
+
+    if (! $fires && $refused) {
+        // The COST of the rule: a refusal of something the browser does not execute. Harmless for a
+        // deliberate control, a defect for copy a merchant could write -- hence the two buckets.
+        if ($row['legit'] ?? false) {
+            $refusedLegitimate[] = $row['name'];
+        } else {
+            $refusedButInert[] = $row['name'];
+        }
+    }
 }
 
 echo "\n";
@@ -193,12 +262,22 @@ if ($controlFailures !== []) {
     exit(4);
 }
 
+printf("refused but INERT (the rule's cost, not a defect): %d%s\n",
+    count($refusedButInert), $refusedButInert === [] ? '' : ' -- ' . implode(', ', $refusedButInert));
+
 if ($admittedAndLive !== []) {
-    fwrite(STDERR, 'SEPARATOR SPELLINGS THE BROWSER EXECUTES AND THE RULE ADMITS: '
+    fwrite(STDERR, 'SPELLINGS THE BROWSER EXECUTES AND THE RULE ADMITS: '
         . implode(', ', $admittedAndLive) . "\n");
     exit(1);
 }
 
-echo "Every separator spelling this browser treats as one is refused by the rule, and every "
-    . "spelling it does not is left alone.\n";
+if ($refusedLegitimate !== []) {
+    fwrite(STDERR, "THE RULE REFUSES COPY A MERCHANT COULD WRITE, which is its own defect and the "
+        . "S-09 failure mode this validator exists to avoid:\n  " . implode("\n  ", $refusedLegitimate)
+        . "\nNarrow the rule, or move the row out of the legitimate set WITH A REASON.\n");
+    exit(1);
+}
+
+echo "\nEvery spelling this browser executes is refused, no copy in the legitimate set is refused, "
+    . "and the rows the rule over-refuses are listed above rather than claimed absent.\n";
 exit(0);

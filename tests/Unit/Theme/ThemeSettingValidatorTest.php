@@ -455,6 +455,158 @@ class ThemeSettingValidatorTest extends TestCase
         $this->assertStringContainsString('NUL byte', $v->errors()['footer_description'] ?? '');
     }
 
+    /* ============================================ GAP-392 round 2: the tag-internals segment */
+
+    /**
+     * GAP-392 ROUND 2 — A `>` INSIDE A QUOTED ATTRIBUTE VALUE PUT THE HANDLER OUT OF REACH.
+     *
+     * The separator fix closed the character BEFORE `on`. It said nothing about the segment that
+     * walks the rest of the tag, which was `[^>]*` — and `[^>]*` cannot cross a `>`, while HTML5
+     * **can**: attribute-value-double-quoted and -single-quoted consume everything up to the
+     * matching quote, `>` included. So a tag carrying `alt=">"` moved its event handler past the
+     * point the rule stopped looking. Only a QUOTED value can do this; in
+     * attribute-value-unquoted a `>` ends the tag, and that shape is a control below.
+     *
+     * MEASURED IN THE SAME BROWSER PROBE, extended rather than replaced
+     * (`tests/Support/Security/bin/verify-attribute-separators-in-chromium.php`, which reads the
+     * rule out of the live constant and refuses to report when its own expectations are wrong): of
+     * the spellings Chromium gives a live `on…` handler, the post-separator rule admitted **eight**,
+     * every one of them this shape. The probe refuted one of my expectations again — `<body …>` is
+     * DROPPED by the parser inside a `div`, so it is not measurable there and `<div>` and `<a>` carry
+     * that half of the table instead.
+     *
+     * THE FIX IS A UNION, NOT A REPLACEMENT, and that is the whole of the design. The segment is now
+     * `(?:(?:[^>"']|"[^"]*"|'[^']*')*|[^>]*)`: the first branch models the tag as HTML5 does (plain
+     * characters, or a properly PAIRED quoted run that may contain `>`), and the second is the OLD
+     * segment, kept verbatim. Measured on a corpus of eleven live and twelve legitimate values, the
+     * union refuses everything the old rule refused **plus** the eight new spellings, and admits
+     * every legitimate value the old rule admitted — a strict superset of refusals, no behaviour
+     * removed.
+     *
+     * WHY THE SECOND BRANCH IS NOT REDUNDANT, measured rather than argued. With only the first
+     * branch, two values the old rule refused became admitted: an UNBALANCED quote
+     * (`<img alt=" onerror=f(1)>`) and a handler written INSIDE a quoted value
+     * (`<img alt=" onerror=f(1)">`). Both are inert on their own — and the unbalanced one is not
+     * inert in company: measured in a browser, a stored value ending in an unbalanced quote swallows
+     * the markup after it, so if a SECOND printed value supplies `" onerror=…>` the two compose into
+     * a live handler, and that second value contains no `<` so no rule here would refuse it. Dropping
+     * an accidental refusal is how a fix removes a control nobody wrote down, so the old branch stays.
+     *
+     * AND THE TOLERANT FORM WAS REJECTED ON A MEASUREMENT, not on taste. Allowing an unterminated
+     * quoted run (`"[^"]*"?`) also keeps the unbalanced refusal, and it lets the scan leave the tag
+     * through a lone quote and run on into prose: `<a href="/x">x one = 1</a>` is then REFUSED,
+     * which is ordinary merchant copy. The union has no such case.
+     */
+    #[Test]
+    #[DataProvider('quotedAngleBracketProvider')]
+    public function test_a_handler_behind_a_quoted_angle_bracket_is_refused(string $value, string $shape): void
+    {
+        $v = new ThemeSettingValidator();
+
+        $this->assertSame([], $v->validate('stylique', ['footer_description' => $value]),
+            "An inline event handler behind {$shape} was ACCEPTED: " . var_export($value, true));
+
+        $this->assertStringContainsString(
+            'inline event handler',
+            $v->errors()['footer_description'] ?? '',
+            "The value was refused, but NOT by the event-handler rule ({$shape}). A refusal from the "
+            . 'tag list or the scheme rule would satisfy a "was it refused" assertion while this '
+            . 'segment stayed blind.'
+        );
+    }
+
+    /** @return array<string, array{0: string, 1: string}> */
+    public static function quotedAngleBracketProvider(): array
+    {
+        return [
+            'gt in a "value"'            => ['<img alt=">" onerror=f(1)>', 'a > inside a double-quoted value'],
+            "gt in a 'value'"           => ["<img alt='>' onerror=f(1)>", 'a > inside a single-quoted value'],
+            'gt in a "value", solidus'  => ['<img alt=">"/onerror=f(1)>', 'a > inside a quoted value, then a solidus'],
+            'gt in two "values"'        => ['<img alt=">" title=">" onerror=f(1)>', 'a > inside each of two quoted values'],
+            'gt in a "value" w/ apost'  => ['<img alt="it\'s > here" onerror=f(1)>', 'a > inside a double-quoted value holding an apostrophe'],
+            'gt in a "value" on div'    => ['<div alt=">" onmouseover=f(1)>text</div>', 'a > inside a quoted value on a container tag'],
+            'gt in a "value" on anchor' => ['<a alt=">" onfocus=f(1) href=#>go</a>', 'a > inside a quoted value on an anchor'],
+            'gt in a "value", capitals' => ['<IMG ALT=">" ONERROR=f(1)>', 'a > inside a quoted value, tag and handler in capitals'],
+
+            /*
+             * THE TWO THE OLD SEGMENT ALREADY REFUSED, pinned here so the union's "removes nothing"
+             * property is asserted and not just claimed. Both are inert in isolation; the first
+             * composes with a second printed value (see the docblock above), and the second is simply
+             * not shop copy, so neither refusal is worth trading away.
+             */
+            'an unbalanced quote'       => ['<img alt=" onerror=f(1)>', 'an unbalanced quote before the handler'],
+            'handler inside a "value"'  => ['<img alt=" onerror=f(1)">', 'a handler written inside a quoted value'],
+        ];
+    }
+
+    /**
+     * BOTH DIRECTIONS. The costly half of a widened refusal rule is the copy it starts eating, and
+     * the two rows at the end are the ones the rejected tolerant form refused — so this table is
+     * also the record of why the union was chosen.
+     */
+    #[Test]
+    public function test_the_quoted_value_fix_does_not_refuse_ordinary_copy(): void
+    {
+        foreach ([
+            '<a href="/x">x one = 1</a>',
+            '<a title="a" href="b">x one = 1</a>',
+            '<a href="/x">see "notes" online = yes</a>',
+            '<b>He said "hi"</b> x one = 1',
+            '<img src="/uploads/logo.png" alt="Our shop">',
+            '<p>Legacy <b>HTML</b> already stored</p>',
+            '<img alt=> one = 1',
+            'Sizes < 10 and > 2 available',
+        ] as $copy) {
+            $v = new ThemeSettingValidator();
+
+            $this->assertSame(['footer_description' => $copy], $v->validate('stylique', ['footer_description' => $copy]),
+                "Legitimate copy was refused: {$copy}. Refused reason: " . json_encode($v->errors()));
+        }
+    }
+
+    /**
+     * THE FAIL-OPEN THE UNION INTRODUCED, AND THE LINE THAT CLOSES IT.
+     *
+     * `preg_match()` returns **`false`** — not 0 — when PCRE gives up, and `checkFreeText()` compared
+     * `=== 1`, so a value the engine could not judge was ADMITTED. The union's nested alternation
+     * reaches `PREG_JIT_STACKLIMIT_ERROR` at about **24.5 KiB** of quote-dense text inside one tag
+     * (binary-searched: 8,185 `"q"` groups error, 8,184 do not), which is well under
+     * `ThemePayload::MAX_VALUE_BYTES` of 256 KiB and so reachable by a posted value. The old segment
+     * returned 1 for the same inputs, and I found no input that makes any of the eight pre-existing
+     * patterns error — so this is a hole the fix opened, not one it inherited, and closing it is part
+     * of the fix rather than an unrelated hardening.
+     *
+     * The reason is read from the class, not copied: a duplicated literal would keep reading
+     * "refused" after the production string changed, which is why
+     * `App\Http\Middleware\XSS::STRIPPED_SUBSTRINGS` is a constant too.
+     */
+    #[Test]
+    public function test_a_value_the_engine_cannot_judge_is_refused_rather_than_admitted(): void
+    {
+        $value = '<a ' . str_repeat('"q"', 8185) . ' onx=';
+
+        $this->assertLessThan(\App\Support\Theme\ThemePayload::MAX_VALUE_BYTES, strlen($value),
+            'PREMISE: the value is over the byte ceiling, so it would be refused for its SIZE and '
+            . 'this case would never reach the markup rules at all.');
+
+        $this->assertFalse(@preg_match('~<[a-z](?:(?:[^>"\x27]|"[^"]*"|\x27[^\x27]*\x27)*|[^>]*)[\s/]on[a-z]+\s*=~i', $value),
+            'PREMISE: the engine no longer gives up on this value, so this case is not exercising '
+            . 'the fail-closed path. Re-measure the threshold.');
+
+        $v = new ThemeSettingValidator();
+
+        $this->assertSame([], $v->validate('stylique', ['footer_description' => $value]),
+            'A value the expression engine could not judge was ACCEPTED. `preg_match()` returns '
+            . 'false on a PCRE error, and a `=== 1` comparison reads that as "no markup found".');
+
+        $this->assertStringContainsString(
+            ThemeSettingValidator::ENGINE_GAVE_UP,
+            $v->errors()['footer_description'] ?? '',
+            'The value was refused, but not for the engine reason, so the fail-closed path is not '
+            . 'what refused it.'
+        );
+    }
+
     /**
      * REGRESSION PIN for the image-filename defect: the stored path rule is what makes slugging the
      * upload filename necessary, so it must keep refusing a raw one.
