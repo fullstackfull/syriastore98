@@ -297,7 +297,14 @@ final class MerchantAnalyticsFigures
                 self::ltr(number_format($orders)),
                 $period,
                 [],
-                [__('Orders placed in this period, whatever their payment status. It is not a money figure and does not exclude orders later cancelled or refunded.')],
+                /*
+                 * ANA-007(h). ONE DEFINITION OF `Orders` FOR THE TWO SCREENS. This sentence was a
+                 * literal here while the sales report's identically named tile had none; it now
+                 * lives in `ReportFigureNote` and both read it, so the two cannot drift and
+                 * `ReportFigureNoteIsTheOnlySourceTest` refuses a third copy. The words are
+                 * unchanged, so no figure and no translation moves.
+                 */
+                [\App\Support\Reports\ReportFigureNote::ordersPlaced()],
             ),
             'visits' => CaveatedFigure::of(
                 self::ltr(number_format($visits)),

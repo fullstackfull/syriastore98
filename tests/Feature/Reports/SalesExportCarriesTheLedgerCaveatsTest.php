@@ -193,7 +193,18 @@ final class SalesExportCarriesTheLedgerCaveatsTest extends SecurityTestCase
         );
     }
 
-    /** With no tile at all the cell is the row's statement alone, unchanged from before. */
+    /**
+     * With no tile at all the cell is the row's OWN disclosure: the plural precision statement and
+     * the six per-column definitions, and NOTHING about payments received.
+     *
+     * CHANGED BY P05-15(1), AND THE CHANGE IS THE POINT. This case used to assert the cell was
+     * `moneyRowHint()` verbatim -- the plural sentence ALONE -- which was true and was the defect:
+     * the file carried none of the six definitions its screen prints, whether or not the ledger
+     * answered. The definitions do not depend on the ledger, so a null tile cannot be a reason to
+     * drop them; what a null must still suppress is the collected FIGURE, which is "the question
+     * cannot be asked" and not zero. Both halves are asserted here, and the identity is kept
+     * against the single source so a handler still cannot compose its own cell.
+     */
     #[\PHPUnit\Framework\Attributes\DataProvider('exports')]
     public function test_with_no_ledger_tile_the_cell_is_the_rows_statement_verbatim(string $sessionKey, string $uri): void
     {
@@ -204,8 +215,26 @@ final class SalesExportCarriesTheLedgerCaveatsTest extends SecurityTestCase
 
         $note = (string) $this->payloadNote($merchant, $uri);
 
-        $this->assertSame(ReportFigureNote::moneyRowHint(), $note,
-            $uri . ': with no figure to disclose, the cell must say exactly what it said before');
+        $this->assertSame(ReportFigureNote::salesRowHint(null), $note,
+            $uri . ': with no figure to disclose, the cell must be the single source\'s own null '
+            . 'composition rather than anything a handler assembled');
+
+        $this->assertStringContainsString(
+            $this->plain(MetricCaveat::message(MetricCaveat::MONEY_FLOAT_PRECISION)),
+            $this->plain($note),
+            $uri . ': the row\'s own precision statement is gone'
+        );
+
+        $this->assertStringContainsString(
+            $this->plain(ReportFigureNote::orderValue()),
+            $this->plain($note),
+            $uri . ': a null ledger tile dropped the definitions of the six money columns, which do '
+            . 'not depend on the ledger at all'
+        );
+
+        $this->assertStringNotContainsString('payment ledger:', $note,
+            $uri . ': a null tile is "the question cannot be asked", so the file must state no '
+            . 'collected figure at all -- not zero, and not a stale one');
     }
 
     /**

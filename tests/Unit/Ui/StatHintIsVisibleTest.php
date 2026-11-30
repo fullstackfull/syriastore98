@@ -504,7 +504,19 @@ class StatHintIsVisibleTest extends TestCase
         // Pinned by `AnalyticsTilesCarryTheirCaveatsTest` (which enumerates each tile's caveats at
         // run time rather than listing sentences) and
         // `DashboardOrderValueStatesItsPrecisionTest`.
-        $this->assertCount(21, $hits,
+        // 21 -> 22 [ANA-007(h) / P05-15]: `reports/_sales_stats` gains a hint on `Orders`, the last
+        // tile on that card without one. GAP-217 measured it and deliberately did NOT add it --
+        // "`Orders` on that card still has no hint; it is a COUNT, so no money caveat applies, and
+        // giving it a DEFINITION is recorded in GAP-217 rather than slipped in here, because it
+        // would move this number again" -- and ANA-007(h) is the row that asks for it: the
+        // identically named `/analytics` tile HAS a definition, so the same word named the same
+        // quantity, defined on one screen and undefined on the other. The sentence is
+        // `MerchantAnalyticsFigures`' own, moved to `ReportFigureNote` and now read from there by
+        // BOTH screens and by the two sales exports, so there is one definition of `Orders` rather
+        // than two literals that can drift; `ReportFigureNoteIsTheOnlySourceTest` refuses a third
+        // copy. Still a COUNT, so it carries no money caveat -- the hint is a definition only.
+        // The file count stays at ten because `_sales_stats` already had hints.
+        $this->assertCount(22, $hits,
             "x-ss.stat hint count moved. Found:\n  " . implode("\n  ", $hits));
 
         $this->assertCount(10, array_unique($hits),
