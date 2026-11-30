@@ -4354,10 +4354,13 @@ a.ss-setup__item:focus-visible {
    (`custom-color.css`) but `custom.css` never paints its ink from this token, so overriding it
    would be re-pointing a declaration that does not exist.
 
-   DARK ONLY. In light mode `--ss-on-brand` is already `#ffffff` at 6.42:1 on the shipped brand, so
-   there is nothing to repair and an unconfined rule would change an appearance that measures clean.
-   The light-mode gap that remains is a DIFFERENT one and is recorded, not fixed, in
-   `docs/development/phase-6/evidence/d25-p0516-shared-chrome-2026-11-30/README.md`. */
+   THIS RULE IS DARK ONLY, AND THE PARAGRAPH THAT USED TO STAND HERE WAS WRONG ABOUT WHY.
+   It read: "In light mode `--ss-on-brand` is already `#ffffff` at 6.42:1 on the shipped brand, so
+   there is nothing to repair." The 6.42:1 is correct and the conclusion was not -- 6.42:1 is white
+   on THE SHIPPED BRAND, and light chrome paints that white on whatever brand the merchant chose.
+   On `theme-2` it is 2.19:1. The owner authorised the extension on 2026-11-30 and the LIGHT rule
+   is the next block down; this one is left exactly as it was written so the dark appearance is
+   byte-for-byte what the first run measured. */
 [data-ss-theme="dark"] .dash-sidebar .dash-navbar > .dash-item.active > .dash-link,
 [data-ss-theme="dark"] .dash-sidebar .dash-navbar > .dash-item:hover > .dash-link,
 [data-ss-theme="dark"] .dash-sidebar .dash-navbar > .dash-item:focus > .dash-link,
@@ -4365,6 +4368,90 @@ a.ss-setup__item:focus-visible {
 [data-ss-theme="dark"] .dash-content .list-group-item-action.active,
 [data-ss-theme="dark"] .btn-primary {
     --ss-on-brand: var(--ss-onbrand, #ffffff);
+}
+
+/* =================================================================================================
+   D-25, LIGHT MODE -- THE SAME SIX SELECTORS, THE SAME TOKEN, THE OTHER APPEARANCE.
+   =================================================================================================
+
+   OWNER DECISION, 2026-11-30, extending the batch-six `D-25` ruling above: "Extend the re-point to
+   light mode now. Point the light-mode host-chrome selectors at the same per-merchant ink the dark
+   fix now uses. Merchants on those four presets get legible sidebar and tab-rail text instead of
+   2.19-3.66:1; merchants on the other six see no change, because the script already picks white
+   for them."
+
+   THE FOUR, computed over the brands parsed from `public/assets/css/style.css` -- white on the
+   merchant's own brand, which is what light chrome painted:
+
+       theme-2  #75c251   2.19:1          theme-3  #10B77F   2.59:1
+       theme-8  #c0a145   2.49:1          theme-6  #008ecc   3.66:1
+
+   The other six presets and the platform default `#335da8` (6.42:1) already clear AA with white.
+
+   AND THEY CANNOT BE MADE WORSE BY THIS, WHICH IS A PROOF AND NOT SIX MEASUREMENTS. The script
+   returns whichever of `#ffffff` and `#11181c` has the HIGHER measured ratio, and the two are equal
+   at 4.23:1 -- below AA. So any brand white already cleared at 4.5:1 or better lies on white's side
+   of that crossover and the script returns white for it: the identical value, unchanged.
+   `SharedChromeBrandInkContrastTest::test_the_script_rule_cannot_move_a_brand_that_white_already_cleared`
+   is that proof, and it is the test to read before widening the script's near-black candidate.
+
+   `[data-ss-admin]`, NOT `[data-ss-theme="light"]`, AND THE OBVIOUS SPELLING WOULD HAVE BEEN INERT.
+   MEASURED: `data-ss-theme` is set only in dark mode and reads `null` in light -- every light cell
+   of this slice's committed `READINGS.txt` records `theme=null`. `layouts/app.blade.php` records the
+   same thing in prose where it explains why `data-ss-admin` exists at all. A light rule hung on
+   `[data-ss-theme="light"]` parses, satisfies a source census, and paints nothing.
+
+   SO THIS RULE IS APPEARANCE-NEUTRAL AND ALSO COVERS DARK, WHICH IS DELIBERATE RATHER THAN SLOPPY.
+   It carries the identical value, so the overlap has one answer, and the dark rule above is left
+   byte-for-byte as the first run measured it. Neither is redundant: `[data-ss-theme="dark"]` reaches
+   a dark page that is not the admin shell, and this one reaches a light page that is.
+
+   AND `[data-ss-admin]` IS WHAT KEEPS THIS OFF THE STOREFRONT. `store-syria-ds.css` is also loaded
+   by `front_end/layouts/app.blade.php` and `layouts/guest.blade.php`, and NEITHER carries the
+   attribute -- so an unconfined rule here would change the ink on a storefront `.btn-primary` whose
+   ground this slice has never measured. `test_no_re_point_reaches_outside_the_admin_shell_or_a_dark_scope`
+   is the ratchet. */
+[data-ss-admin] .dash-sidebar .dash-navbar > .dash-item.active > .dash-link,
+[data-ss-admin] .dash-sidebar .dash-navbar > .dash-item:hover > .dash-link,
+[data-ss-admin] .dash-sidebar .dash-navbar > .dash-item:focus > .dash-link,
+[data-ss-admin] .dash-content .list-group-item.active,
+[data-ss-admin] .dash-content .list-group-item-action.active,
+[data-ss-admin] .btn-primary {
+    --ss-on-brand: var(--ss-onbrand, #ffffff);
+}
+
+/* AND THE ONE FAMILY WHERE THE RE-POINT ABOVE WOULD HAVE BEEN DECLARED AND INERT.
+   =================================================================================================
+
+   The sidebar families and `.btn-primary` take their ink from `public/css/custom.css` as
+   `color: var(--ss-on-brand, #fff)` on an UNCONFINED `body ...` prelude, so they read the re-point
+   in both appearances and nothing more is needed for them.
+
+   THE TAB RAIL DOES NOT. In LIGHT mode `a.list-group-item.active` is inked by Bootstrap from its
+   own token -- `.list-group { --bs-list-group-active-color: #ffffff }`, read by
+   `.list-group-item.active { color: var(--bs-list-group-active-color) }` in
+   `public/assets/css/style.css` -- which never looks at `--ss-on-brand`. The design system's own
+   `color: var(--ss-on-brand, #fff)` arm for this element exists, about 200 lines up this file, and
+   is `[data-ss-theme="dark"]`-confined.
+
+   IT COULD NOT BE WIDENED WHERE IT STANDS. That arm sits inside the `P2.5-WAVE-31` span, and
+   `DarkPageSurfaceTest::test_every_dark_arm_is_confined_to_the_page_and_cannot_reach_a_modal`
+   requires every selector in that span to begin `[data-ss-theme="dark"] .dash-content` -- correctly,
+   because a dark arm written wider repaints the host's deliberately-WHITE modals. So the light arm
+   is a NEW rule outside the span rather than an edit to that one. It is appearance-neutral for the
+   same reason as the re-point above, and in dark it restates the identical declaration, so the dark
+   appearance is unchanged there too.
+
+   (0,3,0) BEATS BOOTSTRAP'S (0,2,0), so no `!important` is needed and none is used -- the same
+   reason the re-point is a custom property rather than a `color` declaration everywhere else.
+
+   `test_every_family_takes_its_ink_from_the_token_in_both_appearances` is the guard: it refuses a
+   re-point that no sheet reads in the appearance being repaired, which is exactly the failure this
+   block exists to prevent -- the same shape as the `min-block-size` on an inline anchor and the
+   `display: grid` under the host's `!important` ID rule that this file already records. */
+[data-ss-admin] .dash-content .list-group-item.active,
+[data-ss-admin] .dash-content .list-group-item-action.active {
+    color: var(--ss-on-brand, #fff);
 }
 
 /* ---- P2.5-WAVE-29: and the summary tables that only need to FIT -----------------------------

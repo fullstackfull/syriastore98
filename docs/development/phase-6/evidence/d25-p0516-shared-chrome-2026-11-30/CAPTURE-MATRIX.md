@@ -5,8 +5,15 @@ on every run**, asserted per cell rather than assumed: both harnesses count `.ph
 `#phpdebugbar` roots in the document and treat a non-zero count as a **premise failure**, so a run
 taken on a debug-on instance cannot quietly add findings. Every cell reported `debugbar=0`.
 
+**This directory now holds TWO arms of the same decision.** The first is `D-25` in **dark** mode plus
+the three `P05-16` tap targets (§2, §3). The second, added later the same day on the owner's
+instruction *"Extend the re-point to light mode now"*, is `D-25` in **light** mode (§2A). §2A also
+records where that instruction's own figures and this directory's measurements disagree, and why. They are
+kept in one directory because they repair one defect through one mechanism; §2A says exactly which
+captures belong to which arm.
+
 > **OWNER VISUAL ACCEPTANCE HAS NOT OCCURRED.** This file says what each capture is. It records no
-> acceptance of any of them.
+> acceptance of any of them. That is true of both arms.
 
 ---
 
@@ -76,6 +83,116 @@ of a given theme in both languages and for both principals:
 the same fill in all 20 light cells. The only light-mode difference in any capture is the three
 raised targets, which the owner's decision asks for in both themes.
 
+> **AND "UNCHANGED" WAS NOT THE SAME THING AS "CORRECT", WHICH IS WHY THERE IS A §2A.** These twenty
+> light cells are all on the platform default `#335da8`, where the ink is white at 6.42:1 — so the
+> light figures above are right about this fixture and say nothing about a merchant on another brand.
+> Light chrome painted a flat `#ffffff` on **whatever** brand the merchant chose, which is 2.19:1 on
+> `theme-2`. The first arm recorded that as a finding and did not fix it; §2A is the fix and its
+> evidence.
+
+---
+
+## 2A. The light-mode arm — `before/light-extension/` and `after/light-extension/`, 24 frames each
+
+**THE SECOND ARM, AND ITS CAPTURES ARE SUPPOSED TO BE IDENTICAL.** The fixture's merchant is on the
+platform default `#335da8`, where white already wins, so the owner's third condition is that this
+brand does **not** move. All **24 frames are byte-identical between `before/` and `after/`** —
+verified with `cmp`, 24 identical, 0 differing. A pair that looks the same is the evidence **for**
+that condition, not a failed demonstration of the repair.
+
+**SO THE REPAIR ITSELF IS SHOWN BY A PROBE, NOT BY A PICTURE.** `verify-light-repoint.cjs` reads each
+family's ink and the `--ss-on-brand` it resolves, then sets `--ss-onbrand` on `<html>` to a sentinel
+`rgb(1, 2, 3)` and asks whether the ink **follows**. A family that follows is wired to the
+per-merchant ink; one that does not is painting a literal, which is the defect. This is the only part
+of a non-default merchant's screen this project can observe rather than compute.
+
+| arm | light cells following `--ss-onbrand` | dark cells following | family readings | cells refused |
+|---|---|---|---|---|
+| `before` (tree at `d93525831`) | **0 of 22** | 22 of 22 | 44 | 0 |
+| `after` | **22 of 22** | 22 of 22 | 44 | 0 |
+
+In the `before` arm every light reading says *"and the re-point did NOT reach this element"* — the
+probe distinguishes "the re-point did not reach" from "the ink does not read the token", because they
+are different defects. In the `after` arm all 44 follow.
+
+**Ink and fill, every cell, both arms, both appearances:** `rgb(255, 255, 255)` on `rgb(51, 93, 168)`
+→ **6.42:1**. Unchanged, which is conditions 2, 3 and 4 measured rather than argued.
+
+| region | element captured |
+|---|---|
+| `sidebar` | `.dash-sidebar .navbar-content` — the active item's label and icon |
+| `tabrail` | `.dash-content .list-group` — the settings tab rail, present on `/profile` only |
+
+2 principals × 2 surfaces × 4 combinations, less the cells where a region is absent = **24 frames**
+per arm. The sentinel is never set while a frame is being written, and it is removed before the
+readings are saved.
+
+### THE NINE PRESETS THIS SET DOES NOT CONTAIN, said plainly
+
+**Nine of the ten `theme-N` brand presets are covered by ARITHMETIC, not by rendering.** The owner was
+offered a wider option that included rendering all ten in a browser and declined it, choosing the
+narrow extension. So:
+
+* **Rendered:** one brand — the platform default `#335da8`, which is what this fixture's merchant and
+  operator are on. It appears in all 48 frames of this section and in every reading of both arms.
+* **Computed:** the ten `theme-N` presets, parsed from `public/assets/css/style.css` by
+  `SharedChromeBrandInkContrastTest`, which runs the layout script's own rule over them and measures
+  the result. The figures in the table below are that arithmetic.
+* **Neither:** a colour a merchant types into the picker. `StoreColour` accepts any CSS colour, so
+  the enumerable brands are eleven and the picker is covered by the *rule* rather than by a list —
+  which is the reason the repair reads a computed token instead of a lookup table.
+
+Both candidates are shown, because the script's rule is "take the higher" and a reader checking one
+column cannot see why a brand was left alone.
+
+| preset | brand | **before**: `#ffffff` | the other candidate `#11181c` | **after**: ink the script picks | ratio | moved? |
+|---|---|---|---|---|---|---|
+| `theme-1` | `#584ed2` | 6.11:1 | 2.93:1 | `#ffffff` | 6.11:1 | no |
+| `theme-2` | `#75c251` | **2.19:1** | 8.19:1 | `#11181c` | **8.19:1** | **repaired** |
+| `theme-3` | `#10B77F` | **2.59:1** | 6.92:1 | `#11181c` | **6.92:1** | **repaired** |
+| `theme-4` | `#145388` | 8.01:1 | 2.24:1 | `#ffffff` | 8.01:1 | no |
+| `theme-5` | `#b9406b` | 5.24:1 | 3.42:1 | `#ffffff` | 5.24:1 | no |
+| `theme-6` | `#008ecc` | **3.66:1** | 4.90:1 | `#11181c` | **4.90:1** | **repaired** |
+| `theme-7` | `#922c88` | 7.15:1 | 2.51:1 | `#ffffff` | 7.15:1 | no |
+| `theme-8` | `#c0a145` | **2.49:1** | 7.19:1 | `#11181c` | **7.19:1** | **repaired** |
+| `theme-9` | `#48494b` | 9.01:1 | 1.99:1 | `#ffffff` | 9.01:1 | no |
+| `theme-10` | `#0c7785` | 5.26:1 | 3.41:1 | `#ffffff` | 5.26:1 | no |
+| platform default | `#335da8` | 6.42:1 | 2.79:1 | `#ffffff` | 6.42:1 | no — **and this is the rendered one** |
+
+Seven unchanged, four repaired, none lowered. **None CAN be lowered**: the two candidate inks are
+equal at 4.23:1, below AA, so a brand white already cleared is necessarily on white's side of the
+crossover and the script returns white for it. That is a proof rather than eleven measurements and
+`test_the_script_rule_cannot_move_a_brand_that_white_already_cleared` is where it lives.
+
+> **THE "AFTER" COLUMN OF THE BRIEF THIS ARM WAS AUTHORISED FROM IS NOT THIS COLUMN, and the
+> difference is an ink, not a rounding.** That brief gave the four repaired brands as 7.57:1, 6.65:1,
+> 6.39:1 and 4.53:1. Those are exact matches for **`#04222a`** on the same four grounds — the DESIGN
+> SYSTEM's dark brand ink, which is the very value this slice exists to stop painting on the host's
+> brand fill. The script's near-black is **`#11181c`** (`layouts/app.blade.php`, `var INK = [17, 24,
+> 28]`, pinned by `test_premise_the_layout_still_computes_the_ink_by_measured_contrast`), which gives
+> 8.19:1, 7.19:1, 6.92:1 and 4.90:1 — and 4.90:1 is the figure the `F9` comment in `custom.css`
+> already records as "the worst becomes 4.90:1", from the run that built the mechanism.
+>
+> The brief therefore **understated** the repair on all four, and no conclusion changes: every brand
+> clears AA under either ink. The column above is the measured one, computed from the brands parsed
+> out of `public/assets/css/style.css` and the literal the product's own script uses.
+
+### The probe's own instrument was wrong once
+
+The first version of `verify-light-repoint.cjs` mutated `--ss-onbrand` and read
+`getComputedStyle(el).color` **in the same JS task**. A custom property recalculates immediately but
+a transitioned one does not, and Bootstrap gives `.btn` a `transition: color .15s` — so the probe
+reported `.btn-primary` as NOT WIRED on four **dark** cells where the committed `D-25` fix does reach
+it, and reads at +120 ms caught it mid-flight at `rgb(27, 28, 29)` and `rgb(203, 203, 204)`: three
+wrong answers in two directions. The sidebar label has no transition and followed exactly, which is
+what made a broken instrument look like a finding about one family.
+
+The harness now suppresses transitions for the probe, mutates and reads in **separate tasks**, and
+carries its **own positive control** — the active sidebar label, which must follow or the cell's
+readings are discarded rather than reported. Both arms above ran with 0 cells discarded.
+
+**There was no defect in the committed dark fix.** It reaches all six families, measured.
+
 ---
 
 ## 3. The systematic sets — "nothing else moved"
@@ -138,6 +255,9 @@ CAPTURE-MATRIX.md            this file
 README.md                    the decision, the numbers, the change, three findings, how to reproduce
 measure-shared-chrome.cjs    Instrument B: merchant contrast + per-control target census
 capture-chrome-closeups.cjs  the close-up capture tool
+verify-light-repoint.cjs     Instrument C: the light arm -- per-family ink + the --ss-onbrand probe
+mutate-light-arm.py          the light arm's seven mutations, one rule body each, refuses on a
+                             search string that does not match exactly once
 
 logs/operator-before.txt     Instrument A, 124 cells, unmodified tree
 logs/operator-after.txt      Instrument A, 124 cells, fix applied
@@ -148,9 +268,27 @@ logs/mutation-d25.txt        ONLY the D-25 override removed; which tests redden 
 logs/mutation-p0516.txt      ONLY the three target rules reverted; same
 logs/restored.sha256         the restore, byte-for-byte
 
+logs/light-repoint-before.txt  Instrument C, 16 cells / 44 family readings, tree at d93525831
+logs/light-repoint-after.txt   Instrument C, 16 cells / 44 family readings, light arm applied
+logs/mutation-light.txt        the light arm's seven mutations, each applied and restored
+logs/falsification-light.txt   the light arm reverted with `git checkout --`; the Unit file re-run
+logs/restored-light.sha256     that restore, byte-for-byte
+
 before/operator/   124 png   after/operator/   124 png     26 MB each
 before/merchant/    40 png   after/merchant/    40 png      9 MB each
 before/closeups/    40 png   after/closeups/    40 png      2 MB each, + READINGS.txt
+before/light-extension/ 24 png   after/light-extension/ 24 png   the light arm; byte-identical pairs
+```
+
+**How to reproduce the light arm**, with the admin served from this worktree at
+`127.0.0.1:8899`, `APP_DEBUG=false` and `DEBUGBAR_ENABLED=false`:
+
+```
+git checkout -- public/css/store-syria-ds.css      # the `before` tree
+node verify-light-repoint.cjs --label before --out before/light-extension
+#   re-apply the light arm, then
+node verify-light-repoint.cjs --label after  --out after/light-extension
+cmp the two directories: 24 identical, 0 differing
 ```
 
 **408 images, 74 MB, every one of them unaltered.** That is heavier than this repository's other

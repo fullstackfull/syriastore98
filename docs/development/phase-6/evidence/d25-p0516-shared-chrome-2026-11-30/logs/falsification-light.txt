@@ -1,0 +1,65 @@
+D-25 LIGHT ARM -- FALSIFICATION. The fix reverted with `git checkout --`, the test re-run,
+then restored byte-for-byte and re-run. A test that cannot fail is not evidence.
+
+$ sha256sum public/css/store-syria-ds.css      # the fix in place
+8ae24edf8e9c9063128a19b5f1d98b644dc138460d90b8ff357a20627031818c  public/css/store-syria-ds.css
+
+$ git checkout -- public/css/store-syria-ds.css
+6d822b011ef42c72c8dd86d0b0199bea388169365ab7dda3b3e7233092e004b2  public/css/store-syria-ds.css
+
+$ php artisan test tests/Unit/Ui/SharedChromeBrandInkContrastTest.php
+  ✓ premise the host fills the active sidebar item from the merchants own brand
+  ✓ premise the platform default brand is the blue the pair was measured on
+  ✓ premise the host chrome takes its ink from the design systems brand token
+  ✓ premise the dark design system pair is the cyan one and it passes    0.01s  
+  ✓ the defect pair is the measured two point five eight to one
+  ✓ no single ink can serve both grounds                                 0.01s  
+  ⨯ the design system declares exactly one chrome re point per appearan… 0.01s  
+  ✓ every re point names every selector family that carries the host br… 0.01s  
+  ✓ no re point reaches outside the admin shell or a dark scope          0.01s  
+  ✓ no re point reaches the design systems own brand filled components   0.01s  
+  ⨯ both arms of every re point clear aa on the shipped brand            0.01s  
+  ✓ the script ink clears aa on every host preset and on the platform default
+  ⨯ the ink the stylesheet resolves clears aa on every brand in both ap… 1.22s  
+  ✓ the script rule cannot move a brand that white already cleared
+  ⨯ seven brands keep the exact light ink they had and four change       0.03s  
+  ✓ the four repaired brands land on the measured figures
+  ✓ the platform default still resolves to white at six point four two…  0.01s  
+  ⨯ every family takes its ink from the token in both appearances        0.12s  
+  ✓ premise bootstrap inks the light tab rail from its own token and not from ours
+  ✓ premise the layout still computes the ink by measured contrast
+  ✓ the two token names are two tokens with two different grounds        0.01s  
+  ✓ light modes palette ink is unchanged and is why the re point was ne… 0.01s  
+  ✓ the live harnesses behind the rendered figures are committed
+  Tests:    5 failed, 18 passed (1109 assertions)
+
+$ cp <saved>/ds.css public/css/store-syria-ds.css   # restored
+public/css/store-syria-ds.css: OK
+
+$ php artisan test tests/Unit/Ui/SharedChromeBrandInkContrastTest.php
+  Tests:    23 passed (1058 assertions)
+
+THE FIVE THAT REDDEN, and what each one says:
+  the design system declares exactly one chrome re point per appearance
+        -- one re-point found where two are required; the confinement set is short by
+           [data-ss-admin], so light mode has no repair at all.
+  both arms of every re point clear aa on the shipped brand
+        -- one value where two are required.
+  the ink the stylesheet resolves clears aa on every brand in both appearances
+        -- 24 of 132 cells below AA: 4 brands x 6 families, every one of them LIGHT,
+           at 2.19:1 (theme-2), 2.49:1 (theme-8), 2.59:1 (theme-3), 3.66:1 (theme-6).
+           0 dark cells fail, which is the committed arm still holding.
+  seven brands keep the exact light ink they had and four change
+        -- it stops at the first already-failing brand rather than at a count:
+           "theme-2 (#75c251) keeps the ink it had, but that ink was BELOW AA on it.
+            Leaving a failing brand alone is the defect, not the repair."
+           The counts (7 unchanged / 4 changed) are asserted after that loop and in BOTH
+           directions, so a repair that does nothing cannot pass quietly either.
+  every family takes its ink from the token in both appearances
+        -- light .dash-content .list-group-item.active and .list-group-item-action.active
+           read no --ss-on-brand in light. This is the INERT-DECLARATION guard and it
+           reddens for the second rule, not the first.
+
+THE FOUR THAT STAY GREEN THROUGH THE REVERT, deliberately -- they are about the mechanism,
+not the repair: the two grounds are still disjoint, the dark pair is still 7.92:1 on the
+cyan, the script still chooses by measured ratio, and the crossover is still below AA.

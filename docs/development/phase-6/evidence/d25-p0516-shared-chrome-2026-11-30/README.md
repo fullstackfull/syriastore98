@@ -220,13 +220,15 @@ cyan.
 mode does not re-tone. Present in the before run and in the after run, a **different** colour pair
 from `D-25`'s, and therefore not this decision's to repaint. Recorded, not fixed.
 
-**(c) Light mode has the same shape of gap for a non-default brand, and it is NOT fixed here.**
-Because the one-hyphen miswiring made the F9 mechanism inert, light-mode chrome has always painted
-plain `#ffffff` on the merchant's brand rather than the computed ink. That is 6.42:1 on the shipped
-`#335da8` and on five other presets, and below AA on the four where the script's rule picks the
-near-black. The owner's decision names the **dark** pair and says "without breaking light mode", so
-light mode is left exactly as it is and the gap is recorded here. Fixing it would change the
-appearance of the four affected presets' light chrome, which is a second appearance decision.
+**(c) Light mode had the same shape of gap for a non-default brand — RAISED HERE, AUTHORISED, AND
+CLOSED IN §9.** Because the one-hyphen miswiring made the F9 mechanism inert, light-mode chrome had
+always painted plain `#ffffff` on the merchant's brand rather than the computed ink. That is 6.42:1
+on the shipped `#335da8` and on five other presets, and below AA on the four where the script's rule
+picks the near-black. The first arm of this slice left it alone, because the owner's decision named
+the **dark** pair; this paragraph is what it recorded. The owner then authorised the extension the
+same day — *"Extend the re-point to light mode now"* — and **§9 is that work**. The paragraph is
+kept rather than rewritten away, because the sequence matters: the gap was found, named, left, and
+then closed on a decision, and nothing here was repainted on an engineer's own judgement.
 
 ---
 
@@ -304,3 +306,119 @@ flag exists so the assertion can be shown to bite.
 | `before/closeups/`, `after/closeups/` | 40 region captures each at `deviceScaleFactor: 2` — the set a person reads, with `READINGS.txt` beside it |
 | `measure-shared-chrome.cjs` | Instrument B |
 | `capture-chrome-closeups.cjs` | the close-up capture tool |
+
+---
+
+## 9. The light-mode arm — the same six selectors, the other appearance
+
+**THE DECISION.** 2026-11-30, after finding (c) above was reported: *"Extend the re-point to light
+mode now. Point the light-mode host-chrome selectors at the same per-merchant ink the dark fix now
+uses. Merchants on those four presets get legible sidebar and tab-rail text instead of 2.19–3.66:1;
+merchants on the other six see no change, because the script already picks white for them."*
+
+### What light mode was actually doing
+
+`--ss-on-brand` is `#ffffff` in light, so light chrome painted a flat white on **whatever** brand the
+merchant chose. Measured over the eleven brands (ten `theme-N` presets parsed from
+`public/assets/css/style.css`, plus the platform default), four were below AA: `theme-2` **2.19:1**,
+`theme-8` **2.49:1**, `theme-3` **2.59:1**, `theme-6` **3.66:1**. The full table, both candidate inks
+and the repaired figures are in `CAPTURE-MATRIX.md` §2A.
+
+### The change — two rules, and the second one is the interesting one
+
+```css
+[data-ss-admin] <the same six selectors> {
+    --ss-on-brand: var(--ss-onbrand, #ffffff);     /* the re-point, appearance-neutral */
+}
+
+[data-ss-admin] .dash-content .list-group-item.active,
+[data-ss-admin] .dash-content .list-group-item-action.active {
+    color: var(--ss-on-brand, #fff);               /* without this, the re-point is INERT here */
+}
+```
+
+**`[data-ss-admin]`, NOT `[data-ss-theme="light"]`.** Measured: `data-ss-theme` is set **only** in
+dark mode and reads `null` in light — every light cell of every `READINGS.txt` in this directory
+records `theme=null`, and `layouts/app.blade.php` says the same in prose where it explains why
+`data-ss-admin` exists at all. The obvious spelling would have parsed, satisfied a source census and
+painted nothing. `data-ss-admin` is on the merchant shell's `<body>` and on nothing else, which is
+also what keeps the rule off the storefront and guest layouts that load this same stylesheet.
+
+**The dark rule is untouched, byte for byte.** The new rule is appearance-neutral, so it also covers
+the dark admin shell, with the identical value — one answer in the overlap. Neither is redundant:
+the dark rule reaches a dark page that is not the admin shell, and the new one reaches a light page
+that is.
+
+**THE SECOND RULE EXISTS BECAUSE THE RE-POINT ALONE REACHES FIVE FAMILIES OUT OF SIX.** The sidebar
+families and `.btn-primary` take their ink from `custom.css` on an unconfined `body …` prelude, so
+they read the token in both appearances. In light, the tab rail does not: Bootstrap inks
+`.list-group-item.active` from `--bs-list-group-active-color` (`#ffffff`, declared on `.list-group`
+in `public/assets/css/style.css`), which never looks at `--ss-on-brand`. The design system's own arm
+for that element exists — and sits **inside the `P2.5-WAVE-31` span**, which
+`DarkPageSurfaceTest::test_every_dark_arm_is_confined_to_the_page_and_cannot_reach_a_modal` requires
+to be dark-confined, correctly, because a wider dark arm repaints the host's deliberately-white
+modals. So it could not be widened where it stands and the light arm is a new rule outside the span.
+
+### Why the six that already passed cannot move — a proof, not six measurements
+
+The script returns whichever of `#ffffff` and `#11181c` has the **higher** ratio. The two are equal
+at **4.23:1**, strictly below AA. So a brand white already cleared at 4.5:1 or better is necessarily
+on white's side of that crossover and the script returns white for it — the identical value light
+mode painted before. `test_the_script_rule_cannot_move_a_brand_that_white_already_cleared` asserts
+the crossover and then checks the algebra against all eleven real brands.
+
+### What was measured
+
+| | before (tree at `d93525831`) | after |
+|---|---|---|
+| light cells whose ink follows `--ss-onbrand` | **0 of 22** | **22 of 22** |
+| dark cells whose ink follows `--ss-onbrand` | 22 of 22 | 22 of 22 |
+| ink on fill, every cell, both appearances | `rgb(255,255,255)` on `rgb(51,93,168)` → 6.42:1 | identical |
+| close-up frames | 24 | 24, **all 24 byte-identical to `before`** |
+| cells refused on a premise | 0 | 0 |
+| `Unit` + `Contract` + `tests/Unit/Ui` + `tests/Feature/Ui` | — | see §9 of the commit message |
+
+`APP_DEBUG=false`, `DEBUGBAR_ENABLED=false`, asserted per cell: every cell reported `debugbar=0`.
+
+**The captures are identical on purpose.** The fixture's merchant is on `#335da8`, where white
+already wins, so "nothing moved" is the owner's third condition and an identical pair is the evidence
+for it. What a merchant on `theme-2` would see is shown by the probe instead, which is the only part
+of their screen this project can observe rather than compute.
+
+### Nine presets are arithmetic, not rendering
+
+The owner was offered a wider option including a browser render of all ten presets and **declined
+it**. One brand is rendered — the platform default. The ten `theme-N` presets are computed by
+`SharedChromeBrandInkContrastTest` from values parsed out of the host stylesheet. A colour typed into
+the picker is covered by the *rule* and by nothing else, which is why the repair reads a computed
+token rather than a lookup table. This limit was recorded in the first arm and is not closed here.
+
+### The authorising brief's own figures were against the wrong ink
+
+Its "after" column gave 7.57:1, 6.65:1, 6.39:1 and 4.53:1. Those are exact matches for **`#04222a`**
+on those four grounds — the design system's dark brand ink, i.e. the value this whole slice exists to
+stop painting on the host's brand fill. The script's near-black is **`#11181c`**, which gives
+8.19:1, 7.19:1, 6.92:1 and 4.90:1; 4.90:1 is the figure `custom.css`'s own `F9` comment already
+records as the worst case. The brief **understated** the repair on all four and no conclusion changes.
+`test_the_four_repaired_brands_land_on_the_measured_figures` pins the measured column.
+
+### The probe's instrument was wrong once, and the correction is recorded
+
+The first `verify-light-repoint.cjs` mutated `--ss-onbrand` and read `getComputedStyle(el).color` in
+the **same JS task**. A custom property recalculates immediately; a transitioned property does not,
+and Bootstrap gives `.btn` a `transition: color .15s`. So the probe reported `.btn-primary` as NOT
+WIRED on four **dark** cells where the committed fix does reach it, and reads at +120 ms caught it
+mid-flight at `rgb(27,28,29)` and `rgb(203,203,204)` — wrong in two directions. The sidebar label has
+no transition and followed exactly, which is what made a broken instrument look like a finding about
+one family. The harness now suppresses transitions, mutates and reads in separate tasks, and carries
+its own positive control: if the control does not follow, the cell's readings are **discarded**.
+Both arms ran with 0 cells discarded. **There is no defect in the committed dark fix.**
+
+### Not fixed here, and still open
+
+`a.alert-link` at 2.66:1 on `/modules/add` — finding (b) above. A different colour pair, still out of
+scope, still recorded rather than repainted.
+
+> **OWNER VISUAL ACCEPTANCE OF THIS ARM HAS NOT OCCURRED.** The captures and the readings are
+> produced. Nothing in this file, in `CAPTURE-MATRIX.md` or in the commit records anyone accepting
+> them.
