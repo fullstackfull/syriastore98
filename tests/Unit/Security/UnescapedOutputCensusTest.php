@@ -29,7 +29,7 @@ use Tests\TestCase;
  * SAFE set, because a list of dangerous spellings is always short by the one nobody thought of --
  * and it is why `{!! $review->description !!}` could not hide behind "it looks like the others".
  *
- * **1,979 of the 2,360 raw-print sites are safe by shape. 381 are named here**, out of 1,357 Blade
+ * **1,979 of the 2,357 raw-print sites are safe by shape. 378 are named here**, out of 1,357 Blade
  * files of which 497 hold a raw print at all. That is the same order as
  * the two earlier partial censuses recorded in `docs/security/P01-SECURITY-WORK-QUEUE.md`
  * (P1-SEC-75 §f counted the `{!!` lines; P1-SEC-80 read "the 405 lines left after the plainly
@@ -41,7 +41,11 @@ use Tests\TestCase;
  * `DISPOSITIONS` marks four of the eleven as *rendering input without escaping it*, and those are
  * the finding, not the exception list.
  *
- * FOUR OPEN DEFECTS THIS CENSUS FOUND (disposition `X`), none of them previously recorded:
+ * FOUR DEFECTS THIS CENSUS FOUND, none previously recorded. All four are CLOSED, in the commit
+ * after the one that added this file, each with its own failing test first
+ * (`tests/Feature/Security/StorefrontFreeTextEscapingTest`) -- so disposition `X` is now empty, the
+ * three views have left the inventory altogether, and `variantlist`'s eight sites stay in it as `E`
+ * because they still print markup, now escaped where it is built:
  *
  *   1. `themes/stylique/views/main_file.blade.php` prints `$review->description` raw, and
  *      `themes/techzonix` prints the same column raw -- a **shopper's** review text, written through
@@ -57,8 +61,13 @@ use Tests\TestCase;
  *      plus two vendored `SkipCart` views. The attribute name is merchant- or staff-written through
  *      the panel; the readers are shoppers.
  *
- * Each is fixed in the commit AFTER this one, with its own failing test first; the dispositions
- * here move from `X` to `E` as they close, and this file is the list of what is left.
+ * WHAT IS LEFT, AND IT IS NOT AN ESCAPING BUG. The 144 sites that still render typed input without
+ * escaping it are three design decisions rather than accidents: `R` is the rich-text feature (a
+ * product description, a page's content, a blog post, an e-mail template), `C` is code the merchant
+ * or operator supplies on purpose (custom CSS and JS, a pixel snippet, a chat widget), and `M` is a
+ * vendored module's own sink. So *"every affected surface escapes on output"* cannot become true by
+ * fixing views: it needs an owner disposition on those three classes, which is what the J43 report
+ * asks for. Until then the strip stays.
  */
 final class UnescapedOutputCensusTest extends TestCase
 {
@@ -81,23 +90,19 @@ final class UnescapedOutputCensusTest extends TestCase
         'R' => ['RICH TEXT BY DESIGN -- a field the product edits as HTML and renders as HTML. The owner decision is P1-SEC-80 C-5, beside storecss/storejs', true],
         'C' => ['CODE the merchant or operator supplies on purpose: custom CSS, custom JS, a pixel snippet, a chat widget', true],
         'M' => ['a VENDORED module sink in packages/workdo/, printing typed text. Not editable here; renders only when the module is activated', true],
-        'X' => ['AN OPEN DEFECT this census found: first-party, plain-text input, no design reason', true],
+        'X' => ['AN OPEN DEFECT: first-party, plain-text input, no design reason. The four this census found are closed; the code stays defined because it is what the next one gets', true],
     ];
 
     /** A sentence for the entries that need one beyond their disposition. */
     private const NOTES = [
-        'themes/stylique/views/main_file.blade.php :: $review->description ?? \'This customer did not leave a written review.\''
-            => 'a shopper\'s review text on the storefront home page of the DEFAULT theme; greentic prints it with {{ }}',
-        'themes/techzonix/views/main_file.blade.php :: $testimonial->description'
-            => 'the same column, the same page, the other theme',
-        'resources/views/front_end/pages/faq.blade.php :: $detail->answer'
-            => 'the question beside it is printed with {{ }}; both come from Form::textarea',
+        'resources/views/front_end/pages/cart-list.blade.php :: \\App\\Models\\ProductVariant::variantlist($product->variant_id)'
+            => 'one of the eight sites that print variantlist(). `E` because the helper now escapes the attribute name and the variant value -- the only fix that reaches the two vendored SkipCart views. StorefrontFreeTextEscapingTest',
         'packages/workdo/ProductBarCode/src/resources/views/pages/qrcode.blade.php :: DNS1D::getBarcodeHTML($code, $barcode_type, 1, 30, $barcode_color)'
             => 'the barcode VALUE and COLOUR are merchant-written, unlike the order-id barcodes classified L; P1-SEC-80 §h already records this module as printing a product name raw',
     ];
 
     /**
-     * The 381 raw prints that are not safe by shape, each with its disposition.
+     * The 378 raw prints that are not safe by shape, each with its disposition.
      *
      * Keyed `path :: expression` and not by line number: an absolute line citation goes stale on
      * any insertion above it (CLAUDE.md §3), and a disposition is about WHAT is printed. Two
@@ -260,8 +265,8 @@ final class UnescapedOutputCensusTest extends TestCase
         'packages/workdo/ReviewReminder/src/resources/views/review/order_review.blade.php :: $message' => 'F',
         'packages/workdo/SkipCart/src/resources/views/theme/skip_cart_button.blade.php :: json_encode($button_link)' => 'J',
         'packages/workdo/SkipCart/src/resources/views/theme/skip_cart_button.blade.php :: json_encode($checkout_setting)' => 'J',
-        'packages/workdo/SkipCart/src/resources/views/theme/sticky-checkout-view.blade.php :: \\App\\Models\\ProductVariant::variantlist($item->variant_id)' => 'X',
-        'packages/workdo/SkipCart/src/resources/views/theme/sticky-product-list.blade.php :: \\App\\Models\\ProductVariant::variantlist($item->variant_id)' => 'X',
+        'packages/workdo/SkipCart/src/resources/views/theme/sticky-checkout-view.blade.php :: \\App\\Models\\ProductVariant::variantlist($item->variant_id)' => 'E',
+        'packages/workdo/SkipCart/src/resources/views/theme/sticky-product-list.blade.php :: \\App\\Models\\ProductVariant::variantlist($item->variant_id)' => 'E',
         'packages/workdo/SpinToWinReward/src/resources/views/theme/create.blade.php :: $labelsJson' => 'J',
         'packages/workdo/TawktoMessenger/src/resources/views/pages/widget.blade.php :: $setting[\'tawk_to_messenger\'] ?? \'\'' => 'C',
         'packages/workdo/Wizzchat/src/resources/views/pages/widget.blade.php :: $setting[\'wizzchat_messenger\'] ?? \'\'' => 'C',
@@ -321,17 +326,16 @@ final class UnescapedOutputCensusTest extends TestCase
         'resources/views/front_end/pages/article.blade.php :: $blog->short_description ?? "It is a long established fact that a reader will be distracted by the readable content of a page when looking at its layout."' => 'R',
         'resources/views/front_end/pages/article.blade.php :: $blog->short_description ?? \'Beginner\\\'s Guide to Keeping Fruits and Veggies Fresh\'' => 'R',
         'resources/views/front_end/pages/cart-list-sidebar.blade.php :: \\App\\Models\\Product::ManageCartPrice($product, $store)' => 'V',
-        'resources/views/front_end/pages/cart-list-sidebar.blade.php :: \\App\\Models\\ProductVariant::variantlist($product->variant_id)' => 'X',
+        'resources/views/front_end/pages/cart-list-sidebar.blade.php :: \\App\\Models\\ProductVariant::variantlist($product->variant_id)' => 'E',
         'resources/views/front_end/pages/cart-list.blade.php :: \\App\\Models\\Product::ManageCartListPrice($product, $store)' => 'V',
-        'resources/views/front_end/pages/cart-list.blade.php :: \\App\\Models\\ProductVariant::variantlist($product->variant_id)' => 'X',
+        'resources/views/front_end/pages/cart-list.blade.php :: \\App\\Models\\ProductVariant::variantlist($product->variant_id)' => 'E',
         'resources/views/front_end/pages/checkout-cart-list.blade.php :: \\App\\Models\\Product::ManageCheckoutPrice($product, $store)' => 'V',
-        'resources/views/front_end/pages/checkout-cart-list.blade.php :: \\App\\Models\\ProductVariant::variantlist($product->variant_id)' => 'X',
+        'resources/views/front_end/pages/checkout-cart-list.blade.php :: \\App\\Models\\ProductVariant::variantlist($product->variant_id)' => 'E',
         'resources/views/front_end/pages/contact.blade.php :: $themeSettings[\'contact_us_map_location\']' => 'T',
         'resources/views/front_end/pages/error.blade.php :: $themeSettings[\'error_description\'] ?? __("We couldn\'t find the page you\'re looking for. The page may have moved, or it might no longer be available.")' => 'T',
-        'resources/views/front_end/pages/faq.blade.php :: $detail->answer' => 'X',
         'resources/views/front_end/pages/order-complete.blade.php :: $themeSettings[\'order_cmp_description\'] ?? __("Your order has been successfully processed! We\'ve sent you an email confirmation. Our team will reach out if we need any additional information.")' => 'T',
-        'resources/views/front_end/pages/order-detail.blade.php :: \\App\\Models\\ProductVariant::variantlist($item[\'variant_id\'])' => 'X',
-        'resources/views/front_end/pages/order_list_filter.blade.php :: \\App\\Models\\ProductVariant::variantlist($product[\'variant_id\'])' => 'X',
+        'resources/views/front_end/pages/order-detail.blade.php :: \\App\\Models\\ProductVariant::variantlist($item[\'variant_id\'])' => 'E',
+        'resources/views/front_end/pages/order_list_filter.blade.php :: \\App\\Models\\ProductVariant::variantlist($product[\'variant_id\'])' => 'E',
         'resources/views/front_end/pages/page.blade.php :: $page->page_content' => 'R',
         'resources/views/front_end/pages/privacy-policy.blade.php :: $section->summernote ?? \'\'' => 'R',
         'resources/views/front_end/pages/privacy-policy.blade.php :: $themeSettings[\'privacy_policy_note\'] ?? __(\'This Privacy Policy explains how we collect, use, and protect your personal information.\')' => 'T',
@@ -343,7 +347,7 @@ final class UnescapedOutputCensusTest extends TestCase
         'resources/views/front_end/pages/product-detail.blade.php :: storefront_webp_source($product->cover_image_path, \\App\\Support\\Storefront\\StorefrontImageSizes::PRODUCT_MAIN, $product->store_id)' => 'E',
         'resources/views/front_end/pages/product-detail.blade.php :: storefront_webp_source($product->cover_image_path, \\App\\Support\\Storefront\\StorefrontImageSizes::PRODUCT_THUMBNAIL, $product->store_id)' => 'E',
         'resources/views/front_end/pages/refund_order.blade.php :: \\App\\Models\\Product::ManageProductPrice($item, $store)' => 'V',
-        'resources/views/front_end/pages/refund_order.blade.php :: \\App\\Models\\ProductVariant::variantlist($item[\'variant_id\'])' => 'X',
+        'resources/views/front_end/pages/refund_order.blade.php :: \\App\\Models\\ProductVariant::variantlist($item[\'variant_id\'])' => 'E',
         'resources/views/front_end/pages/terms-condition.blade.php :: $item->summernote ?? \'\'' => 'R',
         'resources/views/front_end/pages/track-order.blade.php :: $themeSettings[\'track_form_description\'] ?? \'\'' => 'T',
         'resources/views/front_end/sections/order_detail.blade.php :: \\App\\Models\\Product::ManageProductPrice($item, $store)' => 'V',
@@ -446,7 +450,6 @@ final class UnescapedOutputCensusTest extends TestCase
         'themes/stylique/views/front_end/pages/bestseller.blade.php :: $themeSettings[\'bestseller_title\'] ?? \'Explore Our Products\'' => 'T',
         'themes/stylique/views/front_end/partison/footer.blade.php :: $themeSettings[\'footer_description\']' => 'T',
         'themes/stylique/views/front_end/partison/header.blade.php :: \\App\\Models\\Wishlist::WishCount()' => 'S',
-        'themes/stylique/views/main_file.blade.php :: $review->description ?? \'This customer did not leave a written review.\'' => 'X',
         'themes/stylique/views/main_file.blade.php :: $slider_repeater[\'big_text\'] ?? __(\'Step Into a World of Effortless Elegance\')' => 'T',
         'themes/stylique/views/main_file.blade.php :: $slider_repeater[\'content\'] ?? __(\'Simple cuts. Solid tones. Elevated basics. Our mens lineup is designed for effortless dressing with a modern edge.\')' => 'T',
         'themes/stylique/views/main_file.blade.php :: $stars' => 'S',
@@ -481,7 +484,6 @@ final class UnescapedOutputCensusTest extends TestCase
         'themes/techzonix/views/front_end/partison/footer.blade.php :: $themeSettings[\'footer_description\'] ?? \'\'' => 'T',
         'themes/techzonix/views/main_file.blade.php :: $slider_repeater[\'big_text\'] ?? \'\'' => 'T',
         'themes/techzonix/views/main_file.blade.php :: $slider_repeater[\'content\'] ?? \'\'' => 'T',
-        'themes/techzonix/views/main_file.blade.php :: $testimonial->description' => 'X',
         'themes/techzonix/views/main_file.blade.php :: $themeSettings[\'category_title\'] ?? __(\'Product Categories\')' => 'T',
         'themes/techzonix/views/main_file.blade.php :: $themeSettings[\'collections_title\'] ?? __(\'Our collections\')' => 'T',
         'themes/techzonix/views/main_file.blade.php :: $themeSettings[\'logo_title\'] ?? __(\'Trusted By Leading Brands\')' => 'T',
@@ -555,7 +557,7 @@ final class UnescapedOutputCensusTest extends TestCase
     }
 
     /**
-     * The premise of the `Form::`/`Html::` safe shape, which covers 1,883 of the 2,360 sites, so an
+     * The premise of the `Form::`/`Html::` safe shape, which covers 1,883 of the 2,357 sites, so an
      * error here would be the single biggest one available. Executed against the real facade.
      */
     public function test_the_form_builder_escapes_what_it_prints(): void
@@ -735,9 +737,9 @@ final class UnescapedOutputCensusTest extends TestCase
             'the number of Blade files changed. Update the docblock figure');
         $this->assertSame(497, count(Census::scannableFiles($this->root())),
             'the number of Blade files holding a raw print changed. Update the docblock figure');
-        $this->assertSame(2360, count($sites),
+        $this->assertSame(2357, count($sites),
             'the number of raw-print sites changed. Update the docblock figure and read the new ones');
-        $this->assertSame(381, count($unsafe),
+        $this->assertSame(378, count($unsafe),
             'the number of sites needing a disposition changed. Update the docblock figure');
         $this->assertSame(1979, count($sites) - count($unsafe), 'safe-by-shape vs named');
 
@@ -786,18 +788,23 @@ final class UnescapedOutputCensusTest extends TestCase
         $counts = array_map('count', $blocking);
 
         $this->assertSame(
-            ['C' => 60, 'M' => 65, 'R' => 19, 'X' => 11],
+            ['C' => 60, 'M' => 65, 'R' => 19],
             $counts,
             'the set of surfaces that render typed input without escaping it has changed. If it '
-            . 'SHRANK, read whether the J43 precondition is now met: when `X` is empty, and `R`, '
-            . '`C` and `M` carry an owner decision, the strip can go and GAP-370 can close. If it '
-            . 'GREW, something new prints input raw.'
+            . 'GREW, something new prints input raw -- read it before anything else. If it SHRANK: '
+            . '`X` is already empty, so what is left is the rich-text feature (`R`), code the '
+            . 'merchant supplies on purpose (`C`) and the vendored modules (`M`). Those three need '
+            . 'an owner disposition, not a view edit; once they have one the strip can go and '
+            . 'GAP-370 can close.'
         );
 
         $this->assertNotSame([], $blocking,
             'EVERY surface now escapes on output, so the J43 precondition is met: remove the strip '
             . 'from App\\Http\\Middleware\\XSS, invert XssStripMutatesMerchantProseTest, and delete '
             . 'the five ->withoutMiddleware(\'xss\') exemptions in routes/web.php');
+
+        $this->assertSame(144, array_sum($counts),
+            'the number of such sites changed; the J43 report and GAP-370 quote this figure');
     }
 
     /**

@@ -281,7 +281,12 @@
                                      </p>
                                     </div>
                                 </div>
-                                <p class="text-gray-600 mb-4">"{!! $testimonial->description !!}"</p>
+                                {{-- GAP-370 / J43. ESCAPED, and it used to be `{!! !!}` -- the same
+                                     defect as stylique's copy of this block, found by the same
+                                     census. `Testimonial::description` is a shopper's review text;
+                                     this is the store's home page. `themes/greentic` is the
+                                     reference. `StorefrontFreeTextEscapingTest` holds it. --}}
+                                <p class="text-gray-600 mb-4">"{{ $testimonial->description }}"</p>
 
                                 <div class="flex text-yellow-400">
                                     @for ($i = 0; $i < 5; $i++)
