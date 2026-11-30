@@ -371,8 +371,18 @@ arranged in" — so the documentation does not promise the behaviour the product
 | `php artisan test tests/Unit/Ui` | **1,721 passed** (13,150 assertions) |
 | `php artisan test tests/Unit/Ui/StorefrontSectionOrderPermutationTest.php tests/Feature/Storefront/StorefrontSectionOrderRendersTest.php tests/Feature/Storefront/ThemeCustomizeIsStoreScopedTest.php` | **41 passed** (556 assertions) — `P03-B-06` verified, not re-built |
 
+| `php artisan test tests/Unit/Tenancy tests/Feature/Tenancy` | **519 passed** (2,558 assertions) — two of `/tenant-check`'s three legs |
+| `php artisan test tests/Unit/Governance` | **52 passed** (1,044 assertions) |
+
 Zero failures and zero skips in all of them. `.github/known-test-outcomes.json` was not touched and
 no ratchet was widened.
+
+**One suite was started and ABANDONED, and that is reported rather than omitted.**
+`php artisan test tests/Feature/Security` — the third leg of `/tenant-check` — was running at
+roughly 4.6 seconds per test because several other worktrees were running the same suite
+concurrently on the same machine, which put the 393-file suite hours away. It was stopped after
+**172 passed, 0 failed**. So this package has NOT run that leg to completion, and the integrator's
+full Feature run is where it gets covered. Nothing here claims otherwise.
 
 ### 5.2 The keyboard run
 
