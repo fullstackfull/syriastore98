@@ -214,6 +214,24 @@ recording the migration as Ran against a structure nobody verified. `down()` rem
 no-op, now asserted rather than read. **Two items of `ORD-008` are still outstanding and are not
 this decision's**: the Flutter client half, and human acceptance.
 
+### DECIDED 2026-11-30 (batch four) — four approvals, recorded verbatim
+
+All four were answered. **Recorded as given; a recommendation of mine is not an approval, and the
+words below are the owner's.** Ids are unbolded on purpose: `OwnerDecisionPackageIntegrityTest`
+reads a bolded id cell as a DECLARATION and all four are declared in their own sections above.
+
+| decision | the owner's answer | what it authorises, and what it does not |
+|---|---|---|
+| `J31` KYC document kinds | **"Store Syria cells only, for now."** | Fill `individual.store_syria` and `company.store_syria` with the candidate kinds. `payment_provider` and `government_licence` stay **EMPTY** until a provider is actually contracted and what it demands is known. Store Syria's own verification goes live; the other two authorities keep refusing every upload, which is honest rather than broken — and `KYC-003`'s separation is then provable by one authority working while two do not. **No deployment authorised.** |
+| `J30` support access | **"Measure first, then enforce."** | Leave `support_access.enforce` **false**; build the merchant consent screen; report the `support_access_ungranted` count over a real period so enforcement is decided against a number. **The unconstrained door at `StoreController::LoginWithAdmin()` stays open meanwhile — that is the stated cost of this answer, not an oversight.** The consent screen is a prerequisite for enforcement either way. Enforcement itself is NOT authorised by this answer. |
+| `J44` the five public policies | **"Keep them owed, block release on them."** | All five stay empty. They become a **named release blocker** rather than a silent gap: nothing misleading is ever published, and `CTRL-003` stays open and visibly waiting on the owner's words. No placeholder, no draft, no interim notice. |
+| `MARKET-003` / `J33` marketplace | **"Defer it explicitly, as a recorded decision."** | `MARKET-003` moves `OWNER DECISION REQUIRED` → `OWNER-APPROVED DEFERRED` — a real disposition, not an open question. `MARKET-001`'s developer-submission half is deferred **with it and for the same stated reason**. The 70 manifests' `monthly_price`/`yearly_price` columns stay unused. **This is a deferral with an owner decision behind it**, which is the distinction §4.1 insists on: an engineering report deferring something is not one. |
+
+**What `J31` does NOT settle, stated because the mechanism has no axis for it.** The config is an
+allowlist of what MAY be collected. It has no required/optional dimension, so "every merchant must
+supply X before selling" is not expressible there and remains unbuilt. The owner has approved which
+papers may be collected, not that any of them is mandatory.
+
 ### ASKED 2026-11-30 — the fourth batch, put to the owner and awaiting an answer
 
 Four decisions were put to the owner on 2026-11-30, chosen on one criterion: **each unblocks a whole

@@ -201,8 +201,8 @@ against a pre-reorganization original.
 | PARTIALLY IMPLEMENTED | **121** |
 | NOT IMPLEMENTED | **7** |
 | IMPLEMENTED - VERIFICATION INCOMPLETE | **25** |
-| OWNER-APPROVED DEFERRED | **17** |
-| OWNER DECISION REQUIRED | **13** |
+| OWNER-APPROVED DEFERRED | **18** |
+| OWNER DECISION REQUIRED | **12** |
 | EXTERNALLY BLOCKED | **9** |
 | ACCEPTED OUT OF SCOPE | **2** |
 
@@ -230,15 +230,18 @@ the ones a reader would assume are accounted for:
 
 | not in the published list | count | why it matters |
 |---|---|---|
-| `OWNER-APPROVED DEFERRED` | **17** | settled by an owner decision; no engineering is owed |
-| `OWNER DECISION REQUIRED` | **13** | **blocked on the owner, not on engineering** |
+| `OWNER-APPROVED DEFERRED` | **18** | settled by an owner decision; no engineering is owed |
+| `OWNER DECISION REQUIRED` | **12** | **blocked on the owner, not on engineering** |
 | `EXTERNALLY BLOCKED` | **9** | needs a credential, a replica or a provider this environment has no authorised route to |
 | `ACCEPTED OUT OF SCOPE` | **2** | named in a scope decision |
 | recovered, never tracked here | **20** | `COVERAGE NOT ASSESSED` in the gap register |
 
-338 + 41 + 20 = 399. The thirteen `OWNER DECISION REQUIRED` rows are the operative finding: read
-against the published list they look like part of the 120 partial, and they are not — nothing
-engineering does moves them.
+338 + 41 + 20 = 399. The `OWNER DECISION REQUIRED` rows are the operative finding: read against the
+published list they look like part of the 120 partial, and they are not — nothing engineering does
+moves them. **There were thirteen when this block was written; `MARKET-003` became the twelfth the
+same day**, by being answered *"Defer it explicitly"* rather than by anything being built, which is
+the only way that column goes down. The count is not restated in prose here on purpose — the table
+above is the one the ratchet checks.
 
 **AND FOUR OF THE FIVE ARE STALE, WHILE THEIR SUM IS NOT — which is the trap in quoting a
 selection.** The 2026-11-30 re-trace moved every one of them except the denominator, in the
@@ -5816,14 +5819,14 @@ carries a caveat today", and as of P5-10 two do.)*
 
 - **Requirement (original wording / faithful reference):** «سوق للتطبيقات والثيمات والمطورين.» — *A marketplace for apps, themes and developers*. **Per-id text is derivable** (the family's text count equals its id count); the id-to-bullet pairing is the register's ordered reading.
 - **Source:** `docs/development/master-plan/DECISION-ID-REGISTER.md §2, the MARKET table, row 1; carried as GAP-196, GAP-350, GAP-360`
-- **Owner decisions:** None. The *developer* half is blocked on `MARKET-003` (`J33`) and on nothing else.
+- **Owner decisions:** **2026-11-30 — the developer half is DEFERRED, not merely blocked.** `MARKET-003` (`J33`) was answered *"Defer it explicitly, as a recorded decision."* The developer half was blocked on that row and on nothing else, so it is deferred with it and for its stated reason. The shipped browse-and-install half is unaffected and stays as measured below. **This row keeps `PARTIALLY IMPLEMENTED` rather than moving to `OWNER-APPROVED DEFERRED`**, because only one of its two halves is deferred: the browse-and-install half ships, has had two live defects closed, and still owes human acceptance and the catalogue question. Promoting the whole row on a deferral of half of it would be the silent scope reduction §4.1 forbids.
 - **Expected behaviour:** A marketplace exists for apps, for themes and for the developers who supply them.
 - **Actual behaviour:** **`GAP-196` read "Not located. No app/theme marketplace" and that was WRONG in the direction that mattered.** Browse and install both shipped: `resources/views/marketplace/` (5 views), `HomeController::Software()`, `::SoftwareDetails()` and `::Pricing()` over `Module::getByStatus(1)`, `GET add-on`, `GET add-on/details/{slug}`, and `POST install-modules` / `theme-addon` / `theme-enable` behind `can:manage-platform-addons`. **The developer-submission half is absent.** Two live defects on the shipped half were closed on 2026-11-26. `GAP-350`: `ModuleController::install()` derived its extract path from the **uploaded filename** and the next statement deleted that directory, so an archive named `LandingPage.zip` **deleted the shipped CMS in one request** — the theme door had already been fixed for this exact shape and the module door had not; the guard now compares the manifest `name` of installed versus incoming, read from the temp copy *before* anything is deleted, so same-name updates still work. A third defect was found reviewing that fix: `add_on_managers.module` is VARCHAR(255) and takes its value from the archive's own manifest while the review register's `subject` was VARCHAR(64), so a 200-character name **installed fine, failed the register INSERT, and no record means trusted**. `GAP-360`: `Utility::BuyMoreTheme()` had `return []` in its catch and **no return on the fall-through**, and two operator views read its keys unguarded, so `GET /addon` and `GET /addon-apps` were **HTTP 500 whenever `ecom-demo.workdo.io` was unreachable**; the shape is now guaranteed, `\Throwable` is caught rather than `\Exception`, and a **6-second timeout** replaces `default_socket_timeout`'s 60.
 - **Implementation:** `app/Http/Controllers/ModuleController.php` (`install()`, `enable()`, `remove()`, `Check_Parent_Module()`, `Check_Child_Module()`); `app/Http/Controllers/HomeController.php` (`Software()`, `SoftwareDetails()`, `Pricing()`); `app/Models/Utility.php` (`BuyMoreTheme()`); `resources/views/marketplace/`
 - **Evidence:** `GAP-196`, `GAP-350`, `GAP-360` in `MASTER-PLAN-GAP-REGISTER.md`; `docs/development/phase-6/PHASE-06-MARKETPLACE-FINDINGS.md`; `docs/development/phase-6/PHASE-06-THEME-INSTALL-TARGET.md`; the five marketplace views and the three `HomeController` methods confirmed to exist in this pass
 - **Gap:** **(a) Missing functionality:** the developer half entirely — no submission, no developer account, no listing a developer controls. **(b) Owner decision:** `J33` (`MARKET-003`) gates it, and the catalogue question is coupled to it: whether to replace the vendored vendor catalogue at all is `MARKET-001`'s own question, and the outbound call to the vendor host is **unchanged**. **(c) Missing verification:** a measurement trap worth knowing — that vendor host **is reachable from this environment**, so the first shape assertion passed for the wrong reason until PHP's `https` stream wrapper was replaced for the duration of one call. **(d) Human acceptance:** absent.
-- **Responsible:** owner (`J33`, and the catalogue question); Phase 06
-- **Next action:** Answer `J33`; then scope the developer half. Do not treat the vendored catalogue as the delivered marketplace — it is a third party's list rendered on an operator screen.
+- **Responsible:** the catalogue question is the owner's; the developer half is deferred; the shipped half is Phase 06
+- **Next action:** **Not the developer half — that is deferred by the 2026-11-30 decision and must not be built.** What remains open on this row is (1) the catalogue question, which is this row's own and was NOT part of `J33`: whether to replace the vendored vendor catalogue at all, with the outbound call to the vendor host unchanged; and (2) human acceptance of the shipped browse-and-install surface. Do not treat the vendored catalogue as the delivered marketplace — it is a third party's list rendered on an operator screen.
 
 ### `MARKET-002` — MARKET. Marketplace
 
@@ -5842,7 +5845,7 @@ carries a caveat today", and as of P5-10 two do.)*
 
 ### `MARKET-003` — MARKET. Marketplace
 
-**Status: OWNER DECISION REQUIRED**
+**Status: OWNER-APPROVED DEFERRED**
 
 - **Requirement (original wording / faithful reference):** «أسعار وعوائد للمطورين عند اعتماد نموذجها التجاري.» — *Prices and developer revenue share, once its commercial model is approved*. **Per-id text is derivable** (the family's text count equals its id count); the id-to-bullet pairing is the register's ordered reading.
 - **Source:** `docs/development/master-plan/DECISION-ID-REGISTER.md §2, the MARKET table, row 3; carried as GAP-196`
@@ -5852,8 +5855,9 @@ carries a caveat today", and as of P5-10 two do.)*
 - **Implementation:** `add_on_managers.monthly_price` / `yearly_price` exist and are unused; nothing else is built, deliberately
 - **Evidence:** `GAP-196` in `MASTER-PLAN-GAP-REGISTER.md`; `OWNER-DECISION-PACKAGE.md` §K `J33`; `docs/development/phase-6/PHASE-06-MARKETPLACE-FINDINGS.md`; the 70 manifests measured in this pass
 - **Gap:** **(a) Owner decision:** the commercial model — the pricing shape and the revenue split. **This is the whole row.** **(b) Missing functionality:** everything, and correctly so: the requirement's own precondition is unmet, so building would be inventing the approval. **(c) Missing verification:** not applicable. **(d) Human acceptance:** not applicable. **This is NOT recorded as OWNER-APPROVED DEFERRED** — no owner decision defers it; it is waiting on one.
-- **Responsible:** owner
-- **Next action:** Approve or decline a commercial model for the marketplace. Nothing downstream can be scoped until then, and `MARKET-001`'s developer half is the thing waiting.
+- **Owner decision, 2026-11-30:** **"Defer it explicitly, as a recorded decision."** Put as `J33`/`MARKET-003` in batch four and answered in those words; recorded verbatim in `OWNER-DECISION-PACKAGE.md`'s `DECIDED 2026-11-30 (batch four)` block. **So this is now a deferral with an owner decision behind it, which is the distinction §4.1 insists on:** the row moves `OWNER DECISION REQUIRED` → `OWNER-APPROVED DEFERRED` and is no longer an open question. The three options put were approve a model, decline one, or defer; the owner chose to defer, which settles the *disposition* without settling the commercial model, and the `monthly_price`/`yearly_price` columns stay unused by decision rather than by omission.
+- **Responsible:** deferred by owner decision; revisit only on a new owner decision
+- **Next action:** None. **Build nothing here** — the requirement's own precondition («عند اعتماد نموذجها التجاري» / *once its commercial model is approved*) is now deliberately unmet, so building would still be inventing the approval. `MARKET-001`'s developer-submission half is deferred **with this row and for this reason**; see its own entry.
 
 ### `MARKET-004` — MARKET. Marketplace
 
