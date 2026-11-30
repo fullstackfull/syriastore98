@@ -1183,6 +1183,276 @@ $storeId = getCurrentStore();
         ];
     }
 
+    /**
+     * `ORD-008` — MOVE ONE ORDER THROUGH THE PICKED AND PACKED FULFILMENT STAGES, OVER THE API.
+     * =============================================================================================
+     *
+     * The owner's decision of 2026-11-30, verbatim: *"Authorize an additive, backward-compatible
+     * admin API endpoint for updating picked and packed fulfilment stages. Complete the Flutter-side
+     * workflow, not merely the endpoint. Enforce tenant isolation, merchant permissions, valid
+     * transitions, audit attribution and compatibility with existing clients."*
+     *
+     * `ORD-008` shipped the READ half here — `ViewOrder()` carries `fulfilment_stage`,
+     * `fulfilment_stage_label`, `fulfilment_picked_at` and `fulfilment_packed_at` — and the write
+     * half only on the WEB door ({@see \App\Http\Controllers\OrderController::order_fulfilment_stage()}),
+     * which needs a session. So the shipped admin app could see a stage and not move one. This is
+     * that door for a token-bearing client.
+     *
+     * ---------------------------------------------------------------------------------------------
+     * IT WRITES NO COLUMN OF `orders`, AND THAT IS THE WHOLE COMPATIBILITY ARGUMENT
+     * ---------------------------------------------------------------------------------------------
+     *
+     * `orders.delivered_status` is READ (to ask whether the order is settled) and never written, so
+     * every installed copy of the Flutter app — which renders `'status_unrecognised'.tr` for
+     * anything outside 0..8 (`order_status_badge.dart`, `getOrderLabel`'s `default:`) — sees exactly
+     * the value it would have seen had this feature never shipped. **No existing response changes
+     * either**: this is a new path, `ViewOrder`'s payload is untouched, and
+     * `Ord008StagedOrderIsUnchangedForOldClientsContractTest` asserts the whole detail payload minus
+     * its four declared keys in both directions.
+     *
+     * The response says `order_status` and `order_status_key` out loud, because a client that moved
+     * a stage and was told nothing about the order status is how the two representations get
+     * confused for each other.
+     *
+     * ---------------------------------------------------------------------------------------------
+     * THE SAME ABILITY ITS SIBLING DOORS USE. IT INVENTS NO PERMISSION AND NO SECOND STATE MACHINE.
+     * ---------------------------------------------------------------------------------------------
+     *
+     * `OrderPolicy::updateStatus` — operator FIRST (there is no super-admin bypass here and
+     * `isAbleTo()` alone refuses the platform operator), then `Manage Order`, then the order's own
+     * store. {@see self::updateStatus()} above and `OrderController`'s four `authorize('updateStatus')`
+     * sites use the same ability for the same reason: a NEW permission name would be a row no role
+     * holds, i.e. a permanent 403, and two names would let the app and the panel drift about who may
+     * touch an order.
+     *
+     * `Gate::forUser(...)->allows()` rather than `authorize()`, exactly as `updateStatus()` does, so
+     * the STATUS is ours to choose instead of whatever the exception handler renders for an API
+     * route — and **403, NEVER 401**: the shipped app force-clears its session on any 401, so a 401
+     * would sign a merchant out for pressing a button they were not allowed to press.
+     *
+     * **THE `$actor instanceof User` LIMB IS LOAD-BEARING, NOT DEFENSIVE NOISE.** `custom.auth` logs
+     * a token's owner into whichever guard matches the TOKENABLE CLASS, so a `Customer` or
+     * `DeliveryBoy` token PASSES the middleware while `\Auth::user()` — the `web` guard — stays
+     * null. CLAUDE.md records that shape as the single most productive defect pattern in this
+     * codebase (31 measured handlers). Without this limb the gate would be asked about a null actor
+     * and `auth()->id()` below would attribute the change to nobody.
+     *
+     * **OWNERSHIP IS THE POLICY'S `sameStore()` LIMB AND NOTHING ELSE SUPPLIES IT.** `Order` is not
+     * in `config/tenancy.php`'s `scoped_models`, so the lookup below reaches every tenant's orders
+     * and the policy is the only control on the row. The store the stage is filed under is taken
+     * from `$order->store_id` **after** the policy has admitted the caller — never from request
+     * input, which CLAUDE.md records as having produced four separate defects because it only
+     * compares the caller's own two values. For that reason this endpoint does not accept a
+     * `store_id` at all.
+     *
+     * ---------------------------------------------------------------------------------------------
+     * EVERY REFUSAL CARRIES ITS OWN REASON, AND THE SENTENCE IS WHAT TELLS THEM APART
+     * ---------------------------------------------------------------------------------------------
+     *
+     *     HTTP 403                only `OrderPolicy` (permission, tenant, or a non-`User` principal)
+     *     HTTP 500                only a write that was attempted and did not land
+     *     `status: 0` + sentence  the validator, the missing row, no migration, or one of
+     *                             `FulfilmentStage`'s four transition sentences
+     *
+     * The refusals are `ApiResponser::error()` — HTTP **200** with `{status: 0}` — rather than the
+     * web door's 422, and that is deliberate rather than lax. The client turns a 422 into
+     * `FailureReason.validation`, and `failureMessage()` (`lib/network/result.dart`) returns the
+     * SCREEN's fallback for every reason but `unauthorized`, so a 422 would throw the sentence away
+     * and show "could not update" — while `status: 0` lands in `onSuccess`, where `apiRefused()`
+     * catches it and `apiMessage()` prints `data.message`. The sentences exist to say which of four
+     * rules refused; a shape that discards them would make them pointless.
+     *
+     * **THE OUTCOME IS VERIFIED BY RE-READING THE STORE OF RECORD, not by trusting the writer's
+     * boolean.** `clear()` answers false when it deleted nothing, which is also true of a row that
+     * had already gone — so a merchant would have been shown a failure for a state that was in fact
+     * correct. The post-state read is the authority and goes through the raw table, so no `Cachable`
+     * model can serve a pre-write row.
+     */
+    public function updateFulfilmentStage(Request $request): JsonResponse
+    {
+        /*
+         * `order_id` ONLY. The STAGE is deliberately not validated here: `FulfilmentStage` owns the
+         * vocabulary, and an `in:picked,packed,not_started` rule would be a second copy of it that
+         * could drift — and would answer with a validator sentence where the machine has four
+         * sentences that say WHICH rule refused. An absent, mis-cased, array or numeric `stage` all
+         * reach `refusalFor()` and come back as `MESSAGE_UNKNOWN_STAGE`.
+         *
+         * `warehouse_id` is likewise unvalidated: `OrderFulfilment::warehouseFor()` tells apart
+         * absent (keep what is stored), empty string (clear it) and a number (set it if this store
+         * owns it), and a validator rule here would collapse that three-way distinction.
+         */
+        $validator = Validator::make($request->all(), [
+            'order_id' => 'required|integer|min:1',
+        ]);
+
+        if ($validator->fails()) {
+            return $this->error([
+                'message' => $validator->errors()->first(),
+            ]);
+        }
+
+        $order = Order::find($request->input('order_id'));
+
+        if (! $order) {
+            /*
+             * THE ENVELOPE `ViewOrder` AND `AddOrderNote` ALREADY USE, so a client needs no new
+             * branch.
+             *
+             * AND THIS DOES NOT HIDE WHICH IDS EXIST, WHICH AN EARLIER DRAFT OF THIS COMMENT
+             * CLAIMED IT DID. The claim was false about this very handler: a FOREIGN order answers
+             * 403 below while a NONEXISTENT one answers this, so a caller walking `order_id`
+             * 1..N can tell the two apart. Said plainly rather than left as a sentence that
+             * flatters the code, because `AdminApiCustomerExistenceOracleTest` exists for this
+             * class of thing and a reader would otherwise believe it was closed here.
+             *
+             * IT IS A DELIBERATE TRADE AND NOT AN OVERSIGHT, for three reasons that hold together:
+             *
+             *   WHAT LEAKS IS A COUNT, NOT A PERSON. `orders.id` is a platform-wide sequence of
+             *   opaque integers. Learning that id 12345 exists somewhere reveals the platform's
+             *   order volume -- which a merchant's own rows already bound -- and nothing about any
+             *   order's store, customer, contents or money. The customer oracle that test is named
+             *   for is a different thing: it answered whether a NAMED EMAIL is a customer.
+             *
+             *   CLOSING IT WOULD MISINFORM THE PRINCIPAL IT MATTERS MOST TO. The 403 below is also
+             *   what a staff member of the order's OWN store gets when they lack `Manage Order`.
+             *   Folding it into "Order not found!" would tell them their employer's order does not
+             *   exist. `Result.failureMessage`'s own docblock in repo B calls that out by name:
+             *   "a staff member who may not read orders was told the orders FAILED TO LOAD, which
+             *   is the same dishonesty as a withheld figure rendered as 0".
+             *
+             *   THE WEB TWIN BEHAVES IDENTICALLY. `OrderController::order_fulfilment_stage()` is
+             *   `Order::find()` -> 404, then `authorize()` -> 403. Diverging here would make the
+             *   two doors answer differently about the same order.
+             *
+             * `Ord008FulfilmentStageApiDoorTest::test_the_two_refusals_are_told_apart_on_purpose`
+             * pins both shapes, so changing this is a decision somebody takes rather than a drift.
+             */
+            return $this->error([
+                'message' => __('Order not found!'),
+            ]);
+        }
+
+        $actor = \Auth::user();
+
+        if (! $actor instanceof \App\Models\User
+            || ! \Illuminate\Support\Facades\Gate::forUser($actor)->allows('updateStatus', $order)) {
+            return $this->orderPermissionDenied();
+        }
+
+        if (! \App\Services\OrderFulfilment::available()) {
+            /*
+             * THE MIGRATION IS DEVELOPMENT-AND-TEST ONLY UNTIL AN OWNER AUTHORISES IT, so this is
+             * the honest answer in production rather than a 500 from a missing table. It is the
+             * branch EVERY production call takes today, which is why it must carry a readable
+             * reason rather than a bare failure.
+             */
+            return $this->error([
+                'message' => __('Fulfilment stages are not available on this installation yet.'),
+            ]);
+        }
+
+        $fulfilment = app(\App\Services\OrderFulfilment::class);
+
+        $from = $fulfilment->stageFor($order->store_id, $order->id);
+        $to = $request->input('stage');
+
+        /*
+         * THE RAW COLUMN VALUE, NEVER A `(int)` CAST. `FulfilmentStateMachine::stateOf()`'s docblock
+         * records that casting changes what a `'-'` row may do — `(int) '-'` is 0 while `'-' == 0`
+         * is false under PHP 8 — and `FulfilmentStage` delegates the reading to it. This passes
+         * exactly what the web door passes, so the two cannot disagree.
+         */
+        $refusal = \App\Support\Orders\FulfilmentStage::refusalFor($from, $to, $order->delivered_status);
+
+        if ($refusal !== null) {
+            return $this->error([
+                'message' => $refusal,
+                'fulfilment_stage' => $from,
+            ]);
+        }
+
+        if ($to === \App\Support\Orders\FulfilmentStage::NOT_STARTED) {
+            $fulfilment->clear($order->store_id, $order->id);
+        } else {
+            $fulfilment->record(
+                $order->store_id,
+                $order->id,
+                $to,
+                $actor->id,
+                $request->input('warehouse_id')
+            );
+        }
+
+        $row = $fulfilment->rowFor($order->store_id, $order->id);
+        $landed = $row !== null && is_string($row->stage)
+            ? $row->stage
+            : \App\Support\Orders\FulfilmentStage::NOT_STARTED;
+
+        if ($landed !== $to) {
+            /*
+             * The service has already logged why. The client is told nothing was stored rather than
+             * being shown a stage the record does not hold — telling a merchant a parcel is packed
+             * when the record says otherwise is how an unpacked parcel reaches a courier.
+             *
+             * 500 and not a 200, matching `updateStatus()`'s own exception branch: this is a server
+             * fault rather than a refusal, and no client can read a 500 as success.
+             *
+             * THROUGH `ApiResponser::error()` WITH AN EXPLICIT CODE, not a hand-built
+             * `response()->json()`: the trait is where this surface's envelope is decided, and a
+             * second copy of the same three keys is how two shapes drift apart. `error()` defaults
+             * to HTTP 200, so the code is passed on purpose and is the only thing that differs
+             * from the refusals above.
+             */
+            return $this->error([
+                'message' => __('The fulfilment stage could not be recorded. Nothing was changed.'),
+                'fulfilment_stage' => $landed,
+            ], 'fail', 500);
+        }
+
+        try {
+            \App\Models\AuditLog::record(
+                'order.fulfilment_stage',
+                $order,
+                ['stage' => $from],
+                [
+                    'stage' => $to,
+                    'order_id' => (int) $order->id,
+                    'store_id' => (int) $order->store_id,
+                    'delivered_status_unchanged' => $order->delivered_status,
+                    'source' => 'admin api',
+                ]
+            );
+        } catch (\Throwable $e) {
+            Log::error('An order fulfilment stage change could not be attributed; the stage itself stands', [
+                'order_id' => $order->id ?? null,
+                'error' => $e->getMessage(),
+            ]);
+        }
+
+        /*
+         * THE KEYS ARE `ViewOrder`'s OWN SPELLINGS, so a client parses one shape for both the read
+         * and the write. `fulfilment_stage` is the STABLE key and is never translated;
+         * `fulfilment_stage_label` is the display string in the MERCHANT's language — this API never
+         * runs `SetLocate`, so a bare `__()` would answer in the application default language rather
+         * than theirs, which is the split `OrderStatusContract` established.
+         */
+        return $this->success([
+            'message' => __('Fulfilment stage updated.'),
+            'order_id' => (int) $order->id,
+            'product_order_id' => $order->product_order_id,
+            'fulfilment_stage' => $landed,
+            'fulfilment_stage_label' => \App\Support\Orders\FulfilmentStage::label(
+                $landed,
+                \App\Support\Api\OrderStatusContract::localeForRequest()
+            ),
+            'fulfilment_picked_at' => $row->picked_at ?? null,
+            'fulfilment_packed_at' => $row->packed_at ?? null,
+            'order_status' => $order->delivered_status,
+            'order_status_key' => \App\Support\Api\OrderStatusContract::key(
+                $order->delivered_status === null ? null : (int) $order->delivered_status
+            ),
+        ]);
+    }
 
 
 

@@ -60,10 +60,15 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
         'parameter' => 15,
         'no_store_column' => 6,
         'request' => 11,
-        'none' => 75,   // 76 -> 75 [2026-11-26]: GAP-286 removed the anonymous platform-wide wishlist read; see the note above its deleted disposition
+        /* 75 -> 76 on 2026-11-30 [ORD-008]: one more bare `Order::find()`, in the fulfilment-stage
+           write endpoint. See that shape's disposition for why it reads as unvouched here while
+           being gated by `OrderPolicy::updateStatus`. */
+        'none' => 76,   // 76 -> 75 [2026-11-26]: GAP-286 removed the anonymous platform-wide wishlist read; see the note above its deleted disposition
     ];
 
-    private const TOTAL_SITES = 354;   // 353 -> 354 [2026-11-29]: the one new `parameter` site above
+    private const TOTAL_SITES = 355;   // 353 -> 354 [2026-11-29]: the one new `parameter` site above
+                                       // 354 -> 355 [2026-11-30, ORD-008]: the one new `none` site,
+                                       // the fulfilment-stage endpoint's `Order::find()`
 
     /**
      * EVERY SITE SHAPE THAT IS NOT `principal`, WITH ITS COUNT AND ITS REASON.
@@ -83,8 +88,20 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
             'resolveOwnedStore()/resolveChangeableOrder() gate present in the handler'],
         'app/Http/Controllers/Api/DashboardController.php|Order::create|request' => [1,
             'NOT VOUCHED FOR: request-sourced at the predicate itself with no gate in the same expression; a gate ELSEWHERE in the handler is NOT established either way'],
-        'app/Http/Controllers/Api/DashboardController.php|Order::find|none' => [1,
-            'NOT VOUCHED FOR: no store predicate in the window and no gate token in the handler'],
+        'app/Http/Controllers/Api/DashboardController.php|Order::find|none' => [2,
+            /* 1 -> 2 on 2026-11-30 [ORD-008]: the fulfilment-stage write endpoint resolves its
+               order with a bare `Order::find()` too. STILL "NOT VOUCHED FOR" HERE, AND THE REASON
+               IS THE CENSUS'S OWN LIMIT RATHER THAN AN ABSENT CONTROL: that handler authorises
+               through `Gate::forUser($actor)->allows('updateStatus', $order)`, i.e.
+               `OrderPolicy::updateStatus`, whose `sameStore()` limb IS the tenancy control on the
+               row -- and `Gate::forUser(` is not in `PRINCIPAL_TOKENS`. The census's own note on
+               `resolveChangeableOrder(` says a helper nobody has added classifies as unvouched,
+               "which is the safe direction for this census to be wrong in -- but it IS being
+               wrong, and the dispositions say so". This is that, said. Adding the token would
+               reclassify sites beyond this one, so it is named here rather than done quietly. */
+            'NOT VOUCHED FOR by this census: no store predicate in the window and no gate token it '
+            . 'recognises. One of the two (the ORD-008 fulfilment-stage write) IS gated, by '
+            . 'OrderPolicy::updateStatus through Gate::forUser(), which PRINCIPAL_TOKENS does not name'],
         'app/Http/Controllers/Api/DashboardController.php|Order::orderBy|none' => [1,
             'NOT VOUCHED FOR: no store predicate in the window and no gate token in the handler'],
         'app/Http/Controllers/Api/DashboardController.php|Order::order_detail|none' => [1,
@@ -730,8 +747,15 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
          * `MetricScope` parameter. Its reason carries no "NOT VOUCHED FOR" prefix, so it counts
          * as VOUCHED -- the predicate is in the same expression that names the table and the
          * scope cannot be built empty -- and the declared-but-unvouched 59 does not move. */
+        /* 59 -> 60 and TOTAL_SITES 354 -> 355, both by the SAME one site: `ORD-008`'s
+         * fulfilment-stage write endpoint resolves its order with a bare `Order::find()`. Its
+         * disposition carries the "NOT VOUCHED FOR" prefix, so it counts as DECLARED-BUT-UNVOUCHED
+         * and the vouched 108 does not move -- even though the site IS gated, by
+         * `OrderPolicy::updateStatus` through `Gate::forUser()`. That is this census under-vouching
+         * rather than over-vouching, which is the direction its own gate-vocabulary note asks for,
+         * and the disposition says it in as many words. */
         $this->assertSame(108, $vouched, 'the vouched-for count moved');
-        $this->assertSame(59, $declared, 'the declared-but-unvouched count moved');
+        $this->assertSame(60, $declared, 'the declared-but-unvouched count moved');
         $this->assertSame(
             self::TOTAL_SITES - self::TOTALS['principal'],
             $vouched + $declared,

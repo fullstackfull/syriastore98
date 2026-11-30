@@ -346,6 +346,18 @@ final class AnalyticsTenancyCensus
         'SavedView' => 'scoped by `forCurrentPrincipal()` on the model itself, as above',
         'StoreNotification' => 'a per-store notification row; carries no figure',
         'DeliveryEarning' => 'a driver\'s earning row; Phase 04\'s subject, not an analytics figure',
+
+        /* ORD-008, 2026-11-30. The fulfilment-stage write endpoint calls `AuditLog::record()`, which
+           made `AuditLog` the first newly-read model in these files since the census was written --
+           and the completeness test said so within one run, which is what it is for.
+           EXEMPTED RATHER THAN WATCHED, for two reasons that agree. It is not a figure: nothing in
+           any analytics surface READS `audit_logs`, and the only appearance of the model in these
+           seven files is that one write. And the write is tenant-attributed by construction --
+           `record()` takes its `store_id` from `AuditAttribution::storeFor($subject, $acting)`,
+           which prefers the SUBJECT ROW's own store over the actor's session precisely because
+           `getCurrentStore()` fabricates a `1` for the platform operator. There is no
+           caller-supplied predicate for this census to look for. */
+        'AuditLog' => 'the audit TRAIL, written and never read here; `record()` takes its store from the SUBJECT row through `AuditAttribution::storeFor()`, never from request input',
     ];
 
     /** Expressions whose value can only have come from the authenticated principal. */
