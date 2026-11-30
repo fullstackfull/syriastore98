@@ -407,6 +407,33 @@
        not taste — twice, on two different hues. */
     --ss-brand-accent: var(--ss-cyan-700);
     --ss-on-brand:     #ffffff;
+    /* D-25. A SECOND INK, FOR A SECOND GROUND, AND THE TWO NAMES DIFFER BY ONE
+       HYPHEN ON PURPOSE -- read both before changing either.
+
+         --ss-on-brand   ink on `--ss-brand`, the DESIGN SYSTEM's brand fill.
+                         Dark: #04222a on the cyan #2ac3e5, 7.92:1.
+         --ss-onbrand    ink on `--theme-color` / `--color-customColor`, the
+                         MERCHANT's own brand, which the host paints onto the
+                         active sidebar item, the settings tab rail and
+                         `.btn-primary`. Default: #335da8, so white, 6.42:1.
+
+       THEY CANNOT BE COLLAPSED. Against the dark cyan the lightest ink that
+       exists reaches 2.09:1; against the host blue the darkest ink that exists
+       reaches 3.27:1 -- so the two grounds have DISJOINT sets of AA-passing
+       inks and no single value serves both.
+       `SharedChromeBrandInkContrastTest::test_no_single_ink_can_serve_both_grounds`
+       is that proof, and the dark-mode chrome override further down this file is
+       why it matters.
+
+       THE REAL VALUE IS WRITTEN AT RUNTIME. `layouts/app.blade.php`'s
+       first-in-body script reads the merchant's own `--theme-color` off <body>
+       and sets this property on <html> to whichever of #ffffff and #11181c has
+       the higher measured WCAG ratio against it -- all ten host presets plus the
+       platform default clear 4.5:1 under that rule. An inline style on <html>
+       wins over this declaration, so what is declared here is the value a page
+       gets when the script is blocked or throws: white, which is what the host's
+       own `color: #fff` painted before any of this existed. */
+    --ss-onbrand:      #ffffff;
     --ss-link:         var(--ss-blue-600);
 
     /* Chart series. Series 1 points at --ss-brand rather than copying it, so it
@@ -496,6 +523,23 @@
     --ss-space-10: 2.5rem;   /* 40px */
     --ss-space-12: 3rem;     /* 48px */
     --ss-space-16: 4rem;     /* 64px */
+
+    /* P05-16. THE TAP-TARGET FLOOR, AND IT IS AN OWNER FIGURE RATHER THAN AN
+       ENGINEERING ONE. `OWNER-DECISION-PACKAGE.md`, batch six (2026-11-30):
+       "raise the three shared-chrome tap targets to the 44px floor (sidebar
+       search 188x39, rail toggle 30x30, breadcrumb link 35x20)", and the same
+       block records that "the 44px floor" is one of only two numbers in the
+       batch that are the owner's.
+
+       NOT WCAG 2.5.8, which asks 24x24 and is met a fortiori. Phase 2.5 already
+       recorded that `audit-merchant-screens.cjs` mixes the 44px RECOMMENDATION
+       with the 24px REQUIREMENT in one count; this token is the former, named.
+
+       `rem`, NOT `em`: this admin's base font is 14px, so an `em` floor shrinks
+       wherever the surrounding chrome sets a smaller size -- which is exactly
+       how the row switch read 20px on a mock and 17.5px in the product
+       (`SwitchTargetSizeTest`). */
+    --ss-tap-target-min: 2.75rem;   /* 44px */
 
     /* Radii */
     --ss-radius-sm:   6px;
@@ -787,7 +831,37 @@
 
 .ss-breadcrumb__item { display: flex; align-items: center; gap: var(--ss-space-2); }
 
+/* P05-16. THE LINK IS A TAP TARGET AT THE OWNER'S 44px FLOOR, AND `display: inline-flex` IS NOT
+   STYLING -- IT IS WHAT MAKES THE MINIMUM APPLY. An anchor is a non-replaced inline box, and
+   `min-block-size` has NO EFFECT on one, so the two declarations have to arrive together or the
+   minimum is declared and inert. That exact failure is already recorded in this file for the rail
+   toggle's `display: grid`, which the host's `!important` ID rule made a no-op while the box
+   "looked centred for an unrelated reason".
+
+   MEASURED BEFORE, in the running admin, all four combinations, `APP_DEBUG=false`: 34.97 x 19.5 for
+   the English "Home" and 31.48 to 64.23 x 19 in Arabic -- BOTH axes under the floor in both
+   languages, which is why both are set.
+
+   LOGICAL PROPERTIES, so one declaration serves Arabic and English.
+
+   `justify-content: flex-start`, AND THE FIRST VERSION USED `center`, WHICH MEASURED CORRECT AND
+   LOOKED WRONG. With `center` the trail's BOX still aligns perfectly with the page title -- the
+   `<ol>` starts at x=275 against a heading at x=275 in English, and both end at 1165 in Arabic --
+   but a label narrower than 44px is then inset about 4.5px inside its own box, so the WORD "Home"
+   no longer lines up with the word above it. `flex-start` follows the writing direction on a flex
+   row, so the label hugs the inline-start edge in both languages from one declaration, and the
+   target is still 44 wide. Caught by looking at the capture, not by the census: every number in the
+   target census reads the same either way.
+
+   The trail grows about 24px taller on every merchant screen -- measured, the page header goes from
+   58px to 82px. That is the appearance change the owner accepted explicitly when they took this
+   decision, not a side effect nobody priced. */
 .ss-breadcrumb__link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-start;
+    min-inline-size: var(--ss-tap-target-min);
+    min-block-size: var(--ss-tap-target-min);
     color: var(--ss-fg-muted);
     text-decoration: none;
 }
@@ -3349,6 +3423,42 @@ html[data-ss-theme="dark"] .ss-dt-card-body .form-switch .form-check-input:check
     overflow-y: auto;
 }
 
+/* ---- The sidebar search row, at the P05-16 tap-target floor ----
+
+   MEASURED BEFORE, in the running admin, all four combinations, `APP_DEBUG=false`: the field is
+   188x39 in English and 189x39 in Arabic -- the 1px is the placeholder's width -- against the
+   owner's 44px floor. Identical on every merchant and every operator surface, because the layout
+   renders this row on all of them.
+
+   WHY THERE IS A CLASS ON THE MARKUP AT ALL, rather than a rule naming the host's own selector.
+   The field is `.sidebar-input .form-control`, sized from `public/css/custom.css`, which this
+   slice does not own -- and `DesignSystemStylesheetScopeTest` requires every selector in THIS
+   sheet to be confined by an `.ss-` class or a `data-ss-` attribute, so it may not name a host
+   class either. `partision/sidebar.blade.php` therefore carries `ss-chrome-search` on the input and
+   `ss-chrome-search-row` on the row, which keeps the sizing inside the design system without
+   touching the host sheet.
+
+   A MINIMUM, NOT A HEIGHT: the field's box comes from Bootstrap's line-height plus the host's
+   padding, and replacing those would restyle a field this slice has no mandate to restyle. */
+.ss-chrome-search {
+    min-block-size: var(--ss-tap-target-min);
+}
+
+/* AND THE MAGNIFIER HAS TO FOLLOW IT, which a height change alone gets wrong.
+   `custom.css` pins the icon with `.sidebar-input i { position: absolute; top: 20px;
+   transform: translateY(-50%) }` -- an absolute 20px, which was the centre of a 39px field whose
+   own box starts at the row's top edge. Raise the field to 44px and the icon is 2px above the text
+   it labels. The offset is re-stated from the SAME token as the height, so the two cannot drift
+   apart the next time the floor moves.
+
+   `> i`, A DIRECT CHILD: the rail toggle's own glyph is an `<i>` inside the BUTTON, and the host's
+   descendant selector capturing it is a defect `custom.css` already records fixing ("both icons at
+   x=46, button at x=285 ... one odd doubled glyph and an apparently empty button"). A descendant
+   selector here would reintroduce it. */
+.ss-chrome-search-row > i {
+    top: calc(var(--ss-tap-target-min) / 2);
+}
+
 /* ---- Collapsed-rail toggle ----
    Sits in the sidebar's search row. The collapse behaviour itself is the
    host's (body.minimenu, assets/js/dash.js:71); this is only its trigger. */
@@ -3362,10 +3472,18 @@ html[data-ss-theme="dark"] .ss-dt-card-body .form-switch .form-check-input:check
        it. A first version set `display: grid; place-items: center` and both
        were inert: the box computed `block` at every width and the icon
        happened to look centred for an unrelated reason.
-       So the button is centred as the block box it is forced to be. */
-    width: 1.875rem;
-    height: 1.875rem;
-    line-height: 1.875rem;
+       So the button is centred as the block box it is forced to be.
+
+       P05-16. 1.875rem (30px) UNTIL 2026-11-30, measured 30x30 in all four
+       combinations on every merchant and operator surface, against the owner's
+       44px floor. THE THIRD DECLARATION IS THE ONE A REPAIR FORGETS: because the
+       host's ID rule forces `display: block`, the glyph is centred by
+       `line-height` alone, so raising the box without raising the line leaves a
+       44px button whose icon sits 7px above its middle. All three read the one
+       token. */
+    width: var(--ss-tap-target-min);
+    height: var(--ss-tap-target-min);
+    line-height: var(--ss-tap-target-min);
     text-align: center;
     margin-inline-start: auto;
     border: 0;
@@ -4011,11 +4129,27 @@ a.ss-setup__item:focus-visible {
    `#fff` fallback painted, and the dark brand is `--ss-cyan-500` `#2ac3e5`: measured **2.09:1**,
    against AA's 4.5:1. `--ss-on-brand` is `#ffffff` in light (so light mode is byte-identical at
    6.42:1) and `#04222a` in dark, which gives **7.92:1**. Found by
-   `DesignSystemTokensAreDeclaredTest`, on its first run, in files nobody was looking at. */
+   `DesignSystemTokensAreDeclaredTest`, on its first run, in files nobody was looking at.
+
+   D-25, 2026-11-30: TWO OF THOSE THREE DARK FIGURES ARE AGAINST THE WRONG GROUND, and the
+   correction is written here rather than above it because the reasoning above is sound and only
+   its ground is wrong. THIS ELEMENT IS NOT FILLED FROM `--ss-brand`. Measured on `/profile` in
+   dark mode, compositing upwards, `a.list-group-item.list-group-item-action.border-0.active`:
+
+       own background  rgb(51, 93, 168)   <- `--theme-color`, the MERCHANT's brand, not the cyan
+       ink before      rgb(120,148,198)   2.09:1   the figure above, and it is correct
+       ink after       rgb(4, 34, 42)     2.58:1   NOT the 7.92:1 recorded above
+
+   So 2.09:1 was right, `#2ac3e5` was not the ground, and the repair moved the ratio by 0.49 while
+   this comment recorded it as fixed. 7.92:1 is what `#04222a` measures on the cyan, which is where
+   `.ss-btn--primary` sits -- a different component. This selector is one of the two the owner's
+   batch-six `D-25` inventory names, and the override directly below is what actually closes it.
+   The `color` declaration itself is unchanged: the token it reads is re-pointed instead. */
 [data-ss-theme="dark"] .dash-content .list-group-item.active,
 [data-ss-theme="dark"] .dash-content .list-group-item-action.active {
     color: var(--ss-on-brand, #fff);
 }
+
 
 /* AND THE HEADING ON THAT CARD, which the background census could not see. Removing the
    `bg-white` utility from `/finance` took away a 1145x55 white block and left its heading dark on
@@ -4162,6 +4296,76 @@ a.ss-setup__item:focus-visible {
 }
 
 
+/* THIS BLOCK SITS HERE, AFTER THE WAVE-31/WAVE-30 PAIR, AND THAT IS NOT ARBITRARY.
+   `DarkPageSurfaceTest::test_every_dark_arm_is_confined_to_the_page_and_cannot_reach_a_modal`
+   reads the span between the WAVE-31 and WAVE-30 markers and requires EVERY selector in it to
+   start `[data-ss-theme="dark"] .dash-content`, because a dark arm written any wider repaints the
+   host's deliberately-WHITE modal surfaces and undoes 20 verified checks. The first draft of the
+   block below was written inside that span and the test refused it by name -- correctly: three of
+   its six selectors are sidebar chrome and one is `.btn-primary`, none of which is a WAVE-31
+   surface arm. It is not a counter-example to that rule; it is a different rule, and it belongs
+   outside the span the rule is written about. */
+
+/* =================================================================================================
+   D-25 -- THE INK ON THE HOST'S BRAND FILL IS NOT THE INK ON THE DESIGN SYSTEM'S BRAND FILL.
+   =================================================================================================
+
+   OWNER DECISION, `OWNER-DECISION-PACKAGE.md` batch six (2026-11-30): "Fix both -- contrast now,
+   tap targets now", with the cost accepted explicitly -- this changes the appearance of every
+   merchant's screen across all 70 modules.
+
+   THE PAIR. Measured in the running admin as BOTH principals, in all four theme/direction
+   combinations, with `APP_DEBUG=false`:
+
+       rgb(4,34,42) on rgb(51,93,168)   2.58:1   against AA's 4.5:1
+
+   on `span.dash-mtext` (the active sidebar label, every screen), on the `/profile` tab rail above,
+   and -- not in the inventory of 22 -- on `.btn-primary` wherever a screen renders one.
+
+   THE CAUSE IS ONE TOKEN DOING TWO JOBS, not a bad colour. `--ss-on-brand` is solved against
+   `--ss-brand`, which in dark is the cyan `#2ac3e5`; the three families below are filled from
+   `--color-customColor`, the merchant's own brand, defaulting to `#335da8`
+   (`App\Support\Branding\StoreSyriaBrand::CHROME_DEFAULT`). A near-black ink on a mid blue is the
+   2.58:1 above.
+
+   AND NO SINGLE VALUE CAN FIX IT, which is why this re-points the token rather than changing it:
+   against the cyan the LIGHTEST ink that exists reaches 2.09:1, and against the blue the DARKEST
+   ink that exists reaches 3.27:1. The two grounds have disjoint sets of AA-passing inks.
+   `SharedChromeBrandInkContrastTest::test_no_single_ink_can_serve_both_grounds` asserts both
+   bounds, and it is the test to read before "simplifying" this into a palette change.
+
+   `--ss-onbrand` -- ONE HYPHEN LESS, AND A MECHANISM THIS CODEBASE ALREADY BUILT. The
+   first-in-body script in `layouts/app.blade.php` reads the merchant's own `--theme-color` and
+   writes whichever of white and `#11181c` has the higher measured WCAG ratio against it. That is
+   exactly "ink for the host's brand fill", and all ten host presets plus the platform default
+   clear 4.5:1 under that rule (asserted, over the presets parsed from the host stylesheet). The
+   comment further up this file records the same hyphen collision from the other side; the fix made
+   there was right for a design-system component and wrong for the host chrome beside it.
+
+   WHY A CUSTOM PROPERTY AND NOT A `color` DECLARATION. Two of the three families are painted from
+   `public/css/custom.css` with `!important` at (0,6,3) -- a specificity war this sheet would have
+   to win three times and keep winning. A custom property is resolved at the element that USES it,
+   so re-declaring it on the element that carries the FILL reaches the label, the icon and the
+   button's inner span by inheritance, with no weight and no `!important`.
+
+   SCOPED TO EXACTLY THE FILLED ELEMENTS, and deliberately not one selector wider. `.dash-content`
+   or `.modal` would reach `.ss-btn--primary`, whose ground IS the cyan -- white there measures
+   2.09:1, a worse failure than the one being closed. `.dash-item:active` also takes the host fill
+   (`custom-color.css`) but `custom.css` never paints its ink from this token, so overriding it
+   would be re-pointing a declaration that does not exist.
+
+   DARK ONLY. In light mode `--ss-on-brand` is already `#ffffff` at 6.42:1 on the shipped brand, so
+   there is nothing to repair and an unconfined rule would change an appearance that measures clean.
+   The light-mode gap that remains is a DIFFERENT one and is recorded, not fixed, in
+   `docs/development/phase-6/evidence/d25-p0516-shared-chrome-2026-11-30/README.md`. */
+[data-ss-theme="dark"] .dash-sidebar .dash-navbar > .dash-item.active > .dash-link,
+[data-ss-theme="dark"] .dash-sidebar .dash-navbar > .dash-item:hover > .dash-link,
+[data-ss-theme="dark"] .dash-sidebar .dash-navbar > .dash-item:focus > .dash-link,
+[data-ss-theme="dark"] .dash-content .list-group-item.active,
+[data-ss-theme="dark"] .dash-content .list-group-item-action.active,
+[data-ss-theme="dark"] .btn-primary {
+    --ss-on-brand: var(--ss-onbrand, #ffffff);
+}
 
 /* ---- P2.5-WAVE-29: and the summary tables that only need to FIT -----------------------------
    NOT EVERY OVERFLOWING TABLE WANTS STACKING, and measuring said which. The dashboard's own
