@@ -448,9 +448,14 @@ and `app/` was not touched.
    **As decided:** `telegram` is now in the constant, row 53 above cites the offline branch, and the
    two relays are pinned to ONE outcome as a pair — on the order row, on
    `store_order_financials` and on the merchant's wallet to the cent — by
-   `TelegramOrderPaymentStatusTest`. The entry was added **without changing this file's line
-   count**, because 57 `file:line` citations in this document point into
-   `PaymentVerificationService.php` below the constant.
+   `TelegramOrderPaymentStatusTest`. The entry was added **without changing
+   `PaymentVerificationService.php`'s line count** (920 lines before and after; the offline branch
+   is still `:303`), because **85** `file:line` citations across this repository point into that
+   file below the constant — **51 of this document's own 55**, plus the two findings documents, the
+   observability inventory, the inventory test's own match arms and five more. Counted, after the
+   first version of this note said 57, which was this document's **payment-type identifier** count
+   from §1 reused from memory for a different question: a figure is only safe if somebody measures
+   it, which is the rule §8's item 3 is about.
 2. **`findings/payments-gateways.md` mis-attributes the fifth verification path to PaiementPro.** It
    says "only five code paths produce such a record (Paymera, AuthorizeNet, Khalti, NMI,
    PaiementPro)". There are five paths, but they name **four** types: Paymera has two
