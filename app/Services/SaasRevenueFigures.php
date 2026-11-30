@@ -153,18 +153,43 @@ final class SaasRevenueFigures
                     'raw' => $mrr,
                     'period' => __('now'),
                     'hint' => __('Monthly recurring revenue: the monthly value of the subscriptions that are live today. A yearly plan contributes a twelfth of its price. This is what merchants pay Store Syria and has nothing to do with what shoppers pay merchants.'),
+                    /*
+                     * ANA-008 (d) — THE REQUIREMENT'S OWN SECOND WORD, AND ITS LAST UNMET CLAUSE.
+                     *
+                     * "Document metric definitions AND THEIR SOURCES". The matrix records (d) as
+                     * the clause of `ANA-008` that is still entirely right across the product:
+                     * NOT ONE rendered string says which table, column or record a figure comes
+                     * from. These figures were in that population — they said at length what MRR
+                     * MEANS and nothing about where it was read.
+                     *
+                     * IT IS THIS REQUIREMENT'S OWN BUSINESS AND NOT A BORROWED ONE. What makes
+                     * platform revenue and merchant sales two kinds of money is that they are read
+                     * from different records. A disclaimer asks to be believed; a source can be
+                     * checked, so naming the records is how an operator verifies the separation
+                     * instead of trusting it.
+                     *
+                     * AND IT CARRIES A REAL OMISSION (`ANA-007`): no payment record is read at all.
+                     * A merchant whose plan runs to next year and who has never settled an invoice
+                     * contributes their whole monthly price. That is the standard reading of MRR
+                     * and is NOT changed here — it is SAID, beside the number, because "revenue"
+                     * on a money screen is otherwise read as money that arrived. The collected
+                     * figure is further down the same screen, off a different table.
+                     */
+                    'source' => __('Source: `plans.price` and `plans.duration`, for every merchant whose `users.plan_expire_date` is today or later. No payment record is read, so this is the monthly value of the subscriptions on file and not money received — what was actually collected is the plan receipts further down this screen.'),
                 ],
                 'arr' => [
                     'value' => MoneyText::amount($arr, $currency),
                     'raw' => $arr,
                     'period' => __('now'),
                     'hint' => __('Annual recurring revenue: the monthly figure multiplied by twelve. It is a restatement of the same subscriptions and not a forecast, so it assumes nothing about renewals, upgrades or churn.'),
+                    'source' => __('Source: the monthly figure above, multiplied by twelve. No record is read that the monthly figure did not already read, so this adds no information — it restates the same subscriptions over a year.'),
                 ],
                 'subscribers' => [
                     'value' => (string) ($subscriptions['counts']['monthly'] + $subscriptions['counts']['yearly']),
                     'raw' => $subscriptions['counts']['monthly'] + $subscriptions['counts']['yearly'],
                     'period' => __('now'),
                     'hint' => __('Merchants on a live, paid, recurring plan today. Every other subscription is counted in its own row below rather than folded into this number.'),
+                    'source' => __('Source: the same merchant records as the monthly figure — the `Monthly` and `Yearly` rows of the table below, counted rather than priced.'),
                 ],
             ],
             'buckets' => self::buckets($subscriptions['counts'], $subscriptions['grace_days']),
@@ -549,6 +574,21 @@ final class SaasRevenueFigures
                  * ABSENCE, so a future sweep that adds caveats by column NAME re-measures first.
                  */
                 'hint' => __('Plan payments the platform recorded as taken, grouped by the currency each was charged in. The rows are NOT added together: converting between them would need the exchange rate on each payment\'s own date, which this schema does not record.'),
+                /*
+                 * ANA-008 (d), AND THE HALF OF THE SEPARATION A SOURCE LINE MAKES CHECKABLE.
+                 *
+                 * `plan_orders` is a PLATFORM table: it is what merchants paid Store Syria. It is
+                 * NOT `orders`, and `store_order_financials.order_id` is a foreign key to the
+                 * CUSTOMER `orders` table, so a plan order can never have a merchant ledger row —
+                 * the two kinds of money cannot meet even by accident at this level. Naming the
+                 * table is what lets an operator see that rather than take the screen's word.
+                 *
+                 * AND IT IS A DIFFERENT FIGURE FROM MRR RATHER THAN A RESTATEMENT: contracted
+                 * value above, settled payments here. The `payment_status` spellings are censused
+                 * from the writers by `PlanOrderSettledStatusCensusTest`, so the inclusion rule is
+                 * measured and not a guess, which is the other thing `ANA-008` asks a source to say.
+                 */
+                'source' => __('Source: `plan_orders` — rows the gateway recorded as settled, grouped by `price_currency`. This is money received, which the recurring figures above are not: those read the subscription records and no payment at all.'),
             ],
             'recent' => [
                 'rows' => self::receiptRows($recent),
@@ -564,6 +604,9 @@ final class SaasRevenueFigures
                  */
                 'period' => __('last :count days', ['count' => number_format(self::RECENT_DAYS)]),
                 'hint' => __('The same measurement over the last :count days, so an all-time figure cannot make a platform that has stopped selling look like one that has not.', ['count' => number_format(self::RECENT_DAYS)]),
+                /* The same records as the all-time rows, over the window `recentBounds()` defines —
+                   named here rather than restated, so the two cannot describe different sources. */
+                'source' => __('Source: the same `plan_orders` rows as the all-time figure, limited to those created in the window, by `created_at`. The window is :count whole days ending with today, which is the window the merchant-sales screen uses as well.', ['count' => number_format(self::RECENT_DAYS)]),
             ],
             'excluded' => self::excludedOrders($allTime),
         ];
