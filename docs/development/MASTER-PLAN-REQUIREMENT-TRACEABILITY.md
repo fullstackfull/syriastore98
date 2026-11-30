@@ -27,10 +27,10 @@
 
 ## Totals
 
-**379 requirements recovered. 183 VERIFIED COMPLETE. 196 are not.**
+**379 requirements recovered. 185 VERIFIED COMPLETE. 194 are not.**
 
 **Plus 20 recovered on 2026-11-16** and held in the gap register at `COVERAGE NOT ASSESSED`, so the
-project-wide figure is **399 known requirements, 183 verified complete, 216 not.** *(181/189 until 2026-11-26, when `P05-24` was promoted.)* It read 368/198
+project-wide figure is **399 known requirements, 185 verified complete, 214 not.** *(181/189 until 2026-11-26, when `P05-24` was promoted.)* It read 368/198
 until 2026-11-24, when `ADM-001` (the platform command dashboard) and `ADM-002` (Store 360°) were
 found tracked nowhere and became `GAP-231`/`GAP-232`: the 2026-11-16 recovery carried twenty
 never-tracked requirements, not the eighteen first counted.
@@ -197,18 +197,81 @@ against a pre-reorganization original.
 
 | status | count |
 |---|---|
-| VERIFIED COMPLETE | **183** |
-| PARTIALLY IMPLEMENTED | **122** |
+| VERIFIED COMPLETE | **185** |
+| PARTIALLY IMPLEMENTED | **121** |
 | NOT IMPLEMENTED | **7** |
-| IMPLEMENTED - VERIFICATION INCOMPLETE | **26** |
+| IMPLEMENTED - VERIFICATION INCOMPLETE | **25** |
 | OWNER-APPROVED DEFERRED | **17** |
 | OWNER DECISION REQUIRED | **13** |
 | EXTERNALLY BLOCKED | **9** |
 | ACCEPTED OUT OF SCOPE | **2** |
 
+### The two denominators are both correct, and the published five-figure list is not a partition
+
+**Reconciled 2026-11-30, on the owner's instruction to settle the 399-vs-379 figures.** There is no
+discrepancy to settle. They are two different denominators, both stated above and both already
+asserted by `MasterPlanTraceabilityCountsTest`:
+
+- **379** is the number of requirement rows in THIS matrix. It is the sum of the status table
+  immediately above, which `test_the_summary_table_agrees_with_the_rows_it_summarises` checks
+  against the rows themselves, status by status, in both directions.
+- **399** adds the **20** requirements recovered on 2026-11-16 that have **no row here at all** —
+  they are held in `MASTER-PLAN-GAP-REGISTER.md` at `COVERAGE NOT ASSESSED`. Asserted by
+  `test_the_project_wide_sentence_agrees_with_the_headline`.
+
+Neither figure was ever wrong. What makes them look contradictory is that a reader meets 399 in one
+sentence and 379 in the one above it.
+
+**WHAT IS GENUINELY WORTH CORRECTING IS THE FIVE-FIGURE LIST ITSELF, which sums to 338, not 399.**
+As published it reads *399 known requirements, 183 verified complete, 120 partially implemented, 9
+not implemented, 26 with incomplete verification*. Those last four are **four of the eight statuses
+in the controlled vocabulary**, so the list is a selection, not a partition, and the 61 it omits are
+the ones a reader would assume are accounted for:
+
+| not in the published list | count | why it matters |
+|---|---|---|
+| `OWNER-APPROVED DEFERRED` | **17** | settled by an owner decision; no engineering is owed |
+| `OWNER DECISION REQUIRED` | **13** | **blocked on the owner, not on engineering** |
+| `EXTERNALLY BLOCKED` | **9** | needs a credential, a replica or a provider this environment has no authorised route to |
+| `ACCEPTED OUT OF SCOPE` | **2** | named in a scope decision |
+| recovered, never tracked here | **20** | `COVERAGE NOT ASSESSED` in the gap register |
+
+338 + 41 + 20 = 399. The thirteen `OWNER DECISION REQUIRED` rows are the operative finding: read
+against the published list they look like part of the 120 partial, and they are not — nothing
+engineering does moves them.
+
+**AND FOUR OF THE FIVE ARE STALE, WHILE THEIR SUM IS NOT — which is the trap in quoting a
+selection.** The 2026-11-30 re-trace moved every one of them except the denominator, in the
+direction of MORE delivered, not less:
+
+| published | now | what moved it |
+|---|---|---|
+| `VERIFIED COMPLETE` 183 | **185** | `P01-E3` and `P01-F4`, both closed by measurement rather than by new code — see below |
+| `PARTIALLY IMPLEMENTED` 120 | **121** | `SUPPORT-002` and `P05-11` arrived from `NOT IMPLEMENTED`; `P01-E3` left for `VERIFIED COMPLETE` |
+| `NOT IMPLEMENTED` 9 | **7** | `SUPPORT-002` and `P05-11`, whose rows understated what ships |
+| `IMPLEMENTED - VERIFICATION INCOMPLETE` 26 | **25** | `P01-F4` |
+| `399` known | **399** | unchanged |
+
+Their sum is **338 before and after**, because the movements cancel. A reader checking the published
+list's arithmetic would have found it still adds up and concluded nothing had changed. That is why
+the ratchet keyed on this block asserts each figure against the table separately rather than
+checking the total.
+
+`P01-E3` and `P01-F4` are worth naming because **neither was closed by writing anything**. Both
+next-actions asked for work that already existed: E3 asked for a MySQL last-unit-oversell script that
+has been on disk and in the roster for some time, and F4 repeated that same request plus a runner
+pass. The roster run on `3fa8b59ed` found the script reporting 22 checks, 0 failures. Two rows had
+been understating delivery because nothing re-read their gap statements — the seventh and eighth
+instances of that inversion in this document, and both in the same direction as `SUPPORT-002`'s.
+
+The arithmetic above is not restated anywhere else, and the relationship — published subset, plus
+the four omitted statuses, plus the untracked twenty, equals the known total — is asserted by
+`MasterPlanTraceabilityCountsTest::test_the_published_five_figure_list_is_a_subset_and_says_so`, so
+it cannot drift silently the way a prose figure does.
+
 | phase | recovered | verified complete | not complete |
 |---|---|---|---|
-| 01 Foundation — architecture, security, tenant isolation, pe | 70 | 18 | **52** |
+| 01 Foundation — architecture, security, tenant isolation, pe | 70 | 20 | **50** |
 | 02 Merchant Experience | 114 | 100 | **14** |
 | 2.5 Premium Merchant Experience | 52 | 29 | **23** |
 | 03 Storefront, Themes, Official Website and Documentation (M | 38 | 14 | **24** |
@@ -580,17 +643,17 @@ against a pre-reorganization original.
 
 ### `P01-E3` — E. Inventory and stock
 
-**Status: PARTIALLY IMPLEMENTED**
+**Status: VERIFIED COMPLETE**
 
 - **Requirement (original wording / faithful reference):** "Concurrent checkout of the last unit cannot oversell" — shown by "`P1-INV-05`, **on MySQL** (SQLite cannot show it)"
 - **Source:** `docs/development/phase-1/14-PHASE-01-ACCEPTANCE-CRITERIA.md §E, row E3`
 - **Expected behaviour:** Ten concurrent checkouts of five units apply exactly five, on real MySQL with true simultaneous transactions and row locks.
 - **Actual behaviour:** The property is proven on SQLite: OrderStockConcurrencyTest::test_ten_concurrent_checkouts_cannot_oversell_five_units gives ten callers the stale read before any writes and asserts 5 applied / 5 rejected / 0 remaining, and ::test_the_decrement_is_a_single_guarded_update_statement asserts the mechanism from the query log. The criterion's own "on MySQL" limb was marked NOT VERIFIED — no MySQL in that container. A MySQL harness now exists with 49 verify-*-on-mysql.php scripts, including verify-cart-reconciliation-concurrency-on-mysql.php and verify-order-replacement-concurrency-on-mysql.php, but I found none named for the last-unit oversell case and did not run any.
 - **Implementation:** app/Services/ProductStockService.php — single guarded conditional UPDATE
-- **Evidence:** tests/Feature/Commerce/OrderStockConcurrencyTest.php (11 passed / 58 assertions, SQLite); tests/Support/Security/bin/run-mysql-verifications.sh + 49 MySQL scripts
-- **Gap:** The criterion's explicit "on MySQL" requirement has no matching script; true simultaneous transactions and row locks remain unproven.
-- **Responsible:** Phase 01 engineering (environment available — 49 sibling scripts already run there)
-- **Next action:** Add a verify-last-unit-oversell-on-mysql.php to the existing harness and run it on real MySQL.
+- **Evidence:** tests/Feature/Commerce/OrderStockConcurrencyTest.php (11 passed / 58 assertions, SQLite); `tests/Support/Security/bin/verify-last-unit-oversell-on-mysql.php` — 22 checks, 0 failures on 10.11.14-MariaDB, recorded in `docs/development/phase-1/evidence/MYSQL-ROSTER-2026-11-30.md`
+- **Gap:** **CLOSED. The gap statement and the next action above were both stale, and the next action asked for something that already existed.** `tests/Support/Security/bin/verify-last-unit-oversell-on-mysql.php` is on disk, is registered in the roster (`run_one verify-last-unit-oversell-on-mysql`), and reported **22 checks, 0 failures** on 10.11.14-MariaDB in the 2026-11-30 phase-wide run. It is the instrument the criterion actually asks for rather than a second SQLite simulation: it `pcntl_fork()`s ten children, each opening its OWN connection AFTER the fork, all blocking on a filesystem barrier until every one is connected, and only then firing the guarded UPDATE — so the row lock is genuinely CONTENDED instead of taken and released between ten sequential statements in one process, which is the specific thing PHPUnit cannot do and which the script's own header says in those terms. It states its two preconditions (a reachable server and `pcntl`) and refuses rather than passing when either is absent, and it creates and drops its own throwaway database.
+- **Responsible:** closed
+- **Next action:** None. Re-runs come with the roster (`MYSQL-ROSTER-2026-11-30.md`).
 
 ### `P01-E4` — E. Inventory and stock
 
@@ -649,7 +712,7 @@ against a pre-reorganization original.
 
 ### `P01-F4` — F. Platform foundation
 
-**Status: IMPLEMENTED - VERIFICATION INCOMPLETE**
+**Status: VERIFIED COMPLETE**
 
 - **Requirement (original wording / faithful reference):** "Schema-sensitive evidence is verified on **real MySQL**, not SQLite" — shown by "`P1-PLT-01`'s harness, with at least one SQLite-masked finding re-verified"
 - **Source:** `docs/development/phase-1/14-PHASE-01-ACCEPTANCE-CRITERIA.md §F, row F4`
@@ -658,8 +721,8 @@ against a pre-reorganization original.
 - **Implementation:** tests/Support/Security/bin/
 - **Evidence:** 49 tests/Support/Security/bin/verify-*-on-mysql.php scripts + run-mysql-verifications.sh, confirmed present; verify-gate-f-migrations-on-mysql.php log recorded as 29 checks / 0 failures
 - **Gap:** **CLOSED 2026-11-26 and the gap statement was STALE in both halves.** It said "no run in this pass; E3's last-unit oversell case still has no MySQL script". Measured on the integration candidate: `tests/Support/Security/bin/verify-last-unit-oversell-on-mysql.php` EXISTS and the roster invokes it (`run_one verify-last-unit-oversell-on-mysql`), and there is now a recorded phase-wide run — `docs/development/phase-1/evidence/MYSQL-ROSTER-2026-11-26.md`, **71 passed, 0 failed, 1 skipped**, exit 0, on 10.11.14-MariaDB. The script was written after this assessment and nothing re-read the gap.
-- **Responsible:** Phase 01 engineering
-- **Next action:** Run run-mysql-verifications.sh on the current head and commit the log; add the missing E3 script.
+- **Responsible:** closed
+- **Next action:** None. **Both clauses of the previous next action are now satisfied, and the second one was asking for a file that already existed** — see `P01-E3`. The run on the current head is `docs/development/phase-1/evidence/MYSQL-ROSTER-2026-11-30.md`: **81 scripts on disk, 80 passed, 0 failed, 1 measured skip**, runner exit 0 on 10.11.14-MariaDB, with the roster's own completeness ratchet accounting for every script. The requirement's "at least one SQLite-masked finding re-verified" limb is carried by `verify-sec13-migration-on-mysql` (**31 checks, 0 failures** in that same run) — `customers.password_otp` is the finding SQLite's type affinity hid, which is why it is the right one to cite. The "49 scripts" figure in Actual behaviour and Evidence above is this row's own history and is left as written; the roster is 81 as of this run, and the count is not restated as a live figure anywhere, because a script count drifts on every merge.
 
 ### `P01-F5` — F. Platform foundation
 
@@ -850,9 +913,9 @@ against a pre-reorganization original.
 - **Expected behaviour:** Everything schema-sensitive is validated on MySQL as part of the phase-wide exercise.
 - **Actual behaviour:** Same state as F4: a 49-script MySQL harness exists and GATE F was proved on a real server with 29 checks / 0 failures, but no phase-wide MySQL validation run is recorded against the final head, and E3's case has no script.
 - **Evidence:** tests/Support/Security/bin/run-mysql-verifications.sh + 49 scripts
-- **Gap:** **A phase-wide run is now recorded** — `docs/development/phase-1/evidence/MYSQL-ROSTER-2026-11-26.md`, taken on the integration candidate (`ff8581b39`) against 10.11.14-MariaDB: **71 passed, 0 failed, 1 skipped**, exit 0, with the roster's own completeness check reporting that every verification script on disk is accounted for. What this does NOT settle is the "final head" clause: this is the integration candidate, not a head offered for Phase 01 acceptance, so the run must be repeated on whatever commit is eventually offered.
-- **Responsible:** Phase 01 engineering
-- **Next action:** Run run-mysql-verifications.sh on the Phase 01 final head and commit the log.
+- **Gap:** **Two phase-wide runs are now recorded, and the row stays VERIFICATION INCOMPLETE anyway — deliberately.** The later is `docs/development/phase-1/evidence/MYSQL-ROSTER-2026-11-30.md` on `3fa8b59ed` against 10.11.14-MariaDB: **81 scripts on disk, 80 passed, 0 failed, 1 measured skip**, exit 0, with the roster's completeness ratchet accounting for every script; the earlier is `MYSQL-ROSTER-2026-11-26.md` on `ff8581b39` (71 passed). What neither settles is the criterion's "final head" clause: both are integration candidates, not a head offered for Phase 01 acceptance. **This is the distinction `P01-F4` does not have** — F4 says "the current head" and is therefore closeable by a run on the current head, while G9's clause is about a head that does not exist yet, so no run this session can close it. Promoting it on the strength of a passing run would be exactly the "green CI is not product readiness" error CLAUDE.md §4.1 forbids.
+- **Responsible:** Phase 01 engineering, at acceptance
+- **Next action:** Re-run `run-mysql-verifications.sh` on whatever commit is offered for Phase 01 acceptance and commit the log beside the two existing rosters. Nothing before that moves this row.
 
 ### `P01-H` — H. Honest limits
 

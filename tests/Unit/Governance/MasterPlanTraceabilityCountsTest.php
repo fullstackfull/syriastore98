@@ -212,6 +212,109 @@ class MasterPlanTraceabilityCountsTest extends TestCase
      * register, not here, so the sentence adds them to the matrix total -- and none of them is
      * verified complete, so the verified figure is the matrix's own.
      */
+    /**
+     * THE FIGURES THE OWNER WAS GIVEN ARE A SELECTION, NOT A PARTITION, AND THAT IS WHY THEY LOOKED
+     * LIKE A CONTRADICTION.
+     *
+     * The published matrix summary reads "399 known requirements, 183 verified complete, 120
+     * partially implemented, 9 not implemented, 26 with incomplete verification". Those sum to 338.
+     * The four statuses it does not name — OWNER-APPROVED DEFERRED, OWNER DECISION REQUIRED,
+     * EXTERNALLY BLOCKED, ACCEPTED OUT OF SCOPE — plus the twenty recovered requirements that have
+     * no row in this matrix make up the other 61. Thirteen of those 61 are blocked on the OWNER,
+     * and read against the published list they look like part of the 120.
+     *
+     * So the reconciliation block is asserted the way every other census here is: the counts it
+     * quotes must equal the summary table's, and the "120 -> 122" / "9 -> 7" arrows must point at
+     * whatever the table says TODAY. A later honest re-trace that moves PARTIALLY IMPLEMENTED again
+     * reddens this instead of leaving the block quietly wrong — which is the failure mode this
+     * document has already had twice, both times on a figure nothing checked.
+     *
+     * This deliberately asserts the RELATIONSHIP and not any particular total, for the same reason
+     * the class docblock gives.
+     */
+    public function test_the_published_five_figure_list_is_a_subset_and_says_so(): void
+    {
+        $table = [];
+        foreach (self::VOCABULARY as $status) {
+            $this->assertSame(1, preg_match(
+                '/^\| ' . preg_quote($status, '/') . ' \| \*\*(\d+)\*\* \|$/m', $this->doc, $m
+            ), "PREMISE: the summary table has no readable row for '{$status}'.");
+            $table[$status] = (int) $m[1];
+        }
+
+        // The four statuses the published list names, plus VERIFIED COMPLETE.
+        $published = ['VERIFIED COMPLETE', 'PARTIALLY IMPLEMENTED', 'NOT IMPLEMENTED', 'IMPLEMENTED - VERIFICATION INCOMPLETE'];
+        $omitted = ['OWNER-APPROVED DEFERRED', 'OWNER DECISION REQUIRED', 'EXTERNALLY BLOCKED', 'ACCEPTED OUT OF SCOPE'];
+        $this->assertSame(
+            self::VOCABULARY,
+            array_values(array_merge($published, $omitted)),
+            'PREMISE: published + omitted must together be the whole controlled vocabulary, or the '
+            . 'reconciliation below is not a partition of anything. A new status must be classified '
+            . 'into one of the two lists here.'
+        );
+
+        // Every count the reconciliation block quotes must equal the summary table's.
+        foreach ($omitted as $status) {
+            $this->assertSame(1, preg_match(
+                '/^\| `' . preg_quote($status, '/') . '` \| \*\*(\d+)\*\* \|/m', $this->doc, $m
+            ), "The reconciliation block does not list '{$status}' with a count. All four statuses "
+                . 'the published figures omit must be named there, or the 61 is unexplained.');
+
+            $this->assertSame($table[$status], (int) $m[1],
+                "The reconciliation block says {$m[1]} rows are '{$status}'; the summary table says "
+                . $table[$status] . '. Update both in the same change.');
+        }
+
+        /*
+         * ALL FOUR PUBLISHED STATUS FIGURES MUST POINT AT TODAY'S TABLE.
+         *
+         * This limb originally covered only PARTIALLY IMPLEMENTED and NOT IMPLEMENTED, because when
+         * the block was written those were the two the re-trace had moved. Promoting `P01-E3` and
+         * `P01-F4` in the same session moved the other two as well -- and the five-figure list's own
+         * SUM did not change, because the movements cancelled. So a total-only check would have read
+         * clean over four stale figures. Each is therefore asserted separately, against the status
+         * it belongs to.
+         */
+        foreach (['VERIFIED COMPLETE' => 183, 'PARTIALLY IMPLEMENTED' => 120, 'NOT IMPLEMENTED' => 9,
+            'IMPLEMENTED - VERIFICATION INCOMPLETE' => 26] as $status => $asPublished) {
+            $this->assertSame(1, preg_match(
+                '/`' . preg_quote($status, '/') . '` ' . $asPublished . ' \| \*\*(\d+)\*\*/u', $this->doc, $m
+            ), "The reconciliation block must still record that the published figure for "
+                . "'{$status}' was {$asPublished}, and what it is now.");
+
+            $this->assertSame($table[$status], (int) $m[1],
+                "The block says '{$status}' moved {$asPublished} -> {$m[1]}; the table says "
+                . $table[$status] . ". A re-trace that moves this status again must update the row, "
+                . 'or the owner reads a correction that is itself stale.');
+        }
+
+        // The derivation itself: published subset + omitted + untracked = the known total.
+        $this->assertSame(1, preg_match('/\*\*(\d+) requirements recovered\./', $this->doc, $headline));
+        $this->assertSame(1, preg_match('/\*\*Plus (\d+) recovered on /', $this->doc, $plus));
+        $this->assertSame(1, preg_match('/^\| recovered, never tracked here \| \*\*(\d+)\*\* \|/m', $this->doc, $untracked),
+            'PREMISE: the reconciliation block must carry the untracked count in the same table, so '
+            . 'the 61 can be read off it.');
+
+        $this->assertSame((int) $plus[1], (int) $untracked[1],
+            'The reconciliation block and the headline sentence disagree about how many recovered '
+            . 'requirements have no row in this matrix.');
+
+        $knownTotal = (int) $headline[1] + (int) $plus[1];
+        $publishedSum = array_sum(array_map(fn ($s) => $table[$s], $published));
+        $omittedSum = array_sum(array_map(fn ($s) => $table[$s], $omitted));
+
+        $this->assertSame($knownTotal, $publishedSum + $omittedSum + (int) $plus[1],
+            'The published subset, the four omitted statuses and the untracked requirements do not '
+            . 'add up to the known total. One of the three is being counted twice or not at all.');
+
+        $this->assertMatchesRegularExpression(
+            '/' . $publishedSum . ' \+ ' . $omittedSum . ' \+ ' . (int) $plus[1] . ' = ' . $knownTotal . '/',
+            $this->doc,
+            "The reconciliation block must spell the sum out as {$publishedSum} + {$omittedSum} + "
+            . $plus[1] . " = {$knownTotal}, so a reader can check it without rebuilding it."
+        );
+    }
+
     public function test_the_project_wide_sentence_agrees_with_the_headline(): void
     {
         $this->assertSame(1, preg_match('/\*\*(\d+) requirements recovered\. (\d+) VERIFIED COMPLETE\./', $this->doc, $headline));
