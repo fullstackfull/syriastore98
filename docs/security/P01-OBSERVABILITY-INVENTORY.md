@@ -80,8 +80,8 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/PaymentController.php:972` | Paymera callback REJECTED: captured amount not verified |
 | `app/Http/Controllers/PaymentController.php:4663` | Order write failed and was rolled back; stock decrements were given back |
 | `app/Http/Controllers/PaymentController.php:6155` | Order write failed and was rolled back; stock decrements were given back |
-| `app/Services/OrderFinancialService.php:321` | OrderFinancialService: an order line names a product that is not |
-| `app/Services/OrderFinancialService.php:530` | Refused to credit a financial record whose entitlement was reversed. |
+| `app/Services/OrderFinancialService.php:322` | OrderFinancialService: an order line names a product that is not |
+| `app/Services/OrderFinancialService.php:540` | Refused to credit a financial record whose entitlement was reversed. |
 | `app/Services/PaymentService.php:232` | Insufficient stock on an order path that cannot refuse; order kept, stock oversold |
 | `app/Services/PaymentService.php:3368` | Order write failed and was rolled back; stock decrements were given back |
 | `app/Services/ProductStockService.php:146` | Stock decremented below zero on an order path that cannot refuse |
@@ -95,7 +95,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/GatewayReference.php:213` | gateway capture replayed (23000): the reference is already recorded |
 | `app/Http/Controllers/PaymentCallbackController.php:327` | Paytm plan callback: the payment is verified but could not be settled. Nothing was activated and this needs a human. |
 
-### `warning` — 295 lines
+### `warning` — 300 lines
 
 > **[2026-11-26] 238 -> 259. TWENTY-ONE LINES THIS DOCUMENT'S OWN RATCHET COULD NOT SEE.** Not
 > twenty-one new log calls: twenty-one that have been in `app/` all along, invisible because their
@@ -196,10 +196,10 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 |---|---|
 | `app/Helper/helper.php:687` | an image upload was refused |
 | `app/Http/Controllers/Api/DeliverySyriaOrderController.php:323` | Delivery Syria order status transition refused |
-| `app/Http/Controllers/Api/DashboardController.php:1044` | Payment status changed on a settled order |
-| `app/Http/Controllers/OrderController.php:2461` | Payment status changed on a settled order |
-| `app/Http/Controllers/Api/DashboardController.php:2499` | api category delete refused: products would be cascade-deleted with it |
-| `app/Http/Controllers/Api/DashboardController.php:3333` | api variant delete refused: the variant is still referenced |
+| `app/Http/Controllers/Api/DashboardController.php:1070` | Payment status changed on a settled order |
+| `app/Http/Controllers/OrderController.php:2489` | Payment status changed on a settled order |
+| `app/Http/Controllers/Api/DashboardController.php:2529` | api category delete refused: products would be cascade-deleted with it |
+| `app/Http/Controllers/Api/DashboardController.php:3363` | api variant delete refused: the variant is still referenced |
 | `app/Http/Controllers/Auth/RegisteredUserController.php:125` | Registration refused: no Role named |
 | `app/Http/Controllers/CategoryController.php:212` | category update refused: the category belongs to another store |
 | `app/Http/Controllers/CategoryController.php:448` | category delete refused: the category belongs to another store |
@@ -323,14 +323,14 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/OrderController.php:1907` | Return approval skipped a line whose product is not in the order |
 | `app/Http/Controllers/OrderController.php:1945` | Return approval skipped a line whose variant does not belong to its product |
 | `app/Http/Controllers/OrderController.php:2064` | Order replacement refused. |
-| `app/Http/Controllers/OrderController.php:2607` | Customer cancellation endpoint refused a status it does not serve |
-| `app/Http/Controllers/OrderController.php:2825` | Order assignment refused: the delivery boy is not in a store this caller owns |
+| `app/Http/Controllers/OrderController.php:2638` | Customer cancellation endpoint refused a status it does not serve |
+| `app/Http/Controllers/OrderController.php:2856` | Order assignment refused: the delivery boy is not in a store this caller owns |
 | `app/Http/Controllers/OrderRefundController.php:277` | Refund transition refused: unrecognised current state |
 | `app/Http/Controllers/OrderRefundController.php:299` | Refund transition refused: illegal transition |
 | `app/Http/Controllers/OrderRefundController.php:626` | Refund cancellation refused: the record does not match the order |
 | `app/Http/Controllers/OrderRefundController.php:1095` | Refund restock skipped a line with an unusable quantity |
 | `app/Http/Controllers/OrderRefundController.php:1111` | Refund restock clamped to the units the order lines lost |
-| `app/Http/Controllers/OrderRefundController.php:1766` | Refund settled but the order totals were left unchanged: product_json is unparseable |
+| `app/Http/Controllers/OrderRefundController.php:1806` | Refund settled but the order totals were left unchanged: product_json is unparseable |
 | `app/Http/Controllers/AccountProfileController.php:2014` | A refund request carried attachments to a store that accepts none; nothing was stored |
 | `app/Services/RefundPolicy.php:171` | A store refund policy could not be read; the action was refused |
 | `app/Http/Controllers/PaymentController.php:3653` | Benefit return refused: the capture was not established |
@@ -424,8 +424,8 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/ProductStockService.php:111` | Stock decrement rejected: insufficient stock |
 | `app/Services/ProductStockService.php:228` | Variant stock decrement rejected: insufficient stock |
 | `app/Services/ProductStockService.php:568` | Could not flush the model cache after a stock change |
-| `app/Services/RefundIntegrityService.php:147` | Refund recorded as approved but NOT settled: no gateway refund was made |
-| `app/Services/RefundIntegrityService.php:247` | Refunds awaiting settlement could not be listed. |
+| `app/Services/RefundIntegrityService.php:158` | Refund recorded as approved but NOT settled: no gateway refund was made |
+| `app/Services/RefundIntegrityService.php:258` | Refunds awaiting settlement could not be listed. |
 | `app/Services/ShopifyAdminApi.php:137` | a Shopify Admin API address was refused before the request was made |
 | `app/Services/ShopifyAdminApi.php:173` | a Shopify Admin API call answered with a redirect, which was not followed |
 | `app/Services/SocialIdentity/JwksProvider.php:74` | social-identity: provider key fetch failed |
@@ -489,6 +489,11 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Control/PlatformChangeLog.php:120` | PlatformChangeLog recorded an unknown subject type. |
 | `app/Support/Control/PlatformChangeLog.php:128` | PlatformChangeLog recorded an unknown action. |
 | `app/Support/Control/PlatformChangeLog.php:148` | PlatformChangeLog could not record a platform control change. |
+| `app/Services/OrderFinancialService.php:626` | Crediting a financial record whose order row could not be read; the historical total was used. |
+| `app/Services/OrderFinancialService.php:637` | Refused to credit a settled order; its goods were cancelled or returned. |
+| `app/Services/RefundIntegrityService.php:368` | Refund entitlement fell back to the order total: the order carries no readable lines |
+| `app/Services/RefundIntegrityService.php:386` | Refund entitlement fell back to the order total: a line is not an array |
+| `app/Services/RefundIntegrityService.php:418` | Refund entitlement fell back to the order total: no line records what it lost |
 
 <!-- counts: error=95 info=22 debug=1 -->
 
@@ -585,8 +590,17 @@ only by the refund door, so a returned-but-unrefunded order's `Paid` credits the
 `customer_total`. A refusal here would re-break the regression the fix closes, and would leave the
 web twin open regardless: `OrderController::order_payment_status` writes `payment_status` with no
 `delivered_status` predicate of any kind, behind the same `Manage Order` ability. **So the rule
-question is registered as `GAP-257` for an owner decision, and this line is what makes the interval
-reconstructible.**
+question was registered as `GAP-257` for an owner decision, and this line is what made the
+interval reconstructible.**
+
+**AND THE OWNER ANSWERED IT ON 2026-11-29 AS `J20`: "Terminal for credit, pay what it is now
+worth."** This line is unchanged, and so is this door: it still refuses nothing, which is what the
+ruling asked for, because refusing here would re-break recording a genuine late payment on a
+settled order. The CREDIT is refused one layer down, in
+`OrderFinancialService::markFinancialAsPaid()`, which both callers of the credit go through. So
+what this line traces is no longer a credit that happened — it is a payment recorded on a settled
+order whose wallet did not move, and the `customer_total` figure above is the BEFORE one. The new
+refusal has its own row and its own section below.
 
 **Destination.** The default channel, as every other row in this inventory — so whatever
 `LOG_CHANNEL` resolves to on the host, which §2 of this document measures rather than assumes.
@@ -612,19 +626,30 @@ doors.** The panel door had no audit line at all, so a merchant crediting a canc
 order's wallet from the panel left nothing naming the actor — and the panel is the OLDER and WIDER
 door, because it never had a `delivered_status` predicate to begin with.
 
-**The predicate is identical to the API twin's, deliberately:** a settled `delivered_status` (2 or
-3) and a `payment_status` that actually changes (`strcasecmp`). Two copies of one decision are a
-drift risk, and the mitigation is that both are asserted — `SettledOrderPaymentCreditTest` pins
-this one in both directions, including a case proving it does NOT fire on a live order or on a
-`Paid` → `Paid` no-op, so a routine payment edit does not bury the settled-order case.
+**The predicate WAS identical to the API twin's, deliberately:** a settled `delivered_status`
+(2 or 3) and a `payment_status` that actually changes (`strcasecmp`). Two copies of one decision
+are a drift risk, and the mitigation was that both were asserted — `SettledOrderPaymentCreditTest`
+pins this one in both directions, including a case proving it does NOT fire on a live order or on
+a `Paid` → `Paid` no-op, so a routine payment edit does not bury the settled-order case.
 
-**What is now measured rather than traced.** The section above describes the uncovered cases from a
-reading of the chain. They are now driven through this route and read off the raw `store_wallets`
-row: a RETURNED order moves the wallet **0.00 → 100.00**, and a cancellation whose financial row is
-non-terminal ends with **two `order_paid` credits and one `order_cancelled` debit for one order**,
-the wallet keeping **100.00**. The rule question is unchanged and is now asked as
-`OWNER-DECISION-PACKAGE.md` **J20**, which `GAP-257` had named as an owner decision without ever
-being put into that file.
+**UNDER `J20` (2026-11-29) IT IS ONE COPY, NOT TWO EDITED IN STEP, AND IT IS WIDER.** The literal
+list is now `App\Services\SettledOrderRule::isSettled()`, read by this door, by the API twin AND
+by the credit refusal in `OrderFinancialService::markFinancialAsPaid()` — so the trace and the
+money rule cannot disagree about what "settled" means, and a comment-stripped census asserts all
+three still read it. The widening is `delivered_status = 3 OR return_price > 0`, the platform's own
+wider test: `Order::product_return()` leaves `delivered_status` at **1** and writes `return_price`,
+so the LINE-level return — the shape that credited the wrong figure — was outside BOTH traces.
+Both doors' lines now also carry `return_price`, so a line-level return is distinguishable from an
+order-level one.
+
+**What was measured rather than traced, and what the measurement is now.** The section above
+described the uncovered cases from a reading of the chain. They were driven through this route and
+read off the raw `store_wallets` row: a RETURNED order moved the wallet **0.00 → 100.00**, and a
+cancellation whose financial row is non-terminal ended with **two `order_paid` credits and one
+`order_cancelled` debit for one order**, the wallet keeping **100.00**. The rule question was asked
+as `OWNER-DECISION-PACKAGE.md` **J20**, which `GAP-257` had named as an owner decision without ever
+being put into that file. **It was answered on 2026-11-29 and both figures are now 0.00**; the
+cases that held them are inverted rather than deleted, with the same fixtures and sequences.
 
 **Destination.** The default channel, as every other row in this inventory.
 
@@ -635,6 +660,53 @@ same ordinary reasons (a COD bag handed over on a returned order, a bank transfe
 cancellation), which is why it is `warning` and not `critical`. If it fires on an order whose
 financial row is non-terminal, that is the `GAP-257` shape and the wallet is worth checking against
 `payments:reconcile`.
+
+### The five rows added 2026-11-29 (`J39` and `J20`, the two money rulings), with their destination and reader
+
+`app/Services/OrderFinancialService.php` — *Refused to credit a settled order; its goods were
+cancelled or returned.* and *Crediting a financial record whose order row could not be read; the
+historical total was used.*
+
+`app/Services/RefundIntegrityService.php` — three lines, all *Refund entitlement fell back to the
+order total: …* (no readable lines · a line is not an array · no line records what it lost).
+
+**Why they exist.** Both of the owner's money rulings of 2026-11-29 make a decision that is
+INVISIBLE to the person it affects. `J20` withholds a wallet credit for a cancelled or returned
+order, and `J39` caps a refund at what came back; in each case the merchant's figure simply does
+not appear, and a merchant who cannot tell why cannot ask the right question. `markFinancialAsPaid()`'s
+existing terminal-row refusal already logs for exactly this reason, in as many words: *"so a
+merchant's refused correction is reconstructible"*. These follow it.
+
+**The refusal line is the money one.** It carries the financial id, the order, the store, the
+`delivered_status`, the `return_price` and the entitlement state — enough to decide after the fact
+whether a withheld credit should be restored through `StoreFinanceController::addBalance()`, which
+is the deliberate route and needs an explicit amount and a reason. **It is expected to fire** for
+ordinary reasons (a COD bag handed back on a returned order, a bank transfer clearing after a
+cancellation), which is why it is `warning` and not `critical`: it is the audit trail of a permitted
+request whose wallet did not move, not a fault.
+
+**The two fallback lines are the opposite: they say a CONTROL DID NOT APPLY.** `J39`'s ceiling is
+computed from the order's own per-line `refunded_value` counters, and when those cannot be read the
+limit falls back to the ORDER TOTAL — the pre-ruling ceiling — deliberately, because capping a
+legacy refund at 0.00 would make it unpayable. That fallback is null-permissive by design and is
+therefore the one thing in this family worth COUNTING: a rising rate means refunds are being capped
+more loosely than the ruling intends. On MySQL it is reachable by SIZE as well as by age, because
+`orders.product_json` is `text()` and `strict => false` truncates it silently past roughly 792
+lines (`tests/Support/Security/bin/verify-refund-entitlement-cap-on-mysql.php` §F).
+
+**The order-unreadable line is DEFENSIVE and should essentially never fire.** A
+`store_order_financials` row cannot outlive its order — `fk_order_financial_order` is
+`cascadeOnDelete()`, measured on InnoDB — so the only shape that reaches it is an order and its
+financial row naming different stores. If it fires, that is a data disagreement worth investigating
+in its own right, and the credit it accompanied was taken off the historical snapshot rather than
+off the order's current worth.
+
+**Destination.** The default channel, as every other row in this inventory.
+
+**Reader: the merchant's own operator, after the fact, not an alert.** Nothing on this platform
+alerts anybody (`J42`), so these are read when a merchant asks why a figure is missing, or during a
+wallet reconciliation against `payments:reconcile`.
+
 
 ### The row added 2026-11-24 (P06-2B review F9), with its destination and reader
 

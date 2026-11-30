@@ -38,7 +38,7 @@ Engineering may not answer any of these, by the standing rule at the top of this
 | `J39` | What is a refund capped **against**? | **DECIDED 2026-11-29 — "Goods plus shipping."** Implemented: the ceiling is the returned lines' value, plus the shipping charged when the whole order comes back. Was the ORDER TOTAL, so a one-unit return worth 100.00 on a 540.00 order admitted **540.00** and was not reported as capped |
 | `J17` | A flash sale makes a product FREE, and the repair moves prices | a blank sale price charges **0.00** through the wholesale reader with no flash sale involved |
 | `J18` | Which discounts may stack, in what order, against which base | a two-level priority vocabulary ships; `PRICE-005`'s forbidden rule ships **commented out**, so the prohibition is honoured by an omission rather than a rule |
-| `J20` | May a `Paid` on a CANCELLED or RETURNED order credit the merchant's wallet? | it can |
+| `J20` | May a `Paid` on a CANCELLED or RETURNED order credit the merchant's wallet? | **DECIDED 2026-11-29 — "Terminal for credit, pay what it is now worth."** Implemented: it cannot, and a credit on a live order is now `orders.final_price` rather than the original `customer_total`. Nothing is refused at the door. It could, at the ORIGINAL total |
 | `J23` | Should a Benefit/Tap return be refused when the charged amount does not match? | one missing fact (a BHD store's stored total); BHD has 3 decimals and the comparison refuses rather than rounds |
 | `J41` | The exchange: which price, who pays the difference, may a delivered order reopen at all | the link machinery exists and **cannot** serve an exchange — `performProductReturn()` needs `delivered_status == 1` and `cancelAndReplace()` needs `0` |
 | `A2` `A3` `A4` `B1` `B3` | three development-only payment migrations · scheduling `payments:reconcile` · `PAYTM_CALLBACK_ENABLED` · should a late payment auto-apply · the order↔wallet axis | see section A/B |
@@ -697,6 +697,62 @@ baselines awaiting human review, and `I1`–`I19` above.
 
 ### J20 — `GAP-257`: may a `Paid` on a CANCELLED or RETURNED order credit the merchant's wallet?
 
+**DECIDED 2026-11-29 — the owner's words, verbatim: "Terminal for credit, pay what it is now
+worth." CLOSED. Do not re-ask.** Implemented the same day, in three parts:
+
+1. **TERMINAL FOR THE CREDIT DIRECTION.** A cancelled or returned order credits nothing, whatever
+   the financial row says. The refusal is inside `OrderFinancialService::markFinancialAsPaid()`,
+   **not in a caller**, so both of its callers inherit it — that placement is `GAP-257`'s own
+   lesson applied, since P4-F124 put the sibling check one caller deep and the other caller was the
+   finance surface. Cases (C) a RETURNED order and (D) a cancellation whose row is non-terminal both
+   go from **100.00 to 0.00**, and (D)'s ledger from **two `order_paid` credits against one debit**
+   to one against one. The first credit is not retracted: it happened, and the debit beside it is
+   what reverses it.
+2. **NOTHING IS REFUSED AT THE DOOR**, which is the other half of the ruling and the opposite error
+   already on record. `order_payment_status` still writes `orders.payment_status`, still answers
+   success, and still leaves the audit line naming the actor and both values. What is withheld is
+   the WALLET CREDIT; the deliberate route to it already exists and is a different door —
+   `StoreFinanceController::addBalance()`, gated on `Add Finance Balance`, validating an explicit
+   `amount` and REQUIRING a `description`. **No capability is lost**; a silent, unamounted,
+   full-total duplicate of it is. The financial row is left alone rather than written `paid`,
+   because a row reading `paid` whose money never entered the wallet would make the later `unpaid`
+   path and the entitlement reversal DEBIT a credit that was never made.
+3. **PAY WHAT IT IS NOW WORTH.** The credit is `orders.final_price`, not the financial row's
+   `customer_total`. `customer_total` is NOT rewritten — the historical snapshot stays — and
+   `paid_amount` records what actually entered the wallet, which is what both
+   `markFinancialAsUnpaid()` and `OrderEntitlementReversal::amountToReverse()` fall back to, so a
+   reversal can never take back more than was credited. Measured: a 100.00 order marked down to
+   60.00 credits **60.00**. Floored at zero, so a negative total cannot make a `credit` row debit.
+
+**THE AUDIT PREDICATE IS WIDENED, AND IT IS NOW ONE COPY RATHER THAN TWO EDITED IN STEP.** The
+ruling asked for `delivered_status = 3 OR return_price > 0` in both copies because *"editing one
+copy of a two-copy rule is this codebase's own recorded defect class"* — so the literal list that
+lived in `OrderController::order_payment_status` and again in `Api\DashboardController` is now
+`SettledOrderRule::isSettled()`, which **both doors and the credit guard read**. A test asserts all
+three still read it and that neither door has grown a list of its own again. The widening is the
+point: `Order::product_return()` does not move `delivered_status` (it stays 1) and writes
+`return_price`, so the LINE-level return — the shape that credited the wrong figure — was outside
+both traces. Both doors' log lines now also carry `return_price`, so an operator can tell a
+line-level return from an order-level one.
+
+**TWO RESIDUALS, named rather than left to be found.** (1) **A sub-cent is now possible at the
+source**: the credit moved from a `decimal(15,2)` column to a `double` one. Driven on MariaDB
+10.11.14 — a 60.005 `final_price` gives wallet **60.01**, ledger **60.01** and `paid_amount`
+**60.01**, all three agreeing, because the conversion service rounds to two decimals and the engine
+rounds into the decimal column. **So no rounding was added at the source**, and that is a
+measurement rather than a judgement; SQLite stores 60.005 verbatim in all three places and cannot
+ask the question. (2) The guard's **unreadable-order branch is defensive, not a workflow** — a
+financial row cannot outlive its order, because `fk_order_financial_order` is `cascadeOnDelete()`
+(measured; it refuted a test's first premise). The one shape that reaches it is an order and a
+financial row naming different stores, and it credits the historical snapshot rather than refusing,
+because a guard that withholds money must not fail closed on data it cannot read.
+
+**Evidence:** `SettledOrderPaymentCreditTest` (the four end-to-end cases, three INVERTED, same
+fixtures and figures), `SettledOrderCreditRuleTest` (10 cases: the predicate's truth table, both
+audit copies, the figure, the floor, the cascade and the placement), and
+`tests/Support/Security/bin/verify-settled-order-credit-on-mysql.php` (24 checks on MariaDB
+10.11.14, 0 failures).
+
 **This entry exists because the decision was named and never asked.** `GAP-257`'s disposition has
 said "both are a change to a money rule and belong with an owner decision" since it was raised, and
 it was not in this file — so the one place the owner reads did not contain it. Added 2026-11-26 by
@@ -789,7 +845,7 @@ fix, and are assigned or queued as such.
 ---
 
 **What is already decided and must not be re-asked:** `H1`–`H5` above, and everything in sections
-A–G. Section `J` is new on 2026-11-26; `J32`, `J39`, `J48` and the four rows of *DECIDED 2026-11-29* are the only entries in it that have been decided. A recommendation in this file is a recommendation; only a dated `DECIDED` line is an answer.
+A–G. Section `J` is new on 2026-11-26; `J20`, `J32`, `J39`, `J48` and the four rows of *DECIDED 2026-11-29* are the only entries in it that have been decided. A recommendation in this file is a recommendation; only a dated `DECIDED` line is an answer.
 
 ### J26 — `GAP-342`: a field your Flutter app receives is permanently null, and its column does not exist
 

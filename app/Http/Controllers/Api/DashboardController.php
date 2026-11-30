@@ -1027,18 +1027,44 @@ $storeId = getCurrentStore();
                      * `OrderFinancialService` returns early when the financial row is already
                      * `cancelled` or `refunded`, its own docblock saying "a late `Paid` on a
                      * cancelled order would reach `markFinancialAsPaid()` and CREDIT the merchant a
-                     * second time". It does NOT cover every case -- a RETURNED order's financial row
+                     * second time". It did NOT cover every case -- a RETURNED order's financial row
                      * is moved to `refunded` only by the refund door, and a cancellation whose
-                     * reversal threw leaves the row non-terminal -- and this is NOT new: the web
+                     * reversal threw leaves the row non-terminal -- and that was NOT new: the web
                      * twin, `OrderController::order_payment_status`, writes `payment_status` with no
                      * `delivered_status` predicate at all, behind the SAME `Manage Order` ability.
                      * What changed is that the shipped app can now do what the panel always could.
                      *
-                     * So: no refusal, and a trace instead, because an operator reconstructing a
-                     * double credit should not have to infer that this request happened. Registered
-                     * as a gap rather than silently accepted.
+                     * **BOTH GAPS WERE CLOSED ON 2026-11-29 BY THE OWNER'S `J20` RULING**
+                     * ("terminal for credit, pay what it is now worth"), and NOT here: the credit
+                     * is refused inside `markFinancialAsPaid()`, which both callers of the credit
+                     * go through.
+                     *
+                     * So: still no refusal, and a trace, because an operator reconstructing a
+                     * credit should not have to infer that this request happened -- and refusing
+                     * HERE would re-break recording a genuine late payment on a settled order,
+                     * which is the regression PART 3 above exists to close. This door's behaviour
+                     * is therefore unchanged; only the predicate below is, and it is no longer a
+                     * second copy of anything.
                      */
-                    if (in_array((int) $order->delivered_status, [2, 3], true)
+                    /*
+                     * J20 -- THE PREDICATE IS ONE COPY NOW, AND IT IS WIDER.
+                     *
+                     * OWNER DECISION 2026-11-29. This read
+                     * `in_array((int) $order->delivered_status, [2, 3], true)`, and the same literal list lived
+                     * in the twin door -- so the rule had TWO copies, which is the drift this codebase records
+                     * as its own defect class. `SettledOrderRule::isSettled()` is the single copy, and the
+                     * credit refusal in `OrderFinancialService::markFinancialAsPaid()` reads the same one, so
+                     * the trace and the money rule cannot disagree about what "settled" means.
+                     *
+                     * AND THE WIDENING IS THE POINT, not tidiness. `Order::product_return()` -- the LINE-level
+                     * return -- does NOT move `delivered_status`; it stays 1, and writes `return_price` and
+                     * `final_price` down. The order-level `3` comes from `order_status_change()`'s `return`
+                     * arm, which leaves `final_price` alone. So TWO different things are called a return, and
+                     * the old list covered the one that does not touch the money while missing the one that
+                     * does. `delivered_status = 3 OR return_price > 0` is the platform's own wider test,
+                     * already used by `Api\ApiController`'s returned-orders query.
+                     */
+                    if (\App\Services\SettledOrderRule::isSettled($order->delivered_status, $order->return_price)
                         && strcasecmp((string) $newPaymentStatus, (string) $oldPaymentStatus) !== 0
                     ) {
                         Log::warning('Payment status changed on a settled order', [
@@ -1047,6 +1073,10 @@ $storeId = getCurrentStore();
                             'store_id' => $order->store_id,
                             'actor_id' => auth()->id(),
                             'delivered_status' => (int) $order->delivered_status,
+                            /* J20: the twin of the panel door's own line, for the same reason -- a
+                               LINE-level return carries delivered_status 1 and a positive
+                               return_price. */
+                            'return_price' => $order->return_price,
                             'old_payment_status' => $oldPaymentStatus,
                             'new_payment_status' => $newPaymentStatus,
                         ]);

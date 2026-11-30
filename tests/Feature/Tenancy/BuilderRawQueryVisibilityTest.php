@@ -211,7 +211,16 @@ class BuilderRawQueryVisibilityTest extends TestCase
                file with their predicates and their tables beside
                `RawQueryTenancyInventoryTest`'s own per-directory assertion. The codebase changed;
                this instrument did not. */
-            ['app' => 278, 'packages' => 45],
+            /* 278 -> 279 on 2026-11-29 [`J20` / `GAP-257`], AND THIS FILE'S OWN RULE FOLLOWED
+               RATHER THAN QUOTED -- the message below says "do NOT adjust this to match: find out
+               which census changed", so the statement was located and read BEFORE this figure
+               moved. It is ONE statement, `OrderFinancialService::markFinancialAsPaid()`'s locked
+               read of the order a financial row belongs to, which the owner's "terminal for credit"
+               ruling needs before it may credit a wallet. It names `store_id`, it is written in the
+               builder's own vocabulary with no raw SQL fragment of any kind, so the invisible-site
+               count below does not move and nothing new needs declaring. The codebase changed; this
+               instrument did not. */
+            ['app' => 279, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight, '

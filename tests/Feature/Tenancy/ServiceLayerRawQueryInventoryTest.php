@@ -673,8 +673,27 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
          * `WarehouseDimensionTest::test_one_stores_dimension_is_invisible_to_another` drives both
          * refusals rather than reading them.
          */
+        /*
+         * 107 -> 108 on 2026-11-29 [`J20` / `GAP-257`]: ONE statement, in
+         * `OrderFinancialService::markFinancialAsPaid()` -- the locked transaction's read of the
+         * ORDER its financial row belongs to, which the owner's "terminal for credit, pay what it
+         * is now worth" ruling needs before it may credit a wallet.
+         *
+         * **IT NAMES `store_id`, so `$scoped` moves 56 -> 57 and `$storeLess` is UNCHANGED at 51.**
+         * That split is the evidence the change added no cross-tenant exposure; the total would
+         * have moved either way, and the store-less list is the half that would have risen had the
+         * predicate been omitted. `Order` carries no `StoreScope` and is not in
+         * `config/tenancy.php`'s `scoped_models`, so nothing supplies one for free; the value comes
+         * from the FINANCIAL ROW this method was already given, never from a caller's input.
+         *
+         * It is raw rather than Eloquent for the reason every statement against these tables is:
+         * the read happens inside the `DB::transaction` that holds the financial row under
+         * `lockForUpdate()`, and `Order` is `Cachable`, so an Eloquent read could serve a row from
+         * before the write that brought us here -- including the `payment_status` change that is
+         * the whole reason this method is running.
+         */
         $this->assertSame(
-            107,
+            108,
             $total,
             "The number of raw query-builder statements in app/Services moved. Every one is "
             . "invisible to every Eloquent global scope, so a new one needs a `store_id` "
@@ -701,7 +720,9 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
            here, and `$storeLess` is UNCHANGED at 51. The argument for why these nineteen really do
            predicate on `store_id`, rather than merely containing the string the way the two
            `settings` statements above do, is written beside the total. */
-        $this->assertSame(56, $scoped, 'statements naming store_id');
+        /* 56 -> 57 on 2026-11-29 [`J20`]: the whole of that +1 lands here, which is the argument
+           written beside the total above. */
+        $this->assertSame(57, $scoped, 'statements naming store_id');
         $this->assertCount(51, $storeLess, 'statements naming store_id nowhere');
     }
 
