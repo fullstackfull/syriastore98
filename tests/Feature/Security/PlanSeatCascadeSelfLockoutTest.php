@@ -350,6 +350,11 @@ class PlanSeatCascadeSelfLockoutTest extends SecurityTestCase
     {
         $operator = $this->makePlatformAdmin();
         [$merchant] = $this->makeTenant();
+
+        $this->assertSame((int) $operator->id, (int) $merchant->created_by,
+            'premise: the merchant is created by the OPERATOR, so the row this case watches is a '
+            . 'genuine staff member of a subject that is not its own creator');
+
         $staff = $this->staffFor($merchant, 1);
 
         DB::table('users')->where('id', $staff[0]->id)->update(['is_active' => 0]);
