@@ -90,6 +90,41 @@ Engineering may not answer any of these, by the standing rule at the top of this
 
 `J11` is `P06-05` a derived duplicate of `ADM-001` + `ADM-002`? — **rule on the mapping before the scope**, because it may dissolve the requirement · `E4` two recovered requirements whose scope cannot be read from their text · `J36` which of 26 storefront product reads must filter `status` (several **must not**: an order already placed must still resolve its product) · `J38` what "dynamic filters" means · `J10` the theme editor's generated form · `J12` the web and the app disagree in Arabic · `J13` `D-25`'s corrected inputs · `J15` the storefront focus ring · `A1` the disabled-application boundary · `B2` `F1`, and section I's scope questions.
 
+### DECIDED 2026-11-30 — eight more approvals, recorded verbatim
+
+**These are CLOSED. Do not re-ask them.** Four were taken on the consolidated-verification report and
+four on the first batch of outstanding decisions.
+
+| | decision | the owner's conditions, verbatim |
+|---|---|---|
+| `ORD-008` migration | **Authorize promotion into the normal development and test migration sequence.** | *"Verify fresh installation, upgrade compatibility, rollback safety, existing order integrity and backward API compatibility on real MySQL/MariaDB. **Production migration execution is NOT authorized.**"* |
+| `J39` tax residual | **A full refund must include the tax actually paid.** | *"A full refund must include the applicable tax actually paid by the customer, in addition to the refundable goods and shipping amounts. **Use the original recorded order amounts, not current tax settings.** Preserve partial-refund accounting, remaining refundable balance, rounding, idempotency and financial reconciliation. **Never refund more than the eligible amount actually paid.** Obtain independent financial and security review."* |
+| Flutter stage write | **Authorize an additive, backward-compatible admin API endpoint.** | *"Complete the Flutter-side workflow, **not merely the endpoint**. Enforce tenant isolation, merchant permissions, valid transitions, audit attribution and compatibility with existing clients. Verify Arabic/English, RTL/LTR, light/dark and relevant user journeys."* |
+| Acceptance & `#137` | **Prepare the evidence and execute the audit at final integration.** | *"Prepare the required visual acceptance evidence and execute the existing #137 comprehensive audit obligation at the final integration stage. **Do not fabricate human approval.**"* |
+| `I15` | **Add `telegram` to the carve-out.** | Treat it as a settle-by-arrangement relay exactly like `whatsapp`. |
+| `I17` | **Never select the subject; floor at 1 seat.** | Exclude the subject from its own cascade **unconditionally — not by widening the `super admin` exemption** — and treat a plan offering fewer than 1 seat as deactivating nobody. |
+| `J43` | **Replace the strip with escaping on output.** | Behind a census proving every affected surface escapes on output **before** removing the strip, plus tests for the measured strings. Independent review required. |
+| `J31` | **Owner supplies the document list; engineering wires the rest.** | The document kinds per subject type and authority unblock every upload. Validity periods, approvers beyond the platform operator, and what a lapse costs stay **explicitly open**. |
+
+**`J31` IS THE ONE WAITING ON THE OWNER RATHER THAN ON ENGINEERING.** `config('kyc.document_kinds')`
+ships empty and refuses every upload, so no merchant can be verified at all; the structural half is
+done and asserted. **Do not invent a document list** — that is the `CLAUDE.md` §4.1 prohibition the
+three missing GOV/ARCH texts are the standing example of. Wire it from the owner's list when it
+arrives, leave validity periods configurable-but-unset, keep approval at operator-only, and let a
+lapse cost nothing until ruled otherwise.
+
+**TWO CONDITIONS THAT ARE EASY TO READ PAST.** `J39`'s *"use the original recorded order amounts,
+not current tax settings"* means the order's own stored figures — tax settings may have changed
+since the sale, and recomputing would refund an amount the customer never paid. And the Flutter
+decision says *"not merely the endpoint"*: an endpoint with no app workflow does not satisfy it.
+
+**ANSWERED BY EVIDENCE RATHER THAN BY RULING, so do not put these to the owner again:** `I7`
+(add the loyalty slice or defer it) — `P5-9` was added to the plan on 2026-11-17 and the loyalty
+metric and merchant surface shipped 2026-11-29; and `I1` (was multi-warehouse `EX-*` excluded or
+still required) — the owner has directed warehouse work three times, including the merchant door
+that shipped 2026-11-29, so the capability is approved scope by conduct. `I12` is not a scope
+question at all but a production action, and production execution is unauthorised.
+
 ### DECIDED 2026-11-29 — four approvals, recorded verbatim
 
 **These four are CLOSED. Do not re-ask them.** The owner answered on 2026-11-29 and attached
