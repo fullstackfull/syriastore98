@@ -70,10 +70,11 @@ Each of these has produced a real defect. Do not assume the framework default.
 
 **Routing**
 
-- `routes/api.php` lines 182–436 sit inside `Route::prefix('admin')`, so those paths are
-  `api/admin/<x>`. The admin app's base URL is `https://storesyria.com/api/admin`. Routes outside
-  that group are the **storefront** API (`api/{slug}/...`), which no client in either repository
-  calls.
+- Admin routes are those inside `routes/api.php`'s single `Route::prefix('admin')->as('admin.')`
+  `->group(...)` — paths `api/admin/<x>`, the admin app's base URL; outside it is the **storefront**
+  API (`api/{slug}/...`), which no client calls. **This cited a line RANGE until 2026-11-30 and
+  BOTH ends were stale**; the in-file note at `random-product` records a previous correction going
+  stale twice in five minutes, so NO NUMBER belongs here — cite the declaration. A test asserts it.
 - Later route declarations **replace** earlier ones for the same method+URI, silently dropping the
   earlier middleware. Check for duplicates before trusting a route's middleware.
 - `APP_KEY` is in git history and unrotated, so **`Crypt::encrypt()` is an encoding, not a control** — an encrypted id in a URL is forgeable — and a `decrypt()` over request bytes is a deserialization door: the container's encrypter is `ObjectFreeEncrypter` (P1-SEC-77): it hands PHP nothing but plain data (`allowed_classes` alone does not stop an enum) and refuses the rest like a tampered payload, so never write `unserialize()` over input.
