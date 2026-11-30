@@ -270,27 +270,37 @@ final class PriceExplanationTest extends SecurityTestCase
     }
 
     /**
-     * `J17` SURFACED TO THE MERCHANT WITHOUT CHANGING A PRICE.
+     * `J17` IS DECIDED (2026-11-29) AND THE NOTE NOW STATES THE RULE RATHER THAN WARNING ABOUT IT.
      *
      * A blank sale price stores the literal `0` (`float NOT NULL DEFAULT 0`, and the product form
-     * writes `$request->sale_price ?? 0`). `empty(0)` is true, so `ProductPrice()` falls back to
-     * the list price — but `WholesaleProduct`'s reader does not, and a flash sale on the same row
-     * prices it at 0.00 (`GAP-310`). The repair is an open owner decision, so the explanation
-     * WARNS instead: the one thing engineering may do here is tell the merchant.
+     * writes `$request->sale_price ?? 0`). This case used to assert `blank_sale_price_is_zero`,
+     * whose prose said the row was "one flash sale away from being free" — true then, false now:
+     * every reader takes its base from `SalePriceBase::baseFor()` and a stored `0` means "no sale
+     * price". The note is `blank_sale_price_is_absent` and says what a merchant needs instead,
+     * including how to give a product away on purpose.
+     *
+     * The amount is unchanged on THIS row, which is why it is a good place to pin the note: with no
+     * flash sale, `ProductPrice()` answered the list price before `J17` and answers it after.
      */
-    public function test_a_blank_sale_price_is_flagged_to_the_merchant_because_the_repair_is_owner_gated(): void
+    public function test_an_absent_sale_price_is_stated_to_the_merchant_as_the_decided_rule(): void
     {
         [, $store] = $this->tenant();
         $product = $this->product($store, ['sale_price' => 0]);
 
         $explanation = PriceExplanation::forProduct($store->slug, $product->id);
 
-        $this->assertContains('blank_sale_price_is_zero', $explanation['notes'],
-            'J17 / GAP-310 is live and unrepaired. A preview that shows the list price without '
-            . 'mentioning that this row is one flash sale away from being free would be hiding it.');
+        $this->assertContains('blank_sale_price_is_absent', $explanation['notes'],
+            'a merchant looking at a product with no sale price is told that 0.00 means "no sale '
+            . 'price" rather than "free". `blank_sale_price_is_zero` here would mean the '
+            . 'pre-decision warning survived the decision that falsified it.');
+        $this->assertNotContains('blank_sale_price_is_zero', $explanation['notes'],
+            'and the superseded code is gone, not merely unused — noteText() no longer carries it, '
+            . 'so emitting it would render as a bare identifier.');
 
         $this->assertSame(100.00, $explanation['unit_charged'],
-            'and the warning changes no amount — ProductPrice() still answers the list price here.');
+            'and on this row J17 changes no amount — ProductPrice() answered the list price with '
+            . 'no flash sale before the decision too. The rows it DOES move are in '
+            . 'J17ZeroSalePriceIsAbsentTest.');
     }
 
     public function test_the_explanation_says_coupons_are_not_in_it(): void
@@ -622,14 +632,19 @@ final class PriceExplanationTest extends SecurityTestCase
     }
 
     /**
-     * AND THE NO-TIER FALLBACK IS EXPLAINED AS WHAT IT IS, including the part that is a live
-     * defect: the price-list engine falls back to the SALE price and not to the list price, so a
-     * blank sale price is free (`J17`, measured in
-     * `Price002WholesaleTierLayerMeasurementTest::test_KNOWN_BAD_a_blank_sale_price_is_free...`).
+     * AND THE NO-TIER FALLBACK IS EXPLAINED AS WHAT IT IS — **INVERTED BY `J17` (2026-11-29)**.
      *
-     * No amount is changed here. The explanation reports the 0.00 and names why.
+     * This case used to assert `line_charged` **0.00**: the vendored price-list engine fell back to
+     * the SALE price with no `sale_price -> price` guard, so a blank sale price was free with no
+     * flash sale involved. `App\Support\Commerce\WholesaleLinePrice` now restores that guard
+     * host-side, without editing the vendored file, so the line is the 100.00 list price and the
+     * note says which of the two prices was used.
+     *
+     * The explanation must follow the charge: an explanation that still accounted for 0.00 would
+     * reconcile against a figure nobody is charged, which is the one thing `PRICE-006` must never
+     * do.
      */
-    public function test_the_price_list_fallback_and_its_blank_sale_price_hazard_are_both_explained(): void
+    public function test_the_price_list_fallback_reaches_the_list_price_when_there_is_no_sale_price(): void
     {
         [$merchant, $store] = $this->tenant();
         $this->activateWholesale($merchant);
@@ -640,18 +655,20 @@ final class PriceExplanationTest extends SecurityTestCase
         $explanation = PriceExplanation::forProduct($store->slug, $product->id, 0, 1);
 
         $this->assertSame(PriceExplanation::ENGINE_WHOLESALE, $explanation['engine']);
-        $this->assertSame(0.00, $explanation['line_charged'],
-            'the shipped figure, pinned not repaired: the price-list engine has no '
-            . '`sale_price -> price` fallback, so a blank sale price is charged as 0.00.');
+        $this->assertSame(100.00, $explanation['line_charged'],
+            'J17: the host seam restores the `sale_price -> price` fallback the vendored engine '
+            . 'lacks, so the line is the 100.00 list price. 0.00 is the pre-decision GAP-346 '
+            . 'figure.');
 
-        $this->assertContains('price_list_fallback_ignores_list_price', $explanation['notes']);
-        $this->assertContains('blank_sale_price_is_zero', $explanation['notes'], sprintf(
-            'and the merchant is warned. This is the one thing engineering may do about J17 '
-            . 'without the owner\'s decision: tell them. Explanation: %s', json_encode($explanation)
+        $this->assertContains('price_list_fallback_uses_the_product_price', $explanation['notes']);
+        $this->assertContains('blank_sale_price_is_absent', $explanation['notes'], sprintf(
+            'and the merchant is told which price was used and why. Explanation: %s',
+            json_encode($explanation)
         ));
 
-        $this->assertTrue($explanation['reconciled'],
-            'and a 0.00 charge that the breakdown accounts for is reconciled — "reconciled" means '
-            . 'the explanation matches the charge, not that the charge is correct.');
+        $this->assertTrue($explanation['reconciled'], sprintf(
+            'and the breakdown accounts for the charge the seam produces, not the one the vendored '
+            . 'engine would have produced alone. Explanation: %s', json_encode($explanation)
+        ));
     }
 }

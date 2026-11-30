@@ -32,10 +32,11 @@ use App\Models\AddOnManager;
  * -------------------------------------------------------------------------------------------------
  * Same bound as `Gap187DiscountStackMeasurementTest`: every case asserts the figure the SHIPPED
  * code produces, and where that figure is wrong it is pinned **KNOWN BAD** with its arithmetic
- * written out. The repair is an owner decision (`J18` for the precedence, `J17` for the blank sale
- * price) and the mechanism lives in vendored `packages/workdo/WholesaleProduct`, which this
- * project's instructions forbid editing. **When a figure here is fixed, INVERT the case and record
- * which decision did it; do not relax it.**
+ * written out. **One of those figures has since been fixed and the case was INVERTED rather than
+ * relaxed, with the decision recorded in it** -- `J17`, the blank sale price, 2026-11-29. The
+ * precedence figure is still owner-gated (`J18`) and the mechanism still lives in vendored
+ * `packages/workdo/WholesaleProduct`, which this project's instructions forbid editing. **When a
+ * figure here is fixed, INVERT the case and record which decision did it; do not relax it.**
  *
  * -------------------------------------------------------------------------------------------------
  * WHAT THE FOUR AXES OF `PRICE-002` ACTUALLY HAVE, MEASURED
@@ -56,14 +57,21 @@ use App\Models\AddOnManager;
  *
  *     ApiController::cart_list()   →  if (module_is_active('WholesaleProduct'))
  *                                        if (! module_is_active('SizeGuideline'))
- *                                            $whole_sale_pricing = WholesaleProduct::Wholesale_Product_price(...)
+ *                                            $whole_sale_pricing = WholesaleLinePrice::line(...)
  *                                            $final_price        = $whole_sale_pricing['final_price'] ?? 0
  *
  * and `Wholesale_Product_price()` resolves its own base from `$product->sale_price` directly. So
- * activating a module whose stated job is *price lists* silently switches off the flash sale and
- * the `sale_price → price` fallback. That is the same class of defect as `GAP-311` — precedence as
- * an emergent property of which function a layer sits in — one level up: here it is **which
- * pricing engine runs at all**, and the switch is a module activation.
+ * activating a module whose stated job is *price lists* silently switches off the flash sale. That
+ * is the same class of defect as `GAP-311` — precedence as an emergent property of which function
+ * a layer sits in — one level up: here it is **which pricing engine runs at all**, and the switch
+ * is a module activation.
+ *
+ * **ONE HALF OF THAT WAS CLOSED BY OWNER DECISION `J17` (2026-11-29) AND THIS FILE WAS UPDATED
+ * WITH IT.** The engine also switched off the `sale_price → price` fallback, which made a blank
+ * sale price FREE; `App\Support\Commerce\WholesaleLinePrice` now stands in front of the engine at
+ * all eight host call sites and restores exactly that fallback, changing no vendored file. The
+ * flash-sale half is untouched and still measured below, because which engine should govern is
+ * `J18`.
  *
  * **AND THE OTHER BRANCH IS DEAD IN THIS REPOSITORY.** The `else` arm (SizeGuideline active)
  * computes `$whole_sale_pricing` and then overwrites it with `Product::ProductPrice()` on the very
@@ -480,7 +488,15 @@ final class Price002WholesaleTierLayerMeasurementTest extends SecurityTestCase
     }
 
     /**
-     * **KNOWN BAD, AND WIDER THAN `J17` AS THE OWNER PACKAGE STATES IT: NO FLASH SALE IS NEEDED.**
+     * **WAS KNOWN BAD AND WIDER THAN `J17` AS THE OWNER PACKAGE STATED IT -- NO FLASH SALE WAS
+     * NEEDED. INVERTED BY OWNER DECISION `J17` (2026-11-29), WHICH APPROVED "treat 0 as absent,
+     * GUARD BOTH ROUTES" -- the second clause is this case.**
+     *
+     * The vendored expression is unchanged and must stay so. The guard is host-side:
+     * `App\Support\Commerce\WholesaleLinePrice` wraps the engine at all eight host call sites and
+     * corrects ONLY the line whose base was the absent `sale_price`, leaving a tier, a variant and
+     * a genuine sale price byte-for-byte as the engine produced them. `git diff --stat` over
+     * `packages/workdo/` is empty for the change that inverted this case.
      *
      * `J17` / `GAP-310` records that a blank sale price plus a flash sale prices a product at
      * `0.00`, because `sale_price` is `float NOT NULL DEFAULT 0`, the product form writes
@@ -497,13 +513,10 @@ final class Price002WholesaleTierLayerMeasurementTest extends SecurityTestCase
      *     sale price     0.00   (blank in the form)
      *     charged        0.00   <- the cash a COD driver collects at the door
      *
-     * Pinned, not repaired: the fix moves the price of every product in that state, which is the
-     * material price change `CLAUDE.md` §2 reserves to the owner, it is the same question as
-     * `J17`, and the expression is in vendored code this project must not edit. What this case
-     * adds to `J17` is its REACH: the owner should know the trigger is not "a flash sale" but
-     * "the wholesale module is on".
+     * What this case added to `J17` was its REACH -- the trigger was not "a flash sale" but "the
+     * wholesale module is on" -- and the owner's decision names it in those terms.
      */
-    public function test_KNOWN_BAD_a_blank_sale_price_is_free_under_the_wholesale_reader_with_no_flash_sale(): void
+    public function test_a_blank_sale_price_is_no_longer_free_under_the_wholesale_reader(): void
     {
         [, $store] = $this->tenant('WholesaleProduct');
         $this->loadWholesaleProduct();
@@ -520,22 +533,25 @@ final class Price002WholesaleTierLayerMeasurementTest extends SecurityTestCase
 
         $data = $this->cartList($store, $shopper);
 
-        $this->assertSame('0.00', (string) ($data['total_sub_price'] ?? ''), sprintf(
-            'KNOWN BAD: 0.00 charged for a 100.00 product with NO flash sale, NO tier row and NO '
-            . 'coupon, because Wholesale_Product_price() reads $product->sale_price with no '
-            . 'fallback to $product->price. 100.00 would mean J17 has been decided in favour of '
-            . '"a blank sale price means no sale price" and the wholesale reader was fixed with '
-            . 'it; INVERT this case then rather than relaxing it. Payload: %s', json_encode($data)
+        $this->assertSame('100.00', (string) ($data['total_sub_price'] ?? ''), sprintf(
+            'J17: 100.00 -- the list price -- for a 100.00 product with NO flash sale, NO tier row '
+            . 'and NO coupon. 0.00 is the pre-decision GAP-346 figure and means the host-side '
+            . 'guard in front of the vendored engine is gone, so a blank sale price is free again '
+            . 'whenever this module is on. Payload: %s', json_encode($data)
         ));
     }
 
     /**
-     * THE CONTROL FOR THE CASE ABOVE, which the finding is worthless without.
+     * THE CONTROL FOR THE CASE ABOVE, which the finding was worthless without -- and which `J17`
+     * has now made AGREE with it.
      *
-     * The same blank sale price with the module OFF charges the LIST price, because
-     * `Product::ProductPrice()` has the fallback the wholesale reader lacks. So the 0.00 above is
-     * the wholesale reader's doing and not the fixture's, and the two readers disagree by the full
-     * price of the product.
+     * The same blank sale price with the module OFF has always charged the LIST price, because
+     * `Product::ProductPrice()` had the fallback the wholesale reader lacked. Before `J17` that
+     * made the 0.00 above the wholesale reader's own doing rather than the fixture's, and the two
+     * readers disagreed by the full price of the product. They now agree on this input, which
+     * narrows `PRICE-001` ("one central pricing engine") on one axis. It does NOT close it: the
+     * flash-sale divergence above -- 72.00 with the module off against 80.00 with it on -- is
+     * untouched, because which engine should govern is `J18` and is undecided.
      */
     public function test_control_the_same_blank_sale_price_charges_the_list_price_without_the_module(): void
     {
@@ -549,9 +565,10 @@ final class Price002WholesaleTierLayerMeasurementTest extends SecurityTestCase
 
         $this->assertSame('100.00', (string) ($data['total_sub_price'] ?? ''), sprintf(
             'control: Product::ProductPrice()\'s `!empty($product->sale_price) ? sale_price : '
-            . 'price` fallback charges 100.00 for the same row. The two readers differ by 100%% of '
-            . 'the product price on identical data, which is PRICE-001 ("one central pricing '
-            . 'engine") measured as two. Payload: %s', json_encode($data)
+            . 'price` fallback charges 100.00 for the same row, as it always has. Since J17 the '
+            . 'wholesale reader agrees, so this case is now a CONTROL ON THE AGREEMENT rather than '
+            . 'on a 100%%-of-price divergence -- if it moves, the host engine broke. Payload: %s',
+            json_encode($data)
         ));
     }
 }

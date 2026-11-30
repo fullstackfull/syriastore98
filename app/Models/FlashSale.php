@@ -108,7 +108,24 @@ class FlashSale extends Model
         foreach ($latestSales as $productId => $saleData) {
 
             if ($product->variant_product == 0) {
-                $product_price = $product->sale_price ?? $product->final_price ?? 0;
+                // J17 (owner decision, 2026-11-29): a stored `0` in `sale_price` means "no sale
+                // price". The expression here was
+                // `$product->sale_price ?? $product->final_price ?? 0`, whose `??` fires on NULL
+                // ALONE while `products.sale_price` is `float NOT NULL DEFAULT 0` — so the second
+                // and third operands were DEAD and a blank sale price put `0` in as the base. The
+                // same dead fall-through `StoreInventoryValuation` records for the finance figure.
+                //
+                // The live caller is `ProductController::product_price()`, the storefront
+                // product-detail price endpoint, which answered `final_price 0.00` for a priced
+                // product with NO flash sale at all, because the `0` it passes in is returned
+                // unchanged when no sale matches. That is `J17`'s third route, found while
+                // implementing the decision and not named in it.
+                //
+                // `price` and not `final_price` is the faithful lift: `final_price` is an accessor
+                // that has ALREADY applied the flash sale off `price`, so using it would apply the
+                // same flash sale twice — a stacking position, which is `J18`.
+                $product_price = \App\Support\Commerce\SalePriceBase::baseFor($product);
+
                 if ($saleData['discount_type'] == 'flat') {
                     $price = $product_price - $saleData['discount_amount'];
                 }

@@ -36,7 +36,7 @@ Engineering may not answer any of these, by the standing rule at the top of this
 | | the question in one line | what ships today |
 |---|---|---|
 | `J39` | What is a refund capped **against**? | the ORDER TOTAL, so a one-unit return worth 100.00 on a 540.00 order admits **540.00** — and is not reported as capped |
-| `J17` | A flash sale makes a product FREE, and the repair moves prices | a blank sale price charges **0.00** through the wholesale reader with no flash sale involved |
+| `J17` | A flash sale makes a product FREE, and the repair moves prices | **DECIDED AND IMPLEMENTED 2026-11-29** — "treat 0 as absent, guard both routes"; three routes closed host-side, no vendored file changed |
 | `J18` | Which discounts may stack, in what order, against which base | a two-level priority vocabulary ships; `PRICE-005`'s forbidden rule ships **commented out**, so the prohibition is honoured by an omission rather than a rule |
 | `J20` | May a `Paid` on a CANCELLED or RETURNED order credit the merchant's wallet? | it can |
 | `J23` | Should a Benefit/Tap return be refused when the charged amount does not match? | one missing fact (a BHD store's stored total); BHD has 3 decimals and the comparison refuses rather than rounds |
@@ -651,6 +651,59 @@ baselines awaiting human review, and `I1`–`I19` above.
 > report. The decision you are being asked for is unchanged; its REACH is larger than written, and
 > a repair scoped to the flash-sale path would leave the other route free. See `GAP-346`.
 
+> **DECIDED 2026-11-29 AND IMPLEMENTED.** The owner approved *"Treat 0 as absent, guard both
+> routes"* — a stored `0` in `sale_price` means "no sale price", both routes closed, and the
+> vendored module guarded **host-side** so that no `packages/workdo/` file changes (verified
+> mechanically: `git diff --stat -- packages/workdo/` is empty for the change).
+>
+> The decision is `App\Support\Commerce\SalePriceBase` — one predicate, `baseFor()`, which is
+> `Product::ProductPrice()`'s OWN long-standing guard (`!empty(sale_price) ? sale_price : price`)
+> lifted to the readers that lacked it. **THREE** readers were corrected, not two: implementing the
+> decision found a third route the decision's own text does not name.
+>
+> | route | reader | before | after |
+> |---|---|---|---|
+> | one | `Product::ProductPrice()`'s flash-sale arm, flat **and** percentage | `0.00` | **`90.00`** (10.00, or 10%, off the 100.00 list price) |
+> | one | the basket's `total_sub_price` for that line — the COD cash | `0.00` | **`90.00`** |
+> | two | `WholesaleProduct::Wholesale_Product_price()`, no flash sale, no tier, no coupon | `0.00` | **`100.00`** |
+> | three | `FlashSale::saleDiscount()` via `ProductController::product_price()`, **no flash sale at all** | `0.00` | **`100.00`** |
+> | three | the same with a 10.00 flash sale | `0.00` | **`90.00`** |
+>
+> **Route three was not in the decision's text and is the widest of the three**: the `??` chain
+> `$product->sale_price ?? $product->final_price ?? 0` fires on NULL alone against a `NOT NULL`
+> column, so its fallback was dead and the storefront product-detail price endpoint answered
+> `0.00` for a priced product in the plainest configuration in the system — no flash sale, no
+> module, no basket.
+>
+> **NOTHING `J18` DECIDES WAS MOVED, and a mutation proves it rather than a promise:** replacing
+> the new base with the list price unconditionally — a stacking position — reddens **10** existing
+> tests. A genuine sale price still applies and still compounds with a flash sale (`72.00` off
+> `80.00` at 10%), the price-list engine still discards a flash sale (`80.00`, not `72.00`), and a
+> matching tier still replaces both.
+>
+> **WHAT IT COSTS A MERCHANT WHO MEANT `0`:** the sale-price field can no longer express "free".
+> The form accepts an explicit `0` there (`sale_price` is `nullable|numeric|min:0|lt:price`) and
+> cannot tell it from blank, because the writer stores `$request->sale_price ?? 0` into a
+> `NOT NULL DEFAULT 0` column. A deliberate giveaway is expressed as **`price = 0`** with the sale
+> price left blank — accepted (`price` is `required|numeric|min:0`), and still free on all three
+> routes after the change. The merchant-facing note now says exactly that
+> (`PriceExplanation::noteText()['blank_sale_price_is_absent']`, with an Arabic translation beside
+> it).
+>
+> **RESIDUALS, named so they are not read as repaired.** Four more host readings of a stored `0`
+> were measured and deliberately left, because each changes a DIFFERENT figure from the product
+> price the owner ruled on: `ApiController::delivery_charge()` uses `sale_price` as a shipping-band
+> input; `ApiController::cart_list()`'s `orignal_price` / `total_orignal_price` display the
+> struck-through "was" price as `0.00` (a missing fallback rather than a `0` read as a price, and a
+> Flutter contract key); `CartController`'s tax-preview totals; and `Cart::cart_data()`'s
+> `carts.price` snapshot. Recorded on `GAP-310` for a separate disposition.
+>
+> Evidence: `tests/Feature/Commerce/J17ZeroSalePriceIsAbsentTest` (14 cases),
+> `tests/Unit/Commerce/J17SalePriceBasePredicateTest` (6), three inverted KNOWN-BAD cases, nine
+> mutations all caught, and `tests/Support/Security/bin/verify-j17-sale-price-base-on-mysql.php`
+> — **25 checks, 0 failed on MariaDB 10.11.14**, which is where "a stored `0` reads back as
+> exactly `0` off a `double`" is established rather than assumed.
+
 ### J18 — `GAP-311` / `PRICE-004`: which discounts may stack, in what order, against which base
 
 | | |
@@ -658,8 +711,8 @@ baselines awaiting human review, and `I1`–`I19` above.
 | **The choice** | The stacking rule. There is none in the code and `PRICE-004` does not exist. |
 | **Why it is yours** | Every option changes what shoppers pay. |
 | **Measured** | Five layers compound, and their order is an emergent property of which function each sits in: `sale_price` overrides `price` → flash sale applies to the *sale* price → tax → coupon (on a line that already includes tax) → tax again. Driven: list `100.00`, sale `80.00`, flash 10%, 25% coupon → the shopper pays `54.00`, i.e. `100 × 0.80 × 0.90 × 0.75`. **The merchant configured offers summing to 55% off and the shopper got 46%.** `PRICE-005`'s auto-stacking half is breached; its lowest-price half holds. |
-| **Consequence of not deciding** | `J17` and `GAP-143` cannot be repaired either — all three edit the same expression. |
-| **Blocked** | Three pricing repairs. |
+| **Consequence of not deciding** | **AMENDED 2026-11-29: `J17` HAS been repaired without taking a position here, so this was wider than it needed to be.** The three do edit the same expression, but `J17`'s repair changes the base only where the stored `sale_price` is `0` — i.e. where there is no second discount to order — so it is orthogonal to stacking. A mutation giving the flash sale the list price unconditionally (a `J18` answer) reddens 10 tests, which is how that orthogonality is held rather than claimed. `GAP-143`'s 267.00-vs-245.00 **is** still blocked: it is one tax band applied twice, which is a stacking question. |
+| **Blocked** | Two pricing repairs — `GAP-143`, and `GAP-346`'s discarded-flash-sale half. `J17` is done. |
 
 
 > **A CORRECTION TO THE PREMISE — MEASURED 2026-11-26.** This entry says there is no explicit

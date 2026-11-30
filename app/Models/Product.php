@@ -392,12 +392,25 @@ protected $appends = ["in_cart", "in_whishlist", "final_price", "category_name"]
         foreach ($latestSales as $productId => $saleData) {
 
             if ($product->variant_product == 0) {
+                // J17 (owner decision, 2026-11-29): a stored `0` in `sale_price` means "no sale
+                // price". These two sites took their base from `$product->sale_price` DIRECTLY,
+                // skipping the `!empty($product->sale_price) ? … : $product->price` guard this very
+                // method applies twenty lines up — so a merchant who left the field blank was
+                // charged `0 - 10.00` clamped to 0.00 (flat) or `0 - 0 x 10/100` = 0.00
+                // (percentage) in a flash sale. `GAP-310`.
+                //
+                // `SalePriceBase::baseFor()` IS that same guard and nothing more. The base for a
+                // non-zero sale price is unchanged, so the flash sale still compounds on the sale
+                // price (72.00 off 80.00 at 10%) — which discounts may stack and against which
+                // base is `J18` and is undecided; this change must not answer it.
+                $saleBase = \App\Support\Commerce\SalePriceBase::baseFor($product);
+
                 if ($saleData['discount_type'] == 'flat') {
-                    $price = $product->sale_price - $saleData['discount_amount'];
+                    $price = $saleBase - $saleData['discount_amount'];
                 }
                 if ($saleData['discount_type'] == 'percentage') {
-                    $discount_price =  $product->sale_price * $saleData['discount_amount'] / 100;
-                    $price = $product->sale_price - $discount_price;
+                    $discount_price =  $saleBase * $saleData['discount_amount'] / 100;
+                    $price = $saleBase - $discount_price;
                 }
             } else {
                 $product_variant_data = ProductVariant::where('product_id', $product->id)->where('id',$variantId)->first();

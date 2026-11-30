@@ -4444,7 +4444,7 @@ $Product->cost_price = $request->cost_price;
             if (module_is_active('WholesaleProduct')) {
                 if (!module_is_active('SizeGuideline')) {
                     if (module_is_active('WholesaleProduct')) {
-                        $return = \Workdo\WholesaleProduct\app\Models\WholesaleProduct::Wholesale_Product_price($product, $request->all(),$store);
+                        $return = \App\Support\Commerce\WholesaleLinePrice::line($product, $request->all(),$store);
                     }else{
                         if ($product->variant_product == 0) {
                             // no varint
@@ -4455,7 +4455,7 @@ $Product->cost_price = $request->cost_price;
                                 $return['message'] = __('Product has been reached max quantity.');
                             } else {
                                 $product_original_price = $product->original_price * $qty;
-                                $price = FlashSale::saleDiscount($store, $product, $product_id, 0, ($product->sale_price ?? $product->final_price));
+                                $price = FlashSale::saleDiscount($store, $product, $product_id, 0, \App\Support\Commerce\SalePriceBase::baseFor($product));
                                 $product_final_price = ($price) * $qty;
                                 // $product_final_price = ($product->sale_price ?? $product->final_price) * $qty;
 
@@ -4573,7 +4573,7 @@ $Product->cost_price = $request->cost_price;
                     }
                 } else {
                     if (module_is_active('WholesaleProduct')) {
-                        $return = \Workdo\WholesaleProduct\app\Models\WholesaleProduct::Wholesale_Product_price($product, $request->all(),$store);
+                        $return = \App\Support\Commerce\WholesaleLinePrice::line($product, $request->all(),$store);
                     } elseif (module_is_active('SizeGuideline')) {
                         $return = \Workdo\SizeGuideline\app\Models\SizeGuideline::Size_Product_price($product, $request->all(),$store);
                     }
@@ -4592,7 +4592,7 @@ $Product->cost_price = $request->cost_price;
                             $return['message'] = __('Product has been reached max quantity.');
                         } else {
                             $product_original_price = $product->original_price * $qty;
-                            $price = FlashSale::saleDiscount($store, $product, $product_id, 0, ($product->sale_price ?? $product->final_price));
+                            $price = FlashSale::saleDiscount($store, $product, $product_id, 0, \App\Support\Commerce\SalePriceBase::baseFor($product));
                             $product_final_price = ($price) * $qty;
                             // $product_final_price = ($product->sale_price ?? $product->final_price) * $qty;
 
@@ -4722,9 +4722,27 @@ $Product->cost_price = $request->cost_price;
                     } else {
                         $product_original_price = $product->original_price * $qty;
 
-                        $price = FlashSale::saleDiscount($store, $product, $product_id, 0, ($product->sale_price ?? $product->final_price));
+                        // J17 (owner decision, 2026-11-29) — THE LIVE ARM OF ROUTE THREE, and it
+                        // is this one because the two sibling calls are each unreachable for a
+                        // DIFFERENT reason, neither of which is obvious from the indentation:
+                        //   - the first is the `else` of an inner
+                        //     `module_is_active('WholesaleProduct')` nested inside an identical
+                        //     outer one, so its condition cannot be false there;
+                        //   - the second sits past the `else` taken when
+                        //     `module_is_active('SizeGuideline')` is TRUE, and there is no
+                        //     `SizeGuideline` module among the 70 (asserted in both directions by
+                        //     `Price002WholesaleTierLayerMeasurementTest`).
+                        // This one is the outermost `else`: the wholesale module is simply off,
+                        // which is the ordinary storefront. The argument was
+                        // `($product->sale_price ?? $product->final_price)`, whose `??` can never
+                        // reach its second operand because the column is NOT NULL — so a blank
+                        // sale price passed `0` in, and with no flash sale matching
+                        // `saleDiscount()` returns its argument unchanged: `final_price 0.00` for a
+                        // 100.00 product, with no flash sale and no module involved. All three
+                        // calls are guarded, because a dead arm that would charge 0.00 if the
+                        // module ever arrives is worse than a consistent one.
+                        $price = FlashSale::saleDiscount($store, $product, $product_id, 0, \App\Support\Commerce\SalePriceBase::baseFor($product));
                         $product_final_price = ($price) * $qty;
-                        // $product_final_price = ($product->sale_price ?? $product->final_price) * $qty;
 
                         $data['store_id'] = $store->id;
                         $data['product_tax_id'] = $product->tax_id;

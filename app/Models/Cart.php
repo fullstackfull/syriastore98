@@ -413,7 +413,7 @@ class Cart extends Model
                                 'varint' => $ProductVariant->variant ?? '',
                                 'product_id' => $cart_value->product_id,
                             ];
-                            $whole_sale_pricing = \Workdo\WholesaleProduct\app\Models\WholesaleProduct::Wholesale_Product_price($cart_product_data, $request_value,$store);
+                            $whole_sale_pricing = \App\Support\Commerce\WholesaleLinePrice::line($cart_product_data, $request_value,$store);
                             if (empty($cart_value->variant_id) && $cart_value->variant_id == 0) {
                                 $per_product_discount_price = !empty($cart_product_data->discount_price) ? $cart_product_data->discount_price : 0;
                                 $product_discount_price = $per_product_discount_price * $cart_value->qty;
@@ -472,7 +472,7 @@ class Cart extends Model
                                 'varint' => $ProductVariant->variant ?? '',
                                 'product_id' => $cart_value->product_id,
                             ];
-                            $whole_sale_pricing = \Workdo\WholesaleProduct\app\Models\WholesaleProduct::Wholesale_Product_price($cart_product_data, $request_value,$store);
+                            $whole_sale_pricing = \App\Support\Commerce\WholesaleLinePrice::line($cart_product_data, $request_value,$store);
                             if (empty($cart_value->variant_id) && $cart_value->variant_id == 0) {
                                 $per_product_discount_price = !empty($cart_product_data->discount_price) ? $cart_product_data->discount_price : 0;
                                 $product_discount_price = $per_product_discount_price;

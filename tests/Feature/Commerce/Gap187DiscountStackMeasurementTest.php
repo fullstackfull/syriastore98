@@ -322,8 +322,19 @@ final class Gap187DiscountStackMeasurementTest extends SecurityTestCase
     }
 
     /**
-     * **KNOWN BAD, AND THE SHARPEST FIGURE IN THIS FILE: a flash-sale product whose sale price is
-     * blank is priced at ZERO -- and "blank" is what the product form stores by DEFAULT.**
+     * **WAS THE SHARPEST KNOWN-BAD FIGURE IN THIS FILE; INVERTED BY OWNER DECISION `J17`
+     * (2026-11-29), WHICH APPROVED "treat 0 as absent, guard both routes".**
+     *
+     * The arithmetic below is the arithmetic that USED to run, kept verbatim because it is the
+     * reason the decision was needed. What changed is one base: `ProductPrice()`'s flash-sale arm
+     * now reads `SalePriceBase::baseFor($product)` -- the same
+     * `!empty(sale_price) ? sale_price : price` guard the method's own `empty($price)` arm already
+     * applied -- instead of `$product->sale_price` raw. So both discount types now answer **90.00**
+     * (10.00, or 10%, off the 100.00 list price) where they answered 0.00.
+     *
+     * The repair is `App\Support\Commerce\SalePriceBase`; its reach, both directions and the two
+     * other routes `J17` closed are in `J17ZeroSalePriceIsAbsentTest`. This case stays here, as the
+     * figure it was, so the history of the defect is not lost from the file that found it.
      *
      * `ProductPrice()`'s flash-sale loop takes its base from `$product->sale_price` -- **not** from the
      * `$price` layer 1 just resolved, and not from the `$price` argument either:
@@ -357,7 +368,7 @@ final class Gap187DiscountStackMeasurementTest extends SecurityTestCase
      * it is evidence FOR: should the flash sale's base be the list price, the sale price, or the
      * price layer 1 already resolved? Recorded for the owner with the arithmetic above.
      */
-    public function test_layer_2_known_bad_a_flash_sale_on_a_product_with_a_blank_sale_price_prices_it_at_zero(): void
+    public function test_layer_2_a_flash_sale_on_a_product_with_a_blank_sale_price_now_discounts_the_list_price(): void
     {
         [, $store] = $this->tenant();
 
@@ -382,13 +393,13 @@ final class Gap187DiscountStackMeasurementTest extends SecurityTestCase
             $this->flashSale($store, $product, $type, $amount);
 
             $this->assertSame(
-                0.00,
+                90.00,
                 round((float) Product::ProductPrice($store->slug, $product->id), 2),
                 sprintf(
-                    'GAP-187 KNOWN BAD (%s) IS FIXED: a flash-sale product with a blank '
-                    . '(0) sale price no longer prices at 0.00. That is an improvement AND an '
-                    . 'amount change -- confirm it was an owner decision, then INVERT this case to '
-                    . 'the new figure and record which change did it. Do not relax it.',
+                    'J17 (%s): a blank (0) sale price is ABSENT, so the flash sale comes off the '
+                    . '100.00 list price and the shopper pays 90.00. 0.00 is the pre-decision '
+                    . 'GAP-310 figure and means the guard in ProductPrice()\'s flash-sale arm is '
+                    . 'gone; 100.00 would mean the flash sale stopped applying altogether.',
                     $type
                 )
             );
@@ -396,13 +407,14 @@ final class Gap187DiscountStackMeasurementTest extends SecurityTestCase
     }
 
     /**
-     * THE SAME ZERO, IN THE BASKET -- so the finding is money and not a label.
+     * THE SAME FIGURE IN THE BASKET -- so the repair is money and not a label.
      *
-     * One line, list 100.00, blank (0) sale price, flash sale 10% flat. The product reader answers
-     * 0.00, and the cart reader carries it straight through to `total_sub_price`: the shopper
-     * checks out a 100.00 product for nothing.
+     * One line, list 100.00, blank (0) sale price, flash sale 10.00 flat. This read 0.00 before
+     * `J17`: the product reader answered 0.00 and the cart reader carried it straight through to
+     * `total_sub_price`, so the shopper checked out a 100.00 product for nothing and a COD driver
+     * collected nothing at the door. It is 90.00 now.
      */
-    public function test_layer_2_known_bad_the_zero_price_reaches_the_basket_total(): void
+    public function test_layer_2_the_blank_sale_price_figure_reaches_the_basket_total(): void
     {
         [, $store] = $this->tenant();
         $product = $this->product($store, ['price' => self::LIST_PRICE, 'sale_price' => 0]);
@@ -413,14 +425,14 @@ final class Gap187DiscountStackMeasurementTest extends SecurityTestCase
 
         $data = $this->cartList($store, $shopper, '');
 
-        $this->assertSame(0.0, round((float) ($data['total_sub_price'] ?? -1), 2), sprintf(
-            'GAP-187 KNOWN BAD IS FIXED IN THE BASKET: a flash-sale product with a blank sale '
-            . 'price no longer checks out at 0.00. Confirm the amount change was an owner '
-            . 'decision, then INVERT this case. Payload: %s', json_encode($data)
+        $this->assertSame(90.0, round((float) ($data['total_sub_price'] ?? -1), 2), sprintf(
+            'J17: the basket charges 90.00 -- 10.00 off the 100.00 list price. 0.00 is the '
+            . 'pre-decision GAP-310 figure and means a COD driver collects nothing. Payload: %s',
+            json_encode($data)
         ));
 
         $this->assertSame(0.0, round((float) ($data['total_coupon_price'] ?? -1), 2),
-            'and no coupon was involved -- the zero is the flash-sale base, not a discount.');
+            'and no coupon was involved -- the 90.00 is the flash-sale base, not a discount.');
     }
 
     /*
