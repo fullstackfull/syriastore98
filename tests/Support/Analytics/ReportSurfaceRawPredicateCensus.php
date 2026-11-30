@@ -85,6 +85,25 @@ namespace Tests\Support\Analytics;
  * LIMIT 5. THE POPULATION IS NAMED, NOT GLOBBED. "The analytics and report surfaces" is a claim
  * about which files do that job, and a reader must be able to check it — so `FILES` and
  * `DIRECTORIES` are explicit and the test asserts each path exists.
+ *
+ * TWO LIMITS THE INDEPENDENT REVIEW OF THIS SLICE NAMED, RECORDED HERE BECAUSE A CENSUS THAT DOES
+ * NOT STATE ITS BLIND SPOTS IS READ AS HAVING NONE.
+ *
+ * 1. IT CANNOT SEE A MISSING PREDICATE ON A *JOINED* TABLE WHEN THE BASE TABLE CARRIES ONE. The
+ *    window around a statement finds whatever store expressions are in it, so deleting a join's
+ *    own condition leaves the base predicate in place, the verdict stays `principal`, and no total
+ *    moves. Measured: that is mutant D6 in `mutate-p05-19-report-predicates.py`, and it survives
+ *    the INSTRUMENT as well as the first six cases -- the join half of the downloadable-report
+ *    defect was found by READING, not by measuring, so nothing here stops the next one. The guard
+ *    is `test_the_products_join_is_confined_to_the_report_store`, which asserts the EXECUTED
+ *    statement rather than the source.
+ * 2. THREE OF THE FIVE SAFE EXPRESSIONS ARE MATCHED BY TEXT, WITH NO RECEIVER CHECK --
+ *    `$this->reportStoreId()`, `$scope->storeIds()` and `$this->scope->storeIds()`. A second class
+ *    in the population defining a method of the same name that resolved a store differently would
+ *    be acquitted as `principal`, and the body-reading premise test reads ONE file. Verified
+ *    harmless today: `function reportStoreId` exists only in `SalesDownloadableProductDataTable`
+ *    and `OperatorStoreSelection`, and `storeIds()` only on `MetricScope`, whose behaviour
+ *    `MetricLayerTest` drives by execution. Theoretical, and stated so it stays that way.
  */
 final class ReportSurfaceRawPredicateCensus
 {

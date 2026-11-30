@@ -108,7 +108,24 @@ Three defect classes, all in Phase 05's own surfaces, all repaired here. Full wr
 
 ### (a) `SalesDownloadableProductDataTable::query()` — `getCurrentStore()`
 
-Live and unconditional, two limbs:
+**Live for any principal whose `current_store` is empty — a state the owner has ruled must never
+default to store 1 — and the independent review of this slice refused "live and unconditional",
+which is what this sentence used to say.** Measured by that review and worth carrying, because it
+narrows the claim without weakening the reason to fix it: **no registration or seed path produces
+the principal.** `RegisteredUserController::store()` writes `current_store` in both branches;
+`UserController::store()` copies the parent's; `PermissionTableSeeder` gives the seeded operator
+store 1 as *its own* store, so `unchosen()` is false there and the literal-1 fallback never fires
+for the operator the seeder makes. Reaching it needs a hand-made row or a schema upgrade from before
+the column — or `StoreController::DeleteStore()`, which on a merchant's LAST store has no null guard,
+500s, and leaves a stale deleted id that selects nothing.
+
+**WHAT IS UNIMPEACHABLE IS THE INCONSISTENCY, and it is why this was still a defect worth closing:**
+the owner ruled on this exact principal on 2026-11-21, and `ReportController` (~28 sites via
+`OperatorStoreSelection::reportStoreId()`), `MerchantAnalyticsController::resolveStore()` and
+`StoreFinanceController` (9 sites) all carry the control. **This DataTable was the one report surface
+that did not** — because the predicate is not in `ReportController`, and the sweep read that file.
+
+Two limbs:
 
 * a platform operator who has selected **no** store read **store 1's** downloadable-sales report —
   order references, customer names, product names, downloadable-file URLs — because the helper ends

@@ -185,7 +185,18 @@ class ThemeAnalyticController extends Controller
         }
     }
 
-    public function getStoreOrderChart($arrParam, $theme, $user, $storeId = null)
+    /*
+     * `$storeId` IS REQUIRED AND TYPED, WITH NO DEFAULT, and that is a deliberate one-line guard
+     * rather than tidiness. It used to default to `null`, so a three-argument call would have
+     * compiled both `shetabit_visits` reads below to `store_id IS NULL` — the exact shape this
+     * slice exists to remove, and the one that served the platform's unattributed traffic. Raised
+     * by the independent review of this slice: the disposition covering it said "the one call site
+     * passes the repaired expression", and nothing asserted that there IS one call site or what it
+     * passes. A type with no default is cheaper than that test and stronger: a future
+     * three-argument call is now an `ArgumentCountError` at the call, not a silent read of every
+     * store's unattributed visits.
+     */
+    public function getStoreOrderChart($arrParam, $theme, $user, int $storeId)
     {
         if($user->type != 'super admin')
         {    

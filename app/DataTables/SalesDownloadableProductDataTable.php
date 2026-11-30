@@ -265,16 +265,26 @@ class SalesDownloadableProductDataTable extends DataTable
         /*
          * P05-19. THE JOIN CARRIES THE PREDICATE TOO, INSIDE THE `ON` CLAUSE.
          *
-         * `orders.product_id` is a comma-joined STRING of ids, so this join matches only a
-         * single-line order whose one id equals a `products.id` — and it matched that row in ANY
+         * `orders.product_id` is a comma-joined STRING of ids, and it matched a `products.id` in ANY
          * tenant. The joined `products.name as product_name` is what the table SORTS and would
          * search on, so a foreign product's name was an ordering key here even though
          * `editColumn('product_name')` overwrites the displayed value.
          *
-         * IN THE `ON` CLAUSE AND NOT AS A `WHERE`, deliberately: a `where('products.store_id', …)`
-         * on a LEFT JOIN is false for every unmatched row and would silently turn this into an
-         * inner join, dropping every multi-line order from the merchant's own report. Here a
-         * foreign match simply becomes NULL, which is what an unmatched join already produced.
+         * WHAT MATCHES IS ENGINE-DEPENDENT, and an earlier draft of this comment stated the SQLite
+         * answer as universal. The independent review of this slice measured it: `product_id` is a
+         * `string` column, so on **MySQL** `varchar = int` coerces and `'5,7'` becomes `5` — a
+         * multi-line order DOES join, to its first product. On **SQLite**, the engine the suite
+         * runs on, NUMERIC affinity cannot convert `'5,7'` and it never matches. So "this join
+         * matches only a single-line order" was true of the test environment and false of
+         * production.
+         *
+         * IN THE `ON` CLAUSE AND NOT AS A `WHERE`, deliberately, and the conclusion survives the
+         * correction above: a `where('products.store_id', …)` on a LEFT JOIN is false for every
+         * unmatched row and would silently turn this into an inner join. The blast radius is
+         * narrower than the old comment claimed — on MySQL it drops every order whose FIRST product
+         * id does not resolve inside this store, not every multi-line order — but it is still a
+         * regression, and here a foreign match simply becomes NULL, which is what an unmatched join
+         * already produced.
          */
         ->leftJoin('products', function ($join) use ($storeId) {
             $join->on('orders.product_id', '=', 'products.id')

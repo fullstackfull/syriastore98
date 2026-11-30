@@ -119,7 +119,17 @@ final class ReportSurfaceRawPredicateCensusTest extends SecurityTestCase
             . 'category id inflates the count — which REFUSES the owner delete and returns the '
             . 'inflated number in the message, an existence-and-count oracle over a foreign '
             . 'catalogue. Low severity and fail-closed. Reported rather than changed: this file is '
-            . 'another workstream and the surrounding block is a live D13 change.'],
+            . 'another workstream and the surrounding block is a live D13 change. '
+            . '** AND DO NOT "FIX" IT BY ADDING THE STORE PREDICATE. ** Raised by the independent '
+            . 'review of this slice and verified against the migration: '
+            . '`products.category_id` carries `->onDelete(cascade)` against `categories.id` '
+            . '(`create_products_table`), so SCOPING THIS COUNT WOULD CONVERT A REFUSAL INTO A '
+            . 'CROSS-TENANT DESTRUCTIVE WRITE — a foreign product sitting on this category id '
+            . 'would stop inflating the count, the delete would proceed, and the database would '
+            . 'cascade it away silently. The unscoped count is the only thing standing between '
+            . '`$Category->delete()` and another tenant catalogue. The oracle is the PRICE of that '
+            . 'protection, not an oversight, and whoever closes the oracle must close the cascade '
+            . 'first.'],
 
         'app/Http/Controllers/Api/DashboardController.php|shetabit_visits|ownership_checked' => [6,
             'the admin API store-analytics endpoint. `$store` is '
