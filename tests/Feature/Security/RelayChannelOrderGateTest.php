@@ -16,10 +16,11 @@ use Tests\Support\StripsSourceComments;
  * GAP-389 — THE RELAY CHECKOUT TOOK A PAID ORDER FOR A CHANNEL THE STORE HAD NEVER ENABLED.
  * =================================================================================================
  *
- * THREE DOORS, ONE ROOT CAUSE. `payment_type` decides whether an order is born `Paid`
- * (`PaymentVerificationService::OFFLINE_PAYMENT_TYPES`) and therefore whether the merchant's
- * wallet is credited at once (`OrderFinancialService::createForOrder()`), and NOT ONE of these
- * order writers asked whether the store offers the channel that value names:
+ * FOUR DOORS, ONE ROOT CAUSE. On three of them `payment_type` decides whether an order is born
+ * `Paid` (`PaymentVerificationService::OFFLINE_PAYMENT_TYPES`) and therefore whether the merchant's
+ * wallet is credited at once (`OrderFinancialService::createForOrder()`); on the fourth it decides
+ * only what is written beside a literal `Unpaid`, and the loss is STOCK. NOT ONE of these order
+ * writers asked whether the store offers the channel that value names:
  *
  *   DOOR 1  `PaymentController::whatsapp()`   — `POST {storeSlug?}/telegram` and `/whatsapp`.
  *           Anonymous. No session state required: `$requests_data` falls back to
@@ -37,6 +38,24 @@ use Tests\Support\StripsSourceComments;
  *           `Tap` and `benefit` and none for either relay spelling, so there was no control at all.
  *           **Measured on the tree that had already closed doors 1 and 2** — which is why the owner
  *           held the whole merge until all three were closed.
+ *   DOOR 4  `Api\ApiController::place_order()` — `POST api/{slug}/place-order` and
+ *           `POST api/{slug}/place-order-guest`, one method behind both uris. A GENUINE signed-in
+ *           shopper of the store, the principal `resolveStoreCustomer()` admits. **S3, NOT S1, and
+ *           the difference is structural rather than lucky:** this writer assigns
+ *           `payment_status = 'Unpaid'` LITERALLY and never consults the resolver, so
+ *           `OFFLINE_PAYMENT_TYPES` cannot reach it — no wallet is credited and no `order_paid`
+ *           transaction exists. What it does take is REAL STOCK and the shopper's basket, and it
+ *           leaves a phantom relay order in a merchant's list for a channel through which no money
+ *           will ever arrive. Its sibling one method away in the SAME controller, `ordersave()`,
+ *           DOES consult the resolver, so the classification is a difference between two methods
+ *           in one file and had to be measured rather than inferred from the door's address;
+ *           `test_premise_place_order_asserts_an_unpaid_status_and_consults_no_resolver` and
+ *           `test_premise_an_enabled_relay_place_order_still_moves_no_money` hold both halves, the
+ *           second of them on an ENABLED store so the reading cannot be explained by the refusal.
+ *           **Measured on the tree that had already closed doors 1, 2 and 3** — the fourth door
+ *           found one at a time, like the three before it. Authorised by the owner on 2026-11-30 as
+ *           `GAP-389`'s fourth door and published with its fix, which is the publication decision
+ *           working as intended.
  *
  * THE GATE ALREADY EXISTED IN FIRST-PARTY CODE, ON THE ADJACENT ROUTE IN THE SAME CONTROLLER.
  * `PaymentController::getWhatsappUrl()` (the `get-massage` route) reads
@@ -77,14 +96,21 @@ use Tests\Support\StripsSourceComments;
  * ------------------------------------------------------------------------------------------------
  * WHAT THIS FILE DOES NOT COVER, SAID HERE SO A READER CANNOT INFER IT DOES.
  * ------------------------------------------------------------------------------------------------
- * THREE DOORS, NOT THE WHOLE FAMILY. The owner authorised these three and said not to widen. One
- * further first-party order writer in the same checkout family still accepts a relay `payment_type`
- * for a store that never enabled the channel; it was measured, reported to the owner, and is
- * withheld from this public repository pending remediation under the same decision that keeps
- * `GAP-390` to `GAP-392` as placeholders. It does NOT reach the money end state these three did.
- * **A green run of this file is not evidence that the family is closed** — see the `GAP-389` row of
- * `docs/development/MASTER-PLAN-GAP-REGISTER.md` and
+ * FOUR DOORS, AND THE ONE WRITER THAT WAS WITHHELD IS NOW DOOR 4. Earlier forms of this file said
+ * *"one further first-party order writer in the same checkout family still accepts a relay
+ * `payment_type` ... withheld from this public repository pending remediation"*. **That writer was
+ * `place_order()`**, it is closed below, and it is published with its fix under the same owner
+ * decision that governed doors 1 to 3. The withholding has been lifted, not forgotten.
+ *
+ * A LOWER-SEVERITY WRITER IN THE SAME FAMILY REMAINS OUTSIDE THIS FILE, at the severity stated in
+ * the `GAP-389` row. **So a green run of this file is still not evidence that the family is
+ * closed** — see the `GAP-389` row of `docs/development/MASTER-PLAN-GAP-REGISTER.md` and
  * `docs/security/P01-SECURITY-WORK-QUEUE.md`, which also carries the census of what WAS read.
+ *
+ * AND THIS FILE IS NOT THE PRINCIPAL BOUNDARY. `CustomAuth` admits a merchant's or a driver's token
+ * with `auth('customers')` null, so a customer-token probe cannot speak for either; door 4 drives
+ * both (`test_a_merchant_or_driver_token_takes_no_stock_through_the_place_order_relay_channel`),
+ * but `StorefrontOrderPlacementAuthorizationTest` owns that boundary for every order writer.
  *
  * AND THE SIBLING GATEWAY RETURNS ARE OUT OF SCOPE HERE BECAUSE AN EXISTING CONTROL ALREADY HOLDS
  * THEM, not because nobody looked: `authorizenet`, `nmi`, `khalti`, `easebuzz`, `paiementpro` and
@@ -98,6 +124,7 @@ use Tests\Support\StripsSourceComments;
  * @see \App\Http\Controllers\PaymentController::getProductStatus()
  * @see \App\Http\Controllers\PaymentController::getWhatsappUrl()
  * @see \App\Http\Controllers\Api\ApiController::ordersave()
+ * @see \App\Http\Controllers\Api\ApiController::place_order()
  * @see \App\Rules\StoreOffersRelayChannel
  */
 class RelayChannelOrderGateTest extends SecurityTestCase
@@ -1274,6 +1301,126 @@ class RelayChannelOrderGateTest extends SecurityTestCase
     }
 
     /**
+     * A MERCHANT'S AND A DRIVER'S TOKEN, BOTH SIDES OF THE GATE — BECAUSE A CUSTOMER-TOKEN PROBE
+     * CANNOT TEST THIS FAMILY AT ALL.
+     *
+     * `app/Http/Middleware/CustomAuth.php` resolves a Sanctum token and logs its owner into
+     * whichever guard matches the TOKENABLE CLASS, so a merchant's or a driver's token passes
+     * `custom.auth` while `auth('customers')` stays null. Twenty-six handlers in this repository
+     * took an attacker-controlled branch for exactly that principal, and a `Customer` token takes
+     * the SAFE branch in every one of them — so a case driven only by a shopper proves nothing
+     * about them. `place_order` is on that route set, so both are driven here.
+     *
+     * AND THE GATE SITS ABOVE THIS HANDLER'S 401, WHICH CHANGES WHICH REFUSAL THEY MEET. The rule
+     * is on the request validator, and `resolveStoreCustomer()`'s `Unauthenticated.` is below it,
+     * so a wrong-class principal naming a channel the store does not offer now meets the CHANNEL
+     * refusal rather than the 401, and on an ENABLED store still meets the 401. Both legs are
+     * driven rather than reasoned, and both are asserted to write nothing: the ordering must not
+     * have opened a path for a principal that previously could not reach the writer at all.
+     *
+     * THE 401 LEG IS PRE-EXISTING AND IS NOT WIDENED. The shipped admin Flutter app force-logs-out
+     * on any 401, so a NEW 401 on a path a client calls is a user-visible regression — this gate
+     * produces none: on the disabled store it REPLACES a 401 with an HTTP 200 `{status: 0}`, which
+     * is the safer direction, and on the enabled store the 401 is the one the handler already had.
+     *
+     * NO NEW DISCLOSURE, EITHER, and it was checked rather than assumed: the refusal message
+     * distinguishes an enabled channel from a disabled one, and that state is ALREADY readable by
+     * any Sanctum token for any slug — `POST {slug}/payment-list` answers `$Setting_array[22]`
+     * (telegram) and `[23]` (whatsapp) with each channel's own `status`, asserted below so the
+     * claim cannot go stale.
+     */
+    public function test_a_merchant_or_driver_token_takes_no_stock_through_the_place_order_relay_channel(): void
+    {
+        foreach ([false, true] as $channelEnabled) {
+            [$store, $customer, $product, $shippingId] = $this->apiCheckout();
+
+            if ($channelEnabled) {
+                $this->enableRelayChannel($store, 'whatsapp');
+            }
+
+            $merchant = \App\Models\User::find($store->created_by);
+            $this->assertNotNull($merchant, 'premise: the fixture store has no owner row');
+
+            $driver = \App\Models\DeliveryBoy::forceCreate([
+                'name' => 'GAP389 Driver', 'email' => 'gap389drv-' . uniqid() . '@example.test',
+                'password' => bcrypt('not-a-real-password'),
+                'created_by' => $merchant->id, 'store_id' => $store->id,
+            ]);
+
+            foreach (['merchant' => $merchant, 'driver' => $driver] as $label => $principal) {
+                $where = $label . ', channel ' . ($channelEnabled ? 'enabled' : 'disabled');
+
+                /* THE PREMISE THAT MAKES THIS A CASE AT ALL: the token is admitted by the
+                   middleware. Without this the refusals below would be satisfied by a token
+                   `custom.auth` simply rejected, which is a different finding. */
+                $response = $this->withHeaders([
+                    'Authorization' => 'Bearer ' . $principal->createToken('gap389')->plainTextToken,
+                ])->postJson('/api/' . $store->slug . '/place-order', [
+                    'customer_id' => $customer->id,
+                    'billing_info' => $this->apiBilling(),
+                    'payment_type' => 'whatsapp',
+                    'method_id' => $shippingId,
+                ]);
+
+                if ($channelEnabled) {
+                    $this->assertSame(401, $response->getStatusCode(),
+                        'a wrong-class principal reached past resolveStoreCustomer() on an enabled '
+                        . 'store [' . $where . ']. Body: '
+                        . substr((string) $response->getContent(), 0, 300));
+                    $this->assertStringContainsString('Unauthenticated', (string) $response->getContent(),
+                        'refused for a reason other than the handler\'s own principal check ['
+                        . $where . ']');
+                } else {
+                    $this->assertPlaceOrderRefusal($response, $where);
+                }
+
+                $this->assertNothingWasSold($store, $product);
+                $this->assertSame(1, (int) DB::table('carts')
+                    ->where('store_id', $store->id)->where('customer_id', $customer->id)->count(),
+                    'a wrong-class principal consumed the shopper\'s basket [' . $where . ']');
+            }
+        }
+    }
+
+    /**
+     * THE PREMISE BEHIND "NO NEW DISCLOSURE", ASSERTED SO IT CANNOT GO STALE.
+     *
+     * The gate's refusal message tells a caller whether the store offers the channel. That is not
+     * new information: `POST api/{slug}/payment-list` already answers EVERY Sanctum token, for ANY
+     * slug, with a per-gateway `status` — including both relay channels. If that ever stops being
+     * true, the sentence in the case above becomes false and this reddens.
+     */
+    public function test_premise_the_relay_channel_flag_is_already_readable_by_any_token(): void
+    {
+        [$store, $customer] = $this->apiCheckout();
+
+        $this->enableRelayChannel($store, 'whatsapp');
+
+        $response = $this->withHeaders([
+            'Authorization' => 'Bearer ' . $customer->createToken('gap389')->plainTextToken,
+        ])->postJson('/api/' . $store->slug . '/payment-list', []);
+
+        $this->assertSame(200, $response->getStatusCode());
+
+        $statuses = [];
+
+        foreach ((array) $response->json('data') as $entry) {
+            $entry = (array) $entry;
+
+            if (isset($entry['name_string'])) {
+                $statuses[(string) $entry['name_string']] = (string) ($entry['status'] ?? '');
+            }
+        }
+
+        $this->assertSame('on', $statuses['whatsapp'] ?? null,
+            'payment-list no longer discloses the whatsapp channel\'s state to an ordinary token, '
+            . 'so the refusal message may now be a NEW disclosure — re-read the case above. '
+            . 'Statuses seen: ' . json_encode($statuses));
+        $this->assertSame('off', $statuses['telegram'] ?? null,
+            'payment-list no longer discloses the telegram channel\'s state');
+    }
+
+    /**
      * THE ACCEPTANCE CONDITION: AN ENABLED STORE SELLS EXACTLY AS BEFORE — ON A STORE WHOSE ID IS
      * NOBODY ELSE'S.
      *
@@ -1824,9 +1971,14 @@ class RelayChannelOrderGateTest extends SecurityTestCase
      *
      * The token is a CUSTOMER's, which is the principal the finding was measured with: this
      * handler derives its subject from `resolveStoreCustomer()`, so a merchant's or driver's token
-     * — which `custom.auth` admits with `auth('customers')` null — is refused 401 before the gate.
-     * That is asserted separately in `ApiStorefrontPrincipalTest`; here the point is that an
-     * ORDINARY, entitled shopper could take the stock.
+     * — which `custom.auth` admits with `auth('customers')` null — cannot write an order at all.
+     * The point of the cases that use this helper is that an ORDINARY, ENTITLED shopper could take
+     * the stock; the wrong-class principals are driven by
+     * `test_a_merchant_or_driver_token_takes_no_stock_through_the_place_order_relay_channel`,
+     * below, and by `StorefrontOrderPlacementAuthorizationTest`, which owns that boundary.
+     *
+     * THE FIRST FORM OF THIS DOCBLOCK CITED `ApiStorefrontPrincipalTest`, WHICH DOES NOT EXIST —
+     * a citation standing in for coverage that was not there. Cite a file that is on disk.
      */
     private function postPlaceOrder(
         $store,
