@@ -27,10 +27,10 @@
 
 ## Totals
 
-**379 requirements recovered. 185 VERIFIED COMPLETE. 194 are not.**
+**379 requirements recovered. 186 VERIFIED COMPLETE. 193 are not.**
 
 **Plus 20 recovered on 2026-11-16** and held in the gap register at `COVERAGE NOT ASSESSED`, so the
-project-wide figure is **399 known requirements, 185 verified complete, 214 not.** *(181/189 until 2026-11-26, when `P05-24` was promoted.)* It read 368/198
+project-wide figure is **399 known requirements, 186 verified complete, 213 not.** *(181/189 until 2026-11-26, when `P05-24` was promoted.)* It read 368/198
 until 2026-11-24, when `ADM-001` (the platform command dashboard) and `ADM-002` (Store 360°) were
 found tracked nowhere and became `GAP-231`/`GAP-232`: the 2026-11-16 recovery carried twenty
 never-tracked requirements, not the eighteen first counted.
@@ -197,8 +197,8 @@ against a pre-reorganization original.
 
 | status | count |
 |---|---|
-| VERIFIED COMPLETE | **185** |
-| PARTIALLY IMPLEMENTED | **121** |
+| VERIFIED COMPLETE | **186** |
+| PARTIALLY IMPLEMENTED | **120** |
 | NOT IMPLEMENTED | **7** |
 | IMPLEMENTED - VERIFICATION INCOMPLETE | **25** |
 | OWNER-APPROVED DEFERRED | **18** |
@@ -249,8 +249,8 @@ direction of MORE delivered, not less:
 
 | published | now | what moved it |
 |---|---|---|
-| `VERIFIED COMPLETE` 183 | **185** | `P01-E3` and `P01-F4`, both closed by measurement rather than by new code — see below |
-| `PARTIALLY IMPLEMENTED` 120 | **121** | `SUPPORT-002` and `P05-11` arrived from `NOT IMPLEMENTED`; `P01-E3` left for `VERIFIED COMPLETE` |
+| `VERIFIED COMPLETE` 183 | **186** | `P01-E3` and `P01-F4`, both closed by measurement rather than by new code — see below; then `SAAS-004`, closed by an owner decision |
+| `PARTIALLY IMPLEMENTED` 120 | **120** | **it moved to 121 and back, which is the trap in one figure:** `SUPPORT-002` and `P05-11` arrived from `NOT IMPLEMENTED`, `P01-E3` left for `VERIFIED COMPLETE`, then `SAAS-004` left too. Equal to the published figure by a different route, not unchanged |
 | `NOT IMPLEMENTED` 9 | **7** | `SUPPORT-002` and `P05-11`, whose rows understated what ships |
 | `IMPLEMENTED - VERIFICATION INCOMPLETE` 26 | **25** | `P01-F4` |
 | `399` known | **399** | unchanged |
@@ -258,7 +258,9 @@ direction of MORE delivered, not less:
 Their sum is **338 before and after**, because the movements cancel. A reader checking the published
 list's arithmetic would have found it still adds up and concluded nothing had changed. That is why
 the ratchet keyed on this block asserts each figure against the table separately rather than
-checking the total.
+checking the total — **and `PARTIALLY IMPLEMENTED` has since gone 120 → 121 → 120, arriving back at
+the published figure by a different route, which is the same lesson a second time: a figure equal to
+its old self is not a figure that did not move.**
 
 `P01-E3` and `P01-F4` are worth naming because **neither was closed by writing anything**. Both
 next-actions asked for work that already existed: E3 asked for a MySQL last-unit-oversell script that
@@ -279,7 +281,7 @@ it cannot drift silently the way a prose figure does.
 | 2.5 Premium Merchant Experience | 52 | 29 | **23** |
 | 03 Storefront, Themes, Official Website and Documentation (M | 38 | 14 | **24** |
 | 04 Commerce (P4-0 .. P4-9) | 48 | 19 | **29** |
-| 05 Marketing & Analytics AND 06 SaaS & Premium Super Admin | 57 | 3 | **54** |
+| 05 Marketing & Analytics AND 06 SaaS & Premium Super Admin | 57 | 4 | **53** |
 
 ---
 
@@ -5718,18 +5720,19 @@ carries a caveat today", and as of P5-10 two do.)*
 
 ### `SAAS-004` — SAAS. Subscriptions
 
-**Status: PARTIALLY IMPLEMENTED**
+**Status: VERIFIED COMPLETE**
 
 - **Requirement (original wording / faithful reference):** «تقييد البيع الجديد بعد انتهاء فترة السماح، مع الحفاظ على الطلبات القائمة والتتبع والدعم.» — *Restrict new selling after the grace period, while preserving existing orders, tracking and support*. **Per-id text is derivable** (the family's text count equals its id count); the id-to-bullet pairing is the register's ordered reading.
 - **Source:** `docs/development/master-plan/DECISION-ID-REGISTER.md §2, the SAAS table, row 4`
-- **Owner decisions:** None. `J27` is the open question and it is this requirement's **precondition**: the text makes the restriction conditional on a grace period and states no length.
+- **Owner decisions:** **`J27` ANSWERED 2026-11-30 — "14 days"**, recorded verbatim in `OWNER-DECISION-PACKAGE.md`'s `DECIDED 2026-11-30 (batch six)` block. It was this requirement's **precondition**: the approved text makes the restriction conditional on a grace period and states no length, which is why engineering escalated rather than choosing. The owner was given the measurement that made it a question — no grace value existed anywhere in this codebase to infer from — and the consequence: **on the 15th day after `plan_expire_date` a lapsed merchant's storefront stops accepting new orders.**
 - **Expected behaviour:** After the grace period a lapsed merchant may not open new sales, while existing orders, their tracking and support all keep working.
 - **Actual behaviour:** **The preservation half is delivered and asserted positively; the restriction half is built and INERT.** `App\Http\Middleware\LapsedSubscriptionSellingGuard` is wired at exactly the three doors that open a new order from outside the panel — `POST {storeSlug?}/process-order`, `POST api/{slug}/place-order` and its `-guest` twin — **enumerated from the route table rather than guessed**. Both handlers take their store from `getStore($slug)`, the same source the guard reads, so the gate and the handler can never disagree. The ~20 gateway callback controllers are deliberately **not** gated: each continues a checkout that already passed the door, and refusing there would reject a sale after the shopper's money had moved. The preservation clause is asserted **positively**: `track-order`, `order-track`, `support-ticket`, `add-ticket`, `store-ticket`, `cart` and every panel route carry the guard on **none** of their declarations. The refusal is never 401 — the shipped Flutter client force-clears on any 401 — so JSON gets 403, browsers a redirect, and the message does not disclose the merchant's billing state to a shopper. **But `config/saas.php`'s grace value ships NULL** (read in this pass), so `SubscriptionLifecycle::restrictsNewSelling()` is FALSE and **nothing is restricted for any live merchant**.
 - **Implementation:** `app/Http/Middleware/LapsedSubscriptionSellingGuard.php`; `app/Support/Saas/SubscriptionLifecycle.php` (`restrictsNewSelling()`, `restrictsNewSellingForStore()`, `graceDays()`); `config/saas.php`
 - **Evidence:** `OWNER-DECISION-PACKAGE.md` §K `J27`; `tests/Feature/Saas/LapsedSubscriptionSellingGuardTest.php` (file existence confirmed in this pass); `config/saas.php` read in this pass
-- **Gap:** **(a) Owner decision:** `J27`, and it is the whole of the restriction half. Measured as an identifier across `app/ database/ routes/ resources/ config/ packages/workdo/`, a subscription grace period has **one hit in the repository and it is `config/jwt.php`'s unrelated `blacklist_grace_period`** — there is no existing value to infer from, which is why nothing was chosen. **(b) Missing functionality:** none pending that number. **(c) Missing verification:** the enforcing branch runs in CI, but it has never run against a real lapsed merchant on a real host. **(d) Human acceptance:** absent. **This row must not be read as "restriction delivered".**
-- **Responsible:** owner (`J27`), then Phase 06
-- **Next action:** Obtain the number of grace days. Setting `SAAS_GRACE_PERIOD_DAYS` to a whole number is then a config change, not a code change — and it starts refusing sales, so it is an owner action.
+- **Gap:** **CLOSED 2026-11-30.** (a) **Owner decision:** `J27` answered, **14 days**, implemented as `config/saas.php`'s `env('SAAS_GRACE_PERIOD_DAYS', 14)` default — a default and not a literal, so a deployment may still override it without a code change. (b) **Missing functionality:** none; the guard was already built and wired at exactly the three doors that open a new order from outside the panel, and the ~20 gateway callbacks are deliberately NOT gated because each continues a checkout that already passed the door. (c) **Missing verification:** closed, and the thing that was missing is worth naming — **every pre-existing grace case in `SubscriptionLifecycleTest` sets `config([...])` first, so the suite measured the MECHANISM and was silent about the VALUE THAT SHIPS.** While the shipped value was null that was the right division of labour; now `::test_the_shipped_grace_period_sells_on_its_last_day_and_not_the_day_after` drives the shipped configuration with no override, in **both** directions (day 14 sells, day 15 does not), because a door refusing everything would satisfy one case alone and a door refusing nothing would satisfy the other. (d) **Human acceptance:** not applicable — this is a configuration value the owner chose, not a surface.
+- **The safety property is unchanged and matters more than the figure:** anything that is not a whole number of days `>= 0` still reads as **unset** rather than as zero, so a typo in an environment file cannot start stopping sales. `SubscriptionLifecycle::graceDays()` enforces it and the test drives every unreadable shape.
+- **One test was INVERTED rather than deleted**, per this repository's convention: `::test_the_shipped_configuration_names_no_grace_period` asserted NULL with the reason *"a default here would be this repository inventing it"*. That reason was correct and is now **discharged by an owner decision**, so the case now pins the owner's figure and says in the file why it changed.
+- **Next action:** None. **A deployment note rather than engineering work:** the figure now ships, so the first deployment carrying it begins restricting lapsed merchants on day 15. Nothing about that is automatic here — no production deployment is authorised or implied by this row.
 
 ### `SAAS-005` — SAAS. Subscriptions
 

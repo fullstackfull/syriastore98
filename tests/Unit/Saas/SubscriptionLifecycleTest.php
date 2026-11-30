@@ -298,16 +298,101 @@ class SubscriptionLifecycleTest extends TestCase
         );
     }
 
-    /** That the key really is absent from the shipped config, so the case above is the live one. */
+    /**
+     * INVERTED 2026-11-30 ON AN OWNER DECISION, NOT DELETED.
+     *
+     * This asserted the shipped value was NULL, with the reason "the grace period is an owner
+     * decision; a default here would be this repository inventing it". That reason was correct and
+     * is now DISCHARGED: `J27`/`SAAS-004` was put to the owner with the measurement that no grace
+     * value existed anywhere in the codebase to infer from, and the owner answered **14 days**. So
+     * the figure here is the OWNER'S, which is exactly the condition the old assertion was waiting
+     * for — and the test now pins it so a later edit cannot drift the owner's number.
+     *
+     * The value is a `config/saas.php` DEFAULT rather than a hard-coded literal, so a deployment
+     * may still override it through `SAAS_GRACE_PERIOD_DAYS` without a code change.
+     *
+     * SO IT ASSERTS THE DEFAULT IN THE SOURCE, NOT THE RESOLVED VALUE, and that distinction was
+     * found by mutation rather than by thought. A first draft did `assertSame(14, $config[...])`
+     * after `require`-ing the file — which re-evaluates `env()`. On any machine that CORRECTLY sets
+     * `SAAS_GRACE_PERIOD_DAYS=14` that returns the STRING `'14'` and the strict comparison fails:
+     * a test that reddens on a correct configuration. The spelling mutation that caught it
+     * (`14` → `'14'`) was behaviourally equivalent through `graceDays()`, so what it really
+     * exposed was a defect in the test, not in the code.
+     */
     #[Test]
-    public function test_the_shipped_configuration_names_no_grace_period(): void
+    public function test_the_shipped_configuration_names_the_owner_decided_grace_period(): void
     {
-        $config = require base_path('config/saas.php');
+        $source = file_get_contents(base_path('config/saas.php'));
 
+        $this->assertMatchesRegularExpression(
+            "/'grace_period_days'\s*=>\s*env\('SAAS_GRACE_PERIOD_DAYS',\s*'?14'?\)/",
+            $source,
+            'the owner decided 14 days on 2026-11-30 (`J27`/`SAAS-004`), and the DEFAULT in '
+            . 'config/saas.php must carry that figure so an environment that sets nothing still '
+            . 'gets it. A different figure is either an undocumented change or this repository '
+            . 'inventing one again — see OWNER-DECISION-PACKAGE.md, DECIDED 2026-11-30 (batch six).'
+        );
+
+        $config = require base_path('config/saas.php');
         $this->assertArrayHasKey('grace_period_days', $config);
-        $this->assertNull(
-            $config['grace_period_days'],
-            'the grace period is an owner decision; a default here would be this repository inventing it'
+        $this->assertSame(14, (int) $config['grace_period_days'],
+            'the resolved value is not 14 days. If this environment overrides '
+            . 'SAAS_GRACE_PERIOD_DAYS deliberately that is allowed, but then it disagrees with the '
+            . "owner's decision and somebody should know which one is intended.");
+    }
+
+    /**
+     * AND THE SHIPPED VALUE MUST ACTUALLY MOVE THE DOOR, which NOTHING measured until now.
+     *
+     * Every other grace case in this class sets `config(['saas.grace_period_days' => …])` first, so
+     * they measure the MECHANISM and are silent about the VALUE that ships. While the shipped value
+     * was null that was the right division of labour — there was nothing to measure. Now there is,
+     * and the day boundary either side of it is the thing a merchant feels, so it is driven here
+     * against the configuration as shipped, with no override.
+     *
+     * Both directions, because one of them alone proves nothing: a door that refused everything
+     * would satisfy the day-15 case, and a door that refused nothing would satisfy the day-14 case.
+     */
+    #[Test]
+    public function test_the_shipped_grace_period_sells_on_its_last_day_and_not_the_day_after(): void
+    {
+        /*
+         * `(int)` BECAUSE `env()` HANDS OVER A STRING. A first draft compared the raw config value
+         * against `graceDays()` with `assertSame`, which reddens on any machine that sets
+         * `SAAS_GRACE_PERIOD_DAYS` -- a correct configuration failing a test. The spelling mutation
+         * that exposed it was behaviourally equivalent, so it found a defect in this file, not in
+         * the code, and it found the same one twice.
+         */
+        $shipped = (int) (require base_path('config/saas.php'))['grace_period_days'];
+
+        $this->assertSame($shipped, SubscriptionLifecycle::graceDays(),
+            'PREMISE: the container is not serving the shipped value, so neither case below is '
+            . 'measuring what a deployment would do. Check for a test-environment override.');
+
+        $lastDay = $this->now()->subDays((int) $shipped)->toDateString();
+        $dayAfter = $this->now()->subDays((int) $shipped + 1)->toDateString();
+
+        $inGrace = $this->merchant(['plan_expire_date' => $lastDay]);
+        $this->assertSame(
+            SubscriptionLifecycle::IN_GRACE,
+            SubscriptionLifecycle::stateFor($inGrace, $this->recurringPlan(), $this->now()),
+            'a merchant whose plan expired exactly ' . $shipped . ' days ago is on the LAST day of '
+            . 'the owner-decided grace and must still be selling'
+        );
+        $this->assertFalse(
+            SubscriptionLifecycle::restrictsNewSelling($inGrace, $this->recurringPlan(), $this->now())
+        );
+
+        $pastGrace = $this->merchant(['plan_expire_date' => $dayAfter]);
+        $this->assertSame(
+            SubscriptionLifecycle::PAST_GRACE,
+            SubscriptionLifecycle::stateFor($pastGrace, $this->recurringPlan(), $this->now()),
+            'one day past the owner-decided grace must restrict new selling; if this passes while '
+            . 'the case above fails, the boundary is off by one in the direction that cuts a '
+            . 'paying merchant off a day early'
+        );
+        $this->assertTrue(
+            SubscriptionLifecycle::restrictsNewSelling($pastGrace, $this->recurringPlan(), $this->now())
         );
     }
 
