@@ -1502,10 +1502,10 @@ read site by site rather than counted** — `docs/security/J43-DISPOSITION-M-CON
 `tests/Feature/Security/VendoredModuleRawPrintContainmentTest`, **neither fix editing
 `packages/workdo/`**. The Marketing digital-card theme `theme2` printed a store's sub-title
 (`stores.industry`) as markup on `GET cards/{slug}`, which carries no authentication, while the
-**other twenty card themes print the same column with `{{ }}`**; and `ProductBarCode` handed the
+**eighteen of the other twenty card themes print the same column with `{{ }}`**, the remaining two printing it nowhere; and `ProductBarCode` handed the
 stored `barcode_color` setting to a package builder that writes it into a `style` attribute with no
 escaping, on the **storefront cart** every shopper of that store opens. Both are the
-one-file-out-of-twenty shape of the first four, both were measured live for an anonymous reader
+one-view-printing-raw-what-its-siblings-escape shape of the first four, both were measured live for an anonymous reader
 before the fix, and both are now escaped where the value is built. **That leaves the `M` class at 63,
 fourteen of which are contained per site and 49 of which are the platform's own landing page.**
 

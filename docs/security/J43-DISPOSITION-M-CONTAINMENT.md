@@ -16,8 +16,9 @@ words, what it had **not** established:
 This is those sixteen statements. **Fourteen are contained, each by a named mechanism. Two had no
 containment at all, and both are fixed in the same change** — neither fix edits `packages/workdo/`.
 
-The evidence is `tests/Feature/Security/VendoredModuleRawPrintContainmentTest`. **Every statement
-rests on a measurement, and the table says per cell which kind.** Eight of the sixteen are driven
+The evidence is `tests/Feature/Security/VendoredModuleRawPrintContainmentTest`, **executed: 16 tests,
+295 assertions, 0 failures (2026-11-30)**, with a mutation group of **10, all caught**. **Every
+statement rests on a measurement, and the table says per cell which kind.** Eight of the sixteen are driven
 through a real HTTP request — four of those by an existing executed test (`HelpdeskStoredXssTest`,
 `AnonymousAdministrativeModuleRoutesTest`) rather than repeated here. The other eight are measured
 from the resolved route table, the module's own schema after its migrations run, or a census over
@@ -48,7 +49,7 @@ manifest or the schema, with nothing executed.
 | 10 | **Helpdesk** · same view · `$conversion->description` | as #8 | as #9 | no | as #7 |
 | 11 | **Marketing** `appointments/add_note.blade.php` · `$appointment->note` | the same tenant's panel users — `POST appointment-note-store/{id?}`, `Authenticate` + `PlanModuleCheck:Marketing` (**measured**) and rule `store-row:appointment_deatails:id` (P1-SEC-87) | the same tenant's panel users — `GET appointment-note/{id?}`, same middleware (**measured**) and the same ownership rule | no | **within the tenant, both ends.** The sink is a `summernote` `<textarea>`: rich text by design, with the same principal class on both sides. The ownership rule is what keeps it to one tenant |
 | 12 | **Marketing** `contacts/add_note.blade.php` · `$contact->note` | as #11 via `POST contact-note-store/{id?}`, rule `store-row:marketing_contacts:id` (P1-SEC-84) | as #11 via `GET contact-note/{id?}` (**measured**) | no | as #11 |
-| 13 | **Marketing** `card/theme2/index.blade.php` · `$store->industry` | a signed-in merchant **or staff member** holding `Update Store Data`, which the module's own `PermissionTableSeeder` grants to the global `admin` role every merchant holds — `POST marketing/Store/update/{id}`, `Authenticate` + `PlanModuleCheck:Marketing` (**measured**). The writer's own ownership predicate is a **separate, withheld** finding — §4 | **anybody** — `GET cards/{slug}` (`StoreController::getcard()`), classified `storefront` in the manifest and resolving with no authentication middleware at all. **measured** | **yes** | **NONE as found. FIXED in this change** — `App\View\Composers\MarketingCardStoreText`. The other **twenty** card themes print this column with `{{ }}` and its editor is `Form::text('sub_title', …)`, so the raw print was an accident of one file. Re-dispositioned `M` → `E` |
+| 13 | **Marketing** `card/theme2/index.blade.php` · `$store->industry` | a signed-in merchant **or staff member** holding `Update Store Data`, which the module's own `PermissionTableSeeder` grants to the global `admin` role every merchant holds — `POST marketing/Store/update/{id}`, `Authenticate` + `PlanModuleCheck:Marketing` (**measured**). The writer's own ownership predicate is a **separate, withheld** finding — §4 | **anybody** — `GET cards/{slug}` (`StoreController::getcard()`), classified `storefront` in the manifest and resolving with no authentication middleware at all. **measured** | **yes** | **NONE as found. FIXED in this change** — `App\View\Composers\MarketingCardStoreText`. **Eighteen** of the other twenty card themes print this column with `{{ }}` and the remaining two (`theme4`, `theme8`) do not print it at all — measured per theme, as an exact map, by `test_theme2_is_the_only_card_theme_that_prints_the_sub_title_as_markup`; its editor is `Form::text('sub_title', …)`, so the raw print was an accident of one file. Re-dispositioned `M` → `E` |
 | 14 | **PDFVouchers** `mail_setting/coupen_mail.blade.php` · `$data['content']` | the merchant, for **their own store** — `POST mail-settings` (rule `auth`), and `MailSetting::updateOrCreate(['store_id' => getCurrentStore()], …)` (**read**) | **nobody in this application.** The view is `CouponStatusMail`'s body; its reader is the coupon requester's mail client. **measured** by the same census as #6 | no | **it is not an application sink**, as #6 |
 | 15 | **ProductAffiliate** `pages/tabs_view.blade.php` · `$setting->guideline` | **nobody — there is no writer and no column.** `affiliate_settings` has no `guideline` column after the module's own migrations run, the model's `$fillable` excludes it, and the string `guideline` occurs in **no other file** under `app/` or `packages/workdo/`. **measured**, all three | an anonymous visitor would reach the view: the module's `ViewComposer` pushes it into `front_end.pages.{account,order,address,support_ticket}`, and `order_list()`, `address()` and `support_ticket()` each render for a guest by design (**read** — each handler carries its own recorded measurement of a guest 200) | the view, yes | **the absence of a value.** `$setting->guideline` is always null, so the vendored `@if (isset($setting) && $setting->guideline)` in front of the print never fires. A column, a `$fillable` entry or a writer appearing anywhere fails the test that pins this |
 | 16 | **ProductBarCode** `pages/qrcode.blade.php` · `DNS1D::getBarcodeHTML($code, $barcode_type, 1, 30, $barcode_color)` | a merchant or staff member with the store settings screen — `POST barcode-settings`, rule `settings:store`; `barcode_color` is stored under a bare `required` validator while the screen offers a `<select>` of six colour names (**read**) | **anybody** — the **storefront cart**. `front_end/pages/cart-list.blade.php` includes `front_end/hooks/cart_table_body.blade.php`, which includes this view, and `POST {storeSlug}/cart-list-sidebar` answers an anonymous shopper with that markup. **measured** | **yes** | **NONE as found. FIXED in this change** — `App\Support\Html\SanitisedBarcode`. `Milon\Barcode\DNS1D::getBarcodeHTML()` interpolates `$color` into `style="background-color:…"` with no escaping; the subclass is bound over the package's `'DNS1D'` singleton and passes it through `RichText::cssColor()`. Re-dispositioned `M` → `E` |
@@ -70,13 +71,28 @@ argument for reading a disposition class rather than counting it.
 ### 13 · `stores.industry` on the public digital card
 
 Measured before the fix: a request with **no session on any guard** to `GET cards/{slug}` answered
-**HTTP 200** with `<img src=x onerror=…>` byte-for-byte out of `stores.industry`. Twenty of the
-twenty-one card themes print the same column with `{{ }}`.
+**HTTP 200** with `<img src=x onerror=…>` byte-for-byte out of `stores.industry`.
+
+**EIGHTEEN of the twenty-one card themes print the same column with `{{ }}`, `theme2` is the only
+one that prints it raw, and `theme4` and `theme8` do not print it at all.** This file first said
+*"twenty"*, which was a count of files containing the string rather than a reading of how each one
+prints it — four themes (`theme5`, `theme6`, `theme9`, `theme11`) open the echo on one line and name
+the attribute on the next, so a per-line pattern misses them. The classification is now asserted as
+an **exact map over all twenty-one themes**, so a theme that gains a raw print, or loses one, is a
+red build rather than a sentence that has gone stale. The argument the figure carries — that
+`theme2`'s raw print is an accident of one file and not a design decision — is unchanged by it.
+
+**There are TWO renderers of that view, and the fix is keyed on the view for that reason.**
+`StoreController::getcard()` serves the public `GET cards/{slug}`; `::cardpdf()` serves
+`GET business/{slug}/get_card`, which is inside the module's own
+`['auth', 'web', 'PlanModuleCheck:Marketing']` group, so it is not a second anonymous reader — but
+it prints the same column from the same key, and a fix inside either handler would have covered one
+of them.
 
 The fix is a first-party **view composer** on `marketing::card.theme2.index`, the mechanism
 `App\View\Composers\CampaignsTenantFilterScope` already established in this application for a
 vendored module's own view, registered by name from `ViewServiceProvider`. It escapes with `e()` —
-what `{{ }}` *is*, so the value is still shown and shown exactly as the twenty siblings show it — on a
+what `{{ }}` *is*, so the value is still shown and shown exactly as the eighteen siblings show it — on a
 **clone** of the model, so the instance the controller holds is untouched.
 
 **Why not an override view.** `resources/views/vendor/marketing/card/theme2/index.blade.php` is the
@@ -170,7 +186,7 @@ store's profile text.
 
 | | |
 |---|---|
-| `tests/Feature/Security/VendoredModuleRawPrintContainmentTest` | **12 tests, 190 assertions** — 4 of them failing before the fixes |
+| `tests/Feature/Security/VendoredModuleRawPrintContainmentTest` | **16 tests, 295 assertions** — 4 of them failing before the fixes. (This row read *"12 tests, 190 assertions"* while the branch was unverified; re-measured by running it, and four cases were added on re-verification: the per-theme enumeration, the Arabic/RTL control, the merchant-prose control and the colour-form control.) |
 | `tests/Unit/Security/UnescapedOutputCensusTest` | **14 tests, 4,044 assertions** — the distribution moves `M` 65 → 63 and `E` 44 → 46, and the blocking figure 144 → 142 |
-| `tests/Support/bin/mutate-j43-m-containment.py` | the mutation group for both fixes |
+| `tests/Support/bin/mutate-j43-m-containment.py` | the mutation group for both fixes — **10 mutations, 10 caught**, with one honest history: mutation 9 (`strip_tags` in place of `e()`) **SURVIVED** the first run, because `strip_tags('5 < 10 & …')` returns that value unchanged, so the merchant-prose case was strengthened with two strip-sensitive values and the mutant is now caught |
 | already executed, cited not repeated | `HelpdeskStoredXssTest` (the override is what the module resolves), `AnonymousAdministrativeModuleRoutesTest` (the Campaigns writer is operator-only) |

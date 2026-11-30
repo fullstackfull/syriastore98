@@ -79,7 +79,7 @@ use Tests\TestCase;
  * `tests/Feature/Security/VendoredModuleRawPrintContainmentTest`) found fourteen contained -- by a
  * host override view, by the absence of a column, by being an outgoing mail body, by a panel session
  * plus an ownership rule, or by an operator-only writer -- and **two with no containment at all**,
- * both the one-file-out-of-twenty shape this census had already found three times. Both are now
+ * both the one-view-printing-raw-what-its-siblings-escape shape this census had already found three times. Both are now
  * escaped where the value is built, both carry `E`, and NEITHER fix edits `packages/workdo/`.
  */
 final class UnescapedOutputCensusTest extends TestCase
@@ -113,7 +113,7 @@ final class UnescapedOutputCensusTest extends TestCase
         'packages/workdo/ProductBarCode/src/resources/views/pages/qrcode.blade.php :: DNS1D::getBarcodeHTML($code, $barcode_type, 1, 30, $barcode_color)'
             => 'the barcode VALUE and COLOUR are merchant-written, unlike the order-id barcodes classified L; P1-SEC-80 §h already records this module as printing a product name raw. **RE-DISPOSITIONED M -> E on 2026-11-30**, because the colour is now judged where the markup is BUILT: `App\Support\Html\SanitisedBarcode` is bound over the package\'s own `DNS1D` singleton and passes `$color` through `RichText::cssColor()`. Same reason the two vendored SkipCart views carry `E` -- the fix reaches a vendored view without editing it. Before it, a stored `barcode_color` reached an ANONYMOUS shopper\'s cart markup inside a `style` attribute, measured. VendoredModuleRawPrintContainmentTest; docs/security/J43-DISPOSITION-M-CONTAINMENT.md',
         'packages/workdo/Marketing/src/resources/views/card/theme2/index.blade.php :: $store->industry'
-            => '**RE-DISPOSITIONED M -> E on 2026-11-30.** The other TWENTY card themes print this column with `{{ }}` and its editor is `Form::text(\'sub_title\', ...)`, so the raw print is an accident of one file -- the same shape as the three this census already closed. `GET cards/{slug}` carries no authentication, and before the fix an anonymous visitor got the value verbatim (measured). `App\View\Composers\MarketingCardStoreText` escapes it where the view is composed; the composer, not an override view, because an override would be a 1,991-line verbatim copy that duplicates six unrelated raw prints into resources/views. VendoredModuleRawPrintContainmentTest; docs/security/J43-DISPOSITION-M-CONTAINMENT.md',
+            => '**RE-DISPOSITIONED M -> E on 2026-11-30.** EIGHTEEN of the other twenty card themes print this column with `{{ }}` and the remaining two print it nowhere (measured per theme as an exact map; this entry first said "the other TWENTY") and its editor is `Form::text(\'sub_title\', ...)`, so the raw print is an accident of one file -- the same shape as the three this census already closed. `GET cards/{slug}` carries no authentication, and before the fix an anonymous visitor got the value verbatim (measured). `App\View\Composers\MarketingCardStoreText` escapes it where the view is composed; the composer, not an override view, because an override would be a 1,991-line verbatim copy that duplicates six unrelated raw prints into resources/views. VendoredModuleRawPrintContainmentTest; docs/security/J43-DISPOSITION-M-CONTAINMENT.md',
     ];
 
     /**

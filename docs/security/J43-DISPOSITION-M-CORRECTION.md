@@ -147,7 +147,7 @@ that an unactivated module cannot render them and moved on.
   four shadowed by the host's own Helpdesk override views, two outgoing mail bodies, two
   within-tenant notes behind a `store-row:` ownership rule, three IMAP bodies with one possible
   reader each, two operator-written landing sections of the same shape as the 49, and one sink with
-  no column and no writer. **Two had no containment at all**, both the one-file-out-of-twenty shape
+  no column and no writer. **Two had no containment at all**, both the one-view-printing-raw-what-its-siblings-escape shape
   this census had already found three times: `Marketing`'s `theme2` card page printing
   `stores.industry` as markup on an unauthenticated route, and `ProductBarCode`'s stored barcode
   COLOUR, which the package's own builder writes into a `style` attribute on the storefront cart.

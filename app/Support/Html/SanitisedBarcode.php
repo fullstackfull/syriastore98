@@ -52,6 +52,13 @@ use Milon\Barcode\DNS1D;
  * declaration it sits in is built by the package and an empty value there would leave
  * `background-color:;` on every bar.
  *
+ * WHAT THE RULE ADMITS, MEASURED: the six colour names `pages/barcode-setting.blade.php` offers
+ * (in any letter case -- the rule is case-insensitive and lowercases its answer), a hex of 3 to 8
+ * digits, any CSS colour name of 3 to 20 letters, and `rgb()`/`rgba()`. It does NOT admit `hsl()`,
+ * which therefore collapses to the default: said here rather than left for somebody to discover
+ * from a black barcode, and pinned by a case in the test, because a containment that silently
+ * changes a merchant's own store is this fix's real failure mode.
+ *
  * `$code` IS ESCAPED IN THE SVG AND NOT IN THE HTML, and the asymmetry is the package's: the HTML
  * builder prints the code only when `$showCode` is truthy, and both in-repository call sites leave
  * it at `0`/absent, while the SVG builder's `$showCode` DEFAULTS TO TRUE. Nothing in this

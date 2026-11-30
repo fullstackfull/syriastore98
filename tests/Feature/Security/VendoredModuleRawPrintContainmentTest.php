@@ -30,7 +30,8 @@ use Tests\Support\StripsSourceComments;
  * printing raw what its siblings print with `{{ }}`:
  *
  *   1. `Marketing/card/theme2/index.blade.php` prints `$store->industry` with `{!! !!}`. **The other
- *      twenty card themes print the same column with `{{ }}`**, and the editor behind it is
+ *      twenty card themes, EIGHTEEN print the same column with `{{ }}` and the remaining two do
+ *      not print it at all** (measured as an exact map over all twenty-one), and the editor behind it is
  *      `Form::text('sub_title', ...)` -- a plain field. Measured: `GET cards/{slug}` carries no
  *      authentication (`storefront` in `App\Support\ModuleRouteManifest`) and answered **HTTP 200
  *      with `<img src=x onerror=...>` verbatim** to a request with no session at all.
@@ -327,7 +328,7 @@ final class VendoredModuleRawPrintContainmentTest extends SecurityTestCase
 
         $this->assertSame(self::CARD_PAGE_OWN_ACTIVE_MARKUP, $this->activeMarkupIn($body),
             'the platform served an anonymous visitor a card page that runs, requests or navigates '
-            . 'from `stores.industry` -- the column twenty of the twenty-one card themes print with '
+            . 'from `stores.industry` -- the column eighteen of the twenty-one card themes print with '
             . '`{{ }}`.');
         $this->assertStringNotContainsString(self::INDUSTRY_PAYLOAD, $body, 'the payload is on the page verbatim.');
         $this->assertStringContainsString(e(self::INDUSTRY_PAYLOAD), $body,
@@ -339,7 +340,7 @@ final class VendoredModuleRawPrintContainmentTest extends SecurityTestCase
      * THE CONTROL. An ordinary sub-title still renders, unchanged and un-entity-ed.
      *
      * Over-escaping is how this fix could do damage that no assertion above would notice: every
-     * merchant's card page would show `&amp;` for an ampersand. `e()` is what the twenty sibling
+     * merchant's card page would show `&amp;` for an ampersand. `e()` is what the eighteen sibling
      * themes apply through `{{ }}`, so parity with them is the property.
      */
     public function test_an_ordinary_sub_title_still_renders_on_the_card_page(): void
@@ -349,7 +350,7 @@ final class VendoredModuleRawPrintContainmentTest extends SecurityTestCase
         $body = $this->cardPage($store->slug)->getContent();
 
         $this->assertStringContainsString('Coffee &amp; Tea — Damascus', $body,
-            'the sub-title is printed exactly as `{{ }}` would print it in the other twenty themes.');
+            'the sub-title is printed exactly as `{{ }}` would print it in the sibling themes.');
         $this->assertStringNotContainsString('&amp;amp;', $body, 'the value was escaped twice.');
     }
 
@@ -777,6 +778,242 @@ final class VendoredModuleRawPrintContainmentTest extends SecurityTestCase
             $this->assertNotEmpty(
                 array_filter($middleware, fn ($m) => str_ends_with($m, "PlanModuleCheck:{$module}")),
                 "`{$name}` no longer carries the plan gate for {$module}. Middleware: " . implode(', ', $middleware)
+            );
+        }
+    }
+
+    // =============================================================================================
+    //  1b. THE SAFE SET OF CARD THEMES, ENUMERATED -- and the figure this change first got wrong
+    // =============================================================================================
+
+    /**
+     * Which of the twenty-one card themes print `industry`, and how each one prints it.
+     *
+     * INVERTED ON PURPOSE. A census that HUNTS for `{!! $store->industry !!}` only ever answers
+     * about the spelling it already knows; this project's J43 work has the scar -- a concatenation
+     * census keyed on `'literal' . $var` reported ONE dynamic raw-SQL site where there are fifteen,
+     * because it was blind to `sprintf`, `implode` and a bare variable, and a live cross-tenant
+     * injection was among the fourteen it could not see. So this case asserts the WHOLE
+     * classification, as an exact map: a new theme, a second print inside an existing theme, or
+     * theme2's print changing spelling all fail here rather than passing in silence.
+     *
+     * AND IT CORRECTS A FIGURE THIS CHANGE FIRST STATED WRONGLY. The containment document, the
+     * census NOTES, the work queue and this file's own docblock all said *"the other twenty card
+     * themes print the same column with `{{ }}`"*. Measured: **eighteen** do, and `theme4` and
+     * `theme8` do not print the column at all. The argument the sentence carries -- that theme2's
+     * raw print is an accident of one file and not a design decision -- is untouched by that, which
+     * is precisely why the number is worth measuring rather than rounding: a containment document
+     * is read as a measurement.
+     *
+     * WHITESPACE IS NORMALISED BEFORE THE PATTERN, and that is load-bearing: four themes
+     * (`theme5`, `theme6`, `theme9`, `theme11`) open the echo on one line and name the attribute on
+     * the next, so a per-line pattern reports them as not printing it at all -- which is the
+     * reading that produced "twenty" in the first place.
+     */
+    public function test_theme2_is_the_only_card_theme_that_prints_the_sub_title_as_markup(): void
+    {
+        $root = base_path('packages/workdo/Marketing/src/resources/views/card');
+
+        $measured = [];
+
+        foreach (glob($root . '/theme*', GLOB_ONLYDIR) as $directory) {
+            $raw = 0;
+            $escaped = 0;
+
+            /* RECURSIVE, although every theme is flat today: a theme that grows a `partials/`
+               directory would otherwise be read as printing the column nowhere, which is the
+               same blindness the "twenty" came from. */
+            $walker = new \RecursiveIteratorIterator(
+                new \RecursiveDirectoryIterator($directory, \FilesystemIterator::SKIP_DOTS)
+            );
+
+            foreach ($walker as $file) {
+                if (! $file->isFile() || ! str_ends_with($file->getFilename(), '.blade.php')) {
+                    continue;
+                }
+
+                $relative = ltrim(str_replace(base_path(), '', $file->getPathname()), '/');
+
+                /* Blade comments first: this census is over CODE, and a `{{-- ... --}}` note
+                   explaining the raw print would otherwise read as the raw print itself -- the
+                   mistake this repository has now made eight times, in three syntaxes. */
+                $source = preg_replace('/\s+/', ' ', $this->sourceWithoutComments($relative));
+
+                $raw += preg_match_all('/\{!! *\$(store|business)->industry/', (string) $source);
+                $escaped += preg_match_all('/\{\{ *\$(store|business)->industry/', (string) $source);
+            }
+
+            $measured[basename($directory)] = $raw . ' raw, ' . $escaped . ' escaped';
+        }
+
+        ksort($measured);
+
+        $expected = [];
+
+        foreach (range(1, 21) as $n) {
+            $expected['theme' . $n] = match ($n) {
+                2 => '1 raw, 0 escaped',          // the sink this change fixes
+                4, 8 => '0 raw, 0 escaped',       // do not print the column at all
+                default => '0 raw, 1 escaped',
+            };
+        }
+
+        ksort($expected);
+
+        $this->assertSame($expected, $measured,
+            'the card themes no longer print `industry` the way the containment statement for site '
+            . '#13 says they do. If a theme GAINED a raw print, it is a new sink and '
+            . '`MarketingCardStoreText::VIEWS` has to cover it; if theme2 LOST its raw print in a '
+            . 'module update, the composer now DOUBLE-escapes and must go.');
+    }
+
+    // =============================================================================================
+    //  1c. THE FIX MUST NOT CORRUPT MERCHANT PROSE -- Arabic, RTL, and text that looks like markup
+    // =============================================================================================
+
+    /**
+     * The sub-title a merchant really writes comes back BYTE-FOR-BYTE, in Arabic and in RTL.
+     *
+     * WHY THIS CASE EXISTS. The `xss` middleware's strip already corrupts merchant text in this
+     * product (`XssStripMutatesMerchantProseTest`), and a second corrupting filter on a
+     * shopper-facing page would be a self-inflicted defect that no payload assertion could see.
+     * `e()` is reversible, so the property is exact equality of the DOM's TEXT, not a substring.
+     *
+     * READ FROM THE DOM, not from the body. `{!! !!}` and `{{ }}` differ only in the bytes they
+     * emit, so a substring check cannot tell "shown as text" from "shown escaped twice": the only
+     * question that distinguishes them is what the browser's own parser builds, which is what
+     * `DOMDocument` answers here.
+     */
+    public function test_an_arabic_sub_title_reaches_the_card_page_unchanged_in_rtl(): void
+    {
+        $arabic = 'قهوة وشاي — دمشق';
+
+        [, $store] = $this->marketingTenant($arabic);
+
+        $this->rightToLeft($store);
+
+        $body = $this->cardPage($store->slug)->getContent();
+
+        $this->assertStringContainsString('dir="rtl"', $body,
+            'premise: the card page did not render right-to-left, so this case is not measuring the '
+            . 'RTL direction at all. It is `$SITE_RTL` on the `<html>` element.');
+
+        $this->assertSame($arabic, $this->subTitleText($body, $store),
+            'a merchant\'s Arabic sub-title is not what the card page shows. An escaping fix that '
+            . 'mutates ordinary prose is a defect of its own.');
+    }
+
+    /**
+     * A sub-title that merely LOOKS like markup is shown as what the merchant typed.
+     *
+     * THREE VALUES, AND THE THIRD TWO ARE THE ONES THAT EARN THEIR PLACE. The first is
+     * escaping-sensitive in both directions: escaped once it reads as itself, escaped twice the
+     * shopper sees `&amp;` and `&lt;`, and only the DOM can tell those apart. The other two are
+     * STRIP-sensitive, and they were added because a mutation proved the first one is not:
+     * `strip_tags('5 < 10 & ...')` returns that string UNCHANGED -- PHP treats `<` followed by a
+     * space as text -- so the mutant that replaces `e()` with `strip_tags()` SURVIVED the case as
+     * first written, measured, and `tests/Support/bin/mutate-j43-m-containment.py` now carries it
+     * as mutation 9.
+     *
+     * `Wholesale <info@dimashq.sy>` is a sub-title a real shop writes, and `strip_tags` deletes the
+     * address entirely; `<3 عروض دمشق` has no closing bracket at all, so `strip_tags` returns the
+     * EMPTY STRING and the whole sub-title disappears. The `xss` middleware's strip already
+     * corrupts merchant text in this product (`XssStripMutatesMerchantProseTest`); a second
+     * corrupting filter, on a page every shopper of the store opens, is the way this fix could do
+     * more damage than the defect it closes, and no payload assertion would see it.
+     */
+    public function test_a_sub_title_that_looks_like_markup_is_shown_as_the_merchant_typed_it(): void
+    {
+        $prose = [
+            'escaping-sensitive, and double-escaping shows' => '5 < 10 & "best" prices — الأفضل',
+            'an address in angle brackets, which a strip deletes' => 'Wholesale <info@dimashq.sy>',
+            'an unclosed bracket, which a strip empties entirely' => '<3 عروض دمشق',
+        ];
+
+        foreach ($prose as $what => $value) {
+            [, $store] = $this->marketingTenant($value);
+
+            $body = $this->cardPage($store->slug)->getContent();
+
+            $this->assertSame($value, $this->subTitleText($body, $store),
+                "{$what}: the card page shows something other than what the merchant typed -- which "
+                . 'for these values means the sub-title was escaped twice, or stripped.');
+            $this->assertSame(self::CARD_PAGE_OWN_ACTIVE_MARKUP, $this->activeMarkupIn($body),
+                "{$what}: and nothing in it became active markup.");
+        }
+    }
+
+    /** `SITE_RTL` on, for the store the card page belongs to. */
+    private function rightToLeft($store): void
+    {
+        DB::table('settings')->insert([
+            'name' => 'SITE_RTL', 'value' => 'on', 'created_by' => $store->created_by,
+            'store_id' => $store->id, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        /* `Setting` is one of the 79 Cachable models, and the card page reads it through
+           `getAdminAllSetting()`; a raw insert without this is served the pre-insert rows. */
+        (new \App\Models\Setting())->flushCache();
+    }
+
+    /**
+     * The TEXT of the one element the vendored view prints `industry` into.
+     *
+     * The id is the view's own: `<h6 id="{{ $stringid . '_subtitle' }}_preview">`, and `$stringid`
+     * is the store's id.
+     */
+    private function subTitleText(string $html, $store): string
+    {
+        $previous = libxml_use_internal_errors(true);
+        $document = new \DOMDocument();
+        $document->loadHTML('<?xml encoding="UTF-8">' . $html, LIBXML_NOERROR | LIBXML_NOWARNING);
+        libxml_clear_errors();
+        libxml_use_internal_errors($previous);
+
+        $node = (new \DOMXPath($document))->query('//*[@id="' . $store->id . '_subtitle_preview"]');
+
+        $this->assertSame(1, $node->length,
+            'premise: the sub-title element is not on the page exactly once, so there is nothing to '
+            . 'read. The vendored view prints it into `<h6 id="<id>_subtitle_preview">`.');
+
+        return trim((string) $node->item(0)->textContent);
+    }
+
+    // =============================================================================================
+    //  2b. THE BARCODE RULE MUST NOT REFUSE A COLOUR A MERCHANT LEGITIMATELY STORED
+    // =============================================================================================
+
+    /**
+     * The colour forms `RichText::cssColor()` admits still paint, and the one it does not is named.
+     *
+     * The settings screen offers six colour NAMES, but `barcode_color` is a `settings` row under a
+     * bare `required` rule, so a merchant reaching it by any other route can store a hex or an
+     * `rgb()` -- both of which are colours, and both of which must keep working. `hsl()` is NOT
+     * admitted by that rule and collapses to the default: MEASURED here rather than left for
+     * somebody to discover from a grey barcode, because a containment that silently changes a
+     * merchant's store is the failure mode of this fix.
+     *
+     * ONE CASE AND A LOOP, not a data provider: each row needs its own tenant, plan row, settings
+     * and guest cart, and a provider would have paid for five module loads to assert five
+     * substrings. Every row names what it is for, so a failure still says which form broke.
+     */
+    public function test_the_colour_forms_the_rule_admits_still_paint_the_barcode(): void
+    {
+        $colours = [
+            'a colour name the screen offers' => ['green', 'green'],
+            'the same name in upper case' => ['BLUE', 'blue'],
+            'a hex' => ['#1A2B3C', '#1a2b3c'],
+            'an rgb() triple' => ['rgb(12, 34, 56)', 'rgb(12, 34, 56)'],
+            'hsl(), which the rule refuses' => ['hsl(10,20%,30%)', 'black'],
+        ];
+
+        foreach ($colours as $what => [$stored, $painted]) {
+            [, $store, $cookie] = $this->barcodeTenant($stored);
+
+            $this->assertStringContainsString(
+                'background-color:' . $painted . ';',
+                $this->cartMarkup($store, $cookie),
+                "{$what}: a stored `barcode_color` of `{$stored}` no longer paints the bars `{$painted}`."
             );
         }
     }

@@ -10,7 +10,9 @@ use Illuminate\View\View;
  * =================================================================================================
  *
  * `packages/workdo/Marketing/src/resources/views/card/theme2/index.blade.php` prints
- * `{!!  $store->industry  !!}`. **The other twenty card themes print the same column with `{{ }}`**,
+ * `{!!  $store->industry  !!}`. **Eighteen of the other twenty card themes print the same column
+ * with `{{ }}`, and the remaining two (`theme4`, `theme8`) do not print it at all**, measured per
+ * theme as an exact map by `VendoredModuleRawPrintContainmentTest::test_theme2_is_the_only_card_theme_that_prints_the_sub_title_as_markup`,
  * and the editor behind it is `Form::text('sub_title', $store->industry, …)` in the module's own
  * `store/index.blade.php` — a plain text field, not a rich-text one. So the raw print is an accident
  * of one file, exactly like the three the `J43` census already found and closed
@@ -49,10 +51,23 @@ use Illuminate\View\View;
  * exists only while the module is loaded, and a composer for a view that never renders costs
  * nothing.
  *
- * `e()` AND NOT `RichText::clean()`, because the question is what the twenty sibling themes do with
+ * `e()` AND NOT `RichText::clean()`, because the question is what the sibling themes do with
  * this column, and `{{ }}` *is* `e()`. The value is still shown; it is shown as text. Using the
  * sanitizer would admit `<b>` here and nowhere else, i.e. it would make theme2 the one theme whose
  * sub-title is rich text, which nothing in the product asks for.
+ *
+ * TWO RENDERERS, ONE COMPOSER, AND THAT IS WHY IT IS KEYED ON THE VIEW. `marketing::card.<theme>.index`
+ * is rendered by `Workdo\Marketing\app\Http\Controllers\StoreController::getcard()` (the public
+ * `GET cards/{slug}`) and again by `::cardpdf()` (`GET business/{slug}/get_card`, which unlike the
+ * first is inside the module's own `['auth', 'web', 'PlanModuleCheck:Marketing']` group), both
+ * passing a `store` key -- measured, by searching both view trees and `app/` for the view name. The
+ * anonymous reader is the first route only; the composer covers both, and covers the next one,
+ * which a fix inside either handler would not.
+ *
+ * `$business` IS THE SAME OBJECT, and it does not need composing. `getcard()` ends with
+ * `$business = $store;`, so the view holds one model under two keys -- but `theme2` prints
+ * `industry` only through `$store`, which the per-theme enumeration in the test asserts as an exact
+ * map, so a module update that switched the print to `$business` reddens the build.
  *
  * A COPY, NOT THE MODEL IN HAND. `clone` + `setAttribute` leaves the instance the controller holds
  * (and whatever `getStore()` memoised) untouched — PHP copies the attribute array by value — and
@@ -60,7 +75,8 @@ use Illuminate\View\View;
  * escaped text back into the column. Nothing in that view saves (checked: it holds no `->save(`,
  * `->update(` or `->delete(`), and this must stay true of any fix that mutates a model for display.
  *
- * THE OTHER TWENTY THEMES ARE DELIBERATELY NOT COMPOSED. They escape the column already, so adding
+ * THE OTHER THEMES ARE DELIBERATELY NOT COMPOSED. The eighteen that print the column escape it
+ * already, so adding
  * them here would print `&amp;` for an ampersand on every one of their card pages. The direction
  * that matters is therefore pinned by a control case, and the premise case asserts that the vendored
  * view still prints the value RAW — so a module update that changes theme2 to `{{ }}` reddens the

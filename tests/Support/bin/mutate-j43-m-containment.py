@@ -42,6 +42,17 @@ THE CENSUS BINDING
      inventory through reflection, so this proves the two files are really bound together and that
      a future re-disposition cannot happen without the containment document being re-read.
 
+THE TWO ADDED ON RE-VERIFICATION (2026-11-30), BOTH AIMED AT THE MERCHANT-PROSE CASES
+
+  9. THE COMPOSER STRIPS INSTEAD OF ESCAPING -- `strip_tags($industry)`. This is the OTHER way to
+     make the hostile case pass, and it is the one this product has already been bitten by: the
+     `xss` middleware's strip corrupts merchant text (`XssStripMutatesMerchantProseTest`), and
+     `strip_tags` on `5 < 10 & "best" prices` DELETES the rest of the sentence. Every hostile
+     assertion in this file passes with it. Only the DOM-text case can see it.
+ 10. THE COLOUR RULE NARROWED TO THE SIX NAMES THE SCREEN OFFERS -- an allowlist instead of
+     `RichText::cssColor()`. Every payload is still refused, so no hostile case moves; a merchant
+     whose stored colour is a hex or an `rgb()` triple silently gets a black barcode.
+
 NOT MUTATED, AND SAID RATHER THAN LEFT AS A GAP:
 
   - The ProductAffiliate statement (#15) rests on the ABSENCE of a column and of a writer. Its test
@@ -78,6 +89,8 @@ CARD_CONTROL = 'test_an_ordinary_sub_title_still_renders_on_the_card_page'
 BARCODE_HOSTILE = 'test_a_stored_barcode_colour_cannot_break_out_of_the_cart_markup'
 BARCODE_CONTROL = 'test_a_colour_the_settings_screen_offers_still_paints_the_barcode'
 PREMISE = 'test_premise_these_sixteen_are_the_censuss_own_non_landingpage_module_sinks'
+CARD_PROSE = 'test_a_sub_title_that_looks_like_markup_is_shown_as_the_merchant_typed_it'
+BARCODE_FORMS = 'test_the_colour_forms_the_rule_admits_still_paint_the_barcode'
 
 MUTATIONS = [
     Mutation(
@@ -135,6 +148,22 @@ MUTATIONS = [
         new='? self::DEFAULT_COLOUR',
         test_file=TEST,
         filter=BARCODE_CONTROL,
+    ),
+    Mutation(
+        name='9. the card composer STRIPS instead of escaping (the corrupting direction)',
+        path=COMPOSER,
+        old="$copy->setAttribute('industry', e($industry));",
+        new="$copy->setAttribute('industry', strip_tags($industry));",
+        test_file=TEST,
+        filter=CARD_PROSE,
+    ),
+    Mutation(
+        name='10. the colour rule narrowed to the six names the settings screen offers',
+        path=BARCODE,
+        old='? (RichText::cssColor($color) ?? self::DEFAULT_COLOUR)',
+        new="? (in_array($color, ['black', 'blue', 'brown', 'green', 'yellow', 'orange'], true) ? $color : self::DEFAULT_COLOUR)",
+        test_file=TEST,
+        filter=BARCODE_FORMS,
     ),
     Mutation(
         name='8. the census re-disposition reverted to M',

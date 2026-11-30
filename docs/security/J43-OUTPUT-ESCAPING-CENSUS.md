@@ -148,8 +148,8 @@ a panel session and a `store-row:` ownership rule, three IMAP message bodies who
 merchant who configured the mailbox, one sink with no column and no writer anywhere in the
 repository, two operator-written landing sections of the same shape as the 49 — **and two with no
 containment at all, which this change fixes and re-dispositions `E`**: the Marketing card theme that
-printed a store's sub-title as markup on an unauthenticated page while its twenty siblings escape
-it, and `ProductBarCode`'s stored barcode COLOUR, which the package's own builder wrote into a
+printed a store's sub-title as markup on an unauthenticated page while eighteen of its twenty
+siblings escape it (the other two do not print the column), and `ProductBarCode`'s stored barcode COLOUR, which the package's own builder wrote into a
 `style` attribute on the storefront cart. That is why `M` is 63 and not 65, and why this class had
 to be read site by site rather than counted.
 
