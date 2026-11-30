@@ -5416,5 +5416,15 @@
     "Undo picking": "التراجع عن التجهيز",
     "Picked from": "جُهِّز من",
     "Recorded with the pick, so you can see which warehouse the parcel came from.": "يُسجَّل مع التجهيز، لتعرف المستودع الذي خرج منه الطرد.",
-    "You do not have permission to change this order's fulfilment stage.": "لا تملك صلاحية تغيير مرحلة تجهيز هذا الطلب."
+    "You do not have permission to change this order's fulfilment stage.": "لا تملك صلاحية تغيير مرحلة تجهيز هذا الطلب.",
+    "Search icons...": "ابحث في الرموز...",
+    "Current icon": "الرمز الحالي",
+    "Remove this item": "إزالة هذا العنصر",
+    "Select Date": "اختر التاريخ",
+    "No themes available": "لا توجد قوالب متاحة",
+    "No storefront theme is installed for your plan yet. Contact support if you expected one here.": "لا يوجد قالب واجهة متجر مثبَّت في باقتك بعد. تواصل مع الدعم إن كنت تتوقع وجود قالب هنا.",
+    ":theme storefront preview": "معاينة واجهة متجر :theme",
+    "Live on your storefront": "مباشر على واجهة متجرك",
+    "No editable pages": "لا توجد صفحات قابلة للتعديل",
+    "This theme declares no page settings, so there is nothing to customize here.": "لا يعلن هذا القالب أي إعدادات للصفحات، لذا لا يوجد ما يمكن تخصيصه هنا."
 }

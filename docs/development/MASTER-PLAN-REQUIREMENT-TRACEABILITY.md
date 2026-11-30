@@ -27,10 +27,10 @@
 
 ## Totals
 
-**379 requirements recovered. 188 VERIFIED COMPLETE. 191 are not.**
+**379 requirements recovered. 191 VERIFIED COMPLETE. 188 are not.**
 
 **Plus 20 recovered on 2026-11-16** and held in the gap register at `COVERAGE NOT ASSESSED`, so the
-project-wide figure is **399 known requirements, 188 verified complete, 211 not.** *(181/189 until 2026-11-26, when `P05-24` was promoted.)* It read 368/198
+project-wide figure is **399 known requirements, 191 verified complete, 208 not.** *(181/189 until 2026-11-26, when `P05-24` was promoted.)* It read 368/198
 until 2026-11-24, when `ADM-001` (the platform command dashboard) and `ADM-002` (Store 360°) were
 found tracked nowhere and became `GAP-231`/`GAP-232`: the 2026-11-16 recovery carried twenty
 never-tracked requirements, not the eighteen first counted.
@@ -197,8 +197,8 @@ against a pre-reorganization original.
 
 | status | count |
 |---|---|
-| VERIFIED COMPLETE | **188** |
-| PARTIALLY IMPLEMENTED | **118** |
+| VERIFIED COMPLETE | **191** |
+| PARTIALLY IMPLEMENTED | **115** |
 | NOT IMPLEMENTED | **7** |
 | IMPLEMENTED - VERIFICATION INCOMPLETE | **25** |
 | OWNER-APPROVED DEFERRED | **18** |
@@ -251,8 +251,8 @@ direction of MORE delivered, not less:
 
 | published | now | what moved it |
 |---|---|---|
-| `VERIFIED COMPLETE` 183 | **188** | `P01-E3` and `P01-F4`, both closed by measurement rather than by new code — see below; `SAAS-004`, closed by an owner decision; then `P03-D-05` and `P03-D-06` |
-| `PARTIALLY IMPLEMENTED` 120 | **118** | **it went 120 → 121 → 120 → 118, which is the trap in one figure:** `SUPPORT-002` and `P05-11` arrived from `NOT IMPLEMENTED`; `P01-E3`, `SAAS-004`, `P03-D-05` and `P03-D-06` left for `VERIFIED COMPLETE`. It was briefly EQUAL to the published figure by a different route, which is not the same as unchanged |
+| `VERIFIED COMPLETE` 183 | **191** | `P01-E3` and `P01-F4`, both closed by measurement rather than by new code — see below; `SAAS-004`, closed by an owner decision; `P03-D-05` and `P03-D-06`; then `P03-B-02`, `P03-E-01` and `P03-E-03` |
+| `PARTIALLY IMPLEMENTED` 120 | **115** | **it went 120 → 121 → 120 → 118 → 115, which is the trap in one figure:** `SUPPORT-002` and `P05-11` arrived from `NOT IMPLEMENTED`; `P01-E3`, `SAAS-004`, `P03-D-05` and `P03-D-06` left for `VERIFIED COMPLETE`. It was briefly EQUAL to the published figure by a different route, which is not the same as unchanged |
 | `NOT IMPLEMENTED` 9 | **7** | `SUPPORT-002` and `P05-11`, whose rows understated what ships |
 | `IMPLEMENTED - VERIFICATION INCOMPLETE` 26 | **25** | `P01-F4` |
 | `399` known | **399** | unchanged |
@@ -281,7 +281,7 @@ it cannot drift silently the way a prose figure does.
 | 01 Foundation — architecture, security, tenant isolation, pe | 70 | 20 | **50** |
 | 02 Merchant Experience | 114 | 100 | **14** |
 | 2.5 Premium Merchant Experience | 52 | 29 | **23** |
-| 03 Storefront, Themes, Official Website and Documentation (M | 38 | 16 | **22** |
+| 03 Storefront, Themes, Official Website and Documentation (M | 38 | 19 | **19** |
 | 04 Commerce (P4-0 .. P4-9) | 48 | 19 | **29** |
 | 05 Marketing & Analytics AND 06 SaaS & Premium Super Admin | 57 | 4 | **53** |
 
@@ -3793,17 +3793,22 @@ it cannot drift silently the way a prose figure does.
 
 ### `P03-B-02` — 03-B Controlled visual theme editor
 
-**Status: PARTIALLY IMPLEMENTED**
+**Status: VERIFIED COMPLETE** *(2026-11-30 — the engineering and the evidence; HUMAN VISUAL ACCEPTANCE IS A SEPARATE STATE AND HAS NOT HAPPENED, see the caveat under Gap)*
 
 - **Requirement (original wording / faithful reference):** "A merchant-facing theme editor experience on the merchant web admin, bilingual AR (RTL) and EN (LTR)" with sections, preview, publish, rollback and permissions; M4-7 required "a four-combination capture (LTR/RTL x light/dark) with contrast checked".
 - **Source:** `docs/development/phase-3/PHASE-03-M4-THEME-EDITOR-PLAN.md §1 (line 136-144) and §M4-7 (line 276)`
 - **Expected behaviour:** The editor shell is rebuilt on the Store Syria Design System and proven to render correctly in all four combinations with contrast checked.
-- **Actual behaviour:** The editor exists and is bilingual at the string level (M4-8, 151 Arabic strings, pinned by a test that walks the real theme JSON). But the shell was NOT moved onto the design system: resources/views/theme_customize/customize.blade.php still hard-codes '#f8f9fa' (line 27), '#e9ecef' (lines 33, 41) — the exact values M4-7 flagged — and carries only 3 'ss-' matches, which M4-7 measured as all breadcrumb. Only _version-panel.blade.php (10 matches) uses DS components. Admin dark mode is server-side via style-dark.css, so those hard-coded light values stay light. No four-combination capture of the editor exists anywhere in the repository.
+- **Actual behaviour (as recorded before 2026-11-30, kept because it is what the gap WAS):** The editor exists and is bilingual at the string level (M4-8, 151 Arabic strings, pinned by a test that walks the real theme JSON). But the shell was NOT moved onto the design system: resources/views/theme_customize/customize.blade.php still hard-codes '#f8f9fa', '#e9ecef' — the exact values M4-7 flagged — and carries only 3 'ss-' matches, which M4-7 measured as all breadcrumb. Only _version-panel.blade.php (10 matches) uses DS components. Admin dark mode is server-side via style-dark.css, so those hard-coded light values stay light. No four-combination capture of the editor exists anywhere in the repository. **The literals were repaired on 2026-11-26 (`GAP-113`'s contrast half) and the shell itself on 2026-11-30 — see the two entries below.**
 - **Implementation:** app/Http/Controllers/ThemeCustomizeController.php, app/Http/Controllers/ThemeVersionController.php, resources/views/theme_customize/
 - **Evidence:** None for rendering. grep of resources/views/theme_customize/*.blade.php for 'var(--ss\|ss-' and for the hard-coded hex values.
-- **Gap:** The editor shell redesign named in M4-7 was not done, and the four-combination capture that would have revealed it was never produced. The M4 report (PHASE-03-FINAL-REPORT.md §2) describes M4 as 'the theme editor a merchant actually uses' without disclosing that the shell is still the M0-era Bootstrap markup with light-only literals.
-- **Responsible:** phase 03 (unclosed)
-- **Next action:** Either move the editor shell onto the design system and capture it in four combinations with contrast checked, or record the shell as explicitly out of scope with an owner decision — and correct the M4 narrative either way.
+- **2026-11-30 — THE SHELL IS ON THE DESIGN SYSTEM, AND BOTH FIGURES ARE MEASURED WITH ONE TOKENISER.** Design-system share of the five views' `class` attributes, comment-stripped: `git show HEAD:` **50 of 568 = 8.8%** before, the working tree **273 of 383 = 71.3%** after. (The disposition document's 46/544/8.5% is the same question with a narrower extraction — it did not read the `'class' => '…'` form inside the `Form::` helper calls that render 23 of `customize.blade.php`'s fields.) **No host COMPONENT class remains in any of the five views**, asserted by an INVERTED census: `ThemeEditorShellDesignSystemTest` enumerates the SAFE set (declared `ss-*`, an explicit Bootstrap grid/spacing list with a reason per pattern, and behaviour hooks each asserted to be read by a script) and fails on anything else, so a host class nobody thought of is caught by default. A forbidden-spellings list would have missed `bg-whight` (sic), `fs-5`, `rounded-circle`, `flex-1` and `input-group-text`, all of which were really there. `store-syria-ds.css` is **byte-unchanged**; one additive token-only sheet, `public/css/store-syria-theme-editor.css`, carries the three things the design system genuinely lacks (a fixed-ratio theme thumbnail, a VERTICAL rail — `.ss-tabs` is a horizontal strip — and the four rules that were a pushed `<style>` block).
+- **AND THE GENERATED FORM MOVED, WHICH IS THE BRANCH THE DISPOSITION LEFT OPEN.** `customize.blade.php` is 234 of the 383 tokens and renders 23 field types from each theme's own JSON; its controls are now `ss-field`/`ss-label`/`ss-input`/`ss-select`/`ss-textarea`/`ss-choicegroup`, so the change reaches all three themes' settings. Captured on `/theme-customize/stylique/page/footer`, the only stylique page that renders an image upload, a four-item slider repeater, an icon field and a summernote textarea at once.
+- **Six defects found by rendering it that were not contrast failures:** the index had **no empty state** (with an empty `addons` table it is a blank white bar under a correct `h1`, which passes every capture premise); the live theme was identifiable only by the ABSENCE of its "Make Active" button; every card wrapped its contents in `<label for="theme-1">` — the same id on every card, matching no control; the settings form rendered **two identical `Save` submits**; three repeater delete controls had **no accessible name at all**; and the `icon` field's picker trigger was bootstrap-iconpicker's `icp icp-dd`, whose plugin appears in **no** script or stylesheet in this repository, so it opened an empty Bootstrap dropdown.
+- **Implementation:** resources/views/theme_customize/{index,pages,customize,order,_version-panel,customize-script}.blade.php, public/css/store-syria-theme-editor.css
+- **Evidence:** docs/development/phase-3/evidence/p03-b02-theme-editor-shell/ (20 PNGs + README + measure-before/after.txt); tests/Unit/Ui/ThemeEditorShellDesignSystemTest.php (15), ThemeEditorShellLegibilityTest.php (10), tests/Feature/Theme/ThemeEditorShellRendersTest.php (7); tests/Support/bin/mutate-p03-b02-theme-editor-shell.py — **13 mutations, all caught**; revert proof: 20 of the 32 tests redden and the harness returns to 10 findings in 3 groups.
+- **Gap:** **Human visual acceptance of a merchant-facing redesign has not happened and is not engineering's to give.** The captures exist; nobody has approved them. Also outstanding and recorded rather than fixed: `span.dash-mtext` at 2.58:1 dark on every one of these screens (`D-25`, the owner's scope decision); the Summernote toolbar, which is a third party's chrome inside the textarea; and **30 of the 31 section/page `detail` strings across the three themes have no Arabic** — visible in these captures on all 25 page cards and under every section-editor title. Not a regression (the `__()` call is byte-identical before and after) and NOT visible to `ArabicUiCoverageTest`, whose census extracts `__()` over string LITERALS while the whole theme taxonomy is `__()` over a variable.
+- **Responsible:** owner (visual acceptance)
+- **Next action:** Owner review of the 20 captures in `evidence/p03-b02-theme-editor-shell/`. No engineering action is outstanding on this row.
 
 ### `P03-B-03` — 03-B Controlled visual theme editor
 
@@ -4180,17 +4185,20 @@ it cannot drift silently the way a prose figure does.
 
 ### `P03-E-01` — 03-E Shared design and quality
 
-**Status: PARTIALLY IMPLEMENTED**
+**Status: VERIFIED COMPLETE** *(2026-11-30 — the editor was the only surface outstanding)*
 
 - **Requirement (original wording / faithful reference):** "Reuse the Phase 2.5 approved design-system components, existing page routes and test/screenshot harnesses."
 - **Source:** `docs/development/phase-3/PHASE-03-EXECUTION-PREP.md §Workstreams / 03-E (line ~169)`
 - **Expected behaviour:** New and touched surfaces use the Store Syria Design System rather than new one-off styling.
-- **Actual behaviour:** Satisfied for the public surfaces: public/css/store-syria-platform.css is additive over store-syria-ds.css and PlatformSiteAssetsAreLocalTest fails on any literal colour or any token the DS does not define; the storefront themes were tokenised in M2 and are pinned by StorefrontDarkModeLayerTest / StorefrontAccessibleNamesTest. NOT satisfied for the merchant theme editor: resources/views/theme_customize/customize.blade.php still hard-codes #f8f9fa, #e9ecef and keeps its own pushed <style>, with 3 'ss-' matches (M4-7 measured those as breadcrumb only).
+- **Actual behaviour:** Satisfied for the public surfaces: public/css/store-syria-platform.css is additive over store-syria-ds.css and PlatformSiteAssetsAreLocalTest fails on any literal colour or any token the DS does not define; the storefront themes were tokenised in M2 and are pinned by StorefrontDarkModeLayerTest / StorefrontAccessibleNamesTest. NOT satisfied for the merchant theme editor **until 2026-11-30**: resources/views/theme_customize/customize.blade.php hard-coded #f8f9fa, #e9ecef and kept its own pushed <style>, with 3 'ss-' matches (M4-7 measured those as breadcrumb only). **Both are now closed — see the entry below.**
 - **Implementation:** public/css/store-syria-platform.css, public/css/storefront-appearance.css
 - **Evidence:** tests/Unit/Ui/PlatformSiteAssetsAreLocalTest.php; tests/Unit/Ui/StorefrontDarkModeLayerTest
-- **Gap:** The theme editor — the main new merchant surface of Phase 03 — was not brought onto the design system. See P03-B-02.
-- **Responsible:** phase 03 (unclosed)
-- **Next action:** Fold the editor shell into the P03-B-02 remediation.
+- **2026-11-30 — THE EDITOR IS NOW SATISFIED TOO, which was the one remaining exception.** Design-system share of the five shell views' `class` attributes, comment-stripped and read with one tokeniser from git for the before: **50 of 568 = 8.8%** → **273 of 383 = 71.3%**; zero host COMPONENT classes remain, asserted by an inverted census. The *"existing test/screenshot harnesses"* half of the requirement was reused rather than replaced: `tests/Support/bin/measure-lynomia-merchant-live.cjs` — the merchant four-combination harness — gained ONE flag, `--dpr`, defaulting to 1 so every earlier invocation is byte-identical, and nothing else. `store-syria-ds.css` is byte-unchanged; the one new sheet, `public/css/store-syria-theme-editor.css`, is additive and token-only in exactly the relationship `store-syria-platform.css` has with it, and is pinned the same way (`test_premise_the_editor_stylesheet_exists_and_is_additive_over_the_design_system` fails on any literal colour or any token the design system does not declare).
+- **Implementation:** public/css/store-syria-platform.css, public/css/storefront-appearance.css, public/css/store-syria-theme-editor.css
+- **Evidence:** tests/Unit/Ui/PlatformSiteAssetsAreLocalTest.php; tests/Unit/Ui/StorefrontDarkModeLayerTest; tests/Unit/Ui/ThemeEditorShellDesignSystemTest.php; docs/development/phase-3/evidence/p03-b02-theme-editor-shell/
+- **Gap:** None for this requirement. The editor's HUMAN visual acceptance is outstanding and is tracked on `P03-B-02`, not here — this row asks whether the design system was reused rather than whether anybody approved the result.
+- **Responsible:** phase 03
+- **Next action:** None.
 
 ### `P03-E-02` — 03-E Shared design and quality (OWNER-SUSPECTED GAP E)
 
@@ -4208,17 +4216,21 @@ it cannot drift silently the way a prose figure does.
 
 ### `P03-E-03` — 03-E Shared design and quality (OWNER-SUSPECTED GAP D)
 
-**Status: PARTIALLY IMPLEMENTED**
+**Status: VERIFIED COMPLETE** *(2026-11-30 — the editor capture the row names now exists, in 20 cells)*
 
 - **Requirement (original wording / faithful reference):** "Run actual browser captures for Arabic/English, RTL/LTR and relevant viewports, plus route-auth, tenant boundary and regression tests." Acceptance: "No capture may be a redirect, a refusal toast, a reused file or a blank page claimed as a screen."
 - **Source:** `docs/development/phase-3/PHASE-03-EXECUTION-PREP.md §Workstreams / 03-E (line ~171) and §Acceptance criteria / Evidence`
 - **Owner decisions:** None — no owner decision waives the editor capture.
 - **Expected behaviour:** Every Phase 03 surface, including the merchant theme editor, has real authenticated browser captures in the agreed combinations.
-- **Actual behaviour:** CONFIRMED GAP. Storefront: 160-load cross-store matrix. Public platform site and docs: 44 loads, 11 surfaces x {en,ar} x {light,dark}, listed file-by-file in evidence/m7-platform-2026-11-15/ (44 PNGs — home, features, pricing, onboarding, faq, contact, legal, docs-index, docs-category, docs-article, docs-search). THE THEME EDITOR IS IN NEITHER SET. A repository-wide search for a PNG whose name contains theme/editor/customize finds only vendored WorkDo module assets. The only /theme-customize capture that exists anywhere is Phase 2.5's: evidence/web-blocked-2026-11-10/after/render-matrix.json records every row as title 'Store Syria - Dashboard', h1 'Dashboard', premiseFail 'landed on /dashboard, asked for /theme-customize (redirect — likely a permission refusal)' — four pictures of the dashboard, correctly flagged. M4's own plan required the capture (§M4-7, 'a four-combination capture (LTR/RTL x light/dark) with contrast checked') and warned against exactly this trap (§M4-7, 'The four _theme_customize__*.png ... are pictures of the dashboard ... Any capture must assert the landed path and the h1'). It was never produced.
-- **Evidence:** Storefront and platform only: evidence/m2e-all-stores-2026-11-12/, evidence/m7-platform-2026-11-15/. NOTHING for the editor.
-- **Gap:** The central new merchant surface of Phase 03 has zero rendered evidence, authenticated or otherwise, in any language, direction or appearance. This is why P03-B-02's light-only hard-coded colours went unnoticed.
-- **Responsible:** phase 03 (unclosed)
-- **Next action:** Capture the editor (index, pages, section editor, order screen, version panel) as an authenticated merchant holding Manage Themes, in AR/EN x light/dark, asserting the landed path and the h1 so a redirect cannot pass; contrast-check the result.
+- **Actual behaviour (as recorded before 2026-11-30, kept because it is what the gap WAS):** CONFIRMED GAP. Storefront: 160-load cross-store matrix. Public platform site and docs: 44 loads, 11 surfaces x {en,ar} x {light,dark}, listed file-by-file in evidence/m7-platform-2026-11-15/ (44 PNGs — home, features, pricing, onboarding, faq, contact, legal, docs-index, docs-category, docs-article, docs-search). THE THEME EDITOR IS IN NEITHER SET. A repository-wide search for a PNG whose name contains theme/editor/customize finds only vendored WorkDo module assets. The only /theme-customize capture that exists anywhere is Phase 2.5's: evidence/web-blocked-2026-11-10/after/render-matrix.json records every row as title 'Store Syria - Dashboard', h1 'Dashboard', premiseFail 'landed on /dashboard, asked for /theme-customize (redirect — likely a permission refusal)' — four pictures of the dashboard, correctly flagged. M4's own plan required the capture (§M4-7, 'a four-combination capture (LTR/RTL x light/dark) with contrast checked') and warned against exactly this trap (§M4-7, 'The four _theme_customize__*.png ... are pictures of the dashboard ... Any capture must assert the landed path and the h1'). It was never produced.
+- **2026-11-30 — THE CAPTURE EXISTS: FIVE SCREENS x FOUR COMBINATIONS, 20 OF 20 CELLS, 0 PREMISE FAILURES, `APP_DEBUG=false`.** `docs/development/phase-3/evidence/p03-b02-theme-editor-shell/` — index, pages, section editor (which includes the version panel), the GENERATED form, and the order screen, driven as an authenticated merchant holding `Manage Themes` at `deviceScaleFactor: 2`. Every cell asserts four premises, each of which fails the run: the landed path, the `h1` (with `--forbid-h1 Dashboard,لوحة`, never triggered), the appearance (`data-ss-theme` plus the dark sheet's own `rgb(34,36,44)` body background, so a dark capture cannot be a light one wearing a dark label) and the direction (`dir` on `<html>`, which follows the USER'S language rather than the store's `SITE_RTL`). The headings read *Themes* / *Theme Customize* in English and *الموضوعات* / *تخصيص المواضيع* in Arabic.
+- **FIVE SCREENS AND NOT FOUR, and the fifth is the one that matters.** `/theme-customize/stylique/page/footer` is the only stylique page that renders an image upload, a four-item slider repeater, an icon field and a summernote textarea at once — the 301-token generated form the disposition document called the whole remaining question. A capture of the editor's chrome alone could not have shown it.
+- **CONTRAST: 10 findings in 3 groups → 2 in 1, and the 8 that closed were ONE element the previous run of this surface could not reach.** `button.btn.btn-sm.btn-outline-danger` — "Restore this version" — measures rgb(255,58,110) on rgb(255,255,255) = **3.45:1 LIGHT** and on rgb(41,42,51) = **4.13:1 DARK** against a 4.5:1 floor: a failure in BOTH themes, which none of `GAP-113`'s original 14 was. It was invisible to the 2026-11-26 run because of the FIXTURE, not the code: the version panel builds that control only for a publication-history row whose version is not the live one, and that fixture had a draft but no published version and no history. `tests/Support/bin/grant-dev-theme-merchant.php` now creates the state that reaches it, and records the four preconditions in a script rather than in prose. The 2 remaining are `span.dash-mtext` at 2.58:1 dark — `D-25`, the owner's, excluded on purpose and asserted as a negative.
+- **A THIRD DEFECT THE FIXTURE EXPOSED:** `/theme-customize` renders a card only `@if (in_array($folder, $addons))` and had no `@else`, so on a fixture whose `addons` table is empty it is a **blank white bar** with the correct `h1` "Themes" and HTTP 200 — a screen that satisfies every premise a capture can assert. `AddonSeeder` creates those rows and `DatabaseSeeder` calls it, so a real install has them and `seed-p2dev.php` did not. The view now has an empty state and `ThemeEditorShellRendersTest` pins it.
+- **Evidence:** docs/development/phase-3/evidence/p03-b02-theme-editor-shell/ — 20 PNGs, README.md, measure-before.txt, measure-after.txt; tests/Support/bin/grant-dev-theme-merchant.php; tests/Feature/Theme/ThemeEditorShellRendersTest.php is the CI-runnable half (the harness needs a dev server), asserting the landed page and forbidding the dashboard heading in both the followed and the unfollowed shape, with a premise test in each direction.
+- **Gap:** None for this requirement. No capture here is a redirect, a refusal, a reused file or a blank page: the blank-page case was found, named and fixed rather than photographed. **Human review of the captures has not happened** and is tracked on `P03-B-02`.
+- **Responsible:** phase 03
+- **Next action:** None.
 
 ### `P03-E-04` — 03-E Shared design and quality
 

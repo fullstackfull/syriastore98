@@ -60,6 +60,17 @@ Closed as `fe555adc`. Nine packages, M4-0 through M4-9. The substance:
   > actually stands — its first rendered evidence (16 cells, 0 premise failures), its contrast
   > closed 14 findings to 2, and the 498 host class tokens that remain — is
   > `PHASE-03-THEME-EDITOR-SHELL-DISPOSITION.md`.
+  >
+  > **2026-11-30 — THE PLAN'S M4-7 IS NOW DONE, AFTER THIS REPORT AND SEPARATELY FROM IT.** The
+  > shell is on the design system in all five views (class-token share **8.8% → 71.3%**, no host
+  > component class left, asserted by an inverted census), the generated form included; it is
+  > captured in **20 cells** — five screens × AR/EN × light/dark, 0 premise failures,
+  > `APP_DEBUG=false` — and contrast went from **10 findings in 3 groups to 2**, the 2 being the
+  > excluded `D-25` sidebar item. Recorded in
+  > `evidence/p03-b02-theme-editor-shell/README.md` and in the disposition's own
+  > 2026-11-30 block. **This paragraph is an addendum, not an edit to the bullet above**, for the
+  > same reason the bullet was left alone: what this report says it delivered on 2026-11-26 is
+  > still what it delivered.
 - **M4-9** removed a jQuery UI load **from the vendor's public demo site** into authenticated
   merchant pages, and validated `updateOrder()`'s previously unexamined input.
 - **M4-8** brought the editor and all three themes' taxonomy to **100% Arabic coverage**, pinned by
@@ -227,6 +238,7 @@ three reserved-slug guards had to fail **separately** to prove a one-writer fix 
 | the M4 reorder UI | deferred; waits on the storefront consuming saved ordering (Phase 04) |
 | the vendored `ThemeCustomizer` module | no `verified`, no permission, no ownership, writes on `getCurrentStore()`; vendored, recorded |
 | security incident P1-SEC-40 (#120) | tracked independently; UI work does not remediate it |
+| **visual acceptance of the theme editor's redesign** (added 2026-11-30 with `P03-B-02`) | owner; the shell moved onto the design system and is captured in 20 cells in `evidence/p03-b02-theme-editor-shell/`. **Nobody has approved those pictures**, and a merchant-facing redesign of the editor's generated form reaches all three themes' settings |
 | merging Phase 03 to `main`, and release | owner |
 
 ## 10. What this report does not claim

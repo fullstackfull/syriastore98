@@ -2,6 +2,46 @@
 
 `GAP-098` (`P03-B-02`), `GAP-111` (`P03-E-01`), `GAP-113` (`P03-E-03`) · measured 2026-11-26
 
+> ## 2026-11-30 — §4's QUESTION WAS ANSWERED BY DOING THE WORK, AND §3's NUMBER IS NOW HISTORY
+>
+> This document asked the owner one question and kept `GAP-098` open on its second branch:
+> *"should `customize.blade.php`'s generated form controls move onto the design system — which
+> changes how all three themes' settings render for every merchant — or does the shell stay on the
+> host's Bootstrap now that its measured contrast failures are closed?"*
+>
+> **They moved.** The design-system share of the five shell views went from **50 of 568 class
+> tokens (8.8%)** to **273 of 383 (71.3%)**, measured with one tokeniser and read from `git show`
+> for the before; **no host COMPONENT class remains in any of the five**, asserted by an inverted
+> census. `store-syria-ds.css` is byte-unchanged; one additive, token-only sheet
+> (`public/css/store-syria-theme-editor.css`) carries the three things the design system genuinely
+> lacks. The shell is captured in **20 cells** — five screens × AR/EN × light/dark, 0 premise
+> failures, `APP_DEBUG=false` — in `evidence/p03-b02-theme-editor-shell/`, whose README is the
+> record.
+>
+> **§3's FIGURES ARE SUPERSEDED, NOT CORRECTED.** 544 / 46 / 8.5% was the right answer to the
+> question asked on 2026-11-26 with that census. Re-measured on 2026-11-30 with a tokeniser that
+> also reads the `'class' => '…'` form inside the `Form::` helper calls — which is how 23 of
+> `customize.blade.php`'s fields are rendered — the same "before" state reads 568 / 50 / 8.8%. The
+> 24-token difference is extraction, not drift, and the figures are left here as they were written
+> because a record edited to match the present cannot be used as evidence of anything — the rule
+> this document's own §2 applied to the M4 plan.
+>
+> **§3's THREE STALE PREMISES WERE RIGHT AND THE CONVERSION CONFIRMED THEM.** There were no tabs
+> and no modals to build. What the package really cost, which the plan never named, was a VERTICAL
+> rail (`.ss-tabs` is a horizontal strip with an underline) and a fixed-ratio media box — one small
+> additive sheet, not a roving-tabindex implementation.
+>
+> **AND §4's FIRST REASON — "it is not an accessibility repair" — TURNED OUT TO BE WRONG, for a
+> reason the 2026-11-26 run could not have seen.** With a fixture that has a published version AND
+> a publication-history row, the version panel builds a `Restore this version` control that
+> measures **3.45:1 light / 4.13:1 dark** against a 4.5:1 floor: a failure in BOTH themes, on two
+> surfaces, in all four combinations. The earlier fixture had a draft but no published version, so
+> that control was never built and measured as nothing. The harness run went from **10 findings in
+> 3 groups to 2** — the 2 being the excluded `D-25` sidebar item.
+>
+> **WHAT IS STILL THE OWNER'S:** human visual acceptance of a merchant-facing redesign. It has not
+> happened, nothing in the evidence directory records it, and it is not engineering's to give.
+
 `GAP-098` offers two branches: *"either move the editor shell onto the design system and capture it
 in four combinations with contrast checked, or record the shell as explicitly out of scope with an
 owner decision — and correct the M-document that overstates it."* This document takes neither

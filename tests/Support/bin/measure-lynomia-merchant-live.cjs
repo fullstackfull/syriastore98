@@ -58,7 +58,7 @@
  * usage:
  *   node tests/Support/bin/measure-lynomia-merchant-live.cjs \
  *        [--base http://127.0.0.1:8899] [--combos light-en,dark-en,light-ar,dark-ar]
- *        [--surfaces /lynomia/automation/commerce] [--shots <dir>]
+ *        [--surfaces /lynomia/automation/commerce] [--shots <dir>] [--dpr 2]
  *
  * exit 0 only when every premise held and no contrast floor was breached.
  */
@@ -79,6 +79,15 @@ const arg = (k, d) => { const i = argv.indexOf('--' + k); return i >= 0 ? argv[i
 
 const BASE = arg('base', 'http://127.0.0.1:8899');
 const SHOTS = arg('shots', null);
+
+/*
+ * `--dpr` (P03-B-02 / P03-E-03). The measurement is resolution-independent -- contrast is computed
+ * from `getComputedStyle`, not from pixels -- but a PNG a PERSON is asked to look at is not: at
+ * deviceScaleFactor 1 the admin's 14px body text is unreadable when the image is scaled to fit a
+ * page. DEFAULTS TO 1, so every invocation written before this flag existed produces byte-identical
+ * behaviour and the Lynomia evidence it was built for is not silently re-rendered.
+ */
+const DPR = Number(arg('dpr', '1')) || 1;
 
 /*
  * GAP-113 requires a capture to assert "the landed path AND the `h1`", so both are options rather
@@ -257,7 +266,7 @@ const SCAN = () => {
     console.log(`\n=== ${combo.name}  (theme=${combo.theme} dir=${combo.dir} lang=${combo.lang}) ===`);
     console.log('    state: ' + setState(combo));
 
-    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: 1 });
+    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: DPR });
     const page = await context.newPage();
 
     await page.goto(`${BASE}/login`, { waitUntil: 'domcontentloaded' });
@@ -361,6 +370,7 @@ const SCAN = () => {
 
   console.log('\n================ RESULT ================');
   console.log(`surfaces                ${SURFACES.length} (${SURFACES.map(s => s.uri).join(', ')})`);
+  console.log(`device pixel ratio      ${DPR}`);
   console.log(`combinations            ${COMBOS.length} (${COMBOS.map(c => c.name).join(', ')})`);
   console.log(`premise failures        ${premiseFailures}`);
   console.log(`contrast findings       ${totalFindings} in ${groups.size} groups`);
