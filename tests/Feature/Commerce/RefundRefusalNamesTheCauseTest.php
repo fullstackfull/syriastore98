@@ -106,6 +106,13 @@ class RefundRefusalNamesTheCauseTest extends SecurityTestCase
             'customer_id' => $owner->id, 'is_guest' => 0, 'delivered_status' => 1,
             'product_price' => 300, 'delivery_price' => 20, 'tax_price' => 0, 'coupon_price' => 0,
             'final_price' => 320, 'payment_type' => 'cod',
+            /* PAID, AND IT IS A PREMISE OF EVERY CASE HERE. `J39`-b (owner, 2026-11-30) adds a
+               FOURTH cause to the zero-ceiling branch -- nothing recorded as paid -- and it is
+               checked first, because it is the cause the other three sentences are most
+               confidently wrong about. An `Unpaid` fixture would therefore get the new sentence
+               and none of these cases would measure the cause it was written for. The order is
+               paid for; the total is what each case varies. */
+            'payment_status' => 'Paid',
             'product_json' => json_encode([[
                 'product_id' => 0, 'name' => 'Widget', 'variant_id' => 0,
                 'qty' => 3, 'final_price' => 300,

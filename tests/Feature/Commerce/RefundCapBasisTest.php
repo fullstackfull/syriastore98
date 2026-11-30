@@ -265,7 +265,7 @@ class RefundCapBasisTest extends SecurityTestCase
     {
         [, $store] = $this->makeTenant();
         $order = $this->makeOrder($store, [
-            'delivered_status' => 1, 'payment_type' => 'cod',
+            'delivered_status' => 1, 'payment_type' => 'cod', 'payment_status' => 'Paid',
             'product_price' => 500, 'delivery_price' => 20, 'tax_price' => 20,
             'coupon_price' => 0, 'final_price' => 540,
             'product_json' => 'not json at all',
@@ -422,13 +422,35 @@ class RefundCapBasisTest extends SecurityTestCase
         $this->assertSame('Refunded', $paid['status'],
             'THE CONTROL FOR THE WHOLE DECISION: a merchant refunding everything that came back, '
             . 'shipping included, must still be able to. A cap that refused this would be the '
-            . 'regression and not the fix. The figures are UNCHANGED by the tax ruling of '
-            . '2026-11-30 -- 520.00 was under the old ceiling and is under the new one -- so this '
-            . 'case is also the evidence that the ruling did not disturb a refund it does not '
-            . 'reach. The 540.00-exactly control is '
-            . 'RefundTaxEntitlementTest::test_a_full_order_refund_can_now_recover_the_tax_the_customer_paid.');
-        $this->assertSame(520.0, (float) $paid['amount']);
-        $this->assertFalse((bool) $paid['capped'], 'and it is not reported as capped');
+            . 'regression and not the fix.');
+
+        /*
+         * INVERTED BY THE OWNER'S `J39`-a OF 2026-11-30 (batch five), NOT DELETED.
+         *
+         * WHAT THIS PINNED: `amount` **520.00** for a posted 520.00, with the note *"The figures
+         * are UNCHANGED by the tax ruling of 2026-11-30 -- 520.00 was under the old ceiling and is
+         * under the new one -- so this case is also the evidence that the ruling did not disturb a
+         * refund it does not reach."*
+         *
+         * THAT SENTENCE IS THE FINDING. 520.00 is exactly what the refund screen posts on this
+         * fixture with the shipping box ticked, so "the ruling did not disturb it" was another way
+         * of saying the ruling did not reach any refund a client can actually request -- the
+         * ceiling moved and the figure did not. The owner's answer was *"Complete it: the figure
+         * must carry the tax"*, server-side, so the posted 520.00 now settles at **540.00** and
+         * the 20.00 of tax goes back to the customer.
+         *
+         * THE CONTROL SURVIVES IN A STRONGER FORM: the merchant's figure is not refused, not
+         * reduced, and not reported as capped -- it is COMPLETED, and the end-to-end case that
+         * drives the screen's own posted shape rather than a hand-written figure is
+         * `RefundSettlementCarriesTheTaxTest::test_the_figure_the_screen_posts_comes_back_with_the_tax_included`.
+         */
+        $this->assertSame(540.0, (float) $paid['amount'],
+            'J39-a: the server completes a whole-order refund with the recorded tax. This was '
+            . '520.00, which is what the screen posts and what the customer did NOT get back.');
+        $this->assertFalse((bool) $paid['capped'],
+            'and it is not reported as capped, because nothing was reduced');
+        $this->assertStringContainsString('tax', (string) $paid['message'],
+            'and the merchant is told why the payout is larger than the figure they pressed');
     }
 
     public function test_a_refund_on_an_order_with_no_counters_still_caps_at_the_order_total(): void
@@ -520,10 +542,17 @@ class RefundCapBasisTest extends SecurityTestCase
     |--------------------------------------------------------------------------
     */
 
+    /**
+     * RECORDED AS PAID since the owner's `J39`-b of 2026-11-30, which made
+     * `store_order_financials.paid_amount` the bound: `SecurityTestCase::makeOrder()` defaults to
+     * `payment_status = 'Unpaid'`, and an order with nothing collected on it now has NOTHING
+     * refundable -- the measured gap that ruling closes. The unpaid shape is driven deliberately
+     * in `RefundSettlementCarriesTheTaxTest` §B rather than by accident here.
+     */
     private function orderWithCounters(Store $store, array $lines): Order
     {
         return $this->makeOrder($store, [
-            'delivered_status' => 1, 'payment_type' => 'cod',
+            'delivered_status' => 1, 'payment_type' => 'cod', 'payment_status' => 'Paid',
             'product_price' => 500, 'delivery_price' => 20, 'tax_price' => 20,
             'coupon_price' => 0, 'final_price' => 540,
             'product_json' => json_encode($lines),
@@ -548,6 +577,8 @@ class RefundCapBasisTest extends SecurityTestCase
             'is_guest' => 0,
             'delivered_status' => 1,
             'payment_type' => 'cod',
+            /* PAID -- see orderWithCounters() for why this is now a premise and not a detail. */
+            'payment_status' => 'Paid',
             'product_price' => 500, 'delivery_price' => 20, 'tax_price' => 20,
             'coupon_price' => 0, 'final_price' => 540,
             'product_json' => json_encode([

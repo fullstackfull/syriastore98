@@ -422,6 +422,16 @@ class ReturnEntitlementAndRecordRetentionTest extends SecurityTestCase
             'is_guest' => 0,
             'delivered_status' => 1,
             'payment_type' => 'cod',
+            /* RECORDED AS PAID since the owner's `J39`-b of 2026-11-30, which made
+               `store_order_financials.paid_amount` the bound on a refund:
+               `SecurityTestCase::makeOrder()` defaults to `payment_status = 'Unpaid'`, and an order
+               with nothing collected on it now has NOTHING refundable -- the measured gap that
+               ruling closes (a delivered, Unpaid, cod order admitted its whole 540.00 total). The
+               cases below are about the RETENTION of the order's record and its money columns, not
+               about whether the customer paid, so the payment is recorded here; the unpaid shape is
+               driven deliberately, by name, in
+               `Tests\Feature\Commerce\RefundSettlementCarriesTheTaxTest` section B. */
+            'payment_status' => 'Paid',
             'product_price' => 500, 'delivery_price' => 20, 'tax_price' => 20,
             'coupon_price' => 0, 'final_price' => 540,
             'product_json' => json_encode([

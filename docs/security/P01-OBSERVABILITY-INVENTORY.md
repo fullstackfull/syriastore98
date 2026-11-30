@@ -45,7 +45,7 @@ entirely pre-existing third-party-integration failure reporting, `info` (22) and
 diagnostics; none of them is a security signal and enumerating them would bury the ones that are.
 
 
-### `critical` — 33 lines
+### `critical` — 35 lines
 > **[2026-11-01] THIS COUNT WAS STALE, AND NOT BY THIS CHANGE'S DOING.** It read **21** against a
 > table of **28** rows before F241 and F263 added two more; the `warning` heading read **166**
 > against **174**. The rows themselves were right — `SecurityLogInventoryTest` asserts the table
@@ -83,6 +83,8 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/CodCollectionService.php:187` | COD collection cannot be recorded: cod_collection_events has no table |
 | `app/Services/OrderEntitlementReversal.php:133` | Entitlement reversal failed; the order was still cancelled or refunded. |
 | `app/Services/OrderEntitlementReversal.php:256` | Entitlement reversal could not find the wallet named by the financial record. |
+| `app/Services/RefundIntegrityService.php:861` | Refund entitlement could not read what was paid; the order total stood in |
+| `app/Services/RefundIntegrityService.php:903` | Refund entitlement read the first of several financial records for one order |
 | `app/Services/PaymentService.php:232` | Insufficient stock on an order path that cannot refuse; order kept, stock oversold |
 | `app/Services/PaymentService.php:3368` | Order write failed and was rolled back; stock decrements were given back |
 | `app/Services/ProductStockService.php:146` | Stock decremented below zero on an order path that cannot refuse |
@@ -90,7 +92,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php:132` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php:207` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php:244` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 308 lines
+### `warning` — 311 lines
 > **[2026-11-26] 238 -> 259. TWENTY-ONE LINES THIS DOCUMENT'S OWN RATCHET COULD NOT SEE.** Not
 > twenty-one new log calls: twenty-one that have been in `app/` all along, invisible because their
 > message sits on the line *after* the call while the census matched one line at a time. The ratchet
@@ -278,13 +280,13 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/OrderController.php:2863` | Customer cancellation endpoint refused a status it does not serve |
 | `app/Http/Controllers/OrderController.php:3081` | Order assignment refused: the delivery boy is not in a store this caller owns |
 | `app/Http/Controllers/OrderController.php:442` | Manual order total did not match its components; the computed total was stored |
-| `app/Http/Controllers/OrderRefundController.php:1095` | Refund restock skipped a line with an unusable quantity |
-| `app/Http/Controllers/OrderRefundController.php:1111` | Refund restock clamped to the units the order lines lost |
-| `app/Http/Controllers/OrderRefundController.php:1820` | Refund settled but the order totals were left unchanged: product_json is unparseable |
+| `app/Http/Controllers/OrderRefundController.php:1143` | Refund restock skipped a line with an unusable quantity |
+| `app/Http/Controllers/OrderRefundController.php:1159` | Refund restock clamped to the units the order lines lost |
+| `app/Http/Controllers/OrderRefundController.php:1984` | Refund settled but the order totals were left unchanged: product_json is unparseable |
 | `app/Http/Controllers/OrderRefundController.php:277` | Refund transition refused: unrecognised current state |
 | `app/Http/Controllers/OrderRefundController.php:299` | Refund transition refused: illegal transition |
 | `app/Http/Controllers/OrderRefundController.php:348` | Refund restock withheld a line from sale: its recorded condition is not resellable |
-| `app/Http/Controllers/OrderRefundController.php:626` | Refund cancellation refused: the record does not match the order |
+| `app/Http/Controllers/OrderRefundController.php:674` | Refund cancellation refused: the record does not match the order |
 | `app/Http/Controllers/OtpIntegrationController.php:536` | OTP test refused: the provider address is not a permitted outbound host. |
 | `app/Http/Controllers/OtpIntegrationController.php:632` | OTP test refused: the provider address is not a permitted outbound host. |
 | `app/Http/Controllers/OtpIntegrationController.php:685` | OTP test failed with an exception. |
@@ -452,14 +454,17 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/ProductStockService.php:228` | Variant stock decrement rejected: insufficient stock |
 | `app/Services/ProductStockService.php:524` | Warehouse sourcing was not recorded for a stock decrement |
 | `app/Services/ProductStockService.php:568` | Could not flush the model cache after a stock change |
-| `app/Services/RefundIntegrityService.php:189` | Refund recorded as approved but NOT settled: no gateway refund was made |
-| `app/Services/RefundIntegrityService.php:289` | Refunds awaiting settlement could not be listed. |
-| `app/Services/RefundIntegrityService.php:490` | Refund entitlement fell back to the order total: the order carries no readable lines |
-| `app/Services/RefundIntegrityService.php:508` | Refund entitlement fell back to the order total: a line is not an array |
-| `app/Services/RefundIntegrityService.php:540` | Refund entitlement fell back to the order total: no line records what it lost |
-| `app/Services/RefundIntegrityService.php:586` | Refund entitlement was bounded by the total recorded for the order |
-| `app/Services/RefundIntegrityService.php:660` | Refund entitlement withheld the tax: the recorded tax is not a number |
-| `app/Services/RefundIntegrityService.php:679` | Refund entitlement withheld the tax: the order records no total to bound it by |
+| `app/Services/RefundIntegrityService.php:229` | Refund recorded as approved but NOT settled: no gateway refund was made |
+| `app/Services/RefundIntegrityService.php:329` | Refunds awaiting settlement could not be listed. |
+| `app/Services/RefundIntegrityService.php:573` | Refund entitlement fell back to the order total: the order carries no readable lines |
+| `app/Services/RefundIntegrityService.php:591` | Refund entitlement fell back to the order total: a line is not an array |
+| `app/Services/RefundIntegrityService.php:623` | Refund entitlement fell back to the order total: no line records what it lost |
+| `app/Services/RefundIntegrityService.php:738` | Refund entitlement is nil: the order records no payment to refund |
+| `app/Services/RefundIntegrityService.php:753` | Refund entitlement was bounded by the amount recorded as paid |
+| `app/Services/RefundIntegrityService.php:874` | Refund entitlement bounded by the order total: the order has no financial record |
+| `app/Services/RefundIntegrityService.php:916` | Refund entitlement bounded by the order total: the financial record states a payment but no amount |
+| `app/Services/RefundIntegrityService.php:1000` | Refund entitlement withheld the tax: the recorded tax is not a number |
+| `app/Services/RefundIntegrityService.php:1019` | Refund entitlement withheld the tax: the order records no total to bound it by |
 | `app/Services/RefundPolicy.php:171` | A store refund policy could not be read; the action was refused |
 | `app/Services/Reports/ScheduledReportRunner.php:197` | scheduled analytics report: stored recipient differs from the owner address; using the owner |
 | `app/Services/Reports/ScheduledReportRunner.php:247` | scheduled analytics report failed |
@@ -710,9 +715,11 @@ wallet reconciliation against `payments:reconcile`.
 
 ### The three rows added 2026-11-30 (the owner's `J39` TAX ruling), with their destination and reader
 
-`app/Services/RefundIntegrityService.php` — *Refund entitlement was bounded by the total recorded
-for the order.*, *Refund entitlement withheld the tax: the recorded tax is not a number.* and
-*Refund entitlement withheld the tax: the order records no total to bound it by.*
+`app/Services/RefundIntegrityService.php` — *Refund entitlement was bounded by the amount recorded
+as paid.* (RENAMED from *… by the total recorded for the order* on 2026-11-30 by the owner's `J39`-b,
+which changed WHICH figure bounds a refund — see the section below), *Refund entitlement withheld the
+tax: the recorded tax is not a number.* and *Refund entitlement withheld the tax: the order records
+no total to bound it by.*
 
 **Why they exist.** The owner extended `J39` on 2026-11-30: *"A full refund must include the
 applicable tax actually paid by the customer … Never refund more than the eligible amount actually
@@ -738,7 +745,12 @@ fallback lines above. *Not a number* should essentially never fire on production
 branch is measured UNREACHABLE there (§H.6 of
 `tests/Support/Security/bin/verify-refund-entitlement-cap-on-mysql.php`) and is reached only by an
 engine with type affinity, i.e. the suite's SQLite. If it ever does fire in production, the tax
-column holds something no order writer put there. *No total to bound it by* is the `GAP-294` shape
+column holds something no order writer put there. **AND UNTIL 2026-11-30 IT COULD NOT FIRE FROM THE
+LIVE CALLER ON ANY ENGINE**, which is a different fact and was corrected by the owner's `J39`-d:
+`Order::$casts` casts `tax_price` to float before `is_numeric()` sees it, so the only shape that
+reached the branch was a `DB::table()` stdClass — which this harness and the suite pass, and
+`RefundAmonut()` never does. The service now reads the raw stored attribute for a persisted model,
+so the line is reachable from the product; the ENGINE statement above is unchanged. *No total to bound it by* is the `GAP-294` shape
 — orders really do carry a NULL `final_price` — and it is the honest one to count: the tax is
 withheld because "never more than actually paid" cannot be checked against a charge that was never
 recorded, so a rising rate means taxed refunds are being under-paid for a data reason upstream.
@@ -748,6 +760,54 @@ recorded, so a rising rate means taxed refunds are being under-paid for a data r
 **Reader: the merchant's own operator, after the fact, not an alert** — `J42` again. Read when a
 merchant asks why a refund was reduced, or why a tax-inclusive order did not refund its tax.
 
+
+### The six rows added 2026-11-30 (the owner's `J39`-b, batch five), with their destination and reader
+
+`app/Services/RefundIntegrityService.php` — *Refund entitlement is nil: the order records no payment
+to refund.*, *Refund entitlement was bounded by the amount recorded as paid.* (the rename above),
+*Refund entitlement could not read what was paid; the order total stood in.*, *Refund entitlement
+bounded by the order total: the order has no financial record.*, *Refund entitlement read the first
+of several financial records for one order.* and *Refund entitlement bounded by the order total: the
+financial record states a payment but no amount.*
+
+**Why they exist.** The owner's `J39`-b of 2026-11-30 replaced `orders.final_price` with
+`store_order_financials.paid_amount` as the bound on a refund, after an independent financial review
+measured a delivered, `Unpaid`, `cod` order admitting a **540.00** refund against a `paid_amount` of
+**0.00**. The bound has FIVE outcomes and four of them are a decision the merchant cannot see: their
+refund was refused, or reduced, or bounded by a figure that is not the one the ruling names. Each
+line says which, with the order, the computed ceiling, the bound and its source.
+
+**`is nil` IS THE REFUSAL, and it is the one to count.** It fires when the ledger says nothing was
+ever collected, which is an ordinary state for a COD order nobody has marked paid — so it is
+`warning`, not `critical`, and a store whose every refund trips it is a store that is not recording
+its COD collections. That is a product fact somebody should know, and the merchant's own remedy
+(record the payment, then refund) is in the refusal they are shown.
+
+**The two `bounded by the order total` lines say the AUTHORITATIVE FIGURE WAS NOT AVAILABLE**, and
+they are deliberately fail-open: the ledger table's migration backfills nothing and its writer
+(`OrderObserver::created`) swallows its own failure, so "no row" means an order older than the table
+or one whose observer threw — refusing those would refuse a legitimate refund on a real, paid,
+historical order. Both are therefore worth COUNTING rather than alerting: a rising rate means
+refunds are being bounded by what an order is WORTH rather than by what arrived, which is the
+pre-ruling behaviour.
+
+**`could not read what was paid` and `read the first of several` are DEFENSIVE and are `critical`.**
+The first means the GATE F table is absent or unreadable — an unmigrated environment, where every
+refund refusing would be worse than the old bound. The second means two ledger rows exist for one
+order, which is enforced impossible three ways -- `createForOrder()`'s `$exists` guard, the
+migration's `uq_store_order_financial_order` UNIQUE index, and that same index in the measured
+production DDL -- so if it fires the schema is not the one this platform was measured on. The
+LOWEST id is used, because summing could add a duplicate's figure to the bound and that is the only
+direction that could over-refund.
+
+**One line is deliberately NOT in this inventory:** `Refund amount completed with the tax the
+customer paid`, in `settlementAmount()`, is `Log::info`. This census tracks `warning` and `critical`
+only, and the completion is also recorded in the audit row (`tax_added`), which is the durable
+record a reviewer wants.
+
+**Destination.** The default channel, as every other row in this inventory.
+
+**Reader: the merchant's own operator, after the fact, not an alert** — `J42` again.
 
 ### The row added 2026-11-24 (P06-2B review F9), with its destination and reader
 

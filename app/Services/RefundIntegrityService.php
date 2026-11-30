@@ -91,12 +91,52 @@ class RefundIntegrityService
      * second says those three added to MORE than the customer was charged and the charge is what
      * bound it. A merchant told the wrong one of those tries a figure that is refused again, which
      * is the GAP-316 failure mode, so they are separate values rather than one "capped" flag.
+     *
+     * `BASIS_NOTHING_PAID` is the owner's `J39`-b of 2026-11-30 and is the ONLY basis that is nil
+     * by construction: the ledger records that nothing was ever collected on the order, so there
+     * is nothing to refund at any figure. It is deliberately NOT `BASIS_AMOUNT_PAID` with a zero
+     * limit -- a merchant told "the amount was reduced to what you were paid" about an order that
+     * was never paid tries a smaller number and is refused identically, which is GAP-316 exactly.
      */
     public const BASIS_GOODS = 'returned_goods';
     public const BASIS_GOODS_AND_SHIPPING = 'returned_goods_and_shipping';
     public const BASIS_GOODS_SHIPPING_AND_TAX = 'returned_goods_shipping_and_tax';
     public const BASIS_AMOUNT_PAID = 'amount_actually_paid';
+    public const BASIS_NOTHING_PAID = 'nothing_recorded_as_paid';
     public const BASIS_ORDER_TOTAL = 'order_total';
+
+    /**
+     * WHICH FIGURE BOUNDED THE CEILING -- the owner's `J39`-b of 2026-11-30, verbatim: **"Clamp
+     * against what was actually paid."**
+     *
+     * Always populated, for the same reason `TAX_*` is: "the bound was 540.00" cannot be told apart
+     * from "there was no ledger row and the order's own total stood in for one", and those are
+     * opposite facts about how much evidence the platform has that any money arrived.
+     *
+     * `BOUND_PAID_AMOUNT` is the authoritative one: `store_order_financials.paid_amount`, which no
+     * refund path writes (asserted -- {@see amountActuallyPaid()} for the whole argument).
+     *
+     * THE OTHER THREE ARE THE SHAPES WITH NO SUCH FIGURE, and they are separated because the right
+     * answer differs for each. `BOUND_NOTHING_PAID` is a ledger row that says nothing arrived, and
+     * it refuses. The two `ORDER_TOTAL` values fall back to `orders.final_price` -- the bound that
+     * shipped before this ruling -- because refusing them would refuse legitimate refunds on
+     * orders older than the ledger table itself.
+     */
+    public const BOUND_PAID_AMOUNT = 'store_order_financials.paid_amount';
+    public const BOUND_NOTHING_PAID = 'store_order_financials.nothing_paid';
+    public const BOUND_ORDER_TOTAL = 'orders.final_price_no_financial_row';
+    public const BOUND_ORDER_TOTAL_SILENT = 'orders.final_price_ledger_records_no_amount';
+
+    /**
+     * Ledger states that mean money arrived, so a zero `paid_amount` beside one of them is a
+     * RECORDING gap rather than evidence that nothing was collected.
+     *
+     * Only reachable shape today: an order created `Paid` whose `final_price` was null or zero, so
+     * `createForOrder()` wrote `paid_amount = 0` beside `payment_status = 'paid'` (GAP-294 measured
+     * that such orders exist). Such a row must not refuse a refund on the strength of a figure its
+     * own writer could not compute, so it takes the historical fallback and says so.
+     */
+    public const LEDGER_STATES_THAT_RECORD_A_PAYMENT = ['paid', 'partially_paid'];
 
     /**
      * WHERE THE TAX ARM'S FIGURE CAME FROM, or the reason it was withheld.
@@ -436,23 +476,41 @@ class RefundIntegrityService
      *      exceeds the charge by the coupon. Nothing here prorates it (see below); the bound does
      *      the work.
      *
+     * WHAT THE BOUND IS NOW: `store_order_financials.paid_amount` — THE OWNER'S `J39`-b OF
+     * 2026-11-30, verbatim **"Clamp against what was actually paid."**
+     *
+     * THIS PARAGRAPH SAID THE OPPOSITE, AND IS INVERTED RATHER THAN DELETED. It said the ledger
+     * table was "deliberately not read here (a second, GATE F table and a new query on a money
+     * path)", so the bound was `orders.final_price`. The independent financial review the owner
+     * required measured what that costs: **a delivered, `Unpaid`, `cod` order admitted a 540.00
+     * refund while `paid_amount` was 0.00**, and NEITHER refund door read `payment_status`
+     * anywhere. `orders.final_price` is what the order is WORTH; it says nothing about what
+     * arrived, and the ruling's last sentence is about what arrived. The query is one indexed read
+     * of one row — {@see amountActuallyPaid()}, which owns the whole decision table, including the
+     * two shapes that keep the old bound. That is where the tension inside the ruling ("fail closed
+     * for an order with no financial row WITHOUT refusing legitimate refunds on historical ones")
+     * is actually resolved.
+     *
      * TWO BOUNDS RECORDED RATHER THAN FIXED, because each is a money decision or needs production
      * data:
      *
      *   * AN ORDER WITH NO RECORDED TOTAL GETS NO TAX. `GAP-294` measured that orders really do
      *     carry a NULL `final_price`. There is then nothing to bound the tax by, so it is WITHHELD
      *     and the goods-and-shipping ceiling is left exactly as it was — the null-permissive
-     *     direction, for the same reason as the fallback above.
-     *   * AN ALREADY-INFLATED `final_price` MAKES THE BOUND LOOSER THAN THE TRUTH. `GAP-261` /
-     *     `P4-F082` record that `product_return()` could drive `orders.final_price` UP by a flat
-     *     coupon's amount and that repairing such rows needs a production read.
-     *     `store_order_financials.customer_total` is an immutable snapshot of the original total and
-     *     `min(final_price, customer_total)` would close it; it is deliberately not read here (a
-     *     second, GATE F table and a new query on a money path), and the other query-free candidate
-     *     — `product_price + delivery + tax − coupon` — was measured to clamp a legitimate
-     *     2,500,000.56 ceiling down to 520.07 on the MySQL harness's own §C fixture, i.e. it
-     *     refuses real refunds when `product_price` is stale. Refusing a legitimate refund is the
-     *     failure direction the null-permissive posture exists to avoid.
+     *     direction, for the same reason as the fallback above. THE TAX ARM'S OWN CHECK STILL READS
+     *     `orders.final_price`, DELIBERATELY: it asks "does the order record a charge this tax
+     *     could have been part of", which is a question about the ORDER, while `paid_amount` asks
+     *     how much arrived. Routing the tax arm through the payment bound as well would make a
+     *     part-paid order withhold the tax AND clamp the sum — one bound applied twice. The sum is
+     *     bounded once, afterwards, where it belongs.
+     *   * AN ALREADY-INFLATED `final_price` MAKES THE HISTORICAL FALLBACK LOOSER THAN THE TRUTH.
+     *     `GAP-261` / `P4-F082` record that `product_return()` could drive `orders.final_price` UP
+     *     by a flat coupon's amount, and that repairing rows already written needs a production
+     *     read. For an order WITH a ledger row that is now CLOSED — `product_return()` cannot reach
+     *     `paid_amount` — but an order with NO row still takes the inflated figure as its bound.
+     *     The residual is narrowed to exactly the historical population rather than removed, and
+     *     `store_order_financials.customer_total` is still not read: `paid_amount` is the figure the
+     *     ruling names, and a second snapshot column would be a second thing to drift.
      *
      * A COUPON. The goods figure is the per-line value AFTER whatever the order's coupon already
      * took off those lines, because `refunded_value` is a difference of two stored line prices.
@@ -464,11 +522,13 @@ class RefundIntegrityService
      * capping, so `cappedRefundAmount()`'s own arithmetic, coercion and sign refusal are untouched.
      *
      * @param  \App\Models\Order|object $order  The order the refund is against.
-     * @return array{limit: float, basis: string, goods: float, shipping: float, tax: float, order_total: float, whole_order_returned: bool, tax_source: string, paid_ceiling_applied: bool}
+     * @return array{limit: float, basis: string, goods: float, shipping: float, tax: float, order_total: float, whole_order_returned: bool, tax_source: string, bound: string, bound_amount: float, paid_ceiling_applied: bool}
      */
     public function refundEntitlementLimit($order, string $site = __CLASS__): array
     {
         $orderTotal = $this->toAmount($order->final_price ?? null);
+
+        [$bound, $boundSource] = $this->amountActuallyPaid($order, $orderTotal, $site);
 
         $fallback = [
             'limit' => $orderTotal,
@@ -481,8 +541,31 @@ class RefundIntegrityService
             /* The fallback ceiling IS the order's recorded total, which already contains whatever
                tax was charged, so there is nothing for the tax arm to add to it. */
             'tax_source' => self::TAX_WITHHELD_ORDER_TOTAL_FALLBACK,
+            'bound' => $boundSource,
+            'bound_amount' => $bound,
             'paid_ceiling_applied' => false,
         ];
+
+        /*
+         * THE FALLBACK IS BOUNDED TOO, AND THAT IS THE HALF A REVIEWER FINDS FIRST.
+         *
+         * This fallback is null-permissive about the LINES -- an order whose `product_json` cannot
+         * be read, or whose lines record nothing, keeps the pre-J39 ceiling rather than being
+         * refused. It must NOT be null-permissive about the MONEY: if the bound applied only to the
+         * computed ceiling below, an unpaid order with unreadable lines would still admit its whole
+         * total, and a bound any shape can walk round is not a bound.
+         * `RefundSettlementCarriesTheTaxTest::test_the_order_total_fallback_is_bounded_by_what_was_paid_as_well`
+         * drives exactly that shape.
+         */
+        [$fallback['limit'], $fallback['basis'], $fallback['paid_ceiling_applied']] = $this->boundedByWhatWasPaid(
+            $fallback['limit'],
+            $fallback['basis'],
+            $bound,
+            $boundSource,
+            $order,
+            $site,
+            ['goods' => 0.0, 'shipping' => 0.0, 'tax' => 0.0, 'order_total' => $orderTotal]
+        );
 
         $lines = json_decode((string) ($order->product_json ?? ''), true);
 
@@ -569,39 +652,21 @@ class RefundIntegrityService
 
         /*
          * "NEVER REFUND MORE THAN THE ELIGIBLE AMOUNT ACTUALLY PAID" -- the ruling's own last
-         * sentence, enforced here against the order's OWN recorded total.
-         *
-         * `$orderTotal > 0` AND NOT `!== null`, for the reason the docblock gives: with no recorded
-         * total there is nothing to bound by, and clamping to 0.00 would make such a refund
-         * unpayable and hand the merchant GAP-316's confidently wrong sentence. The tax arm is
-         * withheld for that case instead, inside `taxActuallyPaid()`.
+         * sentence, enforced in ONE place for every arm, {@see boundedByWhatWasPaid()}.
          *
          * THE COMPONENTS ARE REPORTED AS COMPUTED. The clamp changes `limit` and `basis` and says
          * so through `paid_ceiling_applied`; it does NOT rewrite `goods`, `shipping` or `tax`,
          * because a clamp that edits its own inputs cannot be told from a different computation.
          */
-        $paidCeilingApplied = false;
-
-        if ($orderTotal > 0 && $limit > $orderTotal) {
-            Log::warning('Refund entitlement was bounded by the total recorded for the order', [
-                'site' => $site,
-                'order_id' => $order->id ?? null,
-                'computed_ceiling' => (string) $limit,
-                'order_total' => (string) $orderTotal,
-                'goods' => (string) $goods,
-                'shipping' => (string) $shipping,
-                'tax' => (string) $tax,
-                'reason' => 'The returned goods, the shipping charged and the recorded tax add to '
-                    . 'more than the order records the customer as having been charged. The known '
-                    . 'causes are inclusive tax pricing on a GUEST order (Cart::cart_list_cookie '
-                    . 'records the tax and does not add it to the charge; the signed-in cart does '
-                    . 'add it), an un-prorated coupon, and a total a prior return wrote down.',
-            ]);
-
-            $limit = $orderTotal;
-            $basis = self::BASIS_AMOUNT_PAID;
-            $paidCeilingApplied = true;
-        }
+        [$limit, $basis, $paidCeilingApplied] = $this->boundedByWhatWasPaid(
+            $limit,
+            $basis,
+            $bound,
+            $boundSource,
+            $order,
+            $site,
+            ['goods' => $goods, 'shipping' => $shipping, 'tax' => $tax, 'order_total' => $orderTotal]
+        );
 
         return [
             'limit' => $limit,
@@ -612,8 +677,269 @@ class RefundIntegrityService
             'order_total' => $orderTotal,
             'whole_order_returned' => $wholeOrderReturned,
             'tax_source' => $taxSource,
+            'bound' => $boundSource,
+            'bound_amount' => $bound,
             'paid_ceiling_applied' => $paidCeilingApplied,
         ];
+    }
+
+    /**
+     * THE BOUND, APPLIED: "never refund more than the eligible amount actually paid".
+     *
+     * One place, called by every arm of {@see refundEntitlementLimit()} including its
+     * null-permissive fallback, so there is no shape that escapes it.
+     *
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     * COMPARED IN CENTS, AND THE REASON IS A MEASUREMENT RATHER THAN A STYLE PREFERENCE
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     *
+     * This compared raw doubles. Over 40,000 CONSISTENT synthetic orders -- orders whose recorded
+     * total IS the exact decimal sum of their three components -- the raw comparison fired on
+     * **14.40%** of them (5,760), largest spurious reduction **9.095e-13**. No money moves at that
+     * size, and that is exactly what made it worth fixing rather than ignoring: each one wrote
+     * `cap_basis = amount_actually_paid` into `audit_logs` and emitted a warning naming three
+     * causes that applied to NONE of them -- and that warning is this control's only
+     * observability, so 14% noise is how a real clamp gets rubber-stamped. In cents the same
+     * 40,000 fire **0** times. Re-measured after the change, both ways.
+     * `RefundSettlementCarriesTheTaxTest::test_the_bound_does_not_fire_on_a_binary_representation_difference`
+     * pins one of the 5,760 (499.00 + 19.07 + 19.07 against a recorded 537.14).
+     *
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     * IT APPLIES TO A PARTIAL RETURN TOO, AND THAT IS DELIBERATE
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     *
+     * The ruling scopes the SHIPPING and TAX arms to the whole order coming back. It does not
+     * scope the bound, and the bound is on the AMOUNT rather than on the arms: a partial return
+     * whose returned goods are worth more than the customer paid is reachable (a prior return
+     * having written the total down is the ordinary way there), and such a refund is capped to
+     * what was paid. The docblocks and tests used to present this as whole-order-only;
+     * `RefundSettlementCarriesTheTaxTest::test_the_bound_applies_to_a_partial_return_too` pins it
+     * as intended behaviour.
+     *
+     * @param  array{goods: float, shipping: float, tax: float, order_total: float} $components
+     * @return array{0: float, 1: string, 2: bool} [limit, basis, the bound applied]
+     */
+    private function boundedByWhatWasPaid(
+        float $limit,
+        string $basis,
+        float $bound,
+        string $boundSource,
+        $order,
+        string $site,
+        array $components
+    ): array {
+        if ($boundSource === self::BOUND_NOTHING_PAID) {
+            /*
+             * THE FAIL-CLOSED HALF OF `J39`-b. The ledger has a row for this order and it records
+             * that nothing was ever collected, so there is no eligible amount and no figure is
+             * refundable. `BASIS_NOTHING_PAID` rather than `BASIS_AMOUNT_PAID` with a zero limit,
+             * so the caller can say WHY -- see that constant's own note.
+             */
+            Log::warning('Refund entitlement is nil: the order records no payment to refund', [
+                'site' => $site,
+                'order_id' => $order->id ?? null,
+                'computed_ceiling' => (string) $limit,
+                'order_total' => (string) $components['order_total'],
+                'reason' => 'store_order_financials records this order with nothing paid, and the '
+                    . 'owner ruling of 2026-11-30 bounds a refund by the amount actually paid. A '
+                    . 'delivered, Unpaid, cod order admitted its whole total before this bound '
+                    . 'existed. Recording the payment makes the refund available again.',
+            ]);
+
+            return [0.0, self::BASIS_NOTHING_PAID, true];
+        }
+
+        if ($bound > 0 && $this->cents($limit) > $this->cents($bound)) {
+            Log::warning('Refund entitlement was bounded by the amount recorded as paid', [
+                'site' => $site,
+                'order_id' => $order->id ?? null,
+                'computed_ceiling' => (string) $limit,
+                'bound' => $boundSource,
+                'bound_amount' => (string) $bound,
+                'order_total' => (string) $components['order_total'],
+                'goods' => (string) $components['goods'],
+                'shipping' => (string) $components['shipping'],
+                'tax' => (string) $components['tax'],
+                'reason' => 'The returned goods, the shipping charged and the recorded tax add to '
+                    . 'more than this order records as paid. The known causes are a part-paid '
+                    . 'order, inclusive tax pricing on a GUEST order (Cart::cart_list_cookie '
+                    . 'records the tax and does not add it to the charge; the signed-in cart does '
+                    . 'add it), an un-prorated coupon, and a total a prior return wrote down. '
+                    . 'Compared in cents, so a binary representation difference is not one of '
+                    . 'them.',
+            ]);
+
+            return [$bound, self::BASIS_AMOUNT_PAID, true];
+        }
+
+        return [$limit, $basis, false];
+    }
+
+    /**
+     * WHAT THE ORDER RECORDS AS ACTUALLY PAID, and which figure that came from.
+     *
+     * THE OWNER'S `J39`-b, 2026-11-30, verbatim: **"Clamp against what was actually paid."** The
+     * figure is `store_order_financials.paid_amount`, `decimal(15,2)` in the measured production
+     * DDL ({@see \App\Support\Database\GateFProductionSchema}) and in its own migration.
+     *
+     * WHY THAT COLUMN IS USABLE AS A BOUND -- three facts, each verified rather than assumed:
+     *
+     *   1. ONE FILE WRITES IT. `OrderFinancialService` and nothing else: `createForOrder()` behind
+     *      its own `$exists` guard (so one row per order), `markFinancialAsPaid()` when a payment
+     *      is confirmed, `markFinancialAsUnpaid()` when one is reversed. A census over every PHP
+     *      file under `app/`, keyed on the WRITE and not on the spelling, asserts it --
+     *      `RefundSettlementCarriesTheTaxTest::test_premise_no_refund_path_writes_the_paid_amount`.
+     *      (Keyed on the spelling it reported `StoreFinanceController` too, where the occurrence is
+     *      an `AuditLog::record()` field. CLAUDE.md records that census failure eight times.)
+     *   2. NO REFUND PATH WRITES IT. `OrderEntitlementReversal::reverse()` -- the one thing a
+     *      settled refund does to this table -- writes `payment_status` alone and deliberately
+     *      PRESERVES `paid_amount` and `paid_at` (P4-F124, its own docblock's principle 2). So the
+     *      bound cannot be moved by the workflow it bounds.
+     *   3. `product_return()` CANNOT REACH IT, which is what makes it tighter than
+     *      `orders.final_price` for the GAP-261 / P4-F082 inflation.
+     *
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     * THE DECISION TABLE, AND THE TENSION IN THE RULING IT RESOLVES
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     *
+     * The ruling requires BOTH "fail closed for an order with no financial row" and "without
+     * refusing legitimate refunds on historical ones". Those pull opposite ways, so each shape is
+     * decided on its own evidence:
+     *
+     *   | the row                          | bound                  | why                        |
+     *   |----------------------------------|------------------------|----------------------------|
+     *   | `paid_amount` > 0                | that figure            | the ruling, directly       |
+     *   | 0, state records a payment       | `orders.final_price`   | a RECORDING gap, not a nil |
+     *   | 0, state records no payment      | NOTHING is refundable  | the fail-closed half       |
+     *   | no row at all                    | `orders.final_price`   | historical; see below      |
+     *   | the table cannot be read         | `orders.final_price`   | unmigrated environment     |
+     *
+     * WHY "NO ROW" FALLS BACK RATHER THAN REFUSING, measured rather than assumed. The row is
+     * written by `OrderObserver::created` -> `createForOrder()` and by nothing else; the table's
+     * migration is dated 2026-11-02 and BACKFILLS NOTHING; and that observer SWALLOWS its own
+     * failure (P4-F032: a store with no wallet row lost the ledger entry permanently). So "no row"
+     * is not a tampering shape -- it is EVERY ORDER OLDER THAN THE TABLE, plus every order whose
+     * observer threw. Refusing those would refuse a legitimate refund on a real, paid, historical
+     * order, which is the failure direction the ruling's own second clause forbids. 20 of 20 orders
+     * written through the model DO get a row
+     * (`RefundSettlementCarriesTheTaxTest::test_premise_an_order_created_through_the_product_gets_a_financial_row`),
+     * so the fallback is not the ordinary path. It is LOGGED and REPORTED through `bound`, so a
+     * rising count is visible rather than silent.
+     *
+     * THE TENANT PREDICATE IS EXPLICIT. `store_order_financials` is a raw-query table and
+     * `null_tenant => 'open'` means no global scope would help even if it were a model, so the
+     * order's own `store_id` is in the WHERE -- CLAUDE.md's "never let the scope be your only
+     * tenant check". An order with no `store_id` matches no row and takes the fallback. So does an
+     * order whose financial row names a DIFFERENT store, which is a shape `OrderFinancialService`
+     * records as reachable ("an order and its financial row naming different stores"): such a
+     * refund is bounded by the order's own total rather than refused, because a data disagreement
+     * between two tables is not evidence that the customer paid nothing.
+     *
+     * A QUERY FAILURE IS CAUGHT, AND THAT IS NOT A SWALLOW. The table is a GATE F one; an
+     * environment where the migration has not run must not have every refund refused by a missing
+     * table, and the reversal tests already skip for exactly that reason. The exception is logged
+     * at `critical` and the historical fallback applies.
+     *
+     * @return array{0: float, 1: string}
+     */
+    private function amountActuallyPaid($order, float $orderTotal, string $site): array
+    {
+        $orderId = $order->id ?? null;
+        $storeId = $order->store_id ?? null;
+
+        if ($orderId === null || $storeId === null) {
+            return [$orderTotal, self::BOUND_ORDER_TOTAL];
+        }
+
+        try {
+            $rows = \Illuminate\Support\Facades\DB::table('store_order_financials')
+                ->where('order_id', $orderId)
+                ->where('store_id', $storeId)
+                ->orderBy('id')
+                ->get(['id', 'paid_amount', 'payment_status']);
+        } catch (\Throwable $e) {
+            Log::critical('Refund entitlement could not read what was paid; the order total stood in', [
+                'site' => $site,
+                'order_id' => $orderId,
+                'error' => $e->getMessage(),
+                'reason' => 'store_order_financials is a GATE F table. Refusing every refund in an '
+                    . 'environment where its migration has not run would be a worse failure than '
+                    . 'bounding by the order total, which is what shipped before this ruling.',
+            ]);
+
+            return [$orderTotal, self::BOUND_ORDER_TOTAL];
+        }
+
+        if ($rows->isEmpty()) {
+            Log::warning('Refund entitlement bounded by the order total: the order has no financial record', [
+                'site' => $site,
+                'order_id' => $orderId,
+                'order_total' => (string) $orderTotal,
+                'reason' => 'store_order_financials is written only by OrderObserver::created and '
+                    . 'its migration backfills nothing, so an order older than the table has no '
+                    . 'row. Refusing such a refund would refuse a legitimate historical one.',
+            ]);
+
+            return [$orderTotal, self::BOUND_ORDER_TOTAL];
+        }
+
+        $row = $rows->first();
+
+        /* `(float)` AND NOT `toAmount()`, deliberately: that helper logs *"Refund amount request
+           carried a sign and was refused"* for a value containing a minus, which is a true
+           sentence about a REQUEST and a false one about a ledger column. A negative figure here is
+           a data problem upstream; it floors at zero and is then decided by the row's own state
+           below, exactly as a zero is. */
+        $paid = max(0.0, (float) ($row->paid_amount ?? 0));
+
+        if ($rows->count() > 1) {
+            /* DEFENSIVE, AND MEASURED UNREACHABLE RATHER THAN ASSUMED SO: one row per order is
+               enforced three ways -- `createForOrder()`'s own `$exists` guard, the migration's
+               `$table->unique('order_id', 'uq_store_order_financial_order')`, and that same UNIQUE
+               KEY in the measured production DDL (`GateFProductionSchema`). A second row is
+               therefore a schema that is not this one, which is exactly when a bound must not be
+               computed from an assumption. The LOWEST id is used: summing could add a duplicate's
+               figure to the bound, and that is the only direction that could over-refund. */
+            Log::critical('Refund entitlement read the first of several financial records for one order', [
+                'site' => $site,
+                'order_id' => $orderId,
+                'rows' => $rows->count(),
+                'used' => (string) $paid,
+            ]);
+        }
+
+        if ($paid > 0) {
+            return [$paid, self::BOUND_PAID_AMOUNT];
+        }
+
+        if (in_array(strtolower(trim((string) ($row->payment_status ?? ''))), self::LEDGER_STATES_THAT_RECORD_A_PAYMENT, true)) {
+            Log::warning('Refund entitlement bounded by the order total: the financial record states a payment but no amount', [
+                'site' => $site,
+                'order_id' => $orderId,
+                'ledger_state' => (string) ($row->payment_status ?? ''),
+                'order_total' => (string) $orderTotal,
+                'reason' => 'GAP-294: an order created Paid with no recorded total gets '
+                    . 'paid_amount 0 beside payment_status paid. That is a recording gap in the '
+                    . 'writer, not evidence that nothing was collected, so it must not refuse the '
+                    . 'refund.',
+            ]);
+
+            return [$orderTotal, self::BOUND_ORDER_TOTAL_SILENT];
+        }
+
+        return [0.0, self::BOUND_NOTHING_PAID];
+    }
+
+    /**
+     * An amount as whole cents, for a comparison that is not an IEEE-754 artefact.
+     *
+     * `round()` BEFORE the integer cast, not `(int)` alone: `(int) (0.29 * 100)` is **28**, because
+     * the cast truncates toward zero. That would make the comparison wrong in the opposite,
+     * money-moving direction -- a real one-cent excess would stop being seen.
+     */
+    private function cents(float $amount): int
+    {
+        return (int) round($amount * 100);
     }
 
     /**
@@ -630,11 +956,25 @@ class RefundIntegrityService
      * about a money column and the second is indistinguishable from a zero-rated order. Here an
      * unreadable figure is withheld and SAID.
      *
+     * AND UNTIL THE OWNER'S `J39`-d OF 2026-11-30 THAT CLAIM WAS FALSE FOR THE LIVE CALLER, which
+     * is the correction this paragraph carries. `Order::$casts` declares `'tax_price' => 'float'`,
+     * so for a real `Order` the cast ran FIRST and `is_numeric()` was handed a float that is
+     * numeric by construction: measured on a persisted `Order`, a stored `'20.00abc'` GRANTED
+     * 20.00 with `tax_source = orders.tax_price`, while the same bytes through a `DB::table()`
+     * stdClass -- which the test and the MySQL harness pass, and the live caller never does --
+     * reported `recorded_tax_unreadable`. So the branch was dead where it mattered and alive only
+     * in its own evidence. {@see recordedTax()} now reads the RAW stored attribute for a persisted
+     * model, which makes the branch reachable from `RefundAmonut()` and is also the literal reading
+     * of "use the ORIGINAL RECORDED order amounts".
+     *
      * AN ENGINE DIFFERENCE, stated rather than assumed: production runs MySQL with
      * `'strict' => false`, which COERCES a non-numeric write into the double column, so a sloppy
      * write lands as a number there and this branch is not reached; SQLite's type affinity stores
      * the text and it is. Measured both ways by §H of
-     * `tests/Support/Security/bin/verify-refund-entitlement-cap-on-mysql.php`.
+     * `tests/Support/Security/bin/verify-refund-entitlement-cap-on-mysql.php`. That is a statement
+     * about the ENGINE and it is unchanged by the fix above: on MySQL the column holds a number
+     * whichever way it is read, so the branch stays unreachable THERE -- for a reason in the
+     * database rather than a reason in this class.
      *
      * A NON-POSITIVE RECORDED TAX CONTRIBUTES NOTHING in either direction. A negative one is a
      * data problem upstream, and letting it REDUCE the ceiling would be this method quietly making
@@ -644,7 +984,7 @@ class RefundIntegrityService
      */
     private function taxActuallyPaid($order, float $orderTotal, string $site): array
     {
-        $recorded = $order->tax_price ?? null;
+        $recorded = $this->recordedTax($order);
 
         if ($recorded === null || (is_string($recorded) && trim($recorded) === '')) {
             return [0.0, self::TAX_WITHHELD_NOT_RECORDED];
@@ -690,6 +1030,166 @@ class RefundIntegrityService
         }
 
         return [$tax, self::TAX_SOURCE_RECORDED];
+    }
+
+    /**
+     * THE TAX AS IT WAS RECORDED, before any cast had an opinion about it.
+     *
+     * `Order::$casts` carries `'tax_price' => 'float'`, so `$order->tax_price` on a real model is
+     * always numeric -- which silently disarmed {@see taxActuallyPaid()}'s `is_numeric()` guard for
+     * every live caller. The raw attribute is the figure the column actually holds.
+     *
+     * THREE GUARDS, each for a shape that exists:
+     *
+     *   * NOT A MODEL. The MySQL harness and several tests pass the engine's own `stdClass`
+     *     deliberately (`Order` is `Cachable`, and a model read can serve a pre-write row), and it
+     *     has no raw-attribute bag at all.
+     *   * NOT PERSISTED. `new Order(['tax_price' => 20])` has an EMPTY original bag, so
+     *     `getRawOriginal()` would answer null and withhold a tax that is plainly there. Measured.
+     *   * NOT LOADED. A model hydrated by a partial `select()` has no entry either, and null here
+     *     means "say nothing", not "withhold": the caller falls back to the attribute, which is the
+     *     behaviour that shipped.
+     *
+     * `getRawOriginal()` AND NOT `getAttributes()`: for a model whose `tax_price` a caller has
+     * changed in memory but not saved, the ORIGINAL is the recorded amount, and the ruling says to
+     * use the recorded amounts. `RefundAmonut()` does not touch the column before computing the
+     * ceiling, so the two agree there anyway.
+     *
+     * @param  \App\Models\Order|object $order
+     * @return mixed the stored value, or the cast attribute when there is no stored one
+     */
+    private function recordedTax($order)
+    {
+        if ($order instanceof \Illuminate\Database\Eloquent\Model && $order->exists) {
+            $raw = $order->getRawOriginal('tax_price');
+
+            if ($raw !== null) {
+                return $raw;
+            }
+        }
+
+        return $order->tax_price ?? null;
+    }
+
+    /**
+     * THE FIGURE THAT IS ACTUALLY PAID OUT -- the owner's `J39`-a of 2026-11-30, verbatim:
+     * **"Complete it: the figure must carry the tax."**
+     * =============================================================================================
+     *
+     * WHY THIS METHOD EXISTS AT ALL, which is the finding an independent financial review made
+     * after the first form of `J39`'s tax arm shipped. That change raised the CEILING from 520.00
+     * to 540.00 and changed nothing about what any client sends, so the requirement -- a FULL
+     * REFUND MUST INCLUDE THE TAX ACTUALLY PAID -- was not met. Measured end to end on the
+     * canonical order: the screen posts 520.00, the settlement stored 520.00, `capped = false`, and
+     * the tax did not come back. `resources/views/order/refund_details.blade.php` had ZERO
+     * occurrences of `tax` and ZERO editable `refund_amount` inputs -- it posts the TEXT of a
+     * rendered cell -- so a merchant could not cause the tax to be refunded even deliberately.
+     *
+     * SERVER-SIDE, AND THE RULING SAYS SO IN TERMS: *"rather than relying on a client to send it."*
+     * This is the one place every door shares and the one place no client can reach, which is why
+     * the arm is here and not in the view's script or in the controller.
+     *
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     * THE ARITHMETIC, AND WHAT EACH PART OF IT REFUSES
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     *
+     *     amount = min(capped(requested) + tax, ceiling)
+     *
+     *   * `cappedRefundAmount()` STILL DOES THE CAPPING AND IS UNTOUCHED, so the sign refusal, the
+     *     coercion and the `capped` flag all still describe the live primitive and its own tests
+     *     and MySQL harnesses still measure what runs.
+     *   * ONLY A POSITIVE REQUEST IS COMPLETED. A signed or unreadable request collapses to 0.00
+     *     and must STAY 0.00: completing it would turn a refusal into a tax-sized payout, which is
+     *     the one way this change could invent money.
+     *     `RefundSettlementCarriesTheTaxTest::test_a_signed_request_is_still_refused_and_does_not_become_a_tax_refund`.
+     *   * `min(..., ceiling)` IS WHAT MAKES DOUBLE-COUNTING UNREACHABLE. The ceiling already
+     *     contains the tax and is itself bounded by what was actually paid, so a client that posts
+     *     a figure already carrying the tax is not topped up past it. No client posts such a figure
+     *     today; `RefundTaxEntitlementTest` does, and the API could.
+     *   * THE COMPLETION IS WITHHELD WHEN THE CEILING WAS ITSELF BOUNDED, and this is the
+     *     subtlest rule here. `paid_ceiling_applied` means `goods + shipping + tax` came to MORE
+     *     than the order records as paid -- and this class's own `J39` analysis already says what
+     *     that signature means. On an INCLUSIVE-tax order (a guest basket, where
+     *     `Cart::cart_list_cookie()` records the tax and does NOT add it to the charge) the tax is
+     *     already inside the line prices, so *"the returned goods therefore already give it back,
+     *     and adding it on top would refund it twice"*; on a couponed order the lines are stored
+     *     PRE-coupon and already over-state what arrived. In both shapes the three components are
+     *     not a trustworthy decomposition of the charge, so topping a figure up from them would
+     *     invent money -- bounded money, but invented. MEASURED on the inclusive fixture (500.00
+     *     goods, 20.00 shipping, 20.00 recorded tax, 520.00 charged): a merchant who does not tick
+     *     the shipping box posts 500.00, and with this ungated the completion would raise it to
+     *     520.00 -- refunding the shipping they chose to keep, under the name of tax, which is the
+     *     `J1` family of decisions and not this one.
+     *     THE COST OF THE RULE, STATED: a part-paid EXCLUSIVE order is not completed either, so
+     *     its refund can fall short of the bound by the clamp's own margin. That is the
+     *     conservative direction, and it is not silent -- the clamp logs on exactly these orders
+     *     (*"Refund entitlement was bounded by the amount recorded as paid"*), so a withheld
+     *     completion is readable from the line that caused it rather than needing one of its own.
+     *   * `capped` IS NOT RAISED BY THE COMPLETION. It reports whether the MERCHANT'S OWN figure
+     *     was reduced. A merchant who asks for exactly their entitlement and is told "the amount
+     *     was reduced" gets GAP-316's confidently wrong sentence about a figure nobody reduced.
+     *   * `tax_added` IS REPORTED, because the server moved a money figure and an audit row that
+     *     cannot say by how much cannot tell a completion from a merchant who typed the larger
+     *     number.
+     *
+     * ROUNDED TO CENTS, which the ruling asks for in terms ("preserve ... rounding"): the sum of
+     * three columns is an IEEE-754 double, so without this a payout can carry a femto-cent tail
+     * into a money column -- harmless on MySQL's `decimal`, visible on SQLite, and meaningless to
+     * a merchant either way.
+     *
+     * NOT SCOPED TO AN OFFLINE PAYMENT TYPE. The figure is recorded for an online gateway too, as
+     * `Accept` -- approved, not settled -- and when a refund driver is finally written it must pay
+     * the amount the customer is owed rather than one short by the tax.
+     *
+     * @param  mixed $requested   whatever the client posted.
+     * @param  array $entitlement the ceiling, exactly as refundEntitlementLimit() returned it.
+     * @return array{amount: float, capped: bool, requested: float, limit: float, tax_added: float}
+     */
+    public function settlementAmount($requested, array $entitlement, string $site = __CLASS__): array
+    {
+        $limit = (float) ($entitlement['limit'] ?? 0.0);
+
+        $capped = $this->cappedRefundAmount($requested, $limit, $site);
+
+        $amount = $capped['amount'];
+        $taxAdded = 0.0;
+
+        /* THE SAME PREDICATE THE CEILING'S OWN TAX AND SHIPPING ARMS USE, read rather than
+           re-derived: the owner scoped the tax to the whole order coming back, and a second
+           derivation of "the whole order came back" is a second thing to drift. */
+        $wholeOrder = (bool) ($entitlement['whole_order_returned'] ?? false);
+        $tax = (float) ($entitlement['tax'] ?? 0.0);
+
+        /* The ceiling having been bounded by what was paid means the components do not decompose
+           the charge -- see the docblock. The figure is then left exactly as the merchant asked. */
+        $bounded = (bool) ($entitlement['paid_ceiling_applied'] ?? false);
+
+        if ($amount > 0 && $wholeOrder && $tax > 0 && ! $bounded) {
+            $completed = min($amount + $tax, $limit);
+            $taxAdded = max(0.0, $completed - $amount);
+            $amount = $completed;
+
+            if ($taxAdded > 0) {
+                Log::info('Refund amount completed with the tax the customer paid', [
+                    'site' => $site,
+                    'requested' => (string) $capped['amount'],
+                    'tax_added' => (string) $taxAdded,
+                    'amount' => (string) $amount,
+                    'tax_source' => (string) ($entitlement['tax_source'] ?? ''),
+                    'reason' => 'Owner ruling J39-a, 2026-11-30: a full refund must include the '
+                        . 'applicable tax actually paid, server-side rather than relying on a '
+                        . 'client to send it. The refund screen cannot express a tax figure.',
+                ]);
+            }
+        }
+
+        return [
+            'amount' => round($amount, 2),
+            'capped' => $capped['capped'],
+            'requested' => $capped['requested'],
+            'limit' => $limit,
+            'tax_added' => round($taxAdded, 2),
+        ];
     }
 
     /**

@@ -1156,14 +1156,56 @@ enforces the last sentence: the ceiling is bounded by the order's own recorded t
 inclusive-tax pricing on guest orders (`Cart::cart_list_cookie()` records the tax and does not add
 it to the charge, while `Api\ApiController::cart_list()` adds it unconditionally — both read) and an
 un-prorated coupon, and which is what makes a total a prior return wrote down the bound. Evidence:
-`tests/Feature/Commerce/RefundTaxEntitlementTest` (19 cases), the three INVERTED pins in
-`RefundCapBasisTest`, and §H / §I of the MySQL harness. **TWO BOUNDS RECORDED RATHER THAN FIXED:** an
+`tests/Feature/Commerce/RefundTaxEntitlementTest` (22 cases), the three INVERTED pins in
+`RefundCapBasisTest`, and §H / §I of the MySQL harness. (**That count read 19 until 2026-11-30, in
+this file and in the gap register, and the file had 22** — three cases arrived in a later commit that
+touched neither document, while that commit's own message quoted the rule that a duplicated figure is
+only safe if something checks it. All three counts are now asserted against the files themselves by
+`RefundSettlementCarriesTheTaxTest::test_the_documents_quote_the_real_case_counts`.) **TWO BOUNDS RECORDED RATHER THAN FIXED:** an
 order with **no** recorded total gets its goods-and-shipping ceiling but **no tax**, because there is
 nothing to bound the tax by (GAP-294 measured that such orders exist); and a `final_price` already
 INFLATED by GAP-261 / P4-F082 makes that bound looser than the truth —
 `store_order_financials.customer_total` is an immutable snapshot that would close it and is
 deliberately not read, since the query-free alternative was measured to clamp a legitimate
 2,500,000.56 ceiling down to 520.07 off a stale `product_price`, i.e. to refuse a real refund.
+
+**COMPLETED 2026-11-30 (batch five), AFTER THE INDEPENDENT REVIEW FOUND THE RULING WAS NOT MET.**
+The extension above moved the CEILING from 520.00 to 540.00 and nothing about what any client sends:
+measured end to end on the same fixture with the shipping box ticked, **the screen posts `$520.00`,
+the settlement stored 520.00, `capped = false`, and the tax did not come back** — and the test that
+looked like proof passed `'540'` straight to the handler, so it proved the ceiling ADMITS 540 rather
+than that a refund RECOVERS the tax. The owner's four answers are implemented:
+**(a)** `RefundIntegrityService::settlementAmount()` completes a positive request for a whole-order
+return with the recorded tax, SERVER-SIDE — `min(capped + tax, ceiling)`, so a partial return
+acquires nothing, a refused request stays refused and a figure that already carries the tax is not
+topped up twice. **AND NOT when the ceiling was itself bounded by what was paid**, which
+self-review found and which the slice's own earlier analysis already implied: that clamp is the
+signature of INCLUSIVE-tax pricing or an un-prorated coupon, where the goods already carry the tax,
+and completing from those components would have refunded the shipping a merchant chose to keep under
+the name of tax (measured on the inclusive fixture: 500.00 would have become 520.00). The cost is
+stated rather than hidden — a part-paid order is not completed either, so its refund can fall short
+of the bound by the clamp's margin. The posted 520.00 now settles and STORES **540.00**, the merchant is told the tax
+was added, the audit row records `tax_added`, and the screen renders a server-computed breakdown
+(goods / shipping / tax / most refundable) in Arabic and English — it named the tax nowhere before.
+**(b)** the bound is `store_order_financials.paid_amount`, not `orders.final_price`. A delivered,
+`Unpaid`, `cod` order admitted 540.00 against a `paid_amount` of 0.00; nothing is now refundable
+against it, with a refusal that names that cause rather than one of the three sentences that are
+false for it. An order with NO ledger row keeps the old bound, deliberately: the table's migration
+backfills nothing and its writer swallows its own failure, so "no row" means a historical order and
+refusing it would refuse a legitimate refund — which is the ruling's own second clause.
+**(c)** the settlement's recomputation no longer adds `tax_price` back on a whole-order return, so a
+fully refunded order's `final_price` is **20.00** (the shipping, which stays by the ruling's wording)
+where it was 40.00. That figure is read as revenue by `GrossMerchandiseValue`,
+`PlatformAnalyticsFigures`, `Customer::total_spend()`, `ActivityLog::totalspend()`,
+`TopSellersByRevenue`, `CustomerDataTable`, `OrderDataTable`, `OrderExport`, `CodCollectionService`
+and `ReportController`, each of which was counting the tax of an order the platform had refunded.
+**(d)** the bound compares CENTS (it fired on **14.40%** of 40,000 consistent synthetic orders,
+largest spurious reduction 9.095e-13, writing a false `cap_basis` into `audit_logs`; **0** after the
+fix), its application to a PARTIAL return is documented and pinned as deliberate, and
+`TAX_WITHHELD_UNREADABLE` is reachable from the live caller instead of only from the harness's
+`stdClass`. **`J39` remains PARTIALLY IMPLEMENTED until the further independent financial review of
+the new figure that the owner required has happened**; the engineering is done and the review is not
+this workstream's to sign.
 
 **THREE RESIDUALS OF THE IMPLEMENTATION, named rather than left to be found.** (1) **TAX WAS OUTSIDE
 THE CEILING — NO LONGER, see the 2026-11-30 extension above.** As first ruled: `orders.tax_price` is

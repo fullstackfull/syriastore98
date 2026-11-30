@@ -200,6 +200,11 @@ class RefundBelongsToTheOrderTest extends SecurityTestCase
             'product_order_id' => 'ORD-' . strtoupper(uniqid()),
             'delivered_status' => 1,
             'payment_type' => 'cod',
+            /* RECORDED AS PAID since the owner's `J39`-b of 2026-11-30: the refund ceiling is now
+               bounded by `store_order_financials.paid_amount`, so the positive control below --
+               "the door still pays out when the refund is the order's own" -- needs an order the
+               customer actually paid for. `makeOrder()` defaults to `Unpaid`. */
+            'payment_status' => 'Paid',
             'product_price' => $total, 'delivery_price' => 0, 'tax_price' => 0,
             'coupon_price' => 0, 'final_price' => $total,
             'product_json' => json_encode([

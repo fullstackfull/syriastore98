@@ -359,7 +359,7 @@ class RefundTaxEntitlementTest extends SecurityTestCase
     {
         [, $store] = $this->makeTenant();
         $order = $this->makeOrder($store, [
-            'delivered_status' => 1, 'payment_type' => 'cod',
+            'delivered_status' => 1, 'payment_type' => 'cod', 'payment_status' => 'Paid',
             'product_price' => 500, 'delivery_price' => 20, 'tax_price' => 0,
             'coupon_price' => 0, 'final_price' => 520,
             'product_json' => json_encode([
@@ -422,7 +422,7 @@ class RefundTaxEntitlementTest extends SecurityTestCase
 
         /* The INCLUSIVE signature: the tax is recorded, and the charge does not include it. */
         $order = $this->makeOrder($store, [
-            'delivered_status' => 1, 'payment_type' => 'cod',
+            'delivered_status' => 1, 'payment_type' => 'cod', 'payment_status' => 'Paid',
             'product_price' => 500, 'delivery_price' => 20, 'tax_price' => 20,
             'coupon_price' => 0, 'final_price' => 520,
             'product_json' => json_encode([
@@ -450,7 +450,7 @@ class RefundTaxEntitlementTest extends SecurityTestCase
         [, $store] = $this->makeTenant();
 
         $order = $this->makeOrder($store, [
-            'delivered_status' => 1, 'payment_type' => 'cod',
+            'delivered_status' => 1, 'payment_type' => 'cod', 'payment_status' => 'Paid',
             'product_price' => 500, 'delivery_price' => 20, 'tax_price' => 20,
             'coupon_price' => 50, 'final_price' => 490,
             'product_json' => json_encode([
@@ -468,7 +468,28 @@ class RefundTaxEntitlementTest extends SecurityTestCase
         $this->assertTrue($limit['paid_ceiling_applied']);
     }
 
-    public function test_a_total_a_prior_return_wrote_down_is_the_bound(): void
+    /**
+     * INVERTED BY THE OWNER'S `J39`-b OF 2026-11-30, NOT DELETED, and the method is renamed because
+     * its old name is now a false statement about what it measures.
+     *
+     * WHAT IT PINNED: *"THE CONDITION THE OWNER NAMED EXPLICITLY. The components still add to
+     * 540.00; the order's recorded total does not, and the smaller figure is the one a money
+     * ceiling must take."* -- `limit` **240.00**, basis `amount_actually_paid`, clamp applied.
+     *
+     * WHY THAT IS NOW THE WRONG ANSWER. The bound is no longer `orders.final_price`; it is
+     * `store_order_financials.paid_amount`, and the owner's sentence is *"never refund more than
+     * the eligible amount actually **paid**."* This customer paid 540.00 and `product_return()`
+     * has not given them a penny of it back: that method writes order columns and credits STOCK --
+     * read for this change, it contains no wallet, ledger or customer credit of any kind -- so the
+     * write-down records returned GOODS, not returned MONEY. The only door that moves money is
+     * `RefundAmonut()`, and `order_refund_request()` refuses a second refund row, so the 540.00
+     * ceiling is consumable exactly once.
+     *
+     * So the old bound REFUSED a legitimate refund of money the platform was holding, which is the
+     * failure direction `J39`-b exists to correct, and the new one admits it up to what arrived.
+     * The goods ceiling still limits what can be claimed; this is only about the bound.
+     */
+    public function test_a_total_a_prior_return_wrote_down_is_no_longer_the_bound(): void
     {
         [, $store] = $this->makeTenant();
 
@@ -481,14 +502,24 @@ class RefundTaxEntitlementTest extends SecurityTestCase
         DB::table('orders')->where('id', $order->id)->update(['final_price' => 240, 'return_price' => 300]);
         $raw = DB::table('orders')->where('id', $order->id)->first();
 
+        $this->assertSame(
+            540.0,
+            (float) DB::table('store_order_financials')->where('order_id', $order->id)->value('paid_amount'),
+            'PREMISE: the ledger still records 540.00 as collected, because no refund path writes '
+            . 'that column and `product_return()` cannot reach it either'
+        );
+
         $limit = app(RefundIntegrityService::class)->refundEntitlementLimit($raw);
 
-        $this->assertSame(240.0, $limit['limit'],
-            'THE CONDITION THE OWNER NAMED EXPLICITLY. The components still add to 540.00; the '
-            . 'order\'s recorded total does not, and the smaller figure is the one a money ceiling '
-            . 'must take.');
-        $this->assertSame(RefundIntegrityService::BASIS_AMOUNT_PAID, $limit['basis']);
-        $this->assertTrue($limit['paid_ceiling_applied']);
+        $this->assertSame(540.0, $limit['limit'],
+            'the bound is what was PAID, and 540.00 was paid. The written-down total is what the '
+            . 'order is now worth, which is a different fact.');
+        $this->assertSame(RefundIntegrityService::BASIS_GOODS_SHIPPING_AND_TAX, $limit['basis'],
+            'and the basis is the computed one, because nothing bound it');
+        $this->assertFalse($limit['paid_ceiling_applied']);
+        $this->assertSame(RefundIntegrityService::BOUND_PAID_AMOUNT, $limit['bound'],
+            'and the ceiling says WHICH figure bounded it, so this disposition is readable from '
+            . 'the audit row rather than only from this test');
     }
 
     public function test_an_order_with_no_recorded_total_withholds_the_tax_and_leaves_the_goods_ceiling_alone(): void
@@ -803,7 +834,7 @@ class RefundTaxEntitlementTest extends SecurityTestCase
 
         foreach ($cases as $label => [$tax, $coupon, $total, $lines]) {
             $order = $this->makeOrder($store, [
-                'delivered_status' => 1, 'payment_type' => 'cod',
+                'delivered_status' => 1, 'payment_type' => 'cod', 'payment_status' => 'Paid',
                 'product_price' => 500, 'delivery_price' => 20, 'tax_price' => $tax,
                 'coupon_price' => $coupon, 'final_price' => $total,
                 'product_json' => is_string($lines) ? $lines : json_encode($lines),
@@ -865,11 +896,20 @@ class RefundTaxEntitlementTest extends SecurityTestCase
     |--------------------------------------------------------------------------
     */
 
-    /** The 540.00 shape every refund test in this tree uses: 500 goods + 20 delivery + 20 tax. */
+    /**
+     * The 540.00 shape every refund test in this tree uses: 500 goods + 20 delivery + 20 tax.
+     *
+     * RECORDED AS PAID since the owner's `J39`-b of 2026-11-30. `SecurityTestCase::makeOrder()`
+     * defaults to `payment_status = 'Unpaid'`, which now means `store_order_financials.paid_amount`
+     * is 0.00 and NOTHING is refundable -- the measured gap that ruling closes (a delivered,
+     * `Unpaid`, `cod` order admitted 540.00). A refund fixture that was never paid for cannot
+     * measure a refund, so the payment is recorded here and the UNPAID shape is driven
+     * deliberately, by name, in `RefundSettlementCarriesTheTaxTest` §B.
+     */
     private function orderWithCounters(Store $store, array $lines): Order
     {
         return $this->makeOrder($store, [
-            'delivered_status' => 1, 'payment_type' => 'cod',
+            'delivered_status' => 1, 'payment_type' => 'cod', 'payment_status' => 'Paid',
             'product_price' => 500, 'delivery_price' => 20, 'tax_price' => 20,
             'coupon_price' => 0, 'final_price' => 540,
             'product_json' => json_encode($lines),
@@ -894,6 +934,9 @@ class RefundTaxEntitlementTest extends SecurityTestCase
             'is_guest' => 0,
             'delivered_status' => 1,
             'payment_type' => 'cod',
+            /* PAID, for the reason orderWithCounters() gives: since J39-b the bound is
+               `store_order_financials.paid_amount`, and an unpaid order has nothing to refund. */
+            'payment_status' => 'Paid',
             'product_price' => 500, 'delivery_price' => 20, 'tax_price' => 20,
             'coupon_price' => 0, 'final_price' => 540,
             'product_json' => json_encode([
