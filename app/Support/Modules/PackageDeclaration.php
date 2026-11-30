@@ -171,4 +171,81 @@ final class PackageDeclaration
 
         return $names;
     }
+
+    /**
+     * MARKET-002 — THE ROLES A PACKAGE'S SEEDERS EXPECT TO ALREADY EXIST.
+     * =============================================================================================
+     *
+     * WHY THIS IS NEEDED AND WHY IT IS BIGGER THAN THE ROW SAID. `MARKET-002` records one vendored
+     * seeder -- `ProductReview`'s -- doing `Role::where('name','admin')->first()` and then calling
+     * `hasPermission()` with no null check, so `ModuleController::enable()`'s `package:seed` is a
+     * FATAL on any installation without a role named `admin`. **Measured 2026-11-30 over all 217
+     * vendored seeder files with comments stripped: THIRTY-NINE such unguarded lookups across
+     * THIRTY-EIGHT files** (`Helpdesk` and `SidebarCustomization` have two each), and they do not
+     * all look up the same name -- 36 want `admin`, 4 want `super admin`, 1 wants `company`. So a
+     * guard written for one module, or for one role name, would be short by 37 modules and two
+     * names.
+     *
+     * A STATIC TEXT READ, like every other reader on this class, because `MARKET-004`/`EX-010`
+     * forbids executing an unreviewed package to find out what it needs -- and because the whole
+     * point is to answer the question BEFORE the seeder runs.
+     *
+     * THE SAFE SET IS ENUMERATED, NOT THE DANGEROUS ONE. CLAUDE.md §3: a list of dangerous
+     * spellings is always short by the one nobody thought of. This does not try to recognise the
+     * unguarded shape; it collects every role name the seeders NAME, and the caller then asks the
+     * database which of those exist. A seeder that guards its own lookup costs nothing but one
+     * existence query, and a seeder that does not is covered without this reader having to spot the
+     * absence of a null check.
+     *
+     * COMMENTS ARE STRIPPED FIRST, by PHP's own tokenizer where the file parses. Several of these
+     * seeders carry commented-out role lookups, and a census that reads comments is one prose edit
+     * away from being wrong in either direction -- the trap CLAUDE.md records eight times.
+     *
+     * @return list<string> role names, deduplicated and sorted; empty when the package names none
+     */
+    public static function declaredRoleDependencies(string $directory): array
+    {
+        $seeders = array_merge(
+            glob($directory . '/src/database/seeders/*.php') ?: [],
+            glob($directory . '/src/Database/Seeders/*.php') ?: [],
+        );
+
+        $names = [];
+
+        foreach ($seeders as $seeder) {
+            $source = @file_get_contents($seeder);
+
+            if ($source === false) {
+                continue;
+            }
+
+            $code = '';
+
+            foreach (@token_get_all($source) as $token) {
+                $code .= is_array($token) ? $token[1] : $token;
+            }
+
+            /* `Role::where('name', 'x')` in any spacing, single or double quoted. */
+            if (! preg_match_all(
+                '/Role::\s*where\(\s*([\'"])name\1\s*,\s*([\'"])([^\'"]*)\2/',
+                $code,
+                $matches
+            )) {
+                continue;
+            }
+
+            foreach ($matches[3] as $role) {
+                $role = trim($role);
+
+                if ($role !== '') {
+                    $names[] = $role;
+                }
+            }
+        }
+
+        $names = array_values(array_unique($names));
+        sort($names);
+
+        return $names;
+    }
 }

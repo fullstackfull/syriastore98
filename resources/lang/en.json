@@ -5492,5 +5492,8 @@
     "That request can no longer be consented to.": "That request can no longer be consented to.",
     "That access has already ended.": "That access has already ended.",
     "That answer could not be recorded. Please reload this page and try again.": "That answer could not be recorded. Please reload this page and try again.",
-    "The ledger and the order records are kept in different currencies for this period, so the two could not be compared. Neither record is wrong and nothing has been converted.": "The ledger and the order records are kept in different currencies for this period, so the two could not be compared. Neither record is wrong and nothing has been converted."
+    "The ledger and the order records are kept in different currencies for this period, so the two could not be compared. Neither record is wrong and nothing has been converted.": "The ledger and the order records are kept in different currencies for this period, so the two could not be compared. Neither record is wrong and nothing has been converted.",
+    "That module could not be prepared. Its name is not one this platform recognises.": "That module could not be prepared. Its name is not one this platform recognises.",
+    "This module could not be enabled: its installer expects the role :roles to already exist on this platform, and it does not. Nothing has been changed. Create the role, or ask whoever administers this platform to, and try again.": "This module could not be enabled: its installer expects the role :roles to already exist on this platform, and it does not. Nothing has been changed. Create the role, or ask whoever administers this platform to, and try again.",
+    "This module could not be enabled: its installer failed. Nothing further has been changed. The details are in the platform log.": "This module could not be enabled: its installer failed. Nothing further has been changed. The details are in the platform log."
 }
