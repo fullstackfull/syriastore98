@@ -188,6 +188,41 @@ MUTATIONS = [
     ),
 
     # =============================================================================================
+    # J21 — THE FOURTH WRITER, WHICH NO J21 GATE COVERS AND NOTHING WAS WATCHING
+    # =============================================================================================
+    #
+    # `DashboardController::updateStatus` (`api/admin/orders/update-status`) reaches
+    # `delivered_status = 3` with `return_status = 1` through a NUMBER, so no vocabulary rule
+    # applies to it at all. It needs no J21 gate -- a `DeliveryBoy` cannot get past the two
+    # guard-shaped checks in front of it -- and `J21CourierReturnRefusedTest`'s docblock says so in
+    # prose, "measured rather than assumed". NOTHING IN THE SUITE EXECUTED IT, which is the shape
+    # this project pays for: a true claim that nothing re-checks. The two below pin it, and they
+    # exist to establish WHICH of the two layers is the operative one, because that is what a later
+    # reader needs and what the prose did not say.
+    Mutation(
+        name='J21/14 the numeric door resolves a store for the DRIVER (the plausible "the driver '
+             'app needs a store context" edit)',
+        path=DASH,
+        old="""        $storeId = getCurrentStore();
+
+        if (empty($storeId)) {""",
+        new="""        $storeId = getCurrentStore() ?: optional(auth('deliveryboy')->user())->store_id;
+
+        if (empty($storeId)) {""",
+        test_file='tests/Feature/Security/J21CourierReturnDoorCensusTest.php',
+        filter='test_the_numeric_status_door_refuses_a_driver_before_its_return_arm',
+    ),
+    Mutation(
+        name='J21/15 the numeric door drops its non-`User` test (the second layer alone)',
+        path=DASH,
+        old="""        if (! $actor instanceof \\App\\Models\\User
+            || ! \\Illuminate\\Support\\Facades\\Gate::forUser($actor)->allows('updateStatus', $order)) {""",
+        new="""        if (! \\Illuminate\\Support\\Facades\\Gate::forUser($actor)->allows('updateStatus', $order)) {""",
+        test_file='tests/Feature/Security/J21CourierReturnDoorCensusTest.php',
+        filter='test_the_numeric_status_door_refuses_a_driver_before_its_return_arm',
+    ),
+
+    # =============================================================================================
     # P2.5-K-04 — the policy's two limbs
     # =============================================================================================
     Mutation(
