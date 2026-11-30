@@ -10,6 +10,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
+use Tests\Support\StripsSourceComments;
 
 /**
  * GAP-389 — THE RELAY CHECKOUT TOOK A PAID ORDER FOR A CHANNEL THE STORE HAD NEVER ENABLED.
@@ -102,6 +103,7 @@ use Illuminate\Support\Facades\Route;
 class RelayChannelOrderGateTest extends SecurityTestCase
 {
     use RefreshDatabase;
+    use StripsSourceComments;
 
     private const OPENING_STOCK = 50;
     private const UNIT_PRICE = 100.00;
@@ -915,6 +917,431 @@ class RelayChannelOrderGateTest extends SecurityTestCase
         $this->assertEquals(self::UNIT_PRICE, $this->walletBalanceOf($store));
     }
 
+    // =============================================================================================
+    //  DOOR 4 — THE STOREFRONT API's OWN ORDER WRITER, `api/{slug}/place-order`
+    // =============================================================================================
+
+    /**
+     * ONE HANDLER, TWO URIS — keyed on `getActionName()`, for the same reason as the two premises
+     * above: a census keyed on a uri word or a `Route::post` line has missed the live surface four
+     * times in this repository.
+     *
+     * BOTH ROUTES MATTER AND THE GATE IS ONE LINE FOR BOTH. `place-order-guest` is the SAME method,
+     * and a `-guest` suffix does not make a route public — both declarations carry `custom.auth`,
+     * which refuses a missing bearer token before the handler runs. The suffix means "the handler
+     * has an `auth('customers')` fallback", and on this handler that fallback is already gone
+     * (`resolveStoreCustomer()` plus a 401). `test_place_order_refuses_on_the_guest_uri_too`
+     * drives the second uri, because "one line covers both" is a claim about routing that is cheap
+     * to assert and expensive to be wrong about.
+     */
+    public function test_premise_exactly_two_named_routes_reach_the_storefront_api_order_writer(): void
+    {
+        $found = [];
+
+        foreach (Route::getRoutes()->getRoutes() as $route) {
+            if ($route->getActionName() === 'App\Http\Controllers\Api\ApiController@place_order') {
+                $found[$route->uri()] = $route->gatherMiddleware();
+            }
+        }
+
+        $this->assertSame(
+            ['api/{slug}/place-order', 'api/{slug}/place-order-guest'],
+            array_keys($found),
+            'the storefront API order writer is reachable by a different set of uris than the gate '
+            . 'was measured against, so a drive below may be missing a door entirely'
+        );
+
+        foreach ($found as $uri => $middleware) {
+            $this->assertContains('custom.auth', $middleware,
+                'premise: ' . $uri . ' lost `custom.auth`, so it is now anonymous and the cases '
+                . 'below — which all present a token — stop describing the live surface');
+        }
+    }
+
+    /**
+     * THE CLASSIFICATION, FROM THE SOURCE: THIS WRITER ASSERTS AN UNPAID STATUS AND DERIVES
+     * NOTHING, WHICH IS WHY DOOR 4 IS A **STOCK** FINDING AND NOT A MONEY ONE.
+     *
+     * Doors 1 to 3 reach `Paid` because their `payment_type` is handed to
+     * `PaymentVerificationService::resolveOrderPaymentStatus` — `whatsapp` is in that service's
+     * `OFFLINE_PAYMENT_TYPES` ("settles off-platform by arrangement, so record Paid at once"), and
+     * recording Paid is what credits the merchant's wallet. `place_order` never asks: it writes the
+     * literal `Unpaid`. Its sibling in the SAME controller, `ordersave()`, DOES ask — so this is a
+     * difference between two methods one file apart, not a property of the controller, and that is
+     * exactly why it had to be measured rather than assumed from the door's address.
+     *
+     * ASSERTED BECAUSE THE SEVERITY DEPENDS ON IT. If a later change wires this writer to the
+     * resolver — which `P1-ORD-02` and the `I15` carve-out both touch — door 4 silently becomes a
+     * money door, and the right response is to re-read the finding, not to discover it in
+     * production. This case reddens and says so.
+     *
+     * COMMENT-STRIPPED AND SCOPED TO THE METHOD'S OWN BODY. A census over the whole 11,000-line
+     * file would answer "does this string exist anywhere", and the prose a few lines above — which
+     * names the resolver on purpose — would satisfy it. `sourceWithoutComments()` plus a slice
+     * between the two `public function` lines is the instrument.
+     */
+    public function test_premise_place_order_asserts_an_unpaid_status_and_consults_no_resolver(): void
+    {
+        $body = $this->placeOrderBodyWithoutComments();
+
+        $this->assertSame(1, substr_count($body, "payment_status = 'Unpaid'"),
+            'place_order() no longer writes exactly one literal Unpaid status. If it now DERIVES '
+            . 'the status, door 4 has become a money path as well as a stock path and the GAP-389 '
+            . 'row\'s severity for this writer must be re-read');
+        $this->assertSame(0, substr_count($body, 'resolveOrderPaymentStatus'),
+            'place_order() now consults the payment-status resolver, so `whatsapp` can reach Paid '
+            . 'here and credit the merchant\'s wallet — re-read the GAP-389 row for this writer');
+
+        /* THE OTHER HALF, so the slice above cannot be passing because it read the wrong method:
+           `ordersave()` — the writer one method away that DOES derive — must still contain the
+           call this one must not. A premise that only asserts an absence is satisfied by an empty
+           string. */
+        $this->assertStringContainsString('resolveOrderPaymentStatus', $this->orderSaveBodyWithoutComments(),
+            'premise: ordersave() no longer derives its payment status either, so the contrast '
+            . 'this classification rests on is gone and the slice helper may be reading nothing');
+    }
+
+    /**
+     * AND THE SAME CLASSIFICATION, DRIVEN RATHER THAN READ — IN BOTH DIRECTIONS.
+     *
+     * Switching the channel ON changes nothing about the money on this door: the order is still
+     * born `Unpaid`, `store_order_financials` still records an `unpaid` row with `paid_amount` 0
+     * and a null `paid_at`, the wallet is still 0.00 and there is still no `order_paid` credit.
+     * That is the measurement behind "the money limb is absent and the stock limb is live", and it
+     * is asserted on the ENABLED store deliberately — a reading taken only on the refused request
+     * would be explained by the refusal rather than by the writer.
+     */
+    public function test_premise_an_enabled_relay_place_order_still_moves_no_money(): void
+    {
+        [$store, $customer, $product, $shippingId] = $this->apiCheckout();
+
+        $this->enableRelayChannel($store, 'whatsapp');
+
+        $response = $this->postPlaceOrder($store, $customer, $shippingId, 'whatsapp');
+
+        $this->assertSame(1, (int) $response->json('status'),
+            'premise: an enabled store\'s relay place-order did not complete. Body: '
+            . substr((string) $response->getContent(), 0, 400));
+
+        $order = DB::table('orders')->where('store_id', $store->id)->first();
+
+        $this->assertNotNull($order);
+        $this->assertSame('whatsapp', (string) $order->payment_type);
+        $this->assertSame('Unpaid', (string) $order->payment_status,
+            'place_order() derived a paid status for a relay checkout, so door 4 is a MONEY door '
+            . 'as well as a stock door and the finding\'s severity must be re-read');
+
+        $financial = DB::table('store_order_financials')->where('store_id', $store->id)->first();
+
+        $this->assertNotNull($financial,
+            'premise: no financial row at all, so "no PAID financial row" below would hold for the '
+            . 'wrong reason — every order writes one of these');
+        $this->assertSame('unpaid', (string) $financial->payment_status);
+        $this->assertEquals(0, (float) $financial->paid_amount);
+        $this->assertNull($financial->paid_at);
+        $this->assertEquals(0.00, $this->walletBalanceOf($store),
+            'the merchant\'s wallet was credited by place_order(), which the literal Unpaid write '
+            . 'says cannot happen');
+        $this->assertSame(0, $this->orderPaidCreditsOf($store));
+
+        /* AND THE STOCK DID MOVE, which is the limb that is live. Without this the case above
+           could be read as "this handler does nothing at all". */
+        $this->assertSame(self::OPENING_STOCK - 2, $this->stockOf($product));
+    }
+
+    /**
+     * DOOR 4, THE FINDING: A SHOPPER DECREMENTED A MERCHANT'S INVENTORY THROUGH A CHANNEL THAT
+     * MERCHANT HAD NEVER ENABLED.
+     *
+     * MEASURED on the tree that had already closed doors 1, 2 and 3 — `payment_type => whatsapp`
+     * on a store with no `is_whatsapp_enabled` row: HTTP 200 `{status: 1}`, an order written,
+     * `products.product_stock` 50 → 48, and a phantom order sitting in the merchant's list for a
+     * channel through which no money will ever arrive.
+     */
+    public function test_place_order_takes_no_stock_for_a_relay_channel_the_store_never_enabled(): void
+    {
+        [$store, $customer, $product, $shippingId] = $this->apiCheckout();
+
+        $response = $this->postPlaceOrder($store, $customer, $shippingId, 'whatsapp');
+
+        $this->assertPlaceOrderRefusal($response);
+        $this->assertNothingWasSold($store, $product);
+
+        /* THE BASKET SURVIVES THE REFUSAL. `place_order` DELETES the cart rows as it decrements,
+           so "nothing was sold" and "the shopper still has their basket" are two different
+           questions and only the second one says the gate ran before the loop. */
+        $this->assertSame(1, (int) DB::table('carts')
+            ->where('store_id', $store->id)->where('customer_id', $customer->id)->count(),
+            'the refusal emptied the shopper\'s basket, so the gate is running inside or below '
+            . 'the stock loop that deletes each line as it decrements it');
+    }
+
+    /** Telegram too, so door 4 is not closed against one spelling only. */
+    public function test_place_order_refuses_the_other_relay_channel_as_well(): void
+    {
+        [$store, $customer, $product, $shippingId] = $this->apiCheckout();
+
+        $response = $this->postPlaceOrder($store, $customer, $shippingId, 'telegram');
+
+        $this->assertPlaceOrderRefusal($response);
+        $this->assertNothingWasSold($store, $product);
+    }
+
+    /**
+     * THE SECOND URI, DRIVEN. One rule on one validator covers both declarations because they are
+     * the same method — asserted rather than reasoned, because "both routes point at one handler"
+     * is a claim about `routes/api.php` and a later re-declaration would silently split them
+     * (a later declaration REPLACES an earlier one for the same method+uri and drops its
+     * middleware with it).
+     */
+    public function test_place_order_refuses_on_the_guest_uri_too(): void
+    {
+        [$store, $customer, $product, $shippingId] = $this->apiCheckout();
+
+        $response = $this->postPlaceOrder($store, $customer, $shippingId, 'whatsapp', 'place-order-guest');
+
+        $this->assertPlaceOrderRefusal($response);
+        $this->assertNothingWasSold($store, $product);
+    }
+
+    /**
+     * THE FLAG IS THE LITERAL `on`, HERE TOO. The settings writer stores whatever the screen posts
+     * and rows predate every rule, so `off`, `1`, `true` and `''` all exist in the wild — three of
+     * which `!empty()` would admit.
+     */
+    public function test_place_order_is_refused_when_the_flag_is_not_the_literal_on(): void
+    {
+        foreach (['off', '1', 'true', ''] as $stored) {
+            [$store, $customer, $product, $shippingId] = $this->apiCheckout();
+
+            $this->enableRelayChannel($store, 'whatsapp', $stored);
+
+            $response = $this->postPlaceOrder($store, $customer, $shippingId, 'whatsapp');
+
+            $this->assertPlaceOrderRefusal($response, 'stored flag ' . var_export($stored, true));
+            $this->assertNothingWasSold($store, $product);
+        }
+    }
+
+    /**
+     * A `store_id` IN THE BODY DOES NOT CHOOSE THE FLAG. A tenant predicate built from
+     * caller-supplied input is not a tenant check — it only compares the caller's own two values,
+     * which is the shape of four separate defects recorded in `CLAUDE.md`.
+     *
+     * MEASURED on the unfixed tree: posting store B's id while checking out on store A's slug
+     * wrote store A's order regardless, because nothing read a flag at all. The gate must read the
+     * store the ROUTE resolved — which on this handler is also the store the order lands on,
+     * `$order->store_id = $store->id`, asserted below so the two cannot drift apart.
+     */
+    public function test_a_store_id_posted_on_place_order_does_not_choose_the_flag(): void
+    {
+        [$enabled] = $this->apiCheckout();
+        $this->enableRelayChannel($enabled, 'whatsapp');
+
+        [$store, $customer, $product, $shippingId] = $this->apiCheckout();
+
+        $this->assertNotSame((int) $enabled->id, (int) $store->id,
+            'premise: the two fixture stores are the same row, so a body-supplied store id could '
+            . 'not possibly choose a different flag and this case would pass vacuously');
+
+        $response = $this->postPlaceOrder($store, $customer, $shippingId, 'whatsapp', 'place-order', [
+            'store_id' => $enabled->id,
+        ]);
+
+        $this->assertPlaceOrderRefusal($response);
+        $this->assertNothingWasSold($store, $product);
+        $this->assertSame(0, (int) DB::table('orders')->where('store_id', $enabled->id)->count(),
+            'the order landed on the store whose id the BODY named');
+    }
+
+    /** And the mirror: one store's enabled channel does not open another's. */
+    public function test_one_stores_enabled_place_order_channel_does_not_open_anothers(): void
+    {
+        [$enabled] = $this->apiCheckout();
+        $this->enableRelayChannel($enabled, 'whatsapp');
+
+        [$store, $customer, $product, $shippingId] = $this->apiCheckout();
+
+        $response = $this->postPlaceOrder($store, $customer, $shippingId, 'whatsapp');
+
+        $this->assertPlaceOrderRefusal($response);
+        $this->assertNothingWasSold($store, $product);
+    }
+
+    /**
+     * AN ARRAY-SHAPED `slug` DOES NOT DEFEAT THE GATE AND DOES NOT CRASH IT — the `GAP-214`
+     * file-part shape.
+     *
+     * `Request::all()` is `array_replace_recursive($this->input(), $this->allFiles())`, so a
+     * multipart FILE part named like a field REPLACES that field for every reader of
+     * `$request->field`. MEASURED here, and the answer is that this handler is structurally immune
+     * to it on `slug`: `place_order(Request $request, $slug = '')` takes the slug as a METHOD
+     * ARGUMENT, i.e. the route parameter, which a body key cannot change — the opposite of
+     * `$request->slug`, and the distinction the tenancy skill exists to make. The case is kept
+     * because that immunity is a property of the signature, and a refactor to `$request->slug`
+     * would hand the store the gate reads to the caller.
+     *
+     * A FILE PART NAMED `payment_type` IS MEASURED IN THE SAME DRIVE. `RelayChannel::canonicalise()`
+     * answers null for anything that is not a string, so the rule passes it through — and what the
+     * writer then stores is `SplFileInfo::__toString()`, the upload's temp path, which is not a
+     * relay spelling and reaches no relay behaviour. Asserted, because "it passes the gate" is only
+     * safe if what it passes through to is not the channel.
+     */
+    public function test_an_array_shaped_slug_or_payment_type_cannot_reach_the_place_order_relay_channel(): void
+    {
+        [$store, $customer, $product, $shippingId] = $this->apiCheckout();
+
+        $response = $this->withHeaders([
+            'Authorization' => 'Bearer ' . $customer->createToken('gap389')->plainTextToken,
+            'Accept' => 'application/json',
+        ])->post('/api/' . $store->slug . '/place-order', [
+            'customer_id' => $customer->id,
+            'billing_info' => $this->apiBilling(),
+            'payment_type' => 'whatsapp',
+            'method_id' => $shippingId,
+            'slug' => \Illuminate\Http\UploadedFile::fake()->create('slug.txt', 1),
+        ]);
+
+        $this->assertPlaceOrderRefusal($response, 'file-part slug');
+        $this->assertNothingWasSold($store, $product);
+
+        /* The other half: a file part named `payment_type` is not a relay spelling. */
+        [$store2, $customer2, $product2, $shippingId2] = $this->apiCheckout();
+
+        $response2 = $this->withHeaders([
+            'Authorization' => 'Bearer ' . $customer2->createToken('gap389')->plainTextToken,
+            'Accept' => 'application/json',
+        ])->post('/api/' . $store2->slug . '/place-order', [
+            'customer_id' => $customer2->id,
+            'billing_info' => $this->apiBilling(),
+            'method_id' => $shippingId2,
+            'payment_type' => \Illuminate\Http\UploadedFile::fake()->create('whatsapp', 1),
+        ]);
+
+        $this->assertNotSame(500, $response2->getStatusCode(),
+            'a file part named payment_type crashed the gate. Body: '
+            . substr((string) $response2->getContent(), 0, 300));
+
+        $stored = DB::table('orders')->where('store_id', $store2->id)->value('payment_type');
+
+        if ($stored !== null) {
+            $this->assertNotSame('whatsapp', (string) $stored,
+                'a multipart file part named payment_type reached orders.payment_type as the relay '
+                . 'spelling, so the gate judged one value and the writer stored another');
+        }
+    }
+
+    /**
+     * A REFUSAL CONSUMES NO STOCK, NO BASKET AND NO INTAKE CLAIM — AND THE SAME SHOPPER COMPLETES
+     * THE MOMENT THE MERCHANT SWITCHES THE CHANNEL ON.
+     *
+     * That is a property of WHERE the gate sits. `place_order` takes a 120-second intake claim
+     * (`ClaimsCheckoutIntake`) immediately above the stock loop, keyed on the store, the customer,
+     * the basket's own cart row ids AND the payment type — so a gate placed below it would refuse
+     * the order and then answer every retry for the next two minutes with "This order is already
+     * being placed", with no order to show for it. That is a measured defect shape on this very
+     * handler (`F276`: the first version of the claim swept fifteen field refusals inside it and
+     * "my guard had made their own checkout unusable, with no attacker involved").
+     *
+     * The gate is attached to this handler's REQUEST VALIDATOR, which is its first refusal of all
+     * — above the 401, above the basket read, above the claim and above the loop. Both halves are
+     * asserted: no `storefront_intake:` key is left behind, and the retry writes the order.
+     */
+    public function test_a_refused_place_order_consumes_neither_the_intake_claim_nor_the_stock(): void
+    {
+        [$store, $customer, $product, $shippingId] = $this->apiCheckout();
+
+        $this->assertPlaceOrderRefusal(
+            $this->postPlaceOrder($store, $customer, $shippingId, 'whatsapp')
+        );
+        $this->assertNothingWasSold($store, $product);
+
+        $this->assertSame([], $this->intakeClaimKeys(),
+            'the refusal left a storefront intake claim behind, so the gate is running BELOW the '
+            . 'claim and this shopper\'s retry is refused as a duplicate for 120 seconds — with no '
+            . 'order to hand back. Keys: ' . implode(', ', $this->intakeClaimKeys()));
+
+        $this->enableRelayChannel($store, 'whatsapp');
+
+        $retry = $this->postPlaceOrder($store, $customer, $shippingId, 'whatsapp');
+
+        $this->assertSame(1, (int) $retry->json('status'),
+            'the retry was refused after the merchant enabled the channel, so the first refusal '
+            . 'consumed the intake claim or the basket. Body: '
+            . substr((string) $retry->getContent(), 0, 400));
+        $this->assertSame(1, (int) DB::table('orders')->where('store_id', $store->id)->count());
+        $this->assertSame(self::OPENING_STOCK - 2, $this->stockOf($product));
+    }
+
+    /**
+     * THE ACCEPTANCE CONDITION: AN ENABLED STORE SELLS EXACTLY AS BEFORE — ON A STORE WHOSE ID IS
+     * NOBODY ELSE'S.
+     *
+     * The plain fixture produces merchant 1 / store 1, so "the route's store", "store 1" and "its
+     * owner's user id" are ONE number and a gate reading `$store->created_by` instead of
+     * `$store->id` would pass for a fixture reason. Four such mutants survived a measured door test
+     * in this repository for exactly that; `PlatformUploaderDoorsTest::aStoreWhoseIdIsNobodyElses()`
+     * is the precedent and the premise is asserted below rather than hoped for.
+     */
+    public function test_place_order_still_takes_a_relay_order_for_an_enabled_store(): void
+    {
+        [$store, $customer, $product, $shippingId] = $this->apiCheckoutOnAStoreWhoseIdIsNobodyElses();
+
+        $this->enableRelayChannel($store, 'whatsapp');
+
+        $response = $this->postPlaceOrder($store, $customer, $shippingId, 'whatsapp');
+
+        $this->assertSame(1, (int) $response->json('status'),
+            'place-order refused an enabled store\'s relay order, which is the control that stops '
+            . 'a store selling — the failure this project names worst. Body: '
+            . substr((string) $response->getContent(), 0, 400));
+
+        $order = DB::table('orders')->where('store_id', $store->id)->first();
+
+        $this->assertNotNull($order);
+        $this->assertSame('whatsapp', (string) $order->payment_type);
+        $this->assertSame((int) $store->id, (int) $order->store_id,
+            'the order did not land on the store the gate judged');
+        $this->assertSame(self::OPENING_STOCK - 2, $this->stockOf($product));
+    }
+
+    /** Telegram too, so the acceptance condition is not proved against one spelling only. */
+    public function test_place_order_still_takes_a_telegram_relay_order_for_an_enabled_store(): void
+    {
+        [$store, $customer, $product, $shippingId] = $this->apiCheckout();
+
+        $this->enableRelayChannel($store, 'telegram');
+
+        $response = $this->postPlaceOrder($store, $customer, $shippingId, 'telegram');
+
+        $this->assertSame(1, (int) $response->json('status'),
+            'Body: ' . substr((string) $response->getContent(), 0, 400));
+        $this->assertSame('telegram', (string) DB::table('orders')
+            ->where('store_id', $store->id)->value('payment_type'));
+        $this->assertSame(self::OPENING_STOCK - 2, $this->stockOf($product));
+    }
+
+    /**
+     * AND THE GATE IS NOT A WIDENING OF `place-order`'s VALIDATION. A `cod` checkout on a store
+     * with no payment-method rows at all is the ordinary storefront journey and must be untouched:
+     * `RelayChannel::canonicalise()` answers null for `cod`, `stripe`, `payu` and the other
+     * forty-nine spellings, and the rule then passes before it reads any flag.
+     */
+    public function test_place_order_still_takes_an_ordinary_cod_checkout(): void
+    {
+        foreach (['cod', 'stripe', 'bank_transfer'] as $type) {
+            [$store, $customer, $product, $shippingId] = $this->apiCheckout();
+
+            $response = $this->postPlaceOrder($store, $customer, $shippingId, $type);
+
+            $this->assertSame(1, (int) $response->json('status'),
+                'an ordinary ' . $type . ' checkout was refused, so the channel gate has widened '
+                . 'into every payment type. Body: ' . substr((string) $response->getContent(), 0, 400));
+            $this->assertSame(1, (int) DB::table('orders')->where('store_id', $store->id)->count());
+            $this->assertSame(self::OPENING_STOCK - 2, $this->stockOf($product));
+        }
+    }
+
     // ================================================================================ assertions
 
     /**
@@ -1235,4 +1662,207 @@ class RelayChannelOrderGateTest extends SecurityTestCase
 
         return [$store, $customer, $product, $shippingId];
     }
+
+    // ========================================================================== door 4 assertions
+
+    /**
+     * DOOR 4's REFUSAL, KEYED ON ITS REASON — because on this door the status code separates
+     * nothing at all.
+     *
+     * `ApiResponser::error()` answers HTTP **200** with `{status: 0}`, and `place_order`'s SUCCESS
+     * is HTTP 200 as well. Worse, this method holds about a dozen other HTTP-200 refusals —
+     * `Store not found.`, `Cart is empty.`, `Your cart contains an invalid quantity.`,
+     * `Product not found .`, `Please fill proper product json field .`, the duplicate-intake
+     * message and the request validator's own first message — every one of which would satisfy a
+     * case that asked only "was it refused". `RelayChannel::DISABLED_REFUSAL` is a constant
+     * precisely so a reworded sentence cannot make this assertion vacuous.
+     *
+     * NOT A 401, AND THIS DOOR COULD NOT PRODUCE ONE. The refusal travels through the handler's
+     * existing validator envelope, so it is the same HTTP 200 `{status: 0}` as every other
+     * validation message; the only 401 in the method is `resolveStoreCustomer()`'s. Asserted
+     * rather than reasoned, because the shipped admin Flutter app force-logs-out on any 401.
+     */
+    private function assertPlaceOrderRefusal($response, string $context = ''): void
+    {
+        $body = (string) $response->getContent();
+        $where = $context === '' ? '' : ' [' . $context . ']';
+
+        $this->assertNotSame(401, $response->getStatusCode(),
+            'the place-order refusal answered 401' . $where . ', which the shipped Flutter app '
+            . 'turns into a forced logout. Body: ' . substr($body, 0, 300));
+        $this->assertNotSame(404, $response->getStatusCode(),
+            'the route does not exist' . $where . ', so every row assertion below would hold for '
+            . 'the wrong reason');
+        $this->assertNotSame(500, $response->getStatusCode(),
+            'the handler crashed rather than refusing' . $where . ', and "the row did not change" '
+            . 'holds either way. Body: ' . substr($body, 0, 400));
+        $this->assertSame(200, $response->getStatusCode(),
+            'the refusal changed shape' . $where . '. Every other refusal in this method answers '
+            . 'HTTP 200 with {status: 0}. Body: ' . substr($body, 0, 300));
+
+        $this->assertSame(0, (int) $response->json('status'),
+            'place-order answered with its success envelope' . $where . '. Body: '
+            . substr($body, 0, 400));
+        $this->assertStringContainsString(RelayChannel::DISABLED_REFUSAL, $body,
+            'place-order was refused for a different reason than the gate under test' . $where
+            . ' — a dozen other refusals in this method share this exact status and envelope, so '
+            . 'without the message this case cannot tell the gate from a fixture fault. Body: '
+            . substr($body, 0, 400));
+    }
+
+    // ============================================================================ door 4 fixture
+
+    /** @return array<int, string> every live `storefront_intake:` claim in the array cache store */
+    private function intakeClaimKeys(): array
+    {
+        $store = Cache::store()->getStore();
+
+        if (! $store instanceof \Illuminate\Cache\ArrayStore) {
+            /* Not a silent skip: the claim assertion is the whole point of the case that calls
+               this, and a different cache store would make it read clean for the wrong reason. */
+            $this->fail('the cache store is ' . get_class($store) . ', not the ArrayStore this '
+                . 'helper reads — the intake-claim assertion cannot be made and must not pass');
+        }
+
+        $property = new \ReflectionProperty(\Illuminate\Cache\ArrayStore::class, 'storage');
+        $property->setAccessible(true);
+
+        return array_values(array_filter(
+            array_keys((array) $property->getValue($store)),
+            static fn ($key) => str_contains((string) $key, 'storefront_intake:')
+        ));
+    }
+
+    /**
+     * `place_order`'s own body, comments removed.
+     *
+     * SLICED TO THE METHOD, not read from the file. `ApiController.php` is eleven thousand lines
+     * and holds two order writers whose payment-status handling is the opposite of each other, so
+     * a census over the whole file answers a different question — and the prose a few lines above
+     * the assertion names the resolver on purpose, which is how a comment-reading census has been
+     * satisfied by prose eight times in this repository.
+     */
+    private function placeOrderBodyWithoutComments(): string
+    {
+        return $this->apiControllerMethodBody('place_order');
+    }
+
+    private function orderSaveBodyWithoutComments(): string
+    {
+        return $this->apiControllerMethodBody('ordersave');
+    }
+
+    private function apiControllerMethodBody(string $method): string
+    {
+        $source = $this->sourceWithoutComments('app/Http/Controllers/Api/ApiController.php');
+        $lines = explode("\n", $source);
+
+        $start = null;
+        $end = null;
+
+        foreach ($lines as $i => $line) {
+            if (preg_match('/^\s*public function ' . preg_quote($method, '/') . '\s*\(/', $line) === 1) {
+                $start = $i;
+                continue;
+            }
+
+            if ($start !== null && preg_match('/^\s*(public|private|protected) function \w+\s*\(/', $line) === 1) {
+                $end = $i;
+                break;
+            }
+        }
+
+        $this->assertNotNull($start,
+            'ApiController::' . $method . '() was not found in the comment-stripped source, so '
+            . 'every assertion over this slice would hold against an empty string');
+
+        $body = implode("\n", array_slice($lines, $start, ($end ?? count($lines)) - $start));
+
+        /* ANTI-VACUITY. A slice that reads one line, or the whole file, is the failure mode this
+           helper exists to avoid, and both read as success for an absence assertion. */
+        $this->assertGreaterThan(200, substr_count($body, "\n"),
+            'the ApiController::' . $method . '() slice is only '
+            . substr_count($body, "\n") . ' lines, which is not this method');
+        $this->assertLessThan(2000, substr_count($body, "\n"),
+            'the ApiController::' . $method . '() slice ran past the end of the method, so it is a '
+            . 'census of the file and not of the handler');
+
+        return $body;
+    }
+
+    /**
+     * The authenticated storefront checkout, on a store whose id is neither 1 nor its own owner's.
+     *
+     * Two throwaway merchants and one throwaway store first, so the three numbers that the plain
+     * fixture collapses into one — the store's id, its owner's user id, and 1 — are separate. The
+     * precedent is `PlatformUploaderDoorsTest::aStoreWhoseIdIsNobodyElses()`, where four
+     * wrong-identifier mutants survived a measured door test because all three were the same
+     * number.
+     *
+     * @return array{0: \App\Models\Store, 1: Customer, 2: Product, 3: int}
+     */
+    private function apiCheckoutOnAStoreWhoseIdIsNobodyElses(): array
+    {
+        $filler = $this->makeMerchant();
+        $this->makeStore($filler);
+        $this->makeMerchant();
+
+        $checkout = $this->apiCheckout();
+        $store = $checkout[0];
+
+        $this->assertNotSame(1, (int) $store->id,
+            'premise: the store under test is store 1, so a gate reading a hardcoded 1 would pass');
+        $this->assertNotSame((int) $store->created_by, (int) $store->id,
+            'premise: the store\'s id equals its owner\'s user id, so a gate reading '
+            . '$store->created_by instead of $store->id would pass for a fixture reason');
+
+        return $checkout;
+    }
+
+    /**
+     * `POST api/{slug}/place-order` as a signed-in shopper of that store.
+     *
+     * The token is a CUSTOMER's, which is the principal the finding was measured with: this
+     * handler derives its subject from `resolveStoreCustomer()`, so a merchant's or driver's token
+     * — which `custom.auth` admits with `auth('customers')` null — is refused 401 before the gate.
+     * That is asserted separately in `ApiStorefrontPrincipalTest`; here the point is that an
+     * ORDINARY, entitled shopper could take the stock.
+     */
+    private function postPlaceOrder(
+        $store,
+        Customer $customer,
+        int $shippingId,
+        string $paymentType,
+        string $uri = 'place-order',
+        array $extra = []
+    ) {
+        return $this->withHeaders([
+            'Authorization' => 'Bearer ' . $customer->createToken('gap389')->plainTextToken,
+        ])->postJson('/api/' . $store->slug . '/' . $uri, array_merge([
+            'customer_id' => $customer->id,
+            'billing_info' => $this->apiBilling(),
+            'payment_type' => $paymentType,
+            'method_id' => $shippingId,
+        ], $extra));
+    }
+
+    /**
+     * IDS, NOT NAMES. `order_billing_details`'s six geography columns are strings joined to
+     * `countries.id` / `states.id` / `cities.id` (P1-ORD-15), and `relayTenant()` seeds exactly
+     * these three rows — so a name here would make the handler INSERT a city named after a number
+     * and the drive would stop describing an ordinary checkout.
+     */
+    private function apiBilling(): array
+    {
+        return [
+            'firstname' => 'A', 'lastname' => 'B', 'email' => 'gap389door4@example.test',
+            'billing_user_telephone' => '555111222',
+            'billing_address' => 'Street', 'billing_postecode' => '11111',
+            'billing_country' => '101', 'billing_state' => '1', 'billing_city' => '1',
+            'billing_company_name' => '',
+            'delivery_address' => 'Street', 'delivery_postcode' => '11111',
+            'delivery_country' => '101', 'delivery_state' => '1', 'delivery_city' => '1',
+        ];
+    }
+
 }
