@@ -8184,3 +8184,85 @@ exactly that reason and recorded in its own comment. **Not a defect.**
   verdicts say where a value came from, **not** that the predicate is the right one — every
   non-principal column is a lower bound on exposure, never an upper one.
 * Nothing is deployed. Phase 05 engineering only.
+
+---
+
+## P1-SEC-93 — a shopper's review text, a FAQ answer and a variant's attribute name were printed as markup on the storefront — **ALL FOUR SINKS FIXED ON THE BRANCH 2026-11-30; found by the J43 output-escaping census, executed before they were fixed; nothing is deployed; three classes of by-design raw print remain and are the owner's**
+
+**NUMBERED `P1-SEC-93` ON INTEGRATION, NOT `P1-SEC-92` AS THE BRANCH WROTE IT.** Two workstreams that could not see each other both claimed `P1-SEC-92` — this finding on `ws/p8-j48`, and the reports-centre predicate finding above, which merged first and is already cross-referenced as `P1-SEC-92` from `MASTER-PLAN-GAP-REGISTER.md` (`GAP-394`), `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` and `docs/development/phase-5/PHASE-05-P05-19-REPORT-SURFACE-PREDICATE-CENSUS.md`. The already-published id stays put and this one moves, so no existing citation goes stale. Both findings are real and both are kept; neither was dropped to resolve the clash.
+
+**Severity as the code stood: HIGH for the first two** — script in every visitor's browser on a
+store's home page, from any registered shopper, customer registration being open — **MEDIUM for the
+other two** (merchant or staff to shoppers, within a tenant).
+
+### a) How they were found
+
+Not by reading, and not by a grep for `{!!`. Owner decision **J43** (`GAP-370`) makes a census the
+precondition of removing `App\Http\Middleware\XSS`'s substring strip, and the census is
+`tests/Unit/Security/UnescapedOutputCensusTest` over `tests/Support/Security/UnescapedOutputCensus`:
+every raw print in `resources/views/`, `themes/` and `packages/workdo/`, in both spellings (`{!! !!}`
+and `<?=` / `<?php echo`), with the **safe set enumerated** so that an expression nobody thought of
+is unsafe by default. **2,357 sites, 1,979 safe by shape, 378 carrying a disposition.**
+
+P1-SEC-75 §f and P1-SEC-79 §d recorded this class as leads and said the storefront's own prints and
+the vendored modules were unread. These four are what reading them found.
+
+### b) What they were
+
+| sink | who writes it | who reads it |
+|---|---|---|
+| `themes/stylique/views/main_file.blade.php` printed `$review->description` raw | a **shopper**, through `POST api/{slug}/add-review` (`ApiController::add_review()`), or the merchant through a plain `Form::textarea` | every visitor to the store's **home page** |
+| `themes/techzonix/views/main_file.blade.php` printed the same column raw | the same | the same |
+| `resources/views/front_end/pages/faq.blade.php` printed `$detail->answer` raw | the merchant or staff, `Form::textarea` | every visitor to the FAQ page |
+| `App\Models\ProductVariant::variantlist()` concatenated a `ProductAttribute::name` and a variant value into `<p><strong>` with no escaping; eight views print the result raw | the merchant or any staff member holding the attribute permission | shoppers in the cart, cart sidebar, checkout, order detail, order-list filter and refund page; the merchant in their own order detail |
+
+`themes/greentic` prints the identical review column with `{{ }}`. That is both the evidence that the
+first two are an accident rather than a rich-text decision and the shape of the fix — and
+`config('theme.active')` is **stylique**, so a store with an empty `theme_id` renders the affected
+copy. In the FAQ view `$detail->question`, nine lines above, was already escaped.
+
+### c) Executed before the fix
+
+`tests/Feature/Security/StorefrontFreeTextEscapingTest`, five cases failing first. The views are
+checked **through the real Blade compiler**, not by looking for `{{` in the source — `{{ $x }}`
+compiles to an echo through `e()` and `{!! $x !!}` to a bare echo — and scoped to the individual
+compiled echo, so a file with one escaped and one raw echo of the same value cannot read as clean.
+The oracle's premise is asserted in both directions. `variantlist()` is driven by its return value,
+and the payload was measured rather than inferred:
+
+```
+<div class="cart-variable"><p><strong><img src=x onerror=confirm(1)>:</strong> <img src=x onerror=confirm(1)></p></div>
+```
+
+### d) What was done
+
+Three views moved to `{{ }}`. `variantlist()` escapes both values it interpolates **in the helper,
+not in the views**, for the reason `CategoryTreeEscapingTest` gives for `buildCategoryTree()`: the
+string is part markup by design, so a view cannot escape it without printing `<strong>` as text in
+every cart — and the helper is the only place that reaches the two vendored `SkipCart` views, which
+must not be edited. Stored text is unchanged; this is an output fix, as P1-SEC-79 and P1-SEC-80 were.
+
+### e) Evidence
+
+- **Feature** — `StorefrontFreeTextEscapingTest` 7 tests / 22 assertions, 5 failing before.
+- **Unit** — `UnescapedOutputCensusTest` 13 / 4,019: the ratchet in both directions, the totals, and
+  the premises (konekt/html really escapes; `json_encode` escapes the solidus; `strip_tags` cannot
+  leave a tag open; the comment stripper is applied; stripping cannot create a raw print).
+- **Teeth** — a throwaway view printing `{!! $product->name !!}` was reported by name; the same
+  print inside a `{{-- --}}` comment was not.
+- **Revert-and-redden** — each of the four reverted alone reddens only its own case.
+- **Mutation** — census 4 of 5 (the survivor is equivalent on this tree); fixes 3 of 3 (escape the
+  attribute name but not the variant value; `strip_tags` instead of `e()`; put the FAQ answer back).
+
+### f) What this does NOT close
+
+| open item | state |
+|---|---|
+| **The `xss` strip is still in place, and `GAP-370` is still OPEN.** The census answers J43's precondition with **no** | the owner's, and now one narrow question: see `docs/security/J43-OUTPUT-ESCAPING-CENSUS.md` §6 |
+| **19 rich-text sites** render merchant HTML by design (product description/specification/detail, page content, blog content, the summernote sections, the e-mail templates, bank-transfer instructions) | **C-5**, already the owner's, unchanged by this |
+| **60 sites print code a merchant or operator supplies on purpose** — `storecss`, `storejs`, `admin_css`, `admin_js`, the pixel snippets in all four storefront layouts, 21 Marketing `custom_html` themes, the Tawk.to and Wizzchat widgets | a product decision, the owner's. Note the strip silently mangles a merchant's own `alert(` there |
+| **65 vendored module sinks** (`Helpdesk` descriptions, `LandingPage` prose, `Marketing` notes and `$store->industry`, `ProductBarCode`'s merchant-written barcode value and colour, `ProductCompare`, `ProductCatelog`) | host-side override only; read, not executed |
+| 71 theme-setting sites print raw but are **refused at the writer** by `ThemeSettingValidator` through `ThemeConfigurationService::writeSettings()` | covered, by a different control from the strip |
+| **No browser ran.** The three views are checked at the compiler and `variantlist()` at its return value; no rendered storefront page was driven end to end | `verify-rich-text-in-chromium.php` is the pattern if a browser lens is wanted |
+| A yajra DataTable's `rawColumns()` and markup built in PHP are deliberately outside this census | `DataTableRawColumnsTest`, `MenuBuilderEscapesStoredValuesTest`, `ReportChartsEscapeSeriesNamesTest` |
+| Nothing is deployed | the owner's |

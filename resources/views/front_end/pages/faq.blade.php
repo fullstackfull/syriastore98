@@ -46,7 +46,12 @@
                                     </svg>
                                 </button>
                                 <div class="px-6 pb-4 hidden">
-                                    <p class="text-gray-600">{!! $detail->answer !!}</p>
+                                    {{-- GAP-370 / J43. ESCAPED, and it used to be `{!! !!}` while
+                                         `$detail->question` nine lines above was already `{{ }}` --
+                                         the same loop, the same rows, and the panel edits both with
+                                         `Form::textarea`, which is a plain field and not a rich-text
+                                         one. `StorefrontFreeTextEscapingTest` holds it. --}}
+                                    <p class="text-gray-600">{{ $detail->answer }}</p>
                                 </div>
                             </div>
                             @endforeach
