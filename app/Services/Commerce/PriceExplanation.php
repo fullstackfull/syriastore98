@@ -30,9 +30,15 @@ use App\Models\TaxOption;
  * That check is the whole design, and it is why the duplication below is safe. The deltas are
  * derived from the same three primitives the engine uses — the `products` row, the store's active
  * `FlashSale` rows, and `Tax::tax_methods()` — so if the engine's expression ever changes (and
- * `J17`/`J18` are two open owner decisions that WILL change it) this class does not quietly drift
+ * `J18` is still an open owner decision that WILL change it) this class does not quietly drift
  * into charging one number and explaining another. It stops explaining. `PriceExplanationTest`
  * asserts exactly that by mutating the engine and watching `reconciled` go false.
+ *
+ * **`J17` WAS DECIDED ON 2026-11-29 AND THIS CLASS WAS UPDATED WITH IT, WHICH IS THE PROCEDURE THE
+ * PARAGRAPH ABOVE PREDICTED.** A stored `0` in `sale_price` now means "no sale price", so both
+ * engines take their base from `App\Support\Commerce\SalePriceBase::baseFor()` and this class reads
+ * the same predicate. Had it not been updated, it would have gone dark — `reconciled => false` on
+ * every blank-sale-price row — which is the designed failure and not a regression.
  *
  * -------------------------------------------------------------------------------------------------
  * WHICH ENGINE. THERE ARE TWO, AND THAT IS A MEASURED FINDING, NOT A DESIGN CHOICE
@@ -168,11 +174,17 @@ final class PriceExplanation
 
         $base = $usesSalePrice ? $salePrice : $list;
 
-        if ($variantId === 0 && (float) $product->sale_price === 0.0) {
-            $notes[] = 'blank_sale_price_is_zero';
+        if ($variantId === 0 && ! $usesSalePrice) {
+            $notes[] = 'blank_sale_price_is_absent';
         }
 
-        // ---- layer 2: the flash sale, on `$product->sale_price` — NOT on the base layer 1 chose.
+        // ---- layer 2: the flash sale.
+        //
+        // J17 (owner decision, 2026-11-29): this base used to be `$product->sale_price` RAW, so a
+        // blank sale price (the stored `0`) discounted nothing down to 0.00. It is now
+        // `SalePriceBase::baseFor()`, the same guard layer 1 uses — which, for a NON-VARIANT
+        // product, makes the two identical. The "note the base" caveat below therefore now applies
+        // only to a variant line, whose base is the variant's own price; the wording says so.
         $slugStore = getStore($slug);
         $flash = self::matchedFlashSale($product, empty($slugStore) ? null : (int) $slugStore->id);
         $preTax = $base;
@@ -180,7 +192,7 @@ final class PriceExplanation
         if ($flash !== null) {
             $flashBase = $variantId > 0
                 ? (self::variantPrice($product, $variantId) ?? 0.0)
-                : (float) $product->sale_price;
+                : \App\Support\Commerce\SalePriceBase::baseFor($product);
 
             $discounted = $flash['discount_type'] === 'flat'
                 ? $flashBase - (float) $flash['discount_amount']
@@ -188,7 +200,7 @@ final class PriceExplanation
 
             $components[] = self::component('flash_sale', __('Flash sale'), round($discounted - $base, 2), sprintf(
                 /* translators: 1: flat/percentage, 2: the amount, 3: the base it is taken off */
-                __('A %1$s flash sale of %2$s, taken off %3$s. Note the base: the flash sale is applied to the product\'s own sale price, not to the price layer 1 resolved.'),
+                __('A %1$s flash sale of %2$s, taken off %3$s. For a product with options the base is the chosen option\'s own price, not the price layer 1 resolved.'),
                 $flash['discount_type'] === 'flat' ? __('fixed') : __('percentage'),
                 number_format((float) $flash['discount_amount'], 2),
                 number_format($flashBase, 2)
@@ -237,7 +249,7 @@ final class PriceExplanation
 
         $variant = $variantId > 0 ? ProductVariant::find($variantId) : null;
 
-        $answer = \Workdo\WholesaleProduct\app\Models\WholesaleProduct::Wholesale_Product_price(
+        $answer = \App\Support\Commerce\WholesaleLinePrice::line(
             $product,
             ['qty' => $qty, 'varint' => $variant->variant ?? '', 'product_id' => $product->id],
             $store
@@ -270,17 +282,26 @@ final class PriceExplanation
                 ));
             $preTax = round((float) $tier->per_product_price * $qty, 2);
         } else {
-            $components[] = self::component('price_list_base', __('Sale price'),
-                round((float) $product->sale_price * $qty, 2), sprintf(
-                    /* translators: %d is the quantity */
-                    __('No price-list tier matches quantity %d, so the price-list engine falls back to the product\'s sale price. It does NOT fall back to the list price, and it does not apply a flash sale.'),
-                    $qty
-                ));
-            $preTax = round((float) $product->sale_price * $qty, 2);
-            $notes[] = 'price_list_fallback_ignores_list_price';
+            // J17 (owner decision, 2026-11-29): the engine's own no-tier base is
+            // `$product->sale_price` UNGUARDED, which charged 0.00 for a blank sale price. The host
+            // seam `WholesaleLinePrice` corrects that line before it is charged, so the
+            // explanation must account for the SAME base or it would reconcile against a figure
+            // nobody is charged. `baseFor()` is the one both now read.
+            $hasSalePrice = \App\Support\Commerce\SalePriceBase::present($product->sale_price);
+            $base = \App\Support\Commerce\SalePriceBase::baseFor($product);
 
-            if ((float) $product->sale_price === 0.0) {
-                $notes[] = 'blank_sale_price_is_zero';
+            $components[] = self::component('price_list_base',
+                $hasSalePrice ? __('Sale price') : __('List price'),
+                round($base * $qty, 2), sprintf(
+                    /* translators: 1: the quantity, 2: the unit price it falls back to */
+                    __('No price-list tier matches quantity %1$d, so the price-list engine uses the product\'s own price of %2$s — its sale price when it has one, otherwise its list price. It does not apply a flash sale.'),
+                    $qty, number_format($base, 2)
+                ));
+            $preTax = round($base * $qty, 2);
+            $notes[] = 'price_list_fallback_uses_the_product_price';
+
+            if (! $hasSalePrice) {
+                $notes[] = 'blank_sale_price_is_absent';
             }
         }
 
@@ -539,8 +560,8 @@ final class PriceExplanation
             'no_discount_priority_rule' => __('More than one discount applies to this product. There is no discount-priority rule in this system, so the order below is the order the code happens to apply and the discounts compound.'),
             'coupon_not_included' => __('Coupons are not included. A coupon is applied to the whole basket at checkout, not to a single product, so the final amount a customer pays may be lower than this.'),
             'price_list_engine_replaces_product_price' => __('A price-list module is active for this store, and it replaces the ordinary pricing engine for this product. The sale price and any flash sale are NOT applied while it governs.'),
-            'price_list_fallback_ignores_list_price' => __('No price-list tier matches this quantity. The price-list engine then uses the sale price and does not fall back to the list price.'),
-            'blank_sale_price_is_zero' => __('This product\'s sale price is 0.00. The system treats a blank sale price as zero, which can make the product free on some paths. Set a sale price, or set it equal to the list price, until this is resolved.'),
+            'price_list_fallback_uses_the_product_price' => __('No price-list tier matches this quantity. The price-list engine then uses the product\'s own price — its sale price when it has one, otherwise its list price — and does not apply a flash sale.'),
+            'blank_sale_price_is_absent' => __('This product has no sale price, so it is charged at its list price. A sale price of 0.00 means "no sale price" and does not make the product free; to give a product away, set its price to 0.00 and leave the sale price blank.'),
             'breakdown_does_not_reconcile' => __('This breakdown does not add up to the price the system will actually charge, so it is incomplete. Do not rely on it.'),
             'product_not_found' => __('No such product.'),
             'store_not_found' => __('No such store.'),

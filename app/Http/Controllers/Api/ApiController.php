@@ -521,7 +521,7 @@ public function saveStoreFcmToken(Request $request)
                             'varint' => $ProductVariant->variant ?? '',
                             'product_id' => $value->product_id,
                         ];
-                        $whole_sale_pricing = \Workdo\WholesaleProduct\app\Models\WholesaleProduct::Wholesale_Product_price($cart_product_data, $request_value,$store);
+                        $whole_sale_pricing = \App\Support\Commerce\WholesaleLinePrice::line($cart_product_data, $request_value,$store);
                         if ( !empty( $cart_product_data->variant_product ) || $cart_product_data->variant_product == 0 ) {
                             $ProductVariant = ProductVariant::where( 'id', $value->variant_id )
                             ->where( 'product_id', $value->product_id )
@@ -630,7 +630,7 @@ public function saveStoreFcmToken(Request $request)
                             'varint' => $ProductVariant->variant ?? '',
                             'product_id' => $value->product_id,
                         ];
-                        $whole_sale_pricing = \Workdo\WholesaleProduct\app\Models\WholesaleProduct::Wholesale_Product_price($cart_product_data, $request_value,$store);
+                        $whole_sale_pricing = \App\Support\Commerce\WholesaleLinePrice::line($cart_product_data, $request_value,$store);
                         if ( !empty( $cart_product_data->variant_product ) || $cart_product_data->variant_product == 0 ) {
                             $ProductVariant = ProductVariant::where( 'id', $value->variant_id )
                             ->where( 'product_id', $value->product_id )
@@ -1398,7 +1398,7 @@ public function saveStoreFcmToken(Request $request)
                         'varint' => $ProductVariant->variant ?? '',
                         'product_id' => $request->product_id,
                     ];
-                    $whole_sale_pricing = \Workdo\WholesaleProduct\app\Models\WholesaleProduct::Wholesale_Product_price($product, $request_value,$store);
+                    $whole_sale_pricing = \App\Support\Commerce\WholesaleLinePrice::line($product, $request_value,$store);
                     if ( !empty( $request->attribute_id ) || $request->attribute_id != 0 ) {
                         $ProductVariant = ProductVariant::where( 'id', $request->attribute_id )
                         ->where( 'product_id', $request->product_id )
@@ -1550,7 +1550,7 @@ public function saveStoreFcmToken(Request $request)
                         'varint' => $ProductVariant->variant ?? '',
                         'product_id' => $request->product_id,
                     ];
-                    $whole_sale_pricing = \Workdo\WholesaleProduct\app\Models\WholesaleProduct::Wholesale_Product_price($product, $request_value,$store);
+                    $whole_sale_pricing = \App\Support\Commerce\WholesaleLinePrice::line($product, $request_value,$store);
                     if ( !empty( $request->attribute_id ) || $request->attribute_id != 0 ) {
                         $ProductVariant = ProductVariant::where( 'id', $request->attribute_id )
                         ->where( 'product_id', $request->product_id )
