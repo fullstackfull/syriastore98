@@ -5491,5 +5491,7 @@
     "Support access has been ended.": "Support access has been ended.",
     "That request can no longer be consented to.": "That request can no longer be consented to.",
     "That access has already ended.": "That access has already ended.",
-    "That answer could not be recorded. Please reload this page and try again.": "That answer could not be recorded. Please reload this page and try again."
+    "That answer could not be recorded. Please reload this page and try again.": "That answer could not be recorded. Please reload this page and try again.",
+    "That plan is no longer available.": "That plan is no longer available.",
+    "This plan cannot be requested at the moment. Please contact support.": "This plan cannot be requested at the moment. Please contact support."
 }
