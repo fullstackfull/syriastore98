@@ -170,10 +170,60 @@ class Ord008MigrationPromotionTest extends TestCase
 
         $migration = require base_path(self::MIGRATION);
 
+        /*
+         * MATCHED ON THE COLUMN LISTS, not on the key's name: the name is PRESENT here, so a message
+         * assertion keyed on it alone would pass against a guard that only checked names -- which is
+         * the whole thing this case exists to rule out.
+         */
         $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessageMatches('/order_fulfilment_stages_order_unique/');
+        $this->expectExceptionMessageMatches(
+            '/UNIQUE KEY `order_fulfilment_stages_order_unique`: this migration creates it over '
+            . '\(store_id, order_id\), the live table covers \(order_id\)/'
+        );
 
         $migration->up();
+    }
+
+    /**
+     * THE TOKEN SUBSTITUTION IS PINNED TO THE MEASUREMENT, in both directions.
+     *
+     * The recorded structure carries the table's charset and collation as tokens, because
+     * `config/database.php` reads them from `DB_CHARSET`/`DB_COLLATION` and Laravel writes the
+     * CONNECTION's configured value into the `CREATE TABLE` -- measured: a database whose own default
+     * collation is `utf8mb4_general_ci` still receives this table at `utf8mb4_unicode_ci`. A literal
+     * would therefore make the guard refuse a correctly built table wherever `DB_COLLATION` is set.
+     *
+     * So the template is the thing the guard uses and the MEASUREMENT is the authority, and this
+     * asserts they agree: filled with the shipped defaults, the template IS the verbatim
+     * `SHOW CREATE TABLE`. Without it the template could drift from the measurement and the drift
+     * would only ever show up on a real server.
+     */
+    public function test_the_recorded_template_filled_with_the_shipped_defaults_is_the_measurement(): void
+    {
+        $this->assertSame(
+            (string) config('database.connections.mysql.charset'),
+            'utf8mb4',
+            'PREMISE: the shipped mysql charset is no longer what the measurement was taken at'
+        );
+        $this->assertSame(
+            (string) config('database.connections.mysql.collation'),
+            'utf8mb4_unicode_ci',
+            'PREMISE: the shipped mysql collation is no longer what the measurement was taken at'
+        );
+
+        $this->assertSame(
+            OrderFulfilmentStageSchema::MEASURED,
+            OrderFulfilmentStageSchema::render('utf8mb4', 'utf8mb4_unicode_ci'),
+            'the charset/collation template no longer reproduces the recorded measurement'
+        );
+
+        /* AND THE TOKENS REALLY ARE TOKENS -- a different collation produces a different DDL. */
+        $this->assertStringContainsString(
+            'COLLATE=utf8mb4_general_ci',
+            OrderFulfilmentStageSchema::render('utf8mb4', 'utf8mb4_general_ci'),
+            'the collation is hard-coded, so the guard would refuse a correctly built table '
+            . 'wherever DB_COLLATION is set'
+        );
     }
 
     /**

@@ -49,14 +49,23 @@ branch name does not narrow it.
 > lockfile byte-identical, analyze 0 errors 0 warnings, infos **248 against a ceiling of 248**,
 > 2144 tests 0 failed. The candidate at `dac6cb6b` was RED on both blocking gates.
 >
-> **MySQL/MariaDB:** all **77** `verify-*-on-mysql.php` harnesses execute on a real MariaDB
-> 10.11.14 — 0 product defects. The roster is complete; the runner's own ratchet found five scripts
-> it had never invoked.
+> **MySQL/MariaDB:** **81** `verify-*-on-mysql.php` harnesses are on disk and the roster is complete
+> again — **79 unique labels invoked, 81 invocations, 81 passed, 0 failed, 0 skipped**, plus the **2**
+> that need a restored production database and are named with that reason. Re-measured 2026-11-30 on
+> 10.11.14-MariaDB, runner exit 0 — 0 product defects. **This read "all 77" until then and was stale
+> by four, and the mechanism matters more than the number:** the four blocking CI gates are Unit,
+> Contract, Feature and the known-outcome gate, and **this runner is not one of them**, so a new
+> script lands without it ever being re-run. `verify-j17-sale-price-base-on-mysql` arrived with
+> `e92d864b5` and sat off the roster until the ORD-008 workstream's own run made the runner exit 1
+> with it as the only unaccounted script; it was run by hand (25 checks, 0 failed) and registered on
+> 2026-11-30. The runner's own ratchet had previously found five such scripts.
 >
 > #### THE FOUR THINGS A PERSON STILL OWES, and none is engineering's to take
 >
-> 1. **`ORD-008`'s migration must not be promoted without authorisation.** Until it runs the
->    workflow is simply absent and no order path behaves differently.
+> 1. **`ORD-008`'s migration: PROMOTION INTO DEVELOPMENT AND TEST IS AUTHORISED (2026-11-30);
+>    PRODUCTION EXECUTION IS NOT.** The owner's five conditions are measured on 10.11.14-MariaDB by
+>    `verify-ord008-migration-on-mysql.php` (53 checks, 0 failed). Until a person runs it against
+>    production the workflow is simply absent there and no order path behaves differently.
 > 2. **`J39`'s tax residual.** A full return caps at goods + shipping, so the tax the customer paid
 >    cannot come back through that door. The ruling named no tax arm and it was not extended.
 > 3. **Flutter cannot SET the fulfilment stage**, only read it. A write needs a new `api/admin`

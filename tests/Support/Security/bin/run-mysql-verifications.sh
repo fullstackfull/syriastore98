@@ -913,6 +913,20 @@ run_one verify-settled-order-credit-on-mysql \
   "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
   "FRESH_MYSQL_DATABASE=settled_order_credit_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" "FRESH_MYSQL_PASSWORD=${PASS}"
 
+# J17 -- ADDED 2026-11-30 BY THE ORD-008 WORKSTREAM, AND IT IS NOT ORD-008's SCRIPT. The closing
+# ratchet below reported it as the ONLY unaccounted script on the branch, which made the runner exit
+# 1 and would have made every other result on it ambiguous. Measured against this branch's own base
+# commit: `verify-j17-sale-price-base-on-mysql.php` arrived with `e92d864b5` and the roster was never
+# updated, so the gap is PRE-EXISTING and nothing to do with ORD-008. It went unnoticed because the
+# four blocking CI gates are Unit, Contract, Feature and the known-outcome gate -- THIS RUNNER IS
+# NOT ONE OF THEM, so "all four gates pass on the integrated tree" is true and silent about it.
+#
+# RUN BY HAND FIRST, not wired blind: 25 checks, 0 failed on 10.11.14-MariaDB ("J17's guard holds on
+# this engine"). It reads the `FRESH_MYSQL_*` convention its neighbours use and takes no flags.
+run_one verify-j17-sale-price-base-on-mysql \
+  "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
+  "FRESH_MYSQL_DATABASE=j17_sale_price_base_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" "FRESH_MYSQL_PASSWORD=${PASS}"
+
 
 echo "==========================================================================="
 echo "passed: ${#PASSED[@]}   failed: ${#FAILED[@]}   skipped: ${#SKIPPED[@]}"

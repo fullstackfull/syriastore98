@@ -43,10 +43,12 @@ use Illuminate\Support\Facades\Schema;
  * COMPATIBILITY. `tests/Unit/Database/Ord008MigrationPromotionTest` holds the part the suite can
  * assert on SQLite, driving this file's own `up()` and `down()`.
  *
- * **AND THE `hasTable()` EARLY RETURN IS GONE, which is what promotion actually costs.** A blind
- * `if (Schema::hasTable(...)) return;` answers *"is there something by this name"* when a migration
- * needs *"is it the table I would have created"* — so it records the migration as **Ran** against a
- * structure nobody verified and the wrong schema becomes permanent AND invisible. That is
+ * **AND THE BLIND EARLY RETURN IS GONE, which is what promotion actually costs.** `up()` still
+ * returns early when the table is there — that is what makes a re-run a no-op — but it no longer
+ * does so on the NAME ALONE. A bare `if (Schema::hasTable(...)) return;` answers *"is there
+ * something by this name"* when a migration needs *"is it the table I would have created"* — so it
+ * records the migration as **Ran** against a structure nobody verified and the wrong schema becomes
+ * permanent AND invisible. That is
  * `GateFSchemaGuard`'s opening paragraph and `ThemeSchemaGuard`'s measured defect, and for this
  * table the hazard is concrete: a first draft of it carried a `notes` column (see below), and
  * without `order_fulfilment_stages_order_unique` the `upsert()` in `OrderFulfilment::record()` has
