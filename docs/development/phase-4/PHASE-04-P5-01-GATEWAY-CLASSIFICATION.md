@@ -218,7 +218,7 @@ Column notes, so nothing here is read as more than it is:
 | 50 | `sspay` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `sspay` keys |
 | 51 | `stripe` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `stripe` keys |
 | 52 | `tap` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | PaymentController.php:3501 provider call, answer discarded | UnverifiedGatewayStaysPendingTest | first-party: provider answer discarded |
-| 53 | `telegram` | relay | D | NO GATEWAY | `PaymentVerificationService.php:339` | no | `PaymentController.php:5268` | — | GatewayClassificationInventoryTest | — |
+| 53 | `telegram` | relay | D | NO GATEWAY | `PaymentVerificationService.php:303` | no | `PaymentController.php:5268` | — | GatewayClassificationInventoryTest + TelegramOrderPaymentStatusTest | — |
 | 54 | `toyyibpay` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | PaymentController.php:3487 request field only | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `toyyibpay` keys |
 | 55 | `whatsapp` | relay | D | NO GATEWAY | `PaymentVerificationService.php:303` | no | `PaymentController.php:5268` | — | PaymentStatusDerivationTest:165 | — |
 | 56 | `xendit` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `Xendit` keys |
@@ -436,14 +436,21 @@ Each belongs on its own row; none is fixed here, because `GAP-136` is an artefac
 and `app/` was not touched.
 
 1. **`telegram` orders silently became `Pending` when the default inverted, and nothing records it.**
-   Measured by executing the derivation: `whatsapp` → `Paid`, `telegram` → **`Pending`**. Both are
-   relays with no payment API, both are written by the *same* writer
+   **DECIDED AND CLOSED 2026-11-30 — owner decision `I15`, verbatim: *"Add telegram to the
+   carve-out."*** As found: measured by executing the derivation, `whatsapp` → `Paid`, `telegram` →
+   **`Pending`**. Both are relays with no payment API, both are written by the *same* writer
    (`PaymentController::whatsapp`, route `POST {slug}/telegram`), and
-   `OFFLINE_PAYMENT_TYPES` lists `whatsapp` but not `telegram`. Before the no-unverified-`Paid`
+   `OFFLINE_PAYMENT_TYPES` listed `whatsapp` but not `telegram`. Before the no-unverified-`Paid`
    inversion every unenforced type resolved `Paid`, so the asymmetry was invisible; the constant's
    own docblock records that `pos` and `lottery product` were added *for exactly this reason* and
-   `telegram` was missed. A merchant taking orders over Telegram now has every order sit unpaid. It
-   is a business decision (it governs when a wallet is credited), so it is reported, not changed.
+   `telegram` was missed. A merchant taking orders over Telegram had every order sit unpaid. It was
+   a business decision (it governs when a wallet is credited), so it was reported and not changed.
+   **As decided:** `telegram` is now in the constant, row 53 above cites the offline branch, and the
+   two relays are pinned to ONE outcome as a pair — on the order row, on
+   `store_order_financials` and on the merchant's wallet to the cent — by
+   `TelegramOrderPaymentStatusTest`. The entry was added **without changing this file's line
+   count**, because 57 `file:line` citations in this document point into
+   `PaymentVerificationService.php` below the constant.
 2. **`findings/payments-gateways.md` mis-attributes the fifth verification path to PaiementPro.** It
    says "only five code paths produce such a record (Paymera, AuthorizeNet, Khalti, NMI,
    PaiementPro)". There are five paths, but they name **four** types: Paymera has two
@@ -453,8 +460,13 @@ and `app/` was not touched.
    derived claim "43 of 48 providers write Pending orders" is therefore one short: it is **44 of
    50 rows / 44 of 48 providers**.
 3. **The same document says "only `bank_transfer`/`whatsapp`/`telegram` are Paid on arrangement".**
-   `telegram` is not; `pos` and `lottery product` are. The constant has four members and the
-   sentence names three, one of them wrong.
+   When this was written `telegram` was not, while `pos` and `lottery product` were: the constant had
+   four members and the sentence named three, one of them wrong. **Half of it came true on
+   2026-11-30** — `telegram` joined under `I15`, so the constant now has **five** members
+   (`bank_transfer`, `whatsapp`, `telegram`, `pos`, `lottery product`) and the sentence is still
+   wrong, now by omitting two rather than by naming one that was absent. The constant itself is the
+   authority; `GatewayClassificationInventoryTest::test_the_offline_and_cod_rows_are_exactly_the_constants`
+   is what keeps this table equal to it.
 4. **`P01-ORD-13-GATEWAY-TEST-REQUIREMENTS.md` has drifted and now mis-points a reader.** Its §1
    cites `getValidPaymentTypes` at `PaymentController.php:1563-1574` (now `:2584`),
    `getPaymentGateways` at `:183-447` (now `:630`), the generic writer at `:2138` (now `:3274`), and
