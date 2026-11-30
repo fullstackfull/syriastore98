@@ -45,7 +45,30 @@ class OrderRefundController extends Controller
             return false;
         }
 
-        if ($user->type === \App\Policies\UserPolicy::PLATFORM_ADMIN) {
+        /*
+         * THE AUTHORIZATION REVIEW OF `wk/money`, FIX 2 (2026-11-30) -- A RAW `===` ON
+         * `users.type` LOCKED THE OPERATOR OUT OF ALL SIX REFUND DOORS.
+         *
+         * This read `$user->type === UserPolicy::PLATFORM_ADMIN`. `UserPolicy::isOperator()`
+         * normalises with `strtolower(rtrim($type, ' '))` -- rtrim of SPACE only, matching MySQL's
+         * PAD SPACE -- and `StoreScope::isSuperAdmin()` with `strtolower(trim())`. `UserPolicy`'s
+         * own note records the trap and three sibling methods corrected for it: MySQL's
+         * `utf8mb4_unicode_ci` treats `'Super Admin'` and `'super admin '` as EQUAL to that
+         * literal while PHP's `===` does not.
+         *
+         * THE FAILURE DIRECTION IS REFUSAL, NOT ADMISSION, and that is the whole finding. An
+         * operator row spelled `'Super Admin'` failed this literal, then failed
+         * `isAbleTo('Manage Order Refund Request')` -- Laratrust's `permissions_as_gates` is false
+         * and there is NO super-admin bypass -- and was refused `index()`, `show()` and all five
+         * mutators. Meanwhile `StoreScope` DOES recognise that row and gives it unscoped reads. So
+         * the operator could see every store's refunds and action none of them: exactly P4-F089,
+         * which this method was written to fix, surviving in the spelling.
+         *
+         * A LOOSENING, AND ONLY FOR THE OPERATOR. It admits a row the database already treats as
+         * the platform admin and nobody else; the permission limb is untouched. THE ORDERING IS
+         * UNCHANGED and must stay operator-first, because `isAbleTo()` alone refuses the operator.
+         */
+        if (\App\Policies\UserPolicy::isOperator($user)) {
             return true;
         }
 
@@ -397,6 +420,45 @@ class OrderRefundController extends Controller
      */
     public function show($id)
     {
+        /*
+         * THE AUTHORIZATION REVIEW OF `wk/money`, FIX 1 (2026-11-30) -- THIS METHOD HAD NO
+         * PERMISSION CHECK, AND `J39` PUT THE PAYOUT FIGURES INTO IT.
+         *
+         * `canManageRefunds()` guards `index()` and all five mutators -- `updateRefundStatus()`,
+         * `CancelRefundStatus()`, `RefundStock()`, `updateFinalPrice()`, `RefundAmonut()` -- and
+         * did not guard this one. The asymmetry is PRE-EXISTING (the review confirmed it on the
+         * integration base too) and the docblock above `index()` describes it, so this is not a
+         * defect `J39` introduced. What `J39` DID introduce is what the gap discloses: the
+         * refund-entitlement breakdown below -- returned goods, shipping charged, tax paid, the
+         * most that can be refunded, and the nil-cause flags -- is the merchant's payout, and it
+         * was readable by a principal refused every door that could act on it.
+         *
+         * THE EXPOSURE IS WITHIN-TENANT, which is why it is LOW and not a blocker: the ownership
+         * predicate lives in `OrderDocumentAccessGuard::TARGETS` and already refuses another
+         * store's order with `abort(403)`. The principal this admits and this check now refuses is
+         * staff of THIS store holding `Manage Order` but not `Manage Order Refund Request`.
+         *
+         * THE SHARED PREDICATE, NOT A COPY OF ITS LIMBS -- the same reason `index()`'s own note
+         * gives: a second copy is a second thing to drift, and this family has already produced a
+         * gate that refused the store's own owner (P4-F089). It is therefore operator-first by
+         * construction, which matters because there is no super-admin bypass in this application.
+         *
+         * BEFORE THE `try`, DELIBERATELY. Inside it, a future edit that raised rather than
+         * returned would be swallowed by the catch-all below and the refusal would reach the
+         * merchant as *"Something Went wrong."* -- a refusal that cannot be told from a bug.
+         *
+         * NOTHING WIDER THAN `index()`. This grants nobody anything; it refuses a reader. The
+         * ownership and tenancy of the route are untouched, and the method's own cross-tenant
+         * posture is unchanged (see the note on `Order::order_detail()` below).
+         * `RefundSettlementCarriesTheTaxTest::test_the_refund_screen_refuses_a_principal_without_the_refund_permission`
+         * drives it over the REAL route -- a direct handler call cannot see this check, and the
+         * case's positive control is what makes the refusal attributable to the permission rather
+         * than to the guard.
+         */
+        if (! $this->canManageRefunds()) {
+            return redirect()->back()->with('error', __('Permission denied.'));
+        }
+
         try {
             $id = Crypt::decrypt($id);
             $order = Order::order_detail($id);

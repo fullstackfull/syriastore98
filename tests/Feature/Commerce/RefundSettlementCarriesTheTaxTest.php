@@ -1173,7 +1173,7 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
             $offset = 0;
 
             while (($at = strpos($code, "table('store_order_financials')", $offset)) !== false) {
-                $statement = substr($code, $at, 2000);
+                $statement = $this->statementAt($code, $at, $relative);
                 $offset = $at + 1;
 
                 if (preg_match("/->(update|insert|insertGetId)\(\s*\[[^\]]*'paid_amount'\s*=>/s", $statement)) {
@@ -1194,13 +1194,50 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
             . 'and this whole arm has to be re-decided. Found: ' . implode(', ', array_keys($writers))
         );
 
-        /* And the refund path's own ledger write, by what it contains and what it does not. */
+        /*
+         * And the refund path's own ledger write, by what it contains and what it does not.
+         *
+         * THE WRITE IS SELECTED BY BEING A WRITE, AND THE FIRST FORM OF THIS TOOK WHICHEVER
+         * STATEMENT CAME FIRST. It read `substr($reversal, strpos(...), 1200)` from the FIRST
+         * occurrence of the table — which is a `lockForUpdate()->first()` SELECT — and the
+         * `payment_status` assertion below passed only because 1,200 characters happened to reach
+         * across 56 lines into the `update()` that follows it. Surfaced by the authorization
+         * review's nit about fixed windows, and it is the stronger half of that nit: the window
+         * was not merely at risk of becoming too SHORT, it was already spanning two unrelated
+         * statements, so both assertions were being answered by a region neither was about. A
+         * comment added between them would have broken the positive assertion and a deletion could
+         * have let the negative one start covering unrelated code.
+         *
+         * Each occurrence is now bounded by its own statement and the WRITE is the one asked
+         * about, which is the same "key on the write, not on the spelling" rule as the census
+         * above.
+         */
         $reversal = $this->sourceWithoutComments('app/Services/OrderEntitlementReversal.php');
-        $at = strpos($reversal, "table('store_order_financials')");
 
-        $this->assertNotFalse($at, 'PREMISE: the refund path still writes the financial row at all');
+        $block = null;
+        $offset = 0;
+        $statements = 0;
 
-        $block = substr($reversal, $at, 1200);
+        while (($at = strpos($reversal, "table('store_order_financials')", $offset)) !== false) {
+            $statement = $this->statementAt($reversal, $at, 'app/Services/OrderEntitlementReversal.php');
+            $offset = $at + 1;
+            $statements++;
+
+            if (str_contains($statement, '->update(')) {
+                $this->assertNull($block,
+                    'the reversal has more than one write to the financial row, so "the write" is '
+                    . 'ambiguous and this census has to be re-read rather than widened.');
+
+                $block = $statement;
+            }
+        }
+
+        $this->assertGreaterThan(1, $statements,
+            'PREMISE: the reversal still reads AND writes the financial row. The old form of this '
+            . 'census depended on the distance between those two statements without saying so.');
+
+        $this->assertNotNull($block,
+            'PREMISE: the refund path still writes the financial row at all');
 
         $this->assertStringContainsString("'payment_status' => \$reason", $block,
             'the reversal moves the STATE');
@@ -1960,6 +1997,155 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
     }
 
     /**
+     * THE AUTHORIZATION REVIEW'S FIX 1 — `show()` HAS NO PERMISSION CHECK, AND THIS SLICE PUT THE
+     * NEW MONEY FIGURES INTO IT.
+     * ============================================================================================
+     *
+     * `canManageRefunds()` guards `index()` and all five mutators and **not** `show()`. That
+     * asymmetry is pre-existing — the review confirmed it on the integration base `dfbe6b9c0` too,
+     * and this controller's own docblock above `index()` describes it. What is NEW is what the
+     * unguarded method now discloses: this slice added the refund-entitlement breakdown (returned
+     * goods, shipping charged, tax paid, "most that can be refunded") and the nil-cause flags to
+     * exactly that method, so a pre-existing gap started leaking more. Not cross-tenant, not a
+     * write, no money moves — the principal is inside the store — which is why it is LOW and was
+     * not a blocker, and is fixed anyway because the figures are the merchant's payout.
+     *
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     * THIS IS AN HTTP CASE ON PURPOSE, AND IT IS THE `GAP-307` TRAP INVERTED
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     *
+     * CLAUDE.md's rule is that a handler-level check behind an `abort()`ing middleware is INVISIBLE
+     * to an HTTP test. The inverse bit here: every other case in this file drives
+     * `(new OrderRefundController())->show(...)` **directly**, which cannot see a permission check
+     * either way, and the route's ownership control lives in `OrderDocumentAccessGuard::TARGETS`
+     * (`refund-request/{refund_request}`) rather than in the handler. So the direct cases prove the
+     * FIGURES and prove nothing about who may see them.
+     *
+     * **THE POSITIVE CONTROL IS WHAT MAKES THE REFUSAL ATTRIBUTABLE.** `OrderDocumentAccessGuard`
+     * answers `abort(403)`, so a refusal alone would be the same observation whether the guard or
+     * the handler produced it. The first half drives the SAME principal shape WITH the permission
+     * and requires 200 plus the figures — which proves the whole stack (auth, the guard, the
+     * ownership predicate, `themelanguage`) admits this caller. Only then does the second half's
+     * refusal belong to the permission.
+     *
+     * AND IT IS KEYED ON THE REASON, not on the status: `show()`'s own `catch (\Throwable)` arm
+     * redirects back with *"Something Went wrong."* and a missing row redirects too, so a bare
+     * "it redirected" assertion passes for three different facts. The flash message is the
+     * discriminator.
+     *
+     * THE PRINCIPAL IS REAL, NOT CONTRIVED: staff of this store holding `Manage Order` — which is
+     * what gets them past the guard's ownership test in the ordinary way — and not
+     * `Manage Order Refund Request`. That is the shape the review named.
+     */
+    public function test_the_refund_screen_refuses_a_principal_without_the_refund_permission(): void
+    {
+        [$merchant, $store] = $this->merchantWhoMayRefund();
+        $order = $this->paidOrder($store);
+        $this->acceptedWholeOrderReturn($store, $order);
+
+        $encrypted = Crypt::encrypt($order->id);
+
+        /* ---- the positive control: the stack admits this principal shape ---- */
+        $allowed = $this->makeStaff($merchant, ['plan_id' => $merchant->plan_id]);
+        $this->grantPermission($allowed, 'Manage Order');
+        $this->grantPermission($allowed, 'Manage Order Refund Request');
+
+        $ok = $this->actingAs($allowed->fresh(), 'web')->get('/refund-request/' . $encrypted);
+
+        $ok->assertStatus(200);
+        $ok->assertSee('Refund breakdown', false);
+        $ok->assertSee('Most that can be refunded', false);
+
+        /* ---- the refusal: the same shape, minus the one permission ---- */
+        $refused = $this->makeStaff($merchant, ['plan_id' => $merchant->plan_id]);
+        $this->grantPermission($refused, 'Manage Order');
+
+        $this->assertFalse($refused->fresh()->isAbleTo('Manage Order Refund Request'),
+            'PREMISE: this principal must NOT hold the refund permission, or the case measures '
+            . 'nothing. Laratrust, not spatie — isAbleTo(), never can().');
+
+        $response = $this->actingAs($refused->fresh(), 'web')->get('/refund-request/' . $encrypted);
+
+        $response->assertSessionHas('error', 'Permission denied.');
+
+        /* And the figures this slice added are not in the body it did get. */
+        $body = $response->getContent();
+
+        foreach (['Refund breakdown', 'Most that can be refunded', 'Tax paid'] as $disclosed) {
+            $this->assertStringNotContainsString($disclosed, (string) $body,
+                'the refund-entitlement breakdown is the merchant\'s payout and must not be '
+                . 'rendered for a principal refused the refund permission: ' . $disclosed);
+        }
+    }
+
+    /**
+     * THE AUTHORIZATION REVIEW'S FIX 2 — THE OPERATOR WAS LOCKED OUT OF EVERY REFUND DOOR BY A
+     * RAW `===` ON `users.type`, AND THE FAILURE DIRECTION IS REFUSAL.
+     * ============================================================================================
+     *
+     * `canManageRefunds()` read `$user->type === UserPolicy::PLATFORM_ADMIN`, a case- and
+     * space-sensitive comparison against `'super admin'`. `UserPolicy::isOperator()` normalises
+     * (`strtolower(rtrim($type, ' '))`, matching MySQL's PAD SPACE) and `UserPolicy`'s own note
+     * records three sibling methods corrected for exactly this: `utf8mb4_unicode_ci` treats
+     * `'Super Admin'` and `'super admin '` as EQUAL to the literal while PHP's `===` does not.
+     *
+     * **THE CONSEQUENCE IS THE INVERSE OF A HOLE AND WORSE FOR BEING INVISIBLE.** Such a row fails
+     * the literal, then fails `isAbleTo()` — Laratrust's `permissions_as_gates` is false and there
+     * is no super-admin bypass — so it is refused `index()`, `show()` and all five mutators. But
+     * `StoreScope::isSuperAdmin()` uses `strtolower(trim())` and DOES recognise it, so the same row
+     * gets unscoped reads elsewhere: the operator sees every store's data and can action none of
+     * it. That is `P4-F089` — the defect `canManageRefunds()` was written to fix — surviving in the
+     * spelling of the comparison.
+     *
+     * BOTH SPELLINGS THE POLICY ACCEPTS ARE DRIVEN, and they are not the same test: `'Super Admin'`
+     * is the CASE half and `'super admin '` the PAD-SPACE half, and a fix that lower-cased without
+     * trimming (or trimmed without lower-casing) passes one and fails the other. A tab is
+     * deliberately NOT driven — `isOperator()` rtrims SPACE only, on purpose, because MySQL ignores
+     * a trailing space and not a tab, so admitting a tab here would be looser than the database.
+     *
+     * OVER THE REAL ROUTE, because `canManageRefunds()` is `protected` and the thing being asserted
+     * is that a real operator request is served. `type` is written with `forceFill`/`save` rather
+     * than through the factory's default so the stored bytes are exactly the spelling under test.
+     */
+    public function test_the_operator_is_not_locked_out_by_the_spelling_of_their_type(): void
+    {
+        [, $store] = $this->merchantWhoMayRefund();
+        $order = $this->paidOrder($store);
+        $this->acceptedWholeOrderReturn($store, $order);
+
+        $encrypted = Crypt::encrypt($order->id);
+
+        foreach (['Super Admin' => 'the CASE half', 'super admin ' => 'the PAD-SPACE half'] as $spelling => $half) {
+            $operator = $this->makePlatformAdmin([
+                'current_store' => $store->id,
+                'plan_id' => $this->planWithShipping()->id,
+            ]);
+
+            /* The stored bytes are the spelling under test. `save()` flushes the model cache. */
+            $operator->type = $spelling;
+            $operator->save();
+
+            $this->assertSame($spelling, (string) User::withoutGlobalScopes()->find($operator->id)->type,
+                $half . ' PREMISE: the row really carries this spelling, or the case measures the '
+                . 'factory default instead. Model caching makes a raw write invisible here.');
+
+            $this->assertFalse($operator->fresh()->isAbleTo('Manage Order Refund Request'),
+                $half . ' PREMISE: the operator holds NO Laratrust permission, so only the '
+                . 'operator limb can admit them. That is what makes this a test of the spelling.');
+
+            $response = $this->actingAs($operator->fresh(), 'web')->get('/refund-request/' . $encrypted);
+
+            $response->assertStatus(200);
+            $response->assertSee('Refund breakdown', false);
+
+            $this->assertNull(session('error'),
+                $half . ': the operator was refused "' . (string) session('error')
+                . '". A raw === on users.type refuses a row the database calls the platform admin, '
+                . 'and StoreScope recognises it anyway — so they see the data and cannot act on it.');
+        }
+    }
+
+    /**
      * `F10` OF THE SECOND INDEPENDENT FINANCIAL REVIEW, SETTLED BY EVIDENCE RATHER THAN BY
      * ASSERTION -- `cappedRefundAmount()` STILL COMPARES RAW DOUBLES, AND NO LIVE SHAPE REACHES IT.
      * ============================================================================================
@@ -2202,6 +2388,133 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
                 'the generator names every figure that has been quoted, so a reader can see that '
                 . 'only the order of magnitude is distribution-free: ' . $figure);
         }
+    }
+
+    /**
+     * THE AUTHORIZATION REVIEW'S FIX 3, PINNED — THE WALLET DEBIT IS NOT COMPUTED FROM
+     * `orders.final_price`, AND A DEFERRED OWNER DECISION SAID IT WAS.
+     * ============================================================================================
+     *
+     * `RefundPolicy`'s class docblock classified the `shiping_deduct` toggle as a refund AMOUNT
+     * decision — and therefore the owner's — on the premise that honouring it raises
+     * `orders.final_price` *"and `final_price` is the figure `OrderEntitlementReversal::reverse()`
+     * then takes back off the merchant's entitlement"*. The second half is FALSE.
+     * `amountToReverse()` reads the `order_paid` **wallet transaction** amount and falls back to
+     * `store_order_financials.paid_amount`; the only `final_price` in that whole file is a payload
+     * field in the `Log::critical` inside its `catch`.
+     *
+     * WHY THIS IS WORTH A TEST RATHER THAN JUST A CORRECTION. The same client-supplied flag
+     * (`$request->isTrendingChecked == 'true'`, which zeroes `delivery_price` before `J39`-c's
+     * recomputation reads it) therefore moves a REVENUE and METRICS figure and not the wallet
+     * debit — the benign direction. Read as originally stated, the deferral looked like it could
+     * pay a merchant less than they were owed, which it cannot, and **an owner deferral resting on
+     * a false premise is a decision nobody can take properly.** The deferral itself stands; only
+     * its grounds change.
+     *
+     * KEYED ON THE AMOUNT METHOD AND NOT ON THE FILE, because the file legitimately contains the
+     * string: a whole-file `assertStringNotContainsString('final_price')` would fail on the log
+     * payload, which is exactly the "a census over comments/strings is satisfied by prose about
+     * the thing it measures" trap CLAUDE.md records eight times — here with a log field as the
+     * prose. The window is the method's own body, found by brace matching, so it cannot silently
+     * stop covering the method as it grows.
+     */
+    public function test_premise_the_entitlement_reversal_amount_does_not_come_from_the_order_total(): void
+    {
+        $source = $this->sourceWithoutComments('app/Services/OrderEntitlementReversal.php');
+
+        $body = $this->methodBodyByBraces($source, 'amountToReverse');
+
+        $this->assertNotSame('', $body,
+            'PREMISE: `OrderEntitlementReversal::amountToReverse()` must still exist and still be '
+            . 'the method that decides the figure. If it was renamed or inlined, this census is '
+            . 'measuring nothing and the RefundPolicy docblock it holds up has to be re-read.');
+
+        $this->assertStringNotContainsString('final_price', $body,
+            'FIX 3: the wallet debit must not be computed from `orders.final_price`. If it ever '
+            . 'is, `RefundPolicy`\'s deferral of the `shiping_deduct` toggle becomes a refund '
+            . 'AMOUNT decision after all — which is what that docblock wrongly claimed — and the '
+            . 'toggle stops being the benign, metrics-only change it is now recorded as.');
+
+        /* And the two figures it DOES read, so "not final_price" cannot be satisfied by reading
+           nothing at all — a census that only forbids is satisfied by an empty method. */
+        $this->assertStringContainsString("'order_paid'", $body,
+            'the primary figure is the order_paid wallet transaction');
+        $this->assertStringContainsString('paid_amount', $body,
+            'and the fallback is store_order_financials.paid_amount');
+
+        /* The claim is in RefundPolicy, so the correction has to be there to be read. */
+        $policy = (string) file_get_contents(base_path('app/Services/RefundPolicy.php'));
+
+        $this->assertStringContainsString('amountToReverse()', $policy,
+            'RefundPolicy names the method whose behaviour its deferral now rests on');
+        $this->assertStringNotContainsString(
+            "`final_price` is the figure `OrderEntitlementReversal::reverse()` then",
+            $policy,
+            'and no longer states the premise this test refutes'
+        );
+    }
+
+    /**
+     * A STATEMENT, BOUNDED BY ITS OWN END RATHER THAN BY A FIXED CHARACTER COUNT.
+     *
+     * The censuses above read `substr($code, $at, 2000)` and `substr($reversal, $at, 1200)`. The
+     * review found the shape: **a fixed window silently stops covering the thing it measures as
+     * that thing grows.** The assertion does not fail — it just starts reading less, so a
+     * `paid_amount` key added past the cutoff would make `test_premise_no_refund_path_writes_the_paid_amount`
+     * report "no writer" and pass. That is the same class of quiet decay as a stale line citation,
+     * which CLAUDE.md requires be replaced by a question.
+     *
+     * So the window ends at the statement's own terminating `;`, and its ABSENCE FAILS rather than
+     * truncating. A `;` cannot occur inside the array literal or the string arguments these
+     * statements are made of, so the first one after the offset is the statement's end.
+     */
+    private function statementAt(string $code, int $at, string $where): string
+    {
+        $end = strpos($code, ';', $at);
+
+        $this->assertNotFalse($end,
+            'the statement at offset ' . $at . ' in ' . $where . ' has no terminating `;`, so '
+            . 'this census cannot bound it. Read the file rather than widening a window.');
+
+        return substr($code, $at, $end - $at + 1);
+    }
+
+    /**
+     * A method's body, delimited by BRACE MATCHING rather than by a character count — same reason
+     * as {@see statementAt()}, for a whole method instead of one statement. Returns `''` when the
+     * method is not found, so the caller can assert the premise rather than silently measure an
+     * empty string.
+     */
+    private function methodBodyByBraces(string $source, string $method): string
+    {
+        $at = strpos($source, 'function ' . $method . '(');
+
+        if ($at === false) {
+            return '';
+        }
+
+        $open = strpos($source, '{', $at);
+
+        if ($open === false) {
+            return '';
+        }
+
+        $depth = 0;
+        $length = strlen($source);
+
+        for ($i = $open; $i < $length; $i++) {
+            if ($source[$i] === '{') {
+                $depth++;
+            } elseif ($source[$i] === '}') {
+                $depth--;
+
+                if ($depth === 0) {
+                    return substr($source, $open, $i - $open + 1);
+                }
+            }
+        }
+
+        return '';
     }
 
     /*
