@@ -1149,3 +1149,125 @@ open), and **VIP tiers** (`GAP-191`, open — this metric reports on no tier, be
 could would be to invent the thresholds, which is the policy the decision is about). Each of these is
 a business choice this document does not hold, and §11's rule applies: the quantities are supplied and
 the choice is left to whoever is entitled to make it.
+
+---
+
+## 18. Popular Plan — the operator's most-purchased subscription plan
+
+**Computed by.** `App\Support\Operator\OperatorPlanRankings::popularPlan()` — a presenter figure,
+not a `Metric` subclass, declared as such in
+`MetricDefinitionsAreDocumentedTest::PRESENTER_FIGURE_SECTIONS` and reached as
+`OperatorPlanRankings::popularPlan()`.
+
+**Definition.** The NAME of the plan with the most purchases on the platform, all time. One of the
+six cards on the operator dashboard (`resources/views/superadmin/dashboard.blade.php`), reached
+through `Plan::most_purchese_plan()`.
+
+**Source.** `plan_orders`, grouped by `plan_id`. **Platform revenue, not merchant revenue** — these
+are SaaS subscription purchases and §11 rule 1's three records do not apply to them: `plan_orders`
+carries no order, no entitlement row and no wallet movement. `store_order_financials.order_id` is a
+foreign key to the CUSTOMER `orders` table, so a `plan_orders` row can never have a ledger row.
+
+**Includes.** Every `plan_orders` row **regardless of `payment_status`** — `pending`, `failed`,
+`rejected` and the two misspellings `fail` / `pandding` are all counted alongside `success`,
+`succeeded` and `Approved`.
+
+**Excludes.** Cancelled purchases — **and nothing is excluded on that ground today, measured.**
+`plan_orders` carries no lifecycle column (no `delivered_status`, no `status`, no `cancelled_at`:
+three migrations touch the table and that is the whole schema), and none of the eight
+`payment_status` spellings `PlanOrderSettledStatusCensusTest` classifies means cancelled. The two
+candidate counterparts were both rejected by name: `payment_status` is the payer's settlement, the
+dimension `F257` ruled irrelevant; and `is_refund` (`PlanController::refund`) is the counterpart of
+a RETURN, which `F257` kept on purpose. So the exclusion is declared and has nothing to exclude.
+
+**Tie-break.** `MIN(plan_orders.id)` — the plan whose earliest purchase came first. A ranking with
+no stable tie-break flaps between two values on identical data.
+
+**The approved rule, and the one it replaced.** Owner decision **`J48`, 2026-11-29 — "Approve
+Mirror F257"**: *"Exclude cancelled orders while retaining valid orders regardless of payment status.
+Apply the equivalent documented eligibility rule to Popular Plan purchases without inventing
+subscription states."* `GAP-231` (`8cb288150`, 2026-11-26) had narrowed this card to **settled**
+purchases on engineering's reading of an argument, with no approved text defining the metric. That
+is strictly broader than `F257`'s single approved exclusion, and it is overruled. The full
+escalation, both rules' measured numbers and the four precedents are in
+`docs/development/phase-6/PHASE-06-POPULAR-COUPON-METRIC-RECONCILIATION.md`.
+
+**Disclosed on the screen**, per §11 rule 5, in both languages: *"Total Plan Orders, Popular Plan
+and Popular Coupon count every purchase attempt, whatever its payment status. Cancelled purchases
+are excluded, and a subscription purchase has no cancelled state, so none is excluded today."*
+
+**Two things it does NOT state, both pre-existing and neither decided by `J48`.** It carries **no
+period** — it is all-time, while every other figure this product ships states its window — and it
+does not filter `plans.is_disable` (added 2024-03-13, `default(1)`), so a disabled plan can still be
+the `Popular Plan`. The same is true of `plan_coupons.is_active` for §18. Both are recorded in
+`PHASE-06-DASHBOARD-CARD-LABELS.md` and both remain open owner questions.
+
+**Verification tests.** `OperatorRankingsMirrorF257Test`
+(`tests/Feature/Saas/OperatorRankingsMirrorF257Test.php`) — the rule itself, including the premise
+case that reddens the day a cancellation state is added.
+`OperatorDashboardCardLabelsTest` (`tests/Feature/Platform/OperatorDashboardCardLabelsTest.php`) —
+the label, the tie-break, and that the aggregation stays in the database rather than counting rows
+in PHP.
+
+---
+
+## 19. Popular Coupon — the operator's most-redeemed plan coupon
+
+**Computed by.** `App\Support\Operator\OperatorPlanRankings::popularCoupon()` — a presenter figure,
+not a `Metric` subclass, declared as such in
+`MetricDefinitionsAreDocumentedTest::PRESENTER_FIGURE_SECTIONS` and reached as
+`OperatorPlanRankings::popularCoupon()`.
+
+**Definition.** The NAME of the plan coupon with the most redemptions against an existing
+subscription purchase, all time. The card beside §18 on the operator dashboard.
+
+**Source.** `plan_user_coupons`, grouped by `coupon_id`, each row tested for a matching
+`plan_orders.order_id`. Platform-level, like §18, and for the same reason. **These are SaaS plan
+coupons, not the shopper coupons of §9** — a different table (`plan_user_coupons`, not
+`order_coupon_details` / `user_coupons`), a different payer and a different phase.
+
+**Includes.** Every redemption whose `order` names a `plan_orders` row that exists, **regardless of
+that order's `payment_status`** — `J48`, exactly as §18.
+
+**Excludes.** (a) Cancelled purchases — declared, and with nothing to exclude, for the reason §18
+gives in full. (b) **Redemptions that name no existing subscription order, and these ARE excluded**:
+`plan_user_coupons.order` is a `string` matched against `plan_orders.order_id` with no foreign key,
+so a redemption can name an order that does not exist. Such a row is not an unpaid purchase — it is
+not a purchase — and it cannot be ranked against the ones that are.
+
+**THE ORPHAN EXCLUSION IS DISCLOSED AS A FIGURE, NOT AS A CAVEAT.** `J48`'s third sentence is
+*"Disclose excluded orphan records clearly rather than silently dropping them."*
+`OperatorPlanRankings::orphanedRedemptionCount()` is the exact complement of the inclusion predicate
+— the same `EXISTS` negated, so the disclosed number and the exclusion it describes cannot drift
+apart — and the dashboard prints it in both languages beside the cards: *"Redemptions excluded from
+Popular Coupon because they name no existing subscription order: :count"*. It is printed **even when
+it is zero**, because a line that disappears cannot be told from one nobody built. This is §11
+rule 5 taken literally: the gap is displayed, as a count, rather than described.
+
+Why it needed ruling on at all: on the `J48` fixture one coupon held **seven** orphan rows, was
+ranked **second on the platform** under the unfiltered count, and then vanished entirely under
+`GAP-231`'s settled rule with **nothing on the screen telling that exclusion from "unpaid"** — a
+second and larger exclusion than the one the screen described.
+
+**Tie-break.** The lower `coupon_id`, which is what the original per-coupon `foreach` with `>` did.
+A coupon nobody has redeemed is absent from the ranking rather than present at zero.
+
+**One name still carries two meanings, and it is smaller than it was.** `PlanCoupon::used_coupon()`
+is the exhaustion limit every payment path enforces — `hasMany(PlanUserCoupon::class)->count()`,
+every row, from about 120 call sites — and `/plan-coupon/{id}` lists every redemption unfiltered.
+Under `GAP-231` a coupon could be **exhausted at 12 of 12** and ranked **third on 3** by this card.
+Under `J48` the two agree except for orphan rows, and that remaining difference is the number the
+screen now prints.
+
+**Verification tests.** `OperatorRankingsMirrorF257Test`
+(`tests/Feature/Saas/OperatorRankingsMirrorF257Test.php`) — the rule, the orphan exclusion, the
+orphan count in English and Arabic, and the whole ranking's order on the `J48` fixture rather than
+only its leader.
+`OperatorDashboardDisclosureNamesItsCardsTest`
+(`tests/Unit/Localisation/OperatorDashboardDisclosureNamesItsCardsTest.php`) — that both disclosure
+sentences name the cards they are about, in both catalogues, and that the orphan line keeps its
+`:count` placeholder in both.
+`PlanCouponRankingFreshnessTest` (`tests/Feature/Platform/PlanCouponRankingFreshnessTest.php`) —
+that the figure follows a new redemption rather than serving a cached aggregate keyed under the
+wrong model.
+

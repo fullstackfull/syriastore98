@@ -64,30 +64,37 @@
             </div>
 
             {{--
-                GAP-231 — WHAT THESE THREE CARDS COUNT, SAID OUT LOUD.
+                J48 — WHAT THESE THREE CARDS COUNT, AND THE ONE THING THEY LEAVE OUT.
 
-                THE TWO RANKINGS WERE FIXED AND THE COUNT WAS NOT, and the difference is the whole
-                reason this paragraph exists rather than a third predicate. `Popular Plan` and
-                `Popular Coupon` could be led by rows representing NO MONEY — a plan whose every
-                purchase failed could win — which is a defect, so they now count settled purchases
-                only. `Total Plan Orders` counting every attempt is a DEFENSIBLE operational
-                number: "how many purchase attempts exist" is a real question an operator asks.
-                Changing it would have silently redefined a figure the owner reads, to answer a
-                question they did not ask.
+                OWNER DECISION, 2026-11-29: both rankings MIRROR `F257`. `F257` is the merchant
+                dashboard's Order value — cancelled orders out, every other order in regardless of
+                payment status — and GAP-231 had narrowed these two cards to SETTLED purchases,
+                which also dropped pending, failed and rejected. That narrowing is overruled, so
+                all three cards now count every purchase whatever its payment status. A plan
+                purchase has no cancelled state, measured, so the one approved exclusion has
+                nothing to exclude; the derivation is in
+                App\Support\Operator\OperatorPlanRankings.
 
-                That is this view's own precedent. `Total Orders` was relabelled to
-                `Total Plan Orders` rather than having its figure changed, because the figure was
-                right and the WORD was wrong. Here the figure is right and the SILENCE was wrong.
+                THE SECOND PARAGRAPH IS THE OWNER'S THIRD SENTENCE, and it is a figure rather than
+                a caveat. A redemption whose `order` names no existing plan order is not an unpaid
+                purchase — it is not a purchase — so it cannot be ranked, and it is the only thing
+                Popular Coupon still excludes. On the J48 fixture one coupon held seven such rows,
+                was ranked SECOND on the platform, and then vanished with nothing on the screen
+                telling that exclusion from "unpaid". It is printed even when it is zero: a line
+                that disappears cannot be told from one nobody built.
 
-                NOT A `:hint` ON A CARD. `<x-dashboard-card>`'s shape is a label and a count and it
+                NOT A `:hint` ON A CARD. `x-dashboard-card`'s shape is a label and a count and it
                 has no hint slot, and `DashboardCardIconLinkHasANameTest` asserts this dashboard
                 renders EXACTLY SIX of them — so a disclosure cannot be a seventh card, and
-                `<x-ss.stat>` is not what these are. A standalone `ss-stat__hint` beside the row is
+                `x-ss.stat` is not what these are. A standalone `ss-stat__hint` beside the row is
                 the shape the analytics screens already use for a disclosure that belongs to a
-                table rather than to one tile.
+                group rather than to one tile.
             --}}
+            <p class="ss-stat__hint mb-1">
+                {{ __('Total Plan Orders, Popular Plan and Popular Coupon count every purchase attempt, whatever its payment status. Cancelled purchases are excluded, and a subscription purchase has no cancelled state, so none is excluded today.') }}
+            </p>
             <p class="ss-stat__hint mb-4">
-                {{ __('Total Plan Orders counts every purchase attempt, whether or not it was ever paid. Popular Plan and Popular Coupon count only purchases the platform was actually paid for, and Popular Coupon counts only redemptions whose order can be found.') }}
+                {{ __('Redemptions excluded from Popular Coupon because they name no existing subscription order: :count', ['count' => $orphanedRedemptions]) }}
             </p>
 
             {{--

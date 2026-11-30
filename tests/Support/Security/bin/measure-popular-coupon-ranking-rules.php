@@ -5,28 +5,43 @@
  * WHAT THE OPERATOR'S `Popular Coupon` CARD NAMES UNDER EACH CANDIDATE RULE, ON BOTH ENGINES.
  * =================================================================================================
  *
- * THIS SCRIPT DECIDES NOTHING. It exists so that an owner question about a reported figure can be
- * answered from numbers rather than from an argument. `GAP-231` narrowed the ranking behind that
- * card to settled purchases only; whether that is the metric's approved meaning is not a question
- * engineering can read out of this repository (see `docs/development/phase-6/
- * PHASE-06-POPULAR-COUPON-METRIC-RECONCILIATION.md`). So all three candidate rules are run over
- * ONE fixture and their answers printed side by side.
+ * THIS SCRIPT DECIDED NOTHING, AND THE QUESTION IT WAS WRITTEN FOR HAS SINCE BEEN ANSWERED. It
+ * exists so that an owner question about a reported figure could be answered from numbers rather
+ * than from an argument: `GAP-231` narrowed the ranking behind that card to settled purchases only,
+ * and whether that was the metric's approved meaning was not a question engineering could read out
+ * of this repository (see `docs/development/phase-6/
+ * PHASE-06-POPULAR-COUPON-METRIC-RECONCILIATION.md`). So each candidate rule is run over ONE
+ * fixture and their answers printed side by side.
  *
- * THE THREE RULES
+ * **THE OWNER ANSWERED ON 2026-11-29 — `J48`, "Approve Mirror F257":** exclude cancelled orders and
+ * keep every other purchase regardless of payment status. That is **rule D** below, and it is what
+ * ships. Rules A, B and C are kept because the comparison is the evidence for the ruling and
+ * because rule C's collation finding is about this column rather than about any one rule.
+ *
+ * THE FOUR RULES
  * -------------------------------------------------------------------------------------------------
  *
  *   A — AS SHIPPED BEFORE `GAP-231`: every `plan_user_coupons` row counts.
  *       `GROUP BY coupon_id ORDER BY COUNT(*) DESC, coupon_id`.
  *
- *   B — AS SHIPPED TODAY: only a redemption whose `order` string matches a `plan_orders.order_id`
- *       whose `payment_status` is settled. The settled spellings come from
- *       `App\Support\Operator\SettledPlanOrders::spellingsInUse()`, which reads
- *       `DISTINCT payment_status` and classifies each value in PHP, so it is engine-independent by
- *       construction. This script calls that method rather than restating its answer.
+ *   B — AS SHIPPED BETWEEN 2026-11-26 AND 2026-11-29, now overruled: only a redemption whose
+ *       `order` string matches a `plan_orders.order_id` whose `payment_status` is settled. The
+ *       settled spellings come from `App\Support\Operator\SettledPlanOrders::spellingsInUse()`,
+ *       which reads `DISTINCT payment_status` and classifies each value in PHP. This script calls
+ *       that method rather than restating its answer.
  *
  *   C — THE NAIVE PREDICATE NOBODY SHIPPED, run only to measure the collation claim that rules it
  *       out: `payment_status IN ('success','succeeded','approved')`, i.e.
  *       `App\Services\SaasRevenueFigures::SETTLED_PLAN_STATUSES` used directly in SQL.
+ *
+ *   D — AS SHIPPED SINCE `J48`: every redemption whose `order` names a `plan_orders` row that
+ *       EXISTS, whatever its `payment_status`. Cancelled purchases are excluded and a plan purchase
+ *       has no cancelled state, so nothing is excluded on that ground. **The shipped code itself**
+ *       — `App\Support\Operator\OperatorPlanRankings::rankedCouponRedemptions()` and
+ *       `::orphanedRedemptionCount()` — rather than a copy of its predicate, so a change to the
+ *       rule changes this measurement too. The orphan count is printed beside the ranking because
+ *       `J48` requires it on the screen, and a measurement that did not show it could not say
+ *       whether the screen's number is right.
  *
  * WHY IT IS A SCRIPT AND NOT A TEST, for two independent reasons.
  *
@@ -63,6 +78,7 @@ $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
 use App\Models\PlanOrder;
 use App\Models\PlanUserCoupon;
 use App\Services\SaasRevenueFigures;
+use App\Support\Operator\OperatorPlanRankings;
 use App\Support\Operator\SettledPlanOrders;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\DB;
@@ -261,11 +277,20 @@ $measure = function (string $connection) use ($fixture): array {
             ->whereIn('plan_orders.payment_status', SaasRevenueFigures::SETTLED_PLAN_STATUSES)
     ));
 
+    /* RULE D IS THE SHIPPED CODE AND NOT A RESTATEMENT OF IT. `rankedCouponRedemptions()` returns
+       coupon ids, which are mapped to names here with the same `$names` the other rules use. */
+    $ruleD = [];
+    foreach (OperatorPlanRankings::rankedCouponRedemptions() as $couponId => $redemptions) {
+        $ruleD[(string) ($names[$couponId] ?? '?')] = $redemptions;
+    }
+
     return [
         'A old (every redemption)' => $ruleA,
-        'B shipped (settled only)' => $ruleB,
+        'B overruled (settled only)' => $ruleB,
         'C naive lower-cased IN()' => $ruleC,
+        'D shipped (J48, order exists)' => $ruleD,
         'spellings' => array_fill_keys(SettledPlanOrders::spellingsInUse(), 1),
+        'orphans' => ['excluded and disclosed' => OperatorPlanRankings::orphanedRedemptionCount()],
     ];
 };
 
@@ -274,7 +299,7 @@ $report = function (string $engine, array $measured) use ($fixture): void {
     echo '  ' . str_repeat('-', 76) . "\n";
     printf("  %-26s %s\n", 'rule', 'ranking, highest first');
     foreach ($measured as $rule => $ranking) {
-        if ($rule === 'spellings') {
+        if ($rule === 'spellings' || $rule === 'orphans') {
             continue;
         }
         $parts = [];
@@ -284,9 +309,11 @@ $report = function (string $engine, array $measured) use ($fixture): void {
         printf("  %-26s %s\n", $rule, $parts === [] ? '(nothing ranks)' : implode('  ', $parts));
     }
     printf("  %-26s %s\n", 'winner, rule A', array_key_first($measured['A old (every redemption)']) ?? '(none)');
-    printf("  %-26s %s\n", 'winner, rule B', array_key_first($measured['B shipped (settled only)']) ?? '(none)');
+    printf("  %-26s %s\n", 'winner, rule B', array_key_first($measured['B overruled (settled only)']) ?? '(none)');
     printf("  %-26s %s\n", 'winner, rule C', array_key_first($measured['C naive lower-cased IN()']) ?? '(none)');
+    printf("  %-26s %s\n", 'winner, rule D (SHIPPED)', array_key_first($measured['D shipped (J48, order exists)']) ?? '(none)');
     printf("  %-26s %s\n", 'settled spellings read', implode(', ', array_keys($measured['spellings'])));
+    printf("  %-26s %d\n", 'orphan redemptions', $measured['orphans']['excluded and disclosed']);
 };
 
 // ----------------------------------------------------------------------------------------------
@@ -381,22 +408,22 @@ try {
 
     check('RULE A AND RULE B NAME DIFFERENT COUPONS -- the card\'s value changes',
         array_key_first($mysql['A old (every redemption)']) === 'LAUNCH20'
-        && array_key_first($mysql['B shipped (settled only)']) === 'LOYAL10',
+        && array_key_first($mysql['B overruled (settled only)']) === 'LOYAL10',
         'A=' . array_key_first($mysql['A old (every redemption)'])
-        . ' B=' . array_key_first($mysql['B shipped (settled only)']));
+        . ' B=' . array_key_first($mysql['B overruled (settled only)']));
 
     check('the leader\'s own number falls from 12 to 5',
         ($mysql['A old (every redemption)']['LAUNCH20'] ?? null) === 12
-        && ($mysql['B shipped (settled only)']['LOYAL10'] ?? null) === 5);
+        && ($mysql['B overruled (settled only)']['LOYAL10'] ?? null) === 5);
 
     check('rule B drops GHOST5 from the ranking entirely (7 redemptions, no order row)',
         ($mysql['A old (every redemption)']['GHOST5'] ?? null) === 7
-        && ! array_key_exists('GHOST5', $mysql['B shipped (settled only)']));
+        && ! array_key_exists('GHOST5', $mysql['B overruled (settled only)']));
 
     check('RULE B IS ENGINE-INDEPENDENT: identical per-coupon numbers on both engines',
-        $mysql['B shipped (settled only)'] === $sqlite['B shipped (settled only)'],
-        'mysql=' . json_encode($mysql['B shipped (settled only)'])
-        . ' sqlite=' . json_encode($sqlite['B shipped (settled only)']));
+        $mysql['B overruled (settled only)'] === $sqlite['B overruled (settled only)'],
+        'mysql=' . json_encode($mysql['B overruled (settled only)'])
+        . ' sqlite=' . json_encode($sqlite['B overruled (settled only)']));
 
     check('rule A is engine-independent too',
         $mysql['A old (every redemption)'] === $sqlite['A old (every redemption)']);
@@ -414,7 +441,7 @@ try {
         && ! array_key_exists('MIXEDCASE', $sqlite['C naive lower-cased IN()']));
 
     check('so on MariaDB rule C happens to agree with rule B on this fixture',
-        $mysql['C naive lower-cased IN()'] === $mysql['B shipped (settled only)']);
+        $mysql['C naive lower-cased IN()'] === $mysql['B overruled (settled only)']);
 
     /*
      * A CLAIM THIS SCRIPT SET OUT TO CONFIRM AND INSTEAD REFUTED, on its first run.
@@ -443,8 +470,8 @@ try {
         . ' sqlite=' . implode(',', array_keys($sqlite['spellings'])));
 
     check('and the shorter MariaDB list still ranks identically, because its IN() is folded too',
-        $mysql['B shipped (settled only)'] === $sqlite['B shipped (settled only)']
-        && ($mysql['B shipped (settled only)']['MIXEDCASE'] ?? null) === 2,
+        $mysql['B overruled (settled only)'] === $sqlite['B overruled (settled only)']
+        && ($mysql['B overruled (settled only)']['MIXEDCASE'] ?? null) === 2,
         'MIXEDCASE is stored `Succeeded`, the casing the MariaDB list omits');
 } finally {
     $cleanup();

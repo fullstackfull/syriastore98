@@ -7,16 +7,28 @@ use App\Services\SaasRevenueFigures;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 
 /**
- * GAP-231 — WHICH `plan_orders.payment_status` SPELLINGS MEAN THE PLATFORM WAS PAID, AS STORED.
+ * WHICH `plan_orders.payment_status` SPELLINGS MEAN THE PLATFORM WAS PAID, AS STORED.
  * =================================================================================================
  *
- * The operator's two ranking cards (`Popular Plan`, `Popular Coupon`) must count settled purchases
- * only: a ranking led by rows representing no money is a defect, not a reporting definition. This
- * class answers the one question both need — *which stored spellings are settled* — and hands back
- * a list a SQL predicate can match exactly.
+ * **NO LONGER THE OPERATOR RANKINGS' PREDICATE, SINCE OWNER DECISION `J48` (2026-11-29).** This
+ * class was written for `GAP-231`, which narrowed `Popular Plan` and `Popular Coupon` to settled
+ * purchases only. `J48` — "Approve Mirror F257" — overrules that: both cards now count every
+ * purchase regardless of `payment_status`, and `App\Support\Operator\OperatorPlanRankings` is
+ * what they call. Nothing in `app/` calls this class today.
+ *
+ * **IT IS RETAINED DELIBERATELY RATHER THAN DEAD BY ACCIDENT**, for two reasons that are both still
+ * live. It is the repository's one answer to the narrow question *"which stored spellings mean the
+ * platform was paid"* derived FROM THE COLUMN rather than from a typed-out list, and it is the
+ * subject of `SettledPlanOrderSpellingsTest`, whose real work is asserting that this comparator and
+ * `SaasRevenueFigures::isSettled()` — the LIVE consumer of the same vocabulary, for MRR and ARR —
+ * never disagree about one row. And
+ * `tests/Support/Security/bin/measure-popular-coupon-ranking-rules.php` calls
+ * `redeemedAgainstSettledOrder()` itself rather than copying it, so the `J48` measurement that
+ * compares the two candidate rules stays honest about the rule it is comparing against. Deleting
+ * the class would take both of those with it.
  *
  * ============================================================================================
- *  WHY NOT JUST `whereIn('payment_status', SaasRevenueFigures::SETTLED_PLAN_STATUSES)`.
+ *  WHY A SETTLED PREDICATE IS NOT JUST `whereIn('payment_status', SETTLED_PLAN_STATUSES)`.
  * ============================================================================================
  *
  * That constant is LOWER-CASED (`['success', 'succeeded', 'approved']`) and the comparator beside
@@ -41,15 +53,29 @@ use Illuminate\Database\Query\Builder as QueryBuilder;
  * returned AS STORED. That is the census inversion this project insists on: enumerate what is
  * really in the column and classify it, rather than list the spellings somebody thought of. A list
  * of spellings is always short by the one nobody imagined -- here that would be a casing -- and
- * this cannot be, because it reads the column. It also behaves identically on both engines,
- * because the comparison that decides anything happens in PHP.
+ * this cannot be, because it reads the column.
+ *
+ * **BUT `spellingsInUse()` DOES NOT RETURN THE SAME LIST ON BOTH ENGINES, and an earlier version of
+ * this docblock claimed it did.** Measured (`measure-popular-coupon-ranking-rules.php` §5.3): over
+ * one fixture it returns four spellings on SQLite (`Approved`, `Succeeded`, `succeeded`, `success`)
+ * and **three** on MariaDB at `utf8mb4_unicode_ci` -- `Succeeded` is missing, because `DISTINCT` is
+ * COLLATION-AWARE and a case-insensitive collation folds `'succeeded'` and `'Succeeded'` into one
+ * value, returning whichever casing the server saw first. Isolated to be sure it is the collation
+ * and not the fixture: `SELECT DISTINCT s` over four such values in a `utf8mb4_unicode_ci` column
+ * returns 3 rows and `COUNT(DISTINCT s)` is 3.
+ *
+ * **No ranking was ever wrong because of it**, which is why this is recorded rather than fixed: the
+ * `IN()` built from the shorter list is folded by the SAME collation, so it still matches the
+ * casing the list omitted. But the safety on MariaDB then comes from the engine's
+ * case-insensitivity -- the exact behaviour this derivation was written not to depend on -- so the
+ * claim that it "behaves identically on both engines, because the comparison that decides anything
+ * happens in PHP" is FALSE of the list, and true only of each individual verdict. Stated here
+ * because a docblock that is wrong about its own guarantee is worse than one that makes none.
  *
  * THE EXTRA QUERY IS BOUNDED BY THE NUMBER OF DISTINCT STATUSES, which is single digits: the
- * census that classifies this column enumerates EIGHT spellings in total. This is not the
- * every-row-into-PHP pattern that `Plan::most_purchese_plan()` was repaired of twice -- the
- * aggregation still happens in the database; only the tiny vocabulary comes back.
+ * census that classifies this column enumerates EIGHT spellings in total.
  *
- * `SETTLED_PLAN_STATUSES` IS READ, NEVER WIDENED. If a ranking ever needs a spelling that set
+ * `SETTLED_PLAN_STATUSES` IS READ, NEVER WIDENED. If a figure ever needs a spelling that set
  * lacks, that is a finding for `PlanOrderSettledStatusCensusTest` to classify and not an edit
  * here: this class owns no vocabulary of its own.
  */
@@ -78,9 +104,12 @@ final class SettledPlanOrders
      * The settled spellings PRESENT IN THE COLUMN, exactly as stored, for a SQL predicate.
      *
      * An empty answer is meaningful and is not a bug: it means nothing on the platform has been
-     * paid for yet. A `whereIn(..., [])` then matches no row, so a ranking built on it reports
-     * nothing rather than the least-bad loser -- which is the correct answer and is asserted by
-     * `test_no_settled_purchase_anywhere_ranks_nothing`.
+     * paid for yet, and a `whereIn(..., [])` then matches no row.
+     *
+     * THE LIST IS COLLATION-DEPENDENT AND THE CLASS DOCBLOCK HAS THE MEASUREMENT -- `DISTINCT`
+     * folds case on MySQL and not on SQLite, so this returns fewer spellings there. Each VERDICT
+     * is still decided in PHP, and the omitted casing is still matched by the folded `IN()`; what
+     * is not true is that the list itself is engine-independent.
      *
      * @return list<string>
      */
@@ -126,8 +155,13 @@ final class SettledPlanOrders
      *
      * A REDEMPTION NAMING NO ORDER AT ALL IS NOT SETTLED. `EXISTS` is false for it, so it is
      * excluded -- which is the right answer: a row cannot be counted as paid on the strength of
-     * being unmatchable. The dashboard discloses that the ranking counts matched, settled
-     * redemptions.
+     * being unmatchable.
+     *
+     * NOT THE OPERATOR DASHBOARD'S PREDICATE ANY MORE (`J48`). The screen's coupon ranking is
+     * `OperatorPlanRankings::rankedCouponRedemptions()`, which keeps this method's `EXISTS` shape
+     * and drops its settlement half, and which discloses the orphan rows as a count rather than
+     * leaving them unexplained. This method survives as the rule the `J48` measurement script
+     * compares against.
      */
     public static function redeemedAgainstSettledOrder(QueryBuilder $query): QueryBuilder
     {

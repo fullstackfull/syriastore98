@@ -1,9 +1,16 @@
 # Phase 06 — `Popular Coupon`: a figure the owner reads was redefined, and nothing approved the new meaning
 
-**Status:** reconciliation complete. **One owner decision drafted, not landed** — it belongs in
-`docs/development/OWNER-DECISION-PACKAGE.md`, which this workstream may not edit, so §7 below is
-written in that file's own shape for the integrator to move across under a `J`-number.
-**Five tests are left RED on purpose; see §6.** No application predicate was changed.
+**Status: DECIDED AND LANDED. Owner decision `J48`, 2026-11-29 — "Approve Mirror F257."** §10 below
+is the record of what the ruling was and what was changed to implement it; §§1–9 are left exactly as
+they were written, as the evidence the decision was taken on, so nothing here is read back as
+though engineering had chosen. **The five tests §6 left red are green, and none of their assertions
+was weakened** — see §10.4.
+
+**Status when this document was written (2026-11-27), kept for the record:** reconciliation
+complete; one owner decision drafted, not landed — it belonged in
+`docs/development/OWNER-DECISION-PACKAGE.md`, which that workstream could not edit, so §7 below was
+written in that file's own shape for the integrator to move across under a `J`-number. Five tests
+were left RED on purpose; see §6. No application predicate was changed.
 
 **Owner instruction this answers (2026-11-27):** *"Reconcile the Popular Coupon metric against its
 approved definition. If its business meaning has changed without owner approval, surface that
@@ -444,3 +451,219 @@ should not read the three as collateral of this one.
   absence of a test is why it drifted by ten.
 - **`SettledPlanOrders::spellingsInUse()`'s docblock** makes two claims that are false on
   production's engine (§5.3). Left for whoever lands §7, because the file is the one under decision.
+
+
+---
+
+## 10. THE RULING, AND WHAT WAS CHANGED TO IMPLEMENT IT (2026-11-29, `J48`)
+
+### 10.1 The decision, verbatim
+
+> **`J48` — Approve Mirror F257.**
+> Exclude cancelled orders while retaining valid orders regardless of payment status.
+> Apply the equivalent documented eligibility rule to Popular Plan purchases without inventing
+> subscription states.
+> Disclose excluded orphan records clearly rather than silently dropping them.
+> Reconcile the implementation, metric definitions, Arabic/English descriptions, fixtures and all
+> five conflicting tests.
+
+So neither (a) nor (b) as §7 framed them. `GAP-231`'s narrowing is **overruled**, and the rule is
+`F257`'s: `F257` (owner, 2026-11-01, `bbc712a6d`) excludes `delivered_status = 2` (cancelled) from
+the merchant dashboard's *Order value* and counts every other order **regardless of
+`payment_status`** — *«الرقم يستثني الملغاة فقط»*, the number excludes only the cancelled.
+
+### 10.2 `Popular Plan`'s eligibility: no exclusion applies, and that is a measurement
+
+The owner's second sentence is *"without inventing subscription states"*. §7 did not say what
+`F257`'s counterpart would be for a plan purchase, and the answer is that **there is none**:
+
+| candidate | what it is | verdict |
+|---|---|---|
+| a lifecycle column | **does not exist.** `plan_orders` has no `delivered_status`, no `status`, no `cancelled_at`. Three migrations touch the table and that is the whole schema: `create_plan_orders_table`, `add_is_refund_to_plan_orders_table`, and `create_order_gateway_references_table`, which only references it | nothing to exclude |
+| `payment_status` | the payer's settlement, **the exact dimension `F257` ruled irrelevant.** `PlanOrderSettledStatusCensusTest` classifies all eight spellings the application writes — `success`, `succeeded`, `approved`, `pending`, `rejected`, `failed`, `fail`, `pandding` — and **not one means cancelled.** `rejected` is the operator refusing an uploaded bank-transfer receipt: a payment outcome, not a cancelled purchase | rejected as a counterpart |
+| `is_refund` | `PlanController::refund` sending the money back — the counterpart of a **RETURN**. `F257`'s own commit: *"RETURNS ARE STILL INCLUDED, AND THAT IS PINNED AS A NON-DECISION … F257 names CANCELLED orders and nothing else, so excluding returns would be inventing the next decision"* | rejected, in `F257`'s own words |
+
+**So no purchase is excluded for its status, on either card.** The exclusion is nevertheless
+*declared* — in the code, on the screen and in `PHASE-05-METRIC-DEFINITIONS.md` §17/§18 — rather
+than left unsaid, and
+`OperatorRankingsMirrorF257Test::test_premise_a_plan_purchase_carries_no_cancellation_state` is the
+tripwire: it reads the LIVE schema (CLAUDE.md: the migrations are not the schema) and reddens the
+day a cancellation-shaped column arrives, naming where to apply the rule. A sibling case does the
+same for the status vocabulary, since a cancellation could arrive as a new WORD in a `string(100)`
+column rather than as a new column. Both mutation-proved: a temporary migration adding
+`plan_orders.cancelled_at` reddens the first and only the first; a fixture writing `'cancelled'`
+reddens the second and only the second.
+
+### 10.3 The orphan exclusion is now a figure on the screen, in both languages
+
+§5.1 measured that `GHOST5`'s **7** redemptions were a *second and larger* exclusion than "unpaid",
+with nothing on the screen telling the two apart. The owner's third sentence settles it: the rows
+are still excluded — a redemption naming no existing order is not an unpaid purchase, it is not a
+purchase — and the **count is printed**.
+
+`OperatorPlanRankings::orphanedRedemptionCount()` is the exact complement of the inclusion
+predicate, the same `EXISTS` negated, so the disclosed number and the exclusion cannot drift apart.
+Mutation-proved: turning the `whereNotExists` into a `whereExists` reddens three cases, and
+restoring the settled predicate reddens the disclosed count as well as the ranking.
+
+The screen now carries **two** `ss-stat__hint` paragraphs where it carried one:
+
+> *Total Plan Orders, Popular Plan and Popular Coupon count every purchase attempt, whatever its
+> payment status. Cancelled purchases are excluded, and a subscription purchase has no cancelled
+> state, so none is excluded today.*
+>
+> *Redemptions excluded from Popular Coupon because they name no existing subscription order:
+> :count*
+
+> يَعُدّ إجمالي طلبات الاشتراك والخطة الشعبية والكوبون الشعبي كل محاولة شراء، أيًّا كانت حالة الدفع. وتُستثنى عمليات الشراء الملغاة، ولا توجد حالة إلغاء لعملية شراء اشتراك، فلا يُستثنى شيء على هذا الأساس اليوم.
+>
+> الاستخدامات المستبعدة من الكوبون الشعبي لأنّها لا تُسمّي أي طلب اشتراك موجود: :count
+
+Both keys are in `en.json` and `ar.json`, each Arabic value naming all the cards it is about **as
+the cards print them** — which is the defect §6.2 found and fixed, now extended to the new sentence
+and to the orphan line by `OperatorDashboardDisclosureNamesItsCardsTest`'s three added cases. **The
+orphan line is printed even when the count is zero**, because a line that disappears cannot be told
+from one nobody built; mutation-proved by making it conditional, which reddens exactly the case
+that asserts it.
+
+### 10.4 The five tests, and the two test files that were each other's contradiction
+
+**§6.1's five were already green before this ruling, and the reason matters.** `e33c8fffa`
+(2026-11-27) gave both files' `redeem()` helpers a real plan order per redemption — §6.3's "keep
+rule B" landing step, which it took **without choosing**, because a fixture whose redemptions are
+settled passes under *both* candidate rules and so decides nothing. Measured at this branch's
+integrated candidate `040bae4b` before anything was changed here: the four dashboard files were
+**29 passed, 0 failed**.
+
+**That claim has now been proved rather than argued.** The rule was reversed and all five stayed
+green with **no edit to any assertion, fixture or helper**:
+
+| §6.1's test | before `J48` | after | assertion changed? |
+|---|---|---|---|
+| `OperatorDashboardCardLabelsTest::test_the_coupon_card_still_names_the_most_used_coupon` | green (fixture repaired) | **green** | no — and "most-used", unqualified, is now exactly what the card means again |
+| `OperatorDashboardCardLabelsTest::test_a_tie_is_broken_the_way_the_original_broke_it` | green | **green** | no |
+| `PlanCouponRankingFreshnessTest::test_a_new_redemption_moves_the_named_coupon_on_the_next_request` | green | **green** | no |
+| `PlanCouponRankingFreshnessTest::test_removing_redemptions_moves_the_named_coupon_back` | green | **green** | no |
+| `PlanCouponRankingFreshnessTest::test_deleting_every_redemption_empties_the_card` | green | **green** | no |
+
+What *did* change in those two files is their class docblocks, which still said the cases were "red
+on purpose" and that the question was open. Both were stale on two counts and are now dated records
+of what happened.
+
+**`OperatorDashboardRankingsCountSettledOnlyTest` is the file that encoded the overruled rule, and
+it was rewritten rather than deleted.** It is now
+`tests/Feature/Saas/OperatorRankingsMirrorF257Test.php`, renamed because a file whose name states a
+rule the owner overruled is a citation that lies. **Every one of its eight cases is still there**:
+
+| its case | what happened to it |
+|---|---|
+| `test_premise_the_application_writes_capitalised_settled_spellings` | replaced by **two** premise cases, on the schema and on the status vocabulary, which is what the new rule actually rests on. The spelling premise it carried is not lost — `SettledPlanOrderSpellingsTest` and `PlanOrderSettledStatusCensusTest` both hold it — and a new case asserts the stronger property the reversal creates: **every spelling now counts the same, so no collation decides anything** |
+| `test_a_plan_whose_purchases_all_failed_does_not_win_popular_plan` | **inverted**, same fixture: `test_a_plan_bought_three_times_unpaid_outranks_one_bought_once_and_paid` |
+| `test_a_coupon_redeemed_only_on_unpaid_orders_does_not_win_popular_coupon` | **inverted**, same fixture: `…_can_win_popular_coupon` |
+| `test_a_plan_bought_by_bank_transfer_approval_wins_despite_its_capitalised_status` | kept as `…_is_counted`, re-fixtured so it still discriminates under a rule with no status predicate |
+| `test_a_plan_with_a_capitalised_succeeded_is_counted_too` | kept, same |
+| `test_no_settled_purchase_anywhere_ranks_nothing` | kept as `test_no_purchase_anywhere_ranks_nothing` |
+| `test_a_tie_is_broken_stably_by_the_earliest_order` | kept unchanged |
+| `test_a_redemption_naming_no_order_at_all_is_not_counted_as_settled` | kept as `…_is_still_not_counted`, and strengthened: the winner's order is now *unpaid* but real, so the case distinguishes the two exclusions it previously conflated |
+
+Four cases were added: the two premises, the collation-independence case, the orphan-disclosure
+cases, and the whole-ranking order on the `J48` fixture. **15 cases, 44 assertions, all green.**
+
+**So the contradiction §6.4 measured is resolved in the only way that does not weaken anything:**
+one file encoded rule A and the other rule B, exactly one could be green, and the owner chose. The
+file that encoded the overruled rule now encodes the approved one, case for case.
+
+### 10.5 What was changed
+
+| | |
+|---|---|
+| **new** | `app/Support/Operator/OperatorPlanRankings.php` — both rankings and the orphan count in one place, so the two cards beside each other cannot drift apart. It carries the derivation above, the `EXISTS`-not-a-join and root-on-`PlanUserCoupon` constraints, and the `toBase()`/cache findings the controller's docblock held |
+| `app/Models/Plan.php` | `most_purchese_plan()` delegates; the status predicate is gone. The `GROUP BY` and the `MIN(id)` tie-break are unchanged, and `OperatorDashboardCardLabelsTest` still asserts the aggregation is in the database |
+| `app/Http/Controllers/HomeController.php` | `handleSuperAdmin()` calls the two rankings and the orphan count; `$orphanedRedemptions` joins the view data |
+| `resources/views/superadmin/dashboard.blade.php` | the disclosure is two paragraphs, the second carrying the orphan count |
+| `resources/lang/{en,ar}.json` | the old key removed, two new keys added in both; **0 Arabic-only keys**, so `TranslationFileIntegrityTest`'s orphan ratchet is unmoved |
+| `docs/development/phase-5/PHASE-05-METRIC-DEFINITIONS.md` | **§17 `Popular Plan` and §18 `Popular Coupon`** — the first documented definitions either card has ever had. §2 recorded their absence as an open `ANA-008` gap; that gap is closed. Declared as presenter figures in `MetricDefinitionsAreDocumentedTest`, which pins each section to a method that exists and to verification tests that exist, in both directions |
+| `app/Support/Operator/SettledPlanOrders.php` | **no longer any ranking's predicate, and retained deliberately** — it is the subject of `SettledPlanOrderSpellingsTest`, whose real work is that it and `SaasRevenueFigures::isSettled()` never disagree about one row, and the measurement script calls it. Its docblock now says so, and **§5.3's refuted claim is corrected there**: `spellingsInUse()` does NOT return the same list on both engines, and that sentence had been left for whoever landed §7 |
+| `tests/Support/Security/bin/measure-popular-coupon-ranking-rules.php` | **rule D added** — the shipped code itself, with the orphan count beside the ranking — so the instrument states which rule ships. Its 16 checks are untouched. **Re-run on both engines: 16 checks, 0 failed** (see §10.7) |
+| **new** | `tests/Support/Security/bin/measure-j48-ranking-rule.php` — the approved rule over the `J48` fixture, through `OperatorPlanRankings` and `Plan::most_purchese_plan()` themselves. It runs the **SQLite half even with no server reachable**, which the older script cannot, and names the MySQL half as NOT MEASURED rather than exiting on the precondition. **Executed on both engines: 18 checks, 0 failed** |
+
+### 10.6 What `J48` did NOT decide, and is still open
+
+- **No period.** Both cards are all-time while every other figure this product ships states its
+  window. Pre-existing, recorded in `PHASE-06-DASHBOARD-CARD-LABELS.md`, untouched.
+- **`plan_coupons.is_active` and `plans.is_disable` are not filtered**, so a switched-off coupon or
+  a disabled plan can still lead its card. Pre-existing, untouched.
+- **`D-N31`** — the same question about the *Top Selling Store* panel on the same screen — is still
+  open. `J48` is a ruling about these two cards; extending it to that panel would be the move this
+  document spent §3 arguing against. `PlatformAnalyticsFigures::topStoresByOrderValue()` still
+  constructs `new GrossMerchandiseValue()` with the default `includeCancelled: true`.
+- **`Total Plan Orders`** keeps its unfiltered figure, which `J48` leaves exactly where
+  `GAP-231` and `e967e3788` left it.
+- **One name still carries two meanings for a plan coupon**, and the divergence is now much smaller:
+  `PlanCoupon::used_coupon()` counts every row from about 120 call sites, the detail grid lists every
+  row, and the card now differs from them only by the orphan rows — whose count is on the screen.
+  Under `GAP-231` a coupon could be exhausted at 12 of 12 and ranked third on 3.
+
+### 10.7 The evidence actually executed
+
+| | |
+|---|---|
+| `tests/Feature/Saas/OperatorRankingsMirrorF257Test` | **15 passed, 44 assertions** |
+| the four dashboard files + the two localisation files | **46 passed, 194 assertions** |
+| mutations | **9 run, 9 caught**, each reddening only its own behaviour: settled predicate restored (6) · orphan count no longer the complement (4) · coupon tie-break dropped (1, caught by `OperatorDashboardCardLabelsTest` and not by the new file, which is the correct separation) · ranking order inverted (2) · orphan paragraph removed (4) · orphan paragraph hidden at zero (1) · `:count` substitution dropped (3) · a `plan_orders.cancelled_at` migration added (1, the premise) · a `'cancelled'` spelling written (1, the other premise) |
+| engines | **BOTH, and the first attempt could only reach one.** When this work was done no MySQL-family **server** answered in the container — the `mysql` PDO client driver was present, `127.0.0.1:3306` refused the connection, and `dpkg -l` had `php8.3-mysql` with no `mariadb-server` — so `measure-j48-ranking-rule.php` was written to run its SQLite half anyway and print the MySQL half as a **named skip**, and the first run was *8 checks, 0 failed, SQLite only*. A **MariaDB 10.11.14** server became reachable later in the session and every script was re-run against it; the skip path is kept, because it is what makes the script usable in a container without one. |
+| **`measure-j48-ranking-rule.php`, both engines** | **18 checks, 0 failed.** Identical on each: `LAUNCH20=12  LOYAL10=5  BANKWIRE=4  MIXEDCASE=2`, `Popular Coupon` = `LAUNCH20`, `Popular Plan` = `UNPAID-HEAVY`, orphans **7** — and a final check that the two engines agree on every number, which is the point of measuring both. The MariaDB half asserts `utf8mb4_unicode_ci` before measuring anything |
+| **`measure-popular-coupon-ranking-rules.php`, both engines** | **16 checks, 0 failed**, with rule D beside the three it was written for. Rule D is engine-identical; rule C is not, and the run reproduces that: `spellingsInUse()` reads **4** spellings on SQLite and **3** on MariaDB, which is §5.3's finding and the claim corrected in `SettledPlanOrders`' docblock. On this fixture rule B and rule C agree on MariaDB and differ on SQLite, where two paid coupons vanish |
+| **`verify-dashboard-rankings-on-mysql.php`** | **13 checks, 0 failed** on MariaDB with `ONLY_FULL_GROUP_BY` in force — so the delegation in `Plan::most_purchese_plan()` and the unchanged `GROUP BY` shapes are legal on production's engine and mode, which SQLite cannot answer |
+
+### 10.8 Suites run on the final tree, and the failures that are not this ruling's
+
+| suite | result |
+|---|---|
+| **Unit** — the blocking CI gate | **7,351 passed, 1 skipped, 0 failed** (76,043 assertions) |
+| **Contract** — the Flutter API contract, also blocking | **64 passed** (276 assertions) |
+| `tests/Unit/Ui` | **1,535 passed** (11,141 assertions) |
+| `tests/Unit/Governance` | **47 passed** (988 assertions) |
+| `tests/Unit/Metrics` | **89 passed** (6,172 assertions) |
+| `tests/Unit/{Localisation,Metrics,Governance,Tenancy}` | **216 passed** (8,096 assertions) |
+| `tests/Feature/{Platform,Saas,Analytics}` | **772 passed** (4,818 assertions) |
+| `tests/Feature/Tenancy` · `tests/Unit/Tenancy` | **483 passed** · **18 passed** |
+| `tests/Feature/Saas/OperatorRankingsMirrorF257Test` | **15 passed** (44 assertions) |
+| the J48 measurement script | **8 checks, 0 failed, SQLite only** |
+
+| **Feature** — the whole suite, run alone in this worktree | **4 failed, 1 skipped, 14,417 passed** (100,281 assertions). The four are pre-existing on the candidate; see below |
+
+**ONE FEATURE FAILURE WAS THIS RULING'S, IT WAS THE CENSUS WORKING, AND IT IS FIXED.** The first
+full Feature run after the change reported **5 failed, 1 skipped, 14,416 passed**; the run after
+the fix is **4 failed, 1 skipped, 14,417 passed** — one failure closed, one test gained. One was
+mine:
+`AnalyticsEloquentTenancyCensusTest::test_the_watch_list_covers_every_unscoped_model_these_files_read`
+— *"NOT_WATCHED exempts PlanCoupon, PlanUserCoupon, which the censused files no longer read. Delete
+the entry."* Moving the two rankings out of `HomeController` and into `app/Support/Operator/` took
+those reads out of the census's population, which is `FILES` plus four `app/Support` directories
+that do not include `Operator`. **The file was added to the population rather than the two
+exemptions deleted**, because deleting them would have gone green by shrinking what the census
+looks at: the screen still reads both models, one directory over, and that file's own doctrine is
+that *"an absence is a model nobody has looked at."* `tests/Feature/Tenancy` is **483 passed** with
+the file in.
+
+**THE OTHER FOUR ARE NOT THIS RULING'S, and that is a diff rather than an opinion.**
+`git diff 040bae4b HEAD` touches four files under `app/`, one view, two catalogues, six test files
+and two documents — **no route file, no controller but `HomeController`, no new screen**:
+
+| failure | what it names, and why it cannot be this change |
+|---|---|
+| `Tests\Feature\Security\CartScopesTest::test_every_for_customer_call_names_the_authenticated_principal` | a source census over `forCustomer(` call sites in `app/`; it reports four. **None of the four `app/` files this change touches contains that string**, so the census's input is byte-identical to the candidate's |
+| `Tests\Feature\Ui\DeliveredScreenReachabilityTest::test_every_delivered_screen_is_named_by_some_file` | names `merchant.announcements` (`GET /merchant-announcements`). Neither the route nor `MerchantAnnouncementController` is touched |
+| `Tests\Feature\Ui\DeliveredScreenReachabilityTest::test_every_delivered_feature_has_an_entry_point_from_outside_itself` | the same feature, the same reason |
+| `Tests\Feature\Ui\HostUtilityCensusPopulationTest::test_the_old_population_still_reproduces_the_registers_own_figure` | computed from the booted route table, and it names `platform.feature_control.index` and `platform.maintenance.index`. **`routes/` is untouched by this change** and no route is added |
+
+`.github/known-test-outcomes.json` declares **0 accepted failures and 1 accepted skip**, so the
+gate fails and names all four:
+`assert-known-test-outcomes.php` reports *"testcases observed 14422 · failures observed 4 (manifest
+declares 0) · errors 0 · skips 1 (manifest declares 1)"* and then *"NEW FAILURE, not in the
+manifest"* four times. **Nothing was added to that file** — its own words are that it *"records
+failures the owner has accepted with a named root cause, not a list of things currently broken"*,
+and `CLAUDE.md` adds that an empty set is not a licence to park the next red test there. They
+belong to whoever owns that navigation feature, that operator navigation group and that cart
+census.

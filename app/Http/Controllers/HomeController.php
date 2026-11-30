@@ -296,103 +296,41 @@ class HomeController extends Controller
 
         $plan_order = Plan::most_purchese_plan();
         /*
-         * ONE QUERY FOR THE COUPON RANKING, NOT ONE PER COUPON -- AND NOT A CACHED AGGREGATE.
+         * J48 -- OWNER DECISION, 2026-11-29. BOTH RANKING CARDS MIRROR `F257`, AND THE ONE
+         * EXCLUSION THAT REMAINS IS DISCLOSED BY COUNT RATHER THAN DROPPED SILENTLY.
          *
-         * This was `PlanCoupon::get()` and then `$coupon->used_coupon()` inside a `foreach`.
-         * `used_coupon()` is `hasMany(PlanUserCoupon::class, ...)->count()` -- it returns an int,
-         * not a relation, so it runs its own `select count(*)` and cannot be eager-loaded.
-         * MEASURED at exactly 12 queries against `plan_user_coupons` for 12 coupons, on every load
-         * of the operator's landing page, unbounded by the number of coupons the platform has.
+         * `F257` is the merchant dashboard's *Order value*: cancelled orders out, every other order
+         * in regardless of `payment_status`. `GAP-231` had narrowed these two cards to SETTLED
+         * purchases -- broader than the one exclusion the owner had approved, since it also dropped
+         * `pending`, `failed` and `rejected` -- and `J48` overrules it. Measured on one fixture of
+         * 5 coupons and 30 redemptions, on MariaDB at the production collation and on SQLite: the
+         * narrowing printed a DIFFERENT coupon, moved the leader's count from 12 to 5, and changed
+         * all five positions.
          *
-         * THE FIRST FIX FOR THAT WAS `PlanCoupon::withCount('planUserCoupons')`, AND IT WAS WRONG.
-         * `PlanCoupon` is `Cachable`, so a `withCount` aggregate is cached under the model being
-         * queried -- `plan_coupons`. A redemption writes `plan_user_coupons`, which invalidates
-         * that model's cache and NOT this one, so the ranking kept naming the previous winner.
-         * MEASURED on MySQL with the array store: after two further redemptions moved the lead,
-         * `withCount` still answered the old coupon at its old count, while the `used_coupon()` it
-         * replaced answered correctly. The old code was accidentally FRESH because its count was a
-         * query on `PlanUserCoupon` itself.
+         * A PLAN PURCHASE HAS NO CANCELLED STATE, so the exclusion has nothing to exclude.
+         * `App\Support\Operator\OperatorPlanRankings` carries that derivation, the two candidate
+         * counterparts it rejects, and the tripwire test for the day one arrives.
          *
-         * So the ranking is grouped on `PlanUserCoupon` -- THE TABLE THE REDEMPTIONS ARE WRITTEN
-         * TO, which is the part that fixes it. A query on that model caches under
-         * `plan_user_coupons`, and a redemption write invalidates exactly that, so the figure
-         * follows the data for the same reason the original loop did.
+         * THE ORPHAN COUNT IS A THIRD FIGURE ON THIS SCREEN, not a footnote in a docblock.
+         * `plan_user_coupons.order` is a string against `plan_orders.order_id` with no foreign key,
+         * so a redemption can name an order that does not exist -- a row that is not an unpaid
+         * purchase but no purchase at all. Those rows are the only thing the coupon ranking still
+         * excludes, and the owner's third sentence is that they must be disclosed. On the J48
+         * fixture one coupon held seven of them, ranked SECOND on the platform, and then vanished
+         * with nothing on the screen telling that exclusion from "unpaid".
          *
-         * `toBase()` IS NOT WHAT MAKES IT FRESH -- measured, because a mutation that removed it
-         * SURVIVED `PlanCouponRankingFreshnessTest`: the tag would be `plan_user_coupons` either
-         * way. It is kept for three other reasons, the third found by independent review:
-         *   - it avoids hydrating an Eloquent `PlanUserCoupon` out of a row holding only
-         *     `coupon_id` and a count;
-         *   - it is the shape `PlatformAnalyticsFigures::topStoresByPageViews()` already uses for
-         *     a ranking on this screen;
-         *   - `CacheKey::make()` composes table, model, columns, wheres, havings, with-models,
-         *     orderBy, offset, limit and bindings, and has NO GROUP BY COMPONENT. Two aggregates
-         *     over the same table with the same select list and ordering but different `groupBy`
-         *     would therefore collide on one cache key. There is no second such query today, so
-         *     this is latent -- but it is a reason to keep `toBase()` rather than treat it as
-         *     removable.
-         *
-         * HOW BAD THE STALENESS WAS IN PRODUCTION, stated so nobody reads the measurement above as
-         * a production data-integrity incident. `Caching::cache()` applies tags only for a
-         * TaggableStore. `ArrayStore` is one and the suite uses it (`phpunit.xml`);
-         * `DatabaseStore` is NOT, and production runs `CACHE_STORE=database`, where
-         * `config/laravel-model-caching.php` records that every model save flushes the whole
-         * store. So the stale window was UNBOUNDED IN THE SUITE and closed in production on the
-         * next save of any `Cachable` model. Still wrong, still worth fixing; not an incident.
-         *
-         * `toBase()` drops Eloquent global scopes, which is safe here and was checked rather than
-         * assumed: `PlanUserCoupon` has NO global scopes and is not in `config/tenancy.php`'s
-         * `scoped_models`, as these SaaS tables are platform-level and this handler is reached only
-         * by the operator. `Plan::most_purchese_plan()` does the same for the card beside this one,
-         * so the two figures on this screen are now the same shape.
-         *
-         * `used_coupon()` IS UNTOUCHED. It is called from about 120 sites -- every payment
-         * controller's exhaustion check -- and `PlanCouponRefusalPersistsNothingTest` and
-         * `verify-plan-coupon-refusal-ordering-on-mysql.php` both pin its platform-wide meaning.
-         *
-         * BOTH SEMANTICS OF THE ORIGINAL ARE PRESERVED, and both are pinned by
-         * `OperatorDashboardCardLabelsTest`:
-         *   - A coupon nobody has redeemed never wins. The loop started `$maxValue = 0` and used
-         *     `>`, so a zero count never set a name; a coupon with no rows is not in the GROUP BY
-         *     at all, which is the same outcome by construction.
-         *   - A tie goes to the lowest id. `>` never displaces an equal count and `get()` returns
-         *     primary-key order, so the FIRST of a tie won; hence `orderBy('coupon_id')`.
-         * `PlanCouponRankingFreshnessTest` pins the staleness this replaced.
+         * THE QUERIES THEMSELVES, AND WHY THEIR SHAPE IS LOAD-BEARING, are in that class: both are
+         * rooted on `PlanUserCoupon` (the table redemptions are written to, so a write invalidates
+         * the cache the figure is served from -- `PlanCouponRankingFreshnessTest` pins the
+         * `withCount`-under-`plan_coupons` staleness this replaced), both use `EXISTS` rather than
+         * a join (the match column carries no foreign key, so a join's correctness would rest on a
+         * unique index the live table may not have), and both aggregate in the database. Two
+         * statements against `plan_user_coupons` per request whatever the number of coupons --
+         * `OperatorDashboardCardLabelsTest::test_the_coupon_ranking_does_not_query_once_per_coupon`
+         * holds the ceiling at two, which these exactly meet.
          */
-        /*
-         * GAP-231 -- SETTLED REDEMPTIONS ONLY, the sibling of the `Popular Plan` fix above and the
-         * same kind of defect: this counted EVERY `plan_user_coupons` row, so a coupon redeemed
-         * three times against orders that never paid outranked one redeemed against an order that
-         * did. A ranking led by rows representing no money is wrong rather than a definitional
-         * choice, which is why it was fixed and not put to the owner -- the question was decidable
-         * from the repository, because `SaasRevenueFigures::SETTLED_PLAN_STATUSES` declares the
-         * settled set and `PlanOrderSettledStatusCensusTest` classifies every spelling the
-         * application writes.
-         *
-         * `whereExists` AND NOT A JOIN. `plan_user_coupons.order` is a STRING matched against
-         * `plan_orders.order_id` and carries no foreign key, so a join would multiply a redemption
-         * by however many orders share that id and its correctness would rest on a unique index.
-         * `EXISTS` is a per-row boolean and cannot multiply or drop rows whatever the index
-         * situation is. `SettledPlanOrders::redeemedAgainstSettledOrder()` owns the predicate and
-         * its docblock carries the uniqueness measurement.
-         *
-         * A REDEMPTION NAMING NO EXISTING ORDER IS NOT COUNTED. `EXISTS` is false for it, which is
-         * the right answer -- a row must not be counted as paid because it cannot be matched -- and
-         * the card's disclosure beside it says the ranking counts matched, settled redemptions.
-         */
-        $mostRedeemed = \App\Models\PlanUserCoupon::query()
-            ->whereExists(fn ($query) => \App\Support\Operator\SettledPlanOrders::redeemedAgainstSettledOrder($query))
-            ->selectRaw('coupon_id, COUNT(*) as redemptions')
-            ->groupBy('coupon_id')
-            ->orderByDesc('redemptions')
-            ->orderBy('coupon_id')
-            ->limit(1)
-            ->toBase()
-            ->first();
-
-        $couponName = $mostRedeemed === null
-            ? ''
-            : (string) (PlanCoupon::find((int) $mostRedeemed->coupon_id)?->name ?? '');
+        $couponName = \App\Support\Operator\OperatorPlanRankings::popularCoupon();
+        $orphanedRedemptions = \App\Support\Operator\OperatorPlanRankings::orphanedRedemptionCount();
 
         /*
          * P05-14 / P05-19 (GAP-162, GAP-167). THE ONE DELIBERATELY CROSS-TENANT MONEY FIGURE ON
@@ -433,7 +371,7 @@ class HomeController extends Controller
             );
         $plan_requests = PlanRequest::count();
 
-        $data = compact('user', 'platformTotals', 'chartData', 'couponName', 'plan_order', 'plan_requests', 'topStoresByCurrency', 'popularStores', 'topAdmins');
+        $data = compact('user', 'platformTotals', 'chartData', 'couponName', 'orphanedRedemptions', 'plan_order', 'plan_requests', 'topStoresByCurrency', 'popularStores', 'topAdmins');
         return $data;
     }
 

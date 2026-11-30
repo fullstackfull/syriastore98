@@ -226,11 +226,16 @@ class BuilderRawQueryVisibilityTest extends TestCase
                contains no `DB::raw`, `selectRaw`, `whereRaw`, `havingRaw` or `orderByRaw` at all,
                so the invisible-site count below does not move and no new dynamic fragment needs
                declaring. */
-            ['app' => 281, 'packages' => 45],
+            /* 281 -> 282 on 2026-11-30 [`P04-P4-02` hardening]: the `store_id`-predicated
+               `lockForUpdate()` added to `WarehouseInventory::updateWarehouse()`. It contains no
+               `DB::raw`, `selectRaw`, `whereRaw`, `havingRaw` or `orderByRaw`, so the
+               INVISIBLE-site count below does not move and no new dynamic fragment needs
+               declaring -- same disposition as the ORD-008 note above. */
+            ['app' => 282, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight, '
-            . 'whose assertion is `[app => 281, packages => 45]`. A disagreement means one of the '
+            . 'whose assertion is `[app => 282, packages => 45]`. A disagreement means one of the '
             . 'two moved, and the blind-spot figures below are measured against nothing until it is '
             . 'resolved. Do NOT adjust this to match: find out which census changed.'
         );

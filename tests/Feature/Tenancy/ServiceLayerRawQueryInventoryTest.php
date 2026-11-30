@@ -691,7 +691,11 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
          * the refusal rather than reading it.
          */
         $this->assertSame(
-            110,
+            /* 110 -> 111 on 2026-11-30 [`P04-P4-02` hardening]: the one new statement, the
+             * `store_id`-predicated `lockForUpdate()` in `WarehouseInventory::updateWarehouse()`.
+             * It lands in `$scoped` (59 -> 60) and `$storeLess` stays 51, so 60 + 51 = 111.
+             */
+            111,
             $total,
             "The number of raw query-builder statements in app/Services moved. Every one is "
             . "invisible to every Eloquent global scope, so a new one needs a `store_id` "
@@ -722,7 +726,20 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
            `$storeLess` is UNCHANGED at 51. The argument for why these three really do predicate on
            `store_id`, rather than merely containing the string the way the two `settings`
            statements above do, is written beside the total. */
-        $this->assertSame(59, $scoped, 'statements naming store_id');
+        /* 59 -> 60 on 2026-11-30 [`P04-P4-02` hardening, the integrator's own change]: ONE new
+           statement, `DB::table(WAREHOUSES)->where('store_id', $storeId)->lockForUpdate()->get()`
+           in `WarehouseInventory::updateWarehouse()`, and it lands HERE because it genuinely
+           predicates on `store_id` -- the lock exists precisely to serialise two promotions WITHIN
+           ONE STORE, so a wider lock would be both wrong and a cross-tenant stall. `$storeLess` is
+           UNCHANGED at 51. `createWarehouse()`'s own existence read MOVED inside its transaction
+           in the same change and is net zero here.
+
+           WORTH KNOWING FOR THE NEXT INTEGRATOR, because it cost a diagnosis: this census moved on
+           a MERGE, and neither branch's own arithmetic could have predicted it. `ORD-008` measured
+           281 in the per-directory count on a tree without `J48`, `J48` measured 278 on a tree
+           without `ORD-008`, and the integrated tree reads 282 -- CLAUDE.md's "arithmetic over two
+           diffs cannot see a third branch" in its exact form. Run the census and read its number. */
+        $this->assertSame(60, $scoped, 'statements naming store_id');
         $this->assertCount(51, $storeLess, 'statements naming store_id nowhere');
     }
 

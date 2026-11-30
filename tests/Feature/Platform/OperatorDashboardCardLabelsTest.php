@@ -70,31 +70,32 @@ use Tests\Feature\Security\SecurityTestCase;
  * that the first version would have destroyed.
  *
  * ---------------------------------------------------------------------------------------------
- * TWO CASES IN THIS FILE ARE RED ON PURPOSE SINCE 2026-11-27, AND THIS IS THE RECORDED REASON.
+ * TWO CASES IN THIS FILE WERE RED FROM 2026-11-26 TO 2026-11-27, AND THIS IS WHAT HAPPENED TO THEM.
  * ---------------------------------------------------------------------------------------------
  *
  * `test_the_coupon_card_still_names_the_most_used_coupon` and
- * `test_a_tie_is_broken_the_way_the_original_broke_it` both get `''` from the card, because
+ * `test_a_tie_is_broken_the_way_the_original_broke_it` both got `''` from the card, because
  * `GAP-231` narrowed the ranking in `HomeController::handleSuperAdmin()` to redemptions whose
- * `order` string matches a SETTLED `plan_orders` row
- * (`App\Support\Operator\SettledPlanOrders::redeemedAgainstSettledOrder()`), and this file's
- * `redeem()` helper writes `plan_user_coupons` rows and no `plan_orders` row at all.
+ * `order` string matched a SETTLED `plan_orders` row, and this file's `redeem()` helper wrote
+ * `plan_user_coupons` rows and no `plan_orders` row at all. They were left red on purpose, because
+ * which redemptions the card counts was an open OWNER question and adding the missing rows would
+ * have made the new rule's precondition true in order to go green.
  *
- * **They are NOT repaired, and that is deliberate rather than unfinished.** Which redemptions this
- * card counts is an open OWNER question: no approved text defines the metric, and the four earlier
- * slices that met the same question on this same screen answered it by DISCLOSING the inclusion
- * rule rather than narrowing the figure. Adding settled plan orders to these fixtures would make
- * the new rule's precondition true in order to go green, which is the one thing the owner's
- * instruction of 2026-11-27 forbade.
+ * **BOTH ARE GREEN NOW, AND NEITHER ASSERTION WAS EVER CHANGED.** `e33c8fffa` (2026-11-27) gave
+ * `redeem()` a real plan order per redemption — a fixture that passes under BOTH candidate rules,
+ * so it decided nothing — and the owner then answered the question on 2026-11-29 as `J48`,
+ * "Approve Mirror F257": every purchase counts whatever its payment status, and the only exclusion
+ * left is a redemption naming no existing order, which is now DISCLOSED AS A COUNT on the screen.
  *
- * Note what each case's subject is, because the two are not alike:
- * `test_the_coupon_card_still_names_the_most_used_coupon` asserts "most-used", unqualified, which
- * IS the contested definition; the tie-break case's subject is orthogonal and it fails only
- * because its fixture predates the predicate.
+ * So `test_the_coupon_card_still_names_the_most_used_coupon` is the case that most directly
+ * recovered its subject: "most-used", unqualified, is exactly what the card now means.
+ * `OperatorRankingsMirrorF257Test` holds the rule itself; this file holds the labels, the
+ * tie-breaks and the query shapes, and takes no position on the rule — which is why it survived
+ * the reversal with its assertions intact.
  *
- * The question, both rules' measured numbers, and the one-step repair for whichever way it is
- * answered: `docs/development/phase-6/PHASE-06-POPULAR-COUPON-METRIC-RECONCILIATION.md`. Nothing
- * was added to `.github/known-test-outcomes.json`.
+ * The question, both rules' measured numbers, and the ruling:
+ * `docs/development/phase-6/PHASE-06-POPULAR-COUPON-METRIC-RECONCILIATION.md`. Nothing was ever
+ * added to `.github/known-test-outcomes.json`.
  */
 class OperatorDashboardCardLabelsTest extends SecurityTestCase
 {
@@ -625,30 +626,27 @@ class OperatorDashboardCardLabelsTest extends SecurityTestCase
     /**
      * `plan_user_coupons.order` is a NOT NULL string; there is no `order_id` and no `plan_id`.
      *
-     * EACH REDEMPTION NOW NAMES A SETTLED `plan_orders` ROW, AND THAT IS A FIXTURE REPAIR RATHER
-     * THAN A CHANGED EXPECTATION.
+     * EACH REDEMPTION NAMES A REAL `plan_orders` ROW, AND THAT IS A FIXTURE REPAIR RATHER THAN A
+     * CHANGED EXPECTATION.
      * ------------------------------------------------------------------------------------------
-     * `GAP-231` (`8cb288150`) made this ranking count SETTLED purchases only:
-     * `SettledPlanOrders::redeemedAgainstSettledOrder()` is an `EXISTS` on
-     * `plan_orders.order_id = plan_user_coupons.order` with a settled `payment_status`, and its own
-     * docblock states the consequence — *"A REDEMPTION NAMING NO ORDER AT ALL IS NOT SETTLED.
-     * `EXISTS` is false for it, so it is excluded."*
+     * These rows once named `PUC-<coupon>-<n>-<hex>`, which is no order at all. `GAP-231` then made
+     * the ranking count SETTLED purchases only — an `EXISTS` on
+     * `plan_orders.order_id = plan_user_coupons.order` — so the card was CORRECTLY empty and the
+     * two cases below failed on `''`. Not because either is about settlement, but because neither
+     * established a redemption that counts under the rule in force. The premise went stale; the
+     * subject did not.
      *
-     * These rows named `PUC-<coupon>-<n>-<hex>`, which is no order at all. So after that change
-     * the card was CORRECTLY empty and the two cases below failed on `''` — not because either of
-     * them is about settlement, but because neither established a redemption that counts under the
-     * rule in force. The premise went stale; the subject did not.
+     * WHAT WAS NOT TOUCHED: every assertion below is the one it always was — BUSYCOUPON outranks
+     * QUIETCOUPON two to one, a coupon nobody redeemed is never named, and a tie goes to the lower
+     * id. Neither case asserts anything about settlement.
      *
-     * WHAT IS NOT TOUCHED, because the owner's instruction is explicit that a test must not be
-     * rewritten to match a new rule: every assertion below is the one it always was — BUSYCOUPON
-     * outranks QUIETCOUPON two to one, a coupon nobody redeemed is never named, and a tie goes to
-     * the lower id. Neither case asserts anything about settlement, and nothing here says an
-     * unsettled redemption should or should not count.
-     *
-     * AND THIS FIXTURE TAKES NO SIDE ON THAT QUESTION, which is what makes it safe to repair while
-     * the metric's business meaning is still being reconciled: a redemption backed by a settled
-     * order counts under the OLD unfiltered `COUNT(*)` too. If `GAP-231`'s rule is ever revisited,
-     * these cases keep measuring what they were written to measure either way.
+     * AND THE FIXTURE TOOK NO SIDE, which is what made it safe to repair while the metric's
+     * business meaning was still being reconciled: a redemption backed by a settled order counts
+     * under the unfiltered `COUNT(*)` too. **Proved by the reconciliation, not by the argument:**
+     * owner decision `J48` (2026-11-29) reversed the settled rule, and these cases stayed green
+     * with no edit. The `payment_status` of `'succeeded'` written below is therefore now arbitrary
+     * rather than load-bearing — what matters under `J48` is only that the order EXISTS — and it is
+     * left as it is because changing a fixture that passes either way proves nothing.
      */
     private function redeem(int $couponId, int $times): void
     {

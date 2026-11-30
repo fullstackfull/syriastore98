@@ -52,28 +52,29 @@ use Tests\Feature\Security\SecurityTestCase;
  * in `tests/Support/Security/bin/verify-dashboard-rankings-on-mysql.php`, which cannot be a test.
  *
  * ---------------------------------------------------------------------------------------------
- * ALL THREE CASES ARE RED ON PURPOSE SINCE 2026-11-27, AND THIS IS THE RECORDED REASON.
+ * ALL THREE CASES WERE RED FROM 2026-11-26 TO 2026-11-27, AND THIS IS WHAT HAPPENED TO THEM.
  * ---------------------------------------------------------------------------------------------
  *
- * Each fails on its own PREMISE assertion, getting `''` where it expects a coupon name, and the
- * cause is not the staleness this file is about. `GAP-231` narrowed the ranking in
- * `HomeController::handleSuperAdmin()` to redemptions whose `order` string matches a SETTLED
- * `plan_orders` row (`App\Support\Operator\SettledPlanOrders::redeemedAgainstSettledOrder()`), and
- * `redeem()` above writes `plan_user_coupons` rows and no `plan_orders` row at all. So every
- * fixture redemption is now excluded and the card is empty before caching is ever exercised.
+ * Each failed on its own PREMISE assertion, getting `''` where it expects a coupon name, and the
+ * cause was not the staleness this file is about. `GAP-231` narrowed the ranking in
+ * `HomeController::handleSuperAdmin()` to redemptions whose `order` string matched a SETTLED
+ * `plan_orders` row, and `redeem()` below wrote `plan_user_coupons` rows and no `plan_orders` row
+ * at all, so every fixture redemption was excluded and the card was empty before caching was ever
+ * exercised. They were left red on purpose while which redemptions the card counts was an open
+ * OWNER question, because adding the missing rows would have made the new rule's precondition true
+ * in order to go green.
  *
- * **THE SUBJECT OF THIS FILE IS ORTHOGONAL TO THAT CHANGE.** It is about which MODEL a cached
- * aggregate keys under, not about which redemptions count, and it is the only thing in the suite
- * that catches the `withCount` staleness described above. It is nevertheless left red rather than
- * repaired, because which redemptions the card counts is an open OWNER question — no approved text
- * defines the metric — and adding settled plan orders to these fixtures would make the new rule's
- * precondition true in order to go green, which the owner's instruction of 2026-11-27 forbade.
+ * **ALL THREE ARE GREEN NOW, AND NO ASSERTION WAS CHANGED.** `e33c8fffa` (2026-11-27) gave
+ * `redeem()` a real plan order per redemption — a fixture that passes under BOTH candidate rules,
+ * so it decided nothing — and the owner answered the question on 2026-11-29 as `J48`, "Approve
+ * Mirror F257". The staleness guard this file exists for is therefore enforced again, and it was
+ * unenforced for one day rather than indefinitely.
  *
- * **So the staleness guard is temporarily unenforced**, which is the real cost of leaving these red
- * and is stated rather than buried. The repair is one line per fixture and is spelled out, for
- * either answer, in `docs/development/phase-6/PHASE-06-POPULAR-COUPON-METRIC-RECONCILIATION.md`
- * §6.3 — a fixture whose every redemption is settled passes under BOTH candidate rules, so the
- * repair decides nothing once the owner has. Nothing was added to
+ * **THE SUBJECT OF THIS FILE WAS ALWAYS ORTHOGONAL TO THE RULE**, which is why it survived both the
+ * narrowing and its reversal: it is about which MODEL a cached aggregate keys under, not about
+ * which redemptions count. `OperatorRankingsMirrorF257Test` holds the rule.
+ * `docs/development/phase-6/PHASE-06-POPULAR-COUPON-METRIC-RECONCILIATION.md` carries the question,
+ * both rules' measured numbers and the ruling. Nothing was ever added to
  * `.github/known-test-outcomes.json`.
  */
 class PlanCouponRankingFreshnessTest extends SecurityTestCase
@@ -104,24 +105,26 @@ class PlanCouponRankingFreshnessTest extends SecurityTestCase
     }
 
     /**
-     * EACH REDEMPTION NAMES A SETTLED `plan_orders` ROW, AND THAT IS A FIXTURE REPAIR RATHER THAN
-     * A CHANGED EXPECTATION.
+     * EACH REDEMPTION NAMES A REAL `plan_orders` ROW, AND THAT IS A FIXTURE REPAIR RATHER THAN A
+     * CHANGED EXPECTATION.
      * ----------------------------------------------------------------------------------------
-     * `GAP-231` (`8cb288150`) made the ranking count SETTLED purchases only:
-     * `SettledPlanOrders::redeemedAgainstSettledOrder()` is an `EXISTS` on
-     * `plan_orders.order_id = plan_user_coupons.order`, and its own docblock states the
-     * consequence — *"A REDEMPTION NAMING NO ORDER AT ALL IS NOT SETTLED."* These rows named
-     * `PUC-<coupon>-<n>-<hex>`, which is no order, so after that change all three cases below
-     * failed on their FIRST assertion, the one labelled `PREMISE` — "the first request does not
-     * name the only redeemed coupon". That is the premise going stale, and it is exactly what a
-     * premise assertion is for.
+     * These rows named `PUC-<coupon>-<n>-<hex>`, which is no order, so when `GAP-231` made the
+     * ranking count SETTLED purchases only — an `EXISTS` on
+     * `plan_orders.order_id = plan_user_coupons.order` — all three cases below failed on their
+     * FIRST assertion, the one labelled `PREMISE`: "the first request does not name the only
+     * redeemed coupon". That is a premise going stale, and it is exactly what a premise assertion
+     * is for.
      *
-     * THE SUBJECT OF THIS FILE IS MODEL-CACHE STALENESS, NOT SETTLEMENT. Nothing here asserts
-     * whether an unsettled redemption should count, and nothing here is weakened: the three
-     * assertions that matter — the lead MOVES on the next request, it moves BACK when redemptions
-     * are deleted, and the card EMPTIES when the last one goes — are untouched. The fixture also
-     * takes no side on `GAP-231`'s rule, because a redemption backed by a settled order counts
-     * under the old unfiltered `COUNT(*)` as well.
+     * THE SUBJECT OF THIS FILE IS MODEL-CACHE STALENESS, NOT THE INCLUSION RULE. Nothing here
+     * asserts which redemptions should count, and nothing here is weakened: the three assertions
+     * that matter — the lead MOVES on the next request, it moves BACK when redemptions are
+     * deleted, and the card EMPTIES when the last one goes — are untouched. The fixture took no
+     * side either, because a redemption backed by a settled order counts under an unfiltered
+     * `COUNT(*)` as well. **Proved by the reconciliation rather than by the argument:** owner
+     * decision `J48` (2026-11-29) reversed the settled rule, and all three cases stayed green with
+     * no edit. The `'succeeded'` spelling written below is therefore now arbitrary rather than
+     * load-bearing — under `J48` only the order's EXISTENCE matters — and it is left as it is
+     * because changing a fixture that passes either way proves nothing.
      *
      * THE STALENESS MECHANISM SURVIVES THE EXTRA WRITE, and that was checked rather than assumed.
      * `laravel-model-caching` tags a query's result under the model being queried, and the

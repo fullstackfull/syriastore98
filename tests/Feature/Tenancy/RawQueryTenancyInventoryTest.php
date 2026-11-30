@@ -798,7 +798,15 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            51. The table is `order_fulfilment_stages`, named through a class constant exactly as
            `order_return_inspections` is, so this per-table map cannot key on it and the service
            census classifies it instead. */
-        $this->assertSame(['app' => 281, 'packages' => 45], $perDir,
+                /* 281 -> 282 on 2026-11-30 [`P04-P4-02` hardening]: ONE new raw entry point, the
+           `store_id`-predicated `lockForUpdate()` added to `WarehouseInventory::updateWarehouse()`
+           to serialise two concurrent default-warehouse promotions within one store.
+           `createWarehouse()`'s existence read moved inside its own transaction in the same change
+           and is net zero. NOTE FOR THE NEXT INTEGRATOR: this number moved on a MERGE and neither
+           branch could have predicted it -- `ORD-008` declared 281 without `J48` in the tree and
+           `J48` declared 278 without `ORD-008`; the integrated tree reads 282. Run it, do not add
+           the two diffs. */
+        $this->assertSame(['app' => 282, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -954,7 +962,9 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            moved, which is itself worth recording -- all six are first-party. */
         /* 323 -> 326 [2026-11-29, `ORD-008`]: the same three counted above, all in
            `app/Services/OrderFulfilment.php`. Nothing in `packages/` moved. */
-        $this->assertSame(326, array_sum($perDir));
+        /* 326 -> 327 [2026-11-30, `P04-P4-02` hardening]: the one counted above, the
+           `store_id`-predicated `lockForUpdate()` in `WarehouseInventory::updateWarehouse()`. */
+        $this->assertSame(327, array_sum($perDir));
     }
 
     /**
