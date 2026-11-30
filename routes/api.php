@@ -247,6 +247,27 @@ Route::post(
     [DashboardController::class, 'updateStatus']
 )->middleware(['custom.auth', 'AdminApiLog']);
 
+/*
+ * ORD-008 -- THE FULFILMENT STAGE WRITE, ADDITIVELY AND BESIDE `update-status` RATHER THAN INSIDE
+ * IT. Owner decision 2026-11-30: *"an additive, backward-compatible admin API endpoint for updating
+ * picked and packed fulfilment stages"*.
+ *
+ * A SEPARATE ROUTE AND NOT A NEW FIELD ON `update-status`, because the two write different things:
+ * that handler writes `orders.delivered_status` and its switch stamps dates, restocks a
+ * cancellation and reverses a wallet entitlement, while this one writes `order_fulfilment_stages`
+ * and NEVER touches `orders` at all -- which is the whole compatibility argument
+ * (`App\Support\Orders\FulfilmentStage`'s docblock carries it). Adding a `stage` key to the shipped
+ * endpoint would have put the two axes behind one request shape the installed app already sends.
+ *
+ * `custom.auth` and `AdminApiLog`, like every sibling here. The authorization is
+ * `OrderPolicy::updateStatus` INSIDE the handler -- see `DashboardController::updateFulfilmentStage`
+ * for why it is the same ability as the status door and not a new permission name.
+ */
+Route::post(
+    '/orders/fulfilment-stage',
+    [DashboardController::class, 'updateFulfilmentStage']
+)->middleware(['custom.auth', 'AdminApiLog']);
+
 
     Route::any('base_url', [DashboardController::class, 'base_url'])->middleware(['AdminApiLog']);
     Route::post('currency', [DashboardController::class, 'currency'])->middleware(['custom.auth','AdminApiLog']);
