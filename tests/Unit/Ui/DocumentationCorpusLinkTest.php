@@ -415,10 +415,107 @@ class DocumentationCorpusLinkTest extends TestCase
             return $fragment === '' ? null : $this->unverifiableFragment();
         }
 
+        /* A DESTINATION THAT NAMES A FILE IS RESOLVED AGAINST `public/`, BECAUSE THE ROUTE TABLE
+           CAN ONLY EVER ANSWER "NO" FOR ONE.
+
+           `public/` is this application's document root, so `/images/product-placeholder.png` is
+           served by the web server and `Route::getRoutes()` knows nothing about it. Until
+           2026-11-30 the branch below was the only one an asset path could reach, so every asset
+           — the four this application serves on every page load included — was refused with
+           'matches no static route', the same sentence a mistyped PAGE gets. The corpus has no
+           image yet (`grep -rn '!\[' resources/docs/` finds nothing), so what that actually
+           blocked was the first screenshot anybody added to a help article, with a message
+           pointing at the one place that could not have helped.
+
+           AFTER THE ROUTE CHECK AND NOT BEFORE, which is measured rather than tidy: two static
+           GET routes of this application — `livewire/livewire.js` and
+           `livewire/livewire.min.js.map` — look exactly like files and are served by the ROUTER,
+           with nothing of that name under `public/`. Asking the filesystem first would refuse
+           them. `test_a_path_that_looks_like_a_file_but_is_a_route_is_accepted_as_one` pins the
+           ordering so it cannot be "simplified" back.
+
+           THE SAFE SET IS STILL ENUMERATED, just against the right register: a file is accepted
+           because `is_file()` found it where the server will look for it, not because a pattern
+           matched. `test_a_real_public_asset_and_a_missing_one_are_told_apart` drives one path
+           pair differing only in whether the file is on disk. */
+        if (self::namesAFile($path)) {
+            return $this->publicAssetProblem($path, $fragment);
+        }
+
         return 'matches no static route in this application. Documentation may link to a page '
             . 'whose address carries no parameter; a parameterised one (a store slug, an id) is '
             . 'not a stable documentation target, so if one is genuinely needed it has to be added '
             . 'to this resolver on purpose rather than resolved by pattern.';
+    }
+
+    /**
+     * Does this path name a FILE rather than a page?
+     *
+     * The last segment carrying an extension is the whole test, and it is deliberately the SHAPE
+     * of the path rather than a list of extensions: a list of the ones a help article might link
+     * (`png`, `jpg`, `pdf`, `csv`, …) is the dangerous-spelling census this repository has been
+     * bitten by eight times, and it is always short by the one nobody thought of. Anything that
+     * looks like a file is resolved as one; a path with no extension is a page and goes to the
+     * route table, which is where every documentation page address actually lives.
+     *
+     * No documentation page of this application carries a dot in its last segment —
+     * `test_a_missing_page_and_a_missing_file_are_refused_for_different_reasons` is what says the
+     * two branches stay disjoint, and `goodLinks()` drives every real page shape through the
+     * route branch.
+     */
+    private static function namesAFile(string $path): bool
+    {
+        $last = basename(rtrim($path, '/'));
+
+        return preg_match('/\.[A-Za-z0-9]{1,8}$/', $last) === 1;
+    }
+
+    /**
+     * What is wrong with an asset destination, resolved against the document root.
+     *
+     * CONTAINED BY `realpath`, AND DECODED FIRST. A path is percent-decoded before the filesystem
+     * is touched, so a guard applied to the raw string would pass `%2e%2e` and the literal `..`
+     * would be the only spelling refused; both are driven by
+     * `test_the_asset_check_cannot_be_walked_out_of_the_document_root`. The corpus is ours and
+     * reviewed in git, so this is not a live attack surface — it is what keeps a test harness
+     * that stats paths out of a content file from statting arbitrary ones.
+     *
+     * A FRAGMENT ON A FILE IS REFUSED rather than ignored, for the same reason as a fragment on a
+     * Blade page: `#page=3` on a PDF is a real thing, nothing here can confirm it, and "every link
+     * resolves" cannot be claimed for a link nobody checked.
+     */
+    private function publicAssetProblem(string $path, string $fragment): ?string
+    {
+        $relative = ltrim(rawurldecode($path), '/');
+        $root     = realpath(public_path());
+
+        if ($root === false) {
+            return 'could not be checked because the `public/` directory was not found, which '
+                . 'means this control is not running where it thinks it is.';
+        }
+
+        $resolved = realpath($root . DIRECTORY_SEPARATOR . $relative);
+
+        if ($resolved !== false && ! str_starts_with($resolved, $root . DIRECTORY_SEPARATOR)) {
+            return 'climbs out of the document root. A documentation link may address a file '
+                . 'inside `public/` and nothing above it.';
+        }
+
+        if ($resolved === false || ! is_file($resolved)) {
+            return 'names no file under `public/`. A documentation image or download is served '
+                . 'from the document root by the web server, not by the router, so the file has '
+                . 'to exist at `public/' . $relative . '`. If a PAGE was meant, drop the '
+                . 'extension — a page address is resolved against the route table instead.';
+        }
+
+        return $fragment === '' ? null : $this->unverifiableAssetFragment();
+    }
+
+    private function unverifiableAssetFragment(): string
+    {
+        return 'a fragment on a FILE. The file exists, but nothing here can confirm what a '
+            . 'fragment means inside it, and a link nobody checked is not a link that resolves. '
+            . 'Link to the file without the fragment.';
     }
 
     private function unverifiableFragment(): string
@@ -510,7 +607,18 @@ class DocumentationCorpusLinkTest extends TestCase
             /* `allow_unsafe_links` EMPTIES an image source rather than dropping the attribute --
                measured -- so this is the empty-destination sentence and not the refused one. */
             'unsafe image source' => ['An ![x](javascript:alert(1)) here.', 'an empty destination'],
-            'image with a dead internal source' => ['An ![x](/no-such-image-xyzzy.png) here.', 'matches no static route'],
+
+            /* ADDED 2026-11-30 (GAP-109, the asset class). A DESTINATION THAT NAMES A FILE IS
+               RESOLVED AGAINST `public/` AND NOT AGAINST THE ROUTE TABLE, so its refusal has to
+               say so. Until this change every one of these was refused by the route branch with
+               the sentence 'matches no static route' -- the same sentence a mistyped PAGE gets --
+               and so was every asset that REALLY EXISTS. A reason that cannot tell a missing file
+               from a file the router simply does not know about is a reason that goes on passing
+               when the file check is deleted. */
+            'image whose file is absent from public/' => ['An ![x](/images/no-such-image-xyzzy.png) here.', 'names no file under `public/`'],
+            'link to a stylesheet that is not there' => ['See [the sheet](/css/no-such-sheet-xyzzy.css).', 'names no file under `public/`'],
+            'asset path that climbs out of the document root' => ['See [this](/images/../../composer.json).', 'climbs out of'],
+            'percent-encoded climb out of the document root' => ['See [this](/images/%2e%2e/%2e%2e/composer.json).', 'climbs out of'],
             'mailto that is not an address' => ['Write to [us](mailto:not-an-address).', 'not an address'],
             'tel with no number' => ['Call [us](tel:abc).', 'no number in it'],
             'fragment on a page written in Blade' => ['See [plans](/platform/pricing#plans).', 'cannot confirm it exists'],
@@ -562,7 +670,195 @@ class DocumentationCorpusLinkTest extends TestCase
             'docs path with a trailing slash' => ['See [this](/platform/docs/products/).'],
             'docs search with a query string' => ['See [search](/platform/docs/search?q=stock).'],
             'email autolink' => ['Write to help@example.com please.'],
+
+            /* ADDED 2026-11-30 (GAP-109, the asset class). EVERY ONE OF THESE WAS REFUSED BEFORE
+               THIS CHANGE, and they are real files this application serves. See
+               `test_a_real_public_asset_and_a_missing_one_are_told_apart` for what that cost: the
+               first screenshot anybody adds to a help article failed the build, with a message
+               about the route table, for a file that was sitting in `public/`. The files are
+               pinned as a premise by `test_the_public_assets_these_fixtures_name_really_exist`,
+               because a fixture naming a file that is not there is how this surface already
+               shipped a 'good link' pointing at a heading that does not exist. */
+            'image whose file really exists under public/' => ['An ![placeholder](/images/product-placeholder.png) here.'],
+            'link to a real stylesheet' => ['See [the design system](/css/store-syria-ds.css).'],
+            'link to a real file at the document root' => ['See [robots](/robots.txt).'],
         ];
+    }
+
+    /**
+     * THE PREMISE OF THE THREE ASSET FIXTURES ABOVE.
+     *
+     * A "good link" fixture naming something that does not exist is not a hypothetical on this
+     * surface: `…/add-a-product#what-you-need` was shipped here as a good link and names no
+     * heading of that article. An asset fixture has the same failure available to it in reverse —
+     * once `public/` is consulted, a fixture whose file was deleted would turn the acceptance case
+     * into a rejection case and read as a regression in the validator.
+     */
+    #[Test]
+    public function test_the_public_assets_these_fixtures_name_really_exist(): void
+    {
+        foreach (['images/product-placeholder.png', 'css/store-syria-ds.css', 'robots.txt'] as $relative) {
+            $this->assertFileExists(public_path($relative),
+                "The acceptance fixtures above link `/{$relative}` as a file this application "
+                . 'really serves. It is not there, so that case is no longer measuring what it '
+                . 'claims to. Point the fixture at a file that exists.');
+        }
+    }
+
+    /**
+     * A FILE THAT IS THERE AND A FILE THAT IS NOT MUST BE TOLD APART, AND THAT IS THE WHOLE POINT.
+     *
+     * Measured at HEAD before this change, through the validator itself: `/css/store-syria-ds.css`,
+     * `/favicon.ico`, `/robots.txt` and `/images/product-placeholder.png` — four files this
+     * application serves on every page load — were ALL refused, with the same sentence as
+     * `/images/no-such-image-xyzzy.png`. `public/` is the document root, so an image or a download
+     * is served by the web server and the ROUTER knows nothing about it; resolving an asset path
+     * against the route table therefore answers "no" for every asset there has ever been.
+     *
+     * The cost was not theoretical. The corpus contains no image today (`grep -rn '!\['
+     * resources/docs/` finds nothing), so the first screenshot added to a help article would have
+     * failed this control, and the message it failed with — "matches no static route in this
+     * application … if one is genuinely needed it has to be added to this resolver on purpose" —
+     * pointed the writer at the route table, which is the one place that could never have helped.
+     *
+     * AND THE OLD REJECTION FIXTURE PASSED FOR THE WRONG REASON. `image with a dead internal
+     * source` expected `matches no static route`, which it got — not because the file was missing
+     * but because no asset path can ever be a route. It would have gone on passing with the file
+     * check deleted, which is the definition of a fixture that proves nothing.
+     *
+     * Both directions are asserted here against one path pair that differs only in whether the
+     * file is on disk, so neither can be satisfied by a validator that answers the same way twice.
+     */
+    #[Test]
+    public function test_a_real_public_asset_and_a_missing_one_are_told_apart(): void
+    {
+        DocumentationLibrary::forget();
+
+        $present = $this->problems('en', 'products/add-a-product',
+            'An ![x](/images/product-placeholder.png) here.');
+
+        $absent = $this->problems('en', 'products/add-a-product',
+            'An ![x](/images/product-placeholder-xyzzy.png) here.');
+
+        $this->assertSame([], $present,
+            'A file that this application really serves from `public/` was refused. The control '
+            . 'then blocks the first screenshot anybody puts in a help article.');
+
+        $this->assertNotSame([], $absent,
+            'A file that is NOT in `public/` was accepted, so a mistyped image source reaches a '
+            . 'reader as a broken image.');
+
+        $this->assertStringContainsString('names no file under `public/`', implode("\n", $absent),
+            'The missing file was refused for some other reason than its absence, so the refusal '
+            . "would survive the file check being deleted. What it said:\n  "
+            . implode("\n  ", $absent));
+    }
+
+    /**
+     * A PAGE THAT IS NOT A ROUTE AND A FILE THAT IS NOT ON DISK ARE DIFFERENT MISTAKES.
+     *
+     * One sentence for both would make the asset branch untestable: every asset fixture would be
+     * satisfiable by the route branch it is meant to replace. The reasons are therefore disjoint,
+     * and this asserts the disjointness rather than trusting the two messages to stay different.
+     */
+    #[Test]
+    public function test_a_missing_page_and_a_missing_file_are_refused_for_different_reasons(): void
+    {
+        DocumentationLibrary::forget();
+
+        $page = implode("\n", $this->problems('en', 'products/add-a-product',
+            'See [this](/definitely-not-a-route-xyzzy/nope/nope).'));
+
+        $file = implode("\n", $this->problems('en', 'products/add-a-product',
+            'An ![x](/images/no-such-image-xyzzy.png) here.'));
+
+        $this->assertStringContainsString('matches no static route', $page);
+        $this->assertStringNotContainsString('names no file under `public/`', $page,
+            'A path with no file extension is a PAGE reference; telling the writer to put a file '
+            . 'in `public/` would send them the wrong way.');
+
+        $this->assertStringContainsString('names no file under `public/`', $file);
+        $this->assertStringNotContainsString('matches no static route', $file,
+            'An asset path was refused by the route branch as well, so an asset fixture can be '
+            . 'satisfied without the file check existing at all.');
+    }
+
+    /**
+     * A PATH THAT LOOKS LIKE A FILE BUT IS A ROUTE IS ACCEPTED AS A ROUTE, AND THAT IS WHY THE
+     * ROUTE TABLE IS CONSULTED FIRST.
+     *
+     * Measured 2026-11-30 over the route table: two static GET routes of this application have a
+     * last segment that matches `namesAFile()` — `livewire/livewire.js` and
+     * `livewire/livewire.min.js.map` — and NEITHER has a file of that name under `public/`. They
+     * are generated and served by the router. An asset check placed before the route check would
+     * refuse them, which is the shape of mistake that makes a control something writers route
+     * around.
+     *
+     * The paths are READ FROM THE ROUTE TABLE rather than written here, so this test cannot pass
+     * by agreeing with a stale copy of a package's asset route, and it skips its own body with a
+     * stated premise if that package ever stops registering one.
+     */
+    #[Test]
+    public function test_a_path_that_looks_like_a_file_but_is_a_route_is_accepted_as_one(): void
+    {
+        DocumentationLibrary::forget();
+
+        $filelike = array_values(array_filter(
+            $this->staticRoutePaths(),
+            static fn (string $uri): bool => self::namesAFile($uri) && ! is_file(public_path($uri))
+        ));
+
+        $this->assertNotSame([], $filelike,
+            'PREMISE: no static route of this application has a file-shaped last segment without '
+            . 'a matching file under `public/`, so the ordering this test exists to pin is '
+            . 'currently unobservable. Measured on 2026-11-30 there were two '
+            . '(`livewire/livewire.js`, `livewire/livewire.min.js.map`). If that is genuinely no '
+            . 'longer true, the ordering is still correct and this premise needs rewriting rather '
+            . 'than deleting.');
+
+        foreach ($filelike as $uri) {
+            $this->assertSame([], $this->problems('en', 'products/add-a-product',
+                'See [this](/' . $uri . ').'),
+                "`/{$uri}` is a static GET route of this application served by the router, with no "
+                . 'file of that name under `public/`. It was refused, which means the asset check '
+                . 'is running before the route check.');
+        }
+    }
+
+    /**
+     * THE FILESYSTEM CHECK READS A PATH OUT OF A CONTENT FILE, SO IT IS CONTAINED.
+     *
+     * The corpus is ours and reviewed in git, so this is not a live attack surface — it is the
+     * rule that survives the day documentation is written by somebody else, and the cost of
+     * getting it wrong is a test harness that stats arbitrary paths. `realpath` containment is
+     * asserted in both spellings, because percent-decoding happens before the filesystem is
+     * touched and a guard applied on the wrong side of it would pass the literal case and fail
+     * the encoded one.
+     */
+    #[Test]
+    public function test_the_asset_check_cannot_be_walked_out_of_the_document_root(): void
+    {
+        DocumentationLibrary::forget();
+
+        /* PREMISE: the file it climbs to must really exist outside `public/`, or the refusal
+           would be the ordinary "no such file" one and the containment guard would be unproven. */
+        $this->assertFileExists(base_path('composer.json'),
+            'PREMISE: the traversal target does not exist, so this test cannot tell a contained '
+            . 'check from a missing file.');
+        $this->assertFileDoesNotExist(public_path('composer.json'),
+            'PREMISE: `composer.json` is inside `public/`, so climbing to it is not a climb out.');
+
+        foreach ([
+            'literal'          => '/images/../../composer.json',
+            'percent-encoded'  => '/images/%2e%2e/%2e%2e/composer.json',
+        ] as $spelling => $target) {
+            $problems = implode("\n", $this->problems('en', 'products/add-a-product',
+                'See [this](' . $target . ').'));
+
+            $this->assertStringContainsString('climbs out of', $problems,
+                "The {$spelling} climb out of the document root was not refused as one. What it "
+                . "said:\n  " . $problems);
+        }
     }
 
     #[Test]
