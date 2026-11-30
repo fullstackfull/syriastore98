@@ -682,6 +682,400 @@ final class ModuleRouteManifest
         'PATCH wizzchat/{wizzchat}' => 'auth',
         'PUT wizzchat/{wizzchat}' => 'auth',
         'GET wizzchat/{wizzchat}/edit' => 'auth',
+
+        /*
+         * GAP-391 -- THE WHOLE LANDING-PAGE CMS, NOT ONLY ITS HOME PAGE AND ITS NEWSLETTER.
+         *
+         * P1-SEC-85 (above) closed `Route::resource('homesection', ...)` and P1-SEC-90 closed the
+         * `join_us` resource, each after measuring that the module's controller gated `index()` and
+         * nothing else. THE SAME SHAPE IS IN EVERY OTHER CONTROLLER OF THE SAME MODULE, and neither
+         * of those two changes said so. Measured 2026-11-30 by
+         * `tests/Support/Security/bin/census-landing-page-authorization.php`, which strips comments
+         * through `token_get_all()` (this module `//`-es out three real permission checks, so a
+         * census that read comments would invert the finding) and which asserts its own expected
+         * shape in both directions. Over all NINETEEN controllers in
+         * `packages/workdo/LandingPage/src/Http/Controllers/`, 225 methods:
+         *
+         *   13  gate on the OPERATOR (`type == 'super admin'`): twelve `index()` methods and
+         *       `LandingPageController::seoView()`.
+         *   13  gate on a PERMISSION (`Manage LandingPage` / `Manage Marketplace`): five `index()`
+         *       methods and `MarketPlaceController`'s eight `*index()` readers.
+         *    2  read the principal and decide nothing -- `OwnerMenuController::store()` and
+         *       `::manageOwnermenu()` stamp `created_by` from the session. Counted separately on
+         *       purpose: collapsing them into the gates would overstate the coverage by two.
+         *  197  carry NO authorization reference at all -- not `isAbleTo`, not `'super admin'`, not
+         *       `authorize`, not `Gate::`, not `can(`.
+         *
+         * So 18 of the 19 controllers gate their LISTING method and nothing else, and
+         * `PixelController` gates nothing and is the one controller with no routed method, so it
+         * needs nothing. Every writer in the module was reachable by any signed-in `web` user.
+         * Registration is open, so "authenticated" is a self-service state.
+         *
+         * `operator` IS COMPELLED BY THE SCHEMA, NOT CHOSEN -- the same reasoning P1-SEC-85 and
+         * P1-SEC-90 recorded, now applied to all six of the module's tables:
+         *
+         *     landing_page_settings      id, name (unique), value, timestamps
+         *     marketplace_page_settings  id, name, value, module, timestamps
+         *     join_us                    id, email (unique), timestamps
+         *     owner_menus                id, name, content, created_by, timestamps
+         *     owner_menu_items           id, menu_id, title, slug, type, icon, target, timestamps
+         *     owner_menu_settings        id, menus_id, enable_*, created_by, timestamps
+         *
+         * NOT ONE HAS A `store_id`. So `store-row:<table>:<param>` is not merely the wrong rule --
+         * it is impossible: `ComparesRowOwnership::readRowStore()` has no column to read. These rows
+         * are the platform's, and the module agrees: its own `PermissionTableSeeder` grants all
+         * fifteen of its permissions to the `super admin` ROLE alone, and `RolePolicy::grantableNames()`
+         * lets a tenant grant only names its own tenant owner holds, so no merchant can come to hold
+         * `Manage LandingPage` through the product. No merchant is denied anything they had a claim to.
+         *
+         * WHAT THE ROWS REACH, which is why this is a visitor-facing finding and not tidy-up.
+         * `App\Http\Controllers\HomeController::Landing()` renders `landing-page::layouts.landingpage`
+         * for an ANONYMOUS visitor whenever `display_landing` is `on`, which is the seeded default in
+         * both default maps. That layout prints six settings through `{!! !!}`; `layouts.custompage`
+         * prints the custom page's name and body and three testimonial fields the same way; and
+         * `HomeController::Pricing()` renders `layouts.pricing` and `layouts.marketplace` to a visitor
+         * who is not signed in. The platform's own LOGIN screen reads `owner_menu_settings` for
+         * `created_by = 1` and renders the `owner_menus` row it names -- escaped there, so that limb is
+         * an integrity defect rather than a script one, and it is still the operator's navigation.
+         *
+         * THE READ VERBS ARE LISTED TOO, for the reason P1-SEC-85 gave when it listed `GET homesection`:
+         * the operator passes the guard and then the handler's own check, a non-operator is refused by
+         * the guard instead of by the handler -- the same outcome, earlier -- and the read and the write
+         * cannot drift apart again. It also closes the thirty-nine screens
+         * `LandingPageEditorIsNotReachableWithoutPermissionTest` measured as carrying no permission
+         * check at all and refused today only by an HTTP 500 from a view the module ships under another
+         * name; that file asserts the property ("not 200") and deliberately did not add the control.
+         *
+         * SIBLING VERBS ARE LISTED EVEN WHERE THE HANDLER IS INERT, as this file already records for
+         * `contacts/update` and the appointment resources: `LandingPageController::update()` and
+         * `::destroy()` are `//`, and many `show()`/`edit()` methods name views the module does not
+         * ship. A rule must not depend on a method staying empty.
+         *
+         * THE OPTIONS AND DELETE VERBS ON READER METHODS ARE NOT A MISTAKE. `MarketPlaceController`'s
+         * screens are declared with `Route::any`, so the router really answers six verbs per uri; the
+         * keys are taken from the route census, not from the route file.
+         *
+         * THREE ROUTES OF THESE CONTROLLERS ARE DELIBERATELY NOT HERE, each in ANONYMOUS_BY_DESIGN
+         * already and each with its reason in `LandingPageModuleRoutesAreClassifiedTest::EXCEPTIONS`:
+         * `GET landing-pages/{slug}` (the public custom page), `POST join_us/store` (the public
+         * newsletter form -- three segments, NOT the resource's two-segment `POST join_us`, which IS
+         * `operator`), and `GET 2fa-verify`, which this module does not declare at all: GoogleAuthentication
+         * imports this module's `HomeController` and points its 2FA screen at `index()`, so the census
+         * attributes it here by the action's class name.
+         *
+         * AND THE TWO PUBLIC ONES ARE NOT ALIKE, which a mutation measured rather than this note
+         * assuming. `GET landing-pages/{slug}` resolves with an **EMPTY middleware list** -- the
+         * module declares it outside every group, so it carries no `web`, no session, no CSRF and
+         * NOT this guard. A key here could not gate it even if somebody added one, which is why a
+         * mutation that did survived. `POST join_us/store` declares `['web', 'xss']` and therefore
+         * DOES carry the guard, so for that one the by-design classification is load-bearing and
+         * `LandingPagePublicReadsStayAnonymousTest` drives it from the anonymous side.
+         *
+         * STILL OPEN AND RECORDED RATHER THAN IMPLIED, as P1-SEC-85 did for the same doors: the
+         * module's two upload paths (`LandingPageSetting::upload_file()` and
+         * `Utility::upload_file()` as `seoStore()` calls it) are now operator-only to REACH, which
+         * is not the same as validated; `PlatformUploadPolicy` still disclaims them. And the
+         * `owner_menu*` writers remain unscoped WITHIN the operator's own principals -- staff the
+         * operator created would still reach another operator principal's menu -- which is the
+         * `creatorId()`-rooted-at-the-operator lead this file records for the appointment rows.
+         *
+         * Driven by `LandingPageWriteRoutesAreOperatorOnlyTest` (behaviour, one writer per
+         * controller, each with the row it writes, plus the operator control) and
+         * `LandingPageModuleRoutesAreClassifiedTest` (completeness, keyed on the handler rather
+         * than on the uri, over the whole resolved route table).
+         */
+
+        /* BuiltTechSectionController -- landing_page_settings -- `buildtech_*`. */
+        'GET buildtech' => 'operator',
+        'POST buildtech' => 'operator',
+        'GET buildtech/create' => 'operator',
+        'GET buildtech/delete/{key}' => 'operator',
+        'GET buildtech/edit/{key}' => 'operator',
+        'POST buildtech/store' => 'operator',
+        'POST buildtech/update/{key}' => 'operator',
+        'GET buildtech/{buildtech}' => 'operator',
+        'PUT buildtech/{buildtech}' => 'operator',
+        'PATCH buildtech/{buildtech}' => 'operator',
+        'DELETE buildtech/{buildtech}' => 'operator',
+        'GET buildtech/{buildtech}/edit' => 'operator',
+        'POST buildtechs/store' => 'operator',
+
+        /* CustomPageController -- landing_page_settings -- `menubar_page` (the custom pages, printed raw by layouts.custompage) and, through customStore(), `site_description` plus a site-logo upload. Its customPage() reader is the public route and is excepted. */
+        'GET custom_page' => 'operator',
+        'POST custom_page' => 'operator',
+        'GET custom_page/create' => 'operator',
+        'GET custom_page/{custom_page}' => 'operator',
+        'PUT custom_page/{custom_page}' => 'operator',
+        'PATCH custom_page/{custom_page}' => 'operator',
+        'DELETE custom_page/{custom_page}' => 'operator',
+        'GET custom_page/{custom_page}/edit' => 'operator',
+        'POST custom_store' => 'operator',
+
+        /* DedicatedSectionController -- landing_page_settings -- `dedicated_*`. */
+        'GET dedicated' => 'operator',
+        'POST dedicated' => 'operator',
+        'GET dedicated/create' => 'operator',
+        'GET dedicated/delete/{key}' => 'operator',
+        'GET dedicated/edit/{key}' => 'operator',
+        'POST dedicated/store' => 'operator',
+        'POST dedicated/update/{key}' => 'operator',
+        'GET dedicated/{dedicated}' => 'operator',
+        'PUT dedicated/{dedicated}' => 'operator',
+        'PATCH dedicated/{dedicated}' => 'operator',
+        'DELETE dedicated/{dedicated}' => 'operator',
+        'GET dedicated/{dedicated}/edit' => 'operator',
+        'POST dedicateds/store' => 'operator',
+
+        /* DiscoverController -- landing_page_settings -- `discover_*`. */
+        'GET discover' => 'operator',
+        'POST discover' => 'operator',
+        'GET discover/create' => 'operator',
+        'GET discover/delete/{key}' => 'operator',
+        'GET discover/edit/{key}' => 'operator',
+        'POST discover/store' => 'operator',
+        'POST discover/update/{key}' => 'operator',
+        'GET discover/{discover}' => 'operator',
+        'PUT discover/{discover}' => 'operator',
+        'PATCH discover/{discover}' => 'operator',
+        'DELETE discover/{discover}' => 'operator',
+        'GET discover/{discover}/edit' => 'operator',
+
+        /* FaqController -- landing_page_settings -- `faqs`. */
+        'GET faq' => 'operator',
+        'POST faq' => 'operator',
+        'GET faq/create' => 'operator',
+        'GET faq/delete/{key}' => 'operator',
+        'GET faq/edit/{key}' => 'operator',
+        'POST faq/store' => 'operator',
+        'POST faq/update/{key}' => 'operator',
+        'GET faq/{faq}' => 'operator',
+        'PUT faq/{faq}' => 'operator',
+        'PATCH faq/{faq}' => 'operator',
+        'DELETE faq/{faq}' => 'operator',
+        'GET faq/{faq}/edit' => 'operator',
+
+        /* FeaturesController -- landing_page_settings -- `feature_*`, `other_features`, `highlight_feature_*`. */
+        'GET feature/create' => 'operator',
+        'GET feature/delete/{key}' => 'operator',
+        'GET feature/edit/{key}' => 'operator',
+        'POST feature/store' => 'operator',
+        'POST feature/update/{key}' => 'operator',
+        'POST feature_highlight_create' => 'operator',
+        'GET features' => 'operator',
+        'POST features' => 'operator',
+        'GET features/create' => 'operator',
+        'GET features/delete/{key}' => 'operator',
+        'GET features/edit/{key}' => 'operator',
+        'POST features/store' => 'operator',
+        'POST features/update/{key}' => 'operator',
+        'GET features/{feature}' => 'operator',
+        'PUT features/{feature}' => 'operator',
+        'PATCH features/{feature}' => 'operator',
+        'DELETE features/{feature}' => 'operator',
+        'GET features/{feature}/edit' => 'operator',
+
+        /* FooterController -- landing_page_settings -- `footer_*`. */
+        'GET footer' => 'operator',
+        'POST footer' => 'operator',
+        'GET footer/create' => 'operator',
+        'GET footer/edit/{key}' => 'operator',
+        'POST footer/store' => 'operator',
+        'POST footer/update/{key}' => 'operator',
+        'GET footer/{footer}' => 'operator',
+        'PUT footer/{footer}' => 'operator',
+        'PATCH footer/{footer}' => 'operator',
+        'DELETE footer/{footer}' => 'operator',
+        'GET footer/{footer}/edit' => 'operator',
+        'POST footer_store' => 'operator',
+        'GET footers/delete/{key}' => 'operator',
+
+        /* JoinUsController -- join_us and landing_page_settings -- the two verbs P1-SEC-90 did not list. `POST join_us/store` (three segments) is the PUBLIC form and stays `storefront`. */
+        'GET join_us' => 'operator',
+        'GET join_us/create' => 'operator',
+
+        /* LandingPageController -- landing_page_settings -- the topbar and the SEO block. store() writes `topbar_notification_msg`, printed by `{!! !!}` in the anonymous landing layout; seoStore() also takes a FILE through `Utility::upload_file()`. */
+        'GET image-view/{slug}/{section?}' => 'operator',
+        'POST image-view/{slug}/{section?}' => 'operator',
+        'PUT image-view/{slug}/{section?}' => 'operator',
+        'PATCH image-view/{slug}/{section?}' => 'operator',
+        'DELETE image-view/{slug}/{section?}' => 'operator',
+        'OPTIONS image-view/{slug}/{section?}' => 'operator',
+        'GET landingpage' => 'operator',
+        'POST landingpage' => 'operator',
+        'GET landingpage/create' => 'operator',
+        'GET landingpage/{landingpage}' => 'operator',
+        'PUT landingpage/{landingpage}' => 'operator',
+        'PATCH landingpage/{landingpage}' => 'operator',
+        'DELETE landingpage/{landingpage}' => 'operator',
+        'GET landingpage/{landingpage}/edit' => 'operator',
+        'GET seo-data' => 'operator',
+        'POST seo-data/store' => 'operator',
+
+        /* MarketPlaceController -- marketplace_page_settings (id, name, value, module, timestamps -- also global). Seventy-seven route-and-verb rows, most of them `Route::any`, which is why the OPTIONS and DELETE verbs appear on reader methods. */
+        'GET marketplace/{slug?}' => 'operator',
+        'POST marketplace/{slug?}' => 'operator',
+        'PUT marketplace/{slug?}' => 'operator',
+        'PATCH marketplace/{slug?}' => 'operator',
+        'DELETE marketplace/{slug?}' => 'operator',
+        'OPTIONS marketplace/{slug?}' => 'operator',
+        'GET marketplace/{slug}/addon' => 'operator',
+        'POST marketplace/{slug}/addon' => 'operator',
+        'PUT marketplace/{slug}/addon' => 'operator',
+        'PATCH marketplace/{slug}/addon' => 'operator',
+        'DELETE marketplace/{slug}/addon' => 'operator',
+        'OPTIONS marketplace/{slug}/addon' => 'operator',
+        'GET marketplace/{slug}/create' => 'operator',
+        'GET marketplace/{slug}/dedicated' => 'operator',
+        'POST marketplace/{slug}/dedicated' => 'operator',
+        'PUT marketplace/{slug}/dedicated' => 'operator',
+        'PATCH marketplace/{slug}/dedicated' => 'operator',
+        'DELETE marketplace/{slug}/dedicated' => 'operator',
+        'OPTIONS marketplace/{slug}/dedicated' => 'operator',
+        'GET marketplace/{slug}/dedicated/create' => 'operator',
+        'GET marketplace/{slug}/dedicated/delete/{key}' => 'operator',
+        'GET marketplace/{slug}/dedicated/edit/{key}' => 'operator',
+        'POST marketplace/{slug}/dedicated/store' => 'operator',
+        'POST marketplace/{slug}/dedicated/update/{key}' => 'operator',
+        'GET marketplace/{slug}/delete/{key}' => 'operator',
+        'GET marketplace/{slug}/edit/{key}' => 'operator',
+        'GET marketplace/{slug}/embeded_url' => 'operator',
+        'POST marketplace/{slug}/embeded_url' => 'operator',
+        'PUT marketplace/{slug}/embeded_url' => 'operator',
+        'PATCH marketplace/{slug}/embeded_url' => 'operator',
+        'DELETE marketplace/{slug}/embeded_url' => 'operator',
+        'OPTIONS marketplace/{slug}/embeded_url' => 'operator',
+        'GET marketplace/{slug}/embeded_url/create' => 'operator',
+        'GET marketplace/{slug}/embeded_url/delete/{key}' => 'operator',
+        'GET marketplace/{slug}/embeded_url/edit/{key}' => 'operator',
+        'POST marketplace/{slug}/embeded_url/store' => 'operator',
+        'POST marketplace/{slug}/embeded_url/update/{key}' => 'operator',
+        'GET marketplace/{slug}/page_url' => 'operator',
+        'POST marketplace/{slug}/page_url' => 'operator',
+        'PUT marketplace/{slug}/page_url' => 'operator',
+        'PATCH marketplace/{slug}/page_url' => 'operator',
+        'DELETE marketplace/{slug}/page_url' => 'operator',
+        'OPTIONS marketplace/{slug}/page_url' => 'operator',
+        'GET marketplace/{slug}/page_url/create' => 'operator',
+        'GET marketplace/{slug}/page_url/delete/{key}' => 'operator',
+        'GET marketplace/{slug}/page_url/edit/{key}' => 'operator',
+        'POST marketplace/{slug}/page_url/store' => 'operator',
+        'POST marketplace/{slug}/page_url/update/{key}' => 'operator',
+        'GET marketplace/{slug}/product' => 'operator',
+        'POST marketplace/{slug}/product' => 'operator',
+        'PUT marketplace/{slug}/product' => 'operator',
+        'PATCH marketplace/{slug}/product' => 'operator',
+        'DELETE marketplace/{slug}/product' => 'operator',
+        'OPTIONS marketplace/{slug}/product' => 'operator',
+        'POST marketplace/{slug}/product/store' => 'operator',
+        'GET marketplace/{slug}/screenshot' => 'operator',
+        'POST marketplace/{slug}/screenshot' => 'operator',
+        'PUT marketplace/{slug}/screenshot' => 'operator',
+        'PATCH marketplace/{slug}/screenshot' => 'operator',
+        'DELETE marketplace/{slug}/screenshot' => 'operator',
+        'OPTIONS marketplace/{slug}/screenshot' => 'operator',
+        'GET marketplace/{slug}/screenshot/create' => 'operator',
+        'GET marketplace/{slug}/screenshot/delete/{key}' => 'operator',
+        'GET marketplace/{slug}/screenshot/edit/{key}' => 'operator',
+        'POST marketplace/{slug}/screenshot/store' => 'operator',
+        'POST marketplace/{slug}/screenshot/update/{key}' => 'operator',
+        'POST marketplace/{slug}/store' => 'operator',
+        'POST marketplace/{slug}/update/{key}' => 'operator',
+        'GET marketplace/{slug}/whychoose' => 'operator',
+        'POST marketplace/{slug}/whychoose' => 'operator',
+        'PUT marketplace/{slug}/whychoose' => 'operator',
+        'PATCH marketplace/{slug}/whychoose' => 'operator',
+        'DELETE marketplace/{slug}/whychoose' => 'operator',
+        'OPTIONS marketplace/{slug}/whychoose' => 'operator',
+        'POST marketplace/{slug}/whychoose/store' => 'operator',
+        'POST marketplaces/{slug}/addon/store' => 'operator',
+        'POST marketplaces/{slug}/dedicated/store' => 'operator',
+
+        /* MenuPagesController -- landing_page_settings -- the same `menubar_page` blob as CustomPageController, from a second screen. */
+        'GET menu-pages' => 'operator',
+        'POST menu-pages' => 'operator',
+        'GET menu-pages/create' => 'operator',
+        'GET menu-pages/{menu_page}' => 'operator',
+        'PUT menu-pages/{menu_page}' => 'operator',
+        'PATCH menu-pages/{menu_page}' => 'operator',
+        'DELETE menu-pages/{menu_page}' => 'operator',
+        'GET menu-pages/{menu_page}/edit' => 'operator',
+
+        /* OwnerMenuController -- owner_menus, owner_menu_items, owner_menu_settings -- the platform navigation the LOGIN screen renders. updateMenu(), updateMenuItem(), deleteMenuItem(), addPageToMenu() and addLinkToMenu() take a bare row id from the request and their permission checks are COMMENTED OUT in the vendored source. */
+        'GET add-ownercustom-link' => 'operator',
+        'GET add-page-to-ownermenu' => 'operator',
+        'GET delete-ownermenuitem/{id}/{key}/{in?}' => 'operator',
+        'POST manage_ownwemenu' => 'operator',
+        'GET ownermenus' => 'operator',
+        'POST ownermenus' => 'operator',
+        'GET ownermenus/create' => 'operator',
+        'GET ownermenus/{ownermenu}' => 'operator',
+        'DELETE ownermenus/{ownermenu}' => 'operator',
+        'GET ownermenus/{ownermenu}/edit' => 'operator',
+        'GET update-ownermenu' => 'operator',
+        'POST update-ownermenuitem/{id}' => 'operator',
+
+        /* PackageDetailsController -- landing_page_settings -- `packagedetails_*`. */
+        'GET packagedetails' => 'operator',
+        'POST packagedetails' => 'operator',
+        'GET packagedetails/create' => 'operator',
+        'POST packagedetails/store' => 'operator',
+        'GET packagedetails/{packagedetail}' => 'operator',
+        'PUT packagedetails/{packagedetail}' => 'operator',
+        'PATCH packagedetails/{packagedetail}' => 'operator',
+        'DELETE packagedetails/{packagedetail}' => 'operator',
+        'GET packagedetails/{packagedetail}/edit' => 'operator',
+
+        /* PricingPlanController -- landing_page_settings -- `plan_heading` and `plan_description`, both printed raw by the anonymous landing layout. */
+        'GET pricing_plan' => 'operator',
+        'POST pricing_plan' => 'operator',
+        'GET pricing_plan/create' => 'operator',
+        'GET pricing_plan/{pricing_plan}' => 'operator',
+        'PUT pricing_plan/{pricing_plan}' => 'operator',
+        'PATCH pricing_plan/{pricing_plan}' => 'operator',
+        'DELETE pricing_plan/{pricing_plan}' => 'operator',
+        'GET pricing_plan/{pricing_plan}/edit' => 'operator',
+
+        /* ReviewController -- landing_page_settings -- `reviews`. */
+        'GET review' => 'operator',
+        'POST review' => 'operator',
+        'GET review/create' => 'operator',
+        'GET review/delete/{key}' => 'operator',
+        'GET review/edit/{key}' => 'operator',
+        'POST review/store' => 'operator',
+        'POST review/update/{key}' => 'operator',
+        'GET review/{review}' => 'operator',
+        'PUT review/{review}' => 'operator',
+        'PATCH review/{review}' => 'operator',
+        'DELETE review/{review}' => 'operator',
+        'GET review/{review}/edit' => 'operator',
+
+        /* ScreenshotsController -- landing_page_settings -- `screenshots*`. */
+        'GET screenshots' => 'operator',
+        'POST screenshots' => 'operator',
+        'GET screenshots/create' => 'operator',
+        'GET screenshots/delete/{key}' => 'operator',
+        'GET screenshots/edit/{key}' => 'operator',
+        'POST screenshots/store' => 'operator',
+        'POST screenshots/update/{key}' => 'operator',
+        'GET screenshots/{screenshot}' => 'operator',
+        'PUT screenshots/{screenshot}' => 'operator',
+        'PATCH screenshots/{screenshot}' => 'operator',
+        'DELETE screenshots/{screenshot}' => 'operator',
+        'GET screenshots/{screenshot}/edit' => 'operator',
+
+        /* TestimonialsController -- landing_page_settings -- `testimonials`, whose title, description and designation are printed raw by layouts.custompage. */
+        'GET testimonials' => 'operator',
+        'POST testimonials' => 'operator',
+        'GET testimonials/create' => 'operator',
+        'GET testimonials/delete/{key}' => 'operator',
+        'GET testimonials/edit/{key}' => 'operator',
+        'POST testimonials/store' => 'operator',
+        'POST testimonials/update/{key}' => 'operator',
+        'GET testimonials/{testimonial}' => 'operator',
+        'PUT testimonials/{testimonial}' => 'operator',
+        'PATCH testimonials/{testimonial}' => 'operator',
+        'DELETE testimonials/{testimonial}' => 'operator',
+        'GET testimonials/{testimonial}/edit' => 'operator',
     ];
 
     /** @var array<string,string> `METHOD uri` => category */

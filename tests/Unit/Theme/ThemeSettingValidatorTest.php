@@ -139,6 +139,10 @@ class ThemeSettingValidatorTest extends TestCase
             'style'               => ['<style>body{display:none}</style>', 'injects a stylesheet'],
             'onerror attribute'   => ['<img src=x onerror="fetch(1)">', 'carries an inline handler'],
             'onclick attribute'   => ['<div onclick="x()">click</div>', 'carries an inline handler'],
+            // GAP-392. The solidus separator. See the separator cases below for the whole set and
+            // for why these two are also here: this provider is the table a reader scans.
+            'onerror after /'     => ['<img/onerror="fetch(1)">', 'carries an inline handler after a solidus'],
+            'onload after /'      => ['<body/onload="fetch(1)">', 'carries an inline handler after a solidus'],
             'javascript scheme'   => ['<a href="javascript:x()">go</a>', 'uses the javascript: scheme'],
             'scheme bare'         => ['javascript:alert(1)', 'is a javascript: URL'],
             'scheme spaced'       => ['javascript : x()', 'is a spaced javascript: URL'],
@@ -315,6 +319,140 @@ class ThemeSettingValidatorTest extends TestCase
                 "An executable scheme in a URL position was ACCEPTED: {$attack}");
             $this->assertArrayHasKey('footer_description', $v->errors());
         }
+    }
+
+    /* ============================================================ GAP-392: the separator position */
+
+    /**
+     * GAP-392 — THE EVENT-HANDLER RULE REQUIRED WHITESPACE, AND HTML5 DOES NOT.
+     *
+     * `ThemeSettingValidator::checkFreeText()` drives `REFUSED_IN_FREE_TEXT`, whose event-handler
+     * entry asked for PCRE `\s` immediately before `on`. HTML5's **before-attribute-name** state
+     * ends the tag name (or the previous attribute) on ASCII whitespace **or on a solidus**: after a
+     * `/` the tokenizer enters the self-closing-start-tag state, and anything that is not `>` is
+     * reconsumed as a new attribute name. So a solidus separates a tag name from an attribute
+     * exactly as a space does, and `\s` never matched it.
+     *
+     * Measured through this validator on 2026-11-30, before the fix: the space spelling was
+     * REFUSED and the solidus spellings were ADMITTED. **EVERY ROW BELOW IS A SPELLING A REAL
+     * BROWSER EXECUTES**, not one this file reasoned about:
+     * `tests/Support/Security/bin/verify-attribute-separators-in-chromium.php` loads each into
+     * `about:blank` and asks the DOM whether the element ended up with a live `onerror` handler, and
+     * it asserts its own controls both ways so a probe that can only say "yes" is refused. Of the 14
+     * spellings it confirms live, the old rule admitted 8.
+     *
+     * **THAT PROBE REMOVED A ROW FROM THIS TABLE, WHICH IS WHY IT EXISTS.** An earlier version
+     * listed `<img src=x/onerror=…>` as a live spelling. It is not: the
+     * attribute-value-unquoted state ends on whitespace or `>` and NOT on a solidus, so the whole of
+     * `x/onerror=f(1)` is the value of `src` and nothing fires. The widened rule refuses it anyway
+     * — a harmless over-refusal — but listing it here as an attack would have been a claim about
+     * the tokenizer that no measurement supported. The quoted, single-quoted and valueless-attribute
+     * spellings below are the ones that really do carry the handler after a solidus.
+     *
+     * The tag names are chosen from OUTSIDE `REFUSED_IN_FREE_TEXT`'s tag list (`img`, `body`,
+     * `div`, `a`) so that the tag rule cannot refuse the value instead and make this table pass for
+     * the wrong reason. The REASON is asserted for the same purpose: three other entries in that
+     * table also produce a refusal, and "refused" alone cannot tell them apart.
+     *
+     * WHAT THE CLASS IS, AND WHY IT IS NOT NARROWER. HTML5's whitespace there is TAB, LF, FF and
+     * SPACE, with CR normalised to LF by the input-stream preprocessor. PCRE `\s` is all four plus
+     * CR plus the vertical tab, which HTML5 does **not** treat as whitespace — U+000B in that
+     * position becomes part of an attribute NAME, so `<img\x0Bonerror=…>` is inert. Keeping `\s`
+     * therefore over-refuses by exactly one character that cannot carry the attack, which is the
+     * safe direction for a rule that refuses rather than rewrites, and it keeps the diff to adding
+     * `/` to one character class.
+     *
+     * THE ONE MEASURED FALSE POSITIVE, recorded rather than discovered later: a value containing
+     * `<a href="/on<letters>=` — for instance a link whose PATH is literally `/one=1` — is now
+     * refused, because the `/` of the path sits where a separator would. `/onboarding?step=1` is
+     * not affected (`?` is not `=`), and the normal spelling of a query parameter puts `?` before
+     * the name. The outcome is a refusal naming the field, never a silent rewrite, which is the
+     * distinction this validator's docblock draws against S-09.
+     *
+     * @param  string  $value  markup whose event handler is separated the way the key describes
+     */
+    #[Test]
+    #[DataProvider('separatorSpellingProvider')]
+    public function test_every_separator_html5_accepts_before_an_attribute_name_is_refused(string $value, string $spelling): void
+    {
+        $v = new ThemeSettingValidator();
+
+        $this->assertSame([], $v->validate('stylique', ['footer_description' => $value]),
+            "An inline event handler separated by {$spelling} was ACCEPTED: " . var_export($value, true));
+
+        $this->assertStringContainsString(
+            'inline event handler',
+            $v->errors()['footer_description'] ?? '',
+            "The value was refused, but NOT by the event-handler rule (separator: {$spelling}). "
+            . 'A refusal from the tag list, the scheme rule or the NUL rule would satisfy a '
+            . '"was it refused" assertion while the separator class stayed short.'
+        );
+    }
+
+    /** @return array<string, array{0: string, 1: string}> */
+    public static function separatorSpellingProvider(): array
+    {
+        return [
+            'a space'                 => ['<img src=x onerror=f(1)>', 'a space'],
+            'a tab'                   => ["<img\tonerror=f(1)>", 'a tab'],
+            'a line feed'             => ["<img\nonerror=f(1)>", 'a line feed'],
+            'a carriage return'       => ["<img\ronerror=f(1)>", 'a carriage return (normalised to LF by HTML5)'],
+            'a form feed'             => ["<img\fonerror=f(1)>", 'a form feed'],
+            'a solidus'               => ['<img/onerror=f(1)>', 'a solidus'],
+            'two solidi'              => ['<img//onerror=f(1)>', 'two solidi'],
+            'a space then a solidus'  => ['<img /onerror=f(1)>', 'a space then a solidus'],
+            'a solidus then a space'  => ['<img/ onerror=f(1)>', 'a solidus then a space'],
+            'a solidus after "a value"' => ['<img src="x"/onerror=f(1)>', 'a solidus after a quoted attribute value'],
+            "a solidus after 'a value'" => ["<img src='x'/onerror=f(1)>", 'a solidus after a single-quoted attribute value'],
+            'a solidus after a bare attribute' => ['<img hidden/onerror=f(1)>', 'a solidus after a valueless attribute'],
+            'a solidus in capitals'   => ['<IMG/ONERROR=f(1)>', 'a solidus, with the tag and handler in capitals'],
+            'a solidus and a spaced =' => ['<img/onerror =f(1)>', 'a solidus, with whitespace before the equals sign'],
+            'a solidus on body'       => ['<body/onload=f(1)>', 'a solidus on a tag that is not in the refused-tag list'],
+            'a solidus on div'        => ['<div/onmouseover=f(1)>text</div>', 'a solidus on a container tag'],
+            'a solidus on an anchor'  => ['<a/onfocus=f(1) tabindex=1>go</a>', 'a solidus on an anchor'],
+        ];
+    }
+
+    /**
+     * BOTH DIRECTIONS, AND THE DIRECTION THAT COSTS SOMETHING IF IT IS WRONG. Widening a character
+     * class in a refusal rule can only ever refuse MORE, so the half worth asserting is that it
+     * refuses no ordinary copy — the S-09 failure mode this validator exists to avoid. Each row
+     * contains a solidus in a position a merchant really writes one.
+     */
+    #[Test]
+    public function test_the_widened_separator_does_not_refuse_ordinary_copy_containing_a_solidus(): void
+    {
+        foreach ([
+            '<a href="/catalog">Catalog</a>',
+            '<a href="/onboarding?step=1">Start here</a>',
+            '<p>Open 9/5 — one free gift per customer</p>',
+            'Terms and conditions: see /terms and /privacy',
+            '<img src="/uploads/logo.png" alt="Our shop">',
+            '<br/>',
+            '<p>Sizes 10/12/14 — ask online or in store</p>',
+        ] as $copy) {
+            $v = new ThemeSettingValidator();
+
+            $this->assertSame(['footer_description' => $copy], $v->validate('stylique', ['footer_description' => $copy]),
+                "Legitimate copy containing a solidus was refused: {$copy}. Refused reason: "
+                . json_encode($v->errors()));
+        }
+    }
+
+    /**
+     * A NUL between the tag name and the handler is refused, but by the NUL rule — NOT by the
+     * separator class, and this says so explicitly so that nobody adds `\x00` to that class on the
+     * belief it is a separator. It is not one: HTML5's before-attribute-name state treats NUL as
+     * "anything else" and starts an attribute NAME with U+FFFD, so `<img\0onerror=…>` carries an
+     * attribute called `\u{FFFD}onerror` and nothing fires.
+     */
+    #[Test]
+    public function test_a_nul_between_the_tag_and_the_handler_is_refused_by_the_nul_rule(): void
+    {
+        $v = new ThemeSettingValidator();
+
+        $this->assertSame([], $v->validate('stylique', ['footer_description' => "<img\x00onerror=f(1)>"]));
+        $this->assertStringContainsString('NUL byte', $v->errors()['footer_description'] ?? '');
     }
 
     /**

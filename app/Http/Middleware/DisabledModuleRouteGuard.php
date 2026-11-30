@@ -588,7 +588,9 @@ class DisabledModuleRouteGuard
      * method+URI, silently dropping the earlier middleware." So the second declaration wins and
      * `auth` is gone from the array. Those routes are authenticated -- by
      * `ModuleAdministrativeRouteGuard`, which is group middleware that resolves `auth('web')->user()`
-     * for any `METHOD uri` carrying a `ModuleRouteManifest::ADMINISTRATIVE` rule (340 keys). That is
+     * for any `METHOD uri` carrying a `ModuleRouteManifest::ADMINISTRATIVE` rule (this read "340
+     * keys" and GAP-391 added 258 of them; the figure is not restated, for CLAUDE.md's reason --
+     * count the constant). That is
      * authentication; it is simply not route middleware, and the manifest exists precisely BECAUSE
      * these routes had none of their own.
      *
