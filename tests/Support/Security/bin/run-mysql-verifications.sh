@@ -750,8 +750,20 @@ fi
 # Now a two-phase handshake (the child writes `.racer-ready` BEFORE waiting; the parent blocks on
 # it), an assertion that the child really was parked, every check unconditional, and the check COUNT
 # declared and asserted so an aborted section is a named shortfall instead of a quieter pass.
+# verify-ord008-migration-on-mysql joins this group on 2026-11-30 because it takes the SAME CLI
+# flags (--socket/--host/--port/--user/--pass) and no environment at all. It answers the owner's
+# five conditions for promoting 2026_11_29_000100_create_order_fulfilment_stages_table into the
+# normal development and test sequence -- fresh installation, upgrade compatibility, rollback
+# safety, existing order integrity, backward API compatibility -- and carries its own NEGATIVE
+# CONTROL, which is why it belongs on a roster rather than in a report: it shows the PRE-PROMOTION
+# revision of the same file accepting four corrupted tables and recording itself as Ran, so a
+# future change that quietly removed the guard would make the control fail instead of the evidence
+# silently becoming a tautology. It was run by hand first (53 checks, 0 failed on 10.11.14-MariaDB)
+# and then wired here. PRODUCTION MIGRATION EXECUTION IS NOT AUTHORISED and the script performs
+# none; every database it touches it created, and its names must contain 'verify'.
 for label in \
   verify-gate-f-migrations-on-mysql \
+  verify-ord008-migration-on-mysql \
   verify-interrupted-theme-migration-on-mysql \
   verify-theme-cache-flush-after-commit-on-mysql \
   verify-theme-order-theme-id-migration-on-mysql \

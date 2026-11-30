@@ -108,8 +108,10 @@ final class GateFSchemaGuard
      * difference. A second comparator written beside this one would have to re-learn every one of
      * those normalisations, wrongly, once per quirk.
      *
-     * `$expectedSide` only names the authority in the difference text. It defaults to `production`,
-     * so GATE F's messages are byte-identical to what they were before this method existed.
+     * `$expectedSide` only names the authority in the difference text, and every template reads it
+     * as a SUBJECT (`production has decimal(15,2)`, `the measured structure of production`) so that
+     * a caller's own label reads as English too -- `ORD-008` passes `this migration`. It defaults to
+     * `production`, which keeps the field-level lines GATE F's tests pin byte-identical.
      *
      * @param  string  $expectedDdl   the `CREATE TABLE` the live table is expected to match
      * @param  string  $expectedSide  what to call that authority in the reported differences
@@ -179,7 +181,7 @@ final class GateFSchemaGuard
             $out[] = "column `{$missing}` is MISSING from the live table";
         }
         foreach (array_diff($live, $expectedCols) as $extra) {
-            $out[] = "column `{$extra}` exists on the live table but not in the measured {$expectedSide} structure";
+            $out[] = "column `{$extra}` exists on the live table but not in the measured structure of {$expectedSide}";
         }
 
         return array_values($out);
@@ -207,7 +209,7 @@ final class GateFSchemaGuard
             $out[] = "column `{$missing}` is MISSING from the live table";
         }
         foreach (array_diff($liveNames, $expectedNames) as $extra) {
-            $out[] = "column `{$extra}` exists on the live table but not in the measured {$expectedSide} structure";
+            $out[] = "column `{$extra}` exists on the live table but not in the measured structure of {$expectedSide}";
         }
 
         foreach ($expected['columns'] as $name => $want) {
@@ -230,7 +232,7 @@ final class GateFSchemaGuard
         }
 
         if ($expectedNames !== $liveNames && array_diff($expectedNames, $liveNames) === [] && array_diff($liveNames, $expectedNames) === []) {
-            $out[] = 'COLUMN ORDER differs (the same columns are present): ' . $expectedSide . ' order is '
+            $out[] = 'COLUMN ORDER differs (the same columns are present): the order in ' . $expectedSide . ' is '
                 . implode(', ', $expectedNames) . '; the live table has ' . implode(', ', $liveNames);
         }
 
@@ -258,7 +260,7 @@ final class GateFSchemaGuard
             foreach ($live[$bucket] as $name => $cols) {
                 if (! isset($expected[$bucket][$name])) {
                     $out[] = "{$label} `{$name}` (" . implode(', ', $cols) . ') exists on the live table '
-                        . 'but not in the measured ' . $expectedSide . ' structure';
+                        . 'but not in the measured structure of ' . $expectedSide;
                 }
             }
         }
@@ -287,7 +289,7 @@ final class GateFSchemaGuard
         }
         foreach ($live['foreign'] as $name => $got) {
             if (! isset($expected['foreign'][$name])) {
-                $out[] = "FOREIGN KEY `{$name}` exists on the live table but not in the measured {$expectedSide} structure";
+                $out[] = "FOREIGN KEY `{$name}` exists on the live table but not in the measured structure of {$expectedSide}";
             }
         }
 
@@ -300,7 +302,7 @@ final class GateFSchemaGuard
             $out[] = "CHECK constraint on `{$missing}` is MISSING from the live table";
         }
         foreach (array_diff($gotChecks, $wantChecks) as $extra) {
-            $out[] = "CHECK constraint on `{$extra}` exists on the live table but not in the measured {$expectedSide} structure";
+            $out[] = "CHECK constraint on `{$extra}` exists on the live table but not in the measured structure of {$expectedSide}";
         }
 
         // --- table options

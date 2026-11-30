@@ -169,7 +169,7 @@ SQL;
                 self::expectedDdl($connection),
                 self::TABLE,
                 $connection,
-                'the structure this migration creates'
+                'this migration'
             );
 
             self::$notes = GateFSchemaGuard::notes();
@@ -252,8 +252,8 @@ SQL;
             $out[] = "column `{$missing}` is MISSING from the live table";
         }
         foreach (array_diff(array_keys($live), array_keys($expected['columns'])) as $extra) {
-            $out[] = "column `{$extra}` exists on the live table but not in the structure this "
-                . 'migration creates';
+            $out[] = "column `{$extra}` exists on the live table but not in the measured structure "
+                . 'of this migration';
         }
         foreach ($expected['columns'] as $name => $want) {
             if (! array_key_exists($name, $live) || $live[$name] === (bool) $want['nullable']) {
@@ -305,7 +305,7 @@ SQL;
             foreach ($liveKeys[$bucket] as $name => $columns) {
                 if (! isset($expected[$bucket][$name])) {
                     $out[] = "{$label} `{$name}` (" . implode(', ', $columns) . ') exists on the live table '
-                        . 'but not in the structure this migration creates';
+                        . 'but not in the measured structure of this migration';
                 }
             }
         }
