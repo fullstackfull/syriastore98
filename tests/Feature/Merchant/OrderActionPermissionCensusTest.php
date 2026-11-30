@@ -369,6 +369,36 @@ class OrderActionPermissionCensusTest extends SecurityTestCase
         // handler redirects either way -- so those tests count rows instead.
         $censused[] = 'POST order';
 
+        /*
+         * `ORD-008`'s FULFILMENT-STAGE WRITER, declared 2026-11-30 — and the integration is what
+         * found it. Its workstream ran Commerce, Security, Tenancy, Ui, Contract, Governance and
+         * ApiContract and never ran `tests/Feature/Merchant`, so this ratchet fired for the first
+         * time on the consolidated gates against the integrated candidate. That is the ratchet
+         * doing precisely its job: *"a new order route must be censused, or this fails."*
+         *
+         * CENSUSED HERE RATHER THAN IN THE `ACTIONS` TABLE because that table is for GET reads and
+         * keys each row on an id ENCODING; this is a POST writer with four refusal rules, and a
+         * status code cannot tell its refusals apart — the same reason `POST order` is listed
+         * above rather than tabulated.
+         *
+         * BOTH HALVES ARE ASSERTED, and I checked the two files rather than taking the branch's
+         * word for it:
+         *   REFUSED — `Ord008FulfilmentStageDoorTest::test_a_staff_member_holding_no_permission_is_refused`,
+         *     with `::test_another_stores_merchant_is_refused_by_the_policy_and_writes_nothing`
+         *     for the cross-tenant arm and `::test_the_platform_operator_is_admitted` for the
+         *     operator ordering this codebase gets wrong in the other direction. Seventeen cases,
+         *     each keyed on the refusal SENTENCE rather than the status, because a 422 from a
+         *     sequence rule and a 422 from a settled order are the same code and opposite facts.
+         *   HIDDEN — `Ord008FulfilmentStageScreenTest::test_a_merchant_who_may_not_change_the_order_is_shown_the_stage_and_no_control`,
+         *     plus `::test_a_settled_order_draws_the_card_with_no_controls`. The card is readable
+         *     without `Manage Order`; the controls are not, and the controls come only from
+         *     `FulfilmentStage::targetsFrom()`, so the screen cannot offer what the door refuses.
+         *
+         * It invents no permission: the door is `OrderPolicy::updateStatus`, which four sibling
+         * web order doors already share. A new permission name would be a row no role holds.
+         */
+        $censused[] = 'POST order-fulfilment-stage';
+
         // Routes whose guard is elsewhere, each with the reason. Not a list of exceptions to the
         // requirement -- a list of where the requirement is met by a different mechanism.
         $guardedElsewhere = [
