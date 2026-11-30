@@ -1932,10 +1932,13 @@ class OrderRefundController extends Controller
          * is now the ordinary case -- and a merchant who is told the wrong ceiling tries a figure
          * that is refused again, which is exactly the GAP-316 failure mode one branch above.
          *
-         * TRANSLATION, stated rather than assumed: all three go through `__()` and none has an
-         * `ar.json` entry, exactly like the sentence they replace, which had none either. Arabic
-         * copy for a merchant-facing financial message is a content decision and is not invented
-         * here.
+         * TRANSLATION, stated rather than assumed: all FIVE arms go through `__()` and NONE has an
+         * `ar.json` entry -- measured by grep over `resources/lang/ar.json` on 2026-11-30 -- exactly
+         * like the sentence they replace, which had none either. (This said "all three" until the
+         * tax ruling added two arms; a count in a comment is only safe if something checks it, and
+         * nothing checks this one, so it is spelled as the arm count a reader can see below.)
+         * Arabic copy for a merchant-facing financial message is a content decision and is not
+         * invented here.
          */
         if ($capped['capped']) {
             $message .= ' ' . __(match ($entitlement['basis']) {

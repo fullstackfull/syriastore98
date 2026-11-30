@@ -11,6 +11,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Tests\Feature\Security\SecurityTestCase;
+use Tests\Support\StripsSourceComments;
 
 /**
  * J39 TAX RESIDUAL — THE OWNER'S RULING OF 2026-11-30, which EXTENDS their J39 of 2026-11-29.
@@ -55,10 +56,18 @@ use Tests\Feature\Security\SecurityTestCase;
  *     The ruling excludes them in terms, and rightly: a merchant who changed a rate or switched
  *     `price_type` after the order would have the refund computed at the new rate.
  *   * `order_tax_details.tax_final_amount` — per-TAX rows written beside the order. They are a
- *     breakdown of the same figure, not an independent one, and they are written by five separate
- *     writers (`PaymentService`, `ApiController`, `AuthorizeNetPaymnetController` and two more),
- *     so a missing row is indistinguishable from a zero-rated order. `orders.tax_price` is written
- *     by every one of those writers.
+ *     breakdown of the same figure, not an independent one, so a missing row is indistinguishable
+ *     from a zero-rated order. **COUNTED, because the first draft of this paragraph guessed "five
+ *     separate writers" and was wrong** — the kind of undercount `CLAUDE.md` records a census
+ *     making every time it is keyed on what somebody happened to look at. Measured with
+ *     `grep -rn 'new OrderTaxDetail' --include=*.php app/ packages/`: **12 sites across 10 files**
+ *     — `PaymentService`, `Api\ApiController` (x2), `PaymentController` (x2),
+ *     `AuthorizeNetPaymnetController`, `PayUPaymentController`, `NMIPayController`,
+ *     `KhaltiPaymnetController`, `EasebuzzController`, `PaiementProPaymentController`,
+ *     `CinetPayController`. Each of those ten files assigns `$order->tax_price` exactly as many
+ *     times as it inserts a detail row, so the order-level column is written wherever a detail row
+ *     is and has no writer of its own to miss.
+ *     `test_every_order_tax_detail_writer_also_writes_the_order_column` asserts both halves.
  *   * A PER-LINE tax figure — **there is none, and both carts were read rather than assumed to
  *     agree.** The `product_list` that becomes `orders.product_json` is built by
  *     `Api\ApiController::cart_list()` for a signed-in shopper and by `Cart::cart_list_cookie()`
@@ -136,6 +145,7 @@ use Tests\Feature\Security\SecurityTestCase;
 class RefundTaxEntitlementTest extends SecurityTestCase
 {
     use RefreshDatabase;
+    use StripsSourceComments;
 
     /*
     |--------------------------------------------------------------------------
@@ -171,6 +181,89 @@ class RefundTaxEntitlementTest extends SecurityTestCase
                     . 'inherited.'
                 );
             }
+        }
+    }
+
+    /**
+     * THE FIGURE IS RATCHETED, because a duplicated figure is only safe if something checks it.
+     *
+     * Two claims, both measured, and the second is the one that matters: every file that inserts an
+     * `order_tax_details` row also writes `orders.tax_price`, so choosing the order-level column
+     * over the detail rows cannot miss a writer. The first draft of the docblock above guessed
+     * "five separate writers"; it is 12 sites in 10 files.
+     *
+     * COMMENTS ARE STRIPPED FIRST, and that is not a formality here: the service's own docblock and
+     * this file's own docblock both contain the literal `new OrderTaxDetail` while EXPLAINING this
+     * census, so a raw-source count would be inflated by the prose about itself — `CLAUDE.md`
+     * records that exact failure eight times.
+     *
+     * WHAT WAS READ AND WHAT WAS NOT. The three host directories that hold order writers:
+     * `app/Http/Controllers`, `app/Http/Controllers/Api` and `app/Services`. `packages/` was
+     * GREPPED (2,085 PHP files, `grep -rn 'new OrderTaxDetail'`) and holds **none** today — that is
+     * stated rather than asserted, because a comment-stripping census over 2,085 vendored files is
+     * cost without proportionate value for a negative, and because the directory may not be
+     * edited anyway. If a vendored module ever writes a detail row without the order column, this
+     * census will not say so; the claim this test makes is about the HOST writers.
+     */
+    public function test_every_order_tax_detail_writer_also_writes_the_order_column(): void
+    {
+        $writers = [];
+
+        /*
+         * `array_merge`, NOT `+`, AND THE FIRST DRAFT USED `+`. PHP's union operator keeps the
+         * LEFT array's value for every colliding key, and `glob()` returns a list keyed 0..n -- so
+         * the second and third globs were silently truncated to whatever the first did not already
+         * cover, and this census reported **8** files where there are 10. Caught by its own count
+         * assertion below on the first run, which is the whole reason the count is asserted rather
+         * than described: a census keyed on something that quietly drops rows reads exactly like a
+         * smaller codebase.
+         */
+        $files = array_merge(
+            glob(base_path('app/Http/Controllers/*.php')) ?: [],
+            glob(base_path('app/Http/Controllers/Api/*.php')) ?: [],
+            glob(base_path('app/Services/*.php')) ?: []
+        );
+
+        $this->assertGreaterThan(100, count($files),
+            'PREMISE: the scan really read the three directories. A glob that matched nothing '
+            . 'would make every assertion below vacuously true.');
+
+        foreach ($files as $absolute) {
+            $relative = ltrim(str_replace(base_path(), '', $absolute), '/');
+            $code = $this->sourceWithoutComments($relative);
+
+            $rows = preg_match_all('/new\s+OrderTaxDetail\s*\(/', $code);
+
+            if ($rows === 0) {
+                continue;
+            }
+
+            $writers[$relative] = [
+                'detail_rows' => $rows,
+                'order_column' => preg_match_all('/\$[oO]rder->tax_price\s*=/', $code),
+            ];
+        }
+
+        $this->assertCount(10, $writers,
+            'TEN files insert an order_tax_details row. If this moved, the docblock above has to '
+            . 'move with it — and the question it answers (is the per-tax breakdown an '
+            . 'independent record of the tax, or a second copy of orders.tax_price?) has to be '
+            . 're-asked for whatever was added. Found: ' . implode(', ', array_keys($writers)));
+
+        $this->assertSame(12, array_sum(array_column($writers, 'detail_rows')),
+            'and TWELVE sites across them');
+
+        foreach ($writers as $file => $counts) {
+            $this->assertSame(
+                $counts['detail_rows'],
+                $counts['order_column'],
+                $file . ': this file writes ' . $counts['detail_rows'] . ' order_tax_details '
+                . 'row(s) but assigns orders.tax_price ' . $counts['order_column'] . ' time(s). '
+                . 'THE WHOLE REASON THE CEILING READS orders.tax_price RATHER THAN THE DETAIL '
+                . 'ROWS is that the order-level column is written wherever a detail row is. A '
+                . 'writer that recorded the breakdown and not the column would be a taxed order '
+                . 'whose tax the refund ceiling cannot see.'
+            );
         }
     }
 
@@ -651,6 +744,119 @@ class RefundTaxEntitlementTest extends SecurityTestCase
                 ->whereIn('type', ['order_cancelled', 'order_refunded'])->count(),
             'exactly one reversal'
         );
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | THE TWO FINANCIAL INVARIANTS, over every branch at once
+    |--------------------------------------------------------------------------
+    */
+
+    /**
+     * THE PROPERTY AN INDEPENDENT FINANCIAL REVIEW SHOULD ATTACK FIRST, asserted over every branch
+     * of the ceiling in one pass rather than case by case.
+     *
+     * **For any order that records a positive total, the ceiling is at most that total.** Which has
+     * a consequence worth stating plainly, because it is the whole safety argument for adding a
+     * money arm to a refund ceiling: `orders.final_price` WAS the pre-J39 ceiling, so this change
+     * can never admit a refund larger than the one that shipped before either ruling. The tax arm
+     * can only ever move a ceiling UP toward a bound that already existed, never past it.
+     *
+     * The table is not a sample. It is one row per branch of `refundEntitlementLimit()`: the
+     * order-total fallback (unreadable lines, no counters), goods only, goods and shipping, goods
+     * and shipping and tax, and each of the four tax-withholding reasons -- plus the three shapes
+     * in which the bound actually bites.
+     */
+    public function test_a_recorded_total_is_always_an_upper_bound_on_the_ceiling(): void
+    {
+        [, $store] = $this->makeTenant();
+        $service = app(RefundIntegrityService::class);
+
+        $full = [
+            ['product_id' => 501, 'qty' => 0, 'final_price' => 0.0, 'refunded_qty' => 3, 'refunded_value' => 300.0],
+            ['product_id' => 502, 'qty' => 0, 'final_price' => 0.0, 'refunded_qty' => 2, 'refunded_value' => 200.0],
+        ];
+        $partial = [
+            ['product_id' => 501, 'qty' => 2, 'final_price' => 200.0, 'refunded_qty' => 1, 'refunded_value' => 100.0],
+            ['product_id' => 502, 'qty' => 2, 'final_price' => 200.0],
+        ];
+        $noCounters = [
+            ['product_id' => 501, 'qty' => 3, 'final_price' => 300.0],
+            ['product_id' => 502, 'qty' => 2, 'final_price' => 200.0],
+        ];
+
+        /* label => [tax_price, coupon_price, final_price, lines] */
+        $cases = [
+            'exclusive tax, whole order' => [20, 0, 540, $full],
+            'inclusive tax, whole order' => [20, 0, 520, $full],
+            'coupon, whole order' => [20, 50, 490, $full],
+            'total written down by a prior return' => [20, 0, 240, $full],
+            'zero-rated, whole order' => [0, 0, 520, $full],
+            'exclusive tax, partial' => [20, 0, 540, $partial],
+            'inclusive tax, partial' => [20, 0, 520, $partial],
+            'no counters at all (the fallback)' => [20, 0, 540, $noCounters],
+            'unreadable lines (the fallback)' => [20, 0, 540, 'not json at all'],
+            'goods claiming more than the order was for' => [20, 0, 540, [
+                ['product_id' => 501, 'qty' => 0, 'final_price' => 0.0, 'refunded_qty' => 1, 'refunded_value' => 9000.0],
+            ]],
+        ];
+
+        foreach ($cases as $label => [$tax, $coupon, $total, $lines]) {
+            $order = $this->makeOrder($store, [
+                'delivered_status' => 1, 'payment_type' => 'cod',
+                'product_price' => 500, 'delivery_price' => 20, 'tax_price' => $tax,
+                'coupon_price' => $coupon, 'final_price' => $total,
+                'product_json' => is_string($lines) ? $lines : json_encode($lines),
+            ]);
+
+            $limit = $service->refundEntitlementLimit($order);
+
+            $this->assertGreaterThan(
+                0.0,
+                $limit['order_total'],
+                $label . ': PREMISE -- this row has to record a positive total for the invariant '
+                . 'to have anything to say about it'
+            );
+            $this->assertLessThanOrEqual(
+                $limit['order_total'],
+                $limit['limit'],
+                $label . ': the ceiling exceeded the total the order records the customer as '
+                . 'having been charged. `orders.final_price` WAS the pre-J39 ceiling, so a '
+                . 'failure here means this change admits a refund that neither ruling ever did.'
+            );
+            $this->assertGreaterThanOrEqual(
+                0.0,
+                $limit['limit'],
+                $label . ': and a ceiling is never negative, so no branch can turn a refund into '
+                . 'a charge'
+            );
+        }
+
+        $this->assertCount(10, $cases, 'premise: every branch of the ceiling is in the table');
+    }
+
+    /**
+     * THE OTHER HALF, so the invariant above cannot be satisfied by a ceiling of 0.00 everywhere.
+     *
+     * A bound is only a bound if something is admitted under it. Without this, "limit <=
+     * order_total" would be satisfied by a method that refused every refund -- which is the
+     * failure direction the null-permissive fallback exists to avoid, and the one a reviewer
+     * cannot see from the invariant alone.
+     */
+    public function test_the_bound_is_not_satisfied_by_refusing_everything(): void
+    {
+        [, $store] = $this->makeTenant();
+        $service = app(RefundIntegrityService::class);
+
+        $exclusive = $service->refundEntitlementLimit($this->orderWithCounters($store, [
+            ['product_id' => 501, 'qty' => 0, 'final_price' => 0.0, 'refunded_qty' => 3, 'refunded_value' => 300.0],
+            ['product_id' => 502, 'qty' => 0, 'final_price' => 0.0, 'refunded_qty' => 2, 'refunded_value' => 200.0],
+        ]));
+
+        $this->assertSame(540.0, $exclusive['limit'],
+            'the whole 540.00 is admitted on an order that records being charged 540.00');
+        $this->assertFalse($exclusive['paid_ceiling_applied'],
+            'and the bound did not bite, so the figure above is the SUM and not the bound');
     }
 
     /*

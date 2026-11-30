@@ -60,15 +60,19 @@ use Tests\Feature\Security\SecurityTestCase;
  * the ceiling. … Adding a tax arm would be inventing a money rule the ruling does not state."*
  *
  * The owner has now stated it: *"A full refund must include the applicable tax actually paid by the
- * customer, in addition to the refundable goods and shipping amounts."* So the three cases that
- * pinned **520.00** below read **540.00**, with the same figures, the same fixture and the same
- * door, and each carries a note saying which reading it now measures. The basis is
+ * customer, in addition to the refundable goods and shipping amounts."* So THREE cases below are
+ * inverted, with the same figures, the same fixture and the same door, and each carries a note
+ * saying which reading it now measures: two that pinned **520.00** now read **540.00**, and the
+ * engine-difference case, whose 2,000 one-cent lines pinned **40.00**, now reads **60.00**. (Said
+ * as "the three cases that pinned 520.00" in a first draft — one of them never pinned 520.00, and
+ * a count stated loosely is the thing this file exists to stop.) The basis is
  * `returned_goods_shipping_and_tax`.
  *
  * WHAT STAYS HERE AND WHAT MOVED. This file still owns the J39 basis itself — the whole-order
  * predicate, the shipping arm, the null-permissive fallback and the engine bound. The TAX arm's own
- * source, its four withholding reasons, the never-more-than-paid bound and the inclusive-pricing
- * and coupon cases are `tests/Feature/Commerce/RefundTaxEntitlementTest`; what is kept here is only
+ * source, its six `TAX_*` outcomes (one for the recorded figure and five distinct reasons for a
+ * withheld one), the never-more-than-paid bound and the inclusive-pricing and coupon cases are
+ * `tests/Feature/Commerce/RefundTaxEntitlementTest`; what is kept here is only
  * the figure a reader of THIS file would otherwise still believe.
  *
  * @see \App\Services\RefundIntegrityService::refundEntitlementLimit()
@@ -271,6 +275,19 @@ class RefundCapBasisTest extends SecurityTestCase
 
         $this->assertSame(540.0, $limit['limit']);
         $this->assertSame('order_total', $limit['basis']);
+        $this->assertSame(0.0, $limit['tax']);
+        $this->assertSame(
+            RefundIntegrityService::TAX_WITHHELD_ORDER_TOTAL_FALLBACK,
+            $limit['tax_source'],
+            'THE SIXTH `tax_source` OUTCOME, which had no assertion anywhere until it was counted. '
+            . 'It is a DISTINCT fact from the four withholdings `RefundTaxEntitlementTest` drives: '
+            . 'the fallback ceiling IS the order\'s recorded total, which already contains whatever '
+            . 'tax was charged, so there is nothing for the tax arm to ADD rather than something it '
+            . 'declined to add. A caller that could not tell those apart would report "no tax '
+            . 'recorded" about a taxed order.'
+        );
+        $this->assertFalse($limit['paid_ceiling_applied'],
+            'and the fallback is not a clamp: the limit EQUALS order_total here, it was not reduced to it');
     }
 
     /*

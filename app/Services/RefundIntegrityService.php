@@ -101,9 +101,18 @@ class RefundIntegrityService
     /**
      * WHERE THE TAX ARM'S FIGURE CAME FROM, or the reason it was withheld.
      *
-     * One key, always populated, because "0.00 of tax" has five quite different causes and a
+     * One key, always populated, because "0.00 of tax" has FIVE quite different causes and a
      * caller that cannot tell them apart cannot tell a zero-rated order from one whose record
-     * could not be read. {@see taxActuallyPaid()} returns exactly one of these.
+     * could not be read.
+     *
+     * SIX values, and TWO METHODS produce them, which is worth saying because a `@see` naming one
+     * method would be wrong about a third of them. {@see taxActuallyPaid()} returns
+     * `TAX_SOURCE_RECORDED`, `TAX_WITHHELD_NOT_RECORDED`, `TAX_WITHHELD_UNREADABLE` and
+     * `TAX_WITHHELD_NO_RECORDED_TOTAL` -- it is only called once the whole order is known to have
+     * come back. {@see refundEntitlementLimit()} supplies the other two itself, because neither is
+     * a judgement about the tax column at all: `TAX_WITHHELD_PARTIAL_RETURN` is the owner's
+     * scoping, and `TAX_WITHHELD_ORDER_TOTAL_FALLBACK` means the ceiling IS the recorded total,
+     * which already contains whatever tax was charged.
      */
     public const TAX_SOURCE_RECORDED = 'orders.tax_price';
     public const TAX_WITHHELD_PARTIAL_RETURN = 'partial_return';
@@ -383,8 +392,15 @@ class RefundIntegrityService
      *     `price_type` to inclusive, after the order would otherwise have the refund computed at
      *     the new one.
      *   * NOT `order_tax_details.tax_final_amount` — a per-TAX breakdown of the same figure rather
-     *     than an independent record of it, written by five separate writers, so an absent row
-     *     cannot be told from a zero-rated order.
+     *     than an independent record of it, so an absent row cannot be told from a zero-rated
+     *     order. COUNTED RATHER THAN GUESSED, because a first draft of this line said "five
+     *     separate writers" and that was invented: `grep -rn 'new OrderTaxDetail'` over `app/` and
+     *     `packages/` gives **12 sites in 10 files** (`PaymentService`, `Api\ApiController` x2,
+     *     `PaymentController` x2, `AuthorizeNetPaymnetController`, `PayUPaymentController`,
+     *     `NMIPayController`, `KhaltiPaymnetController`, `EasebuzzController`,
+     *     `PaiementProPaymentController`, `CinetPayController`), and every one of those ten files
+     *     assigns `$order->tax_price` exactly as many times — so the order-level column is written
+     *     wherever a detail row is, and is the figure with no writer of its own to miss.
      *   * NOT A PER-LINE FIGURE, because **there is none.** The `product_list` that becomes
      *     `product_json` is built by `Api\ApiController::cart_list()` for a signed-in shopper and
      *     by `Cart::cart_list_cookie()` for a guest, and BOTH were read key by key: `cart_id`,
