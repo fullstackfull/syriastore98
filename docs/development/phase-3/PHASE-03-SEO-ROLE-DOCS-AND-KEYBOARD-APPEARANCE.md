@@ -430,3 +430,30 @@ carries anyway). None was visible from reading the test.
 
 Nothing in this package writes legal or contact copy, and none of `P03-C-01`, `P03-C-02`,
 `P03-C-03`, `P03-C-05`, `P03-A-02`, `P03-D-07`, `P03-E-02` or `P03-M0-01` was touched.
+
+---
+
+## 7. The row edits this package does NOT make, and why
+
+`MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` and `MASTER-PLAN-GAP-REGISTER.md` are cross-checked
+against each other (`GapRegisterAndTraceabilityAgreeTest`) and their **per-phase totals are
+ratcheted into CLAUDE.md §4** (`MasterPlanTraceabilityCountsTest::
+test_the_instruction_file_quotes_the_per_phase_figures`). A status change made here in parallel
+with seven other workstreams would collide in all three files at once and leave the ratchet
+pointing at a figure nobody re-derived.
+
+So the edits are **proposed** here and left to whoever reconciles the branch, who can make them
+once and re-derive the totals in the same change:
+
+| document | row | proposed edit |
+|---|---|---|
+| traceability | `P03-MP-01` | Keep `PARTIALLY IMPLEMENTED`. Add to the reconciliation note: `Product` structured data **built** (and no longer an omission), an unpublished/module-typed product page now **withheld from the index**, and the sitemap now enumerating `page.article` and `page.custom`. The two remaining obligations are the owner items in §6 (`hreflang`, `robots.txt`) plus performance (`GAP-112`) and images (`GAP-274`), which are tracked elsewhere. |
+| traceability | `P03-D-02` | `PARTIALLY IMPLEMENTED` → **`VERIFIED COMPLETE`**, with the evidence in §2. Both named absences are closed: a troubleshooting category in both locales, and role-based how-tos as a structure with a CI census that requires more than one role in the category. |
+| traceability | `P03-D-03` | `PARTIALLY IMPLEMENTED`: the code-sample clause is closed twice over (`GAP-106`, and again on the new article, asserted on the served DOM in both locales). What keeps the row partial is unchanged — the native Arabic typography review, which is an owner item. |
+| traceability | `P03-A-04` | Keep `PARTIALLY IMPLEMENTED`; replace "KEYBOARD OPERATION is not measured anywhere" in the actual-behaviour text, which is stale — it is measured over 60 pages in two appearances. What keeps it partial is `GAP-300`/`GAP-301` (owner) and `GAP-110`'s human review (owner). |
+| traceability | `P03-B-06` | Unchanged. The engineering option ships; `I18` is the owner's. Verified here, not re-built: 41 passed (556 assertions). |
+| gap register | `GAP-095` | Add the second appearance: the measurement is now 2 × 30 pages, and the "4.44:1 light / 8.27:1 dark" sentence in that row should carry §3.1's correction, because it is the figure `GAP-300` was already partly about. |
+| gap register | `GAP-300` | Still **OPEN** and still the owner's. Update the figure: **33 of 646 light, 50 of 646 dark**, per-theme table in §3.4, and the fact that stylique's 2 → 28 is the reason the decision should not be taken on the light number. The matching row in `OWNER-DECISION-PACKAGE.md` **is** updated by this package, because that is the document the owner reads to decide. |
+| gap register | `GAP-301` | Still **OPEN** and still the owner's, now with one more fact: 26 inversions in **each** appearance, element for element, so it is a layout property and neither an RTL nor an appearance one. |
+| gap register | `GAP-302` | Recategorise per §3.6. Both of its own hypotheses are refuted — the name is present (`nameless=0` over 60 pages) and stopping Swiper's autoplay changes nothing — and what remains is an instrument identity question over 1 of 646 stops, with the remedy named. |
+| gap register | new row | The `page.product` indexing finding of §1.3 has no row: an unpublished product's live detail page was served `index, follow` while the sitemap withheld the same URL. Closed here; worth a row so the disagreement between two surfaces of one feature is on the record rather than only in a commit message. |
