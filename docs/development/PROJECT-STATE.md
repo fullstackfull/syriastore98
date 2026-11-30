@@ -13,6 +13,66 @@ branch name does not narrow it.
 > That was stale from 2026-11-22. The Phase 05 work it described is preserved below and in
 > `docs/development/phase-5/`; nothing has been removed.
 
+> ### VERIFIED CANDIDATE (2026-11-30) — READ THIS BEFORE THE BLOCK BELOW
+>
+> **The consolidated gates pass on `0641eea79`, the integrated tip of
+> `claude/youthful-heisenberg-02sy7g`, and that is a MEASURED result on the merged tree rather
+> than an inference from seven branches.**
+>
+> | gate | result |
+> |---|---|
+> | Unit | **7487 passed, 1 skipped** (78,590 assertions, 184s) — exit 0 |
+> | Contract | **70 passed** (350 assertions) — exit 0 |
+> | Feature | **14,570 passed, 1 skipped, 0 failed** (101,210 assertions, 1,904s) — exit 0 |
+> | known-outcome gate | **exit 0** — the observed set matches the manifest exactly |
+>
+> **READ THE GATE'S OWN CAVEAT RATHER THAN THE WORD "PASS":** *"This is NOT a statement that the
+> suite is green. It is a statement that the suite is failing and skipping exactly the tests the
+> project has recorded, for the reasons it has recorded."* One declared skip, zero declared
+> failures, nothing undeclared, and **nothing was added to the manifest** to get here.
+>
+> **THE COUNTS ARE THE INTEGRATION EVIDENCE.** Unit 7348 → **7487**, Contract 64 → **70**, Feature
+> 14,415 → **14,571 testcases**. Every workstream's implementation *and* its tests survived the
+> merges — which is the thing arithmetic over separate diffs cannot tell you, and the reason six
+> contributions were lost earlier in this project.
+>
+> #### WHAT LANDED, all merged as unions and each verified on the integrated tree
+>
+> `GAP-380` (the stock-emptying 500) · `J32` (document-root deny rules, armed and proved on real
+> Apache 2.4.58 and nginx 1.24.0) · `P04-P4-02` (the merchant warehouse door, plus two integrity
+> fixes an independent review found) · `P05-11` (the loyalty metric and surface) · `ORD-008`
+> (picked/packed as a separate additive dimension) · `J48` (the rankings mirror `F257`) · `J17`
+> (a stored `0` is no sale price, on THREE routes) · `J39`/`J20` (the refund cap basis and the
+> settled-order credit) · the documentation link control, rebuilt on the renderer.
+>
+> **Flutter:** every CI gate passes on the PINNED 3.47.7 — `--enforce-lockfile` exit 0 with the
+> lockfile byte-identical, analyze 0 errors 0 warnings, infos **248 against a ceiling of 248**,
+> 2144 tests 0 failed. The candidate at `dac6cb6b` was RED on both blocking gates.
+>
+> **MySQL/MariaDB:** all **77** `verify-*-on-mysql.php` harnesses execute on a real MariaDB
+> 10.11.14 — 0 product defects. The roster is complete; the runner's own ratchet found five scripts
+> it had never invoked.
+>
+> #### THE FOUR THINGS A PERSON STILL OWES, and none is engineering's to take
+>
+> 1. **`ORD-008`'s migration must not be promoted without authorisation.** Until it runs the
+>    workflow is simply absent and no order path behaves differently.
+> 2. **`J39`'s tax residual.** A full return caps at goods + shipping, so the tax the customer paid
+>    cannot come back through that door. The ruling named no tax arm and it was not extended.
+> 3. **Flutter cannot SET the fulfilment stage**, only read it. A write needs a new `api/admin`
+>    route — a public-API addition, which is in the escalate set.
+> 4. **Human acceptance** on every surface built here, and the `#137` audit. Unchanged.
+>
+> #### THE ONE FAILURE THE GATES CAUGHT, because it is the shape to expect next time
+>
+> `POST order-fulfilment-stage` was undeclared in `OrderActionPermissionCensusTest`. Its workstream
+> ran seven suites — more than its brief asked — and not `tests/Feature/Merchant`, so the ratchet
+> fired first on the integrated tree. **A census that only the integrator runs is the one a
+> workstream will miss.** It was declared with both halves verified by reading the cited files, and
+> then mutation-proved: removing the handler's `authorize()` reddens exactly the three cases cited.
+>
+> ---
+>
 > ### NEXT EXECUTABLE ACTION (read this first — account transfer of 2026-11-29)
 >
 > **THE TRANSFER VERIFICATION IS DONE, AND THE CANDIDATE WAS NOT GREEN.** That is the headline: the
