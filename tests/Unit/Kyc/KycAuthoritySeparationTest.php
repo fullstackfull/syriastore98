@@ -58,6 +58,27 @@ class KycAuthoritySeparationTest extends TestCase
         $operator = $this->kycOperator();
         [, $store] = $this->kycMerchantWithStore();
 
+        /*
+         * THE DOCUMENT REQUIREMENT IS NEUTRALISED HERE, AND THAT IS NOT A WEAKENING.
+         *
+         * This test measures the separation of the RECORDS — six ordered pairs — which is
+         * independent of which papers any authority collects. Since `J31` filled the two
+         * `store_syria` cells (2026-11-30), `decideVerification()` refuses to approve a
+         * `store_syria` record with its documents outstanding, so two of the six pairs would be
+         * refused before the separation was ever exercised. Satisfying five uploads per pair would
+         * couple a KYC-003 invariant to the owner's document list, so that it broke whenever the
+         * list changed.
+         *
+         * THE REAL CONFIG IS DRIVEN END TO END ELSEWHERE, with documents stored and approved:
+         * `Tests\Feature\Kyc\KycAuthorityAnswersStayApartTest` — which is the evidence KYC-003's
+         * traceability row named, and is a stronger form of this same assertion because the
+         * authorities are now configured DIFFERENTLY from each other.
+         */
+        config(['kyc.document_kinds' => [
+            KycVerification::INDIVIDUAL => array_fill_keys(KycAuthority::ALL, []),
+            KycVerification::COMPANY => array_fill_keys(KycAuthority::ALL, []),
+        ]]);
+
         foreach (KycAuthority::ALL as $approved) {
             foreach (KycAuthority::ALL as $other) {
                 if ($approved === $other) {

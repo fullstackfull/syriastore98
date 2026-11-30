@@ -1,5 +1,39 @@
 # `SUPPORT-004` / `SUPPORT-005` — the five numbers the mechanism refuses to invent
 
+> ## QUESTION 1 DECIDED 2026-11-30 — "Measure first, then enforce."
+>
+> **`support_access.enforce` STAYS `false`.** The owner's answer authorises the measurement and the
+> merchant-facing consent screen, and **does not authorise enforcement**. Nothing in the delivery
+> below reads the key or behaves as though it were true, and
+> `SupportAccessConsentScreenTest::test_enforcement_is_still_off_and_nothing_here_reads_it` asserts
+> both halves — the shipped default, and a census over the comment-stripped source of the three new
+> files for any mention of enforcement in CODE.
+>
+> **Delivered against the answer, 2026-11-30:**
+>
+> | | |
+> |---|---|
+> | the consent screen | `GET /support-access` (+ two POSTs) — `App\Http\Controllers\SupportAccessConsentController`, `resources/views/support_access/consent.blade.php`. The tenant root sees every grant against their stores, with its reason, scope, expiry and use count, and allows or ends it. |
+> | the merchant-side predicate | `App\Support\SupportAccess\SupportAccessConsent` — the only new predicate. The operator, a staff member and a demoted merchant are each refused by name. |
+> | the measurement | `php artisan support:access-gap [--days=30 \| --since= --until=] [--json]` — `App\Console\Commands\SupportAccessGapReport`. Read-only. |
+>
+> **The one thing that would have made the report wrong, measured rather than assumed:**
+> `audit_logs.store_id` is **NULL on every `support_access_ungranted` row**, because
+> `AuditAttribution::storeFor()` declines on both limbs — the subject is the target `User` (there is
+> no grant to be the subject, which is the whole fact being recorded) and a `User` carries no
+> `store_id`; and the actor is the platform operator, for whom the attribution answers null rather
+> than the fabricated store 1. The store ids are in `new_values.stores`. A report grouping by
+> `store_id` would have printed "0 stores affected" beside a non-zero count — a measurement that
+> silently stopped measuring, which reads exactly like a result. The premise is asserted before any
+> figure is read, and the mutation that reintroduces it is caught.
+>
+> **Still open, and NOT answered by this:** questions 2, 3, 4, 5 and 5b below. In particular
+> **question 5 — who may approve emergency access — remains `null`** (any platform operator other
+> than the grantee). There is still no support-lead role in `roles` to name, and inventing one would
+> be inventing an org chart, so nothing was invented.
+>
+> **No deployment, and the migration is still not applied to production.**
+
 > **Status.** The MECHANISM is built, tested and committed on `ws/p6-support`. The five questions
 > below are the only things standing between it and being switched on. None of them is an
 > engineering question, and none is answerable from anything in this repository — the recovered
@@ -45,7 +79,12 @@ grep -rl "support_access\|SupportAccess\|EmergencyAccess\|break.glass\|breakGlas
 Each maps to a key in `config/support_access.php`. Every value shipped is a **placeholder**, marked
 as one in the config file beside its question.
 
-### 1. Should the mechanism be ENFORCED at the impersonation door?
+### 1. Should the mechanism be ENFORCED at the impersonation door? — **ANSWERED 2026-11-30**
+
+> **The owner's answer: "Measure first, then enforce."** `enforce` stays `false`; the consent screen
+> and the measurement are built (see the block at the top of this document). The "recommended
+> sequence" below has had its first three steps taken, and the fourth — switching to `true` — is a
+> separate owner decision that this answer does **not** give.
 
 `support_access.enforce` — **ships `false`.**
 
@@ -193,13 +232,21 @@ list is in the commit message of `3517ea8ae`.
 
 Named so no one reads the list above as complete.
 
-1. **A merchant-facing consent screen.** The mechanism has `consent()`; there is no page on which a
-   merchant sees a pending request, its reason, its scope and its expiry, and grants or refuses it.
-   This is the prerequisite for question 1's `true`.
-2. **A merchant-facing "who has access to my data" screen**, listing live and historical grants with
-   their use counts — the natural reader of the trail this writes.
+1. ~~**A merchant-facing consent screen.**~~ **BUILT 2026-11-30** (`J30`). `GET /support-access`:
+   the tenant root sees each grant's reason, scope, expiry and use count and allows or ends it.
+   Bilingual, and measured by the real compositing harness in all four configurations with
+   `APP_DEBUG` off — 0 findings, after that harness caught the primary control at **2.58:1** in both
+   dark combinations and the button was moved from the host theme's `btn btn-primary` to the design
+   system's `ss-btn--primary`. **It remains the prerequisite for question 1's `true`, and question 1
+   was answered "not yet".**
+2. ~~**A merchant-facing "who has access to my data" screen**~~ — **BUILT 2026-11-30**, as the same
+   page rather than a second one. The screen lists live AND historical grants with their use counts
+   and `last used` stamps, marking the ended, run-out and emergency ones instead of dropping them:
+   a list of only the pending requests would hide the half of the trail a merchant most needs.
 3. **An operator-facing request and approval screen.** `request()` and `decide()` are callable;
-   there is no UI.
+   there is no UI. **Unchanged** — and it is why the merchant screen deliberately has no "request
+   access" control of its own: `request()` admits the store's own merchant, so a merchant-initiated
+   request is a real flow, but with no operator screen to answer it, it would be a door to nowhere.
 4. **Read surfaces that honour a narrow scope.** See question 3: the narrow scopes are expressible,
    consentable and refused at the impersonation door, but no surface yet *serves* a scoped grant.
 5. **An expiry sweep.** Grants expire by `expires_at` being in the past, which the gate checks on
