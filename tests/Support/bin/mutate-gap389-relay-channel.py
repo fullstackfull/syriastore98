@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-`GAP-389` -- MUTATION RUN. The relay checkout's channel gate, both doors, both directions.
+`GAP-389` -- MUTATION RUN. The relay checkout's channel gate, all THREE doors, both directions.
 
 Each mutation below is a one-line change that SHOULD break a named test. A mutation that SURVIVES
 means the test it is paired with passes for a reason other than the one it claims.
@@ -27,6 +27,22 @@ condition is one of them:
   relay order and mutation 10 widens the `order-save` rule to every `payment_type` -- a control that
   stops a store selling is the failure this project names worst, and the owner's acceptance
   condition is that an enabled store sees no change at all.
+
+DOOR 3, ADDED 2026-11-30 (mutations 13 to 18). `PaymentController::getProductStatus()` -- the
+generic storefront gateway return -- reached the same end state from a stored `whatsapp` checkout
+with no channel flag and no principal, and was measured doing so on the tree that had already closed
+the other two doors. Its gate has no channel limb (there is no matched channel on a route that
+serves roughly forty rails), so the mutations are different in kind:
+
+  THE SOURCE OF THE PAYMENT TYPE AND OF THE STORE. Mutation 17 lets the request BODY name the store
+  whose flag is read and mutation 18 reads the ROUTE's store instead of the store the order is
+  actually written to -- which is NOT the same store: a checkout initiated on store A and returned
+  through `{B-slug}/get-payment-status` writes A's order, measured.
+
+  AND THE TWO DIRECTIONS AGAIN, SHARPER HERE THAN ON DOOR 1. This handler is every legitimate
+  gateway return's writer, so mutation 15 (refuse an enabled store) and mutation 16 (judge a
+  NON-relay `payment_type`) are the mutations that matter most: 16 is the one that would break every
+  `cod`, `stripe` and `payu` checkout on the platform.
 
 Run: `python3 tests/Support/bin/mutate-gap389-relay-channel.py` from the repository root.
 """
@@ -143,6 +159,75 @@ MUTATIONS = [
         new='            $channel = RelayChannel::WHATSAPP;\n        }',
         test_file=TEST,
         filter='test_order_save_still_takes_an_ordinary_cod_checkout',
+    ),
+
+    # ---------------------------------------------------------------------------------------------
+    #  DOOR 3 -- the generic storefront gateway return, `store.payment.status`.
+    # ---------------------------------------------------------------------------------------------
+
+    Mutation(
+        name='13. the whole gate is removed from the generic storefront return',
+        path=RELAY,
+        old="if ($ssRelayFlagRefusal = \\App\\Support\\Commerce\\RelayChannel::flagRefusalFor($ssRelayStore->id ?? null, $requests_data['payment_type'] ?? null)) {",
+        new='if (false) {',
+        test_file=TEST,
+        filter='test_the_storefront_return_takes_no_relay_order_for_a_channel_the_store_never_enabled',
+    ),
+    Mutation(
+        name="14. the flag limb is dropped, so door 3 refuses nothing",
+        path=CHANNEL,
+        old='return self::isEnabledFor($channel, $storeId) ? null : self::DISABLED_REFUSAL;',
+        new='return null;',
+        test_file=TEST,
+        filter='test_the_storefront_return_refuses_a_telegram_relay_state_as_well',
+    ),
+    Mutation(
+        name='15. an ENABLED store is refused at the generic return (every gateway stops selling)',
+        path=CHANNEL,
+        old='return self::isEnabledFor($channel, $storeId) ? null : self::DISABLED_REFUSAL;',
+        new='return self::DISABLED_REFUSAL;',
+        test_file=TEST,
+        filter='test_an_enabled_store_still_completes_the_storefront_return_with_the_same_figures',
+    ),
+    Mutation(
+        name='16. a NON-relay payment type is judged too (cod, stripe and payu all refused)',
+        path=CHANNEL,
+        old='$channel = self::canonicalise($paymentType);',
+        new='$channel = self::canonicalise($paymentType) ?? self::WHATSAPP;',
+        test_file=TEST,
+        filter='test_the_storefront_return_is_untouched_for_a_non_relay_payment_type',
+    ),
+    Mutation(
+        name="17. the request BODY names the store whose flag is read",
+        path=RELAY,
+        old="RelayChannel::flagRefusalFor($ssRelayStore->id ?? null, $requests_data['payment_type'] ?? null)",
+        new="RelayChannel::flagRefusalFor($request->input('store_id') ?? $ssRelayStore->id ?? null, $requests_data['payment_type'] ?? null)",
+        test_file=TEST,
+        filter='test_a_store_id_posted_on_the_storefront_return_does_not_choose_the_flag',
+    ),
+    Mutation(
+        name="18. the ROUTE's store is judged instead of the store the order lands on",
+        path=RELAY,
+        old="RelayChannel::flagRefusalFor($ssRelayStore->id ?? null, $requests_data['payment_type'] ?? null)",
+        new="RelayChannel::flagRefusalFor($store->id ?? null, $requests_data['payment_type'] ?? null)",
+        test_file=TEST,
+        filter='test_the_storefront_return_judges_the_store_the_order_lands_on_not_the_routes',
+    ),
+    Mutation(
+        name="19. door 3's flag check accepts anything non-empty instead of the literal on",
+        path=CHANNEL,
+        old="return Utility::GetValueByName($flag, $storeId) === 'on';",
+        new='return ! empty(Utility::GetValueByName($flag, $storeId));',
+        test_file=TEST,
+        filter='test_the_storefront_return_is_refused_when_the_flag_is_not_the_literal_on',
+    ),
+    Mutation(
+        name='20. the 48-hour claim and the forget are taken ABOVE the gate, stranding a refused checkout',
+        path=RELAY,
+        old="        $ssRelaySlug = $requests_data['slug'] ?? null;",
+        new="        $this->claimGatewayReturn($request, 'storefront-return', $requests_data);\n        Session::forget('request_data');\n        $ssRelaySlug = $requests_data['slug'] ?? null;",
+        test_file=TEST,
+        filter='test_a_refused_storefront_return_consumes_neither_the_state_nor_the_claim',
     ),
 ]
 

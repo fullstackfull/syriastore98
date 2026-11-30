@@ -15,16 +15,27 @@ use Illuminate\Support\Facades\Route;
  * GAP-389 — THE RELAY CHECKOUT TOOK A PAID ORDER FOR A CHANNEL THE STORE HAD NEVER ENABLED.
  * =================================================================================================
  *
- * TWO DOORS, ONE ROOT CAUSE. `payment_type` decides whether an order is born `Paid`
+ * THREE DOORS, ONE ROOT CAUSE. `payment_type` decides whether an order is born `Paid`
  * (`PaymentVerificationService::OFFLINE_PAYMENT_TYPES`) and therefore whether the merchant's
- * wallet is credited at once (`OrderFinancialService::createForOrder()`), and NEITHER order writer
- * ever asked whether the store offers the channel that value names:
+ * wallet is credited at once (`OrderFinancialService::createForOrder()`), and NOT ONE of these
+ * order writers asked whether the store offers the channel that value names:
  *
  *   DOOR 1  `PaymentController::whatsapp()`   — `POST {storeSlug?}/telegram` and `/whatsapp`.
  *           Anonymous. No session state required: `$requests_data` falls back to
  *           `$request->all()`, so the body supplied `payment_type`.
  *   DOOR 2  `Api\ApiController::ordersave()`  — `POST api/{slug}/order-save`. Authenticated as a
  *           genuine shopper of the store, whose `payment_type` rule is a bare `required`.
+ *   DOOR 3  `PaymentController::getProductStatus()` — `Route::any('{storeSlug?}/get-payment-status')`.
+ *           Anonymous, with NO principal on any guard: the shopper's own relay checkout, stored by
+ *           the SERVER at initiation, is what names the channel. This is the generic storefront
+ *           gateway return — `store.payment.status`, named 48 times in `PaymentService` as a
+ *           `return_url`, `cancel_url` or `callback_url` — and the one return handler
+ *           `GuardsGatewayReturn::stateBelongsToAnotherRail()` exempts outright
+ *           (`MULTI_RAIL_RETURN`), on the stated grounds that *"its own control is the
+ *           `payment_type` switch inside it"*. That switch has arms for `PhonePe`, `toyyibpay`,
+ *           `Tap` and `benefit` and none for either relay spelling, so there was no control at all.
+ *           **Measured on the tree that had already closed doors 1 and 2** — which is why the owner
+ *           held the whole merge until all three were closed.
  *
  * THE GATE ALREADY EXISTED IN FIRST-PARTY CODE, ON THE ADJACENT ROUTE IN THE SAME CONTROLLER.
  * `PaymentController::getWhatsappUrl()` (the `get-massage` route) reads
@@ -45,11 +56,12 @@ use Illuminate\Support\Facades\Route;
  * WHAT IS ASSERTED, AND WHY IT IS THE WHOLE SET RATHER THAN A STATUS CODE.
  * ------------------------------------------------------------------------------------------------
  * `ApiResponser::error()` answers HTTP **200** with `{status: 0}`, and `whatsapp()`'s own success
- * payload is HTTP 200 too, so a status code cannot tell a refusal from a sale on either door. Every
- * case therefore reads the ORDER ROW, the STOCK COLUMN, `store_order_financials` and
- * `store_wallets` together, and keys the refusal on the REASON — the message only this gate
- * produces — so a refusal from an empty basket, a missing fixture row or a crash cannot be mistaken
- * for the gate working.
+ * payload is HTTP 200 too, so a status code cannot tell a refusal from a sale on doors 1 and 2 —
+ * and on door 3 it is worse: that handler's SUCCESS is a **302**, and so are a missing stored
+ * state, a cancel marker, an unfinished payment and a replayed claim. Every case therefore reads
+ * the ORDER ROW, the STOCK COLUMN, `store_order_financials` and `store_wallets` together, and keys
+ * the refusal on the REASON — the message only this gate produces — so a refusal from an empty
+ * basket, a missing fixture row or a crash cannot be mistaken for the gate working.
  *
  * EVERY MONEY ASSERTION READS A RAW `DB::table()` ROW. `Order` and `Product` are `Cachable` and the
  * suite runs under `CACHE_STORE=array`, so an Eloquent read can serve a pre-write instance;
@@ -64,17 +76,25 @@ use Illuminate\Support\Facades\Route;
  * ------------------------------------------------------------------------------------------------
  * WHAT THIS FILE DOES NOT COVER, SAID HERE SO A READER CANNOT INFER IT DOES.
  * ------------------------------------------------------------------------------------------------
- * TWO DOORS, NOT THE WHOLE FAMILY. The owner authorised these two and said not to widen. A sibling
- * first-party order writer in the same storefront checkout family reaches the same end state on a
- * store that never enabled the channel; it was measured, reported to the owner in session on
- * 2026-11-30, and is withheld from this public repository pending remediation under the same
- * decision that keeps `GAP-390` to `GAP-392` as placeholders. **A green run of this file is not
- * evidence that the family is closed** — see the `GAP-389` row of
+ * THREE DOORS, NOT THE WHOLE FAMILY. The owner authorised these three and said not to widen. One
+ * further first-party order writer in the same checkout family still accepts a relay `payment_type`
+ * for a store that never enabled the channel; it was measured, reported to the owner, and is
+ * withheld from this public repository pending remediation under the same decision that keeps
+ * `GAP-390` to `GAP-392` as placeholders. It does NOT reach the money end state these three did.
+ * **A green run of this file is not evidence that the family is closed** — see the `GAP-389` row of
  * `docs/development/MASTER-PLAN-GAP-REGISTER.md` and
- * `docs/security/P01-SECURITY-WORK-QUEUE.md`.
+ * `docs/security/P01-SECURITY-WORK-QUEUE.md`, which also carries the census of what WAS read.
+ *
+ * AND THE SIBLING GATEWAY RETURNS ARE OUT OF SCOPE HERE BECAUSE AN EXISTING CONTROL ALREADY HOLDS
+ * THEM, not because nobody looked: `authorizenet`, `nmi`, `khalti`, `easebuzz`, `paiementpro` and
+ * `cinetpay` each pass their OWN rail label to `storedCheckoutState()`, and `GAP-284`'s
+ * `stateBelongsToAnotherRail()` refuses a state stamped for a different rail — which a relay
+ * checkout always is. Driven on three of the six (302, no order, no stock movement, no wallet row)
+ * and recorded in the work queue; `CrossRailCheckoutAdoptionTest` ratchets the general property.
  *
  * @see \App\Support\Commerce\RelayChannel
  * @see \App\Http\Controllers\PaymentController::whatsapp()
+ * @see \App\Http\Controllers\PaymentController::getProductStatus()
  * @see \App\Http\Controllers\PaymentController::getWhatsappUrl()
  * @see \App\Http\Controllers\Api\ApiController::ordersave()
  * @see \App\Rules\StoreOffersRelayChannel
@@ -535,7 +555,405 @@ class RelayChannelOrderGateTest extends SecurityTestCase
         $this->assertSame(self::OPENING_STOCK - 2, $this->stockOf($product));
     }
 
+    // =============================================================================================
+    //  DOOR 3 — THE GENERIC STOREFRONT GATEWAY RETURN, `store.payment.status`
+    // =============================================================================================
+
+    /**
+     * ONE ROUTE, ONE HANDLER — keyed on `getActionName()` for the same reason as the relay premise
+     * above: a census keyed on a uri word or a `Route::post` line has missed the live surface four
+     * times in this repository.
+     *
+     * `Route::any`, so the door answers GET as well as POST. The gate is inside the handler rather
+     * than on the route, so both verbs are gated by one line; `test_the_storefront_return_refuses_a
+     * _relay_state_on_a_GET_as_well` drives the other verb.
+     *
+     * MATCHED ON THE WHOLE ACTION NAME AND NOT A SUBSTRING, because the first form of this census
+     * was wrong in exactly the way §7 of the tenancy skill describes. `str_contains($action,
+     * 'PaymentController@getProductStatus')` also matches
+     * `PaiementProPaymentController@getProductStatus` — the sibling gateway controller's own
+     * method, whose class name ENDS with the string being searched for — so the premise failed
+     * naming a second route. Those siblings are real and are named in the class docblock as
+     * out-of-scope by the owner's boundary; they are not this route.
+     */
+    public function test_premise_one_named_route_reaches_the_generic_storefront_return(): void
+    {
+        $found = [];
+
+        foreach (Route::getRoutes()->getRoutes() as $route) {
+            if ($route->getActionName() === \App\Http\Controllers\PaymentController::class . '@getProductStatus') {
+                $found[$route->getName()] = $route->uri();
+            }
+        }
+
+        $this->assertSame(
+            ['store.payment.status' => '{storeSlug?}/get-payment-status'],
+            $found,
+            'the generic storefront return is no longer reached by exactly this one named route, '
+            . 'so the cases below may no longer be measuring the live surface.'
+        );
+    }
+
+    /**
+     * THE PREMISE THAT MAKES DOOR 3 A DOOR AT ALL: this handler adopts a relay checkout's state.
+     *
+     * `storedCheckoutState()` refuses a state stamped for another rail (`GAP-284`) — but
+     * `stateBelongsToAnotherRail()` returns false outright for `MULTI_RAIL_RETURN`, which is this
+     * handler, because it is the return for roughly forty rails and cannot be bound to one stamp.
+     * Its own docblock says "its own control is the `payment_type` switch inside it", and that
+     * switch has no arm for either relay spelling. So a `whatsapp` checkout is adoptable here by
+     * design, and nothing upstream of this handler was going to refuse it.
+     */
+    public function test_premise_a_relay_checkout_state_is_adoptable_by_the_multi_rail_return(): void
+    {
+        /* Read off the CONTROLLER, not the trait: a trait constant cannot be accessed through the
+           trait's own name in PHP 8.3 ("Cannot access trait constant ... directly"), measured. */
+        $this->assertSame(
+            'storefront-return',
+            \App\Http\Controllers\PaymentController::MULTI_RAIL_RETURN,
+            'the multi-rail label this handler passes to storedCheckoutState() has changed'
+        );
+
+        [, $store] = $this->relayTenant();
+        [$state] = $this->storedRelayCheckout($store, $this->productIn($store));
+
+        $this->assertSame('whatsapp', $state['checkout_gateway'] ?? null,
+            'the relay initiation no longer stamps its own rail, so the GAP-284 premise above is '
+            . 'measuring nothing');
+    }
+
+    /**
+     * ============================================================================================
+     * THE THIRD DOOR. MEASURED ON THE TREE THAT HAD ALREADY CLOSED THE OTHER TWO.
+     * ============================================================================================
+     *
+     * A store with ZERO channel-flag rows, and no principal on any guard. The shopper initiates a
+     * real `whatsapp` checkout — `PaymentService::processWhatsapp()` stores `request_data` itself,
+     * so `payment_type` is the SERVER's — and then, instead of posting the relay view's AJAX to
+     * `{slug}/whatsapp` (door 1, closed), fetches `{slug}/get-payment-status`.
+     *
+     * BEFORE THE FIX, measured: HTTP 302 to order-complete; orders 0 → 1 with `payment_type`
+     * `whatsapp`, `payment_status` `Paid` and `final_price` 100.0; product stock 50 → 49;
+     * `store_order_financials` 1 row; `store_wallets.available_balance` 100; one `order_paid`
+     * credit. Exactly the end state door 1 produced, through a handler that never names a channel.
+     *
+     * THE WHOLE SET IS ASSERTED, not the status code: this handler answers 302 on SUCCESS, so a
+     * 302 proves nothing on its own, and `assertNothingWasSold()` is what separates a refusal from
+     * a sale.
+     */
+    public function test_the_storefront_return_takes_no_relay_order_for_a_channel_the_store_never_enabled(): void
+    {
+        [, $store] = $this->relayTenant();
+        $product = $this->productIn($store);
+
+        [, $cookie] = $this->storedRelayCheckout($store, $product);
+
+        $response = $this->withCookie('cart', $cookie)
+            ->post('/' . $store->slug . '/get-payment-status', []);
+
+        $this->assertStorefrontReturnRefusal($response, $store->slug);
+        $this->assertNothingWasSold($store, $product);
+    }
+
+    /** The other verb on the same `Route::any`, so the gate is not a POST-only guard. */
+    public function test_the_storefront_return_refuses_a_relay_state_on_a_GET_as_well(): void
+    {
+        [, $store] = $this->relayTenant();
+        $product = $this->productIn($store);
+
+        [, $cookie] = $this->storedRelayCheckout($store, $product);
+
+        $response = $this->withCookie('cart', $cookie)
+            ->get('/' . $store->slug . '/get-payment-status');
+
+        $this->assertStorefrontReturnRefusal($response, $store->slug);
+        $this->assertNothingWasSold($store, $product);
+    }
+
+    /** And the other channel, so door 3 is not closed against one spelling only. */
+    public function test_the_storefront_return_refuses_a_telegram_relay_state_as_well(): void
+    {
+        [, $store] = $this->relayTenant();
+        $product = $this->productIn($store);
+
+        [, $cookie] = $this->storedRelayCheckout($store, $product, 'telegram');
+
+        $response = $this->withCookie('cart', $cookie)
+            ->post('/' . $store->slug . '/get-payment-status', []);
+
+        $this->assertStorefrontReturnRefusal($response, $store->slug);
+        $this->assertNothingWasSold($store, $product);
+    }
+
+    /**
+     * AND A FLAG THAT IS NOT THE LITERAL `on` IS NOT ENABLED AT THIS DOOR EITHER.
+     *
+     * The same falsehoods door 1 is driven with (`off`, then `1`), because the settings writer
+     * stores whatever the toggle posts and rows predate every rule. A gate written `!empty($flag)`
+     * would admit both.
+     */
+    public function test_the_storefront_return_is_refused_when_the_flag_is_not_the_literal_on(): void
+    {
+        [, $store] = $this->relayTenant();
+        $this->enableChannel($store, 'whatsapp', 'off');
+
+        $product = $this->productIn($store);
+        [, $cookie] = $this->storedRelayCheckout($store, $product);
+
+        $this->assertStorefrontReturnRefusal(
+            $this->withCookie('cart', $cookie)->post('/' . $store->slug . '/get-payment-status', []),
+            $store->slug
+        );
+        $this->assertNothingWasSold($store, $product);
+
+        DB::table('settings')->where('store_id', $store->id)
+            ->where('name', 'is_whatsapp_enabled')->update(['value' => '1']);
+        Cache::flush();
+
+        $second = $this->productIn($store);
+        [, $secondCookie] = $this->storedRelayCheckout($store, $second);
+
+        $this->assertStorefrontReturnRefusal(
+            $this->withCookie('cart', $secondCookie)->post('/' . $store->slug . '/get-payment-status', []),
+            $store->slug
+        );
+        $this->assertNothingWasSold($store, $second);
+    }
+
+    /**
+     * ============================================================================================
+     * THE ACCEPTANCE CONDITION THAT MATTERS MOST ON THIS DOOR — AN ENABLED STORE IS UNCHANGED.
+     * ============================================================================================
+     *
+     * This is the handler EVERY legitimate gateway return flows through: `store.payment.status` is
+     * named 48 times in `app/Services/PaymentService.php` as a `return_url`, `cancel_url` or
+     * `callback_url`. A gate that refused here would stop the platform selling, which is strictly
+     * worse than the defect. So the complete figures are read back: the order row, the stock
+     * column, the financial record, the wallet balance and the credit count.
+     */
+    public function test_an_enabled_store_still_completes_the_storefront_return_with_the_same_figures(): void
+    {
+        [, $store] = $this->relayTenant();
+        $this->enableRelayChannel($store, 'whatsapp');
+
+        $product = $this->productIn($store);
+        [, $cookie] = $this->storedRelayCheckout($store, $product);
+
+        $response = $this->withCookie('cart', $cookie)
+            ->post('/' . $store->slug . '/get-payment-status', []);
+
+        $this->assertSame(302, $response->getStatusCode(),
+            'the enabled store\'s return no longer lands on a redirect. Body: '
+            . substr((string) $response->getContent(), 0, 400));
+        $this->assertSame(route('order.complete', $store->slug), $response->headers->get('Location'),
+            'the enabled store\'s return no longer lands on order-complete, which is this '
+            . 'handler\'s success. Flash: ' . var_export(session('error'), true));
+
+        $order = DB::table('orders')->where('store_id', $store->id)->first();
+
+        $this->assertNotNull($order, 'an enabled store stopped taking orders through the generic '
+            . 'storefront return, which is the one outcome the owner excluded');
+        $this->assertSame('whatsapp', (string) $order->payment_type);
+        $this->assertSame('Paid', (string) $order->payment_status);
+        $this->assertEquals(self::UNIT_PRICE, (float) $order->final_price);
+        $this->assertSame(self::OPENING_STOCK - 1, $this->stockOf($product));
+
+        $financial = DB::table('store_order_financials')
+            ->where('store_id', $store->id)->where('order_id', $order->id)->first();
+
+        $this->assertNotNull($financial);
+        $this->assertEquals(self::UNIT_PRICE, (float) $financial->paid_amount);
+        $this->assertEquals(self::UNIT_PRICE, $this->walletBalanceOf($store));
+        $this->assertSame(1, $this->orderPaidCreditsOf($store));
+    }
+
+    /**
+     * ============================================================================================
+     * A NON-RELAY PAYMENT TYPE IS NOT TOUCHED — THE WIDER HALF OF THE SAME CONDITION.
+     * ============================================================================================
+     *
+     * Three spellings through the identical stored state, differing in one field: `cod`, the
+     * ordinary offline journey; `payu`, whose real return URL this is; and `stripe`, the most
+     * common hosted gateway. None is a relay channel, none of these stores has any channel flag,
+     * and each must write its order exactly as it did before. `RelayChannel::canonicalise()`
+     * answers null for all three, so the gate returns before it reads any flag.
+     *
+     * DRIVEN FROM A REAL CHECKOUT'S STATE with `payment_type` SWAPPED, rather than a hand-built
+     * array, so the only difference between this case and the refusal above is that one field.
+     */
+    public function test_the_storefront_return_is_untouched_for_a_non_relay_payment_type(): void
+    {
+        [, $store] = $this->relayTenant();
+        [$template] = $this->storedRelayCheckout($store, $this->productIn($store));
+
+        foreach (['cod', 'payu', 'stripe'] as $paymentType) {
+            $product = $this->productIn($store);
+            $cookie = $this->guestCart($store, $product);
+
+            $state = $template;
+            $state['payment_type'] = $paymentType;
+            $state['checkout_nonce'] = 'gap389-d3-' . $paymentType . '-' . uniqid();
+
+            $response = $this->withCookie('cart', $cookie)
+                ->withSession(['request_data' => $state])
+                ->post('/' . $store->slug . '/get-payment-status', []);
+
+            $this->assertSame(route('order.complete', $store->slug), $response->headers->get('Location'),
+                'a ' . $paymentType . ' return no longer completes. A gate that refuses the '
+                . 'non-relay payment types would break every checkout on the platform, which is '
+                . 'strictly worse than the defect. Flash: ' . var_export(session('error'), true));
+
+            $this->assertSame(1, (int) DB::table('orders')->where('store_id', $store->id)
+                ->where('payment_type', $paymentType)->count(),
+                'exactly one ' . $paymentType . ' order should have been written');
+            $this->assertSame(self::OPENING_STOCK - 1, $this->stockOf($product),
+                'the ' . $paymentType . ' order took no stock, so this control is not a sale');
+        }
+
+        $this->assertSame(3, (int) DB::table('orders')->where('store_id', $store->id)->count(),
+            'the three non-relay controls did not each write exactly one order');
+    }
+
+    /**
+     * ============================================================================================
+     * THE FLAG IS READ FOR THE STORE THE ORDER LANDS ON — NOT THE ROUTE'S, AND NEVER THE BODY'S.
+     * ============================================================================================
+     *
+     * MEASURED, and it is why this gate does not reuse the `$store` the top of the handler already
+     * holds. That one is `getStore($slug)` for the ROUTE's slug; the order is written against
+     * `getStore($requests_data['slug'])`, re-resolved from the stored state below the claim. Those
+     * can differ, because a session cookie is the browser's and the return URL is a URL:
+     *
+     *   initiate on store A (which offers nothing), then fetch `{B-slug}/get-payment-status`.
+     *
+     * Before this gate existed: the order was written to **A** (A's order count 3 → 4, B's 0), so
+     * a gate reading the ROUTE's store would have asked B — which offers the channel — and written
+     * A's order anyway. The route is the right authority for a handler that takes its store from
+     * the route; this handler does not.
+     */
+    public function test_the_storefront_return_judges_the_store_the_order_lands_on_not_the_routes(): void
+    {
+        [, $disabled] = $this->relayTenant();
+        [, $enabled] = $this->relayTenant();
+        $this->enableRelayChannel($enabled, 'whatsapp');
+
+        $this->assertTrue(RelayChannel::isEnabledFor('whatsapp', $enabled->id), 'premise');
+        $this->assertFalse(RelayChannel::isEnabledFor('whatsapp', $disabled->id), 'premise');
+
+        $product = $this->productIn($disabled);
+        [, $cookie] = $this->storedRelayCheckout($disabled, $product);
+
+        $response = $this->withCookie('cart', $cookie)
+            ->post('/' . $enabled->slug . '/get-payment-status', []);
+
+        $this->assertStorefrontReturnRefusal($response, $enabled->slug);
+        $this->assertNothingWasSold($disabled, $product);
+        $this->assertSame(0, (int) DB::table('orders')->where('store_id', $enabled->id)->count(),
+            'the order landed on the ENABLED store instead, which would mean the handler no longer '
+            . 'writes to the store its own stored state names');
+    }
+
+    /** And a `store_id` posted on the return itself chooses nothing. */
+    public function test_a_store_id_posted_on_the_storefront_return_does_not_choose_the_flag(): void
+    {
+        [, $disabled] = $this->relayTenant();
+        [, $enabled] = $this->relayTenant();
+        $this->enableRelayChannel($enabled, 'whatsapp');
+
+        $product = $this->productIn($disabled);
+        [, $cookie] = $this->storedRelayCheckout($disabled, $product);
+
+        $response = $this->withCookie('cart', $cookie)
+            ->post('/' . $disabled->slug . '/get-payment-status', [
+                'store_id' => $enabled->id,
+                'slug' => $enabled->slug,
+                'payment_type' => 'cod',
+            ]);
+
+        $this->assertStorefrontReturnRefusal($response, $disabled->slug);
+        $this->assertNothingWasSold($disabled, $product);
+        $this->assertSame(0, (int) DB::table('orders')->where('store_id', $enabled->id)->count());
+    }
+
+    /**
+     * THE REFUSAL CONSUMES NOTHING, so a shopper refused at 10:00 completes the same checkout the
+     * moment the merchant switches the channel on.
+     *
+     * That is a property of WHERE the gate sits — above `claimGatewayReturn()`, whose claim lasts
+     * 48 hours and which nothing on this path releases, and above `Session::forget('request_data')`.
+     * A gate placed below either would refuse the order AND strand the checkout, which is the
+     * shape of a defect this handler has already recorded once (`F121`: "the crash is recoverable;
+     * the claim is what makes it not").
+     */
+    public function test_a_refused_storefront_return_consumes_neither_the_state_nor_the_claim(): void
+    {
+        [, $store] = $this->relayTenant();
+        $product = $this->productIn($store);
+
+        [, $cookie] = $this->storedRelayCheckout($store, $product);
+
+        $this->assertStorefrontReturnRefusal(
+            $this->withCookie('cart', $cookie)->post('/' . $store->slug . '/get-payment-status', []),
+            $store->slug
+        );
+        $this->assertNothingWasSold($store, $product);
+
+        $this->assertIsArray(session('request_data'),
+            'the refusal forgot the stored checkout, so the shopper cannot retry once the merchant '
+            . 'enables the channel — and on a real gateway rail their payment would already be taken');
+
+        $this->enableRelayChannel($store, 'whatsapp');
+
+        $retry = $this->withCookie('cart', $cookie)
+            ->post('/' . $store->slug . '/get-payment-status', []);
+
+        $this->assertSame(route('order.complete', $store->slug), $retry->headers->get('Location'),
+            'the retry was refused after the merchant enabled the channel, so the first refusal '
+            . 'consumed the 48-hour gateway-return claim or the stored state. Flash: '
+            . var_export(session('error'), true));
+        $this->assertSame(1, (int) DB::table('orders')->where('store_id', $store->id)->count());
+        $this->assertEquals(self::UNIT_PRICE, $this->walletBalanceOf($store));
+    }
+
     // ================================================================================ assertions
+
+    /**
+     * DOOR 3's REFUSAL, KEYED ON ITS REASON — AND THE REASON IS ALL THERE IS.
+     *
+     * This handler answers **302 on success** (`route('order.complete', $slug)`), and the four
+     * gateway-finality refusals that sit beside this gate — the cancel marker, PhonePe, toyyibpay,
+     * Tap and benefit — are all 302s to `route('checkout', $slug)` as well. So neither the status
+     * code nor even the destination separates this gate from its neighbours: the flashed message
+     * does, and `RelayChannel::DISABLED_REFUSAL` is a constant precisely so a reworded sentence
+     * cannot make this assertion vacuous.
+     *
+     * NOT A 401, asserted rather than implied: the shipped admin Flutter app force-logs-out on any
+     * 401, so a 401 anywhere a client can reach is a user-visible regression.
+     */
+    private function assertStorefrontReturnRefusal($response, string $routeSlug): void
+    {
+        $status = $response->getStatusCode();
+
+        $this->assertNotSame(401, $status, 'the refusal answered 401, which the shipped Flutter '
+            . 'app turns into a forced logout');
+        $this->assertNotSame(404, $status, 'the route does not exist, so every row assertion '
+            . 'below it would hold for the wrong reason');
+        $this->assertNotSame(500, $status, 'the handler crashed rather than refusing, and "the '
+            . 'row did not change" holds either way');
+        $this->assertSame(302, $status,
+            'the refusal changed shape. Every refusal placed beside this gate answers 302 to the '
+            . 'store\'s checkout page, and the caller is a browser mid-redirect from a gateway. '
+            . 'Body: ' . substr((string) $response->getContent(), 0, 300));
+
+        $this->assertSame(route('checkout', $routeSlug), $response->headers->get('Location'),
+            'the refusal no longer sends the shopper back to the checkout they came from');
+
+        $this->assertSame(RelayChannel::DISABLED_REFUSAL, session('error'),
+            'the return was refused for a different reason than the gate under test — a missing '
+            . 'stored state, a cancel marker, an unfinished payment and a replayed claim are all '
+            . 'ALSO 302s from this handler, so without the message this case cannot tell the gate '
+            . 'from a fixture fault. Flash: ' . var_export(session('error'), true));
+    }
 
     /**
      * A REFUSAL KEYED ON ITS REASON.
@@ -709,6 +1127,51 @@ class RelayChannelOrderGateTest extends SecurityTestCase
                 'payment_type' => $paymentType,
                 'billing_info' => $this->billing(),
             ], $extra));
+    }
+
+    /**
+     * A REAL RELAY CHECKOUT, STORED BY THE SERVER — the state door 3 is driven with.
+     *
+     * Nothing about it is hand-built, which is the point: the guest posts the actual checkout to
+     * `payment.process`, `PaymentService::processWhatsapp()` / `processTelegram()` writes
+     * `request_data` from that request itself, and the three fields the gate depends on are
+     * asserted as PREMISES rather than assumed. A fixture that hand-wrote `payment_type` would
+     * prove the gate reads a fixture; this proves it reads the server's own record of what the
+     * shopper chose.
+     *
+     * THE BASKET SURVIVES INITIATION. Both relay arms only store the state and render a view, so
+     * the same cookie is still a live basket for the return below — which is what makes the
+     * refusal cases meaningful: without it every later request would be refused `Cart is empty.`
+     * before the code under test, which is how a measured door test once held whatever the policy
+     * did.
+     *
+     * @return array{0: array<string, mixed>, 1: string}  the stored state, and the cart cookie
+     */
+    private function storedRelayCheckout($store, Product $product, string $channel = 'whatsapp'): array
+    {
+        $cookie = $this->guestCart($store, $product);
+
+        $this->withCookie('cart', $cookie)->post('/' . $store->slug . '/process-order', [
+            'slug' => $store->slug,
+            'payment_type' => $channel,
+            'wts_number' => '123456789',
+            'billing_info' => $this->billing(),
+        ]);
+
+        $state = session('request_data');
+
+        $this->assertIsArray($state,
+            'premise: the relay initiation stored no checkout state, so the return below would be '
+            . 'refused by gatewayReturnRefusal() before the gate under test ever ran');
+        $this->assertSame($channel, $state['payment_type'] ?? null,
+            'premise: the SERVER did not store ' . $channel . ' as the payment type, so door 3 is '
+            . 'not being driven with a relay checkout at all');
+        $this->assertSame($store->slug, $state['slug'] ?? null,
+            'premise: the stored state does not name this store, and the order is written against '
+            . 'the store THIS field resolves — so the gate would be judging a different store '
+            . 'than the one the cases below read their figures from');
+
+        return [$state, $cookie];
     }
 
     private function postOrderSave($store, Customer $customer, int $shippingId, string $paymentType)

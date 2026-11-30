@@ -66,12 +66,12 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/PaymentCallbackController.php:327` | Paytm plan callback: the payment is verified but could not be settled. Nothing was activated and this needs a human. |
 | `app/Http/Controllers/PaymentController.php:1757` | Paymera trigger verified the payment but wrote no order; the capture is unreconciled |
 | `app/Http/Controllers/PaymentController.php:1772` | Paymera write threw and a committed order cannot be ruled out; the claim is kept so no replay can write a second order |
-| `app/Http/Controllers/PaymentController.php:4464` | Order write failed before the transaction opened; stock decrements were given back |
-| `app/Http/Controllers/PaymentController.php:4663` | Order write failed and was rolled back; stock decrements were given back |
+| `app/Http/Controllers/PaymentController.php:4520` | Order write failed before the transaction opened; stock decrements were given back |
+| `app/Http/Controllers/PaymentController.php:4719` | Order write failed and was rolled back; stock decrements were given back |
 | `app/Http/Controllers/PaymentController.php:473` | Paymera status poll ABANDONED: no API credential is configured |
 | `app/Http/Controllers/PaymentController.php:584` | Paymera callback REJECTED: the payment status could not be established |
-| `app/Http/Controllers/PaymentController.php:5981` | Order write failed before the transaction opened; stock decrements were given back |
-| `app/Http/Controllers/PaymentController.php:6171` | Order write failed and was rolled back; stock decrements were given back |
+| `app/Http/Controllers/PaymentController.php:6037` | Order write failed before the transaction opened; stock decrements were given back |
+| `app/Http/Controllers/PaymentController.php:6227` | Order write failed and was rolled back; stock decrements were given back |
 | `app/Http/Controllers/PaymentController.php:795` | Paymera payment verified but no order was written; the capture is unreconciled |
 | `app/Http/Controllers/PaymentController.php:829` | Paymera write threw and a committed order cannot be ruled out; the claim is kept so no replay can write a second order |
 | `app/Http/Controllers/PaymentController.php:943` | Paymera callback REJECTED: inbound signature not verified |
@@ -90,7 +90,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php:132` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php:207` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php:244` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 305 lines
+### `warning` — 306 lines
 > **[2026-11-26] 238 -> 259. TWENTY-ONE LINES THIS DOCUMENT'S OWN RATCHET COULD NOT SEE.** Not
 > twenty-one new log calls: twenty-one that have been in `app/` all along, invisible because their
 > message sits on the line *after* the call while the census matched one line at a time. The ratchet
@@ -314,14 +314,15 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/PaymentController.php:3084` | Checkout refused: no recorded balance matches this pending payment. |
 | `app/Http/Controllers/PaymentController.php:3102` | Checkout refused: the posted pending-payment amount disagrees with the record. |
 | `app/Http/Controllers/PaymentController.php:3653` | Benefit return refused: the capture was not established |
-| `app/Http/Controllers/PaymentController.php:3783` | Pending partial payment refused: the balance named does not belong to this customer. |
-| `app/Http/Controllers/PaymentController.php:4898` | WhatsApp URL built for a cart line that is short on stock |
-| `app/Http/Controllers/PaymentController.php:4933` | WhatsApp URL built for a cart line that is short on stock |
-| `app/Http/Controllers/PaymentController.php:5057` | Telegram order message not sent: the store has no bot token or chat id |
-| `app/Http/Controllers/PaymentController.php:5073` | Telegram refused an order message |
-| `app/Http/Controllers/PaymentController.php:5079` | Telegram order message could not be sent |
-| `app/Http/Controllers/PaymentController.php:5147` | Whatsapp order writer: posted slug does not match the route slug; the route wins. |
-| `app/Http/Controllers/PaymentController.php:5287` | Order intake refused: this basket is already being written. |
+| `app/Http/Controllers/PaymentController.php:3708` | Storefront gateway return refused: the store does not offer the relay payment channel its stored checkout names |
+| `app/Http/Controllers/PaymentController.php:3839` | Pending partial payment refused: the balance named does not belong to this customer. |
+| `app/Http/Controllers/PaymentController.php:4954` | WhatsApp URL built for a cart line that is short on stock |
+| `app/Http/Controllers/PaymentController.php:4989` | WhatsApp URL built for a cart line that is short on stock |
+| `app/Http/Controllers/PaymentController.php:5113` | Telegram order message not sent: the store has no bot token or chat id |
+| `app/Http/Controllers/PaymentController.php:5129` | Telegram refused an order message |
+| `app/Http/Controllers/PaymentController.php:5135` | Telegram order message could not be sent |
+| `app/Http/Controllers/PaymentController.php:5203` | Whatsapp order writer: posted slug does not match the route slug; the route wins. |
+| `app/Http/Controllers/PaymentController.php:5343` | Order intake refused: this basket is already being written. |
 | `app/Http/Controllers/PaymentController.php:554` | Paymera replay refused: the session presenting the reference did not place the order |
 | `app/Http/Controllers/PaymentController.php:697` | Paymera callback refused: this payment is already being written. |
 | `app/Http/Controllers/PaymentController.php:787` | Paymera callback could not identify the order it created; the pending record names none |
@@ -658,6 +659,38 @@ same ordinary reasons (a COD bag handed over on a returned order, a bank transfe
 cancellation), which is why it is `warning` and not `critical`. If it fires on an order whose
 financial row is non-terminal, that is the `GAP-257` shape and the wallet is worth checking against
 `payments:reconcile`.
+
+### The row added 2026-11-30 (`GAP-389` door 3, the relay channel gate), with its destination and reader
+
+`app/Http/Controllers/PaymentController.php` — *Storefront gateway return refused: the store does
+not offer the relay payment channel its stored checkout names.*
+
+**Why it exists, and why it is the one line of the three doors that needed one.** The other two
+relay gates answer `$this->error()` — HTTP 200 with `{status: 0}` and the refusal sentence in the
+body — so the caller is told, on the spot, in words. This door answers a **302 to the store's
+checkout page with a flash**, which is the right envelope for a browser mid-redirect from a hosted
+gateway and the shape of the five refusals beside it, but a flash is gone on the next page view and
+carries nothing a merchant could reconcile against. Without this line a refusal here would leave no
+record at all of a checkout that was stopped — and this is the handler `store.payment.status`, which
+`app/Services/PaymentService.php` names 48 times as a `return_url`, `cancel_url` or `callback_url`.
+
+**It carries both stores on purpose.** `route_slug` is the url the shopper arrived on and
+`stored_slug`/`store_id` are the store the order would have been written to; those differ whenever a
+return URL names a different tenant from the checkout, which is measured and is exactly why the gate
+judges the second one. A reader who sees them disagree is looking at a cross-store return, not at a
+merchant who forgot to switch a toggle on.
+
+**Expected to fire, rarely, for an ordinary reason: a merchant switched the channel off while a
+checkout was in flight.** That is why it is `warning` and not `critical`, and why the refusal is
+written to consume neither the stored state nor the 48-hour gateway-return claim — the shopper
+completes the same checkout the moment the channel comes back.
+
+**Destination.** The default channel, as every other row in this inventory.
+
+**Reader: a human, after the fact.** Nothing on this platform alerts anybody (`J42`). This is read
+when a merchant asks why a shopper could not finish, or alongside
+`tests/Feature/Security/RelayChannelOrderGateTest` when somebody asks what the gate refused.
+
 
 ### The five rows added 2026-11-29 (`J39` and `J20`, the two money rulings), with their destination and reader
 

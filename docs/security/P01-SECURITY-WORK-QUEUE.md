@@ -30,7 +30,7 @@ settle it. No secret value appears in this document — only locations, names an
 
 ---
 
-## CLOSED 2026-11-30 (`GAP-389`, `P1-PAY-05`) — the relay checkout recorded a PAID order and credited the merchant's wallet for a payment channel the store had never enabled, on two doors
+## CLOSED 2026-11-30 (`GAP-389`, `P1-PAY-05`) — the relay checkout recorded a PAID order and credited the merchant's wallet for a payment channel the store had never enabled, on three doors
 
 **Owner-authorised and landed in one change with its register row**, on the owner's publication
 decision of 2026-11-30 (*"publish after the fixes land, placeholders until then"*). Raised by one of
@@ -40,31 +40,71 @@ then re-measured here before anything was written.
 | | |
 |---|---|
 | **severity as found** | **S1**: anonymous, no session state, no precondition on the store beyond existing. HTTP 200 and a complete sale. |
-| **where** | `App\Http\Controllers\PaymentController::whatsapp()` (`POST {storeSlug?}/telegram` and `POST {storeSlug?}/whatsapp` — `routes/customer.php` points BOTH at that one writer) and `App\Http\Controllers\Api\ApiController::ordersave()` (`POST api/{slug}/order-save`) |
-| **mechanism** | `payment_type` decides `orders.payment_status` through `PaymentVerificationService::resolveOrderPaymentStatus()`, and a `Paid` row makes `OrderFinancialService::createForOrder()` credit the store wallet at once. Neither writer asked whether the store OFFERS the channel the value names. Comment-stripped, `whatsapp()` held **zero** occurrences of `is_telegram_enabled`, `is_whatsapp_enabled` or `getValidPaymentTypes`; `ordersave`'s rule for the field was a bare `required` with no `in:`. |
+| **where** | **door 1** `App\Http\Controllers\PaymentController::whatsapp()` (`POST {storeSlug?}/telegram` and `POST {storeSlug?}/whatsapp` — `routes/customer.php` points BOTH at that one writer) · **door 2** `App\Http\Controllers\Api\ApiController::ordersave()` (`POST api/{slug}/order-save`) · **door 3** `App\Http\Controllers\PaymentController::getProductStatus()` (`Route::any('{storeSlug?}/get-payment-status')`, `store.payment.status`) — the GENERIC storefront gateway return, which `app/Services/PaymentService.php` names 48 times as a `return_url`, `cancel_url` or `callback_url`, and the one return handler `GuardsGatewayReturn::stateBelongsToAnotherRail()` exempts outright (`MULTI_RAIL_RETURN`). Door 3 was authorised separately on 2026-11-30, after the integrator verified it BY EXECUTION on the tree that had already closed the other two. |
+| **mechanism** | `payment_type` decides `orders.payment_status` through `PaymentVerificationService::resolveOrderPaymentStatus()`, and a `Paid` row makes `OrderFinancialService::createForOrder()` credit the store wallet at once. Neither writer asked whether the store OFFERS the channel the value names. Comment-stripped, `whatsapp()` held **zero** occurrences of `is_telegram_enabled`, `is_whatsapp_enabled` or `getValidPaymentTypes`; `ordersave`'s rule for the field was a bare `required` with no `in:`; and `getProductStatus()` held **zero** occurrences of either flag name, of `RelayChannel` or of `refusalFor` — its `payment_type` switch has arms for `PhonePe`, `toyyibpay`, `Tap` and `benefit` and **none** for either relay spelling, while its own trait's docblock says *"its own control is the `payment_type` switch inside it"*. |
 | **why it is an omission and not a design choice** | **the gate already existed in first-party code, on the adjacent route in the same controller.** `PaymentController::getWhatsappUrl()` — the `get-massage` route, which writes no order — reads the flag for the route's own store and `abort(403)`s. The ORDER WRITER was the one without it. |
-| **who could reach it** | door 1: **anybody**, with no bearer token, no session and no cookie beyond a cart. door 2: a GENUINE signed-in shopper of that store — the principal `resolveStoreCustomer()` admits — so nothing about authentication was in question on either door. |
-| **measured before** | door 1 (`/telegram`, body `payment_type=whatsapp`, no flag row): HTTP 200 and the writer's success payload; one order, `final_price` 100.00, `product_price` 100.00; stock 50 to 49; `store_order_financials.paid_amount` 100.00 at `payment_status` paid; `store_wallets.available_balance` 100.00 and `total_income` 100.00; one `order_paid` credit of 100.00. door 2 (`order-save`, `payment_type=whatsapp`): HTTP 200 `status: 1`, the same `Paid` order, the same financial record and wallet credit, stock 50 to 48. |
+| **who could reach it** | door 1: **anybody**, with no bearer token, no session and no cookie beyond a cart. door 2: a GENUINE signed-in shopper of that store — the principal `resolveStoreCustomer()` admits. door 3: **anybody**, with **no principal on any guard** — only their own relay checkout, which the server itself stores. So nothing about authentication was in question on any of the three. |
+| **measured before** | door 1 (`/telegram`, body `payment_type=whatsapp`, no flag row): HTTP 200 and the writer's success payload; one order, `final_price` 100.00, `product_price` 100.00; stock 50 to 49; `store_order_financials.paid_amount` 100.00 at `payment_status` paid; `store_wallets.available_balance` 100.00 and `total_income` 100.00; one `order_paid` credit of 100.00. door 2 (`order-save`, `payment_type=whatsapp`): HTTP 200 `status: 1`, the same `Paid` order, the same financial record and wallet credit, stock 50 to 48. door 3 (initiate a real `whatsapp` checkout so `payment_type` is the SERVER's, then fetch `{slug}/get-payment-status` instead of posting the relay view's AJAX): HTTP **302 to order-complete**; orders 0 to 1 at `payment_type` whatsapp, `payment_status` **Paid**, `final_price` **100.0**; stock **50 to 49**; one `store_order_financials` row; `store_wallets.available_balance` **100**; one `order_paid` credit. |
 | **pre-existing, both directions** | `whatsapp` is the spelling already carried by `PaymentVerificationService::OFFLINE_PAYMENT_TYPES` on the base commit, so every figure above was produced WITHOUT decision `I15`; and the same request on that base naming a spelling the constant does not carry wrote `Pending`, credited nothing and created no wallet transaction. `I15` changes only how many spellings reach the hole. |
-| **the fix** | `App\Support\Commerce\RelayChannel` asks the question once for both doors. On the relay writer, before anything is priced, destroyed or locked and before `Session::forget('request_data')`: the channel is resolved from the MATCHED ROUTE NAME (`user.telegram` / `user.whatsapp`), never from the body; a `payment_type` that is not that channel's own spelling is refused; and the store's own `is_<channel>_enabled` row must read the literal `on`. On `order-save`, `App\Rules\StoreOffersRelayChannel` is attached to the existing rule as one expression on one line, so no line in that file moves. |
-| **the refusal shape** | HTTP **200** with `{status: 0}` on both doors — the handler's own envelope. Never 401 and never 403: `ApiResponser::error()` is 200 by default and the shipped Flutter app force-logs-out on any 401. `getWhatsappUrl()`'s `abort(403)` is deliberately NOT copied, because that method returns a bare URL string its caller opens a window on. |
+| **the fix** | `App\Support\Commerce\RelayChannel` asks the question once for both doors. On the relay writer, before anything is priced, destroyed or locked and before `Session::forget('request_data')`: the channel is resolved from the MATCHED ROUTE NAME (`user.telegram` / `user.whatsapp`), never from the body; a `payment_type` that is not that channel's own spelling is refused; and the store's own `is_<channel>_enabled` row must read the literal `on`. On `order-save`, `App\Rules\StoreOffersRelayChannel` is attached to the existing rule as one expression on one line, so no line in that file moves. On the generic storefront return, `RelayChannel::flagRefusalFor()` asks **the flag limb alone** — that route serves roughly forty rails on one name, so there is nothing to resolve a channel FROM, and widening it into a general `payment_type` allowlist there was offered to the owner and **not taken**. Its `payment_type` comes from the SERVER-STORED checkout state (the source its own four existing `payment_type` branches already read), and its store is **the store the order LANDS on** — `getStore($requests_data['slug'])`, not the `$store` the top of the method holds for the ROUTE's slug, because those differ whenever a return url names a different tenant from the checkout and the order follows the stored state. It sits **above `claimGatewayReturn()`** (48 hours, released by nothing on this path) and above `Session::forget('request_data')`, so a refusal consumes nothing and the shopper completes the same checkout the moment the channel is switched on. |
+| **the refusal shape** | **each handler's own envelope, never a 401 and never a 403.** Doors 1 and 2: HTTP **200** with `{status: 0}` — `ApiResponser::error()` is 200 by default and the shipped Flutter app force-logs-out on any 401. Door 3: a **302 to `route('checkout', $slug)` with the reason flashed as `error`**, which is what the five refusals placed beside it in that region answer (the cancel marker, PhonePe, toyyibpay, Tap, benefit) and what a browser mid-redirect from a hosted gateway page needs; `$this->error()` is the shape that handler uses only BELOW the claim. **On door 3 the status proves nothing in either direction** — its success is also a 302, and a missing stored state, a cancel marker, an unfinished payment and a replayed claim are all 302s too — so every case keys on `RelayChannel::DISABLED_REFUSAL`, which is a constant for exactly that reason. `getWhatsappUrl()`'s `abort(403)` is deliberately NOT copied anywhere, because that method returns a bare URL string its caller opens a window on. |
 | **the business rule the owner approved** | a store that HAS the channel enabled sees no change at all; a store that never enabled it stops accepting those orders. Both halves are driven — the no-change half end to end on the shipped journey, with the SERVER's own stored state and the body `payment/whatsapp.blade.php` really posts, which carries no `payment_type` at all. |
-| **evidence** | `tests/Feature/Security/RelayChannelOrderGateTest` (17 cases, both doors, every refusal keyed on its REASON rather than its status, because `error()` answers 200 exactly like success) and `tests/Support/bin/mutate-gap389-relay-channel.py` (12 mutations, all caught, including the two directions that would be worse than the defect: refusing an ENABLED store, and widening the `order-save` rule to every payment type). |
+| **evidence** | `tests/Feature/Security/RelayChannelOrderGateTest` (**28 cases, all three doors**, every refusal keyed on its REASON rather than its status) and `tests/Support/bin/mutate-gap389-relay-channel.py` (**20 mutations, all caught**), including every direction that would be worse than the defect: refusing an ENABLED store on door 1 or door 3, judging a NON-relay `payment_type` at the generic return (driven with `cod`, `payu` and `stripe` through the identical stored state differing in that one field — a gate that refused those would break every checkout on the platform), widening the `order-save` rule to every payment type, letting the request body or the ROUTE choose the store whose flag is read, and taking the 48-hour return claim above the gate so a refusal strands the checkout. |
 | **scope held** | no change to `OFFLINE_PAYMENT_TYPES` or `I15`; no throttle on the relay routes (`F95` is the owner's question and the adjacent `get-massage` route already carries one); no change to the relay routes' `auth` posture; no general `payment_type` allowlist — only the two relay spellings are judged, so `cod`, `bank_transfer` and the gateway spellings behave precisely as before. |
 
-### S1, MEASURED AND NOT FIXED — a sibling order writer in the same family reaches the same end state
+### WHY THE MERGE WAS HELD UNTIL ALL THREE DOORS WERE CLOSED
+
+The first form of this section recorded an **S1, measured and not fixed** — *"a sibling order writer
+in the same family reaches the same end state"*, withheld from this public repository pending
+remediation. **That sibling was door 3**, and it is now closed and published above, in the same
+change that fixes it, which is what the owner's publication decision requires.
+
+The owner's reason for holding the whole `GAP-389` merge was precisely that the doors were being
+found one at a time: two, then a third on the tree that had already closed the two. So the census
+below was run deliberately rather than left as a hope, and it is stated as what was READ and what
+was NOT.
+
+### The gateway-return siblings are contained by an existing control — measured, not argued
+
+Every other first-party gateway-return writer takes its state through
+`storedCheckoutState($request, '<its own rail>')`: `authorizenet`, `nmi`, `khalti`, `easebuzz`,
+`paiementpro`, `cinetpay` — six labels, one per handler, none of them `MULTI_RAIL_RETURN`. `GAP-284`'s
+`stateBelongsToAnotherRail()` refuses any state whose `checkout_gateway` stamp differs from the
+handler's own label, and `PaymentService::stampCheckoutGateway()` stamps every checkout with the rail
+it dispatched — `whatsapp` or `telegram` for a relay initiation, asserted here as a premise rather
+than read off the source.
+
+**Driven on three of the six** with a real `whatsapp`-stamped state: `get-payment-paiementpro`,
+`get-payment-cinetPay` and `get-payment-easebuzz` each answered 302 with **orders 0 → 0, stock
+unmoved and no `store_wallets` row at all**. The other three are the same mechanism on the same
+call, and `CrossRailCheckoutAdoptionTest` already ratchets the general property in both directions.
+
+`PaymentController::getProductStatus()` is the ONE handler that control exempts, by name and on
+purpose, which is exactly why it was the third door and why nothing upstream of it was ever going to
+refuse a relay checkout.
+
+**Not doors, each checked rather than assumed:** `PaymentService::getProductStatus()` (reached from
+`process()`'s switch for `cod` and `bank_transfer` only — two call sites); `PosController` (hardcodes
+`payment_type = 'POS'`); `SenangPayController` (writes a `PlanOrder`, i.e. a SaaS plan purchase, not a
+store order); `PayUPaymentController::getProductStatus` (not on the route table — PayU's storefront leg
+redirects into `store.payment.status`, which is door 3).
+
+### S3, MEASURED AND NOT FIXED — one further writer still accepts a relay channel the store never enabled
 
 **Details withheld from this public repository pending remediation, under the owner decision of
-2026-11-30** — the same decision that keeps `GAP-390` to `GAP-392` as placeholders. Found while
-measuring the two doors above, reported to the owner in session on the same day, and **outside the
-authorisation that produced this change**, which named two doors and said not to widen.
+2026-11-30** — the same decision that keeps `GAP-390` to `GAP-392` as placeholders. It was reported
+to the owner directly and is **outside the authorisation that produced this change**, which named one
+further writer and said not to widen.
 
-What a reader here needs, and all they need: **closing the two doors above does not close the
-family.** One further first-party order writer in the storefront checkout family was driven end to
-end on a store that had never enabled the channel and reached the same recorded state — a `Paid`
-order, a financial record and a wallet credit — with no principal of any kind. It is a
-gateway-return writer, so altering its settlement is a money-path change reserved to the owner
-rather than something to fold into a change authorised for two other handlers.
+What a reader here needs, and all they need. **Closing the three doors above does not close the
+family.** One further first-party order writer in the same checkout family still accepts a relay
+`payment_type` for a store that has never enabled the channel — measured, by a genuine signed-in
+shopper of that store. **It does NOT reach the money end state the three doors did**, and the reason
+is structural rather than lucky: that writer assigns an unpaid status literally and never consults
+`PaymentVerificationService::resolveOrderPaymentStatus()`, so `OFFLINE_PAYMENT_TYPES` cannot reach it,
+no wallet is credited and no `order_paid` transaction exists. What it does produce is a phantom relay
+order and a real stock decrement for a channel the merchant does not offer — hence **S3 and not S1**,
+and hence a separate authorisation rather than something folded into this change.
 
 So: **do not read the row above, or this section, as "the relay-channel family is remediated".**
 And if you are about to remove or weaken a check anywhere in that family and no row explains it,

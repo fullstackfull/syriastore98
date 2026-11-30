@@ -185,6 +185,59 @@ final class RelayChannel
             return self::CHANNEL_REFUSAL;
         }
 
+        return self::flagRefusalFor($storeId, $paymentType);
+    }
+
+    /**
+     * THE FLAG LIMB ALONE: the reason to refuse, or null — for a writer that has NO matched channel.
+     *
+     * WHY A SECOND ENTRY POINT RATHER THAN `refusalFor()`. `PaymentController::getProductStatus()`
+     * is the generic storefront gateway return: `store.payment.status` is named 48 times in
+     * `app/Services/PaymentService.php` as a `return_url`, `cancel_url` or `callback_url`, and
+     * `GuardsGatewayReturn::MULTI_RAIL_RETURN` exists to say so — `stateBelongsToAnotherRail()`
+     * returns false outright for it because it cannot be bound to one rail's stamp. So there is no
+     * route name to resolve a channel from and no channel limb to ask: the one question that CAN be
+     * asked there is whether the store offers the channel the checkout already named.
+     *
+     * AND THE PAYMENT TYPE COMES FROM THE SERVER-STORED CHECKOUT STATE, which is the only honest
+     * source on that door. It is not the route (there is none for a channel) and it must not be the
+     * request body: the trait's stored-state reader -- `GuardsGatewayReturn::storedCheckoutState`,
+     * named without its parens because `PendingPaymentGatewayCensusTest` searches `app/` for that
+     * spelling as RAW TEXT and would otherwise classify THIS file as a stored-state order writer --
+     * exists precisely because that handler used to fall back to the whole request bag, and
+     * `payment_type` is what decides whether the order is born `Paid`.
+     * The state was written by `PaymentService::processWhatsapp()` / `processTelegram()` from the
+     * shopper's own initiation, so it is the server's record of what they chose — the same source
+     * every other `payment_type` branch in that handler already reads (`'PhonePe'`, `'toyyibpay'`,
+     * `'Tap'`, `'benefit'` all test `$requests_data['payment_type']`).
+     *
+     * A NON-RELAY TYPE PASSES THROUGH UNTOUCHED, AND THAT IS THE LOAD-BEARING HALF. `canonicalise()`
+     * answers null for `cod`, `stripe`, `payu` and the other forty-nine spellings, so this returns
+     * null before it reads any flag. Refusing those would stop every checkout on the platform,
+     * which is worse than the defect this closes — `RelayChannelOrderGateTest::test_the_storefront
+     * _return_is_untouched_for_a_non_relay_payment_type` drives three of them and the mutation run
+     * refuses one on purpose to prove that case can see it. An ABSENT `payment_type` is likewise
+     * null and likewise passes.
+     *
+     * THE STORE IS THE CALLER'S TO RESOLVE, and it must be the store the ORDER LANDS ON. In that
+     * handler the order is written against `getStore($requests_data['slug'])`, re-resolved from the
+     * stored state below the claim — not against the `$store` the top of the method holds for the
+     * ROUTE's slug. Those differ whenever the return URL names a different store from the checkout
+     * (a session cookie is the browser's), and it was measured: a checkout initiated on store A and
+     * returned through `{B-slug}/get-payment-status` writes A's order. Reading B's flag there would
+     * be a gate that asks one store and credits another.
+     *
+     * @param  mixed  $storeId      the store the order will be written to
+     * @param  mixed  $paymentType  the value the SERVER stored at initiation
+     */
+    public static function flagRefusalFor($storeId, $paymentType): ?string
+    {
+        $channel = self::canonicalise($paymentType);
+
+        if ($channel === null) {
+            return null;
+        }
+
         return self::isEnabledFor($channel, $storeId) ? null : self::DISABLED_REFUSAL;
     }
 }
