@@ -588,9 +588,30 @@ class ForeignProductCartChainTest extends SecurityTestCase
         $sid = $this->guestCartRow($storeA, $foreign->id, $foreignVariantId);
         $ordersBefore = (int) DB::table('orders')->count();
 
+        /*
+         * `GAP-389` PREMISE, FOR THE RELAY ARM ONLY. `PaymentController::whatsapp()` now refuses a
+         * `payment_type` that is not the matched route's own channel, and a channel the store has
+         * never enabled -- both BEFORE the foreign-basket preflight this case is about. The shared
+         * `checkoutState()` names `paiementpro`, which is correct for the generic storefront return
+         * and is exactly what the relay writer must now refuse, so the relay arm gets a state that
+         * names its channel and a store that offers it. Without this the case went red for the
+         * gate's reason instead of its own -- which is the assertion keyed on the REASON doing its
+         * job, and it is why that assertion is written that way.
+         *
+         * THIS FILE WAS MISSED BY THE CENSUS THAT FOUND THE OTHER EIGHT RELAY FIXTURES, because the
+         * uri arrives from a data provider (`'/' . $storeA->slug . '/' . $uri`) rather than as a
+         * literal. Keyed on spelling, missed the handler: CLAUDE.md's standing lesson, met again.
+         */
+        $state = $this->checkoutState($storeA);
+
+        if ($uri === 'whatsapp') {
+            $state['payment_type'] = 'whatsapp';
+            $this->enableRelayChannel($storeA, 'whatsapp');
+        }
+
         session()->forget('error');
         $response = $this->withCookie('cart', $sid)
-            ->withSession(['request_data' => $this->checkoutState($storeA)])
+            ->withSession(['request_data' => $state])
             ->post('/' . $storeA->slug . '/' . $uri, [
                 'responsecode' => 0, 'status' => 'success', 'wts_number' => '123456789',
             ]);

@@ -1266,3 +1266,71 @@ affected. **Not fixed** — it awaits the owner's instruction, per the post-clos
 the allowance), **P4-F138** (`cart_id` means two different things), **P4-F143** (Mollie needs a
 finality check and must not be marked), **P4-F144** (PayHere retired; AamarPay blob-as-slug) all keep
 their exact recorded dispositions. None was reopened.
+
+### `GAP-389` — the relay checkout's channel gate — CLOSED 2026-11-30
+
+Owner-authorised, and landed in one change with its own register row on the owner's publication
+decision of the same day. It is recorded here because its **three** doors are Phase 04 surfaces —
+`PaymentController::whatsapp()` (the WhatsApp/Telegram relay order writer, reached by both
+`POST {storeSlug?}/telegram` and `POST {storeSlug?}/whatsapp`), `Api\ApiController::ordersave()`
+and `PaymentController::getProductStatus()` (`Route::any('{storeSlug?}/get-payment-status')`, the
+GENERIC storefront gateway return, authorised separately after the integrator verified it by
+execution on the tree that had already closed the other two) — and because a Phase 04 reader
+tracing any of those writers needs to know that a refusal there is deliberate.
+
+**The finding, the measured figures and the scope held are in `MASTER-PLAN-GAP-REGISTER.md`'s
+`GAP-389` row and in `docs/security/P01-SECURITY-WORK-QUEUE.md`. They are not restated here**, for
+the reason CLAUDE.md §4 gives: a duplicated figure is only safe if something checks it, and nothing
+would check a third copy. In one sentence: `payment_type` was never checked against the store's own
+`is_telegram_enabled` / `is_whatsapp_enabled` row, although the gate already existed on the adjacent
+`get-massage` route in the same controller, so all three writers recorded a `Paid` order and credited the
+merchant's wallet for a channel the store had never switched on.
+
+**What a Phase 04 reader should take from it.**
+
+1. **A store that HAS the channel enabled sees no change at all.** That was the owner's acceptance
+   condition and it is driven end to end on the shipped journey, with the server's own stored state
+   and the body `payment/whatsapp.blade.php` really posts — which carries no `payment_type` at all.
+   A gate that had read the field from the body would have refused every real relay checkout while
+   passing every synthesised one; mutation 11 of
+   `tests/Support/bin/mutate-gap389-relay-channel.py` is that mutation, and it is caught.
+2. **It is NOT a `payment_type` allowlist.** Only the two relay spellings are judged. `cod`,
+   `bank_transfer` and every other spelling in `PaymentController::getValidPaymentTypes()` (50 of
+   its 52 entries, measured) behave precisely as before, pinned in the
+   direction that matters by
+   `RelayChannelOrderGateTest::test_order_save_still_takes_an_ordinary_cod_checkout` and, on the
+   generic storefront return, by
+   `test_the_storefront_return_is_untouched_for_a_non_relay_payment_type`, which drives `cod`, `payu`
+   and `stripe` through the identical stored state differing in that one field. **That is the
+   load-bearing half on door 3**, because that one handler is where every legitimate gateway return
+   lands: a gate that refused there would stop the whole platform selling, which is worse than the
+   defect, and mutation 16 of the harness refuses a non-relay type on purpose to prove the case can
+   see it.
+3. **It does not touch `PaymentVerificationService::OFFLINE_PAYMENT_TYPES` or decision `I15`.** That
+   carve-out decides WHEN a relay order settles; this decides WHETHER the store offers the relay at
+   all. `GAP-263` and `TelegramOrderPaymentStatusTest` still own the settlement figures and this
+   change restates none of them — that file's fixture now simply switches the channel on, which is
+   the premise its subject always assumed.
+4. **Eight existing test files gained the same premise**, through
+   `SecurityTestCase::enableRelayChannel()`. A fixture that drives either relay route is a fixture
+   for a merchant who offers the channel, and it now has to say so.
+5. **One sibling defect was measured and deliberately left:** `whatsapp()`'s validator calls
+   `Utility::error()` with no `return`, so it has never refused anything. The work queue carries the
+   measurement — the only live limb manifests today as an HTTP 500 that writes nothing — and the
+   reason it was not folded in.
+6. **THE SIBLING GATEWAY RETURNS ARE HELD BY AN EXISTING CONTROL, AND THAT IS MEASURED.** The other
+   six first-party gateway-return writers (`authorizenet`, `nmi`, `khalti`, `easebuzz`,
+   `paiementpro`, `cinetpay`) each pass their own rail label to `storedCheckoutState()`, and
+   `GAP-284`'s `stateBelongsToAnotherRail()` refuses a state stamped for a different rail — which a
+   relay checkout always is. Door 3 was the ONE handler that control exempts by name
+   (`MULTI_RAIL_RETURN`), which is why it was the third door. Three of the six were driven with a
+   real relay state and wrote nothing; the work queue carries the figures and what was NOT read.
+7. **AND THE FAMILY IS STILL NOT FULLY REMEDIATED.** One further first-party order writer in the
+   same checkout family still accepts a relay `payment_type` for a store that has never enabled the
+   channel — measured, by a genuine signed-in shopper. It does **not** reach the money end state
+   these three did (that writer assigns an unpaid status literally and never consults
+   `resolveOrderPaymentStatus()`, so no wallet is credited), but it writes a phantom relay order and
+   takes real stock. It is outside the authorisation that produced this change, it was reported to
+   the owner, and **its details are withheld from this public repository pending remediation** under
+   the same owner decision that keeps `GAP-390` to `GAP-392` as placeholders. Do not read item 1
+   above as closing the family.

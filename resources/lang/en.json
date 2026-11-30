@@ -3360,6 +3360,8 @@
     "Send Message :thing": "Send Message :thing",
     "Show :thing": "Show :thing",
     "Plan Order": "Plan Order",
+    "This payment method is not the one this page submits.": "This payment method is not the one this page submits.",
+    "This payment method is not available for this store.": "This payment method is not available for this store.",
     "This order is already being processed. Please wait a moment before trying again.": "This order is already being processed. Please wait a moment before trying again.",
     "This variant could not be deleted.": "This variant could not be deleted.",
     ":count shopper cart line(s)": ":count shopper cart line(s)",
