@@ -401,6 +401,18 @@ const SCAN = (cfg) => {
  * Returns the REASON, so the discovery output can print why rather than silently dropping it.
  */
 function denyReason(u) {
+  /*
+   * `/platform/*` IS TWO OTHER LANES, NOT THE MERCHANT ADMIN, AND THE FIRST PASS KEPT SEVEN OF
+   * THEM. `resources/views/platform/layout.blade.php` is the PUBLIC WEBSITE (Phase 03 M5) and its
+   * landmark is `<main id="ss-ps-main">`, which the generic `main` fallback in
+   * `CAPTURE_ASSERTION_SCAN` matched -- so /platform/contact, /docs, /faq, /features,
+   * /getting-started, /legal and /pricing all read as merchant surfaces. The rest
+   * (/platform/analytics, /platform/approvals, ...) DO extend `layouts.app`, but as PHASE 06
+   * OPERATOR screens. Neither belongs in a merchant-admin inventory, and both have their own
+   * workstream. The landmark check below is the general discriminator; this is the lane boundary
+   * stated in one place so a reader does not have to infer it from an exclusion count.
+   */
+  if (/^\/platform(\/|$)/.test(u)) return 'Phase 03 public website / Phase 06 operator -- another lane';
   if (/^\/(install|update)(\/|$)/.test(u)) return 'installer-or-updater (writes .env and migrates)';
   if (u === '/config-cache') return 'caches config for the whole app (measured: broke the dev server)';
   if (/^\/logout|^\/login-with-admin\/exit/.test(u)) return 'ends the harness session';
@@ -473,8 +485,16 @@ function surfaces() {
      */
     let ctx = null;
     let page = null;
-    const session = async () => {
-      if (ctx) { await ctx.close().catch(() => null); }
+    const session = async (abandonOld = false) => {
+      /*
+       * A CRASHED CONTEXT MUST BE ABANDONED, NOT CLOSED. `ctx.close()` on a context whose renderer
+       * has gone throws Playwright's own `Error: Assertion error` from inside the CDP message
+       * handler -- synchronously, from `process.processImmediate`, where no `.catch()` on the
+       * returned promise can reach it. Measured: the first crash-recovery attempt died exactly
+       * there, on `/platform/stores`, having just printed that it was rebuilding. The dead context
+       * is left for `browser.close()` to reap.
+       */
+      if (ctx && !abandonOld) { await ctx.close().catch(() => null); }
       ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
       page = await ctx.newPage();
       /* Off-origin assets are BLOCKED, not merely unused: a CDN font or script that half-loads
@@ -522,7 +542,7 @@ function surfaces() {
           recoveries.push(`${combo.name} ${uri}: ${msg.split('\n')[0]}`);
           console.log(`  ${uri.padEnd(40)} RENDERER CRASHED -- rebuilding the session and retrying`);
           try {
-            await session();
+            await session(true);
             resp = await page.goto(BASE + uri, { waitUntil: 'load', timeout: 20000 });
           } catch (e2) {
             if (DISCOVER) { excluded.push({ uri, why: 'navigation-error', detail: String(e2.message).slice(0, 120) }); }
@@ -550,6 +570,14 @@ function surfaces() {
         else if (landed !== uri) why = 'redirected-to-' + landed;
         else if (!/text\/html/.test(ct)) why = 'not-html(' + ct.split(';')[0] + ')';
         else if (!assertion.landmarkFound) why = 'no-admin-landmark';
+        /*
+         * `#ss-main` IS THE MERCHANT ADMIN LAYOUT'S OWN ID. The scan falls back to `.dash-content`,
+         * `main` and `[role=main]` so the module serves screens outside that layout too -- and
+         * that fallback is exactly how the public website's `<main id="ss-ps-main">` read as a
+         * merchant surface on the first pass. A merchant-admin inventory asks for the admin
+         * layout, by name.
+         */
+        else if (assertion.landmarkSelector !== '#ss-main') why = 'not-the-admin-layout(' + assertion.landmarkSelector + ')';
         else if (assertion.contentInnerTextLen <= 0) why = 'landmark-rendered-no-text';
         if (why) { excluded.push({ uri, why, title: assertion.title }); continue; }
         perCell.push({ uri, title: assertion.title, h1: assertion.h1 });
