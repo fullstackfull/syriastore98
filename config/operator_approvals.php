@@ -167,4 +167,267 @@ return [
                 . 'would fix the wrong half.',
         ],
     ],
+    /*
+     * ══════════════════════════════════════════════════════════════════════════════════════════
+     *  THE CENSUS, INVERTED: THE SAFE SET IS WHAT IS ENUMERATED.
+     * ══════════════════════════════════════════════════════════════════════════════════════════
+     *
+     * `actions` and `proposed_actions` above are both lists of DANGEROUS things, and CLAUDE.md
+     * records what that shape is always worth here: a list of dangerous spellings is short by the
+     * one nobody thought of. It was three times, and not one of the three is an argument -- all
+     * were measured:
+     *
+     *   - `plan.delete` (section 4.1a of `docs/development/phase-6/PHASE-06-IAM-FAMILY.md`) was
+     *     missed because `proposed_actions` was built by reading the operator SURFACE -- the
+     *     routes `PlatformOperatorOnly` gates -- and `PlanController::destroy()` sits in the
+     *     ordinary `auth` group with its authorisation in the handler;
+     *   - `StoreController::changeStore()` is missed by `proposed_actions` to this day, although
+     *     its own docblock calls it *"THE SECOND WAY INTO A MERCHANT'S TENANT"* while
+     *     `operator.impersonate` cites only `StoreController::LoginWithAdmin()`;
+     *   - and `StoreFinanceController::addBalanceApi()`/`::deductBalanceApi()` -- two `api/admin`
+     *     routes that CREDIT and DEBIT a merchant's wallet -- are in no dangerous list at all.
+     *
+     * THE THIRD MISS WAS THIS CENSUS MISSING IT, which is the part worth keeping. Its first draft
+     * read only the helper name `isOperator`, measured 15 handlers, and the shape it could not
+     * see was the OTHER SPELLING of the same test: CLAUDE.md's own
+     * `strtolower(trim((string) $user->type)) === 'super admin'`. Reading both spellings measures
+     * **36**, and the 21 it had been blind to include the two wallet doors above and
+     * `ModuleController::enable()` -- which is the real handler behind `proposed_actions`'
+     * `module.disable`, an entry that until now cited a controller and no method.
+     *
+     * So the question each entry below answers is not *"is this dangerous"* but *"may ONE
+     * operator do this alone, and why"*. A handler with no disposition is a FAILURE rather than
+     * an omission, and that is what stops a new operator-destructive route landing here silently.
+     *
+     * THE MEASURED INPUT IS THE UNION OF TWO CENSUSES, because either alone has the blind spot
+     * that produced a finding. Both are computed from the booted route table by
+     * `OperatorPlanDeletionApprovalTest::test_every_operator_reachable_handler_carries_a_disposition`:
+     *
+     *   1. **56 handlers** -- every route carrying `PlatformOperatorOnly`, ALL of them and not
+     *      only the write verbs. Filtering on the verb is the same mistake one layer down:
+     *      `PlanController::refund()` is a **GET** that marks a plan order refunded and
+     *      downgrades an arbitrary merchant.
+     *   2. **36 handlers** -- every non-gated WRITE route whose handler asks the operator question
+     *      itself, in EITHER spelling. Comments are stripped with the tokenizer, so a docblock
+     *      that merely discusses the helper is not a match.
+     *
+     * **ITS BLIND SPOT, STATED.** A handler-gated operator route with a READ verb that is
+     * nevertheless destructive is in neither census. No spelling census can close that; what
+     * closes it for the one effect this family governs is the EFFECT-side ratchet
+     * `…::test_the_only_plan_deleter_in_the_application_is_the_governed_handler`, and the honest
+     * statement is that no such ratchet exists for every other model.
+     *
+     * NOTHING READS THIS KEY EXCEPT THOSE TESTS. It changes no behaviour: it is the
+     * classification a reader and the owner need, held where it cannot drift away from the routes
+     * it describes. `governed` is deliberately NOT repeated here -- it is computed from
+     * `RequiresTwoPersonApproval::GOVERNED`, so there is one statement of it and not two.
+     */
+    'route_dispositions' => [
+        /*
+         * DANGEROUS, NAMED IN `proposed_actions` ABOVE, AND AWAITING THE OWNER. The value is that
+         * list's key, and the test asserts it resolves -- so a proposal cannot be renamed out
+         * from under the route it was written about.
+         */
+        'proposed' => [
+            'App\\Http\\Controllers\\BankTransferController@orderapprove' => 'plan.bank_transfer.approve',
+            'App\\Http\\Controllers\\ModuleController@enable' => 'module.disable',
+            'App\\Http\\Controllers\\PlanController@refund' => 'plan.order.refund',
+            'App\\Http\\Controllers\\StoreController@destroy' => 'store.delete',
+        ],
+
+        /*
+         * DANGEROUS, UNGOVERNED, AND NOT THIS FAMILY'S QUESTION TO ANSWER. Each reason names
+         * whose it is. These are deliberately NOT added to `proposed_actions`: that list is this
+         * workstream's own proposal, and extending it would be this slice deciding what the owner
+         * is asked, which section 5 of the family document exists to avoid. They are classified
+         * rather than silent, which is the whole point of enumerating the safe set.
+         */
+        'owner_decision' => [
+            'App\\Http\\Controllers\\PaymentController@handlePaymeraTrigger' =>
+                'The operator branch completes a pending payment WITHOUT the ownership predicate a '
+                . 'merchant is held to. That handler\'s own docblock records the payment-completion '
+                . 'endpoint as already ESCALATED (the F185 ledger row), so the disposition is the owner\'s '
+                . 'and not this family\'s.',
+            'App\\Http\\Controllers\\PlatformFeatureControlController@state' =>
+                'Disabling a feature for every tenant IS the withdrawal `plan.disable` is governed for. '
+                . 'PHASE-06-IAM-FAMILY.md section 7 records that `module.disable`\'s deferral to '
+                . 'CTRL-002/CTRL-004 has been overtaken by that family landing -- but whether an '
+                . 'emergency kill switch should need two people is the owner\'s question, because '
+                . 'requiring a colleague to switch a broken feature off can make an incident worse.',
+            'App\\Http\\Controllers\\PlatformFeatureControlController@target' =>
+                'Narrowing a feature\'s audience withdraws it from every tenant outside the new target, '
+                . 'so it reaches @state\'s effect by another argument. The same owner question, and it '
+                . 'must be answered with @state or the governed half is reachable through the ungoverned '
+                . 'one.',
+            'App\\Http\\Controllers\\StoreController@changeStore' =>
+                'THE SECOND WAY INTO A MERCHANT\'S TENANT, named by this handler\'s own docblock under '
+                . 'SUPPORT-004. `proposed_actions`\' `operator.impersonate` cites only '
+                . '`StoreController::LoginWithAdmin()`; this is a second door to the same delegation, and '
+                . 'the reason stated there -- that approval-time replay cannot produce an effect on the '
+                . 'REQUESTER\'S own live session -- applies to it unchanged. Found by this census, not by '
+                . 'the surface one.',
+            'App\\Http\\Controllers\\StoreFinanceController@addBalanceApi' =>
+                'CREDITS a merchant\'s wallet, and it is an `api/admin` route the shipped Flutter app '
+                . 'reaches. It moves money, which is the reason `plan.order.refund` is proposed and not '
+                . 'wired: CLAUDE.md requires an owner escalation for a material change to payments.',
+            'App\\Http\\Controllers\\StoreFinanceController@deductBalanceApi' =>
+                'DEBITS a merchant\'s wallet -- it takes value away, so it is the dangerous direction of '
+                . 'the entry above. Same owner question, and it must be answered with it.',
+        ],
+
+        /*
+         * ONE OPERATOR MAY DO THIS ALONE, AND THE REASON SAYS WHY IT IS NOT THE EFFECT THIS
+         * MECHANISM GOVERNS. The two criteria `plan.disable` and `plan.delete` were chosen on,
+         * from `actions` above: it WITHDRAWS A PRODUCT EVERY MERCHANT BUYS, and it is
+         * IRREVERSIBLE. So a reason of "reversible by <method>" is a real argument and not a
+         * shrug -- and if that reversing method is ever removed, this entry has become wrong.
+         */
+        'safe' => [
+            'App\\Http\\Controllers\\Api\\DashboardController@createStoreApi' =>
+                'Creates a store; withdraws nothing.',
+            'App\\Http\\Controllers\\Api\\DashboardController@login' =>
+                'Authentication, not an effect on any record.',
+            'App\\Http\\Controllers\\AppSettingController@image_delete' =>
+                'Deletes an uploaded settings image; re-uploadable, and the door is a merchant\'s own.',
+            'App\\Http\\Controllers\\Auth\\AuthenticatedSessionController@store' =>
+                'Authentication. The operator branch chooses where to land after sign-in and writes no '
+                . 'record a merchant depends on.',
+            'App\\Http\\Controllers\\Auth\\RegisteredUserController@store' =>
+                'Public self-registration: it creates the registrant\'s own tenant and withdraws '
+                . 'nothing.',
+            'App\\Http\\Controllers\\BankTransferController@orderreject' =>
+                'Refuses a payment rather than granting one; the merchant can resubmit the transfer.',
+            'App\\Http\\Controllers\\CityController@destroy' => 'As CountryController@destroy.',
+            'App\\Http\\Controllers\\CountryController@destroy' =>
+                'Deletes a platform geography row. Re-creatable from the seed data under `country/`, '
+                . 'and it withdraws no plan, feature or service a merchant bought.',
+            'App\\Http\\Controllers\\CountryController@store' => 'Adds a platform geography row.',
+            'App\\Http\\Controllers\\CountryController@update' => 'Edits a platform geography row.',
+            'App\\Http\\Controllers\\CustomerController@customerStatus' =>
+                'Toggles one customer\'s active flag. Reversible, and the door is a merchant\'s own.',
+            'App\\Http\\Controllers\\CustomerController@store' =>
+                'A merchant\'s own customer door; the operator branch selects the tenant, it withdraws '
+                . 'nothing.',
+            'App\\Http\\Controllers\\DocumentationEditorialController@index' =>
+                'Reads only: the editorial list.',
+            'App\\Http\\Controllers\\DocumentationEditorialController@preview' =>
+                'Reads only: a draft article preview.',
+            'App\\Http\\Controllers\\EmailTemplateController@updateEmailNotificationStatus' =>
+                'Toggles one template\'s notification flag; reversible by the same door.',
+            'App\\Http\\Controllers\\FlashSaleController@updateStatus' =>
+                'This handler REFUSES the operator outright, so there is no operator action here to '
+                . 'govern.',
+            'App\\Http\\Controllers\\KycVerificationController@decideDocument' =>
+                'A verification decision destroys nothing and the merchant can resubmit; the KYC '
+                . 'family\'s own control is that nobody decides their own.',
+            'App\\Http\\Controllers\\KycVerificationController@decideRecord' => 'As @decideDocument.',
+            'App\\Http\\Controllers\\KycVerificationController@queue' =>
+                'Reads only: the verification queue.',
+            'App\\Http\\Controllers\\LanguageController@disableLang' =>
+                'Toggles a language\'s availability. Reversible by the same door and it destroys no '
+                . 'translation, so it is not the irreversible withdrawal this mechanism governs.',
+            'App\\Http\\Controllers\\MenuController@deleteItem' =>
+                'Deletes a platform menu item; re-creatable and withdraws no service.',
+            'App\\Http\\Controllers\\MenuItemsController@deleteCustomLink' =>
+                'Deletes a custom link; re-creatable.',
+            'App\\Http\\Controllers\\MerchantNotificationController@markAllRead' =>
+                'Marks notifications read.',
+            'App\\Http\\Controllers\\MerchantNotificationController@markRead' =>
+                'Marks one notification read.',
+            'App\\Http\\Controllers\\OperatorApprovalController@approve' =>
+                'This IS the second operator\'s decision. Governing it would need a third, and the '
+                . 'quorum is 2.',
+            'App\\Http\\Controllers\\OperatorApprovalController@index' =>
+                'Reads only: this mechanism\'s own queue.',
+            'App\\Http\\Controllers\\OperatorApprovalController@reject' =>
+                'Refuses an effect rather than producing one.',
+            'App\\Http\\Controllers\\PlanCouponController@create' => 'Reads only: the create form.',
+            'App\\Http\\Controllers\\PlanCouponController@destroy' =>
+                'Removes a discount. Re-creatable, and no merchant loses a plan they are paying for.',
+            'App\\Http\\Controllers\\PlanCouponController@edit' => 'Reads only: the edit form.',
+            'App\\Http\\Controllers\\PlanCouponController@index' => 'Reads only.',
+            'App\\Http\\Controllers\\PlanCouponController@show' => 'Reads only.',
+            'App\\Http\\Controllers\\PlanCouponController@store' =>
+                'Creates a discount on the platform\'s own plans; withdraws nothing.',
+            'App\\Http\\Controllers\\PlanCouponController@update' =>
+                'Edits a discount; withdraws no service a merchant bought.',
+            'App\\Http\\Controllers\\PlatformAnalyticsController@export' =>
+                'Reads only: a CSV of figures already on the screen.',
+            'App\\Http\\Controllers\\PlatformAnalyticsController@index' => 'Reads only.',
+            'App\\Http\\Controllers\\PlatformContentController@edit' => 'Reads only: the edit form.',
+            'App\\Http\\Controllers\\PlatformContentController@index' => 'Reads only.',
+            'App\\Http\\Controllers\\PlatformContentController@update' =>
+                'Public marketing copy; re-editable and withdraws no service from any merchant.',
+            'App\\Http\\Controllers\\PlatformFeatureControlController@index' => 'Reads only.',
+            'App\\Http\\Controllers\\PlatformFeatureControlController@pilot' =>
+                'Adds a pilot cohort, so it widens availability rather than withdrawing it.',
+            'App\\Http\\Controllers\\PlatformMaintenanceController@apply' =>
+                'A maintenance window is reversible in one action and destroys no data (CTRL-004), and '
+                . 'an incident needs one person able to act now.',
+            'App\\Http\\Controllers\\PlatformMaintenanceController@index' => 'Reads only.',
+            'App\\Http\\Controllers\\ProductLabelController@changeStatus' =>
+                'Toggles a product label. Reversible, and the door is a merchant\'s own.',
+            'App\\Http\\Controllers\\SettingController@BusinessSettings' =>
+                'Settings write; reversible by the same screen.',
+            'App\\Http\\Controllers\\SettingController@ChatgptSettings' =>
+                'Settings write; reversible by the same screen.',
+            'App\\Http\\Controllers\\SettingController@RecaptchaSetting' =>
+                'Settings write; reversible by the same screen.',
+            'App\\Http\\Controllers\\SettingController@SystemSettings' =>
+                'Settings write; reversible by the same screen.',
+            'App\\Http\\Controllers\\SettingController@getEmailSettingFields' =>
+                'Returns the fields for a mail driver.',
+            'App\\Http\\Controllers\\SettingController@settingForm' =>
+                'Settings write; reversible by the same screen.',
+            'App\\Http\\Controllers\\StateController@destroy' => 'As CountryController@destroy.',
+            'App\\Http\\Controllers\\StoreController@store' => 'Creates a store; withdraws nothing.',
+            'App\\Http\\Controllers\\StoreThreeSixtyController@index' => 'Reads only: Store 360.',
+            'App\\Http\\Controllers\\StoreThreeSixtyController@show' => 'Reads only: one store.',
+            'App\\Http\\Controllers\\SuperAdminIncidentsController@index' => 'Reads only.',
+            'App\\Http\\Controllers\\SuperAdminIncidentsController@note' =>
+                'Appends a note to an incident.',
+            'App\\Http\\Controllers\\SuperAdminIncidentsController@show' => 'Reads only: one incident.',
+            'App\\Http\\Controllers\\SuperAdminIncidentsController@store' =>
+                'Appends to the platform\'s own incident history; withdraws nothing from any merchant.',
+            'App\\Http\\Controllers\\SuperAdminIncidentsController@transition' =>
+                'Moves an incident\'s own status; no merchant effect.',
+            'App\\Http\\Controllers\\SuperAdminOperationsController@index' => 'Reads only.',
+            'App\\Http\\Controllers\\SuperAdminResourcesController@index' => 'Reads only.',
+            'App\\Http\\Controllers\\SuperAdminRevenueController@index' => 'Reads only.',
+            'App\\Http\\Controllers\\UserController@store' => 'Creates a user; withdraws nothing.',
+            'App\\Http\\Controllers\\UserController@userUnable' =>
+                'Toggles one user\'s login flag; reversible by the same door.',
+            'Closure' => 'Reads only: the two zid diagnostic closures, which write nothing.',
+            'Workdo\\LynomiaChat\\app\\Http\\Controllers\\SuperAdmin\\IntegrationController@approve' =>
+                'Grants a chat link; widens rather than withdraws.',
+            'Workdo\\LynomiaChat\\app\\Http\\Controllers\\SuperAdmin\\IntegrationController@decommission' =>
+                'Reversible by @restore, so not the irreversible withdrawal this mechanism governs.',
+            'Workdo\\LynomiaChat\\app\\Http\\Controllers\\SuperAdmin\\IntegrationController@grantAddon' =>
+                'Grants an allowance; widens rather than withdraws.',
+            'Workdo\\LynomiaChat\\app\\Http\\Controllers\\SuperAdmin\\IntegrationController@issueCommerceCredential' =>
+                'Issues a credential; @revokeCommerceCredential reverses it.',
+            'Workdo\\LynomiaChat\\app\\Http\\Controllers\\SuperAdmin\\IntegrationController@reauthenticate' =>
+                'Refreshes a link\'s credentials; grants nothing new.',
+            'Workdo\\LynomiaChat\\app\\Http\\Controllers\\SuperAdmin\\IntegrationController@remoteHealth' =>
+                'Reads only: a health probe against the chat service.',
+            'Workdo\\LynomiaChat\\app\\Http\\Controllers\\SuperAdmin\\IntegrationController@restore' =>
+                'Restores service.',
+            'Workdo\\LynomiaChat\\app\\Http\\Controllers\\SuperAdmin\\IntegrationController@resume' =>
+                'Restores service.',
+            'Workdo\\LynomiaChat\\app\\Http\\Controllers\\SuperAdmin\\IntegrationController@revoke' =>
+                'Reversible by @restore.',
+            'Workdo\\LynomiaChat\\app\\Http\\Controllers\\SuperAdmin\\IntegrationController@revokeCommerceCredential' =>
+                'Reversible by @issueCommerceCredential.',
+            'Workdo\\LynomiaChat\\app\\Http\\Controllers\\SuperAdmin\\IntegrationController@show' =>
+                'Reads only.',
+            'Workdo\\LynomiaChat\\app\\Http\\Controllers\\SuperAdmin\\IntegrationController@storeAddon' =>
+                'Defines a marketing add-on; grants nothing by itself.',
+            'Workdo\\LynomiaChat\\app\\Http\\Controllers\\SuperAdmin\\IntegrationController@suspend' =>
+                'Reversible by @resume.',
+            'Workdo\\LynomiaChat\\app\\Http\\Controllers\\SuperAdmin\\IntegrationController@updateMarketingAllowance' =>
+                'Sets an allowance. Reversible, and no plan a merchant bought is withdrawn.',
+            'Workdo\\LynomiaChat\\app\\Http\\Controllers\\SuperAdmin\\IntegrationController@updateSeats' =>
+                'Sets a seat count; reversible by the same door.',
+        ],
+    ],
 ];

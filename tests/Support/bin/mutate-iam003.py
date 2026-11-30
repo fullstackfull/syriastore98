@@ -63,6 +63,25 @@ and the executor-crash transition.
         nobody made. (22) stores the exception's MESSAGE instead of its class, on a column the
         approvals screen prints.
 
+25-28 ARE THE 2026-11-30 COMPLETION of the slice: the census inverted to a SAFE whitelist, a
+forged row, and a replayed approval.
+
+  25-26. THE INVERTED CENSUS IS A RATCHET IN BOTH DIRECTIONS. (25) renames one handler's
+        disposition, so a real operator-reachable handler is left unclassified -- which is the
+        defect the inversion exists to stop. (26) adds a disposition for a handler no route uses,
+        because a classification about a route that has moved reads as cover for a surface nobody
+        has looked at. A census asserting only one direction passes both of these.
+  27.   A FORGED ROW CANNOT BORROW AN EXECUTOR. Falling back to a real executor when the action is
+        not configured makes a row written under any name perform a deletion.
+  28.   A DECIDED APPROVAL DOES NOT REPLAY. The same mutation as (7), aimed at the DELETE door:
+        the disable effect is idempotent and this one is not, so dropping the state predicate
+        destroys whichever plan the payload now resolves to.
+
+  29-30. THE ROW ON THE SCREEN IS REALLY TRANSLATED. (29) removes the Arabic label, so the Arabic
+        page renders the English one -- the failure `dir="rtl"` cannot see. (30) breaks the
+        `actions` entry's label key so `labelFor()` falls back to the raw action key, which this
+        screen prints where a label goes.
+
 Run: `python3 tests/Support/bin/mutate-iam003.py` from the repository root.
 """
 
@@ -83,6 +102,9 @@ DELETE_EXECUTOR = 'app/Support/Iam/Executors/DeletePlanExecutor.php'
 CONFIG = 'config/operator_approvals.php'
 TEST = 'tests/Feature/Security/OperatorTwoPersonApprovalTest.php'
 DELETE_TEST = 'tests/Feature/Security/OperatorPlanDeletionApprovalTest.php'
+
+DISPOSITION_ANCHOR = r"            'App\\Http\\Controllers\\MenuController@deleteItem' =>"
+STALE_ANCHOR = r"            'App\\Http\\Controllers\\PlanCouponController@show' => 'Reads only.',"
 
 MUTATIONS = [
     Mutation(
@@ -313,6 +335,70 @@ MUTATIONS = [
         new='        if (false) {',
         test_file=DELETE_TEST,
         filter='test_a_merchant_is_refused_with_the_handlers_own_message_and_nothing_is_recorded',
+    ),
+    # ────────────────────────────────────────────────────────────────────────────────────────
+    #  25-28 ARE THE 2026-11-30 COMPLETION: THE INVERTED CENSUS, A FORGED ROW, AND A REPLAY.
+    # ────────────────────────────────────────────────────────────────────────────────────────
+    # RAW STRINGS for these two. The config holds PHP single-quoted class names, so the backslash
+    # is DOUBLED on disk (`App\\Http\\Controllers\\...`). A plain Python literal collapses it to one
+    # and the anchor then matches nothing -- which the harness reported as "anchor x0, NOT APPLIED,
+    # proves nothing" rather than as a survivor, and is why that guard exists.
+    Mutation(
+        name='25. a handler loses its disposition (the inverted census must go red)',
+        path=CONFIG,
+        old=DISPOSITION_ANCHOR,
+        new=DISPOSITION_ANCHOR.replace('deleteItem', 'deleteItemXX'),
+        test_file=DELETE_TEST,
+        filter='test_every_operator_reachable_handler_carries_a_disposition',
+    ),
+    Mutation(
+        name='26. a disposition points at a handler that is not operator-reachable (stale half)',
+        path=CONFIG,
+        old=STALE_ANCHOR,
+        new=STALE_ANCHOR + '\n' + STALE_ANCHOR.replace('@show', '@nothingHere'),
+        test_file=DELETE_TEST,
+        filter='test_every_operator_reachable_handler_carries_a_disposition',
+    ),
+    Mutation(
+        name='27. a forged row falls back to an executor, so an ungoverned action performs one',
+        path=SERVICE,
+        old='        $executor = self::executorFor($approval->action);\n\n        if ($executor === null) {',
+        new='        $executor = self::executorFor($approval->action)\n'
+            '            ?? \\App\\Support\\Iam\\Executors\\DeletePlanExecutor::class;\n\n'
+            '        if (false) {',
+        test_file=DELETE_TEST,
+        filter='test_a_forged_row_naming_an_action_the_config_does_not_carry_deletes_nothing',
+    ),
+    Mutation(
+        name='28. the claiming UPDATE drops its state predicate (a deletion replays)',
+        path=SERVICE,
+        old="""        $claimed = OperatorActionApproval::where('id', $approval->id)
+            ->where('state', OperatorActionApproval::STATE_PENDING)
+            ->update([
+                'state' => OperatorActionApproval::STATE_APPROVED,
+                'approved_by' => $approver->id,""",
+        new="""        $claimed = OperatorActionApproval::where('id', $approval->id)
+            ->update([
+                'state' => OperatorActionApproval::STATE_APPROVED,
+                'approved_by' => $approver->id,""",
+        test_file=DELETE_TEST,
+        filter='test_an_approved_deletion_cannot_be_replayed_onto_another_plan',
+    ),
+    Mutation(
+        name="29. the Arabic label for a plan deletion is removed (the row renders in English)",
+        path='resources/lang/ar.json',
+        old='    "Delete a subscription plan": "\u062d\u0630\u0641 \u0628\u0627\u0642\u0629 \u0627\u0634\u062a\u0631\u0627\u0643",\n',
+        new='',
+        test_file=DELETE_TEST,
+        filter='test_a_pending_plan_deletion_renders_translated_in_both_directions',
+    ),
+    Mutation(
+        name="30. the wired action loses its label, so labelFor() falls back to the raw key",
+        path=CONFIG,
+        old="            'label' => 'Delete a subscription plan',",
+        new="            'labelXX' => 'Delete a subscription plan',",
+        test_file=DELETE_TEST,
+        filter='test_a_pending_plan_deletion_renders_translated_in_both_directions',
     ),
 ]
 

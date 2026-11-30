@@ -33,10 +33,12 @@ subset of it. `CLAUDE.md` §1 records the two halves and both were re-measured h
 - **`isAbleTo()` alone REFUSES the platform operator** — there is no super-admin bypass.
 
 `App\Http\Middleware\PlatformOperatorOnly` is therefore the gate on every operator surface, and it
-is binary. Its blast radius is **40 routes** as of this change (it was measured at 37 before the
-three `platform/approvals` routes below; the partition table in that middleware's docblock and
-`PlatformOperatorOnlyPrincipalTest::GROUP_SIZES` were updated in the same commit, which is what
-that test's failure message asks for).
+is binary. **Its blast radius is 57 routes, measured 2026-11-30 by running
+`PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_57` against the
+booted route table.** This document said **40** until that run, which is the drift a count in prose
+always has: 40 was true when the three `platform/approvals` routes were added, and five workstreams
+have since added to the same gate independently. The number lives in that test's METHOD NAME and in
+`GROUP_SIZES`, which fail in both directions; this sentence is a copy and is dated for that reason.
 
 ---
 
@@ -98,7 +100,8 @@ capability implicitly so the control cannot lock the platform out.
 
 **Not built in this slice for three reasons, each of them real:**
 
-1. **It re-gates 40 routes.** That is the single largest blast radius in the operator surface, and
+1. **It re-gates 57 routes** (the figure measured above, not the 40 this list used to carry).
+   That is the single largest blast radius in the operator surface, and
    `CLAUDE.md` records that reversing the operator-first ordering is a lockout rather than a
    tightening — `FinancePermission` has done it once already.
 2. **There is no second operator account to grant anything to.** See §5.
@@ -215,6 +218,87 @@ executor that can be made to throw by its inputs would be a defect in that execu
 `PlatformSiteController.php:161` holds the measurement and its evidence. So `is_disable = 0` is the
 dangerous direction, and an executor written from the column's name would have governed the
 harmless one.
+
+### 4.2 — the census inverted, and the three things it found (2026-11-30)
+
+`actions` and `proposed_actions` are both lists of **dangerous** things, and section 4.1a is what
+that shape costs here: the list was short by `plan.delete`. So `config/operator_approvals.php` now
+also enumerates the **safe** set — `route_dispositions`: **90 entries**, one per
+operator-reachable handler that is not already a wired door, each with its reason — and
+`OperatorPlanDeletionApprovalTest::test_every_operator_reachable_handler_carries_a_disposition`
+asserts set equality against the booted route table **in both directions**. A handler with no
+disposition fails; a disposition naming a handler no route uses fails too, because a classification
+about a route that has moved reads as cover for a surface nobody has looked at.
+
+**The input is the union of two censuses**, because either alone has a blind spot that has already
+produced a finding, and **neither filters on the HTTP verb** — `PlanController::refund()` is a
+**GET** that marks a plan order refunded and downgrades an arbitrary merchant, so a write-verb
+filter is the same mistake one layer down:
+
+| census | measured | what it cannot see |
+|---|---|---|
+| every route carrying `PlatformOperatorOnly` | **56 handlers** | a door whose operator test is in the handler — the `plan.destroy` shape |
+| every non-gated **write** route whose handler asks the operator question, in **either** spelling | **36 handlers** | a handler-gated operator route with a **read** verb |
+
+**THREE FINDINGS, AND THE THIRD IS THIS CENSUS FAILING ITSELF.**
+
+1. **`StoreController::changeStore()` is a second door to impersonation and is in no dangerous
+   list.** Its own docblock calls it *"THE SECOND WAY INTO A MERCHANT'S TENANT"* under
+   `SUPPORT-004`, while `proposed_actions`' `operator.impersonate` cites only
+   `StoreController::LoginWithAdmin()`. Classified `owner_decision`: the reason stated there — that
+   approval-time replay cannot produce an effect on the **requester's own live session** — applies
+   to it unchanged, so this family cannot wire it either.
+2. **`StoreFinanceController::addBalanceApi()` and `::deductBalanceApi()` credit and debit a
+   merchant's wallet**, on `api/admin` routes the shipped Flutter app reaches, and were in no
+   dangerous list. Classified `owner_decision` for the reason `plan.order.refund` is proposed and
+   not wired: `CLAUDE.md` requires an owner escalation for a material change to payments.
+3. **The census's first draft read only the helper name `isOperator` and measured 15.** The shape
+   it could not see is the **other spelling of the same test** — `CLAUDE.md`'s own
+   `strtolower(trim((string) $user->type)) === 'super admin'`, which `CustomerController` uses.
+   Reading both measures **36**, and 21 of the 36 had been invisible: the two wallet doors above,
+   and **`ModuleController::enable()`, which is the real handler behind `proposed_actions`'
+   `module.disable`** — an entry that until now cited a controller and no method. A list of
+   dangerous spellings is short by the one nobody thought of, and a census of dangerous spellings
+   is short by the spelling nobody thought of.
+
+**The ratchet is proved by landing a route, not by reading the assertion.**
+`…::test_the_census_reports_a_newly_added_operator_route_as_undeclared` registers a route behind the
+real `PlatformOperatorOnly` at runtime and asserts the census then reports it undeclared, restoring
+the route collection in a `finally` — a leaked route would redden the census above in whichever
+order PHPUnit happened to run the two, which is a harness defect that reads as a real finding.
+
+**One blind spot of keying on the handler is closed rather than stated:** every closure route
+reports its action name as the single string `Closure`, so a third closure on the operator surface
+would inherit the existing disposition and land silently. There are two (the `zid` diagnostics) and
+the count is pinned.
+
+**`route_dispositions` changes no behaviour.** Nothing reads it but those tests — the same standing
+as `proposed_actions`. In particular the `owner_decision` entries are **not** added to
+`proposed_actions`: that list is this workstream's own proposal, and extending it would be this
+slice deciding what the owner is asked, which section 5 exists to avoid. They are classified rather
+than silent, which is the whole point of enumerating the safe set.
+
+### 4.3 — what was verified on 2026-11-30, and what the verification found
+
+The slice that added `DeletePlanExecutor` and the crash transition was **committed unverified** (its
+own commit message says so: terminated by a rate limit, no gates run, no mutation battery). It has
+now been run:
+
+| gate | result |
+|---|---|
+| `OperatorPlanDeletionApprovalTest` | **22 passed, 1852 assertions** (16 on first run before this completion, all green) |
+| `OperatorTwoPersonApprovalTest` | **25 passed, 180 assertions** |
+| `tests/Unit/Security` + `TranslationFileIntegrityTest` | **271 passed, 1 skipped** |
+| `tests/Feature/Saas` | **238 passed** |
+| `PlatformOperatorOnlyPrincipalTest`, `HostUtilityCensusPopulationTest` | **passed** |
+| `mutate-iam003.py` | **30 mutations, 30 CAUGHT, 0 survived** |
+
+**Two harness lessons were produced by the mutation run itself**, and both were reported by
+`mutate.py`'s own guard as *"anchor x0 — NOT APPLIED, proves nothing"* rather than as survivors,
+which is exactly what that guard exists for: a Python literal collapses the **doubled** backslash a
+PHP single-quoted class name carries on disk, so two config mutations anchored on nothing; and the
+mutation list's docstring described a mutation 22 that the list did carry — the mismatch was in the
+reading, not the file.
 
 ### `IAM-002` / `IAM-004` — the operator's sessions
 
@@ -394,6 +478,28 @@ specific delegation"* the owner's F206 decision asks for.
    **unchanged** from before this slice (the exception propagated then too, and the row was left
    unrecorded either way), so this is an unimproved corner and not a regression. Named here so the
    next person decides it on purpose.
+
+13. **THE INVERTED CENSUS HAS ONE BLIND SPOT AND IT IS NOT CLOSEABLE BY SPELLING.** A
+   handler-gated operator route with a **read** verb that is nevertheless destructive is in
+   neither of section 4.2's two censuses. `PlanController::refund()` is exactly that shape and is
+   caught only because it also carries `PlatformOperatorOnly`; one in the ordinary `auth` group
+   would not be. What closes it for the single effect this family governs is the **effect**-side
+   ratchet `…::test_the_only_plan_deleter_in_the_application_is_the_governed_handler`, and the
+   honest statement is that no equivalent ratchet exists for any other model.
+14. **THE CENSUS NOW PUTS SIX HANDLERS IN FRONT OF THE OWNER THAT SECTION 5 DID NOT.** Four are
+   `owner_decision` (`PlatformFeatureControlController@state` and `@target`,
+   `PaymentController@handlePaymeraTrigger`, `StoreController@changeStore`) plus the two wallet
+   doors; one resolves `module.disable` to `ModuleController@enable`. None is wired, none is added
+   to `proposed_actions`, and nothing about any of them behaves differently — the change is that
+   they are classified instead of unlisted. `@state` and `@target` must be answered **together**:
+   narrowing a feature's audience reaches the same withdrawal as disabling it, so governing one
+   alone leaves the other open, which is the section 4.1a defect in a second family.
+15. **`StoreController::destroy()` ALWAYS REFUSES TODAY**, measured while classifying it: its own
+   docblock records that a store owner always owns a store, so the `store.delete` proposal in
+   section 5 is about a door that currently answers nothing. The disposition still names it
+   `proposed` rather than `safe`, because the guard is stated there as a *limitation held under an
+   owner instruction* and not as a decision that deletion is unnecessary — a later repair would
+   reopen it.
 
 ---
 

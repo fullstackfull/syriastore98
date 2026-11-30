@@ -643,6 +643,615 @@ class OperatorPlanDeletionApprovalTest extends SecurityTestCase
         $this->assertTrue($this->planExists($plan->id), 'a Customer deleted a platform subscription plan.');
     }
 
+
+
+
+    /**
+     * **A `plan.delete` ROW RENDERS, TRANSLATED, IN BOTH DIRECTIONS.**
+     *
+     * `OperatorPlatformScreensAreBilingualTest` renders this screen with an EMPTY queue, so it
+     * proves the chrome and the empty state and nothing about a row. A row is where a new action
+     * key can leak: `approvals.blade.php` prints `__(TwoPersonApproval::labelFor($action))`, and
+     * `__()` returns its KEY when nothing is declared — so a missing catalogue entry renders the
+     * English label on the Arabic page and nothing goes red anywhere else.
+     *
+     * BOTH DIRECTIONS, AND THE ENGLISH MARKER IS ASSERTED ABSENT FROM THE ARABIC PAGE, which is
+     * the only assertion that can tell a translated row from an untranslated one — `dir="rtl"`
+     * is true of an Arabic page that printed nothing but English.
+     *
+     * WHAT THIS DOES **NOT** COVER, so it is not read as more than it is: the visual half.
+     * Section 7 of `docs/development/phase-6/PHASE-06-IAM-FAMILY.md` records that this screen has
+     * not been looked at by a person in Arabic or in dark mode and that `GAP-378` measures it
+     * overflowing sideways at phone width. This slice touches no Blade file, so none of that is
+     * changed by it and none of it is closed here.
+     */
+    #[Test]
+    public function test_a_pending_plan_deletion_renders_translated_in_both_directions(): void
+    {
+        $this->enforce();
+
+        $english = 'Delete a subscription plan';
+        $arabic = 'حذف باقة اشتراك';
+
+        $this->assertSame(
+            $arabic,
+            __($english, [], 'ar'),
+            'premise: the label this screen prints is declared in resources/lang/ar.json. Without '
+            . 'this the case below would assert the absence of a string that is absent for the '
+            . 'wrong reason.'
+        );
+
+        foreach (['en' => $english, 'ar' => $arabic] as $language => $expected) {
+            $requester = $this->makePlatformAdmin(['language' => $language]);
+            $plan = $this->deletablePlan();
+
+            $this->requestDeletion($requester, $plan);
+
+            $viewer = $this->makePlatformAdmin(['language' => $language]);
+
+            $body = $this->actingAs($viewer)
+                ->get(route('platform.approvals.index'))
+                ->assertOk()
+                ->getContent();
+
+            $this->assertStringContainsString('lang="' . $language . '"', $body);
+            $this->assertStringContainsString(
+                $language === 'ar' ? 'dir="rtl"' : 'dir="ltr"',
+                $body,
+                'the approvals screen did not render in the direction the viewer\'s language asks for.'
+            );
+
+            $this->assertStringContainsString(
+                $expected,
+                $body,
+                "the pending plan.delete row did not print its label in {$language}."
+            );
+
+            /*
+             * THE KEY IS *NOT* ASSERTED ABSENT FROM THE PAGE, and the first draft of this case
+             * did assert that and was WRONG. `approvals.blade.php`'s configuration panel prints
+             * a `<code>` per governed action key on purpose, so `plan.delete` appears there on
+             * every render. The property that matters is that `labelFor()` did not FALL BACK to
+             * the key where the label goes, and the premise below is the honest way to say it:
+             * `__()` returns its argument unchanged, so a label equal to the key is exactly what
+             * a missing `actions` entry renders.
+             */
+            $this->assertNotSame(
+                'plan.delete',
+                TwoPersonApproval::labelFor('plan.delete'),
+                'labelFor() answered the raw key, which this screen prints where a label goes.'
+            );
+
+            if ($language === 'ar') {
+                $this->assertStringNotContainsString(
+                    $english,
+                    $body,
+                    'the Arabic page printed the ENGLISH label for a plan deletion, so the row is '
+                    . 'untranslated however right-to-left the chrome around it is.'
+                );
+            }
+        }
+    }
+
+    // ────────────────────────────────────────────────────────────────────────────────────────
+    //  A FORGED ROW, AND A REPLAYED ONE.
+    // ────────────────────────────────────────────────────────────────────────────────────────
+
+    /**
+     * **A ROW WRITTEN STRAIGHT INTO THE TABLE CANNOT BE TURNED INTO A DELETION.**
+     *
+     * The realistic forgery is not a crafted payload — writing one needs database access, and
+     * CLAUDE.md records that an attacker holding that has already won — it is a row whose
+     * `action` the configuration does not carry. That happens without an attacker: a renamed
+     * action key leaves every row recorded under the old name behind it, and `approve()` reaches
+     * `executorFor()` on a string nothing maps.
+     *
+     * THE REFUSAL IS KEYED ON ITS REASON, and the row is asserted STILL PENDING. Both matter for
+     * the reason the brief names: a gateless `approve()` that fell through to no executor would
+     * also "do nothing", and so would one that crashed. Only the reason distinguishes them — and
+     * a row left `approved` with nothing done is the measured defect of section 4.1b, in a second
+     * place.
+     */
+    #[Test]
+    public function test_a_forged_row_naming_an_action_the_config_does_not_carry_deletes_nothing(): void
+    {
+        $this->enforce();
+
+        $requester = $this->makePlatformAdmin();
+        $approver = $this->makePlatformAdmin();
+        $plan = $this->deletablePlan();
+
+        $forged = OperatorActionApproval::create([
+            'action' => 'plan.destroy',
+            'payload' => ['plan_id' => (int) $plan->id],
+            'fingerprint' => str_repeat('f', 40),
+            'state' => OperatorActionApproval::STATE_PENDING,
+            'requested_by' => $requester->id,
+        ]);
+
+        $this->assertNull(
+            TwoPersonApproval::executorFor('plan.destroy'),
+            'premise: `plan.destroy` is not a configured action. `plan.delete` is the key, and '
+            . 'this case exists because the handler is named `destroy`, so the wrong spelling is '
+            . 'the one a reader reaches for.'
+        );
+
+        $result = TwoPersonApproval::approve($forged, $approver);
+
+        $this->assertFalse($result->effectExists());
+        $this->assertSame(
+            TwoPersonApproval::REASON_NO_EXECUTOR,
+            $result->reason,
+            'the refusal does not name why. "Nothing happened" is also what a crash, a stale row '
+            . 'and a missing gate produce, so the reason is the only assertion that distinguishes '
+            . 'a control from an accident.'
+        );
+        $this->assertTrue($this->planExists($plan->id), 'a forged row deleted a platform plan.');
+
+        $row = DB::table('operator_action_approvals')->where('id', $forged->id)->first();
+
+        $this->assertSame(
+            OperatorActionApproval::STATE_PENDING,
+            $row->state,
+            'the row was taken out of `pending` for an action that was never performed, so it can '
+            . 'now be neither retried nor rejected — the shape of the defect in section 4.1b of '
+            . 'docs/development/phase-6/PHASE-06-IAM-FAMILY.md.'
+        );
+        $this->assertNull($row->approved_by, 'an approver was recorded for an action nobody performed.');
+    }
+
+    /**
+     * **AN APPROVAL CANNOT BE REPLAYED ONTO A SECOND PLAN.**
+     *
+     * `approving_twice_executes_once` drives the disable door, where the effect is idempotent — a
+     * column written twice is the same column. Deletion is not: a replay that executed again
+     * would destroy whatever row the payload now names, and `plans.id` is an auto-increment that
+     * a fresh insert can reach.
+     *
+     * So this drives the whole sequence: approve, the plan is gone, a NEW plan is created, and
+     * the SAME row is approved again over HTTP. The refusal is keyed on `REASON_NOT_PENDING` —
+     * the second approval is settled by the conditional `UPDATE ... WHERE state = 'pending'` at
+     * the engine, not by a PHP read that a concurrent request could overtake.
+     */
+    #[Test]
+    public function test_an_approved_deletion_cannot_be_replayed_onto_another_plan(): void
+    {
+        $this->enforce();
+
+        $requester = $this->makePlatformAdmin();
+        $approver = $this->makePlatformAdmin();
+        $plan = $this->deletablePlan();
+
+        $approval = $this->requestDeletion($requester, $plan);
+
+        $this->assertTrue(TwoPersonApproval::approve($approval, $approver)->effectExists());
+        $this->assertFalse($this->planExists($plan->id), 'premise: the approved deletion happened.');
+
+        $second = $this->deletablePlan();
+
+        $replay = TwoPersonApproval::approve($approval->fresh(), $approver);
+
+        $this->assertFalse($replay->effectExists());
+        $this->assertSame(
+            TwoPersonApproval::REASON_NOT_PENDING,
+            $replay->reason,
+            'a decided approval was re-approved without the refusal naming the state. Deletion is '
+            . 'not idempotent, so a replay that executed would destroy whichever plan the payload '
+            . 'now resolves to.'
+        );
+        $this->assertTrue(
+            $this->planExists($second->id),
+            'replaying a decided approval deleted a plan created AFTER the approval was granted.'
+        );
+
+        /*
+         * AND OVER HTTP, because the direct call cannot see the controller's own state read. The
+         * screen offers the button from `recentlyDecided()`, so a stale page really can POST a
+         * second approve — this is the request that page would send.
+         */
+        $answer = $this->actingAs($approver)
+            ->post(route('platform.approvals.approve', $approval->id));
+
+        $answer->assertRedirect();
+        $this->assertNull(
+            $answer->getSession()->get('success'),
+            'the approvals screen reported a success for an approval that had already been decided.'
+        );
+        $this->assertTrue(
+            $this->planExists($second->id),
+            'replaying the approval over HTTP deleted a plan created after the approval.'
+        );
+    }
+
+    // ────────────────────────────────────────────────────────────────────────────────────────
+    //  THE CENSUS, INVERTED: EVERY OPERATOR-REACHABLE HANDLER CARRIES A DISPOSITION.
+    // ────────────────────────────────────────────────────────────────────────────────────────
+
+    /**
+     * **A NEW OPERATOR-DESTRUCTIVE ROUTE CANNOT LAND OUTSIDE THE CONFIG SILENTLY.**
+     *
+     * `config/operator_approvals.php`'s `actions` and `proposed_actions` are both lists of
+     * DANGEROUS things, and CLAUDE.md records what that shape is always worth here: a list of
+     * dangerous spellings is short by the one nobody thought of. It was twice, and neither miss is
+     * an argument — both are measured. `plan.delete` was the first (the family document's section
+     * 4.1a: the census read the operator SURFACE and `PlanController::destroy()` is in the
+     * ordinary `auth` group). `StoreController::changeStore()` is the second and is still outside
+     * `proposed_actions` today, although its own docblock calls it *"THE SECOND WAY INTO A
+     * MERCHANT'S TENANT"* and `operator.impersonate` cites only `LoginWithAdmin()`. THIS CENSUS
+     * FOUND IT.
+     *
+     * So the config now enumerates the SAFE set, and this asserts set equality in BOTH
+     * directions. A handler with no disposition fails; a disposition naming a handler that is no
+     * longer operator-reachable fails too, because a classification about a route that has moved
+     * is worse than none — it reads as cover.
+     *
+     * THE INPUT IS THE UNION OF TWO CENSUSES, because either alone has the blind spot that
+     * produced a finding, and NEITHER filters on the HTTP verb: `PlanController::refund()` is a
+     * **GET** that marks a plan order refunded and downgrades an arbitrary merchant, so a
+     * write-verb filter is the same mistake one layer down.
+     *
+     * COMMENTS ARE STRIPPED WITH THE TOKENIZER, not a regex, so a docblock that merely discusses
+     * `isOperator` is not a match — this file's own prose would otherwise enrol half the
+     * application.
+     */
+    #[Test]
+    public function test_every_operator_reachable_handler_carries_a_disposition(): void
+    {
+        $gated = $this->gatedOperatorHandlers();
+        $handlerGated = $this->handlerGatedOperatorWriteHandlers();
+
+        /*
+         * THE CENSUS IS NOT ALLOWED TO FIND NOTHING. CLAUDE.md's skill records censuses passing
+         * because they measured an empty set — a changed middleware spelling, or a reflection
+         * failure swallowed per route, would make both of these zero and every assertion below
+         * vacuously true. The sizes are MEASURED, so they are a premise and not a target.
+         */
+        $this->assertSame(56, count($gated),
+            'the count of distinct handlers behind `PlatformOperatorOnly` has changed. That is not '
+            . 'a defect by itself, but re-measure it here and classify any new handler in '
+            . '`config/operator_approvals.php`\'s `route_dispositions`.');
+        $this->assertSame(36, count($handlerGated),
+            'the count of non-gated write routes whose handler tests `isOperator` has changed. '
+            . 'This is the census that found `plan.destroy`, the two wallet doors and the real '
+            . 'handler behind `module.disable`; re-measure and classify each new one.');
+
+        /*
+         * THE ONE BLIND SPOT OF KEYING ON THE HANDLER NAME, CLOSED RATHER THAN STATED. Every
+         * closure route reports its action name as the single string `Closure`, so a THIRD
+         * closure on the operator surface would collapse into the existing entry and land
+         * silently — the exact failure this whole test exists to stop. There are two (the `zid`
+         * diagnostics), so the number is pinned.
+         */
+        $this->assertSame(2, $this->gatedClosureRouteCount(),
+            'a closure route was added to or removed from the operator surface. Every closure '
+            . 'reports the action name `Closure`, so a new one would inherit the existing '
+            . 'disposition and never be classified. Give it a controller method, or pin the new '
+            . 'count here only after reading what the closure does.');
+
+        $reachable = array_values(array_unique(array_merge($gated, $handlerGated)));
+        sort($reachable);
+
+        $classified = $this->classifiedHandlers();
+
+        $undeclared = array_values(array_diff($reachable, $classified));
+        sort($undeclared);
+
+        $this->assertSame([], $undeclared,
+            "These handlers are reachable by the platform operator and carry no disposition in "
+            . "config/operator_approvals.php's `route_dispositions`:\n  "
+            . implode("\n  ", $undeclared)
+            . "\n\nClassify each one. `safe` means ONE operator may do it alone and the value "
+            . 'says why it is neither the withdrawal of a product every merchant buys nor '
+            . 'irreversible — the two criteria `plan.disable` and `plan.delete` were chosen on. '
+            . '`proposed` names a key of `proposed_actions`. `owner_decision` is for a real danger '
+            . "whose governance is another family's or the owner's question, with the reason "
+            . 'naming whose. If it IS this mechanism\'s danger, wire it: an `actions` entry, an '
+            . 'executor, and a `RequiresTwoPersonApproval::GOVERNED` door.');
+
+        $stale = array_values(array_diff($classified, $reachable));
+        sort($stale);
+
+        $this->assertSame([], $stale,
+            "These handlers carry a disposition but are no longer reachable by the operator:\n  "
+            . implode("\n  ", $stale)
+            . "\n\nA classification about a route that has moved is worse than none, because it "
+            . 'reads as cover for a surface nobody has looked at. Delete the entry, or point it at '
+            . 'the handler the route now uses.');
+    }
+
+    /**
+     * THE DISPOSITIONS THEMSELVES ARE WELL FORMED, which the set equality above cannot see.
+     *
+     * Three ways the map can be internally wrong while matching the route table exactly: a
+     * handler classified twice (the two reasons then disagree and a reader believes whichever
+     * they find first); a `proposed` entry naming a `proposed_actions` key that has been renamed
+     * (the proposal is then about nothing); and a handler that is BOTH governed and dispositioned
+     * (two statements of the same fact, which is the drift this map was written to avoid — so
+     * `governed` is computed from the door map and must not be repeated here).
+     */
+    #[Test]
+    public function test_premise_the_dispositions_are_well_formed_and_do_not_restate_the_governed_set(): void
+    {
+        $map = config('operator_approvals.route_dispositions');
+
+        $this->assertSame(
+            ['proposed', 'owner_decision', 'safe'],
+            array_keys($map),
+            'the disposition buckets have changed. Each is asserted by name below and in the '
+            . 'census, so a new bucket is invisible to both until it is named here.'
+        );
+
+        $all = array_merge(...array_values(array_map('array_keys', $map)));
+
+        $this->assertSame(
+            count($all),
+            count(array_unique($all)),
+            'a handler carries two dispositions: '
+            . implode(', ', array_keys(array_filter(array_count_values($all), fn ($n) => $n > 1)))
+        );
+
+        foreach ($map as $bucket => $entries) {
+            foreach ($entries as $handler => $reason) {
+                $this->assertNotSame('', trim((string) $reason),
+                    "{$bucket}'s entry for {$handler} carries an empty reason. The reason is the "
+                    . 'whole value of enumerating the safe set — "safe" with no argument is the '
+                    . 'same claim the dangerous-spellings list made.');
+            }
+        }
+
+        $proposedActions = config('operator_approvals.proposed_actions');
+
+        foreach ($map['proposed'] as $handler => $actionKey) {
+            $this->assertArrayHasKey($actionKey, $proposedActions,
+                "`route_dispositions.proposed` says {$handler} awaits the owner as "
+                . "`{$actionKey}`, which is not a key of `proposed_actions`. A proposal that has "
+                . 'been renamed out from under its route is a proposal about nothing.');
+        }
+
+        $governed = (new \ReflectionClass(\App\Http\Middleware\RequiresTwoPersonApproval::class))
+            ->getConstant('GOVERNED');
+
+        foreach (array_keys($governed) as $handler) {
+            $this->assertNotContains($handler, $all,
+                "{$handler} is a GOVERNED door and also carries a disposition. The governed set "
+                . 'has one statement — the door map — and the census reads it from there, so a '
+                . 'second copy here can only drift.');
+        }
+    }
+
+    /**
+     * **THE RATCHET ACTUALLY FIRES ON A NEW ROUTE**, proved by adding one rather than by reading
+     * the assertion.
+     *
+     * A census that passes today proves only that today's set matches. The property that matters
+     * is the one the brief names — *"check whether a new operator-destructive route lands outside
+     * the config silently"* — and the only honest way to check it is to land one. A route is
+     * registered at runtime with the real `PlatformOperatorOnly`, and the census must then report
+     * it undeclared.
+     *
+     * THE ROUTE IS NEVER CALLED. Nothing is dispatched to it; it exists in the route table for
+     * the length of this case, which is all the census reads. `RefreshDatabase` does not restore
+     * the router, so the collection is restored by hand in a `finally` — a leaked route would
+     * make the census above fail in whichever ORDER PHPUnit happened to run them, which is the
+     * shape of a harness defect that reads as a real finding.
+     */
+    #[Test]
+    public function test_the_census_reports_a_newly_added_operator_route_as_undeclared(): void
+    {
+        $before = \Illuminate\Support\Facades\Route::getRoutes();
+
+        $this->assertNotContains(
+            'App\Http\Controllers\PlanController@edit',
+            $this->gatedOperatorHandlers(),
+            'premise: the handler this case introduces is not already on the operator surface.'
+        );
+
+        try {
+            \Illuminate\Support\Facades\Route::post('probe/iam003-undeclared-operator-route', [
+                PlanController::class, 'edit',
+            ])->middleware(\App\Http\Middleware\PlatformOperatorOnly::class);
+
+            \Illuminate\Support\Facades\Route::getRoutes()->refreshActionLookups();
+
+            $gated = $this->gatedOperatorHandlers();
+
+            $this->assertContains(
+                'App\Http\Controllers\PlanController@edit',
+                $gated,
+                'premise: the census reads the route that was just added. If it does not, every '
+                . 'assertion in this file about the census is measuring a stale route table.'
+            );
+
+            $undeclared = array_diff(
+                array_unique(array_merge($gated, $this->handlerGatedOperatorWriteHandlers())),
+                $this->classifiedHandlers()
+            );
+
+            $this->assertSame(
+                ['App\Http\Controllers\PlanController@edit'],
+                array_values($undeclared),
+                'A new route behind `PlatformOperatorOnly` did NOT make the census report it as '
+                . 'undeclared, so an operator-destructive route can still land outside '
+                . 'config/operator_approvals.php without anything going red. That is the defect '
+                . 'the inverted census exists to prevent, and this case is the only proof of it '
+                . 'that does not consist of reading the assertion.'
+            );
+        } finally {
+            \Illuminate\Support\Facades\Route::setRoutes($before);
+        }
+    }
+
+    /** @return list<string> distinct handler names of every route carrying `PlatformOperatorOnly` */
+    private function gatedOperatorHandlers(): array
+    {
+        $handlers = [];
+
+        foreach (\Illuminate\Support\Facades\Route::getRoutes() as $route) {
+            if ($this->carriesTheOperatorGate($route)) {
+                $handlers[ltrim((string) $route->getActionName(), '\\')] = true;
+            }
+        }
+
+        return array_keys($handlers);
+    }
+
+    private function gatedClosureRouteCount(): int
+    {
+        $count = 0;
+
+        foreach (\Illuminate\Support\Facades\Route::getRoutes() as $route) {
+            if ($this->carriesTheOperatorGate($route)
+                && ltrim((string) $route->getActionName(), '\\') === 'Closure') {
+                $count++;
+            }
+        }
+
+        return $count;
+    }
+
+    private function carriesTheOperatorGate(\Illuminate\Routing\Route $route): bool
+    {
+        foreach (array_filter($route->middleware(), 'is_string') as $middleware) {
+            if (str_contains($middleware, 'PlatformOperatorOnly')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * THE CENSUS THAT WOULD HAVE FOUND `plan.destroy`: a WRITE route with no route-level operator
+     * gate whose handler asks the operator question itself.
+     *
+     * `isOperator` AND the inline string comparison, because CLAUDE.md records that
+     * `strtolower(trim((string) $user->type)) === 'super admin'` is the other spelling of the same
+     * test and `CustomerController` uses it — a census reading only the helper name would miss
+     * every handler written the long way.
+     *
+     * @return list<string>
+     */
+    private function handlerGatedOperatorWriteHandlers(): array
+    {
+        $handlers = [];
+
+        foreach (\Illuminate\Support\Facades\Route::getRoutes() as $route) {
+            if ($this->carriesTheOperatorGate($route)) {
+                continue;
+            }
+
+            $verbs = array_diff($route->methods(), ['HEAD', 'OPTIONS']);
+
+            if (! array_intersect($verbs, ['POST', 'PUT', 'PATCH', 'DELETE'])) {
+                continue;
+            }
+
+            $action = ltrim((string) $route->getActionName(), '\\');
+
+            if (! str_contains($action, '@')) {
+                continue;
+            }
+
+            [$class, $method] = explode('@', $action, 2);
+
+            $code = $this->methodCodeWithoutComments($class, $method);
+
+            if ($code === null) {
+                continue;
+            }
+
+            if (str_contains($code, 'isOperator') || str_contains($code, "'super admin'")) {
+                $handlers[$action] = true;
+            }
+        }
+
+        return array_keys($handlers);
+    }
+
+    /**
+     * One method's source with every comment removed, via `token_get_all` rather than a pattern.
+     *
+     * A regex over `/* ... *\/` is what this project's own comment censuses started with and it
+     * is wrong in both directions: it eats a `*\/` inside a string literal and it misses a `#`
+     * comment. The tokenizer needs a parsable fragment, so the body is wrapped in `<?php` and a
+     * class, and a method it cannot read returns null rather than an empty string — an empty
+     * string would read as "this handler tests nothing".
+     */
+    private function methodCodeWithoutComments(string $class, string $method): ?string
+    {
+        try {
+            $reflection = new \ReflectionMethod($class, $method);
+        } catch (\Throwable) {
+            return null;
+        }
+
+        $file = $reflection->getFileName();
+
+        if ($file === false || ! is_file($file)) {
+            return null;
+        }
+
+        $lines = file($file);
+
+        if ($lines === false) {
+            return null;
+        }
+
+        $body = implode('', array_slice(
+            $lines,
+            $reflection->getStartLine() - 1,
+            $reflection->getEndLine() - $reflection->getStartLine() + 1
+        ));
+
+        $tokens = @token_get_all("<?php class ProbeWrapper {\n" . $body . "\n}");
+
+        if ($tokens === []) {
+            return null;
+        }
+
+        $code = '';
+
+        foreach ($tokens as $token) {
+            if (is_array($token)) {
+                if ($token[0] === T_COMMENT || $token[0] === T_DOC_COMMENT) {
+                    continue;
+                }
+
+                $code .= $token[1];
+
+                continue;
+            }
+
+            $code .= $token;
+        }
+
+        return $code;
+    }
+
+    /**
+     * Every handler whose disposition is RECORDED SOMEWHERE -- the config's three buckets, plus
+     * the governed set, which is computed from `RequiresTwoPersonApproval::GOVERNED` and is
+     * deliberately not repeated in the config. A wired door is the strongest disposition there
+     * is: the action cannot complete on one person's authority at all.
+     *
+     * @return list<string>
+     */
+    private function classifiedHandlers(): array
+    {
+        $map = config('operator_approvals.route_dispositions', []);
+
+        $governed = (new \ReflectionClass(\App\Http\Middleware\RequiresTwoPersonApproval::class))
+            ->getConstant('GOVERNED');
+
+        $handlers = array_merge(
+            array_keys($governed),
+            ...array_values(array_map('array_keys', $map))
+        );
+        sort($handlers);
+
+        return $handlers;
+    }
+
     // ────────────────────────────────────────────────────────────────────────────────────────
     //  FIXTURES
     // ────────────────────────────────────────────────────────────────────────────────────────
