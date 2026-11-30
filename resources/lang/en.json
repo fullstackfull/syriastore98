@@ -5451,5 +5451,15 @@
     "Undo picking": "Undo picking",
     "Picked from": "Picked from",
     "Recorded with the pick, so you can see which warehouse the parcel came from.": "Recorded with the pick, so you can see which warehouse the parcel came from.",
-    "You do not have permission to change this order's fulfilment stage.": "You do not have permission to change this order's fulfilment stage."
+    "You do not have permission to change this order's fulfilment stage.": "You do not have permission to change this order's fulfilment stage.",
+    "Search icons...": "Search icons...",
+    "Current icon": "Current icon",
+    "Remove this item": "Remove this item",
+    "Select Date": "Select Date",
+    "No themes available": "No themes available",
+    "No storefront theme is installed for your plan yet. Contact support if you expected one here.": "No storefront theme is installed for your plan yet. Contact support if you expected one here.",
+    ":theme storefront preview": ":theme storefront preview",
+    "Live on your storefront": "Live on your storefront",
+    "No editable pages": "No editable pages",
+    "This theme declares no page settings, so there is nothing to customize here.": "This theme declares no page settings, so there is nothing to customize here."
 }

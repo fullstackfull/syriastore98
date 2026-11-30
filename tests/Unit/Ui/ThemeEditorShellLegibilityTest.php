@@ -72,6 +72,7 @@ final class ThemeEditorShellLegibilityTest extends TestCase
     private const INDEX = 'resources/views/theme_customize/index.blade.php';
     private const PAGES = 'resources/views/theme_customize/pages.blade.php';
     private const DS_SHEET = 'public/css/store-syria-ds.css';
+    private const EDITOR_SHEET = 'public/css/store-syria-theme-editor.css';
 
     /** Every view of the shell, so a new offender in any of them fails this file. */
     private const SHELL = [self::INDEX, self::PAGES, self::CUSTOMIZE, self::ORDER, self::VERSION_PANEL];
@@ -235,15 +236,22 @@ final class ThemeEditorShellLegibilityTest extends TestCase
          * FIVE, NOT FOUR, AND THE FIFTH WAS FOUND BY THE ACROSS-ALL-VIEWS ASSERTION RATHER THAN BY
          * THE CAPTURE. The capture grouped `button.btn.btn-primary` x4 and
          * `button.btn.btn-sm.btn-primary` x4 across the four screens it drove;
-         * `index.blade.php:32` carries one more on an `<a>`, and this test's sibling --
+         * `index.blade.php` carries one more on an `<a>`, and this test's sibling --
          * "no host primary fill survives ANYWHERE in the shell" -- failed at 1 after every
          * measured finding was closed. That is the census doing its job: a defect inside a
          * collapsed panel, an absent repeater or a per-theme card is just as broken and invisible,
          * which is how this surface reached GAP-113 with zero rendered evidence at all.
+         *
+         * `customize` WENT FROM 2 TO 1 WITH `P03-B-02`, AND THAT IS A REPAIR RATHER THAN A
+         * REGRESSION. The settings card carried a submit labelled `Save` in its header AND an
+         * identical one in its footer, both posting `#setting-form`: a screen-reader user heard
+         * "Save, button" twice with nothing to tell them apart.
+         * `ThemeEditorShellDesignSystemTest::test_the_section_editor_offers_one_save_and_not_two`
+         * is what holds that, so lowering this number cannot quietly delete the remaining one.
          */
         foreach ([
             self::INDEX => 1,
-            self::CUSTOMIZE => 2,
+            self::CUSTOMIZE => 1,
             self::ORDER => 1,
             self::VERSION_PANEL => 1,
         ] as $view => $expected) {
@@ -302,39 +310,57 @@ final class ThemeEditorShellLegibilityTest extends TestCase
             'the Preview draft link still carries the host outline button, measured at 3.04:1 '
             . '(rgb(108,117,125) on rgb(41,42,51)) in dark.'
         );
-        $this->assertSame(1, substr_count($panel, 'ss-btn--secondary'));
+        /*
+         * TWO NOW, NOT ONE. `P03-B-02` converted `Save as draft` as well -- see the next test,
+         * whose exclusion was re-read rather than deleted -- so this count moved with it. Kept as
+         * an EXACT count rather than relaxed to `assertStringContainsString`, because the reason
+         * for the exact count is unchanged: an assertion that merely finds the repaired shape
+         * somewhere passes while a reverted sibling sits beside it.
+         */
+        $this->assertSame(2, substr_count($panel, 'ss-btn--secondary'));
     }
 
-    public function test_the_save_as_draft_button_is_deliberately_left_on_the_host(): void
+    public function test_the_save_as_draft_exclusion_was_re_read_and_then_lifted(): void
     {
         /*
-         * A NEGATIVE RESULT, ASSERTED SO IT CANNOT QUIETLY BECOME A REPAIR SOMEBODY TAKES CREDIT
-         * FOR -- and it sits one element away from one that WAS repaired, which is exactly when a
-         * later reader "tidies" it.
+         * THIS TEST USED TO ASSERT THE OPPOSITE, AND ITS OWN FAILURE MESSAGE IS WHY IT CHANGED:
+         * *"a conversion here closes no measured failure and this exclusion must be RE-READ rather
+         * than deleted."* Re-read, with both reasons kept rather than overwritten.
          *
-         * `btn-sm btn-outline-primary` MEASURES 6.42:1 light and 4.65:1 dark against a 4.5:1
-         * floor, so it passes in both and was not among the 14 findings. It is left alone for the
-         * same reason GAP-179 left the included-feature icons at 4.65:1: converting an element no
-         * run has measured as failing is how 23 of that slice's 30 conversions ended up with no
-         * measured proof.
+         * WHAT THE EXCLUSION SAID, AND IT WAS RIGHT FOR ITS SLICE. `btn-sm btn-outline-primary`
+         * measures 6.42:1 light and 4.65:1 dark against a 4.5:1 floor -- a pass in both -- so it
+         * was not among `GAP-113`'s 14 findings. A CONTRAST slice that converts an element no run
+         * has measured as failing produces the outcome `GAP-179` recorded: 23 of 30 conversions
+         * with no measured proof, and one byte-identical capture from a `display:none` block.
          *
-         * THE DARK MARGIN IS 0.15 AND THAT IS WORTH SAYING OUT LOUD rather than recording a pass.
-         * It is the host's `--theme-color` on the dark card; anything that darkens that card or
-         * re-points the brand token takes it below AA, and nothing here would notice. Recorded for
-         * the same palette conversation as GAP-269.
+         * WHY THE ANSWER IS DIFFERENT FOR `P03-B-02`. That row is not about a ratio. It asks for
+         * *"the editor shell ... rebuilt on the Store Syria Design System"*, and the shell is now
+         * converted in all five views -- so this button was the one host control left in a row
+         * with two design-system ones beside it. That is the SAME trade the badge decision took in
+         * the other direction three elements away: *"converting one of three would be a worse
+         * screen than the one with the defect."* Leaving one of three here is that worse screen.
+         *
+         * AND THE 0.15 DARK MARGIN GOES WITH IT, which the old note flagged as a standing hazard:
+         * 4.65:1 is the host's `--theme-color` on the dark card, and anything that darkens that
+         * card or re-points the brand token takes it under AA with nothing to notice.
+         * `.ss-btn--secondary` is solved against both surfaces.
          */
         $panel = $this->blade(self::VERSION_PANEL);
 
         $this->assertSame(
-            1,
+            0,
             substr_count($panel, 'btn-outline-primary'),
-            'the Save as draft button has been converted. It measured 6.42:1 light / 4.65:1 dark '
-            . '-- a PASS in both -- so a conversion here closes no measured failure and this '
-            . 'exclusion must be re-read rather than deleted.'
+            'the host outline button is back on Save as draft.'
+        );
+
+        $this->assertMatchesRegularExpression(
+            '/<button[^>]*ss-btn--secondary[^>]*\n?[^>]*form="setting-form"/s',
+            $panel,
+            'Save as draft no longer carries the design-system secondary button.'
         );
     }
 
-    public function test_the_pushed_style_block_carries_no_light_only_literal(): void
+    public function test_the_four_rules_that_were_a_pushed_style_block_carry_no_light_only_literal(): void
     {
         /*
          * THE PART A CAPTURE CANNOT SEE. `.icon-item:hover` is a hover state inside a dropdown that
@@ -343,35 +369,65 @@ final class ThemeEditorShellLegibilityTest extends TestCase
          * either. What IS claimed is that a hard-coded light hex in a server-side dark theme is a
          * light surface in dark mode by construction, and the design system already owns the token
          * that answers in both.
+         *
+         * THE RULES MOVED WITH `P03-B-02`, FROM A `<style>` PUSHED BY THE VIEW INTO
+         * `public/css/store-syria-theme-editor.css`. A `<style>` in a view is re-sent on every
+         * render, cannot be cached, and is invisible to a token audit -- which is how its four
+         * light-only literals survived to be found by `GAP-098` rather than by a sheet-wide
+         * check. So this test follows them rather than being deleted, and now asserts BOTH ends:
+         * nothing literal is left in the view, and the rules really are in the sheet.
          */
-        $source = $this->blade(self::CUSTOMIZE);
-
-        if (! preg_match('/@push\(\'css\'\)(.*?)@endpush/s', $source, $m)) {
-            $this->fail(self::CUSTOMIZE . ' no longer pushes a css block; re-read this test.');
-        }
-
-        // SCOPED TO THE BLOCK. An assertion over the whole 42KB view would answer "does this
-        // string exist anywhere in the file", which is the census trap in its other form.
-        $block = (string) preg_replace('#/\*.*?\*/#s', '', $m[1]);
-
-        $this->assertSame(
-            [],
-            array_values(array_unique(preg_match_all('/#[0-9a-fA-F]{3,8}\b/', $block, $hex) ? $hex[0] : [])),
-            'the editor\'s pushed style block still hard-codes a colour. The admin theme is an '
-            . 'attribute the server sets, so a literal stays light in dark mode.'
-        );
+        $view = $this->blade(self::CUSTOMIZE);
 
         $this->assertSame(
             0,
-            preg_match_all('/rgba?\(\s*\d/', $block),
-            'the editor\'s pushed style block still hard-codes an rgb()/rgba() colour.'
+            substr_count($view, '<style'),
+            self::CUSTOMIZE . ' pushes a <style> block again.'
+        );
+        $this->assertStringContainsString(
+            'store-syria-theme-editor.css',
+            $view,
+            self::CUSTOMIZE . ' no longer links the sheet the rules moved to.'
         );
 
-        foreach (['--ss-surface-hover', '--ss-border'] as $token) {
+        /*
+         * SCOPED TO THE FOUR RULES, NOT TO THE WHOLE SHEET. An assertion over the file would
+         * answer "does this string exist anywhere in it", which is the census trap in its other
+         * form -- and the sheet has other blocks whose literals would satisfy or break it by
+         * accident. Each selector's own declaration body is read.
+         */
+        $sheet = (string) preg_replace('#/\*.*?\*/#s', '', $this->read(self::EDITOR_SHEET));
+
+        foreach ([
+            '.icon-dropdown' => '--ss-shadow-md',
+            '.icon-item:hover' => '--ss-surface-hover',
+            '.choose-files img' => '--ss-border',
+            '[data-repeater-item]' => '--ss-border',
+        ] as $selector => $token) {
+            $pattern = '/' . preg_quote($selector, '/') . '\s*\{([^}]*)\}/';
+
+            $this->assertSame(
+                1,
+                preg_match($pattern, $sheet, $m),
+                $selector . ' is not declared in the editor stylesheet, so the rule was deleted '
+                . 'rather than moved.'
+            );
+
+            $this->assertSame(
+                [],
+                array_values(array_unique(preg_match_all('/#[0-9a-fA-F]{3,8}\b/', $m[1], $hex) ? $hex[0] : [])),
+                $selector . ' hard-codes a colour again. The admin theme is an attribute the '
+                . 'server sets, so a literal stays light in dark mode.'
+            );
+            $this->assertSame(
+                0,
+                preg_match_all('/rgba?\(\s*\d/', $m[1]),
+                $selector . ' hard-codes an rgb()/rgba() colour again.'
+            );
             $this->assertStringContainsString(
                 'var(' . $token,
-                $block,
-                $token . ' is not used by the block, so the conversion is incomplete.'
+                $m[1],
+                $token . ' is not used by ' . $selector . ', so the conversion is incomplete.'
             );
         }
     }
