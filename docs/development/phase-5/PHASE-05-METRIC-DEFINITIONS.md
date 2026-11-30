@@ -220,10 +220,47 @@ legs read different columns (`store_wallet_transactions.currency_code` for refun
 `store_order_financials.currency_code` for collected payments), so re-spelling one column's currency
 splits them by construction.
 
-**So "NOT COMPARABLE" is not "DIVERGES", and `reconcile()` does not yet tell the two apart.** It
-reports a per-currency difference either way, which is investigable but labels a currency mismatch
-as a reconciliation defect. Separating the two states is **proposed and not implemented**; the
-underlying wallet-versus-display misalignment is held pending an owner decision.
+**So "NOT COMPARABLE" is not "DIVERGES", and `reconcile()` NOW TELLS THE TWO APART — implemented
+2026-11-30 (`P05-03`(e)).** Until then it reported a per-currency difference either way, which is
+investigable but labels a currency mismatch as a reconciliation defect. It now returns a three-way
+`state` — `agrees`, `diverges`, `not_comparable` — decided by comparing the two legs' sets of
+denominations BEFORE their amounts, because a per-currency difference between a USD leg and a EUR
+leg is arithmetic on two scales and means nothing. `comparable` and the two legs' `currencies` are
+returned beside it, and `agrees` is now true only in the agreeing state, so an incomparable pair can
+never read as a reconciliation that was performed.
+
+`for()` attaches `MetricCaveat::RECONCILIATION_DIVERGENCE` **only** for `diverges` and the new
+`RECONCILIATION_NOT_COMPARABLE` for `not_comparable`, so a figure whose cross-check could not run
+says so instead of saying nothing — and is not withheld as though it had been refuted.
+
+**NOTHING ABOUT THE FIGURE CHANGED, and that is the point:** the reported value is still the
+movement record, unaveraged and unconverted, and the divergence map is still computed the same way.
+A currency whose rows net to zero is not counted as a denomination (a credit and an equal debit in
+another currency carries no money, and reporting a store as incomparable over it would be the
+over-disclosure that trains a reader to ignore the label), and letter case is still not a currency
+(P5-R9 / FIN-SYM-3). The underlying wallet-versus-display misalignment is **unchanged and still held
+pending an owner decision** — this separates two states; it reconciles nothing.
+
+**HOW THE INCOMPARABLE STATE ARISES FROM RECORDS THE APPLICATION ITSELF WRITES, measured
+2026-11-30.** `P05-03`(e) reported it after a currency change through the admin API "which unlike
+the web door does not convert the wallet". **That mechanism is closed**:
+`Api\DashboardController`'s currency handler now goes through `App\Services\StoreCurrencyChange`,
+the same service the web screen uses, which converts the wallet and stamps its `currency_code`.
+**The state is still reachable by a route nothing can close**: the movement leg is stamped in the
+wallet's currency with a converted amount (`OrderFinancialService`), while
+`store_order_financials.currency_code` is written when the order is created and is never converted —
+`StoreCurrencyConversionService` converts products, the wallet's balances and pending undelivered
+COD orders, and touches neither `store_order_financials` nor `store_wallet_transactions`. So an
+order created before a currency change and settled after it leaves the two legs denominated
+differently, permanently. Converting the historical records is a rewrite of money records and is
+the owner's decision, not engineering's.
+
+**Verification test, for the separation.** `ReconciliationSeparatesNotComparableFromDivergingTest`
+(`tests/Feature/Metrics/ReconciliationSeparatesNotComparableFromDivergingTest.php`) — ten cases: the
+premise, agreement named rather than inferred, a real one-currency difference still reported as a
+divergence with its caveat, the straddling-currency-change order reported as not comparable, both
+legs' currencies reported, the defect caveat NOT attached to a currency mismatch, the figure
+unchanged, letter case, a zero-netting bucket, and another store's mismatch not reaching this one.
 
 **No shipped surface calls this metric today.** `NetFinancialReceipts` has no caller anywhere in
 `app/` — the only repository references outside the class are prose in docblocks. The
@@ -353,6 +390,16 @@ tile on `/analytics` does: outside the complete period it renders *Not available
 rather than a number, because a number under a "this cannot be trusted" sentence gets read as a
 number. **Campaign-redemption reporting over historical windows is still not supported.**
 
+**Verification test.** `P05-03`(a) recorded that this section named none although tests for it
+existed; these are the tests, named rather than written. `MetricLayerTest::test_coupon_redemption_over_an_all_time_window_is_never_authoritative`
+and `::test_coupon_redemption_inside_the_recorded_period_is_authoritative` — the per-window verdict
+in both directions. `CouponRedemptionCoverageTest` (10 cases) — the fully-recorded start date
+itself: a store with no discounted orders, one whose every discounted order is unrowed and can state
+nothing, the day-after rule, an order with two coupon rows counted once, an undated unrecorded order
+counted without moving the start, and another store's unrecorded redemptions not affecting this one.
+`MerchantAnalyticsFiguresTest::test_coupon_discounts_show_no_number_when_a_redemption_is_missing` —
+that the merchant-facing tile withholds the number rather than printing one under the caveat.
+
 ---
 
 ## 10. Shipping and tax
@@ -470,9 +517,22 @@ systematically reports a store as less loyal than it is. The `Repeat purchase` t
 &lt;date&gt;* when it is not, and nothing at all, with the reason, when the ledger can vouch for no
 period yet.
 
-**Not built, and not inferred:** cohort retention, churn, lifetime value, and
-new-vs-returning *trend*. The first three need either a subscription record or an assumption about
-what counts as churned; the plan invents neither.
+**Not built, and not inferred:** cohort retention, churn and new-vs-returning *trend*. Each needs
+either a subscription record or an assumption about what counts as churned; the plan invents neither.
+**This line also said "lifetime value" until 2026-11-30, and that is now wrong rather than cautious:**
+§15 defines what one customer is worth on §2's collected basis and on §6's retained basis, both
+computed by `CustomerLedgerMoney` and both on merchant surfaces. What remains unbuilt is a
+*predicted* lifetime value, which would need the churn assumption this paragraph refuses — and the
+repointing of the shipped `Total Spend` figure, which is an owner decision (`P05-08`).
+
+**Verification test.** `P05-03`(a) recorded that this section named none although tests for it
+existed; these are the tests. `MetricLayerTest::test_a_customer_who_ordered_twice_is_a_repeat_customer_and_one_who_ordered_once_is_not`
+— the customer-not-order rule; `::test_two_unpaid_orders_are_not_retention_but_are_counted_when_the_basis_says_so`
+— the declared basis in both of its settings; `::test_retention_refuses_another_tenants_customers`
+— the tenant predicate. `MerchantAnalyticsFiguresTest::test_repeat_purchase_is_measured_over_the_ledgers_own_period`,
+`::test_repeat_purchase_shows_nothing_when_the_ledger_can_vouch_for_no_period` and
+`::test_repeat_purchase_discloses_the_orders_it_excluded` — the period this figure uses instead of
+the dashboard's, the null answer, and the two exclusions reported as counts.
 
 ## 13. Storefront conversion
 
@@ -1271,3 +1331,216 @@ sentences name the cards they are about, in both catalogues, and that the orphan
 that the figure follows a new redemption rather than serving a cached aggregate keyed under the
 wrong model.
 
+
+---
+
+## 20. Orders placed
+
+**Computed by.** `App\Support\Metrics\MerchantAnalyticsFigures::countOrders()` — a presenter figure,
+not a `Metric` subclass, declared as such in
+`MetricDefinitionsAreDocumentedTest::PRESENTER_FIGURE_SECTIONS` and reached as
+`MerchantAnalyticsFigures::countOrders()`.
+
+**Why this section exists.** `P05-03`(c) recorded that the figures a merchant actually reads on
+`/analytics` had no definition in this document at all, while the eleven metric-layer figures did —
+so the definitions were verified against classes and never against the screen. This and §21–§25 are
+the six it named.
+
+**Definition.** How many order rows this store has in the period. A **count**, not money.
+
+**Source.** `orders`, dated by `orders.order_date`, with an explicit `store_id` predicate.
+`Order` carries **no** global scope (CLAUDE.md §1), so that predicate is the whole tenant control.
+
+**Inclusion.** Every order, **whatever its payment status** and whatever created it — the storefront,
+the point of sale, and an order a merchant typed in by hand. Orders later cancelled or refunded are
+included, because the question is how many orders were placed.
+
+**Exclusion.** Nothing. There is no payment, status or channel filter, which is stated on the tile
+in those words rather than left for a reader to assume otherwise.
+
+**Known limits.** It carries **no** `MetricCaveat`, and that is measured rather than lenient: it is
+a count off no money column, so none of the vocabulary's keys describes a limit of it. It is **not**
+the denominator of a sales figure and must not be divided into one: §2's collected payments are
+dated by `paid_at` and this is dated by `order_date`, so the two cover different order sets.
+
+**Verification test.** `MerchantAnalyticsFiguresTest` — `MerchantAnalyticsFiguresTest::test_orders_and_visits_are_counted_only_for_this_store`
+and `::test_rows_outside_the_window_are_not_counted` — the store predicate and the window;
+`AnalyticsComparisonTest` — `AnalyticsComparisonTest::test_another_stores_orders_do_not_reach_this_stores_baseline` — the same
+for the comparison's baseline, which is computed from this figure.
+
+---
+
+## 21. Page views
+
+**Computed by.** `App\Support\Metrics\MerchantAnalyticsFigures::countVisits()` — a presenter figure,
+declared as such in `MetricDefinitionsAreDocumentedTest::PRESENTER_FIGURE_SECTIONS` and reached as
+`MerchantAnalyticsFigures::countVisits()`.
+
+**Definition.** Requests to this store's themed storefront, **counted once per request**.
+
+**Source.** `shetabit_visits` (NOT a table called `visits`), dated by `created_at`, with an explicit
+`store_id` predicate; the table is outside `config/tenancy.php`'s `scoped_models`, so no global scope
+adds one for anybody, operator included. One row is written per themed storefront request by
+`ActiveTheme`.
+
+**Inclusion.** Every such request, including repeat views by one visitor and automated traffic —
+search-engine crawlers, link previews, monitors. The tile says so in those words.
+
+**Exclusion.** No bot filter, no de-duplication, no sessionisation. **It is not a count of people
+and not a count of sessions**, and §13 records the consequence for conversion.
+
+**Known limits, and the one that is quantified on screen.** `shetabit_visits.store_id` was NULL on
+every row until the attribution fix of 2026-11-20 and **nothing is backfilled**, so this store's
+history begins at its first attributed row. `visitCoverageStart()` measures that date per store and
+`visitCoverageNote()` prints it whenever the chosen window reaches back past it — by measurement,
+never by a hardcoded cut-over date. A comparison against an earlier window that **straddles** that
+date is withheld entirely rather than shown, because its figure would be a real non-zero number
+counted over only part of the window and the delta would read as a trend that did not happen.
+
+**Verification test.** `VisitCoverageStartTest` — the coverage note, the silent cases, and the
+withheld baseline; `StorefrontVisitAttributionTest` — that a storefront request really writes an
+attributed row; `MerchantAnalyticsFiguresTest` — `MerchantAnalyticsFiguresTest::test_every_visit_derived_figure_says_it_counts_requests_not_people`
+— that the meaning travels with every figure derived from it.
+
+---
+
+## 22. Buyers, new and returning
+
+**Computed by.** `App\Support\Metrics\MerchantAnalyticsFigures::customers()` — a presenter figure,
+declared as such in `MetricDefinitionsAreDocumentedTest::PRESENTER_FIGURE_SECTIONS` and reached as
+`MerchantAnalyticsFigures::customers()`.
+
+**Definition.** The distinct customers who ordered in the period, split by whether they had ordered
+from **this store** before the period began. A person is counted **once** however many orders they
+placed.
+
+**Source.** `orders`, dated by `order_date`, store-scoped explicitly. "Returning" is a second read of
+`orders` for the same customer ids with `order_date < from`, so the whole of the store's history
+before the window is consulted — not only the preceding window.
+
+**Inclusion.** Orders with `customer_id > 0`.
+
+**Exclusion, reported as a count rather than assumed away.** An order with no customer attached
+cannot be attributed to a person, so it is in **neither** the new nor the returning figure, and the
+tile states **how many** such orders there were. `orders.customer_id` is `INTEGER DEFAULT 0`, so
+"nobody attached" and "customer zero" are one value and both are excluded — the §15 rule, applied
+here for the same reason. When that count is above zero the figure attaches
+`MetricCaveat::UNIDENTIFIED_CUSTOMERS_EXCLUDED` and states it in the quantified form the vocabulary's
+generic sentence cannot carry.
+
+**Known limits.** It is a **count of people, not of money**: a buyer whose only order was cancelled
+or never paid is a buyer here. It says nothing about what anyone is worth — that is §15, and the two
+must not be read as a pair.
+
+**Verification test.** `MerchantAnalyticsFiguresTest` — `MerchantAnalyticsFiguresTest::test_a_buyer_who_ordered_before_the_window_is_returning`
+and `::test_orders_with_no_customer_are_counted_in_neither_and_stated`.
+
+---
+
+## 23. Devices
+
+**Computed by.** `App\Support\Metrics\MerchantAnalyticsFigures::devices()` — a presenter figure,
+declared as such in `MetricDefinitionsAreDocumentedTest::PRESENTER_FIGURE_SECTIONS` and reached as
+`MerchantAnalyticsFigures::devices()`.
+
+**Definition.** The page views of §21, grouped by the device the visitor's browser reported.
+
+**Source.** `shetabit_visits.device`, grouped in SQL and **folded in PHP**, windowed and store-scoped
+by the same explicit predicate as §21.
+
+**Inclusion.** Every visit §21 counts, so the rows sum to the page-views tile — not to a count of
+people, and not to orders.
+
+**Exclusion.** None. A visit whose device could not be determined is shown as **`Device not
+recorded`** rather than guessed or dropped.
+
+**Known limits, and the one that surprises every reader.** The detector's vocabulary is measured
+closed at 148 rule keys, so no crafted User-Agent can inject a label — but it **names handsets and
+Macs and does not identify a Windows, Linux or ChromeOS computer at all**, so ordinary desktop
+visits land in the not-recorded bucket. That bucket is therefore usually large *because of the
+detector*, not because anything failed, and the hint says so. The empty buckets are folded in PHP
+because SQL `GROUP BY` treats NULL and the empty string as two groups, which would otherwise print
+one absence as two devices with neither count being the real one.
+
+**Verification test.** `VisitBreakdownTest` — `VisitBreakdownTest::test_an_unrecorded_device_is_named_an_absence_and_not_a_device`,
+`::test_the_device_breakdown_is_windowed_and_store_scoped`,
+`::test_the_device_hint_explains_why_the_unrecorded_bucket_is_large`, and
+`tests/Support/Security/bin/verify-analytics-breakdowns-on-mysql.php` for the grouping under
+`ONLY_FULL_GROUP_BY` on the production engine.
+
+---
+
+## 24. Referring pages
+
+**Computed by.** `App\Support\Metrics\MerchantAnalyticsFigures::channels()` — a presenter figure,
+declared as such in `MetricDefinitionsAreDocumentedTest::PRESENTER_FIGURE_SECTIONS` and reached as
+`MerchantAnalyticsFigures::channels()`.
+
+**Definition.** The page views of §21, grouped by the **host** the referring URL named.
+
+**Source.** `shetabit_visits.referer`, grouped on distinct URLs in SQL and folded to hosts in PHP
+(SQLite has no URL functions), windowed and store-scoped explicitly. `SanitisedVisitor::redact()`
+keeps scheme, host and path and strips sensitive query-parameter values, so the host survives and any
+capability token in the referring URL does not.
+
+**Inclusion.** Every visit §21 counts.
+
+**Exclusion, and the naming decision inside it.** A missing referer is **`No referring page
+recorded`**, deliberately **not "Direct"**: a privacy setting, an in-app webview, an HTTPS-to-HTTP
+hop and a bookmark all strip the header, so calling it direct would invent a traffic source. An
+unparseable referer is `Referring page could not be read` rather than printed as a host.
+
+**What it deliberately does not claim.** **No host is classified** into search, social or paid. Such
+a classification needs a curated list, a list goes stale, and a visit filed under the wrong channel
+is worse than one filed under its own domain name. "Channel" has four unrelated meanings in this
+repository, so this breakdown is labelled *Referring pages* and never *channel*; the sales-channel
+sense is §25.
+
+**Known limits.** The read is bounded at `MAX_REFERER_ROWS` (500) distinct referring URLs, read as
+MAX + 1 so "exactly full" is distinguishable from "more than fits". When the bound is reached the
+hint **says so and states how many visits are missing from the rows**, so this column and the
+page-views tile cannot disagree by an unstated amount. The bound limits PHP and not the database:
+`LIMIT` applies after grouping, `shetabit_visits` is indexed on `store_id` alone, and a composite
+`(store_id, created_at)` index is a persistent migration and therefore the owner's decision.
+
+**Verification test.** `VisitBreakdownTest` — `VisitBreakdownTest::test_referers_are_folded_by_host`,
+`::test_a_missing_referer_is_not_called_direct`, `::test_an_unparseable_referer_is_not_printed_as_a_host`,
+`::test_no_host_is_filed_under_a_marketing_channel`, `::test_the_remainder_is_stated_when_the_referer_read_is_capped`,
+`::test_exactly_the_bound_is_not_reported_as_truncated`.
+
+---
+
+## 25. Orders by channel
+
+**Computed by.** `App\Support\Metrics\MerchantAnalyticsFigures::sources()` — a presenter figure,
+declared as such in `MetricDefinitionsAreDocumentedTest::PRESENTER_FIGURE_SECTIONS` and reached as
+`MerchantAnalyticsFigures::sources()`.
+
+**Definition.** The orders of §20, grouped by the path that created each one.
+
+**Source.** `orders.order_source` — `string(20)`, nullable, composite index `(store_id,
+order_source)`, vocabulary exactly `pos|manual|storefront` — grouped in SQL, windowed by
+`order_date` and store-scoped explicitly. It is **recorded by the writer when the order is created
+and never inferred afterwards**.
+
+**Inclusion.** Every order §20 counts, so the rows sum to the orders tile.
+
+**Exclusion.** None. An order placed before the column was written keeps its own row, named
+`Source not recorded (placed before this was tracked)`; a value the vocabulary does not know is shown
+**with its stored spelling** rather than left out of the count, and the hint says that happened.
+
+**Known limits, and one that was a live defect.** These are **ORDERS, not visits**: nothing in this
+product links a page view to an order, so these counts **cannot** be divided by §23 or §24 to produce
+a rate per channel, and the hint says so because the layout invites exactly that arithmetic. The
+buckets are folded on case as well as on space, which is not tidiness: measured on MariaDB 10.11
+with `ONLY_FULL_GROUP_BY`, `GROUP BY order_source` is case-**insensitive**, so three orders spelled
+`POS`, `pos`, `pos` are ONE group represented by whichever row the engine reached first — and the
+whole group was relabelled "POS (not a source this version knows)" with a **correct count**, which is
+what made it hard to see. SQLite's BINARY collation makes that two groups and hid it entirely. The
+display is not folded, only the lookup, so `TikTok` still reads `TikTok`.
+
+**Verification test.** `OrdersByChannelTest` (8 cases — the grouping, the ordering, the absence row,
+the unknown value, the store predicate, the window, and the hint's own sentence),
+`OrderSourceBreakdownFoldsSpellingsTest`, and
+`tests/Support/Security/bin/verify-analytics-breakdowns-on-mysql.php` for the case-folding on the
+production engine.

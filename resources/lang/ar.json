@@ -5456,5 +5456,6 @@
     "Support access has been ended.": "تم إنهاء وصول الدعم.",
     "That request can no longer be consented to.": "لم يصبح بالإمكان الموافقة على هذا الطلب.",
     "That access has already ended.": "انتهى هذا الوصول مسبقاً.",
-    "That answer could not be recorded. Please reload this page and try again.": "لم يتم تسجيل إجابتك. أعد تحميل هذه الصفحة وحاول مرة أخرى."
+    "That answer could not be recorded. Please reload this page and try again.": "لم يتم تسجيل إجابتك. أعد تحميل هذه الصفحة وحاول مرة أخرى.",
+    "The ledger and the order records are kept in different currencies for this period, so the two could not be compared. Neither record is wrong and nothing has been converted.": "يُحتفظ بسجل الدفعات وسجلات الطلبات لهذه الفترة بعملتين مختلفتين، لذلك لم يكن من الممكن مقارنتهما. لا يوجد خطأ في أي من السجلين ولم يُحوَّل أي مبلغ."
 }
