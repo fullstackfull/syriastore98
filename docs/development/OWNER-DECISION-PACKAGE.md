@@ -232,6 +232,37 @@ allowlist of what MAY be collected. It has no required/optional dimension, so "e
 supply X before selling" is not expressible there and remains unbuilt. The owner has approved which
 papers may be collected, not that any of them is mandatory.
 
+### DECIDED 2026-11-30 (batch five) — `J39` is NOT COMPLETE, and four rulings on completing it
+
+**The independent financial review the owner required on `J39` found that the requirement was not
+met, and the integrator verified the load-bearing claim independently before reporting it.** This
+block records the owner's four answers and the finding that prompted them, because a decision read
+without it looks arbitrary.
+
+**WHAT THE REVIEW FOUND.** The owner's ruling was *"A full refund **must include** the applicable
+tax actually paid"* — a requirement on the refund. What shipped raises the **ceiling** from 520.00 to
+540.00 and changes nothing about what any client sends. Measured end to end on the canonical 540.00
+order with the shipping box ticked: the screen posts **520.00**, the settlement stores **520.00**,
+`capped = false`, and the tax does not come back. Verified independently by the integrator:
+`resources/views/order/refund_details.blade.php` contains **zero** occurrences of `tax`
+(case-insensitive), **zero** editable `refund_amount` inputs, and posts the figure read out of a
+rendered cell. **So a merchant cannot cause the tax to be refunded.** The test that looks like proof
+passes `'540'` straight to the handler, so it proves the ceiling admits 540 — not that a full refund
+recovers the tax. **This is the clearest instance in the project of a passing test over an unmet
+requirement, and it is exactly what §4.1's "CI success alone does not establish product-scope
+completeness" is about.**
+
+| decision | the owner's answer | what it authorises |
+|---|---|---|
+| `J39`-a scope | **"Complete it: the figure must carry the tax."** | Add the tax term **server-side** so a full refund's amount INCLUDES the recorded tax, rather than relying on a client to send it. Needs its own regression tests, Arabic and English strings, and **a further independent financial review of the new figure** — explicitly not to be shipped on the existing `J39` tests, which drive the handler directly and did not catch this. |
+| `J39`-b the bound | **"Clamp against what was actually paid."** | Read `store_order_financials.paid_amount` — written once at order creation, `decimal(15,2)` in production, never updated by any refund path (verified). Implements the ruling's last sentence literally. **Measured gap being closed:** a delivered, `Unpaid`, `cod` order admits **540.00** while `paid_amount` is **0.00**, and neither refund door reads `payment_status` anywhere. Must fail closed for an order with no financial row **without** refusing legitimate refunds on historical ones. |
+| `J39`-c the residual | **"Drop tax from the recomputation on a full refund."** | On the `Refunded` branch, stop adding `tax_price` back into the recomputed total when the whole order came back. **Measured:** the platform pays 540.00 and leaves `orders.final_price` at **40.00** — exactly delivery + tax — and that residual **doubled** from 20.00 with the `J39` change, while `orders.final_price` is what revenue reporting reads. The **shipping** half of the same residual is pre-existing and stays, by this decision's own wording. |
+| `J39`-d three cleanups | **"Fix all three as engineering corrections."** | (a) Compare the clamp at two decimal places or in cents — it fires spuriously on **14.40%** of taxed full returns, measured over 40,000 consistent synthetic orders; no money moves (largest reduction 9.1e-13) but it writes a misleading `cap_basis` into `audit_logs` and emits a warning naming three causes that apply to none of them, and that warning is the control's only observability. (b) Document and test the partial-return clamp as deliberate — it applies there too, which the docblock and tests present as whole-order-only. (c) Correct the `is_numeric` claim: `TAX_WITHHELD_UNREADABLE` is dead on the live path because `$casts['tax_price'] => 'float'` runs first. |
+
+**`J39` therefore stays PARTIALLY IMPLEMENTED until (a) lands and is reviewed.** It must not be
+recorded as VERIFIED COMPLETE on the ceiling alone; doing so is the silent scope reduction §4.1
+forbids, and the owner was offered that option explicitly and declined it.
+
 ### ASKED 2026-11-30 — the fourth batch, put to the owner and awaiting an answer
 
 Four decisions were put to the owner on 2026-11-30, chosen on one criterion: **each unblocks a whole
