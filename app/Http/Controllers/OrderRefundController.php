@@ -1570,6 +1570,33 @@ class OrderRefundController extends Controller
             return $this->refundDenied('Refund request not found.', 404);
         }
 
+        /*
+         * `GAP-390` -- THE REFUND MUST BELONG TO THE ORDER WHOSE CEILING IS ABOUT TO BE COMPUTED.
+         *
+         * The two rows above come from two INDEPENDENT caller-supplied values -- the order from the
+         * route segment, the refund from the request body -- and nothing compared them. So
+         * `refundEntitlementLimit($order)` was handed whichever order the caller named, and the
+         * ceiling `J39` exists to impose was computed from an order that need not be the refund's.
+         * The consequence was a false financial record inside one tenant: a settled refund whose own
+         * order keeps its entitlement, and an order marked refunded against which no refund exists.
+         *
+         * THE CORRECT SHAPE WAS ALREADY IN THIS FILE, TWICE, which is why this is three lines and
+         * not a redesign: `CancelRefundStatus()` derives its order as
+         * `findOrderInCurrentStore($order_refund->order_id)` and `RefundStock()` as
+         * `Order::where('id', $order_refund->order_id)`. Both take the order FROM the refund. This
+         * one took it from the caller. A COMPARISON is used rather than re-deriving, so that a
+         * caller who posts a mismatch is REFUSED rather than silently served the refund's own order
+         * -- an observable refusal beats a quiet correction on a money path.
+         *
+         * 404 AND NOT 403, DELIBERATELY, and the same message as a missing row: a distinct status or
+         * sentence here would tell the caller that a refund id they cannot otherwise see EXISTS, in
+         * another of their own store's orders. `RefundBelongsToTheOrderTest` asserts the two answers
+         * are byte-identical, so that cannot drift back.
+         */
+        if ((int) $order_refund->order_id !== (int) $order->id) {
+            return $this->refundDenied('Refund request not found.', 404);
+        }
+
         $currentStatus = (string) $order_refund->refund_status;
 
         // TERMINAL STATES. A 'Refunded' request paid out already; a 'Cancel'led
