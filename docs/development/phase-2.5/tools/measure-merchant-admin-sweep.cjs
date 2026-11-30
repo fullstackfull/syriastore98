@@ -376,6 +376,41 @@ const SCAN = (cfg) => {
 
 /* ---------------------------------------------------------------------------------------------- */
 
+/*
+ * SOME GET ROUTES ARE NOT PAGES, AND DRIVING THEM DAMAGES THE RUN THAT DRIVES THEM.
+ *
+ * This is NOT a tidiness filter and it is not a judgement about scope -- every surface excluded
+ * for being the wrong KIND of screen is excluded by MEASUREMENT in the discovery pass and reported
+ * with the reading that caused it. This list is only about side effects, and each entry was found
+ * by driving the route:
+ *
+ *   /config-cache   writes a config cache for the whole application. The first discovery pass hit
+ *                   it and the dev server then answered HTTP 500 on EVERY route, including /login,
+ *                   until it was restarted -- the failure looked like a broken application rather
+ *                   than like a route the harness had just called.
+ *   /install/*      the installer wizard. It writes .env and runs migrations.
+ *   /update/*       the updater. Same.
+ *   logout, exit    /logout and /login-with-admin/exit end the session the harness is driving, so
+ *                   every route after them is measured as an anonymous visitor.
+ *   payment paths   gateway returns, notifies, callbacks and status probes. These are machine
+ *                   endpoints that move money state and call out to a gateway; a harness has no
+ *                   business driving one, and CLAUDE.md's standing rule is that payment behaviour
+ *                   is not engineering's to change.
+ *   export/download a file response, not a screen. `page.goto` on one either downloads or hangs.
+ *
+ * Returns the REASON, so the discovery output can print why rather than silently dropping it.
+ */
+function denyReason(u) {
+  if (/^\/(install|update)(\/|$)/.test(u)) return 'installer-or-updater (writes .env and migrates)';
+  if (u === '/config-cache') return 'caches config for the whole app (measured: broke the dev server)';
+  if (/^\/logout|^\/login-with-admin\/exit/.test(u)) return 'ends the harness session';
+  if (/(export|downloadable|download)/i.test(u)) return 'file response, not a screen';
+  if (/(payment|pay-with|\/pay$|get-[a-z]+-status|call_back|callback|notify|\/cancel$)/i.test(u)) {
+    return 'payment gateway endpoint -- moves money state and calls out';
+  }
+  return null;
+}
+
 function readRoutes() {
   const file = arg('routes', null);
   if (file) {
@@ -389,6 +424,7 @@ function readRoutes() {
     const u = '/' + String(r.uri || '').replace(/^\/+/, '');
     if (u.includes('{')) continue;
     if (/^\/(api|_|sanctum|livewire|telescope|broadcasting)/.test(u)) continue;
+    if (denyReason(u)) continue;
     out.add(u);
   }
   return [...out].sort();
@@ -404,12 +440,21 @@ function surfaces() {
 
 (async () => {
   if (OUT) fs.mkdirSync(OUT, { recursive: true });
-  const browser = await chromium.launch({ args: ['--no-sandbox'] });
+  /*
+   * `--disable-dev-shm-usage`: MEASURED. The first full discovery pass over 272 routes crashed the
+   * renderer on `/landingpage/create` and then reported `page.goto: Page crashed` for EVERY route
+   * after it -- 193 of 272 "navigation-error" exclusions that were really one crash, in a run that
+   * still exited 0 and wrote a surfaces.json claiming 20 surfaces. That is the harness-lying shape
+   * `shoot-fragments.cjs` already has a section about, so the crash is now both made less likely
+   * here and RECOVERED FROM AND COUNTED below.
+   */
+  const browser = await chromium.launch({ args: ['--no-sandbox', '--disable-dev-shm-usage'] });
 
   const run = { label: LABEL, base: BASE, email: EMAIL, startedAt: new Date().toISOString() };
   const perCell = [];
   const excluded = [];
   const premiseFailures = [];
+  const recoveries = [];
   const contrast = [];
   let measured = 0;
 
@@ -421,23 +466,34 @@ function surfaces() {
     console.log(`\n=== ${combo.name} (theme=${combo.theme} dir=${combo.dir} lang=${combo.lang}) ===`);
     console.log(`    state: ${written}`);
 
-    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-    const page = await ctx.newPage();
-    /* Off-origin assets are BLOCKED, not merely unused: a CDN font or script that half-loads
-       changes metrics, and a measurement that depended on it is not safe. */
-    await page.route('**/*', (route) => {
-      const u = route.request().url();
-      if (u.startsWith(BASE) || u.startsWith('data:') || u.startsWith('blob:')) return route.continue();
-      return route.abort();
-    });
-
-    await page.goto(BASE + '/login', { waitUntil: 'domcontentloaded' });
-    await page.fill('input[name="email"]', EMAIL);
-    await page.fill('input[name="password"]', PASSWORD);
-    await Promise.all([
-      page.waitForNavigation({ waitUntil: 'networkidle' }).catch(() => null),
-      page.click('button[type="submit"]'),
-    ]);
+    /*
+     * A FRESH CONTEXT, SIGNED IN, AND REBUILDABLE. `session()` returns the page; the caller uses
+     * the returned handle, because after a renderer crash the old one answers "Page crashed" for
+     * the rest of the run -- which the first pass reported as 193 ordinary route exclusions.
+     */
+    let ctx = null;
+    let page = null;
+    const session = async () => {
+      if (ctx) { await ctx.close().catch(() => null); }
+      ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      page = await ctx.newPage();
+      /* Off-origin assets are BLOCKED, not merely unused: a CDN font or script that half-loads
+         changes metrics, and a measurement that depended on it is not safe. */
+      await page.route('**/*', (route) => {
+        const u = route.request().url();
+        if (u.startsWith(BASE) || u.startsWith('data:') || u.startsWith('blob:')) return route.continue();
+        return route.abort();
+      });
+      await page.goto(BASE + '/login', { waitUntil: 'domcontentloaded' });
+      await page.fill('input[name="email"]', EMAIL);
+      await page.fill('input[name="password"]', PASSWORD);
+      await Promise.all([
+        page.waitForNavigation({ waitUntil: 'load' }).catch(() => null),
+        page.click('button[type="submit"]'),
+      ]);
+      return page;
+    };
+    await session();
 
     for (const uri of list) {
       let resp = null;
@@ -455,9 +511,29 @@ function surfaces() {
          */
         resp = await page.goto(BASE + uri, { waitUntil: 'load', timeout: 20000 });
       } catch (e) {
-        if (DISCOVER) { excluded.push({ uri, why: 'navigation-error', detail: String(e.message).slice(0, 80) }); }
-        else { premiseFailures.push(`${combo.name} ${uri}: navigation error`); }
-        continue;
+        const msg = String(e.message);
+        /*
+         * A CRASHED RENDERER IS NOT A ROUTE FINDING, AND THE FIRST PASS FILED 193 OF THEM AS ONE.
+         * Rebuild the session and drive the SAME route again; only a second failure is recorded,
+         * and every recovery is counted so a reader can see how many cells were taken on a page
+         * that had just been rebuilt.
+         */
+        if (/Page crashed|Target (page|closed)|browser has been closed/i.test(msg)) {
+          recoveries.push(`${combo.name} ${uri}: ${msg.split('\n')[0]}`);
+          console.log(`  ${uri.padEnd(40)} RENDERER CRASHED -- rebuilding the session and retrying`);
+          try {
+            await session();
+            resp = await page.goto(BASE + uri, { waitUntil: 'load', timeout: 20000 });
+          } catch (e2) {
+            if (DISCOVER) { excluded.push({ uri, why: 'navigation-error', detail: String(e2.message).slice(0, 120) }); }
+            else { premiseFailures.push(`${combo.name} ${uri}: navigation error after a session rebuild -- ${String(e2.message).split('\n')[0]}`); }
+            continue;
+          }
+        } else {
+          if (DISCOVER) { excluded.push({ uri, why: 'navigation-error', detail: msg.slice(0, 120) }); }
+          else { premiseFailures.push(`${combo.name} ${uri}: navigation error -- ${msg.split('\n')[0]}`); }
+          continue;
+        }
       }
       await page.waitForTimeout(400);
 
@@ -550,7 +626,7 @@ function surfaces() {
         writeSidecar(file, { surface: uri, theme: combo.theme, dir: combo.dir, lang: combo.lang }, assertion);
       }
     }
-    await ctx.close();
+    if (ctx) await ctx.close().catch(() => null);
   }
 
   if (!SKIP_STATE) setState('light', 'ltr', 'en');
@@ -562,6 +638,8 @@ function surfaces() {
     console.log(`routes probed          ${list.length}`);
     console.log(`merchant page surfaces ${perCell.length}`);
     console.log(`excluded               ${excluded.length}`);
+    console.log(`renderer crashes       ${recoveries.length}`);
+    recoveries.forEach(r => console.log(`   ~ ${r}`));
     Object.entries(byWhy).sort((a, b) => b[1] - a[1]).forEach(([w, n]) => console.log(`   ${String(n).padStart(4)}  ${w}`));
     if (OUT) {
       fs.writeFileSync(path.join(OUT, 'surfaces.json'),
@@ -618,6 +696,7 @@ function surfaces() {
     cellsMeasured: measured,
     cellsExpected: list.length * combos.length,
     premiseFailures,
+    rendererCrashes: recoveries,
     contrastFindings: contrast,
     contrastGroupCount: groups.size,
     cells: perCell,
@@ -632,6 +711,8 @@ function surfaces() {
   console.log(`surfaces requested      ${list.length}`);
   console.log(`combinations            ${combos.length} (${combos.map(c => c.name).join(', ')})`);
   console.log(`cells measured          ${measured} of ${list.length * combos.length}`);
+  console.log(`renderer crashes        ${recoveries.length} (session rebuilt and the route re-driven)`);
+  recoveries.forEach(r => console.log(`   ~ ${r}`));
   console.log(`premise failures        ${premiseFailures.length}`);
   premiseFailures.forEach(f => console.log(`   ! ${f}`));
   console.log(`contrast findings       ${contrast.length} in ${groups.size} groups`);
