@@ -7914,3 +7914,169 @@ touches it, and fixing P1-SEC-91 neither closes nor widens it.
 Nothing is deployed. The ~40 blocking owner questions the Phase 06 inventory raised — lapse policy,
 recurring billing, per-plan limit scope, downgrade semantics, plan-coupon redemption scope — are
 product decisions and remain the owner's; none is answered here.
+
+---
+
+## P1-SEC-92 — the reports centre's two unpoliced store expressions: a report whose own DataTable still said `getCurrentStore()`, and an analytics screen that read the principal's `current_store` COLUMN — **BOTH FIXED on the branch 2026-11-30**
+
+**How they were found.** By a census, and by the census being a different one. `P05-19`'s standing
+instrument, `AnalyticsEloquentTenancyCensusTest`, applies the rule *"a store predicate derived from
+the principal"* to **Eloquent** sites in the analytics and report controllers; the older
+`RawQueryTenancyInventoryTest` reads **raw** statements and classifies them by *whether the word
+`store_id` appears anywhere in them*, which it states as its own first limit. Neither answers the
+intersection, and both are keyed on the CONTROLLER. The new
+`tests/Feature/Tenancy/ReportSurfaceRawPredicateCensusTest` closes it: the value-source rule applied
+to the raw statements of the same surfaces, plus the report `app/DataTables/` class that is in
+neither population. 39 sites; everything that is not a closed list of provably principal-derived
+expressions is dangerous **by default**.
+
+Against the pre-repair tree it reported 41 sites with `principal` 5. At this head: 39 sites,
+`principal` 11, and none of the three defective verdicts occurs at all.
+
+### a) The downloadable-sales report — a storeless platform operator read store 1, and a merchant's own report named another tenant's product and its downloadable file
+
+`ReportController::OrderDownlodableReport()` queries nothing. It type-hints
+`App\DataTables\SalesDownloadableProductDataTable`, and **that** class held the report's whole
+tenancy — the row set in `query()` and every cell in `dataTable()`. `app/DataTables/` was in no
+census's population, so the GAP-223(b) sweep of 2026-11-21, which introduced
+`App\Support\Tenancy\OperatorStoreSelection::reportStoreId()` and applied it across
+`ReportController`, never reached it.
+
+| | |
+|---|---|
+| The row set | `->where('orders.store_id', getCurrentStore())`. `getCurrentStore()` (`app/Helper/helper.php`) ends in a **hard-coded literal 1** for a user whose `type` is `'super admin'` and whose `current_store` is empty. Store 1 is an ordinary merchant's tenant — the owner's direction of 2026-11-21 is that a storeless operator must never default to it |
+| The same expression, second limb | for any principal resolving no store the helper returns **null**, and `where('store_id', null)` compiles to `store_id IS NULL`. This database holds orders with a null `store_id` — there is a standing report script for them — so the predicate selected the platform's **orphaned** orders rather than nothing. A type-`admin` merchant with no store is admitted to the report by `ReportAccess::permits()`'s owner limb, so this limb is reachable |
+| The `product_name` cell | `Product::find($product['product_id'])` and `ProductVariant::find($product['variant_id'])` over the order's own `product_json`. `Product` registers `App\Scopes\StoreScope` but is absent from `config/tenancy.php`'s `scoped_models`, so `StoreScope::isActiveFor()` short-circuits and the scope adds **no predicate for any principal**; `ProductVariant` registers no scope at all |
+| The `attachment` cell | the `::where('id', …)->first()` spelling of the same pair, and it is the sharper half: it prints the resolved row's stored `downloadable_product` **path** as an `<img src>` the reader's browser then fetches |
+| The `products` join | `leftJoin('products', 'orders.product_id', '=', 'products.id')` with no store predicate, selecting `products.name as product_name` — the table's sort key |
+
+**Severity, split honestly.** The storeless-operator limb and the null-store limb are **live and
+unconditional**: no fixture, no stored data, one request. The `product_json` limb needs an order in
+the reader's own store whose stored json names a foreign product id — the current order writers bind
+the two (`Api\DashboardController::createOrderViaApi()` and `OrderController::store()` each carry
+`Product::where('id', …)->where('store_id', $store->id)`, and the storefront path builds its lines
+from `Cart`, which **is** in `scoped_models`), and those predicates are recent, so rows written
+before them can hold any id. It is therefore defence-in-depth plus legacy data, and the report's own
+resolution was the only control on the read side.
+
+**What was done.** One expression for the whole class — `private reportStoreId()` returning
+`OperatorStoreSelection::reportStoreId()` — read by the row set, the join and both formatters, so
+they cannot disagree about whose report it is. The two `product_json` resolvers became
+`productWithinReportStore()` (store-scoped, `FILTER_VALIDATE_INT` rather than `is_numeric`) and
+`variantWithinProduct()` (bound by `product_id`, because `product_variants.store_id` is nullable and
+a `store_id` predicate there would drop legitimate variants — the same choice the admin API's order
+writer records for the same pair of tables). The join's condition went into the **`ON` clause**, not
+a `WHERE`: a `WHERE` on a left join is false for every unmatched row and would silently turn it into
+an inner join, dropping every multi-line order from the merchant's own report.
+
+**Evidence.** `tests/Feature/Security/DownloadableReportTenantScopeTest` — **8 tests, 69
+assertions**, including the plain cross-tenant question (another merchant's order is not in this
+report) which no other case in that file would have reddened for.
+`tests/Support/bin/mutate-p05-19-report-predicates.py` carries the battery as an executable script
+rather than a sentence: **seven mutants on this repair, all seven caught**, each on a different
+limb — the exact pre-fix predicate (kills the operator case **and** the orphan case);
+`getCurrentStore()` with the cast kept (kills the operator case ONLY, which is how the two halves of
+the repair were separated: the cast closes the null limb, the helper closes the store-1 limb); the
+row-set predicate deleted outright; the product predicate deleted; the variant binding deleted; the
+join predicate deleted; and the join condition moved from the `ON` clause to a `WHERE`. The
+join-predicate mutant **survived the first six cases** — the joined `products.name` is the table's
+sort key and never reaches the response — which is why that property is asserted on the executed
+statement via `DB::beforeExecuting`/`DB::listen` instead.
+
+### b) The Store Analytics screen — four of its six visit reads served the platform's unattributed traffic
+
+`ThemeAnalyticController::index()` resolves a store id for its permission gate with
+`getCurrentStore()` and hands that to `getStoreOrderChart()`. Its four main reads — the top-20 page
+URLs and the device, browser and platform breakdowns — did not use it. They read the **column** off
+the principal.
+
+**Those are not the same value.** `getCurrentStore()` falls back to
+`Store::where('created_by', $user->id)->first()` when the column is empty, and the column really can
+be empty for a merchant who owns a store and has never switched to it —
+`OperatorStoreSelection`'s docblock records that case as legitimate and keeps it. For such a
+merchant the gate resolved their real store and the four reads resolved null. And
+`shetabit_visits.store_id` is **nullable**, with the application writing null rows:
+`AppServiceProvider`'s `Visit::creating` hook fills the column from
+`App\Services\SanitisedVisitor::attributedStoreId()`, whose own comment says *"a console run, a
+queue job or an unknown slug resolves null and the row honestly names no store"*. So the four reads
+returned the platform's unattributed traffic — request URLs, device, browser and platform strings,
+and a distinct-IP count — to a merchant.
+
+This is the hazard `OperatorStoreSelection` was written to avoid and states in capitals as its
+reason for using `0` rather than `null` as a refusal sentinel: *"a null sentinel would not match
+nothing; it would match the orphaned rows, which is a different leak rather than a refusal."*
+
+**`P1-SEC-82`'s own table is where this hid.** Its row for this screen reads "all filtered by
+`getCurrentStore()` / `current_store`" — one phrase for two expressions that differ exactly when the
+column is empty. The permission finding was correct and the predicate was not the subject; the
+shorthand is what carried the second defect past it.
+
+**Not the operator.** `index()`'s own `type != 'super admin'` branch sends them to the dashboard, so
+this is reachable by merchants and their staff only.
+
+**What was done.** One expression for the data predicate —
+`OperatorStoreSelection::reportStoreId()`, which is `(int) getCurrentStore()` for every principal
+that reaches this block — passed to all six reads. The **permission gate's argument is deliberately
+untouched**: changing what `MerchantPermissions::allowsAny()` is asked is an authorization change,
+and this is a read-predicate defect.
+
+**Evidence, in two places because the route is not suite-reachable.** `/themean-alytic` answers HTTP
+500 under the suite: its URL filter ends in an `orWhere` on the `regexp` operator, which SQLite does
+not implement, and `KnownUnrenderableRoutesTest` already records the route for that reason. That
+statement is the **first** of the six reads, so the other three in `index()` never run on SQLite.
+
+* `tests/Feature/Security/ThemeAnalyticVisitPredicateTest` — **3 tests, 77 assertions**: the premise
+  that the two expressions disagree **and that the old one selects the orphan row** (1, not 0); the
+  first read's bindings, captured with `DB::beforeExecuting()`, which fires *before* the refusal
+  where `DB::listen()` would not fire at all; and `getStoreOrderChart()`'s two reads driven by a
+  direct call against a three-row fixture, with `NO_STORE` as the negative control. **Three
+  mutants, three kills**, in the same battery script.
+* `tests/Support/Security/bin/verify-theme-analytic-visit-predicate-on-mysql.php` — the three reads
+  the suite cannot execute, with the screen actually rendering. **31 checks, 0 failed** on
+  10.11.14-MariaDB. Against the exact pre-repair source: **31 checks, 10 failed — `4 of 34`
+  statements compiled to `store_id IS NULL`** (exactly the four in `index()`), the merchant's own
+  four dimensions were **absent** from their page and the platform's four unattributed ones were
+  **present**. Registered in `run-mysql-verifications.sh`.
+
+**Two preconditions of that script, recorded because each first arrived as a run that reported every
+absence green for a screen it had never rendered.** It needs `SESSION_DRIVER=array` (the ANA-005
+reason) and an `APP_KEY` — it drives the real route through the HTTP kernel, so the cookie and
+session middleware need an encrypter and a container with no `.env` has none; it now generates a
+random one per run. Its **positive controls** are what caught both, and without them it would have
+printed a clean bill of health twice.
+
+### c) Two leads recorded rather than fixed, both in `Api/DashboardController.php`
+
+Reported rather than changed because that file belongs to another workstream and neither is an
+analytics read.
+
+1. **`DeleteCategory`'s product count carries no store predicate.**
+   `DB::table('products')->where('category_id', $Category->id)->count()`, immediately after a
+   sibling child-category count that **does** carry one. `products` is read by every tenant alike,
+   so another tenant's product pointing at this category id inflates the count — which **refuses**
+   the owner's delete and returns the inflated number in the message: an existence-and-count oracle
+   over a foreign catalogue. Fail-closed direction, low severity.
+2. **Five settings writers re-read the request key after gating it.** `EmailSetting`,
+   `LoyalitySetting`, `CodPayment`, `BankPayment` and `StripePayment` each open with
+   `resolveOwnedStore($request->store_id)` and refuse a null store, then the `DB::insert` binds
+   `$request->store_id` again rather than the resolved `$store->id`. The two cannot disagree inside
+   one request, so this is **not** a live defect — but using the resolved row would make that
+   structural rather than incidental, which matters because a multipart FILE part named like a
+   merged request field replaces it for every later reader (CLAUDE.md).
+
+### d) One hypothesis refuted by reading, stated so nobody re-derives it
+
+The merchant dashboard's page-view series (`Api\DashboardController::dashboard()`) reads
+`$store->id` where `$store = Store::find($user->current_store)`, which looked like (b) again: an
+empty column would make `$store` null, `$store->id` null, and the predicate `IS NULL`. It does not.
+`dashboard()` carries `if (! $store) { return $this->error(...); }` before those lines, added for
+exactly that reason and recorded in its own comment. **Not a defect.**
+
+### e) What this does NOT close
+
+* The 59 declared-but-unvouched Eloquent sites in `AnalyticsEloquentTenancyCensusTest`'s own table
+  are untouched; all of them are in `Api/DashboardController.php` and `HomeController.php`.
+* `ReportSurfaceRawPredicateCensus` reads 7 files and 4 producer directories, named explicitly. Its
+  verdicts say where a value came from, **not** that the predicate is the right one — every
+  non-principal column is a lower bound on exposure, never an upper one.
+* Nothing is deployed. Phase 05 engineering only.

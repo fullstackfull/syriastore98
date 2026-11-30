@@ -927,6 +927,32 @@ run_one verify-j17-sale-price-base-on-mysql \
   "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
   "FRESH_MYSQL_DATABASE=j17_sale_price_base_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" "FRESH_MYSQL_PASSWORD=${PASS}"
 
+# P05-19 -- THE STORE-ANALYTICS SCREEN'S SIX VISIT READS, ADDED 2026-11-30.
+#
+# WHY IT IS A SCRIPT AND NOT A TEST, and it is not the usual reason. `/themean-alytic` is the OTHER
+# member of `KnownUnrenderableRoutesTest`'s "ENVIRONMENT, NOT DEFECTS" pair: its page-URL filter ends
+# in an `orWhere` on the `regexp` OPERATOR, which SQLite does not implement. That statement is the
+# FIRST of the handler's six reads, so under the suite it throws before the device, browser and
+# platform reads ever run -- `ThemeAnalyticVisitPredicateTest` reaches the first read's bindings
+# (via `DB::beforeExecuting`, which fires before the refusal) and the chart's two by a direct call,
+# and the three it cannot reach are measured here with the screen actually rendering.
+#
+# WHAT IT MEASURED. Pre-repair, on 10.11.14-MariaDB: 31 checks, 10 failed -- `4 of 34` statements
+# compiled to `store_id IS NULL` (exactly the four reads in `index()`), the merchant's own four
+# dimensions were ABSENT from their page and the platform's four UNATTRIBUTED ones were present.
+# Post-repair: 31 checks, 0 failed. `shetabit_visits.store_id` is nullable and the application
+# writes null rows (`AppServiceProvider`'s `Visit::creating` hook -> `SanitisedVisitor`), which is
+# why the empty-column predicate selected rows rather than none.
+#
+# IT SETS TWO THINGS FOR ITSELF, both recorded in its own docblock because each one first arrived as
+# a run that reported "all absences green" for a screen it had never rendered: `SESSION_DRIVER=array`
+# (the ANA-005 reason) and a RANDOM per-run `APP_KEY` -- it drives the real route through the HTTP
+# kernel, so the cookie and session middleware need an encrypter and a container with no `.env` has
+# none. Its POSITIVE CONTROLS are what caught both.
+run_one verify-theme-analytic-visit-predicate-on-mysql \
+  "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
+  "FRESH_MYSQL_DATABASE=theme_analytic_visit_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" "FRESH_MYSQL_PASSWORD=${PASS}"
+
 
 echo "==========================================================================="
 echo "passed: ${#PASSED[@]}   failed: ${#FAILED[@]}   skipped: ${#SKIPPED[@]}"
