@@ -953,6 +953,25 @@ run_one verify-theme-analytic-visit-predicate-on-mysql \
   "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
   "FRESH_MYSQL_DATABASE=theme_analytic_visit_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" "FRESH_MYSQL_PASSWORD=${PASS}"
 
+# SAAS-003 / SAAS-006 / EX-011. Both rows were held at `IMPLEMENTED - VERIFICATION INCOMPLETE` for
+# one stated reason: the execution proof that `User::assignPlan()` deletes nothing ran on SQLite,
+# "and a deletion that a MySQL foreign key would cascade is exactly the class of defect SQLite's
+# looser enforcement hides". This drives the downgrade on a real engine and asks that question.
+#
+# ITS SIXTH SECTION IS WHY IT IS NOT A DUPLICATE OF THE SUITE. The first five checks would read
+# identically on SQLite, so the script also DELETES a store and the merchant inside a rolled-back
+# transaction and counts the children: measured on MariaDB 10.11, `store_wallets` and
+# `currency_rates` go 1 -> 0 and deleting the owner takes all three stores with it. That is what
+# makes "no row was removed" a statement about an engine that punishes deletion.
+#
+# It also produced a NARROWING worth keeping: `products`, `orders`, `customers` and
+# `support_tickets` carry NO constraint into `stores` on this schema, so for the merchant's own
+# content the SQLite proof and this one agree. The cascade risk is real for the platform-level
+# child tables and for `stores` itself, which cascades off `users`.
+run_one verify-subscription-downgrade-on-mysql \
+  "SUBDOWN_MYSQL_SOCKET=${SOCK}" "SUBDOWN_MYSQL_HOST=${HOST}" "SUBDOWN_MYSQL_PORT=${PORT}" \
+  "SUBDOWN_MYSQL_DATABASE=subdown_verify" "SUBDOWN_MYSQL_USERNAME=${USER_NAME}" "SUBDOWN_MYSQL_PASSWORD=${PASS}"
+
 
 echo "==========================================================================="
 echo "passed: ${#PASSED[@]}   failed: ${#FAILED[@]}   skipped: ${#SKIPPED[@]}"
