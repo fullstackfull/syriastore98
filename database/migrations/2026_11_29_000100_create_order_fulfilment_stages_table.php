@@ -1,5 +1,6 @@
 <?php
 
+use App\Support\Database\OrderFulfilmentStageSchema;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
@@ -16,13 +17,42 @@ use Illuminate\Support\Facades\Schema;
  * representation if extending `delivered_status` cannot preserve compatibility and clear state
  * semantics. It cannot, for two measured reasons recorded in {@see \App\Support\Orders\FulfilmentStage}.
  *
- * **DEVELOPMENT AND TEST ONLY, exactly as `order_return_inspections`, `module_payment_initiations`,
- * `plan_purchase_intents` and `orders.replaced_order_id` are, and for the reason their headers
- * give:** the restriction is on who may run a migration against production, which is the owner's,
- * and it is not a property of this file. **Nothing here has been run against production and
- * nothing may be without that decision.** `App\Services\OrderFulfilment::available()` answers
- * false where the table does not exist, and every entry point checks it first, so until an owner
- * runs this the workflow is simply absent and no order path behaves differently.
+ * ──────────────────────────────────────────────────────────────────────────────────────────────
+ * PROMOTED INTO THE NORMAL DEVELOPMENT AND TEST SEQUENCE — OWNER DECISION, 2026-11-30, VERBATIM
+ * ──────────────────────────────────────────────────────────────────────────────────────────────
+ *
+ *     ORD-008 migration: Authorize migration promotion into the normal development and test
+ *     migration sequence. Verify fresh installation, upgrade compatibility, rollback safety,
+ *     existing order integrity and backward API compatibility on real MySQL/MariaDB.
+ *     Production migration execution is NOT authorized.
+ *
+ * **PRODUCTION EXECUTION REMAINS UNAUTHORISED AND HAS NOT HAPPENED.** The promotion is of the
+ * migration's standing in the DEVELOPMENT AND TEST sequence, exactly as the decision words it; the
+ * restriction on who may run a migration against production is the owner's and is not a property of
+ * this file. `App\Services\OrderFulfilment::available()` answers false where the table does not
+ * exist, and every entry point checks it first, so where this has not been run the workflow is
+ * simply absent and no order path behaves differently. Its two siblings in that posture —
+ * `order_return_inspections` and the `module_payment_initiations` / `plan_purchase_intents` pair —
+ * are unchanged by this decision, which names ORD-008 only.
+ *
+ * The five conditions are measured on a real server by
+ * `tests/Support/Security/bin/verify-ord008-migration-on-mysql.php` (on the roster in
+ * `run-mysql-verifications.sh`), which creates and drops its own throwaway databases and never
+ * touches one it did not create. Each condition is named in that script's output: FRESH
+ * INSTALLATION, UPGRADE COMPATIBILITY, ROLLBACK SAFETY, EXISTING ORDER INTEGRITY, BACKWARD API
+ * COMPATIBILITY. `tests/Unit/Database/Ord008MigrationPromotionTest` holds the part the suite can
+ * assert on SQLite, driving this file's own `up()` and `down()`.
+ *
+ * **AND THE `hasTable()` EARLY RETURN IS GONE, which is what promotion actually costs.** A blind
+ * `if (Schema::hasTable(...)) return;` answers *"is there something by this name"* when a migration
+ * needs *"is it the table I would have created"* — so it records the migration as **Ran** against a
+ * structure nobody verified and the wrong schema becomes permanent AND invisible. That is
+ * `GateFSchemaGuard`'s opening paragraph and `ThemeSchemaGuard`'s measured defect, and for this
+ * table the hazard is concrete: a first draft of it carried a `notes` column (see below), and
+ * without `order_fulfilment_stages_order_unique` the `upsert()` in `OrderFulfilment::record()` has
+ * no conflict target and MySQL writes a second row for the same order.
+ * {@see OrderFulfilmentStageSchema::assertCompatible()} compares the live structure against a
+ * MEASURED `SHOW CREATE TABLE` and **throws naming every disagreement**, changing nothing.
  *
  * ──────────────────────────────────────────────────────────────────────────────────────────────
  * A NEW TABLE, AND NOT A COLUMN ON `orders` — THREE REASONS, EACH MEASURED
@@ -87,6 +117,14 @@ return new class extends Migration
 {
     public function up(): void
     {
+        /*
+         * ASSERT COMPATIBILITY RATHER THAN TRUST THE NAME — see the header. This THROWS, naming
+         * every disagreement, and changes nothing; it returns quietly when the table is absent
+         * (there is then nothing to compare) and when it is already exactly this structure, which
+         * is what makes a re-run a true no-op rather than a recorded assumption.
+         */
+        OrderFulfilmentStageSchema::assertCompatible();
+
         if (Schema::hasTable('order_fulfilment_stages')) {
             return;
         }
@@ -148,6 +186,19 @@ return new class extends Migration
      * `cost_price` values; the lesson this repository took is that a reversible-looking `down()` on
      * a data table is a loaded gun. Removing this table is a deliberate operator action, not a
      * rollback.
+     *
+     * **PROMOTION DID NOT CHANGE THIS, AND THE DISPOSITION IS NOW MEASURED RATHER THAN READ.** The
+     * owner's 2026-11-30 decision asks for *rollback safety* to be verified, and the safe
+     * behaviour of a table holding a human's record of physical work is to survive a rollback —
+     * not to be reversible. So the no-op stands, and two instruments assert it instead of the
+     * reader taking the docblock's word:
+     * `Ord008MigrationPromotionTest::test_down_drops_nothing_and_keeps_every_row` runs this method
+     * over a populated table and compares every row, and the MySQL script's ROLLBACK SAFETY section
+     * runs `php artisan migrate:rollback` on a real server and reports what the table and its rows
+     * look like afterwards. **The cost of the no-op is stated rather than hidden:** a rollback
+     * leaves the table in place while un-recording the migration, so the next `migrate` runs `up()`
+     * again — which is why `up()` must be, and is, a verified no-op against the structure it
+     * already built. That is the behaviour the script's UPGRADE COMPATIBILITY section measures.
      */
     public function down(): void
     {
