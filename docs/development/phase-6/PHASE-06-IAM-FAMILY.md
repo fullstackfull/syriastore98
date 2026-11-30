@@ -17,7 +17,9 @@ The approved texts, verbatim from `docs/development/master-plan/DECISION-ID-REGI
 **Tracker coverage, measured by grep over both files on 2026-11-26:** `IAM-002` and `IAM-004`
 appear in **neither** `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` nor
 `MASTER-PLAN-GAP-REGISTER.md`. `IAM-001` and `IAM-003` appear in the gap register only
-(`IAM-003` is `GAP-198`, *"Not located. No two-person approval for dangerous actions"*);
+(`IAM-003` is `GAP-198`, whose measurement column read *"Not located. No two-person approval for
+dangerous actions"* until it was corrected on 2026-11-30 — four days after the row's own next-action
+column had recorded that sentence as false, so the row contradicted itself);
 the register's own §"requirements the matrix never carried" lists `IAM-003` at `:539`.
 
 ---
@@ -44,7 +46,7 @@ that test's failure message asks for).
 |---|---|---|
 | `IAM-001` | **MISSING FUNCTIONALITY** (large; contains an owner decision) + **MISSING VERIFICATION** (done) | The gap is now an asserted property in both directions. The mechanism is **not** built. |
 | `IAM-002` | **partly MISSING FUNCTIONALITY** (done, operator half) + **EXTERNALLY BLOCKED** (token half) | Operator sign-in, sign-out and failed sign-in now reach the central audit log. Token lifetime is untouched. |
-| `IAM-003` | **MISSING FUNCTIONALITY** (built) + **OWNER DECISION** (the action list, the quorum, provisioning) | A complete two-person approval mechanism, wired to one action, **off by default**. |
+| `IAM-003` | **MISSING FUNCTIONALITY** (built) + **OWNER DECISION** (the action list, the quorum, provisioning) | A complete two-person approval mechanism, wired to **two** actions, **off by default**. Both of the 2026-11-30 findings in §4.1 are closed. |
 | `IAM-004` | **partly MISSING FUNCTIONALITY** (done for the operator's sessions and for every approval transition) + **MISSING FUNCTIONALITY** (remaining: catalogue writes) | Every transition of an approval, and every operator session event, is an `audit_logs` row. |
 
 ---
@@ -115,7 +117,8 @@ capability implicitly so the control cannot lock the platform out.
 | `config/operator_approvals.php` | the switch, the quorum, the **wired** action, and the **proposed and not wired** list with the measured reason for each |
 | `app/Support/Iam/TwoPersonApproval.php` | the service: `gate()`, `approve()`, `reject()` |
 | `app/Support/Iam/ApprovedActionExecutor.php`, `ExecutionOutcome.php`, `GateDecision.php`, `ApprovalResult.php` | the executor contract and the three-outcome value objects |
-| `app/Support/Iam/Executors/DisablePlanExecutor.php` | the one wired effect |
+| `app/Support/Iam/Executors/DisablePlanExecutor.php` | the first wired effect |
+| `app/Support/Iam/Executors/DeletePlanExecutor.php` | the second, added 2026-11-30 — see §4.1 |
 | `app/Http/Middleware/RequiresTwoPersonApproval.php` | the door, appended to the `web` group |
 | `app/Http/Controllers/OperatorApprovalController.php` + `resources/views/platform/approvals.blade.php` | the second operator's queue |
 
@@ -136,12 +139,77 @@ merchant who subscribes between the request and the approval is not silently ove
 **every transition reaches `audit_logs` with the actor of that step** — an approval attributed to
 the requester could not evidence two-person control at all.
 
+A **fourth** was added on 2026-11-30 because it had been claimed and was false: **a crashed
+execution does not read like a decided one**. See §4.1(b).
+
 **`plan.disable` is the one wired action, chosen and not invented:** the repository already treats
 it as dangerous (`PlatformOperatorOnly` on the route, plus the handler's own operator test added
 after `GAP-307`), disabling a plan withdraws a product every merchant buys, and its effect is one
 column on one row and so **can** be performed at approval time from a recorded payload. An action
 whose effect needs the requester's own live session — impersonation — cannot be, and is in
 `proposed_actions` saying exactly that rather than wired to a mechanism that does not fit it.
+
+### 4.1 — two defects measured in the mechanism itself (2026-11-30), both closed
+
+Found by driving the framework rather than reading it, which is how both became visible.
+
+**(a) A SECOND DOOR TO THE GOVERNED EFFECT.** With `operator_approvals.enforced` on, the operator
+was held at `POST /plan-disable` — the flag stayed `1`, one pending row — and the **same** operator
+then reached `DELETE /plan/{plan}`, got *"Plan deleted successfully"*, and the row was gone with the
+approvals table still holding only that one pending ask. One operator achieved alone the withdrawal
+the governed action exists to require two people for.
+
+Deletion is the **same** withdrawal, not a different action: `PlanController::index()` lists
+`Plan::where('is_disable', 1)->get()`, so a deleted plan is absent from the merchant plan list
+exactly as a disabled one is — and a deleted row cannot be put back by flipping a column, so it is
+the irreversible form of the governed effect. The repository already treats the two as one danger in
+its own code: `destroy()` and `planDisable()` carry the **same** subscriber refusal and repeat the
+**same** `instanceof User` + `UserPolicy::isOperator()` test.
+
+**How it was missed, which is the part worth keeping.** §5.1's `proposed_actions` list was built by
+reading the operator **surface** — the routes `PlatformOperatorOnly` gates — and `plan.destroy` is in
+the ordinary `auth` group with its authorisation in the handler. A surface census cannot see it. The
+replacement ratchet reads the **effect**:
+`OperatorPlanDeletionApprovalTest::test_the_only_plan_deleter_in_the_application_is_the_governed_handler`
+declares the four `app/` files that delete a `Plan`-named model, each with its reason (two of them
+delete a *different* model whose name starts with `Plan`, declared rather than filtered out), and
+states its own blind spot: a receiver variable whose name does not contain `plan`. The wider net —
+every `app/` file that references `Plan` and deletes anything — measures **23 files**, almost all
+payment controllers deleting a cart, and a 23-entry exception list is a list nobody reads.
+
+Closed by wiring `plan.delete` to `DeletePlanExecutor`, with a `GOVERNED` entry on
+`PlanController@destroy`. **The door reads the ROUTE parameter, not `input('id')`**: `destroy(Request
+$request, $id)` takes its identifier as a method argument, while `planDisable` reads the body — so a
+shared read would have recorded, for a deletion, whatever the requester put in the body, and an
+approval would then delete a plan no URL named and no screen showed. A second ratchet asserts the
+config's wired set and the door map describe the same set **in both directions**.
+
+Nothing a non-operator or a stock install can observe changed: the delete affordance is a real
+`<form method="DELETE">` submitted by `public/js/custom.js`'s `.show_confirm` handler with
+`form.submit()` — a native submit, not `$.ajax`, measured by reading that handler — so the door's
+non-JSON branch answers the same `redirect()->back()->with('error', …)` the handler itself would,
+and for a non-operator the flash is the handler's own `__('Permission denied.')`.
+
+**(b) A CRASHED EXECUTION READ LIKE A DECIDED ONE.** `approve()`'s own comment said *"Both are
+recorded on the row and in the central log; neither leaves it `approved`."* Measured with an
+executor that throws: the row was left `state = approved`, `executed_at` NULL, `refusal_reason`
+NULL, **no `audit_logs` row for the attempt** — and because the claiming `UPDATE` had already taken
+it out of `pending`, it could be neither retried nor rejected (both answered `REASON_NOT_PENDING`).
+`recentlyDecided()` includes `approved`, so the approvals screen showed it as decided with no
+outcome: exactly the reading CLAUDE.md says a refusal without its reason is satisfied by, and a hole
+in `IAM-004`'s claim that **every** transition of an approval reaches the central log.
+
+Closed by completing the row (`failed`, `REASON_EXECUTOR_THREW`, `executed_at`, and the exception's
+**class** — never its message, because `refusal_reason` is `varchar(255)` and the screen prints it)
+and writing the audit row, then **re-throwing**. Re-throwing is the point rather than an omission: a
+throw means the effect is of unknown extent and may be half-applied, and the skill's §12 records that
+a 500 after a commit is a half-written state and not a refusal — so returning
+`ApprovalResult::refused()` would put a sentence about a decision nobody made in front of the
+operator. The operator-visible response is therefore **unchanged**; only the row and the log are.
+
+The crash is injected at the **contract** (`Tests\Support\Security\ThrowingApprovedActionExecutor`,
+wired into `actions` for one case) rather than by arranging a real executor's inputs — a first-party
+executor that can be made to throw by its inputs would be a defect in that executor, not a case.
 
 **`is_disable` is inverted: 1 means ENABLED.** Measured, and not first by this slice —
 `PlatformSiteController.php:161` holds the measurement and its evidence. So `is_disable = 0` is the
@@ -250,8 +318,22 @@ specific delegation"* the owner's F206 decision asks for.
    `false`, so on a stock install `gate()` returns `proceed` and the product behaves exactly as it
    did. The code is complete and tested in both modes, and a premise test pins the default — but
    "built and tested" is not "in force", and §5.2 is what it waits on.
-2. **ONLY `plan.disable` IS WIRED.** Six further actions are proposed with evidence and not wired
-   (§5.1). `RequiresTwoPersonApproval::GOVERNED` has one entry.
+2. **TWO ACTIONS ARE WIRED (`plan.disable`, `plan.delete`), AND THE SIX PROPOSED ONES ARE
+   UNCHANGED.** `RequiresTwoPersonApproval::GOVERNED` has two entries and they are the same effect
+   through two doors (§4.1a). The six in §5.1 each still carry the measured reason they are not
+   wired, and each of those reasons is an owner decision or another family's — **not** a judgement
+   this slice revisited. Two are worth re-reading rather than re-deciding: `module.disable` was
+   deferred to `CTRL-002`/`CTRL-004`, and that family has since LANDED (`platform/feature-control`'s
+   four write routes), so the stated reason has been overtaken by events — but *whether an emergency
+   kill switch should need two people* is exactly the kind of question CLAUDE.md reserves to the
+   owner, and requiring a colleague to switch a broken feature off is a plausible way to make an
+   incident worse. And `SupportAccessApproval`/`SupportAccessGate::emergencyIsApproved()` is a
+   **second, differently-shaped** multi-person approval that already exists for `SUPPORT-005` — N
+   distinct approvers, a single decline fatal, the grantee excluded, re-evaluated at **every door
+   read** because it unlocks a standing window rather than producing a one-shot effect. It is not a
+   duplicate of `TwoPersonApproval` (which exists so that the effect is produced BY the approval and
+   has a single `approved_by` column), and the right answer is **two canonical mechanisms, one per
+   shape** — one-shot dangerous actions here, standing access grants there — not a third.
 3. **A PENDING APPROVAL NEVER EXPIRES.** A request recorded today can be approved months later.
    The executor re-asks its own safety question at execution time, which is what stops a stale
    approval overriding a world that has changed — but the window itself is unbounded, and how long
@@ -279,6 +361,39 @@ specific delegation"* the owner's F206 decision asks for.
    check with `APP_DEBUG` **off**. It is built from `x-ss.*` components and `@extends('layouts.app')`
    with no directional CSS and no raw echo, so it should mirror with the layout — but "should" is
    not a measurement.
+9. **`plan.delete`'s SCREEN HALF IS THE SAME OUTSTANDING ITEM.** A `plan.delete` row renders on the
+   approvals queue through the same component as a `plan.disable` one, with the label translated in
+   both catalogues — but it has not been looked at by a person in either direction, and
+   `GAP-378` records that this screen already overflows sideways by 484px at phone width. Nothing
+   in this slice touches that, and nothing in it fixes it.
+10. **ENFORCEMENT BEING SWITCHED OFF DOES NOT NEUTRALISE A PENDING ROW.** Measured 2026-11-30:
+   with a row already `pending`, setting `enforced` to `false` and then approving still executes.
+   Defensible either way — the ask was recorded while the control was in force, and a second
+   operator deciding on it is the control working — but worth knowing, because with the switch off
+   the requester can ALSO perform the action directly, so the effect could be applied twice. Both
+   wired executors are idempotent in the relevant direction (a re-applied column write, and a
+   re-asked delete that answers `plan_no_longer_exists`), so there is nothing to fix today; a future
+   non-idempotent executor would need this decided. Reported rather than guessed at.
+11. **THREE PRE-EXISTING DEFECTS IN `PlanController::destroy()` THAT THIS SLICE DID NOT FIX**, named
+   because it now wires a door onto that handler and a reader will assume they were looked at.
+   `Plan::find($id)` is dereferenced unguarded (`$plan->id == $id`), so a nonexistent id is a fatal
+   rather than the handler's own "Something went wrong" branch; `$id` reaches
+   `User::where('plan_id', $id)` unparsed, so MySQL's coercion of `'5abc'` to row 5 applies; and the
+   comparison is a loose `==`. With enforcement **on** the door parses strictly before any of it,
+   so the first two are unreachable through the governed path — with it off they stand. They belong
+   to whoever owns `PlanController`, and the skill records that removing a crash a test pins has
+   been the wrong move here before.
+12. **THE NEW `catch` DOES NOT GUARD AGAINST ITS OWN RECORDING FAILING, DELIBERATELY.** If the row
+   update or the `AuditLog::record()` inside it threw — a connection lost mid-request is the only
+   realistic cause — that exception would replace the executor's, which is a worse message than
+   the one we hold. A nested `try` re-throwing the original would fix it in five lines. It is NOT
+   added, and the reason is the discipline rather than laziness: the scenario needs the connection
+   to fail AFTER the claiming `UPDATE` that precedes the executor and BEFORE the recording, and
+   nothing in this harness can drive that without a DDL inside `RefreshDatabase`'s transaction —
+   so the limb would be uncovered code in an authorisation control. The corner's behaviour is
+   **unchanged** from before this slice (the exception propagated then too, and the row was left
+   unrecorded either way), so this is an unimproved corner and not a regression. Named here so the
+   next person decides it on purpose.
 
 ---
 

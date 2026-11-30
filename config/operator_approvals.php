@@ -70,11 +70,33 @@ return [
      *     from a recorded payload. An action whose effect needs the requester's live session —
      *     impersonation is the example — cannot be, which is why it is in `proposed_actions` with
      *     that stated rather than wired to a mechanism that does not fit it.
+     *
+     * `plan.delete` IS THE SECOND, AND IT IS COVERAGE OF `plan.disable` RATHER THAN A NEW POLICY.
+     * MEASURED with `enforced` on: the operator was held at `POST /plan-disable` — the flag stayed
+     * `1`, one pending row — and the SAME operator then reached `DELETE /plan/{plan}`, got "Plan
+     * deleted successfully", and the row was gone with the approvals table still holding only the
+     * one pending ask. So one operator achieved alone the withdrawal this list exists to require
+     * two people for. Deletion is the SAME effect: the merchant plan list is
+     * `Plan::where('is_disable', 1)->get()` (`PlanController::index()`), so a deleted plan is
+     * absent from it exactly as a disabled one is — and a deleted row cannot be put back by
+     * flipping a column. The repository already treats the two as one danger in its own code:
+     * `PlanController::destroy()` and `::planDisable()` carry the same subscriber refusal and
+     * repeat the same `instanceof User` + `UserPolicy::isOperator()` test.
+     *
+     * It was missed by the census that produced `proposed_actions` below, which read the operator
+     * SURFACE (what `PlatformOperatorOnly` gates) and not the EFFECT — and `plan.destroy` is in
+     * the ordinary `auth` group with its authorisation in the handler, so a surface census cannot
+     * see it. `OperatorPlanDeletionApprovalTest::test_the_only_plan_deleter_in_the_application_is_the_governed_handler`
+     * is the ratchet that now reads the effect.
      */
     'actions' => [
         'plan.disable' => [
             'label' => 'Disable or re-enable a subscription plan',
             'executor' => \App\Support\Iam\Executors\DisablePlanExecutor::class,
+        ],
+        'plan.delete' => [
+            'label' => 'Delete a subscription plan',
+            'executor' => \App\Support\Iam\Executors\DeletePlanExecutor::class,
         ],
     ],
 
