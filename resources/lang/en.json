@@ -5491,5 +5491,7 @@
     "Support access has been ended.": "Support access has been ended.",
     "That request can no longer be consented to.": "That request can no longer be consented to.",
     "That access has already ended.": "That access has already ended.",
-    "That answer could not be recorded. Please reload this page and try again.": "That answer could not be recorded. Please reload this page and try again."
+    "That answer could not be recorded. Please reload this page and try again.": "That answer could not be recorded. Please reload this page and try again.",
+    "No delivery drivers yet": "No delivery drivers yet",
+    "Drivers you add appear here, ready to be assigned to orders.": "Drivers you add appear here, ready to be assigned to orders."
 }
