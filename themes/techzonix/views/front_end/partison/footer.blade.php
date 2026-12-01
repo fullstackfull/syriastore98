@@ -1,4 +1,21 @@
 @if ($themeSettings['footer_status'] && $themeSettings['footer_status'] == '1')
+{{--
+    PHASE 03 -- THE axe `heading-order` FIX. THE COLUMN TITLES ARE `h2`, NOT `h4`.
+
+    The heading immediately before this footer is the page's last `h2`, so an `h4` here skips
+    `h3`. Measured 2026-12-01 over the five-store accessibility matrix (232 loads, axe-core
+    4.10.2, APP_DEBUG off): this one rank produced 144 of the 144 `heading-order` findings -- one
+    on every load of /cart, /checkout and /login for all five stores, and on /home and
+    /product-list wherever the last content heading was an h2.
+
+    THE RANK PAINTS NOTHING. Tailwind's preflight sets every heading to `font-size: inherit` and
+    `font-weight: inherit`, and the storefront loads the runtime JIT CDN, so the size comes
+    entirely from the utility classes on the tag. The three theme stylesheets declare no h2 or h4
+    rule at all (only h6). So this change is invisible in the pixels -- verified rather than
+    assumed, bounding boxes compared before and after -- which is also why it could be undone by
+    anyone "tidying" the markup without a test saying so.
+    `StorefrontLandmarkAndHeadingOrderTest` is that test.
+--}}
   <footer class="site-footer bg-gray-900 text-white lg:pt-20 pt-10 pb-5">
     <div class="container mx-auto px-4">
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 lg:gap-8 gap-5">
@@ -28,7 +45,7 @@
         @if(isset($themeSettings['footer_menu_status']) && $themeSettings['footer_menu_status'] == 1)
           @foreach(json_decode($themeSettings['footer_menu_repeater']) ?? [] as $footer_menu)
             <div>
-              <h4 class="text-lg font-semibold mb-4">{{ $footer_menu->title ?? '' }}</h4>
+              <h2 class="text-lg font-semibold mb-4">{{ $footer_menu->title ?? '' }}</h2>
               <ul class="space-y-2">
                 @php
                   $menuItems = getNavMenu($footer_menu->menu ?? '');
@@ -48,7 +65,7 @@
         {{-- Contact Info --}}
         @if ($themeSettings['footer_contact_status'] && $themeSettings['footer_contact_status'] == '1')
           <div>
-            <h4 class="text-lg font-semibold mb-4">{{ $themeSettings['footer_contact_title'] ?? '' }}</h4>
+            <h2 class="text-lg font-semibold mb-4">{{ $themeSettings['footer_contact_title'] ?? '' }}</h2>
             <ul class="space-y-2 text-gray-400">
               <li class="flex items-center gap-2">
                 <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">

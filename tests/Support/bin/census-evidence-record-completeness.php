@@ -32,10 +32,42 @@
  *   as one surface rather than being dropped.
  *
  * It only reads. Run from the repository root:
- *   php tests/Support/bin/census-evidence-record-completeness.php [--json]
+ *   php tests/Support/bin/census-evidence-record-completeness.php [--json] [--root <dir>]
+ *
+ * `--root` EXISTS BECAUSE THE DENOMINATOR WAS A SCOPE DECISION NOBODY HAD STATED.
+ *
+ * This file was written for `phase-2.5/evidence` and hard-coded it, so the figure it produces --
+ * "N directories hold captures, 9 satisfy the requirement" -- is about ONE phase's evidence tree.
+ * `P2.5-G-03` is a requirement about evidence directories, not about Phase 2.5's, and the rest of
+ * the repository was never asked the question. Measured 2026-12-01, outside `phase-2.5/evidence`:
+ *
+ *     phase-2   9 directories hold captures, 8 of them hold no JSON at all
+ *     phase-3  10                            1
+ *     phase-4   1                            1
+ *     phase-5   3                            2
+ *     phase-6   5                            5
+ *     -------  28 directories hold captures, 18 of them hold no JSON at all
+ *
+ * So the real population is 28 larger than the published one. The default is UNCHANGED, because
+ * `EvidenceDirectoriesRecordWhatTheyVouchForTest` declares Phase 2.5's historical directories by
+ * name and asserts the set in both directions; widening the default would redefine that test's
+ * subject silently, which is the opposite of what a ratchet is for. Point it at another tree
+ * deliberately instead.
  */
 
 $root = dirname(__DIR__, 3) . '/docs/development/phase-2.5/evidence';
+
+$rootArg = array_search('--root', $argv, true);
+
+if ($rootArg !== false) {
+    if (! isset($argv[$rootArg + 1])) {
+        fwrite(STDERR, "--root needs a directory.\n");
+        exit(2);
+    }
+
+    $given = $argv[$rootArg + 1];
+    $root = str_starts_with($given, '/') ? $given : dirname(__DIR__, 3) . '/' . $given;
+}
 
 if (! is_dir($root)) {
     fwrite(STDERR, "PREMISE FAILED: {$root} is not a directory.\n");

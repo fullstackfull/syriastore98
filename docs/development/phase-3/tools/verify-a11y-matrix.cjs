@@ -116,9 +116,23 @@ const STATES = [
   { name: 'auto/os-dk', stored: null,    os: 'dark',  expect: 'auto'  },
 ];
 
+/*
+ * `--rule` TAKES A COMMA-SEPARATED LIST, not one id, and that is not a convenience.
+ *
+ * The four open axe findings on the storefront are four SEPARATE rules (`region`, `heading-order`,
+ * `landmark-unique`, `landmark-one-main`). Measuring them one rule at a time means four full
+ * sweeps of the same matrix to get one before/after reading -- and, worse, four sweeps of a
+ * fixture that is rebuilt by hand, so a figure from sweep 1 and a figure from sweep 4 may not
+ * describe the same database. axe's `runOnly` already accepts an ARRAY of rule ids; this passes
+ * the whole set in one page evaluation, so all four counts come from one render of one page.
+ *
+ * A single id still works unchanged: 'region'.split(',') is ['region'].
+ */
 const ONLY_RULE = (() => {
   const i = process.argv.indexOf('--rule');
-  return i > -1 ? process.argv[i + 1] : null;
+  if (i < 0) return null;
+  const ids = String(process.argv[i + 1] || '').split(',').map((x) => x.trim()).filter(Boolean);
+  return ids.length ? ids : null;
 })();
 const DETAIL = process.argv.includes('--detail');
 
@@ -213,9 +227,9 @@ const DETAIL = process.argv.includes('--detail');
           }
 
           await page.addScriptTag({ content: AXE });
-          const out = await page.evaluate(async (rule) => {
-            const opts = rule
-              ? { runOnly: [rule] }
+          const out = await page.evaluate(async (rules) => {
+            const opts = rules
+              ? { runOnly: rules }
               : { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } };
             opts.resultTypes = ['violations'];
             const r = await window.axe.run(document, opts);
@@ -283,7 +297,16 @@ const DETAIL = process.argv.includes('--detail');
     console.log('  every load rendered the appearance and text direction it was asked for');
   }
 
-  console.log(`\n  AXE-CORE${ONLY_RULE ? `, rule ${ONLY_RULE}` : ', tags wcag2a/wcag2aa/wcag21a/wcag21aa'}`);
+  console.log(`\n  AXE-CORE${ONLY_RULE ? `, rules ${ONLY_RULE.join(',')}` : ', tags wcag2a/wcag2aa/wcag21a/wcag21aa'}`);
+  /* A RULE THAT FIRED NOWHERE MUST BE PRINTED AS ZERO, not omitted. `tally` is keyed by the rules
+     that produced a violation, so a named rule with no findings simply vanishes from the table --
+     and an absent row reads identically whether the rule is clean or was never run. */
+  if (ONLY_RULE) {
+    const silent = ONLY_RULE.filter((r) => !tally[r]);
+    console.log(`    asked for ${ONLY_RULE.length} rule(s); ${ONLY_RULE.length - silent.length} `
+      + `produced findings, ${silent.length} clean`
+      + (silent.length ? `: ${silent.join(' ')}` : ''));
+  }
   const ids = Object.keys(tally);
   if (!ids.length) {
     console.log('    no violations of the rules axe can automate.');

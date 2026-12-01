@@ -700,6 +700,58 @@ $CATALOGUES = [
             ['Phone Stand',   'p3fixt-ht-stand',   'stand-phone',   11.00, 9.50,  76, 2, 1],
         ],
     ]],
+    /*
+     * THE THEMELESS STORE'S CATALOGUE, and it is not a fourth copy for symmetry.
+     *
+     * `p3fixt-no-theme` existed from M1 to exercise `theme_id = ''` and was given a customer, a
+     * logo and per-store copy -- but NO catalogue. MEASURED 2026-12-01 on the five-store
+     * accessibility matrix as it now stands (232 loads over 6 routes), before this entry existed:
+     *
+     *   - its 8 combinations (2 locales x 4 appearance states) x `/home` and `/product-list`
+     *     = **16 loads rendering an empty grid**, and
+     *   - **8 combinations yielded no product link from /home at all**, which the harness printed
+     *     by name -- so its product-detail row was SKIPPED in every one of them, and the sweep
+     *     covered 5 routes for this store where it covered 6 for the other four.
+     *
+     * Every product card, price, badge, rating, discount ribbon and out-of-stock state the other
+     * stores exercise was simply absent. THE FAILURE MODE IS THAT IT READS AS A PASS: an empty
+     * grid cannot fail a rule about a product card, so coverage going DOWN moves the finding count
+     * DOWN too. `PHASE-03-M2-PREMIUM-STOREFRONTS.md` records giving it a catalogue as the next
+     * fixture task; `StorefrontThemeCoverageTest` now fails if a sixth store arrives without one.
+     *
+     * STATIONERY, so nothing collides. The product lookup below is `where('slug', ...)` with NO
+     * store predicate, because `Product` is absent from `config/tenancy.php`'s `scoped_models` --
+     * so a slug shared with another store's row would make this tool UPDATE that row instead of
+     * creating its own. Every slug here carries the `p3fixt-nt-` prefix for that reason.
+     *
+     * AND THE STORE STILL RENDERS STYLIQUE. `config('theme.active')` is `stylique`, so an empty
+     * `theme_id` does not reach the `resources/views` fallback -- it paints stylique's views,
+     * measured on this fixture. So this catalogue does NOT add a fourth theme to the matrix; it
+     * replaces 32 empty-grid loads with 32 populated ones, which is a different and smaller claim
+     * than "a fifth theme is now covered".
+     */
+    THEMELESS_SLUG => ['uploads/{id}/p3fixt', [
+        'blurb' => '{name}, cut and bound in Palmyra from mill-run sheet.',
+        'categories' => [
+            ['Paper',   'p3fixt-nt-paper',   'cat-paper',   1],
+            ['Ink',     'p3fixt-nt-ink',     'cat-ink',     0],
+            ['Binding', 'p3fixt-nt-binding', 'cat-binding', 1],
+        ],
+        'brands' => [
+            ['Palmyra Press', 'p3fixt-nt-palmyra',   'brand-palmyra',   1],
+            ['Euphrates',     'p3fixt-nt-euphrates', 'brand-euphrates', 0],
+        ],
+        'products' => [
+            ['A5 Notebook',     'p3fixt-nt-notebook-a5',     'notebook-a5',     9.00,  7.50,  64, 0, 0],
+            ['Pocket Notebook', 'p3fixt-nt-notebook-pocket', 'notebook-pocket', 5.50,  5.50,  140, 0, 0],
+            ['Linen Journal',   'p3fixt-nt-journal-linen',   'journal-linen',   21.00, 18.00, 16, 0, 1],
+            ['Walnut Ink',      'p3fixt-nt-ink-walnut',      'ink-walnut',      12.00, 10.00, 33, 1, 0],
+            ['Indigo Ink',      'p3fixt-nt-ink-indigo',      'ink-indigo',      12.00, 12.00, 0,  1, 1],
+            ['Reed Pen',        'p3fixt-nt-pen-reed',        'pen-reed',        8.00,  6.50,  58, 1, 1],
+            ['Card Folder',     'p3fixt-nt-folder-card',     'folder-card',     4.00,  4.00,  210, 2, 0],
+            ['Cloth Binder',    'p3fixt-nt-binder-cloth',    'binder-cloth',    26.00, 22.00, 7,  2, 1],
+        ],
+    ]],
     'p3fixt-latakia-green' => ['uploads/{id}/p3fixt', [
         'blurb' => '{name}, grown on the Latakia coast and potted the week it ships.',
         'categories' => [
