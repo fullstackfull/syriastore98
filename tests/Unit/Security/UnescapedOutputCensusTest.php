@@ -29,7 +29,7 @@ use Tests\TestCase;
  * SAFE set, because a list of dangerous spellings is always short by the one nobody thought of --
  * and it is why `{!! $review->description !!}` could not hide behind "it looks like the others".
  *
- * **1,979 of the 2,357 raw-print sites are safe by shape. 378 are named here**, out of 1,358 Blade
+ * **1,979 of the 2,357 raw-print sites are safe by shape. 378 are named here**, out of 1,359 Blade
  * files of which 497 hold a raw print at all. That is the same order as the two earlier partial
  * censuses recorded in `docs/security/P01-SECURITY-WORK-QUEUE.md` -- P1-SEC-75 §f counted the `{!!`
  * lines, and P1-SEC-80 read *"the 405 lines left after the plainly server-made shapes were
@@ -735,6 +735,16 @@ final class UnescapedOutputCensusTest extends TestCase
          * The two figures the docblock quotes. A duplicated figure is only safe if something checks
          * it (CLAUDE.md §4), and these two are quoted three paragraphs above.
          */
+        // 1358 -> 1359 ON 2026-12-01, and the cause was MY OWN COMMIT. `ed8e7f501` (SUPPORT-004's
+        // navigation entry point) added `resources/views/components/ss/support-access-link.blade.php`
+        // and did not bump this figure, so the dev branch carried a RED ratchet until another
+        // workstream's run reported it. That is the absolute-figure drift CLAUDE.md warns about,
+        // arriving exactly as described: the ratchet is the only reason it was not silent.
+        // The direction is the safe one and was CHECKED, not assumed: that component holds ZERO raw
+        // prints (its only interpolations are `route()`, `__()` inside attributes, all escaped), so
+        // `scannableFiles` (497) and `sites` (2357) did NOT move and the disposition distribution is
+        // untouched -- a new Blade file carrying a raw print would have moved all three.
+        //
         // 1357 -> 1358 ON INTEGRATION, 2026-11-30. This test arrived on `ws/p8-j48`, whose base
         // predates the merge of `ws/p9-kyc` (998fa4a71, the J30 consent screen), so the figure was
         // correct on the branch and one short against the integrated tree. The ratchet is what
@@ -742,7 +752,7 @@ final class UnescapedOutputCensusTest extends TestCase
         // `resources/views/support_access/consent.blade.php` holds ZERO raw prints, which is why
         // `scannableFiles` (497) and `sites` (2357) did NOT move and the disposition distribution
         // is untouched -- a new Blade file carrying a raw print would have moved all three.
-        $this->assertSame(1358, count(Census::bladeFiles($this->root())),
+        $this->assertSame(1359, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure');
         $this->assertSame(497, count(Census::scannableFiles($this->root())),
             'the number of Blade files holding a raw print changed. Update the docblock figure');
@@ -787,7 +797,7 @@ final class UnescapedOutputCensusTest extends TestCase
         $docblock = substr($source, 0, (int) strpos($source, 'final class'));
         $report   = file_get_contents($this->root() . '/docs/security/J43-OUTPUT-ESCAPING-CENSUS.md');
 
-        foreach ([1358 => 'Blade files', 497 => 'holding a raw print', 2357 => 'raw-print sites', 378 => 'needing a disposition', 1979 => 'safe by shape'] as $figure => $what) {
+        foreach ([1359 => 'Blade files', 497 => 'holding a raw print', 2357 => 'raw-print sites', 378 => 'needing a disposition', 1979 => 'safe by shape'] as $figure => $what) {
             $spelled = number_format($figure);
 
             $this->assertStringContainsString($spelled, $docblock,
