@@ -151,6 +151,8 @@ pictures. Named so their absence from the tables above is not read as a finding:
 
 - `keyboard-appearance-2026-11-30`
 - `p03-a03-product-checkout-2026-12-01`
+- `p03-a04-focus-transition-2026-12-01`
+- `p03-a04-order-note-label-2026-12-01`
 
 ## 5. What is NOT in this matrix
 

@@ -1,0 +1,111 @@
+Capturing the storefront surfaces through the Feature test...
+
+   PASS  Tests\Feature\Storefront\StorefrontKeyboardMeasurementTest
+  ✓ every measured surface is the surface the theme and the direction i… 2.34s  
+  ✓ every measured surface is the surface the theme and the direction i… 0.95s  
+  ✓ every measured surface is the surface the theme and the direction i… 1.03s  
+  ✓ every measured surface is the surface the theme and the direction i… 1.04s  
+  ✓ every measured surface is the surface the theme and the direction i… 1.23s  
+  ✓ every measured surface is the surface the theme and the direction i… 1.21s  
+
+  Tests:    6 passed (210 assertions)
+  Duration: 7.90s
+
+SS_SF_ONLY="product-stylique" -- NARROWED RUN. These figures are not the published set; re-run with the variable unset for that.
+SS_SF_FREEZE_CAROUSEL=1 -- Swiper autoplay is stopped after load. This is a CONTROL for the dynamic-DOM question, not the shopper's page.
+
+2 captures. Self-test: ON
+
+
+PER PAGE
+surface/theme/lang/appearance            dir  inj  tabbable stops  noInd weak offsc namel inver unre rrad click  minRing
+product stylique/ar/light               rtl  270  29       29     26    0    0     0     0     0    0    1      18.74:1
+product stylique/ar/dark                rtl  270  29       29     26    3    0     0     0     0    0    1      1.32:1
+product stylique/en/light               ltr  270  29       29     26    0    0     0     0     0    0    1      18.74:1
+product stylique/en/dark                ltr  270  29       29     26    3    0     0     0     0    0    1      1.32:1
+
+NOINDICATOR — 104 finding(s), first 12:
+  product stylique/ar/light: a "الانتقال إلى المحتوى الرئيسي" — indicator present but outline alpha 0
+  product stylique/ar/light: a "Logo" — indicator present but outline alpha 0
+  product stylique/ar/light: select "حدد الفئة" — indicator present but outline alpha 0
+  product stylique/ar/light: input#desktop-search-input "البحث"
+  product stylique/ar/light: a "تسجيل الدخول" — indicator present but outline alpha 0
+  product stylique/ar/light: button "المظهر: حسب الجهاز. اضغط للتبديل إلى فات" — indicator present but outline alpha 0
+  product stylique/ar/light: a#cart-toggle "0" — indicator present but outline alpha 0
+  product stylique/ar/light: button "Arabic"
+  product stylique/ar/light: button "إنقاص الكمية" — indicator present but outline alpha 0
+  product stylique/ar/light: input#product-quantity-2 "كمية:" — indicator present but outline alpha 0
+  product stylique/ar/light: button "زيادة الكمية" — indicator present but outline alpha 0
+  product stylique/ar/light: button "وصف"
+  -- every one of the 104, by subject (the list above is capped at 12 and a cap sorts by capture name, so one surface can take the whole list):
+        8  a "Logo"
+        8  a "Laurel Soap Bar"
+        8  a "وسائل التواصل الاجتماعي"
+        8  a "Social media"
+        4  a#cart-toggle "0"
+        2  a "الانتقال إلى المحتوى الرئيسي"
+        2  select "حدد الفئة"
+        2  input#desktop-search-input "البحث"
+        2  a "تسجيل الدخول"
+        2  button "المظهر: حسب الجهاز. اضغط للتبديل إلى فات"
+        2  button "Arabic"
+        2  button "إنقاص الكمية"
+        2  input#product-quantity-2 "كمية:"
+        2  button "زيادة الكمية"
+        2  button "وصف"
+        2  button "المواصفات"
+        2  button "سؤال و جواب"
+        2  button "معلومات المتغير"
+        2  button "إضافة إلى قائمة الأمنيات"
+        2  button "إضافة إلى السلة"
+        2  input "عنوان بريدك الإلكتروني"
+        2  button "اشترك"
+        2  a "Skip to main content"
+        2  select "Select Category"
+        2  input#desktop-search-input "Search"
+        2  a "Sign In"
+        2  button "Appearance: Follow device. Activate to s"
+        2  button "English"
+        2  button "Decrease quantity"
+        2  input#product-quantity-1 "quantity:"
+        2  button "Increase quantity"
+        2  button "Description"
+        2  button "Specification"
+        2  button "Question & Answer"
+        2  button "Variant Information"
+        2  button "Add to Wishlist"
+        2  button "Add to Cart"
+        2  input "Your email address"
+        2  button "Subscribe"
+
+WEAKINDICATOR — 6 finding(s), first 12:
+  product stylique/ar/dark: button "البحث" 1.32:1 — outline offset 0 drawn on the parent: ring 11,18,31 on rgb(38, 43, 51) = 1.32:1 (against the element it would read 7.09:1)
+  product stylique/ar/dark: button "تصفح جميع الفئات" 1.32:1 — outline offset 0 drawn on the parent: ring 11,18,31 on rgb(38, 43, 51) = 1.32:1 (against the element it would read 7.09:1)
+  product stylique/ar/dark: button "إضافة إلى السلة" 1.32:1 — outline offset 0 drawn on the parent: ring 11,18,31 on rgb(38, 43, 51) = 1.32:1 (against the element it would read 7.09:1)
+  product stylique/en/dark: button "Search" 1.32:1 — outline offset 0 drawn on the parent: ring 11,18,31 on rgb(38, 43, 51) = 1.32:1 (against the element it would read 7.09:1)
+  product stylique/en/dark: button "Browse All Categories" 1.32:1 — outline offset 0 drawn on the parent: ring 11,18,31 on rgb(38, 43, 51) = 1.32:1 (against the element it would read 7.09:1)
+  product stylique/en/dark: button "Add to cart" 1.32:1 — outline offset 0 drawn on the parent: ring 11,18,31 on rgb(38, 43, 51) = 1.32:1 (against the element it would read 7.09:1)
+  -- every one of the 6, by subject (the list above is capped at 12 and a cap sorts by capture name, so one surface can take the whole list):
+        1  button "البحث"
+        1  button "تصفح جميع الفئات"
+        1  button "إضافة إلى السلة"
+        1  button "Search"
+        1  button "Browse All Categories"
+        1  button "Add to cart"
+
+CLICKONLY — 4 finding(s), first 12:
+  product stylique/ar/light: div "self-test pseudo control" — inline onclick, not focusable
+  product stylique/ar/dark: div "self-test pseudo control" — inline onclick, not focusable
+  product stylique/en/light: div "self-test pseudo control" — inline onclick, not focusable
+  product stylique/en/dark: div "self-test pseudo control" — inline onclick, not focusable
+
+PER APPEARANCE
+  light  pages=2   stops=58    no-indicator=52   weak-indicator=0    offscreen=0    nameless=0    order-inversions=0    click-only=2    unreached=0    roving-radio=0    worst-ring=18.74:1
+  dark   pages=2   stops=58    no-indicator=52   weak-indicator=6    offscreen=0    nameless=0    order-inversions=0    click-only=2    unreached=0    roving-radio=0    worst-ring=1.32:1
+
+150 checks on 4 pages (2 appearances x 2 captures). 0 premise/structural failure(s), of which 0 are captures that did not re-theme. 12 off-origin request(s) aborted.
+FINDINGS  no-indicator=104  weak-indicator=6  offscreen-focus=0  nameless=0  order-inversions=0  click-only=4  unreached=0
+CONFORMANT (not counted above)  roving-radio-group-members=0
+INSTRUMENT  focus stops re-read after their own transition landed, and found to HAVE a ring: 0  (these would have been reported as no-indicator by a same-tick read)
+
+SELF-TEST: the run must NOT be clean. OK — it reported findings.

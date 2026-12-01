@@ -10,6 +10,17 @@ agent's green run into a lie.
 Both files are Markdown, so there is no compiled-Blade cache to invalidate (CLAUDE.md's third
 cache); mtime is restored anyway, so a later `git status` is not noisy about it.
 
+FOUR OF THESE ANCHORS WENT STALE ON 2026-12-01, BY THE EDIT THAT PROMOTED `P03-ACC-05` ITSELF --
+which is the anchor-keyed form of CLAUDE.md's stale-line-citation trap, and it was found by running
+the battery rather than by reading it. Closing the row removed it from the dispositions table, so
+every figure the document duplicates had to move, and four mutations' `old` strings were the OLD
+figures. The harness reported them as SKIPPED with "anchor occurs 0 times, not once", which is
+exactly right -- a mutation that does not land is not a survivor -- so the battery said so instead
+of reporting nine caught and four survived as if the code had regressed. **The lesson to carry: a
+mutation battery over a document whose own FIGURES it mutates is keyed on those figures, so it
+must be re-run after any change that moves one, and the re-point is part of that change rather
+than a follow-up.**
+
     python3 tests/Support/bin/mutate-p03-acc05-dispositions-ratchet.py
 """
 
@@ -56,22 +67,22 @@ MUTATIONS = [
     (
         "ONE of the three copies of the row count is typed wrong (the first version missed this)",
         DISPO,
-        "## 7. Final dispositions — all 18",
         "## 7. Final dispositions — all 17",
+        "## 7. Final dispositions — all 16",
         "every copy of the row count is the real one",
     ),
     (
         "the owner summary's verified figure is typed wrong",
         DISPO,
-        "Phase 03 is **20 of 38** verified",
         "Phase 03 is **21 of 38** verified",
+        "Phase 03 is **22 of 38** verified",
         "the phase figure and the open figure are the real ones",
     ),
     (
         "the owner summary's open figure is typed wrong",
         DISPO,
-        "Of the 18 that are not",
         "Of the 17 that are not",
+        "Of the 16 that are not",
         "the phase figure and the open figure are the real ones",
     ),
     (
@@ -84,8 +95,8 @@ MUTATIONS = [
     (
         "a group heading's size goes stale, which is what really happened here",
         DISPO,
-        "## 2. Group A — engineering done or landing on this branch (6 rows)",
         "## 2. Group A — engineering done or landing on this branch (5 rows)",
+        "## 2. Group A — engineering done or landing on this branch (4 rows)",
         "every group size in the document matches the dispositions table",
     ),
     (

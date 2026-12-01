@@ -516,6 +516,27 @@ class StorefrontAccessibleNamesTest extends TestCase
                 'class="form-input max-w-md mb-3 bank_transfer_receipt"',
                 'payment-receipt',
             ],
+            /*
+             * THE ORDER-NOTE TEXTAREA, checkout step 5. FOUND BY THE KEYBOARD HARNESS AND NOT BY
+             * axe, which is the whole reason both instruments are kept.
+             *
+             * `check-storefront-keyboard-live.cjs` reported it 12 times -- 3 themes x 2 locales x
+             * 2 appearances, every checkout page -- as `textarea cls="form-input"` with an EMPTY
+             * accessible name. axe's `label` rule did not, because a `placeholder` counts as a
+             * weak accessible name to axe and this control carries `placeholder="Description"`.
+             * So the field announced the word "Description" and nothing about the order.
+             *
+             * The visible text was ALREADY THERE and already translated -- "Add Comments About
+             * Your Order" sat in a `<label>` with no `for`, next to a `<textarea>` with no `id`,
+             * so the association was missing rather than the words. Same shape as the quantity
+             * field above, and the same fix: associate the text that is on the page. Clicking the
+             * label now focuses the field, which an `aria-label` would not have given anyone.
+             */
+            'order note textarea, checkout' => [
+                'resources/views/front_end/pages/checkout.blade.php',
+                'name="payment_comment"',
+                'order-notes',
+            ],
         ];
     }
 

@@ -108,7 +108,7 @@ branch name does not narrow it.
 > |---|---|
 > | Laravel dev | `claude/zealous-faraday-lsli57` — Unit **8038 passed, 1 skipped, 0 failed**; Contract **74 passed** |
 > | Flutter dev | `claude/zealous-faraday-lsli57` — analyzer **248** (ceiling, never raise); `flutter test` **2446 passed, 80 skipped, 0 failed** |
-> | requirements | **386 tracked, 202 VERIFIED COMPLETE, 184 not**; project-wide **406 known, 202 verified, 204 not** |
+> | requirements | **386 tracked, 203 VERIFIED COMPLETE, 183 not**; project-wide **406 known, 203 verified, 203 not** |
 > | Feature suite | **RED on 2 tests, deliberately undeclared** — `expected_failures` is `{}` and they are NOT parked. They are `J68` and the gate stays red until the owner rules |
 >
 > #### WHAT IS ACTUALLY LEFT, MEASURED RATHER THAN ESTIMATED
@@ -677,8 +677,8 @@ branch name does not narrow it.
 > disposition exactly; a recorded question or recommendation is not an approval, and an engineering
 > report deferring something is not an owner deferral.**
 >
-> **Current figures (gate-enforced): 406 known requirements, 202 verified complete, 204 not.** The
-> register holds **408** rows. Remaining: NOT IMPLEMENTED 7, PARTIALLY IMPLEMENTED 113.
+> **Current figures (gate-enforced): 406 known requirements, 203 verified complete, 203 not.** The
+> register holds **408** rows. Remaining: NOT IMPLEMENTED 7, PARTIALLY IMPLEMENTED 112.
 >
 > > **THE ROW COUNT WAS STALE AT 279 AND NOTHING ASSERTED IT — corrected 2026-11-26, and now
 > > gate-enforced.** The register's own header carries the figure and `GapRegisterConsistencyTest`
