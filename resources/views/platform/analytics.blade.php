@@ -280,10 +280,16 @@
     accessible.
 
     THE SECOND COLUMN IS NOT HEADED "Page views" HERE. The two breakdowns above count page views; a
-    loyalty row is a point total or a count of movements, and three of the six rows are counts of
-    things that are not points at all. So the header is the neutral `Figure` -- naming it after any
-    one of the six would mislabel the other five, and §17's own refusal to offer a money figure is
+    loyalty row is a point total or a count of movements, and four of the six rows are counts of
+    things that are not points at all. So the header is the neutral `Value` -- naming it after any
+    one of the six would mislabel the others, and §17's own refusal to offer a money figure is
     exactly the kind of claim a borrowed column heading makes by accident.
+
+    AND `Measure` / `Value` ARE THE MERCHANT PANEL'S OWN TWO HEADERS, verbatim: the loop in
+    `analytics/index.blade.php` declares this breakdown as
+    `['column' => __('Measure'), 'count' => __('Value')]` for the same stated reason. A draft of
+    this block said `Figure` instead, which is the same quantity under two names on two screens --
+    the drift this slice exists to prevent, arriving in the slice preventing it.
 
     THE EMPTY CASE prints the words rather than an empty table, as payments and devices do, and the
     two empty cases have DIFFERENT sentences behind them -- no store at all, and a log that has
@@ -309,7 +315,7 @@
                     <thead>
                         <tr>
                             <th scope="col">{{ __('Measure') }}</th>
-                            <th scope="col">{{ __('Figure') }}</th>
+                            <th scope="col">{{ __('Value') }}</th>
                         </tr>
                     </thead>
                     <tbody>
