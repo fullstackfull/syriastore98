@@ -227,10 +227,18 @@ class ModuleCartWriteGuard
          * one and no better than an empty 200 for the other -- but the reason is one handler's
          * message and one handler's silence, not two messages.
          */
-        if (empty($chosen)) {
-            return $next($request);
-        }
-
+        /*
+         * THE STORE IS RESOLVED BEFORE THE EMPTY-SELECTION RETURN, and it was not. This block sat
+         * BELOW that `return $next($request)`, so an unknown slug with NOTHING chosen went
+         * straight to the vendored handler, which does `getStore($slug)->id` on null: an
+         * unauthenticated HTTP 500. The slug case that covered this only ever posted a non-empty
+         * selection, so the hole was in the path the earlier return took. Found by independent
+         * review of the P4-F003 twin.
+         *
+         * An unknown slug is not a mis-click, so refusing it is right on every path; what the
+         * empty-selection return protects is the handler's own validation message for a REAL
+         * store, and that is preserved below.
+         */
         $storeId = getRouteStoreId();
 
         if (empty($storeId)) {
@@ -238,6 +246,49 @@ class ModuleCartWriteGuard
             // guard, so today this writes a row with a NULL store_id -- invisible to every
             // store_id predicate in the application. Refused rather than left to the warning.
             return $this->deny('store');
+        }
+
+        /*
+         * P4-F003'S TWIN: A SIGNED-IN SHOPPER MAY ONLY CART IN THEIR OWN STORE.
+         *
+         * Everything else in this guard asks whether the caller-supplied PRODUCTS belong to the
+         * slug's store. That leaves the opposite arrangement open: a shopper of store B posting
+         * store A's slug with store A's OWN product passes every product and variant predicate,
+         * because the product really is store A's -- and the row lands in store A carrying store
+         * B's `customer_id`. Cross-tenant ATTRIBUTION, the same defect
+         * `CartController::product_cartlist` was fixed for, reached through a module door.
+         *
+         * THE RULE IS `ApiController::resolveStoreCustomer()`'s, deliberately not a new one: refuse
+         * when the customer's `store_id` is set and differs from the resolved store. One side is
+         * the PRINCIPAL and the other is the route's store, which is what makes it a tenant check
+         * -- a comparison between two caller-supplied values would not be.
+         *
+         * A NULL `store_id` IS TOLERATED, for that helper's own stated reason: the legacy-row count
+         * is a measurement still owed rather than a closed question, so narrowing it here would be
+         * a different decision taken quietly.
+         *
+         * GUESTS ARE UNTOUCHED -- `auth('customers')->user()` is null for the cookie path, which
+         * both handlers support and which this guard must not break.
+         *
+         * BOTH ROUTES, ALTHOUGH THE DEFECT IS LIVE ON ONE. The TARGETS docblock above records,
+         * measured, that BoostSales has NO REACHABLE CUSTOMER BRANCH -- its braces mis-nest, so a
+         * signed-in customer gets an empty HTTP 200 and no row -- so the twin is live on
+         * `frequently_product_cart` only. The guard runs ahead of both and refuses both, because
+         * the day that brace is corrected is the day the second door opens, and a guard that
+         * covered only the reachable one would make that a silent regression.
+         */
+        $customer = auth('customers')->user();
+
+        if (
+            $customer
+            && $customer->store_id !== null
+            && (int) $customer->store_id !== (int) $storeId
+        ) {
+            return $this->deny('customer-store');
+        }
+
+        if (empty($chosen)) {
+            return $next($request);
         }
 
         $products = $body[self::PRODUCT_KEY] ?? null;
@@ -354,6 +405,21 @@ class ModuleCartWriteGuard
         'products' => 'These products are not available in this store.',
         'variant' => 'This product option is not available in this store.',
         'qty' => 'Enter a whole quantity of one or more.',
+        /*
+         * REUSES THE PRODUCTS MESSAGE WORD FOR WORD, and that is a choice rather than laziness.
+         * A distinct string here would tell a caller "your account belongs to a different store",
+         * which is a fact about the PRINCIPAL and turns the refusal into an oracle for which
+         * store an account belongs to. The three product messages above are deliberately unable
+         * to distinguish a foreign product from a nonexistent one; this keeps the same property
+         * one level up. It is a separate key so the reason stays greppable in this table.
+         *
+         * AND IT MUST HAVE AN ENTRY AT ALL: `deny()` does `__(self::MESSAGES[$reason])`, so a
+         * reason with no row here is an undefined key and `__(null)` — an HTTP 500 instead of a
+         * refusal. The first version of this change denied with a key that was not in this table
+         * and answered 500; its own test caught it, which is the whole argument for asserting the
+         * refusal's STATUS rather than only the absence of the row.
+         */
+        'customer-store' => 'These products are not available in this store.',
     ];
 
     private function deny(string $reason): Response

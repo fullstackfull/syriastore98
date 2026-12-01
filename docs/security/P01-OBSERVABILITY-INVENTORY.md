@@ -220,8 +220,8 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/Auth/RegisteredUserController.php:125` | Registration refused: no Role named |
 | `app/Http/Controllers/AuthorizeNetPaymnetController.php:356` | Pending partial payment refused: the balance named does not belong to this customer. |
 | `app/Http/Controllers/AuthorizeNetPaymnetController.php:398` | AuthorizeNet capture refused: no server-computed payable in the stored state. |
-| `app/Http/Controllers/CartController.php:1884` | abandoned-cart e-mail nudge failed |
-| `app/Http/Controllers/CartController.php:2087` | abandoned-cart WhatsApp nudge failed |
+| `app/Http/Controllers/CartController.php:1888` | abandoned-cart e-mail nudge failed |
+| `app/Http/Controllers/CartController.php:2091` | abandoned-cart WhatsApp nudge failed |
 | `app/Http/Controllers/CartController.php:364` | product_cart: refused a non-positive or non-integer quantity |
 | `app/Http/Controllers/CartController.php:417` | product_cart: refused a product belonging to another store |
 | `app/Http/Controllers/CashfreeController.php:170` | Cashfree plan purchase refused: the purchase intent could not be recorded. |

@@ -116,9 +116,28 @@ class CartStoreResolutionClusterTest extends SecurityTestCase
      * the register's own test spec warned that a null `$plan` would make this pass for the wrong
      * reason, and it was right. The control 500ed in the same run and said so.
      *
-     * The unguarded `$plan` read is NOT fixed here. It is a separate latent defect in a handler
-     * this change already touches, it needs its own refusal-shape decision, and silently fixing
-     * it inside a tenancy change would hide it. Recorded, not absorbed.
+     * THE UNGUARDED `$plan` READ IS LIVE, NOT LATENT, AND MY FIRST INVESTIGATION OF IT WAS WRONG.
+     *
+     * I reported that I could not find a product path to a store owner with no resolvable plan. I
+     * had checked plan DELETION (`PlanController::destroy()` refuses on any subscriber) and
+     * `Crypt::decrypt`'s `$planId = 1` fallback, and concluded registration always sets one. It
+     * does not: `RegisteredUserController` computes `$planId` and **never writes it onto the
+     * user** -- zero assignments to `plan_id` in that file, measured with comments stripped, in
+     * both self-registration branches -- and the file concedes it with its own `if ($plan)` guard.
+     * So a self-registered merchant's `plan_id` is NULL, `Plan::find(null)` returns null, and
+     * `$plan->shipping_method` is an anonymous HTTP 500 on a VALID slug. The crash is already
+     * recorded in this repository as `Attempt to read property "shipping_method" on null`.
+     *
+     * The error was mine and it was reasoning, not instrumentation: the grep output in front of me
+     * showed `plan_id` appearing once in that file, at the decrypt, and I read "computed" as
+     * "persisted". Found by independent review.
+     *
+     * IT IS STILL NOT FIXED HERE, for a better reason than the one I first gave: the fix is
+     * SUSPENDED UNDER AN OWNER RULING (relayed to this lane as `D-13`/`D-18`, with a narrowed
+     * condition for lifting it; I have not read that text, which is not on this branch at this
+     * head, so it is named rather than quoted). The defect is **live, availability-only** -- it
+     * crashes a quote, it discloses nothing and it crosses no tenant boundary. Labelled this way
+     * so the next reader does not helpfully repair something an owner has held.
      */
     private function planForOwner($merchant): void
     {
@@ -571,7 +590,11 @@ class CartStoreResolutionClusterTest extends SecurityTestCase
              * does that today; a transitive version of this question needs a different
              * instrument than a regex over one file.
              */
-            $dereferences = (bool) preg_match('/\$store\s*->/', $body);
+            /* `->` AND `[`: `$store['id']` is a read on null exactly as `$store->id` is, and
+               keying only on the arrow would file such a handler under "never dereferences" and
+               exempt it while it still answers 500. One character class, and it is the same
+               spelling-blindness this file has now been bitten by four times. */
+            $dereferences = (bool) preg_match('/\$store\s*(->|\[)/', $body);
 
             ($hasGuard || ! $dereferences) ? $guarded[] = $name : $unguarded[] = $name;
         }
@@ -583,11 +606,22 @@ class CartStoreResolutionClusterTest extends SecurityTestCase
          * `cart_remove`, `change_cart`, `product_cartlist`, `get_shipping_method`,
          * `get_shipping_data`, `get_tax_data`. The first version of this census asserted FOUR.
          *
-         * AND A RAW RE-COUNT SAID EIGHT, WHICH WAS WRONG FOR THE REASON THIS FILE ALREADY NAMES:
-         * a quick scan that did NOT strip comments also matched `cartClear()`, whose only
-         * `getStore(` is inside a comment. The stripped census is the measurement; the
-         * comment-reading one was the eighth-handler illusion. Recorded because it is the same
-         * trap twice in one change, once in the instrument and once in the check of it.
+         * A RAW RE-COUNT SAID EIGHT AND WAS WRONG, AND THE REASON I FIRST GAVE FOR IT WAS ALSO
+         * WRONG -- corrected here by independent review, because a false measurement in a
+         * docblock about measurement discipline is the same class of error as a stale citation.
+         *
+         * I reported that the eighth was `cartClear()`, matched by a `getStore(` inside a comment.
+         * Re-measured at this head: **`cartClear()` contains no `getStore` token at all**, in code
+         * or in comment, and every comment occurrence in the file falls inside one of the seven --
+         * so even a comment-reading scan finds seven. The real fault was in the quick `awk` I used
+         * to attribute lines to methods: it carried the last-seen `function` line forward and
+         * mis-attributed a match to the wrong declaration.
+         *
+         * THE DISTINCTION IS THE POINT, not a quibble. Mis-attribution and comment-reading fail
+         * differently: stripping comments does nothing about the first, and I drew the wrong lesson
+         * from my own error by filing it under the trap I had just been thinking about. The
+         * defensible claim is the narrow one -- **the quick scan was wrong and the parsed census
+         * was right** -- which is an argument for the instrument, not for a particular bug in it.
          */
         $this->assertSame(7, $population, sprintf(
             'the census found %d store-resolving handlers in `CartController`, not the 7 measured '

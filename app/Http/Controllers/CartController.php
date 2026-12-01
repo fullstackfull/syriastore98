@@ -1029,10 +1029,14 @@ foreach ($response->data->product_list as $item) {
     public function get_shipping_data(Request $request, $slug)
     {
         $totalCouponAmount = $request['total_coupon_amount'];
-        $Products = $request['product_id'];
-
         /*
-         * P4-F013(c) -- A DEAD UNSCOPED `Product::find($Products)` WAS DELETED HERE, not scoped.
+         * P4-F013(c) -- A DEAD UNSCOPED `Product::find($Products)` WAS DELETED HERE, not scoped,
+         * AND SO WAS THE `$Products = $request['product_id']` THAT FED IT -- on a second pass,
+         * because the first deletion left its own input assigned and unread. A dead read's
+         * argument is part of the dead read: removing the call and keeping the variable leaves
+         * exactly the shape that was deleted, one line earlier, for the next person to copy.
+         * Measured before removing it: one occurrence of `$Products` in this handler, the
+         * assignment itself. Found by independent review of the deletion.
          *
          * The row it fetched was never read: `$Product` was assigned on this line and appears
          * nowhere else in the handler. Scoping it would have left a store-predicated query whose

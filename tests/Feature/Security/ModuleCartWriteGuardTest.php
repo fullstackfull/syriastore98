@@ -425,6 +425,164 @@ class ModuleCartWriteGuardTest extends SecurityTestCase
         }
     }
 
+    /**
+     * `P4-F003`'S TWIN, AND THE CASE SHAPE THAT WAS MISSING RATHER THAN THE CONTROL.
+     * =============================================================================================
+     *
+     * `test_a_signed_in_shopper_cannot_cart_another_stores_product_either` above drives a shopper
+     * OF THE SLUG STORE carting a FOREIGN PRODUCT — so it exercises the product predicate while
+     * signed in, not the principal. The opposite arrangement was never driven: a shopper of store
+     * B posting store A's slug with **store A's own product**. Every product in that request
+     * belongs to the slug store, so the guard's product and variant checks all pass, and the row
+     * is written into store A under store B's `customer_id`.
+     *
+     * That is `P4-F003` exactly, one directory over: cross-tenant ATTRIBUTION rather than
+     * disclosure — an order in store A from a customer who does not exist in store A. The
+     * first-party writer `CartController::product_cartlist` was fixed for it; these two module
+     * handlers reach the same `carts` table through a different door.
+     *
+     * THE RULE IS `ApiController::resolveStoreCustomer()`'s, not a new one: refuse when the
+     * customer's `store_id` is set and differs. A NULL `store_id` is tolerated, for that helper's
+     * own stated reason — the legacy-row count is a measurement still owed, so narrowing it here
+     * would be a different decision taken quietly.
+     *
+     * DRIVEN ON BOTH ROUTES, and that matters more than it looks: the guard's own docblock records,
+     * measured, that **BoostSales has no reachable customer branch** at all (its braces mis-nest,
+     * so a signed-in customer gets an empty HTTP 200 and no row). So the twin is live on
+     * `frequently_product_cart` only — but the GUARD runs ahead of both and must refuse both,
+     * because the day that brace is fixed is the day the second door opens.
+     */
+    public function test_a_shopper_of_another_store_cannot_cart_this_stores_own_product(): void
+    {
+        $this->enableModules();
+        [, $slugStore, $slugProduct] = $this->storeWithProduct('Slug store product', 50.0);
+        [, $otherStore] = $this->storeWithProduct('Other store product', 1.0);
+        $this->assertNotSame($slugStore->id, $otherStore->id);
+
+        $foreigner = Customer::forceCreate([
+            'first_name' => 'For', 'last_name' => 'Eigner', 'email' => 'foreign' . uniqid() . '@example.test',
+            'password' => bcrypt('secret-not-a-real-password'), 'store_id' => $otherStore->id, 'status' => 1,
+        ]);
+
+        $this->assertNotSame((int) $slugStore->id, (int) $foreigner->store_id,
+            'premise: the shopper must belong to a DIFFERENT store from the slug being posted.');
+
+        foreach ($this->uris($slugStore) as $label => $uri) {
+            DB::table('carts')->delete();
+
+            $response = $this->actingAs($foreigner, 'customers')->withHeaders([
+                'X-Requested-With' => 'XMLHttpRequest', 'Accept' => 'application/json',
+            ])->post($uri, [
+                'product_ids' => [$slugProduct],
+                'enable_product' => ['product_' . $slugProduct],
+            ]);
+
+            $this->assertSame(403, $response->getStatusCode(), sprintf(
+                '%s: a shopper of store %d posted store %d\'s slug with that store\'s OWN product '
+                . 'and was not refused. Every product predicate in the guard passes, because the '
+                . 'product really does belong to the slug store — what is missing is the '
+                . 'comparison between the PRINCIPAL and the slug store. Status: %d',
+                $label,
+                $foreigner->store_id,
+                $slugStore->id,
+                $response->getStatusCode()
+            ));
+
+            $this->assertSame(0, (int) DB::table('carts')->count(), sprintf(
+                '%s: a `carts` row was written into store %d carrying store %d\'s customer id.',
+                $label,
+                $slugStore->id,
+                $foreigner->store_id
+            ));
+        }
+    }
+
+    /** POSITIVE CONTROL: the slug store's own shopper must still be able to cart. */
+    public function test_this_stores_own_shopper_can_still_cart(): void
+    {
+        $this->enableModules();
+        [, $store, $productId] = $this->storeWithProduct('Own product', 25.0);
+
+        $shopper = Customer::forceCreate([
+            'first_name' => 'Own', 'last_name' => 'Shopper', 'email' => 'own' . uniqid() . '@example.test',
+            'password' => bcrypt('secret-not-a-real-password'), 'store_id' => $store->id, 'status' => 1,
+        ]);
+
+        foreach ($this->uris($store) as $label => $uri) {
+            $response = $this->actingAs($shopper, 'customers')->withHeaders([
+                'X-Requested-With' => 'XMLHttpRequest', 'Accept' => 'application/json',
+            ])->post($uri, [
+                'product_ids' => [$productId],
+                'enable_product' => ['product_' . $productId],
+            ]);
+
+            $this->assertNotSame(403, $response->getStatusCode(), sprintf(
+                '%s: the slug store\'s OWN shopper was refused. Without this control, a guard that '
+                . 'refuses every signed-in customer passes the case above.',
+                $label
+            ));
+        }
+    }
+
+    /** A LEGACY customer with no store is tolerated, for `resolveStoreCustomer()`'s own reason. */
+    public function test_a_shopper_with_no_store_is_not_refused(): void
+    {
+        $this->enableModules();
+        [, $store, $productId] = $this->storeWithProduct('Own product', 25.0);
+
+        $legacy = Customer::forceCreate([
+            'first_name' => 'Legacy', 'last_name' => 'Shopper', 'email' => 'legacy' . uniqid() . '@example.test',
+            'password' => bcrypt('secret-not-a-real-password'), 'store_id' => null, 'status' => 1,
+        ]);
+
+        $this->assertNull($legacy->store_id, 'premise: this customer row carries no store.');
+
+        $response = $this->actingAs($legacy, 'customers')->withHeaders([
+            'X-Requested-With' => 'XMLHttpRequest', 'Accept' => 'application/json',
+        ])->post($this->uris($store)['frequently-product'], [
+            'product_ids' => [$productId],
+            'enable_product' => ['product_' . $productId],
+        ]);
+
+        $this->assertNotSame(403, $response->getStatusCode(),
+            'a customer row with a NULL `store_id` was refused, which narrows a tolerance '
+            . '`resolveStoreCustomer()` keeps on purpose because the legacy-row count is a '
+            . 'measurement still owed.');
+    }
+
+    /**
+     * THE UNKNOWN SLUG ON THE EMPTY-SELECTION PATH, which the slug case above does not reach.
+     *
+     * `handle()` returns `$next($request)` for an empty selection BEFORE it resolves the store, so
+     * `test_an_unknown_store_slug_is_refused` only covers the path where something was chosen.
+     * With nothing chosen and a slug no store owns, the request reaches the handler, which does
+     * `getStore($slug)->id` with no null guard. The handlers are vendored and must not be edited,
+     * so the guard is the only place this can be answered.
+     *
+     * Asserting NOT-500 rather than 403: an empty selection is a mis-click, and answering
+     * "permission denied" to one is the UI defect `LotterySettingProductOwnershipGuard` was
+     * corrected for. What must not happen is a server error.
+     */
+    public function test_an_unknown_slug_with_an_empty_selection_is_not_a_server_error(): void
+    {
+        $this->enableModules();
+        [, $store] = $this->storeWithProduct('Own product', 25.0);
+
+        $unknown = '/no-such-store-' . uniqid() . '/frequently_product_cart';
+
+        $this->assertNull(Store::where('slug', ltrim(dirname($unknown), '/'))->first(),
+            'premise: no store owns this slug.');
+
+        $response = $this->ajax($unknown, ['product_ids' => [], 'enable_product' => []]);
+
+        $this->assertNotSame(500, $response->getStatusCode(), sprintf(
+            'an unknown slug with nothing selected met a server error: the guard returns early for '
+            . 'an empty selection before it resolves the store, so the vendored handler reaches '
+            . '`getStore($slug)->id` on null. Status: %d',
+            $response->getStatusCode()
+        ));
+    }
+
     /** The guard must be inert everywhere else: it is appended to the whole `web` group. */
     public function test_the_guard_is_inert_on_an_unrelated_storefront_route(): void
     {
