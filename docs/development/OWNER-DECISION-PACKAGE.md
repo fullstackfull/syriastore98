@@ -57,7 +57,7 @@ Engineering may not answer any of these, by the standing rule at the top of this
 | `J25` | A competitor reads your unit cost from your public slug | `GAP-244` |
 | `G2` | What may a storefront product payload contain? It includes `cost_price` and a `users.email` | as described |
 | `C1` `C2` `C3` `G1` `G3` `J16` | five authorization questions that change what a live user can do | sections C and G |
-| `J21` | May the assigned delivery DRIVER declare goods returned? | section J |
+| `J21` | May the assigned delivery DRIVER declare goods returned? | **DECIDED 2026-11-30 — "No — the courier may not declare a return." Implemented: `FulfilmentStateMachine::refusalForDriver()` refuses `return` for a `DeliveryBoy` at all three doors that admitted one. Measured before: the assigned driver's own token took `delivered_status` 6 → 3 at two word doors and `product_stock` 5 → 7 with `final_price` 100.00 → 50.00 at `product-return`** |
 
 ### 3. Commercial and product policy
 
@@ -987,6 +987,37 @@ same entry.
 
 ### J21 — may the assigned DELIVERY DRIVER declare goods returned?
 
+**DECIDED 2026-11-30 — "No — the courier may not declare a return."** The ruling and its accepted
+cost are recorded verbatim in *DECIDED 2026-11-30 (batch six)* above; the table below is the question
+as it was put, preserved unedited. **Built 2026-11-30**, and three things about the build are worth
+reading beside the decision rather than discovering later:
+
+* **It is a PRINCIPAL rule, not an edit to `PERMITTED[STATE_SHIPPED]`.** That row is the ORDER's
+  vocabulary and every principal shares it, so deleting `return` from it would have taken the
+  merchant's, their staff's and the operator's return out of SHIPPED as well. The rule is
+  `FulfilmentStateMachine::DRIVER_FORBIDDEN` / `refusalForDriver()`, the same shape
+  `refusalForShopper()` has for the other third-party principal.
+* **Three doors admitted a courier's return, not one.** Measured with the assigned driver's own
+  never-expiring token before the rule existed: `POST api/admin/status-change` (`delivered=return`)
+  took `delivered_status` **6 → 3** with `return_status` 0 → 1 and `return_date` stamped, and **1 → 3**
+  out of DELIVERED; `POST api/{slug}/order-status-change` did the same; and `POST
+  api/{slug}/product-return` — the LINE-level return — took `products.product_stock` **5 → 7**,
+  `orders.final_price` **100.00 → 50.00** and `return_price` 0.00 → 50.00. All three are now refused
+  with each door's own already-translated *You do not have permission to perform this action.*
+* **TWO READINGS WENT WIDER THAN THE AUTHORISING SENTENCE, and both are disclosed rather than
+  taken silently.** That sentence says *"out of `STATE_SHIPPED`"*, and the headline says *"the
+  courier may not declare a return"*. (a) The refusal is not scoped to one from-state, because
+  `6 → delivered → return` composes to the identical row in one extra request — the shape this
+  codebase has already measured twice on the courier webhook. (b) `product-return` is covered,
+  because a courier refused at the two word doors otherwise reaches a LARGER stock and money effect
+  through it. Both are the headline applied; narrowing either is a one-block revert and the code
+  says which block.
+* **One principal is deliberately NOT narrowed.** `Api\DeliverySyriaOrderController` also writes
+  `delivered_status = 3`, but its principal is whoever holds the merchant's `deliverysyria_secret`
+  rather than a `DeliveryBoy`. Extending a narrowing to a different principal by analogy is what
+  this entry's own *"Why it is yours"* row reserves to you, so it is reported here and not changed.
+  If you want it closed too, say so and it is the same rule asked at one more door.
+
 | | |
 |---|---|
 | **Where** | `FulfilmentStateMachine::PERMITTED[STATE_SHIPPED]`, which holds `return` |
@@ -1056,7 +1087,7 @@ fix, and are assigned or queued as such.
 ---
 
 **What is already decided and must not be re-asked:** `H1`–`H5` above, and everything in sections
-A–G. Section `J` is new on 2026-11-26; `J20`, `J32`, `J39`, `J48` and the four rows of *DECIDED 2026-11-29* are the only entries in it that have been decided. In section `I`, `I15` and `I17` were decided on 2026-11-30 and are implemented. A recommendation in this file is a recommendation; only a dated `DECIDED` line is an answer.
+A–G. Section `J` is new on 2026-11-26; `J20`, `J32`, `J39`, `J48`, the four rows of *DECIDED 2026-11-29* and the four rows of *DECIDED 2026-11-30 (batch six)* — `J27`/`SAAS-004`, `D-25`+`P05-16`, `J21` and `P2.5-K-04` — are the entries in it that have been decided. (This sentence named only the first set until 2026-11-30, while batch six was already recorded above it: a duplicated statement of which decisions are closed is only safe if something checks it, and nothing checks this one.) In section `I`, `I15` and `I17` were decided on 2026-11-30 and are implemented. A recommendation in this file is a recommendation; only a dated `DECIDED` line is an answer.
 
 ### J26 — `GAP-342`: a field your Flutter app receives is permanently null, and its column does not exist
 

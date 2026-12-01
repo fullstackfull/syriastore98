@@ -8950,7 +8950,7 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
         }
 
         /* GAP-277. See panelUserMayNotChangeOrderState() below the two doors. */
-        if ($this->panelUserMayNotChangeOrderState($order)) {
+        if ($this->panelUserMayNotChangeOrderState($order) || \App\Support\Orders\OrderStateChangeAuthorization::courierMayNotSay($order, $request->order_status)) { // `J21` (owner, 2026-11-30): "No -- the courier may not declare a return." The SHOPPER is narrowed eight lines above by GAP-135 and the COURIER was not: a driver's token enters the `deliveryboy` guard through `custom.auth`, `resolveViewableOrder()` admits them on `orders.deliveryboy_id`, and `panelUserMayNotChangeOrderState()` returns false the moment that guard is populated -- so `order_status=return` answered 200 {"status":1} "Order status changed." and took the row 6 -> 3 with `return_status = 1`. Account, figures and the ordering: OrderStateChangeAuthorization::courierMayNotSay(). The word judged is the expression the line below hands the writer. Folded into this condition so NO LINE NUMBER IN THIS FILE MOVES -- 104 `ApiController:<n>` citations across 40+ files were measured against the block version. Pinned by J21CourierReturnRefusedTest.
             return $this->orderStateChangePermissionDenied();
         }
 
@@ -9045,7 +9045,7 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
            `products.product_stock` and SUBTRACTS the returned line from `orders.final_price`.
            Measured before this gate: a staff member holding NO ROLE took stock 5 -> 7 and
            `final_price` 100 -> 50 on their tenant's order. See the predicate below. */
-        if ($this->panelUserMayNotChangeOrderState($order)) {
+        if ($this->panelUserMayNotChangeOrderState($order) || \App\Support\Orders\OrderStateChangeAuthorization::courierMayNotSay($order, \App\Support\Orders\FulfilmentStateMachine::RETURNED)) { // `J21` (owner, 2026-11-30), the twin gate and the EXPENSIVE one: `Order::product_return()` CREDITS `products.product_stock` and SUBTRACTS the returned line from `orders.final_price` -- measured, the assigned driver's own token took stock 5 -> 7, final_price 100.00 -> 50.00 and return_price 0.00 -> 50.00 in one request, which is exactly the two effects the ruling names as its reason. The word is the CONSTANT because this handler IS the return. THE ONE PLACE THE RULING IS READ WIDER THAN ITS AUTHORISING SENTENCE (which names `PERMITTED[STATE_SHIPPED]`): the reading is its own headline, and the narrower one would leave a courier refused at the two word doors reaching a LARGER effect here -- disclosed, not taken silently. The SHOPPER is deliberately not narrowed: this door gated on `delivered_status == 1` is the buyer's own return journey, which GAP-135 left open; a courier is not the buyer. Account: OrderStateChangeAuthorization::courierMayNotSay().
             return $this->orderStateChangePermissionDenied();
         }
 
