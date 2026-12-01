@@ -29,7 +29,7 @@ use Tests\TestCase;
  * SAFE set, because a list of dangerous spellings is always short by the one nobody thought of --
  * and it is why `{!! $review->description !!}` could not hide behind "it looks like the others".
  *
- * **1,979 of the 2,357 raw-print sites are safe by shape. 378 are named here**, out of 1,358 Blade
+ * **1,979 of the 2,357 raw-print sites are safe by shape. 378 are named here**, out of 1,359 Blade
  * files of which 497 hold a raw print at all. That is the same order as the two earlier partial
  * censuses recorded in `docs/security/P01-SECURITY-WORK-QUEUE.md` -- P1-SEC-75 §f counted the `{!!`
  * lines, and P1-SEC-80 read *"the 405 lines left after the plainly server-made shapes were
@@ -63,13 +63,24 @@ use Tests\TestCase;
  *      plus two vendored `SkipCart` views. The attribute name is merchant- or staff-written through
  *      the panel; the readers are shoppers.
  *
- * WHAT IS LEFT, AND IT IS NOT AN ESCAPING BUG. The 144 sites that still render typed input without
+ * WHAT IS LEFT, AND IT IS NOT AN ESCAPING BUG. The 142 sites that still render typed input without
  * escaping it are three design decisions rather than accidents: `R` is the rich-text feature (a
  * product description, a page's content, a blog post, an e-mail template), `C` is code the merchant
  * or operator supplies on purpose (custom CSS and JS, a pixel snippet, a chat widget), and `M` is a
  * vendored module's own sink. So *"every affected surface escapes on output"* cannot become true by
  * fixing views: it needs an owner disposition on those three classes, which is what the J43 report
  * asks for. Until then the strip stays.
+ *
+ * THAT FIGURE WAS 144 UNTIL 2026-11-30, AND THE TWO THAT LEFT ARE WHY `M` NEEDED READING RATHER THAN
+ * COUNTING. `docs/security/J43-DISPOSITION-M-CORRECTION.md` had already shown that `M`'s stated
+ * reason ("renders only when the module is activated") was false, and it said in as many words that
+ * the 16 non-`LandingPage` `M` sites were NOT measured. Measuring them
+ * (`docs/security/J43-DISPOSITION-M-CONTAINMENT.md`,
+ * `tests/Feature/Security/VendoredModuleRawPrintContainmentTest`) found fourteen contained -- by a
+ * host override view, by the absence of a column, by being an outgoing mail body, by a panel session
+ * plus an ownership rule, or by an operator-only writer -- and **two with no containment at all**,
+ * both the one-view-printing-raw-what-its-siblings-escape shape this census had already found three times. Both are now
+ * escaped where the value is built, both carry `E`, and NEITHER fix edits `packages/workdo/`.
  */
 final class UnescapedOutputCensusTest extends TestCase
 {
@@ -83,7 +94,7 @@ final class UnescapedOutputCensusTest extends TestCase
      */
     private const DISPOSITIONS = [
         'V' => ['a rendered Blade view, or a helper that returns one -- its own prints are sites in this census. Product::actionLinks/getProductPrice/ProductcardButton/productSalesPage/Manage*Price render front_end/hooks/*; getMenu/getSideMenu go through generateMenu(), which renders partision/menu-{tree,zones}', false],
-        'E' => ['escaped where the value is built, with a named pin: buildCategoryTree (CategoryTreeEscapingTest), metaKeywordSetting (MetaKeywordSettingEscapingTest), PosController (PanelFragmentStoredXssTest), currency_format_with_sym (CurrencySymbolTest), variantlist (StorefrontFreeTextEscapingTest), DocumentationRenderer::html, nl2br(e())', false],
+        'E' => ['escaped where the value is built, with a named pin: buildCategoryTree (CategoryTreeEscapingTest), metaKeywordSetting (MetaKeywordSettingEscapingTest), PosController (PanelFragmentStoredXssTest), currency_format_with_sym (CurrencySymbolTest), variantlist (StorefrontFreeTextEscapingTest), SanitisedBarcode and MarketingCardStoreText (VendoredModuleRawPrintContainmentTest -- both reach a VENDORED view without editing it), DocumentationRenderer::html, nl2br(e())', false],
         'S' => ['a value the server makes -- a number, a date, an id, a route, a locale, or markup this view builds from one', false],
         'L' => ['a library\'s own markup from a server-made argument: NoCaptcha, QrCode::generate, a barcode of an order id, the 2FA QR', false],
         'J' => ['json_encode() into a <script> block. PHP escapes the solidus by default, so a value cannot close the block', false],
@@ -91,7 +102,7 @@ final class UnescapedOutputCensusTest extends TestCase
         'T' => ['a theme setting: raw on output, but REFUSED at the writer by ThemeSettingValidator (ThemeConfigurationService::writeSettings). The control is the writer, not the strip', false],
         'R' => ['RICH TEXT BY DESIGN -- a field the product edits as HTML and renders as HTML. The owner decision is P1-SEC-80 C-5, beside storecss/storejs', true],
         'C' => ['CODE the merchant or operator supplies on purpose: custom CSS, custom JS, a pixel snippet, a chat widget', true],
-        'M' => ['a VENDORED module sink in packages/workdo/, printing typed text. Not editable here; a host-side override (resources/views/vendor/<namespace>/...) is the only route. CONTAINMENT IS PER SITE AND IS NOT "the module is activated": loadDynamicAddons() has no is_enable predicate, so a disabled module still registers its views, and LandingPage and LynomiaChat are in PackageServiceProvider::register()\'s $staticAddons and resolve with add_on_managers empty. 49 of these 65 sites are LandingPage\'s and render for an ANONYMOUS visitor on GET /, GET pricing, GET add-on and GET add-on/details/{slug}. See docs/security/J43-DISPOSITION-M-CORRECTION.md', true],
+        'M' => ['a VENDORED module sink in packages/workdo/, printing typed text. Not editable here; a host-side override (resources/views/vendor/<namespace>/...) is the only route. CONTAINMENT IS PER SITE AND IS NOT "the module is activated": loadDynamicAddons() has no is_enable predicate, so a disabled module still registers its views, and LandingPage and LynomiaChat are in PackageServiceProvider::register()\'s $staticAddons and resolve with add_on_managers empty. 49 of these 63 sites are LandingPage\'s and render for an ANONYMOUS visitor on GET /, GET pricing, GET add-on and GET add-on/details/{slug}. See docs/security/J43-DISPOSITION-M-CORRECTION.md, and docs/security/J43-DISPOSITION-M-CONTAINMENT.md for the per-site statement of the other 14 (the two that had NO containment left M for E on 2026-11-30 -- see NOTES)', true],
         'X' => ['AN OPEN DEFECT: first-party, plain-text input, no design reason. The four this census found are closed; the code stays defined because it is what the next one gets', true],
     ];
 
@@ -100,7 +111,9 @@ final class UnescapedOutputCensusTest extends TestCase
         'resources/views/front_end/pages/cart-list.blade.php :: \\App\\Models\\ProductVariant::variantlist($product->variant_id)'
             => 'one of the eight sites that print variantlist(). `E` because the helper now escapes the attribute name and the variant value -- the only fix that reaches the two vendored SkipCart views. StorefrontFreeTextEscapingTest',
         'packages/workdo/ProductBarCode/src/resources/views/pages/qrcode.blade.php :: DNS1D::getBarcodeHTML($code, $barcode_type, 1, 30, $barcode_color)'
-            => 'the barcode VALUE and COLOUR are merchant-written, unlike the order-id barcodes classified L; P1-SEC-80 §h already records this module as printing a product name raw',
+            => 'the barcode VALUE and COLOUR are merchant-written, unlike the order-id barcodes classified L; P1-SEC-80 §h already records this module as printing a product name raw. **RE-DISPOSITIONED M -> E on 2026-11-30**, because the colour is now judged where the markup is BUILT: `App\Support\Html\SanitisedBarcode` is bound over the package\'s own `DNS1D` singleton and passes `$color` through `RichText::cssColor()`. Same reason the two vendored SkipCart views carry `E` -- the fix reaches a vendored view without editing it. Before it, a stored `barcode_color` reached an ANONYMOUS shopper\'s cart markup inside a `style` attribute, measured. VendoredModuleRawPrintContainmentTest; docs/security/J43-DISPOSITION-M-CONTAINMENT.md',
+        'packages/workdo/Marketing/src/resources/views/card/theme2/index.blade.php :: $store->industry'
+            => '**RE-DISPOSITIONED M -> E on 2026-11-30.** EIGHTEEN of the other twenty card themes print this column with `{{ }}` and the remaining two print it nowhere (measured per theme as an exact map; this entry first said "the other TWENTY") and its editor is `Form::text(\'sub_title\', ...)`, so the raw print is an accident of one file -- the same shape as the three this census already closed. `GET cards/{slug}` carries no authentication, and before the fix an anonymous visitor got the value verbatim (measured). `App\View\Composers\MarketingCardStoreText` escapes it where the view is composed; the composer, not an override view, because an override would be a 1,991-line verbatim copy that duplicates six unrelated raw prints into resources/views. VendoredModuleRawPrintContainmentTest; docs/security/J43-DISPOSITION-M-CONTAINMENT.md',
     ];
 
     /**
@@ -228,7 +241,7 @@ final class UnescapedOutputCensusTest extends TestCase
         'packages/workdo/Marketing/src/resources/views/card/theme2/index.blade.php :: $company_setting[\'customjs\']' => 'C',
         'packages/workdo/Marketing/src/resources/views/card/theme2/index.blade.php :: $message' => 'F',
         'packages/workdo/Marketing/src/resources/views/card/theme2/index.blade.php :: $script' => 'C',
-        'packages/workdo/Marketing/src/resources/views/card/theme2/index.blade.php :: $store->industry' => 'M',
+        'packages/workdo/Marketing/src/resources/views/card/theme2/index.blade.php :: $store->industry' => 'E',
         'packages/workdo/Marketing/src/resources/views/card/theme2/index.blade.php :: json_encode($a)' => 'J',
         'packages/workdo/Marketing/src/resources/views/card/theme2/index.blade.php :: stripslashes($custom_html)' => 'C',
         'packages/workdo/Marketing/src/resources/views/card/theme20/index.blade.php :: $script' => 'C',
@@ -254,7 +267,7 @@ final class UnescapedOutputCensusTest extends TestCase
         'packages/workdo/Marketing/src/resources/views/layouts/theme_script.blade.php :: json_encode($a)' => 'J',
         'packages/workdo/PDFVouchers/src/resources/views/mail_setting/coupen_mail.blade.php :: $data[\'content\']' => 'M',
         'packages/workdo/ProductAffiliate/src/resources/views/pages/tabs_view.blade.php :: $setting->guideline' => 'M',
-        'packages/workdo/ProductBarCode/src/resources/views/pages/qrcode.blade.php :: DNS1D::getBarcodeHTML($code, $barcode_type, 1, 30, $barcode_color)' => 'M',
+        'packages/workdo/ProductBarCode/src/resources/views/pages/qrcode.blade.php :: DNS1D::getBarcodeHTML($code, $barcode_type, 1, 30, $barcode_color)' => 'E',
         'packages/workdo/ProductCatelog/src/resources/views/product-catelog/send_email.blade.php :: $product->description' => 'R',
         'packages/workdo/ProductCompare/src/resources/views/pages/product_compare.blade.php :: $product->description' => 'R',
         'packages/workdo/ProductCompare/src/resources/views/pages/product_compare.blade.php :: \\App\\Models\\Product::getProductPrice($product, $store)' => 'V',
@@ -735,6 +748,16 @@ final class UnescapedOutputCensusTest extends TestCase
          * The two figures the docblock quotes. A duplicated figure is only safe if something checks
          * it (CLAUDE.md §4), and these two are quoted three paragraphs above.
          */
+        // 1358 -> 1359 ON 2026-12-01, and the cause was MY OWN COMMIT. `ed8e7f501` (SUPPORT-004's
+        // navigation entry point) added `resources/views/components/ss/support-access-link.blade.php`
+        // and did not bump this figure, so the dev branch carried a RED ratchet until another
+        // workstream's run reported it. That is the absolute-figure drift CLAUDE.md warns about,
+        // arriving exactly as described: the ratchet is the only reason it was not silent.
+        // The direction is the safe one and was CHECKED, not assumed: that component holds ZERO raw
+        // prints (its only interpolations are `route()`, `__()` inside attributes, all escaped), so
+        // `scannableFiles` (497) and `sites` (2357) did NOT move and the disposition distribution is
+        // untouched -- a new Blade file carrying a raw print would have moved all three.
+        //
         // 1357 -> 1358 ON INTEGRATION, 2026-11-30. This test arrived on `ws/p8-j48`, whose base
         // predates the merge of `ws/p9-kyc` (998fa4a71, the J30 consent screen), so the figure was
         // correct on the branch and one short against the integrated tree. The ratchet is what
@@ -742,7 +765,7 @@ final class UnescapedOutputCensusTest extends TestCase
         // `resources/views/support_access/consent.blade.php` holds ZERO raw prints, which is why
         // `scannableFiles` (497) and `sites` (2357) did NOT move and the disposition distribution
         // is untouched -- a new Blade file carrying a raw print would have moved all three.
-        $this->assertSame(1358, count(Census::bladeFiles($this->root())),
+        $this->assertSame(1359, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure');
         $this->assertSame(497, count(Census::scannableFiles($this->root())),
             'the number of Blade files holding a raw print changed. Update the docblock figure');
@@ -787,7 +810,7 @@ final class UnescapedOutputCensusTest extends TestCase
         $docblock = substr($source, 0, (int) strpos($source, 'final class'));
         $report   = file_get_contents($this->root() . '/docs/security/J43-OUTPUT-ESCAPING-CENSUS.md');
 
-        foreach ([1358 => 'Blade files', 497 => 'holding a raw print', 2357 => 'raw-print sites', 378 => 'needing a disposition', 1979 => 'safe by shape'] as $figure => $what) {
+        foreach ([1359 => 'Blade files', 497 => 'holding a raw print', 2357 => 'raw-print sites', 378 => 'needing a disposition', 1979 => 'safe by shape'] as $figure => $what) {
             $spelled = number_format($figure);
 
             $this->assertStringContainsString($spelled, $docblock,
@@ -807,7 +830,7 @@ final class UnescapedOutputCensusTest extends TestCase
         ksort($byCode);
 
         $this->assertSame(
-            ['C' => 60, 'E' => 44, 'F' => 10, 'J' => 30, 'L' => 30, 'M' => 65, 'R' => 19, 'S' => 15, 'T' => 71, 'V' => 34],
+            ['C' => 60, 'E' => 46, 'F' => 10, 'J' => 30, 'L' => 30, 'M' => 63, 'R' => 19, 'S' => 15, 'T' => 71, 'V' => 34],
             $byCode,
             'the disposition distribution changed. If a site was re-dispositioned, say why in the '
             . 'entry or in NOTES and update the J43 report, which quotes these figures'
@@ -841,7 +864,7 @@ final class UnescapedOutputCensusTest extends TestCase
         $counts = array_map('count', $blocking);
 
         $this->assertSame(
-            ['C' => 60, 'M' => 65, 'R' => 19],
+            ['C' => 60, 'M' => 63, 'R' => 19],
             $counts,
             'the set of surfaces that render typed input without escaping it has changed. If it '
             . 'GREW, something new prints input raw -- read it before anything else. If it SHRANK: '
@@ -856,7 +879,7 @@ final class UnescapedOutputCensusTest extends TestCase
             . 'from App\\Http\\Middleware\\XSS, invert XssStripMutatesMerchantProseTest, and delete '
             . 'the five ->withoutMiddleware(\'xss\') exemptions in routes/web.php');
 
-        $this->assertSame(144, array_sum($counts),
+        $this->assertSame(142, array_sum($counts),
             'the number of such sites changed; the J43 report and GAP-370 quote this figure');
     }
 

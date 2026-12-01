@@ -124,7 +124,12 @@ class CommerceSettingsRefusalNamesEveryFieldTest extends SecurityTestCase
     /** The five files this change owns, with their measured refusal-site count. */
     private const OWNED = [
         'app/Http/Controllers/ShippingController.php' => 2,
-        'app/Http/Controllers/ShippingZoneController.php' => 1,
+        /* 1 -> 2 on 2026-11-30: P4-F076 gave `ShippingZoneController::update()` the validator it
+           had never had, so the file now carries TWO refusal sites. Re-pointed rather than
+           relaxed -- the new site uses the same `implode(' ', $messages->all())` shape this census
+           exists to pin, so both assertions below still hold at 2. See
+           `ShippingZoneMethodListValidationTest`. */
+        'app/Http/Controllers/ShippingZoneController.php' => 2,
         'app/Http/Controllers/TaxMethodController.php' => 2,
         'app/Http/Controllers/TaxOptionController.php' => 1,
         'app/Http/Controllers/CurrencyController.php' => 2,
@@ -796,7 +801,10 @@ class CommerceSettingsRefusalNamesEveryFieldTest extends SecurityTestCase
             $total += $sites;
         }
 
-        $this->assertSame(8, $total, 'the eight measured refusal sites are no longer eight');
+        /* 8 -> 9 on 2026-11-30, with the OWNED map's ShippingZoneController entry: P4-F076 added
+           the ninth site. The total is a second, independent statement of the same measurement, so
+           it moves with it or the two disagree silently. */
+        $this->assertSame(9, $total, 'the nine measured refusal sites are no longer nine');
     }
 
     /**

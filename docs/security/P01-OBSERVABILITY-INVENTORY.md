@@ -90,7 +90,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php:132` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php:207` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php:244` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 306 lines
+### `warning` — 307 lines
 > **[2026-11-26] 238 -> 259. TWENTY-ONE LINES THIS DOCUMENT'S OWN RATCHET COULD NOT SEE.** Not
 > twenty-one new log calls: twenty-one that have been in `app/` all along, invisible because their
 > message sits on the line *after* the call while the census matched one line at a time. The ratchet
@@ -217,8 +217,8 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/Auth/RegisteredUserController.php:125` | Registration refused: no Role named |
 | `app/Http/Controllers/AuthorizeNetPaymnetController.php:356` | Pending partial payment refused: the balance named does not belong to this customer. |
 | `app/Http/Controllers/AuthorizeNetPaymnetController.php:398` | AuthorizeNet capture refused: no server-computed payable in the stored state. |
-| `app/Http/Controllers/CartController.php:1581` | abandoned-cart e-mail nudge failed |
-| `app/Http/Controllers/CartController.php:1784` | abandoned-cart WhatsApp nudge failed |
+| `app/Http/Controllers/CartController.php:1627` | abandoned-cart e-mail nudge failed |
+| `app/Http/Controllers/CartController.php:1830` | abandoned-cart WhatsApp nudge failed |
 | `app/Http/Controllers/CartController.php:262` | product_cart: refused a non-positive or non-integer quantity |
 | `app/Http/Controllers/CartController.php:315` | product_cart: refused a product belonging to another store |
 | `app/Http/Controllers/CashfreeController.php:170` | Cashfree plan purchase refused: the purchase intent could not be recorded. |
@@ -280,7 +280,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/OrderController.php:442` | Manual order total did not match its components; the computed total was stored |
 | `app/Http/Controllers/OrderRefundController.php:1095` | Refund restock skipped a line with an unusable quantity |
 | `app/Http/Controllers/OrderRefundController.php:1111` | Refund restock clamped to the units the order lines lost |
-| `app/Http/Controllers/OrderRefundController.php:1806` | Refund settled but the order totals were left unchanged: product_json is unparseable |
+| `app/Http/Controllers/OrderRefundController.php:1833` | Refund settled but the order totals were left unchanged: product_json is unparseable |
 | `app/Http/Controllers/OrderRefundController.php:277` | Refund transition refused: unrecognised current state |
 | `app/Http/Controllers/OrderRefundController.php:299` | Refund transition refused: illegal transition |
 | `app/Http/Controllers/OrderRefundController.php:348` | Refund restock withheld a line from sale: its recorded condition is not resellable |
@@ -480,6 +480,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/StoredUpload.php:146` | a stored upload path names another tenant |
 | `app/Services/WarehouseInventory.php:749` | Warehouse sourcing could not be recorded |
 | `app/Services/WebuzoDomainService.php:170` | New Webuzo domain added but old domain could not be deleted |
+| `app/Support/Commerce/CartLineProduct.php:64` | shipping quote refused a basket line naming another store |
 | `app/Support/Control/FeatureControl.php:595` | FeatureControl refused a target with an unknown type or an empty key. |
 | `app/Support/Control/FeatureControl.php:765` | FeatureControl could not resolve a subject; plan and pilot targeting will not match. |
 | `app/Support/Control/FeatureControl.php:790` | FeatureControl could not read a feature flag; treating it as not controlled. |
@@ -1028,6 +1029,23 @@ fired.
 
 **Neither is reachable by an anonymous caller**: both sit behind a slug-resolved store and, on the
 API path, `resolveStoreCustomer()`.
+
+**A THIRD JOINED THE FAMILY 2026-11-30 (P4-F077), AND IT IS THE ONE AN ANONYMOUS CALLER CAN REACH.**
+
+- **`App\Support\Commerce\CartLineProduct::ofStore()` — "shipping quote refused a basket line
+  naming another store's product", `warning`.** The same condition again, now on the **web**
+  storefront quote (`CartController::get_shipping_method`), which had no predicate at all until
+  `P4-F077`. Read exactly like its API twin, with one difference that matters operationally: that
+  route carries **no authentication** and serves the GUEST basket, so this line can be produced by
+  a visitor with no account — and the figure it guards is the one this project's
+  `P01-COMMERCE-SEC-01` note records becoming `cartlist_final_price`, the payable, and for
+  AuthorizeNet the amount captured. So read it with the urgency of the `Cart` row above, not of the
+  API one. Same three fields — basket store, product store, product id — and nothing sensitive: no
+  price, no customer field, no cookie.
+
+  The decision itself lives in **one** place for the web quote and is pinned equal to the API twin's
+  private copy by `tests/Unit/Commerce/CartLineProductAgreesWithTheApiQuoteTest`, so the two cannot
+  answer differently about one basket without a test saying so.
 
 ### The three rows added 2026-11-15 (Phase 03 M4), with their destination and reader
 

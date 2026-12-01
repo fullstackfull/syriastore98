@@ -140,8 +140,24 @@ that an unactivated module cannot render them and moved on.
   ProductAffiliate, ProductBarCode) are anonymously reachable. They were **not** measured here. What
   is measured is that the REASON given for all 65 is wrong; each of those 16 needs its own
   containment statement, or none.
+
+  **CLOSED 2026-11-30 — `docs/security/J43-DISPOSITION-M-CONTAINMENT.md`.** The sixteen were read
+  site by site, with eleven of the statements driven
+  (`tests/Feature/Security/VendoredModuleRawPrintContainmentTest`). **Fourteen are contained** —
+  four shadowed by the host's own Helpdesk override views, two outgoing mail bodies, two
+  within-tenant notes behind a `store-row:` ownership rule, three IMAP bodies with one possible
+  reader each, two operator-written landing sections of the same shape as the 49, and one sink with
+  no column and no writer. **Two had no containment at all**, both the one-view-printing-raw-what-its-siblings-escape shape
+  this census had already found three times: `Marketing`'s `theme2` card page printing
+  `stores.industry` as markup on an unauthenticated route, and `ProductBarCode`'s stored barcode
+  COLOUR, which the package's own builder writes into a `style` attribute on the storefront cart.
+  Both are fixed in that change **without editing `packages/workdo/`** and re-dispositioned `E`, so
+  **`M` is 63, not 65**, and the figure the J43 decision turns on is **142, not 144**. One adjacent
+  authorization finding is withheld under the owner's publication rule — `P1-SEC-94 §d`.
 - It does not change any figure. The counts stay 65 `M` of 378 dispositions; only the sentence that
-  explains them changes.
+  explains them changes. (**The figure DID move later, and not because of this file**: the
+  containment review above fixed two of the sixteen, so the inventory now reads 63 `M` of 378. The
+  sentence here records what THIS document did.)
 
 ---
 

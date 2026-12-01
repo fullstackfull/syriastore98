@@ -402,18 +402,26 @@ abstract class SecurityTestCase extends TestCase
     /**
      * SWITCH A RELAY PAYMENT CHANNEL ON FOR A STORE. `GAP-389`.
      *
-     * A PREMISE, NOT A CONVENIENCE. Since `GAP-389` closed, the relay order writer
-     * (`PaymentController::whatsapp()`, behind `POST {storeSlug?}/whatsapp` and `/telegram`) and
-     * `Api\ApiController::ordersave()` both refuse a `payment_type` naming a channel the store has
-     * never enabled — the business rule the owner approved on 2026-11-30. So a fixture that drives
-     * either door is a fixture for a merchant who OFFERS the channel, and it has to say so, exactly
-     * as a fixture that drives a stock path says `stock_management => on`.
+     * A PREMISE, NOT A CONVENIENCE. Since `GAP-389` closed, FOUR order writers refuse a
+     * `payment_type` naming a channel the store has never enabled — `PaymentController::whatsapp()`
+     * (behind `POST {storeSlug?}/whatsapp` and `/telegram`), `PaymentController::getProductStatus()`
+     * (the generic storefront gateway return), `Api\ApiController::ordersave()` and
+     * `Api\ApiController::place_order()` (`POST api/{slug}/place-order` and `place-order-guest`) —
+     * the business rule the owner approved on 2026-11-30. So a fixture that drives ANY of those
+     * doors is a fixture for a merchant who OFFERS the channel, and it has to say so, exactly as a
+     * fixture that drives a stock path says `stock_management => on`.
      *
      * DELIBERATELY NOT IN `makeTenant()`. Over five hundred test files call that helper and almost
      * none of them is about a relay checkout; seeding two payment-method rows into every one of
      * them would make "this store offers WhatsApp" an invisible property of the whole suite, and
      * `RelayChannelOrderGateTest`'s refusal cases need a store that offers neither. Each relay
      * fixture calls this by name instead, so the premise is visible in the file that depends on it.
+     *
+     * NO EXISTING FIXTURE NEEDED THIS WHEN DOOR 4 CLOSED, AND THAT WAS CHECKED RATHER THAN HOPED:
+     * not one test in the suite posts a relay `payment_type` to `api/{slug}/place-order` — the relay
+     * spellings elsewhere in `tests/` reach the WEB writer or a stored `request_data` checkout
+     * state, which are doors 1 and 3. Had one existed it would have been made to say so here rather
+     * than left red.
      *
      * WRITTEN THROUGH `Setting::putForStore()`, the canonical store-scoped writer: it goes through
      * the model, so the `Cachable` read the handler performs is flushed by the write (a raw

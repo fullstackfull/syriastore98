@@ -336,11 +336,50 @@ final class ShippingAndTaxReconciliationTest extends SecurityTestCase
     }
 
     /**
-     * THE `"CURRENCY": null` QUESTION, ANSWERED: fixture gap, not a defect.
+     * THE `"CURRENCY": null` QUESTION IS A **CODE DEFECT**, AND THIS CASE IS NOT THE ONE THAT
+     * ANSWERS IT. Corrected 2026-12-01; see the correction block at the head of this file, which
+     * has carried the right answer since it was written while this method docblock still carried
+     * the wrong one.
      *
-     * Driven on a store with **no** `CURRENCY` settings row at all, which is the condition the
-     * original measurement was taken under. `Utility::GetValueByName()` falls back to
-     * `Utility::Setting()`'s defaults, so the symbol arrives regardless.
+     * **SUPERSEDED, KEPT BECAUSE IT RECORDS WHAT WAS BELIEVED:** *"THE `"CURRENCY": null`
+     * QUESTION, ANSWERED: fixture gap, not a defect."* Both halves of that reasoning were wrong,
+     * and the second explains the first. The two endpoints that really emit a `CURRENCY` key are
+     * `CartController::get_shipping_data()` and `CartController::get_tax_data()`, and they read
+     * `defult_currancy_symbol` — **not** `CURRENCY` — which `Utility::Setting()`'s defaults array
+     * does not contain at all, so the fallback this docblock relied on never ran. A store created
+     * by merchant self-registration served `CURRENCY: null` from both of them for its whole life.
+     * Measured, fixed through `App\Support\Money\OrderCurrencyStamp::symbolFor()`, and pinned by
+     * `Gap143ShippingTaxOrderTotalsTest`, whose docblock carries the full chain and which reported
+     * this prose as stale because it may not edit this file.
+     *
+     * AND THE CASE IS NAMED FOR TWO PAYLOADS WHILE DRIVING ONE. Its loop is
+     * `foreach (['shipping' => $this->shippingPayload()] ...)` — a one-element array — so
+     * `taxPayload()` is never called by it, although `POST {slug}/get-tax-data` is one of the
+     * exact two endpoints that emit a `CURRENCY` key. Reported by
+     * `Gap143ShippingTaxOrderTotalsTest`, which could not edit this file.
+     *
+     * I WIRED THE TAX PAYLOAD IN AND THE MEASUREMENT REFUTED THE ADDITION, which is why the loop
+     * is still one element. Driven from THIS fixture, `get-tax-data` answers HTTP 200 with an
+     * **empty body** (`""`), so there is no `CURRENCY` key to assert and a key assertion reds for a
+     * reason that has nothing to do with the currency: `CartController::get_tax_data()` builds its
+     * response inside conditional arms and leaves `$return` as `''` otherwise, and this file's
+     * fixture — built for the SHIPPING reconciliation, with the store's plan shipping arm on —
+     * does not reach the arm that emits the field. Recording that rather than a passing assertion,
+     * because "the key is present and non-null" and "the endpoint returned nothing at all" are
+     * opposite facts that an `assertArrayHasKey` cannot tell apart once it is green.
+     *
+     * SO THE PIN STAYS WHERE ITS FIXTURE REACHES THE BRANCH, and it is not missing:
+     * `Gap143ShippingTaxOrderTotalsTest` asserts the key on BOTH routes, that it is `'$'` with no
+     * settings row, that a store which configured `£` still reports `£` (the control a hardcoded
+     * default fails), and that the tax payload's formatted figure starts with the symbol the same
+     * payload names. A second pin here would have added a weaker assertion on a fixture that
+     * cannot see the code path.
+     *
+     * What THIS case does establish, and the reason it is kept: on `POST {slug}/shipping-method`,
+     * which carries **no `CURRENCY` key at all** and formats the symbol into every money field
+     * (`"$0.00"`, `"$200.00"`), the symbol reaches the shopper with no `CURRENCY` settings row
+     * present. That is a real guarantee about a different endpoint — not an answer to the
+     * question this method used to claim it had answered.
      */
     public function test_both_payloads_name_the_stores_currency(): void
     {
