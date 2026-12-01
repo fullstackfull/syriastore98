@@ -27,10 +27,10 @@
 
 ## Totals
 
-**386 requirements recovered. 195 VERIFIED COMPLETE. 191 are not.**
+**386 requirements recovered. 197 VERIFIED COMPLETE. 189 are not.**
 
 **Plus 20 recovered on 2026-11-16** and held in the gap register at `COVERAGE NOT ASSESSED`, so the
-project-wide figure is **406 known requirements, 195 verified complete, 211 not.** *(181/189 until 2026-11-26, when `P05-24` was promoted.)* It read 368/198
+project-wide figure is **406 known requirements, 197 verified complete, 209 not.** *(181/189 until 2026-11-26, when `P05-24` was promoted.)* It read 368/198
 until 2026-11-24, when `ADM-001` (the platform command dashboard) and `ADM-002` (Store 360°) were
 found tracked nowhere and became `GAP-231`/`GAP-232`: the 2026-11-16 recovery carried twenty
 never-tracked requirements, not the eighteen first counted.
@@ -197,10 +197,10 @@ against a pre-reorganization original.
 
 | status | count |
 |---|---|
-| VERIFIED COMPLETE | **195** |
+| VERIFIED COMPLETE | **197** |
 | PARTIALLY IMPLEMENTED | **117** |
 | NOT IMPLEMENTED | **7** |
-| IMPLEMENTED - VERIFICATION INCOMPLETE | **27** |
+| IMPLEMENTED - VERIFICATION INCOMPLETE | **25** |
 | OWNER-APPROVED DEFERRED | **18** |
 | OWNER DECISION REQUIRED | **11** |
 | EXTERNALLY BLOCKED | **9** |
@@ -251,10 +251,10 @@ direction of MORE delivered, not less:
 
 | published | now | what moved it |
 |---|---|---|
-| `VERIFIED COMPLETE` 183 | **195** | `P01-E3` and `P01-F4`, both closed by measurement rather than by new code — see below; `SAAS-004`, closed by an owner decision; `P03-D-05` and `P03-D-06`; then `P03-B-02`, `P03-E-01` and `P03-E-03`; then `P2.5-E-02` and `P2.5-E-03`, both closed by measurement — E-02's work was already delivered under its own labels and only the RECORD was missing, E-03's next action was two test runs and a boundary nobody had re-verified |
+| `VERIFIED COMPLETE` 183 | **197** | `P01-E3` and `P01-F4`, both closed by measurement rather than by new code — see below; `SAAS-004`, closed by an owner decision; `P03-D-05` and `P03-D-06`; then `P03-B-02`, `P03-E-01` and `P03-E-03`; then `P2.5-E-02` and `P2.5-E-03`, both closed by measurement — E-02's work was already delivered under its own labels and only the RECORD was missing, E-03's next action was two test runs and a boundary nobody had re-verified; **then `P01-C5` and `P01-E4` on 2026-12-01**, the first Phase 01 promotions since the matrix was built — 20 → 22 for Phase 01. Both were `IMPLEMENTED - VERIFICATION INCOMPLETE`, so this figure and the one two rows below moved in opposite directions by the same two rows and the TOTAL did not change, which is the exact shape the limb below was widened to catch. |
 | `PARTIALLY IMPLEMENTED` 120 | **117** | **it went 120 → 121 → 120 → 118 → 115, which is the trap in one figure:** `SUPPORT-002` and `P05-11` arrived from `NOT IMPLEMENTED`; `P01-E3`, `SAAS-004`, `P03-D-05` and `P03-D-06` left for `VERIFIED COMPLETE`. It was briefly EQUAL to the published figure by a different route, which is not the same as unchanged | **117 on 2026-12-01**: the seven `OPS`/`CTRL` rows spliced in from the recovered plan carry three `PARTIALLY IMPLEMENTED` between them, so this figure moved by a re-key rather than by anything being built or unbuilt — which is a different cause from every other move in this row and is why it is named separately.
 | `NOT IMPLEMENTED` 9 | **7** | `SUPPORT-002` and `P05-11`, whose rows understated what ships |
-| `IMPLEMENTED - VERIFICATION INCOMPLETE` 26 | **27** | `P01-F4`; then `P2.5-E-02` and `P2.5-E-03` | **then 27 on 2026-12-01**, by the same re-key: four of the seven `OPS`/`CTRL` rows carry it.
+| `IMPLEMENTED - VERIFICATION INCOMPLETE` 26 | **25** | `P01-F4`; then `P2.5-E-02` and `P2.5-E-03` | **then 27 on 2026-12-01**, by the same re-key: four of the seven `OPS`/`CTRL` rows carry it. **Then 25 the same day**, when `P01-C5` and `P01-E4` were promoted out of it — a re-key and two promotions inside one day, in opposite directions, on one figure.
 | `399` known | **406** | **the seven `OPS`/`CTRL` rows, spliced 2026-12-01.** This figure had been *unchanged* through every re-trace, because re-tracing moves rows BETWEEN statuses and never changes how many requirements are known. A re-key does both, which is why it is the first thing to move this number. |
 
 Their sum is **338 before and after**, because the movements cancel. A reader checking the published
@@ -278,7 +278,7 @@ it cannot drift silently the way a prose figure does.
 
 | phase | recovered | verified complete | not complete |
 |---|---|---|---|
-| 01 Foundation — architecture, security, tenant isolation, pe | 70 | 20 | **50** |
+| 01 Foundation — architecture, security, tenant isolation, pe | 70 | 22 | **48** |
 | 02 Merchant Experience | 114 | 100 | **14** |
 | 2.5 Premium Merchant Experience | 52 | 32 | **20** |
 | 03 Storefront, Themes, Official Website and Documentation (M | 38 | 20 | **18** |
@@ -487,15 +487,15 @@ it cannot drift silently the way a prose figure does.
 
 ### `P01-C5` — C. Orders, checkout and monetary integrity
 
-**Status: IMPLEMENTED - VERIFICATION INCOMPLETE**
+**Status: VERIFIED COMPLETE**
 
 - **Requirement (original wording / faithful reference):** "Returns and refunds restore exactly what the order took, and only for the owning store" — shown by "`P1-INV-02`, `P1-INV-05`"
 - **Source:** `docs/development/phase-1/14-PHASE-01-ACCEPTANCE-CRITERIA.md §C, row C5`
 - **Expected behaviour:** A return or refund restores exactly the units the order took — product, variant and per-line — and only within the owning store.
 - **Actual behaviour:** The Final Decision Report marked C5 FAIL on `OrderRefundController::restorationPlan()` placing an entry on any line of the same product with no bound when no counted line fits. P1-ORD-14 (#83) and P1-INV-05 (#31) are both DONE in the final ledger; the closeout records #31 closed by `ReturnRestoresExactlyWhatWasTakenTest`, which "drives the real decrement then the real /order-return and asserts net zero for product, variant and per-line. 4 mutants, all bite." I confirmed tests/Feature/Security/ReturnRestoresExactlyWhatWasTakenTest.php exists, plus RefundStockIdempotencyTest, ReturnApprovalStockTest, SecondReturnTotalTest and RefundIntegrityTest in tests/Feature/Commerce/. I did not re-read restorationPlan() in this pass.
-- **Implementation:** app/Http/Controllers/OrderRefundController.php (not re-read here)
+- **Implementation:** `OrderRefundController::restorationPlan()` and `OrderRefundController::unitsLostByProduct()` — both re-read 2026-12-01 (the earlier "not re-read here" is what made this row stale).
 - **Evidence:** tests/Feature/Security/ReturnRestoresExactlyWhatWasTakenTest.php; tests/Feature/Commerce/{RefundStockIdempotencyTest,ReturnApprovalStockTest,SecondReturnTotalTest,RefundIntegrityTest}.php
-- **Gap:** I found no artefact that re-states the C5 criterion as met after P1-ORD-14 closed; the only full A–H assessment on disk still reads FAIL at this row.
+- **Gap:** **None outstanding.** The missing artefact this bullet recorded now exists: `PHASE-01-FINAL-DECISION-REPORT.md`’s C5 row carries the dated re-assessment beside its original FAIL (the report is annotated, never rewritten), and `tests/Support/bin/mutate-p01-c5-restoration-bound.py` is the standing proof. **This bullet read "I found no artefact..." while the re-assessment sat four bullets below it** — the `GAP-305` shape, and the reason the label is moved and the bullet rewritten in the same edit rather than only the label.
 - **Responsible:** Phase 01 closure owner
 - **Re-assessed 2026-12-01, and the verdict is grounded in a re-read plus seven mutations rather than in the closure note.** This row's own `Actual behaviour` said *"I did not re-read `restorationPlan()` in this pass"*, so the stale half was the inspection, not only the matrix.
   **THE FINAL DECISION REPORT NAMED TWO MECHANISMS AND BOTH ARE CLOSED.** (1) `restorationPlan()` now computes `$hasCounter` and iterates `[true]` whenever **any** line of the product carries a `refunded_qty`, so the unbounded legacy pass is reachable only when **no** line of that product has one, and an entry exceeding every counted line is **refused** (`return null`) rather than placed on a legacy sibling. (2) `unitsLostByProduct()` no longer returns `null` for a product with a legacy sibling: an existing counter is authoritative, the sum over the counted lines bounds the product, and legacy lines contribute nothing instead of erasing the bound. The report's sentence *"applies its read-side bound only in the `$counted = true` pass"* is therefore **false of this head**.
@@ -686,7 +686,7 @@ it cannot drift silently the way a prose figure does.
 
 ### `P01-E4` — E. Inventory and stock
 
-**Status: IMPLEMENTED - VERIFICATION INCOMPLETE**
+**Status: VERIFIED COMPLETE**
 
 - **Requirement (original wording / faithful reference):** "Cancellation and return restore stock exactly" — shown by "`P1-INV-05` positive test"
 - **Source:** `docs/development/phase-1/14-PHASE-01-ACCEPTANCE-CRITERIA.md §E, row E4`
@@ -694,10 +694,10 @@ it cannot drift silently the way a prose figure does.
 - **Actual behaviour:** Cancellation was already proven (OrderCancelRestockTest, ReturnApprovalStockTest, RefundStockIdempotencyTest green). The refund-by-line half that made this PARTIAL is tied to C5, and P1-INV-05 (#31) is recorded "DONE and closed. AC3 closed by ReturnRestoresExactlyWhatWasTakenTest ... 4 mutants, all bite." Files confirmed present: tests/Feature/Security/ReturnRestoresExactlyWhatWasTakenTest.php, tests/Feature/Commerce/{OrderCancelRestockTest,MerchantCancelRestockTest,DeliverySyriaReturnRestockTest,RefundStockIdempotencyTest}.php.
 - **Implementation:** Not re-read in this pass
 - **Evidence:** tests/Feature/Security/ReturnRestoresExactlyWhatWasTakenTest.php; tests/Feature/Commerce/OrderCancelRestockTest.php and siblings
-- **Gap:** Same as C5 — no refreshed A–H assessment records E4 as met after P1-INV-05 closed.
+- **Gap:** **None outstanding, and still "same as C5" — which is now the reason it is closed rather than the reason it was open.** The refreshed assessment this bullet asked for exists at `P01-C5`, and the cancellation half was re-executed here rather than inherited from it.
 - **Responsible:** Phase 01 closure owner
 - **Re-assessed 2026-12-01 with C5, which is what this row waited on.** The Final Decision Report marked E4 **PARTIAL** with cancellation proven and *"the refund-by-line half fails for the reason given at C5"* — so E4 carried no defect of its own. That reason is now closed and mutation-proved (see `P01-C5`), and the cancellation half was re-executed here rather than inherited: `OrderCancelRestockTest`, `ReturnApprovalStockTest` and `RefundStockIdempotencyTest` are green in the runs recorded on `P01-C5`.
-- **Next action:** **DISCHARGED — E4 has no residual of its own.** Its only open half was C5's, and C5's two mechanisms are closed. The status label is the acceptance owner's.
+- **Next action:** **DISCHARGED, and the label is moved.** Its only open half was C5’s, and C5’s two mechanisms are closed and mutation-proved. Promoted to VERIFIED COMPLETE 2026-12-01 by the integrator after re-running the C5 mutation harness (7 mutants, 7 caught) and the named tests (88 passed, 713 assertions) independently of the lane that re-assessed it.
 
 ### `P01-F1` — F. Platform foundation
 

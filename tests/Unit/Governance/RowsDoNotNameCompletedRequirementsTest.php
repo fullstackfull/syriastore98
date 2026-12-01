@@ -182,6 +182,36 @@ class RowsDoNotNameCompletedRequirementsTest extends TestCase
          * blind spot from the other side -- a next action satisfied by a redirection.
          */
         'P03-ACC-01' => ['P03-E-03' => 'records it as closed — "VERIFIED COMPLETE: the capture exists, 20 PNG cells, counted"'],
+
+        /*
+         * DIRECTION 2 AGAIN, AND THIS TIME THE DOCBLOCK PREDICTED THE EXACT CALLER: *"promotions
+         * are the integrator's and a promotion touches one row while the mentions live in others."*
+         * `P01-C5` was promoted to VERIFIED COMPLETE on 2026-12-01 and both mentions of it fired in
+         * the same run, on the integrator's own edit, minutes after it.
+         *
+         * Neither mention is a claim about C5's state that could go stale -- both are records of
+         * WHY the naming row stands where it does, and promotion made each one MORE accurate, not
+         * less. That is the whole test for this table, and it is why these are declared rather than
+         * corrected at source: there is nothing at source to correct.
+         *
+         * `P01-E4` had no defect of its own. Its one open half WAS C5's, so the sentence naming C5
+         * is the reason E4 is closed -- and E4 was promoted in the same edit, on the same evidence,
+         * re-run by the integrator independently of the lane that re-assessed it.
+         *
+         * `P01-G5` is the more interesting half, because it names C5 and STAYS unpromoted. G5 was
+         * FAIL for one stated reason, *"C5 / E4"*, and that reason is gone; what remains is not a
+         * defect but the EXERCISE -- G5 asks for the restoration to be verified INSIDE the
+         * phase-wide end-to-end run, which is `P01-G1`/`P01-G2` and needs a provider sandbox
+         * credential this container does not have. So the mention records a closed reason while the
+         * row stays open on an environment blocker, which is exactly the distinction §4.1's four
+         * states exist to keep visible: engineering has discharged its half and cannot discharge
+         * the other.
+         */
+        'P01-E4' => ['P01-C5' => 'records it as closed — "C5\'s two mechanisms are closed and mutation-proved", and E4 was promoted on the same evidence'],
+        /* `P01-G5`'s C5 pair is declared at its EXISTING key below, not here: a second
+         * 'P01-G5' => [...] key in this same literal SILENTLY OVERWRITES the first, so the
+         * declaration read as absent and the census stayed red on a pair I had just declared.
+         * One key per row, both pairs inside it. */
         'P04-P8-01' => ['P04-EV-01' => 'records it as closed — "is VERIFIED COMPLETE", and states what is owed instead of forwarding'],
 
         /*
@@ -270,7 +300,10 @@ class RowsDoNotNameCompletedRequirementsTest extends TestCase
          * be engineering-complete and still own an outstanding owner item or exercise -- CLAUDE.md
          * §4.1's four states are why that is not a contradiction.
          */
-        'P01-G5' => ['P01-G1' => 'cites the phase-wide exercise; P01-G1\'s Gap still reads "No end-to-end merchant journey exercise exists"'],
+        'P01-G5' => [
+            'P01-G1' => 'cites the phase-wide exercise; P01-G1\'s Gap still reads "No end-to-end merchant journey exercise exists"',
+            'P01-C5' => 'records it as closed — "that reason is gone: both are re-assessed and mutation-proved"; G5 itself stays open on a provider-credential blocker, not on C5',
+        ],
         'P02-K12' => ['P02-H7' => 'cites the unread-count asymmetry; P02-H7\'s Gap records it as "unfixed"'],
         'P02-K14' => ['P02-I6' => 'cites the standing caveat that no native Arabic reviewer has signed off'],
         'P02-D6' => ['P02-K9' => 'routes parity gap G6 to the row that owns it'],
