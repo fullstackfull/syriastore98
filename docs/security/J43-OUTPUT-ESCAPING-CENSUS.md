@@ -19,19 +19,19 @@ before the strip can go. `App\Http\Middleware\XSS` is **unchanged**.
 
 | | |
 |---|---|
-| Blade files in the three rendered trees | **1,358** |
+| Blade files in the three rendered trees | **1,359** |<!-- 1,358 -> 1,359 on 2026-12-01: `ed8e7f501` (SUPPORT-004's navigation entry point) added `resources/views/components/ss/support-access-link.blade.php` without bumping this figure, which left `UnescapedOutputCensusTest` RED on the dev branch until another workstream's run reported it. The component holds ZERO raw prints -- checked, not assumed -- so the 497, 2,357, 378 and 1,979 figures did NOT move. -->
 | …of which hold a raw print at all | **497** |
 | raw-print sites (`{!! !!}`, `<?=`, `<?php echo`) | **2,357** |
 | safe by shape (`Form::`/`Html::`, `e()`, `RichText::clean()`, a translated literal, a paginator render) | **1,979** |
 | named in the inventory with a disposition | **378** |
-| **of those, the 144 that render typed input without escaping it** | **144** |
-| …accidental, first-party, no design reason | **0** — four were found and all four are closed |
+| **of those, the 142 that render typed input without escaping it** | **142** |
+| …accidental, no design reason | **0** — six were found and all six are closed |
 | …the rich-text feature, by design (`R`) | **19** |
 | …code the merchant or operator supplies on purpose (`C`) | **60** |
-| …a vendored module's own sink (`M`) | **65** |
+| …a vendored module's own sink (`M`) | **63** |
 
-The remaining 234 dispositions are the ones that do escape, or that print nothing anybody typed:
-`T` 71 (a theme setting, refused at the writer), `E` 44 (escaped where the value is built), `V` 34
+The remaining 236 dispositions are the ones that do escape, or that print nothing anybody typed:
+`T` 71 (a theme setting, refused at the writer), `E` 46 (escaped where the value is built), `V` 34
 (a rendered Blade view whose own prints are in this census), `J` 30 (`json_encode` into a script),
 `L` 30 (a library's own markup), `S` 15 (a server-made value) and `F` 10 (a flashed message). Every
 one of these figures is asserted in `UnescapedOutputCensusTest::test_the_totals_this_file_states_are_the_measured_ones`.
@@ -111,7 +111,7 @@ reaches the two vendored `SkipCart` views, which must not be edited.
 
 ## 4. What is left, and why it is not an escaping bug
 
-The 144 sites that still render typed input without escaping it are **three design decisions**:
+The 142 sites that still render typed input without escaping it are **three design decisions**:
 
 **`R` — rich text (19 sites).** A product's `description`, `specification` and `detail`, a CMS
 page's `page_content`, a blog's `content` and `short_description`, the `summernote` sections of the
@@ -128,17 +128,30 @@ all, not an escaping fix. **And the strip is actively harmful on these**: a merc
 JavaScript containing `alert(` or `javascript:` is silently mangled, which breaks their storefront
 with no error.
 
-**`M` — a vendored module's own sink (65 sites).** `Helpdesk` ticket and reply descriptions (the
+**`M` — a vendored module's own sink (63 sites).** `Helpdesk` ticket and reply descriptions (the
 host's own overrides under `resources/views/vendor/helpdesk/` do use `RichText::clean()`),
-`LandingPage`'s operator-written marketing prose, `Marketing`'s appointment and contact notes and
-`$store->industry`, `ProductBarCode`'s merchant-written barcode value and colour, `ProductCompare`
-and `ProductCatelog` product descriptions. These are in `packages/workdo/` and must not be edited; a
-host-side override is the only route. **These sites are not gated by activation (see
+`LandingPage`'s operator-written marketing prose, `Marketing`'s appointment and contact notes,
+`ProductCompare` and `ProductCatelog` product descriptions. These are in `packages/workdo/` and must
+not be edited; a host-side override is the only route. **These sites are not gated by activation (see
 `docs/security/J43-DISPOSITION-M-CORRECTION.md`). For the 49 `LandingPage` sites the control is
 the WRITER, not the renderer: `GAP-391` made every one of that module's 258 unclassified routes
 `operator` in `App\Support\ModuleRouteManifest`, so only the platform operator can put text into
 these rows. That is an authorization control over who may write platform content, NOT an escaping
 control, and the escaping question for these sites stays open with the rest of `M`.**
+
+**AND THE OTHER 14 NOW HAVE ONE STATEMENT EACH, measured —
+`docs/security/J43-DISPOSITION-M-CONTAINMENT.md`.** The correction document said in as many words
+that the 16 non-`LandingPage` `M` sites had NOT been measured and that *"each of those 16 needs its
+own containment statement, or none"*. Reading them found four shadowed by the host's own Helpdesk
+override views, two that are outgoing MAIL BODIES and no page at all, two within-tenant notes behind
+a panel session and a `store-row:` ownership rule, three IMAP message bodies whose only reader is the
+merchant who configured the mailbox, one sink with no column and no writer anywhere in the
+repository, two operator-written landing sections of the same shape as the 49 — **and two with no
+containment at all, which this change fixes and re-dispositions `E`**: the Marketing card theme that
+printed a store's sub-title as markup on an unauthenticated page while eighteen of its twenty
+siblings escape it (the other two do not print the column), and `ProductBarCode`'s stored barcode COLOUR, which the package's own builder wrote into a
+`style` attribute on the storefront cart. That is why `M` is 63 and not 65, and why this class had
+to be read site by site rather than counted.
 
 **`T` — theme settings (71 sites) do NOT block**, and the distinction matters. They are printed raw,
 but they are **refused at the writer**: `ThemeConfigurationService::writeSettings()` runs
@@ -232,7 +245,8 @@ also closes the decode, which is the one place the middleware creates markup tha
 | The strip itself. `GAP-370` stays **OPEN** | the owner's ruling in §6 |
 | `R` (19 sites) — a sanitiser on the rich-text writers | `P1-SEC-80 §h` C-5, the owner's |
 | `C` (60 sites) — whether merchants may supply CSS/JS/pixel code at all | a product decision, the owner's |
-| `M` (65 sites) — the vendored modules' own sinks; each needs a host-side override | read, not executed. `P1-SEC-75 §f` and `P1-SEC-80 §h` already carry the class as leads |
+| `M` (63 sites) — the vendored modules' own sinks; each needs a host-side override | the 49 `LandingPage` sites: measured anonymously reachable, writer operator-only (`GAP-391`); the other 14: **one containment statement each, 11 of them driven** — `docs/security/J43-DISPOSITION-M-CONTAINMENT.md`, `tests/Feature/Security/VendoredModuleRawPrintContainmentTest`. `P1-SEC-75 §f` and `P1-SEC-80 §h` carry the class as leads |
+| The **three EMailBox IMAP message bodies** print an external sender's HTML raw in the mailbox owner's own panel | **MEASURED, NOT FIXED and the owner's to settle.** The reader is the merchant who configured those IMAP credentials and nobody else (`EmailboxCredentail::where('created_by', auth()->id())`), so there is no cross-tenant and no anonymous reader; but rendering mail as HTML *is* the feature, and `RichText::clean()`'s allowlist would visibly degrade every merchant's inbox. A webmail decision, not an escaping fix |
 | The four fixes are **source-and-value level**: the three views are checked through the real Blade compiler and `variantlist()` by its return value. **No browser ran**, and no rendered storefront page was driven end to end | `RichText`'s own gate (`verify-rich-text-in-chromium.php`) is the pattern if a browser lens is wanted |
 | **Ten of the 378 dispositions are `F`, classified from the sink** — a flashed session message. The flashes these print are application sentences and validator messages; a controller that flashed request text or an exception message into one would be a finding this census cannot see from the view. `P1-SEC-75` **INT-2** is the known instance (a module layout printing a flash inside a single-quoted JS string) and is recorded there as latent | a lead, unchanged by this |
 | A yajra DataTable's `rawColumns()` and markup built in PHP are deliberately outside this census | `DataTableRawColumnsTest`, `MenuBuilderEscapesStoredValuesTest`, `ReportChartsEscapeSeriesNamesTest` |
