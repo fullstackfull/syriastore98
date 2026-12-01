@@ -2234,3 +2234,73 @@ produce different totals on the same basket.
 
 **What is needed:** which rule, and whether a merchant chooses per bundle. Nothing is built; a guess becomes
 the rule the moment a merchant prices a bundle with it.
+
+### J63 — `GAP-402`: should a payment gateway's own error text reach the shopper's browser?
+
+Both Paymera error paths do `redirect()->back()->with('error', 'Paymera Error: ' . $e->getMessage())`,
+where the exception text is **gateway-authored and of unknown content** — a gateway echoing an invalid
+field back would echo the merchant's `terminalId`. The same text also goes to the log, and **the log is
+the lesser half**: a log is read by the operator, a flash message is read by the payer.
+
+**Bounded rather than guessed.** `Http::post()` is called **without** `->throw()`, so a
+`RequestException` and its embedded response body are *not* raised here, and a `ConnectionException`
+carries only the URL. So the exposure is whatever the gateway puts in its own `ErrorMessage` field,
+which cannot be established from this repository — it needs gateway documentation or a sandbox
+credential, the same blocker `P01-D4` already carries.
+
+**Nothing was changed.** This is a payer-visible change on a payment path, which your standing rules
+reserve, and the log half cannot be redacted without knowing what the gateway sends — while deleting
+it would destroy the only diagnostic a failed Paymera payment leaves.
+
+**What is needed:** should a payer see a gateway's own words at all, or a generic refusal plus a
+reference the merchant can quote to support? The log half follows from whichever you choose.
+
+### J64 — the dev fixture's safety guard, and two fixture values that distort every measurement
+
+Three related items about the **development fixture**, none of them product behaviour, all of which
+change what this project can measure about itself.
+
+**(a) `DevFixtureDatabaseGuard` refuses MySQL by design, and that now blocks a requirement.**
+`P05-17` needs its merchant fixture on MySQL, because the three report-chart handlers use MySQL-only
+SQL (proved by execution: all three render on MySQL and all three raise `no such function: MONTH` on
+SQLite with the same schema). `database/seed-p2dev.php` cannot target MySQL: the guard requires
+*"sqlite AND a known dev fixture filename"*, **and that guard exists because the development fixture
+was once emptied** — its docblock carries the values measured from inside the destroying run.
+
+So the blocker is **widening a safety control written after real data loss**, which is why no lane
+took it. The recommendation, which I endorse but have not acted on: teach the seeder a MySQL path
+gated by the **`verify`-name convention** that eighteen `tests/Support/Security/bin/` scripts already
+use and the guard has no notion of. That convention *is* this project's existing answer to "this
+database is a throwaway", and the guard not knowing it is arguably the actual gap. Two other options
+are costed in the evidence directory.
+
+**(b) The dev fixture merchant does not hold `Show Customer`** — measured, 0 rows, while
+`Manage Customer` has 1. Every control inventory therefore reports a **working permission gate** as a
+capability loss, and each one has to carry the footnote. Either grant it, or the footnote repeats
+forever.
+
+**(c) Four modules are not activated** (FlashSale, Testimonial, Tag, FAQ), so four premium surfaces
+cannot be captured and have no pixel before-and-after.
+
+**(b) and (c) are each one command, and I am deliberately holding both.** `prem-before/database/p2dev.sqlite`
+is a **symlink** to the current tree's, so a permission grant or a module activation moves what every
+lane's harness measures — and changing a shared baseline while a lane is mid-run would corrupt its
+result without either of us knowing which number was wrong. They will be done at a quiet point, with
+lanes told. Recorded here because they are **measurement-integrity decisions, not chores**: every
+future inventory inherits whichever answer you give.
+
+### J65 — Flutter: should the Cupertino switches become `Switch.adaptive`?
+
+Three switches on merchant-facing sheets are 39dp, below both platform minimums. They have been fixed
+by giving each a `kMinInteractiveDimension` hit area **without changing the painted control**, which
+is the conservative repair.
+
+`Switch.adaptive` would fix the size natively and the customer sheet already uses one, passing at
+60×48. It was **deliberately not done**: the coupon switches carry hand-tuned `activeColor`,
+`thumbColor` and `trackColor`, `switch_active_track_contrast_test.dart` exists to pin that work, and
+converting them is a **visual change to a merchant-facing control**.
+
+**What is needed:** whether you want visual consistency across these switches. If yes, it is a small
+change with a contrast re-measurement attached; if no, the hit-area repair stands and the paint stays
+as somebody deliberately set it. **Engineering will not take a design decision by default**, which is
+the same posture as the storefront brand colour in `J52`.
