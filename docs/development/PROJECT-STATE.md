@@ -177,9 +177,9 @@ branch name does not narrow it.
 >
 > #### FIGURES AS AT `1d1a12285`
 >
-> 379 tracked requirements: **191 verified complete, 115 partial, 7 not implemented**, plus 20
+> 379 tracked requirements: **192 verified complete, 114 partial, 7 not implemented**, plus 20
 > recovered-and-untracked. Phase 03 **19 of 38**; Phase 04 **19 of 48**; Phases 05+06 **4 of 57**.
-> Gap register **394 rows**. `resources/lang`: ar **5458**, en **5493**. Tracked `uploads/`: **443**
+> Gap register **395 rows**. `resources/lang`: ar **5476**, en **5511**. Tracked `uploads/`: **443**
 > — check this first after any suite run, and never `git add -A`.
 >
 > ---
@@ -564,8 +564,8 @@ branch name does not narrow it.
 > disposition exactly; a recorded question or recommendation is not an approval, and an engineering
 > report deferring something is not an owner deferral.**
 >
-> **Current figures (gate-enforced): 399 known requirements, 191 verified complete, 208 not.** The
-> register holds **394** rows. Remaining: NOT IMPLEMENTED 7, PARTIALLY IMPLEMENTED 115.
+> **Current figures (gate-enforced): 399 known requirements, 192 verified complete, 207 not.** The
+> register holds **395** rows. Remaining: NOT IMPLEMENTED 7, PARTIALLY IMPLEMENTED 114.
 >
 > > **THE ROW COUNT WAS STALE AT 279 AND NOTHING ASSERTED IT — corrected 2026-11-26, and now
 > > gate-enforced.** The register's own header carries the figure and `GapRegisterConsistencyTest`

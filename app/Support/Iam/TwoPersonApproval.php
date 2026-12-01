@@ -37,6 +37,13 @@ use App\Policies\UserPolicy;
  *    at the engine rather than in PHP. The same technique `module_payment_initiations` uses for
  *    its completion claim.
  *
+ * 3b. **A CRASHED EXECUTION LOOKING LIKE A DECIDED ONE.** Measured, and it was true of this class
+ *    until 2026-11-30: an executor that THREW left the row `approved` with no reason, no
+ *    `executed_at` and no audit row, and the claiming update had already taken it out of
+ *    `pending`, so it could be neither retried nor rejected. `approve()`'s `catch` now completes
+ *    the row and the log and RE-THROWS — see the comment there for why re-throwing is the point
+ *    rather than an omission.
+ *
  * 4. **AUTHORIZATION BY THE WRONG TEST.** CLAUDE.md: there is NO super-admin bypass here;
  *    `isAbleTo()` alone REFUSES the platform operator, and `users.type` is a string comparison.
  *    So every principal test in this class is `instanceof User` FIRST and then
@@ -66,6 +73,12 @@ final class TwoPersonApproval
     public const REASON_NOT_PENDING = 'this_request_has_already_been_decided';
     public const REASON_UNKNOWN_ACTION = 'action_is_not_governed';
     public const REASON_NO_EXECUTOR = 'action_has_no_executor_configured';
+
+    /**
+     * THE EXECUTOR DID NOT ANSWER AT ALL. Not a refusal — see `approve()`'s `catch`: the effect may
+     * be half-applied, so this names "the outcome is unknown" and the exception still propagates.
+     */
+    public const REASON_EXECUTOR_THREW = 'the_executor_threw_and_the_effect_is_unknown';
 
     /** Is the control switched on at all? */
     public static function enforced(): bool
@@ -237,8 +250,59 @@ final class TwoPersonApproval
          * THE EFFECT. After this line the action has happened — or the executor refused it,
          * because the world may have changed between the request and this approval. Both are
          * recorded on the row and in the central log; neither leaves it `approved`.
+         *
+         * ─────────────────────────────────────────────────────────────────────────────────────
+         *  AND NEITHER DOES A THIRD OUTCOME THE SENTENCE ABOVE USED TO BE FALSE ABOUT.
+         * ─────────────────────────────────────────────────────────────────────────────────────
+         *
+         * MEASURED 2026-11-30 by driving an executor that throws: the row was left `state =
+         * approved`, `executed_at` NULL, `refusal_reason` NULL, with NO audit row for the attempt
+         * — and because the claiming UPDATE above had already taken it out of `pending`, it could
+         * then be neither retried nor rejected (both answered `REASON_NOT_PENDING`). So a crashed
+         * execution was indistinguishable, on the row and on the approvals screen, from one that
+         * had been decided and done nothing: exactly the reading CLAUDE.md says a refusal without
+         * its reason is satisfied by, and a hole in `IAM-004`'s claim that every transition of an
+         * approval reaches the central log.
+         *
+         * THE EXCEPTION IS RE-THROWN, which is the part to keep. A throw means the effect's state
+         * is UNKNOWN and may be half-applied; the skill's §12 records that a 500 after a commit is
+         * a half-written state and not a refusal. Returning `ApprovalResult::refused()` here would
+         * put "the action was refused when it ran" in front of the operator, which is a sentence
+         * about a decision that was never made. So the row and the log are completed and the
+         * exception carries on exactly as it did before this block existed — the response an
+         * operator sees is unchanged, and only the record improves.
+         *
+         * THE EXCEPTION'S CLASS AND NOT ITS MESSAGE. A message can carry request-derived text and
+         * an arbitrary length; `refusal_reason` is `varchar(255)` and `approvals.blade.php` prints
+         * it. The class name is bounded and says which failure it was.
          */
-        $outcome = $executor::execute((array) $approval->payload, $approval);
+        try {
+            $outcome = $executor::execute((array) $approval->payload, $approval);
+        } catch (\Throwable $e) {
+            $approval->forceFill([
+                'state' => OperatorActionApproval::STATE_FAILED,
+                'executed_at' => now(),
+                'refusal_reason' => self::REASON_EXECUTOR_THREW,
+                'outcome' => ['exception' => $e::class],
+            ])->save();
+
+            AuditLog::record(
+                'operator_action_approved_but_executor_threw',
+                $approval,
+                ['state' => OperatorActionApproval::STATE_PENDING],
+                [
+                    'action' => $approval->action,
+                    'requested_by' => (int) $approval->requested_by,
+                    'approved_by' => (int) $approver->id,
+                    'performed' => false,
+                    'reason' => self::REASON_EXECUTOR_THREW,
+                    'exception' => $e::class,
+                ],
+                $approver
+            );
+
+            throw $e;
+        }
 
         $approval->forceFill([
             'state' => $outcome->performed

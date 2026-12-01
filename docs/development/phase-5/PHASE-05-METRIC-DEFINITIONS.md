@@ -74,6 +74,13 @@ settlement, cancellation or refund is considered. A demand measure, not a money 
 
 **Source.** `orders.final_price`, keyed on `orders.store_id`, dated by `orders.order_date`.
 
+**MERCHANT money, and not the platform's own — see §20 and §21.** This is what shoppers pay the
+stores on this platform. What merchants pay **Store Syria** for their subscriptions is a different
+kind of money from a different payer, read from different records, and is defined as MRR in **§20**
+and ARR in **§21**. `SAAS-007` requires the two never be confused, and a separation stated from one
+side only is not stated — which is how it was found wrong on the screens themselves. So this
+section points at §20 and §20 points back here.
+
 **Includes.** Every order regardless of `payment_status`.
 
 **Excludes.** Orders with `delivered_status = 2` (cancelled) — **stated as an option, not a
@@ -1334,7 +1341,134 @@ wrong model.
 
 ---
 
-## 20. Orders placed
+## 20. MRR — monthly recurring revenue the platform has contracted
+
+**Computed by.** `App\Services\SaasRevenueFigures::forPlatform()` — a presenter figure, not a
+`Metric` subclass, declared as such in
+`MetricDefinitionsAreDocumentedTest::PRESENTER_FIGURE_SECTIONS` and reached as
+`SaasRevenueFigures::forPlatform()`, whose `recurring.mrr` key carries the figure, its period, its
+definition hint and its source sentence.
+
+**Why it is here at all, and why it took until 2026-11-30.** `SAAS-007` is
+«فصل إيرادات المنصة MRR/ARR عن GMV ومبيعات التجار» — *separate platform revenue (MRR/ARR) from GMV
+and merchant sales*. This document defined **§1 GMV**, the merchant side of that very separation,
+and carried **no section for MRR or ARR**, while the two sibling operator presenter figures (§18,
+§19) each had one on the same ground. So the money figures at the centre of the requirement were the
+most conspicuous undocumented figures on the operator surface, and `ANA-008` — *document metric
+definitions and their sources* — was open against them by omission rather than by argument.
+
+**THE OTHER SIDE OF §1, AND THE POINT OF SAYING SO HERE.** §1 GMV is **merchant** money: what
+shoppers pay stores. This is **platform** money: what merchants pay Store Syria. They are different
+payers, different records and different currencies, and the requirement is that they never be
+confused. A separation stated from one side only is not stated — which is exactly how it was found
+wrong on the screens, where `platform_revenue.blade.php` named the analytics screen and
+`platform/analytics.blade.php` said nothing back. The same applies to a definitions document, so §1
+points here and this points at §1.
+
+**Definition.** The monthly value of the merchant subscriptions that are **live today**. A monthly
+plan contributes its whole price; a yearly plan contributes a twelfth of it; `Unlimited`, free and
+unreadable durations contribute nothing and are counted in their own named rows instead.
+
+**Source.** `plans.price` and `plans.duration`, joined to the merchant's own subscription record —
+`users.plan_id`, and `users.plan_expire_date` for whether it is live. Platform revenue, not merchant
+revenue: §11 rule 1's three money records do not apply, because none of them is read here.
+
+**Includes.** Every merchant (`users.type = 'admin'`) whose `plan_expire_date` is today or later and
+whose plan duration is `Month` or `Year` at a non-zero price. **A subscription expiring today is
+live today**, on both sides of the boundary — the figure and
+`App\Support\Saas\SubscriptionLifecycle` place a given row on the same side, which is asserted
+rather than assumed.
+
+**Excludes, each in its own counted and labelled row rather than silently.** Trials; `Unlimited` and
+other non-recurring durations; free plans; subscriptions with no expiry recorded; a `plan_id` that
+matches no plan; a `plans.duration` spelling the product does not recognise; lapsed subscriptions
+past the grace period; and lapsed subscriptions **inside** it. The screen prints the reason beside
+each count, so an owner can see what a different rule would move instead of having to trust a `SUM`.
+
+**It reads no payment record, and the screen says so.** A merchant whose plan runs to next year and
+who has never settled an invoice contributes their whole monthly price. That is the standard reading
+of MRR and is not being changed here; what is collected is a different figure on the same screen,
+read from `plan_orders`, documented below in this section's **Collected, not contracted** note.
+
+**Collected, not contracted.** The plan-receipts figures on the same screen read `plan_orders` —
+settled gateway payments, grouped by `price_currency`, over all time and over a 30-day window — and
+are never added to MRR or to each other. `store_order_financials.order_id` is a foreign key to the
+customer `orders` table, so a `plan_orders` row can never carry a merchant ledger row: the two kinds
+of money cannot meet even by accident at this level.
+
+**No currency of its own, and that is a schema fact.** `plans.price` has no currency column, so
+these figures are denominated in the platform's own currency setting and the screen prints which.
+The receipts rows, which do carry a currency per payment, are **never summed across currencies**:
+converting them would need the rate on each payment's own date, which this schema does not record.
+
+**No float-precision caveat, and its absence is deliberate and measured.** `plan_orders.price` is
+declared `$table->float('price')`, which is `MetricCaveat::FLOAT_PRECISION`'s stated basis — so the
+caveat was attached, and then removed, because the engine refused the premise: Laravel 11's `float()`
+emits a MySQL **`double`**, and `2500000.49` round-trips exactly on MariaDB 10.11. Attaching it would
+have printed a fabricated limitation on a money screen. `PlatformRevenueFiguresTest` pins the
+**absence**, so a later sweep that adds caveats by column name re-measures first.
+
+**Open owner question, printed on the screen beside the row it concerns.** Does a subscription
+**inside** the grace period count toward MRR? `J27` set a 14-day grace period, and
+`LapsedSubscriptionSellingGuard` lets those merchants keep selling — so the platform is still
+serving them and they may yet pay. Engineering has taken the conservative half: it is **not**
+revenue, it is counted in its own named row, and the question is stated rather than answered.
+Whether it should be is a commercial rule, not a definition.
+
+**Verification tests.** `PlatformRevenueFiguresTest`
+(`tests/Feature/Saas/PlatformRevenueFiguresTest.php`) — the figure, every bucket, the window
+boundaries and the caveat's measured absence.
+`PlatformRevenueScreenTest` (`tests/Feature/Saas/PlatformRevenueScreenTest.php`) — the gate, the
+rendered figures, and that a merchant's own sale does not appear here.
+`PlatformRevenueSeparationIsTwoSidedTest`
+(`tests/Feature/Saas/PlatformRevenueSeparationIsTwoSidedTest.php`) — both directions of the
+separation, in both languages.
+`PlatformRevenueFiguresStateTheirSourceTest`
+(`tests/Feature/Saas/PlatformRevenueFiguresStateTheirSourceTest.php`) — that every figure states its
+source, that the source names records, and that this document and the screen name the **same**
+records.
+`SubscriptionRenewalTest` (`tests/Feature/Saas/SubscriptionRenewalTest.php`) — that the figure and
+the selling door agree on the grace boundary.
+Beyond the suite, and necessarily so: `verify-saas-revenue-on-mysql.php` and
+`verify-saas-subscription-buckets-on-mysql.php` (`tests/Support/Security/bin/`) measure the two
+`selectRaw` statements on a real MariaDB, where SQLite's type affinity cannot see the VARCHAR expiry
+comparisons, the aliased `GROUP BY` under `ONLY_FULL_GROUP_BY`, or that `users.plan_id` is itself a
+VARCHAR on a fresh migration run.
+
+---
+
+## 21. ARR — annual recurring revenue, a restatement of §20
+
+**Computed by.** `App\Services\SaasRevenueFigures::forPlatform()` — a presenter figure, declared in
+`MetricDefinitionsAreDocumentedTest::PRESENTER_FIGURE_SECTIONS` and reached as
+`SaasRevenueFigures::forPlatform()`, whose `recurring.arr` key carries it.
+
+**Definition.** §20's monthly figure multiplied by twelve. It is a **restatement of the same
+subscriptions over a year and not a forecast**: it assumes nothing about renewals, upgrades or churn,
+and it adds no information the monthly figure did not already carry. It exists because the recovered
+requirement names both abbreviations.
+
+**Source.** §20's figure, and therefore §20's records — `plans.price`, `plans.duration`,
+`users.plan_id`, `users.plan_expire_date`. **Nothing further is read**, `plan_orders` included, so
+every inclusion, exclusion and caveat in §20 applies here unchanged.
+
+**Derived from the UNROUNDED monthly value, which is a correction and not an implementation detail.**
+An independent financial review found ARR being computed from the **rounded** MRR, which loses money
+visibly: one yearly plan priced 100 gives a monthly 8.33 and an ARR of 99.96 against a true annual
+100.00. **No test could see it** — every yearly price in the fixtures was 1200 or 600, both exactly
+divisible by twelve, so the two derivations agreed on every case the suite drove. The producer now
+keeps `mrr` for display and `mrr_exact` for arithmetic, and the case that pins it prices a plan at
+100 for precisely this reason.
+
+**The same separation as §20.** This is platform money. The merchant-side annual figure is §1 GMV
+over a year, which is a different measure of a different payer's money, and the two are never added.
+
+**Verification tests.** As §20, and specifically `PlatformRevenueFiguresTest`
+(`tests/Feature/Saas/PlatformRevenueFiguresTest.php`) for the unrounded derivation, and
+`PlatformRevenueFiguresStateTheirSourceTest`
+(`tests/Feature/Saas/PlatformRevenueFiguresStateTheirSourceTest.php`) for the source statement and
+its agreement with this section.
+## 22. Orders placed
 
 **Computed by.** `App\Support\Metrics\MerchantAnalyticsFigures::countOrders()` — a presenter figure,
 not a `Metric` subclass, declared as such in
@@ -1343,7 +1477,7 @@ not a `Metric` subclass, declared as such in
 
 **Why this section exists.** `P05-03`(c) recorded that the figures a merchant actually reads on
 `/analytics` had no definition in this document at all, while the eleven metric-layer figures did —
-so the definitions were verified against classes and never against the screen. This and §21–§25 are
+so the definitions were verified against classes and never against the screen. This and §23–§27 are
 the six it named.
 
 **Definition.** How many order rows this store has in the period. A **count**, not money.
@@ -1370,7 +1504,7 @@ for the comparison's baseline, which is computed from this figure.
 
 ---
 
-## 21. Page views
+## 23. Page views
 
 **Computed by.** `App\Support\Metrics\MerchantAnalyticsFigures::countVisits()` — a presenter figure,
 declared as such in `MetricDefinitionsAreDocumentedTest::PRESENTER_FIGURE_SECTIONS` and reached as
@@ -1404,7 +1538,7 @@ attributed row; `MerchantAnalyticsFiguresTest` — `MerchantAnalyticsFiguresTest
 
 ---
 
-## 22. Buyers, new and returning
+## 24. Buyers, new and returning
 
 **Computed by.** `App\Support\Metrics\MerchantAnalyticsFigures::customers()` — a presenter figure,
 declared as such in `MetricDefinitionsAreDocumentedTest::PRESENTER_FIGURE_SECTIONS` and reached as
@@ -1437,18 +1571,18 @@ and `::test_orders_with_no_customer_are_counted_in_neither_and_stated`.
 
 ---
 
-## 23. Devices
+## 25. Devices
 
 **Computed by.** `App\Support\Metrics\MerchantAnalyticsFigures::devices()` — a presenter figure,
 declared as such in `MetricDefinitionsAreDocumentedTest::PRESENTER_FIGURE_SECTIONS` and reached as
 `MerchantAnalyticsFigures::devices()`.
 
-**Definition.** The page views of §21, grouped by the device the visitor's browser reported.
+**Definition.** The page views of §23, grouped by the device the visitor's browser reported.
 
 **Source.** `shetabit_visits.device`, grouped in SQL and **folded in PHP**, windowed and store-scoped
-by the same explicit predicate as §21.
+by the same explicit predicate as §23.
 
-**Inclusion.** Every visit §21 counts, so the rows sum to the page-views tile — not to a count of
+**Inclusion.** Every visit §23 counts, so the rows sum to the page-views tile — not to a count of
 people, and not to orders.
 
 **Exclusion.** None. A visit whose device could not be determined is shown as **`Device not
@@ -1470,20 +1604,20 @@ one absence as two devices with neither count being the real one.
 
 ---
 
-## 24. Referring pages
+## 26. Referring pages
 
 **Computed by.** `App\Support\Metrics\MerchantAnalyticsFigures::channels()` — a presenter figure,
 declared as such in `MetricDefinitionsAreDocumentedTest::PRESENTER_FIGURE_SECTIONS` and reached as
 `MerchantAnalyticsFigures::channels()`.
 
-**Definition.** The page views of §21, grouped by the **host** the referring URL named.
+**Definition.** The page views of §23, grouped by the **host** the referring URL named.
 
 **Source.** `shetabit_visits.referer`, grouped on distinct URLs in SQL and folded to hosts in PHP
 (SQLite has no URL functions), windowed and store-scoped explicitly. `SanitisedVisitor::redact()`
 keeps scheme, host and path and strips sensitive query-parameter values, so the host survives and any
 capability token in the referring URL does not.
 
-**Inclusion.** Every visit §21 counts.
+**Inclusion.** Every visit §23 counts.
 
 **Exclusion, and the naming decision inside it.** A missing referer is **`No referring page
 recorded`**, deliberately **not "Direct"**: a privacy setting, an in-app webview, an HTTPS-to-HTTP
@@ -1494,7 +1628,7 @@ unparseable referer is `Referring page could not be read` rather than printed as
 a classification needs a curated list, a list goes stale, and a visit filed under the wrong channel
 is worse than one filed under its own domain name. "Channel" has four unrelated meanings in this
 repository, so this breakdown is labelled *Referring pages* and never *channel*; the sales-channel
-sense is §25.
+sense is §27.
 
 **Known limits.** The read is bounded at `MAX_REFERER_ROWS` (500) distinct referring URLs, read as
 MAX + 1 so "exactly full" is distinguishable from "more than fits". When the bound is reached the
@@ -1510,27 +1644,27 @@ page-views tile cannot disagree by an unstated amount. The bound limits PHP and 
 
 ---
 
-## 25. Orders by channel
+## 27. Orders by channel
 
 **Computed by.** `App\Support\Metrics\MerchantAnalyticsFigures::sources()` — a presenter figure,
 declared as such in `MetricDefinitionsAreDocumentedTest::PRESENTER_FIGURE_SECTIONS` and reached as
 `MerchantAnalyticsFigures::sources()`.
 
-**Definition.** The orders of §20, grouped by the path that created each one.
+**Definition.** The orders of §22, grouped by the path that created each one.
 
 **Source.** `orders.order_source` — `string(20)`, nullable, composite index `(store_id,
 order_source)`, vocabulary exactly `pos|manual|storefront` — grouped in SQL, windowed by
 `order_date` and store-scoped explicitly. It is **recorded by the writer when the order is created
 and never inferred afterwards**.
 
-**Inclusion.** Every order §20 counts, so the rows sum to the orders tile.
+**Inclusion.** Every order §22 counts, so the rows sum to the orders tile.
 
 **Exclusion.** None. An order placed before the column was written keeps its own row, named
 `Source not recorded (placed before this was tracked)`; a value the vocabulary does not know is shown
 **with its stored spelling** rather than left out of the count, and the hint says that happened.
 
 **Known limits, and one that was a live defect.** These are **ORDERS, not visits**: nothing in this
-product links a page view to an order, so these counts **cannot** be divided by §23 or §24 to produce
+product links a page view to an order, so these counts **cannot** be divided by §25 or §26 to produce
 a rate per channel, and the hint says so because the layout invites exactly that arithmetic. The
 buckets are folded on case as well as on space, which is not tidiness: measured on MariaDB 10.11
 with `ONLY_FULL_GROUP_BY`, `GROUP BY order_source` is case-**insensitive**, so three orders spelled

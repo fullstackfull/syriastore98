@@ -716,6 +716,25 @@ run_one verify-saas-revenue-on-mysql \
   "SAASREV_MYSQL_SOCKET=${SOCK}" "SAASREV_MYSQL_HOST=${HOST}" "SAASREV_MYSQL_PORT=${PORT}" \
   "SAASREV_MYSQL_DATABASE=saasrev_verify" "SAASREV_MYSQL_USERNAME=${USER_NAME}" "SAASREV_MYSQL_PASSWORD=${PASS}"
 
+# ITS SIBLING, ON THE OTHER HALF OF THE SAME PRODUCER -- GAP-192 / SAAS-007, added 2026-11-30.
+# `verify-saas-revenue-on-mysql` builds `plan_orders` and measures the RECEIPTS query; the query
+# that decides WHICH SUBSCRIPTIONS ARE MRR was never run on MySQL at all. Three things about it
+# are engine-specific and the suite's SQLite cannot see any of them: it groups by `case`-expression
+# SELECT ALIASES (the class docblock claims all three engines accept that and only the OTHER
+# query's aliased GROUP BY had been measured); both expiry comparisons are STRING comparisons on a
+# VARCHAR, so MySQL's collation and PAD SPACE apply where SQLite's bytewise compare does not; and
+# `users.plan_id` comes out of `create_users_table`'s `else` branch as a VARCHAR -- `plans` does not
+# exist yet when it runs -- so the producer's left join is VARCHAR-to-BIGINT, which is what
+# separates a counted subscription from the `plan_missing` bucket.
+#
+# It classifies eleven rows, one per limb plus BOTH SIDES of the owner's grace boundary (`J27`, 14
+# days), on MySQL and SQLite in one run, and requires the two engines to answer identically. 17
+# checks, 0 failures on 10.11.14-MariaDB.
+run_one verify-saas-subscription-buckets-on-mysql \
+  "SESSION_DRIVER=array" \
+  "SAASREV_MYSQL_SOCKET=${SOCK}" "SAASREV_MYSQL_HOST=${HOST}" "SAASREV_MYSQL_PORT=${PORT}" \
+  "SAASREV_MYSQL_DATABASE=saasbuckets_verify" "SAASREV_MYSQL_USERNAME=${USER_NAME}" "SAASREV_MYSQL_PASSWORD=${PASS}"
+
 # GAP-150 / `P05-02` -- the store's inventory valuation, moved out of `StoreFinanceController::index()`
 # into the metric layer. Its precision disclosure is a CLAIM ABOUT COLUMN TYPES, and those differ by
 # engine: `products.cost_price` is `decimal(15,2)` (exact, no caveat) while `products.price`,
