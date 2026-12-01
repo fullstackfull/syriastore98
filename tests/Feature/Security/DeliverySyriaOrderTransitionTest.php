@@ -80,7 +80,7 @@ use Illuminate\Support\Facades\Route;
  * constants and pinned in both directions by
  * `test_every_status_integer_the_endpoint_accepts_maps_onto_the_machines_vocabulary`.
  *
- * WHY EVERY ROW IS READ WITH `DB::table()`: `Order` is `Cachable` (CLAUDE.md -- 79 of 95 models
+ * WHY EVERY ROW IS READ WITH `DB::table()`: `Order` is `Cachable` (CLAUDE.md -- most models
  * are), so an Eloquent read here can serve a pre-write row for the rest of the test under
  * `CACHE_STORE=array`. "The order did not move" is the whole claim of a refusal test, so it is read
  * from the system of record.

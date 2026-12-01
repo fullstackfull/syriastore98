@@ -38,7 +38,7 @@
  *     php docs/development/phase-2.5/tools/seed-dev-interaction-fixtures.php [--remove]
  *
  * Same DB/cache env as serve-dev.sh, or it writes to a different sqlite file and reports success.
- * Written through Eloquent, not raw SQL: 79 of the 95 models are Cachable, and a raw write leaves
+ * Written through Eloquent, not raw SQL: most models are Cachable, and a raw write leaves
  * Eloquent reads -- route-model binding included -- serving the pre-write row.
  */
 

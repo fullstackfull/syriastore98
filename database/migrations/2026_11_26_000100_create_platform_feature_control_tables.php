@@ -96,7 +96,7 @@ use Illuminate\Support\Facades\Schema;
  * no longer exists simply never matches — `FeatureControl` compares values, it does not dereference
  * — so the failure direction is "this target has no effect", not "this query breaks".
  *
- * NOT `Cachable`, AND THAT IS A DELIBERATE DEPARTURE from 79 of the 95 models in `app/Models/`.
+ * NOT `Cachable`, AND THAT IS A DELIBERATE DEPARTURE from most models in `app/Models/`.
  * Two measured reasons. (1) An availability control must answer current truth: CLAUDE.md records
  * `activated_modules_for_owner`'s own hazard, that an owner whose plan lapsed mid-run kept passing
  * a gate until the worker restarted — for a kill switch that is the failure mode that matters most.

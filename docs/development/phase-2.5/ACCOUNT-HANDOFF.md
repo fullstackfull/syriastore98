@@ -338,7 +338,7 @@ Also run `/tenant-check` (`.claude/commands/tenant-check.md`) for the tenancy an
    adds **no** predicate for anyone). Assert through `withoutGlobalScopes()`. Always include a
    **positive control**: a cross-tenant assertion that passes because *nothing rendered* has cost
    this project several false readings.
-3. **79 of 95 models are `Cachable`.** A raw `DB::table()->update()` leaves Eloquent reads — route
+3. **most models are `Cachable`.** A raw `DB::table()->update()` leaves Eloquent reads — route
    model binding included — serving the pre-write row. Write through Eloquent.
 4. **SQLite hides real MySQL defects.** The suites run on SQLite `:memory:`; production is MySQL.
    For anything schema-sensitive use a real MySQL — see the pattern in

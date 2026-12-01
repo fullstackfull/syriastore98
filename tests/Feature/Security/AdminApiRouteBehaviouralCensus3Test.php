@@ -76,7 +76,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
  *     says so in its own docblock rather than hiding behind a bare `assertSame(500, …)`.
  *
  * (D) SCOPED AND CACHED MODELS MAKE "IT IS GONE" PASS EITHER WAY. `DeliveryBoy` and `Customer` are in
- *     `config/tenancy.php`'s `scoped_models`, and 79 of 95 models are `Cachable`. Every row read here
+ *     `config/tenancy.php`'s `scoped_models`, and most models are `Cachable`. Every row read here
  *     goes through `DB::table()`, never `Model::find()`.
  *
  * (E) THE FIXTURE CAN MANUFACTURE THE FINDING. `makeMerchant()` sets `created_by => 1`, so with no

@@ -56,7 +56,7 @@
 #   3. EITHER WAY, THEN:
 #        rm -rf storage/framework/cache/data/*
 #        docs/development/phase-2.5/tools/seed-dev-interaction-fixtures.php
-#      The cache clear is NOT optional. 79 of the 95 models are `Cachable`, the file cache was
+#      The cache clear is NOT optional. most models are `Cachable`, the file cache was
 #      populated while the database was empty, and the seeder refused with "fixture is missing a
 #      store or merchant@example.test" against a restored database that demonstrably had both.
 #

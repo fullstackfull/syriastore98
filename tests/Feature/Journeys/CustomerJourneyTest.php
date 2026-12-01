@@ -58,7 +58,7 @@ use Tests\Feature\Security\SecurityTestCase;
  *  2. A 200 IS NOT SUCCESS EITHER on the jQuery endpoints: `Utility::error()` answers HTTP 200
  *     with a status flag, the same shape `ApiResponser::error()` uses. The cart leg reads the flag.
  *  3. AN ELOQUENT READ IS NOT A TABLE READ. `Cart` and `Customer` are two of the eleven models
- *     whose `StoreScope` really filters, and 79 of the 95 models are `Cachable`, so every
+ *     whose `StoreScope` really filters, and most models are `Cachable`, so every
  *     state assertion in this file goes through `DB::table()` or `withoutGlobalScopes()`.
  *  4. A LEG THAT NEVER RAN proves nothing, so each leg records itself in `$this->trail` and the
  *     failure message carries the whole trail. A reader of a red run sees where the journey died.

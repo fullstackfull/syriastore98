@@ -2455,7 +2455,7 @@ Three distinct constraints, measured: 1. **The largest operator surface is first
   queries DO (no payment_status predicate, merchants not stores, unbounded pluck) by reading them. I
   did not seed data and compare rendered output against an independent count, and I did not run
   anything on MySQL. SQLite type affinity and the `Cachable` array-store behaviour both hide real
-  defects here, and 79 of 95 models are Cachable.
+  defects here, and most models are Cachable.
 
 - THE PERFORMANCE COST OF `most_purchese_plan()` AND THE COUPON N+1 AT PRODUCTION SCALE. I
   established the shapes — an unbounded `pluck` into PHP, and one COUNT query per PlanCoupon row —

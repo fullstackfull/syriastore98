@@ -8867,7 +8867,7 @@ all three.
    cache. A probe inside the request printed `cover_image_path=''` and
    `StoredUpload::resolve()=NULL`, so the file deletion the case existed to detect was a silent
    no-op — and the case passed against a live bite. CLAUDE.md said only `User` was cached; the real
-   census is **79 of the 95** models in `app/Models/`, and that section now names the 16 exceptions
+   census is most models in `app/Models/` are `Cachable`, and CLAUDE.md §1 names every exception
    instead of the rule.
 
 A fourth, smaller one: a column-only assertion is not a witness for a branch having *run*. Under the

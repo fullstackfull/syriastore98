@@ -56,7 +56,7 @@ use Tests\Feature\Security\SecurityTestCase;
  * resolved and an "it is still there" assertion passes whether or not the row exists. The same
  * entry records a cart test that reported a row deleted while the raw table still held it. Row
  * CONTENTS are compared as raw `DB::table()` snapshots, which is also the only honest instrument
- * here for a second reason: 79 of the 95 models are `Cachable`, so an Eloquent read after
+ * here for a second reason: most models are `Cachable`, so an Eloquent read after
  * `assignPlan()` may be served from the array cache.
  */
 final class SubscriptionDataPreservationTest extends SecurityTestCase

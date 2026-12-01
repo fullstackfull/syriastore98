@@ -62,7 +62,7 @@ use Tests\Support\StripsSourceComments;
  *     `resetAuth()` runs before every leg.
  *
  * (d) EVERY ROW IS READ THROUGH `DB::table()`, which is the only read that is a statement about the
- *     table. 79 of 95 models are `Cachable`, so an Eloquent read can serve the pre-write row for
+ *     table. most models are `Cachable`, so an Eloquent read can serve the pre-write row for
  *     the rest of the test under `CACHE_STORE=array`, and eleven models really filter by tenant, so
  *     a `Model::find()` answers against whichever tenant happened to resolve.
  *

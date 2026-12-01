@@ -69,7 +69,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
  *     answered "Unauthenticated". `resetAuth()` runs before every leg.
  *
  * (d) EVERY ROW IS READ THROUGH `DB::table()`, which is the only read that is a statement about
- *     the table. 79 of 95 models are `Cachable`, so an Eloquent read can serve the pre-write row
+ *     the table. most models are `Cachable`, so an Eloquent read can serve the pre-write row
  *     for the rest of the test under `CACHE_STORE=array`; eleven models also really filter by
  *     tenant, so a `Model::find()` answers against whichever tenant happened to resolve. The query
  *     builder has neither problem, and is stronger than `withoutGlobalScopes()` because it also

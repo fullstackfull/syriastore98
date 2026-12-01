@@ -411,7 +411,7 @@ final class ImportResyncOwnershipCompletenessTest extends SecurityTestCase
      * A row of `$model` in `$storeId`, with `store_id` set whether or not it is fillable.
      *
      * Written through Eloquent rather than `DB::table()` on purpose: CLAUDE.md records that 79 of
-     * the 95 models are `Cachable`, and a raw write leaves Eloquent reads -- which is what
+     * most models are `Cachable`, and a raw write leaves Eloquent reads -- which is what
      * `owned()` performs -- serving the pre-write row for the rest of the test.
      */
     private function rowInStore(string $model, array $attributes, $storeId): \Illuminate\Database\Eloquent\Model

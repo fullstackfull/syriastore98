@@ -437,7 +437,7 @@ try {
     /*
      * FLUSH THE MODEL CACHES BEFORE READING, and this is not belt-and-braces -- it is the
      * difference between 0.00 and 110.00, measured. `Product` and `ProductBrand` are `Cachable`
-     * (79 of the 95 models are), these fixtures are written with raw `DB::table()` inserts, and a
+     * (most models are), these fixtures are written with raw `DB::table()` inserts, and a
      * raw write does NOT invalidate the query cache. Section C above already populated it with
      * `Product::find()` and the category lookups, so the brand report's own
      * `Product::find($product['product_id'])` served a stale miss and attributed nothing: the

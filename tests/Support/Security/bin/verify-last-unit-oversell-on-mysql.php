@@ -153,7 +153,7 @@ config(['database.connections.fresh_b' => $connection]);
 config(['database.default' => 'fresh']);
 
 /* THE MODEL CACHE IS POINTED AT THE DATABASE STORE, WHICH IS PRODUCTION'S (.env.example says
-   CACHE_STORE=database), NOT the suite's `array`. 79 of the 95 models are `Cachable`, this one
+   CACHE_STORE=database), NOT the suite's `array`. most models are `Cachable`, this one
    included, and a cache that served a pre-decrement `product_stock` would make the remaining-stock
    assertions below read the wrong number. The suite's array store cannot be shared between forked
    children at all, so using it here would have silently given every child its own empty cache --
