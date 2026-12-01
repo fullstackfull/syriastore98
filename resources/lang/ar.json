@@ -5479,5 +5479,6 @@
     "Each figure on this screen, and the records it was read from. Platform revenue and merchant sales are separated because they are read from different records, so this is where that separation can be checked rather than taken on trust.": "كل رقم في هذه الشاشة، والسجلات التي قُرئ منها. إيراد المنصة ومبيعات التجار مفصولان لأنهما يُقرآن من سجلات مختلفة، وهنا يمكن التحقق من هذا الفصل بدلًا من أخذه على الثقة.",
     "For the shop owner": "لمالك المتجر",
     "For staff": "للعاملين",
-    "Support access requests for your store": "طلبات وصول الدعم إلى متجرك"
+    "Support access requests for your store": "طلبات وصول الدعم إلى متجرك",
+    "Remove this product from the order": "إزالة هذا المنتج من الطلب"
 }

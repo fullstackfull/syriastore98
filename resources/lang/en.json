@@ -5514,5 +5514,6 @@
     "Each figure on this screen, and the records it was read from. Platform revenue and merchant sales are separated because they are read from different records, so this is where that separation can be checked rather than taken on trust.": "Each figure on this screen, and the records it was read from. Platform revenue and merchant sales are separated because they are read from different records, so this is where that separation can be checked rather than taken on trust.",
     "For the shop owner": "For the shop owner",
     "For staff": "For staff",
-    "Support access requests for your store": "Support access requests for your store"
+    "Support access requests for your store": "Support access requests for your store",
+    "Remove this product from the order": "Remove this product from the order"
 }

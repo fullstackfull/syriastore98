@@ -168,6 +168,31 @@ const SCAN = (cfg) => {
     || /inset\(\s*50%/.test(cs.clipPath || '')
     || (cs.clipPath || '') === 'circle(0px)';
 
+  /*
+   * TEXT PUSHED OUT OF ITS OWN BOX IS NOT PAINTED TEXT, AND THIS COST A FALSE FINDING.
+   *
+   * MEASURED 2026-12-01 on /app-setting in dark mode, before this predicate existed:
+   *
+   *     TEXT  1.48:1 (needs 4.5)  rgb(0,0,0) on rgb(38,43,51)  button.choices__button
+   *           "Remove item"  /  "إزالة العنصر"
+   *
+   * The element's computed style is `text-indent: -9999px` with a `background-image` data URI:
+   * Choices.js's image-replacement idiom, where the word "Remove item" is the accessible name and
+   * the glyph is the background. The text is laid out 9999px to the side of a 20x20 box, so no
+   * pixel of it is ever composited against that background and the ratio is about nothing.
+   *
+   * CLAUDE.md's standing rule is that the compositing text-node walk is the instrument and a
+   * quick probe is not; the corollary is that the walk has to agree with what is PAINTED. The
+   * threshold is the element's own width rather than a constant, so a 2px nudge stays measured
+   * and a replacement idiom does not. The glyph itself is a non-text contrast question
+   * (WCAG 1.4.11), which the icon walk below asks separately.
+   */
+  const indentedAway = (el, cs) => {
+    const indent = parseFloat(cs.textIndent);
+    if (!Number.isFinite(indent) || indent >= 0) return false;
+    return Math.abs(indent) >= Math.max(el.getBoundingClientRect().width, 1);
+  };
+
   const signature = (el) => {
     const cls = (el.className || '').toString().trim().replace(/\s+/g, '.');
     return el.tagName.toLowerCase() + (cls ? '.' + cls.slice(0, 60) : '');
@@ -184,6 +209,7 @@ const SCAN = (cfg) => {
     const cs = getComputedStyle(el);
     if (cs.visibility === 'hidden' || cs.display === 'none' || parseFloat(cs.opacity) <= 0.05) return false;
     if (clippedAway(cs)) return false;
+    if (indentedAway(el, cs)) return false;
     if (el.closest('.visually-hidden, .sr-only, .ss-visually-hidden')) return false;
     if (inDebugBar(el)) return false;
     return true;
@@ -287,8 +313,72 @@ const SCAN = (cfg) => {
     if (title) return title;
     const own = (el.textContent || '').replace(/\s+/g, ' ').trim();
     if (own) return own;
-    const val = (el.getAttribute('value') || el.getAttribute('placeholder') || '').trim();
-    if (val) return val;
+
+    /*
+     * A DESCENDANT `img[alt]` NAMES THE CONTROL, AND LEAVING IT OUT REFUTED FIVE FINDINGS AS
+     * FALSE. Name-from-content recurses into children, and an `<img>` contributes its `alt`. All
+     * five were re-read from the browser's own accessibility tree
+     * (`Accessibility.getPartialAXTree` over CDP) on 2026-12-01 and every one was NAMED:
+     *
+     *     /users      a[href$=avatar-placeholder.svg]  -> "Profile photo of Rami Haddad"
+     *     /dashboard  a.user-img                       -> "user-image"
+     *     /dashboard  a.rounded-1                      -> "Damask Cotton Scarf"
+     *
+     * The remaining two of the five (`a.buttons-reset`, `a.buttons-reload`) are named from a
+     * descendant `title`, which is why that is read below rather than only the element's own.
+     */
+    const imgAlt = [...el.querySelectorAll('img[alt]')]
+      .map(img => (img.getAttribute('alt') || '').trim())
+      .filter(Boolean)
+      .join(' ')
+      .trim();
+    if (imgAlt) return imgAlt;
+
+    /*
+     * A DESCENDANT'S OWN NAME CONTRIBUTES TOO, AND `title` ALONE IS NOT ENOUGH -- BOOTSTRAP MOVES
+     * IT. Measured 2026-12-01 on /stock-report, reading the accessibility tree and the live
+     * attributes in the same pass:
+     *
+     *     a.buttons-reset   role=link  name="Reset"
+     *       child <i class="ti ti-arrow-back-up" data-bs-toggle="tooltip"
+     *                title="" data-bs-original-title="Reset" aria-label="Reset">
+     *
+     * The view's source writes `title="Reset"`; `bootstrap.Tooltip` then EMPTIES `title` and
+     * republishes it as `data-bs-original-title` plus `aria-label`. So a walk that reads only
+     * `title` sees an empty string and calls a named control nameless -- which is exactly what
+     * happened: 16 findings on two shapes, all of them false, after the earlier pass had already
+     * refuted five others. Reading what the browser reads is the whole discipline here.
+     *
+     * `aria-hidden` descendants contribute nothing, which is why the repaired pagination arrows
+     * (`<i aria-hidden="true">` + `<span class="ss-visually-hidden">`) name themselves from the
+     * span: measured role=link name="Previous" on the same page, in the same run.
+     */
+    const fromDescendant = [...el.querySelectorAll('*')]
+      .filter(n => n.getAttribute('aria-hidden') !== 'true')
+      .map(n => (n.getAttribute('aria-label')
+        || n.getAttribute('title')
+        || n.getAttribute('data-bs-original-title')
+        || '').trim())
+      .filter(Boolean)
+      .join(' ')
+      .trim();
+    if (fromDescendant) return fromDescendant;
+
+    /*
+     * `value` NAMES ONLY A BUTTON-SHAPED INPUT, AND READING IT ON THE REST MASKED A REAL DEFECT.
+     * HTML-AAM gives `input[type=button|submit|reset]` its name from `value`; a text or number
+     * field does not. MEASURED 2026-12-01: `input.product-qty` on /order/create carries
+     * `value="1"` and the browser computes role=spinbutton name="" -- genuinely nameless, and this
+     * walk called it named "1". `placeholder` IS a last-resort name source, so it stays.
+     */
+    const type = (el.getAttribute('type') || '').toLowerCase();
+    if (el.tagName === 'INPUT' && ['button', 'submit', 'reset'].includes(type)) {
+      const value = (el.getAttribute('value') || '').trim();
+      if (value) return value;
+    }
+    const placeholder = (el.getAttribute('placeholder') || '').trim();
+    if (placeholder) return placeholder;
+
     const icon = el.querySelector('i[class]');
     if (icon) return 'icon:' + (icon.className || '').toString().trim().slice(0, 40);
     return '';
