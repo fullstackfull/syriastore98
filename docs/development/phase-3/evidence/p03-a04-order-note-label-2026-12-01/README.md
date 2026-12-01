@@ -72,6 +72,45 @@ was filed as a *declared survivor* and the harness refused the declaration, whic
 both-directions check working: the argument beside it was wrong and was corrected rather than the
 flag being flipped.
 
+## The second slice — the radio-group reading, settled by measurement
+
+The *"What this run does NOT say"* paragraph below was written before this slice and its last
+sentence named the next step. It was taken.
+
+`check-storefront-keyboard-live.cjs` now proves the arrow path before excusing a skipped radio.
+For every group with a member Tab never reached, the group's own tab stop is focused and a **real
+`ArrowDown` is pressed through the browser**; the stop is excused only when focus lands on a
+different member of the same group. Conformant stops are counted and printed under their own
+heading, never folded into the `FINDINGS` line and never added to the exit-code sum.
+
+| run | `unreached` | `roving-radio` (conformant) |
+|---|---|---|
+| full run, `ArrowDown` | **4** | **12** |
+| 12 checkout pages only, `ArrowDown` (positive control) | 0 | 12 |
+| 12 checkout pages only, press changed to `PageDown` (negative control) | **12** | **0** |
+
+**BOTH DIRECTIONS, WHICH IS WHAT MAKES THIS AN INSTRUMENT CHANGE AND NOT A SMALLER NUMBER.**
+`PageDown` is a key no radio group answers; with it the 12 stops go straight back into `unreached`
+and nothing is excused. So the classification follows the measurement, not the `type="radio"`
+attribute — and a group whose arrow keys ever stop working reappears as a finding rather than
+staying excused. That is the danger the guard exists for: a group with a dead arrow path is
+reachable in exactly one of its options, which is a keyboard trap, not a conformance.
+
+`checks` moved 2842 → **2854**, which is the 12 arrow-path proofs, one per checkout page. Nothing
+else moved: no-indicator 48, weak-indicator 144, offscreen 0, nameless 0, order-inversions 80,
+click-only 0.
+
+**AND IT ISOLATED THE FINDING THE RADIOS WERE HIDING.** The four real `unreached` stops are
+greentic's home `div "Next slide"` — a Swiper control carrying a tabindex that Tab never reaches,
+on all four of that theme's home pages, in both appearances and both locales. It was invisible
+while 12 conformant radio stops sat in the same figure. That is the whole argument for classifying
+rather than either keeping or dropping the 16.
+
+The harness already had the precedent: it excludes the closed language dropdown's `display:none`
+links, which "invented 180 findings". The difference here is that an element in a `display:none`
+subtree is unreachable by construction, while a radio group's arrow path is a behaviour — so it
+has to be driven.
+
 ## What this run does NOT say
 
 The other six categories are unchanged and remain open on `P03-A-04`. In particular
@@ -81,5 +120,7 @@ radio group ONE tab stop with the arrow keys moving inside it. That is conforman
 the harness's enumeration counts every group member as a separate expected stop. Recorded here as
 a measured reading rather than silently excluded — the harness has a precedent for this exact
 correction (it already drops the `display:none` language-dropdown links, which "invented 180
-findings"), and applying it to radios needs the arrow path PROVED before the stop is excused, which
-is not in this slice.
+findings"), and applying it to radios needs the arrow path PROVED before the stop is excused.
+**That step was then taken -- see the second slice above, which is why the published figure is now
+`unreached=4` with 12 conformant stops reported separately. This paragraph is kept as written
+because it is the reading that led to the slice, not a claim about the current state.**

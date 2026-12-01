@@ -60,6 +60,34 @@
  * dark row sets. Every finding is attributed to an appearance in the per-page table and totalled
  * per appearance at the end, because one combined number cannot answer "is dark worse".
  *
+ * ------------------------------------------------------------------------------------------------
+ *  A RADIO GROUP HAS ONE TAB STOP, AND THE EXCUSE FOR THAT IS MEASURED RATHER THAN ASSERTED.
+ * ------------------------------------------------------------------------------------------------
+ *
+ * Added 2026-12-01. 12 of the then-16 UNREACHED findings were `input#bank_transfer`, a radio in
+ * checkout's `payment_setting_id` group, on all 12 checkout pages. The engine gives a radio group
+ * ONE tab stop -- the checked member, or the first when none is checked -- and moves between
+ * members with the arrow keys. WCAG 2.1.1 is satisfied by that, so Tab skipping a non-tab-stop
+ * member is the engine being RIGHT, exactly as it was right about the closed language dropdown's
+ * `display:none` links (which "invented 180 findings" and are excluded for the same reason).
+ *
+ * THE DANGER IS OBVIOUS AND IS GUARDED: an exclusion keyed on `type="radio"` would make the
+ * FIGURE smaller rather than the INSTRUMENT truer, and it would hide a real keyboard trap -- a
+ * group whose arrow keys do nothing is reachable in exactly one of its options. So for every
+ * group with a skipped member the group's own tab stop is focused and a REAL ArrowDown is pressed
+ * through the browser; the stop is excused only when focus lands on a DIFFERENT member of the SAME
+ * group. Unproven groups keep their findings in UNREACHED.
+ *
+ * MEASURED IN BOTH DIRECTIONS on the 12 checkout pages (`SS_SF_ONLY=checkout`): with `ArrowDown`,
+ * unreached 0 and roving-radio 12; with the press changed to `PageDown` -- a key no radio group
+ * answers -- unreached 12 and roving-radio 0. So the classification follows the measurement and
+ * not the markup.
+ *
+ * The conformant stops are counted and PRINTED under their own heading, never folded into the
+ * FINDINGS line and never added to the exit-code sum. Over the full run this isolated the four
+ * findings the radios had been hiding: greentic's home `div "Next slide"`, a Swiper control with a
+ * tabindex that Tab never reaches, on all four of that theme's home pages.
+ *
  * usage: node tests/Support/bin/check-storefront-keyboard-live.cjs
  *        SS_SF_SELFTEST=1 node ...   (positive control: must report failures)
  */
@@ -336,6 +364,39 @@ window.__sfkb = (function () {
                     || (e.tagName === 'INPUT' ? (e.getAttribute('placeholder') || '') : '')
                     || '').trim().replace(/\s+/g, ' ').slice(0, 40);
             })(),
+            /* A RADIO GROUP HAS ONE TAB STOP, NOT ONE PER MEMBER -- and the enumeration above
+               counts members. The engine gives Tab the CHECKED member, or the first member when
+               none is checked, and the arrow keys move inside the group; WCAG 2.1.1 is satisfied
+               by that, and aria-activedescendant-style roving focus is the expected pattern. So
+               a non-tab-stop member that Tab never reaches is CONFORMANT, not a defect -- but only
+               if the arrow path really works, which is measured per group before any stop is
+               excused (see provenRovingGroups in the Node half). These two fields only CLASSIFY; they excuse
+               nothing on their own. */
+            radioGroup: (function () {
+                if (e.tagName !== 'INPUT' || String(e.getAttribute('type') || '').toLowerCase() !== 'radio') {
+                    return null;
+                }
+
+                var gname = e.getAttribute('name');
+
+                if (!gname) {
+                    return null;        // a nameless radio is its own group of one
+                }
+
+                var scope = e.form || document;
+                var members = Array.prototype.slice.call(
+                    scope.querySelectorAll('input[type="radio"][name="' + CSS.escape(gname) + '"]')
+                ).filter(function (mem) { return !mem.disabled && rendered(mem); });
+
+                if (members.length < 2) {
+                    return null;
+                }
+
+                var checked = members.filter(function (mem) { return mem.checked; });
+                var stop = checked.length ? checked[0] : members[0];
+
+                return { name: gname, isTabStop: stop === e, members: members.length };
+            })(),
             top: Math.round(r.top + window.scrollY),
             left: Math.round(r.left),
             right: Math.round(r.right),
@@ -480,7 +541,40 @@ window.__sfkb = (function () {
         return out;
     }
 
+    /* FOCUS A RADIO GROUP'S TAB STOP, so the caller can then press a real arrow key and see
+       whether focus moves to another member. focus() is correct here and :focus-visible is not
+       in question: this measures ARROW NAVIGATION, not whether a ring paints. */
+    function focusRadioTabStop(gname) {
+        var members = Array.prototype.slice.call(
+            document.querySelectorAll('input[type="radio"][name="' + CSS.escape(gname) + '"]')
+        ).filter(function (mem) { return !mem.disabled && rendered(mem); });
+
+        if (members.length < 2) {
+            return null;
+        }
+
+        var checked = members.filter(function (mem) { return mem.checked; });
+        var stop = checked.length ? checked[0] : members[0];
+
+        stop.focus();
+
+        return document.activeElement === stop ? (stop.getAttribute(STAMP) || stop.id || '?') : null;
+    }
+
+    /* Which radio group, if any, holds focus right now, and which member. */
+    function activeRadioMember() {
+        var el = document.activeElement;
+
+        if (!el || el.tagName !== 'INPUT' || String(el.getAttribute('type') || '').toLowerCase() !== 'radio') {
+            return null;
+        }
+
+        return { name: el.getAttribute('name'), key: el.getAttribute(STAMP) || el.id || '?' };
+    }
+
     return {
+        focusRadioTabStop: focusRadioTabStop,
+        activeRadioMember: activeRadioMember,
         stampTabbables: stampTabbables,
         activeDescription: activeDescription,
         injectedRuleCount: injectedRuleCount,
@@ -706,6 +800,11 @@ async function main() {
     const findings = {
         noIndicator: [], weakIndicator: [], offscreenFocus: [], nameless: [],
         clickOnly: [], order: [], unreached: [],
+        /* CONFORMANT, and counted separately so neither half is lost: a radio-group member Tab
+           skips BECAUSE the group has one tab stop, where the arrow path has been PROVED on that
+           group. Not added to the failure sum, and printed with its own heading so the figure
+           cannot be mistaken for zero defects. */
+        rovingRadioConformant: [],
     };
     const perPage = [];
 
@@ -1007,8 +1106,73 @@ async function main() {
                 findings.clickOnly.push({ label, el: short(c), why: c.why, keys: c.hasKeyHandler });
             }
 
-            for (const u of unreached.slice(0, 6)) {
+            /*
+             * RADIO GROUPS: ONE TAB STOP, AND THE EXCUSE HAS TO BE EARNED.
+             *
+             * 12 of the first run's 16 UNREACHED findings were `input#bank_transfer`, a radio in
+             * checkout's `payment_setting_id` group, on every checkout page. A browser gives a
+             * radio group ONE tab stop -- the checked member, or the first when none is checked --
+             * and moves between members with the arrow keys. So Tab skipping a non-tab-stop member
+             * is the engine being right, exactly as it was right about the closed language
+             * dropdown's `display:none` links, which "invented 180 findings".
+             *
+             * BUT A CLASSIFICATION IS NOT A PROOF, and excusing a stop on the strength of a
+             * `type="radio"` attribute would make the figure smaller rather than the instrument
+             * truer. So for every group with a skipped member, the group's tab stop is focused and
+             * a REAL ArrowDown is pressed through the browser; the stop is excused only if focus
+             * actually lands on a different member of the SAME group. A group whose arrows do
+             * nothing keeps its findings in UNREACHED, where it belongs -- that is a keyboard trap
+             * for every option but one.
+             */
+            const rovingGroups = new Set(
+                unreached.filter((d) => d.radioGroup && !d.radioGroup.isTabStop)
+                    .map((d) => d.radioGroup.name)
+            );
+            const provenRovingGroups = new Set();
+
+            for (const gname of rovingGroups) {
+                const from = await page.evaluate(
+                    'window.__sfkb.focusRadioTabStop(' + JSON.stringify(gname) + ')');
+
+                if (from === null) {
+                    continue;           // the group's own tab stop would not take focus
+                }
+
+                await page.keyboard.press('ArrowDown');
+
+                const landed = await page.evaluate('window.__sfkb.activeRadioMember()');
+
+                checks++;
+
+                if (landed && landed.name === gname && landed.key !== from) {
+                    provenRovingGroups.add(gname);
+                }
+            }
+
+            const unreachedReal = [];
+            const unreachedRoving = [];
+
+            for (const u of unreached) {
+                const conformant = u.radioGroup
+                    && !u.radioGroup.isTabStop
+                    && provenRovingGroups.has(u.radioGroup.name);
+
+                (conformant ? unreachedRoving : unreachedReal).push(u);
+            }
+
+            for (const u of unreachedReal.slice(0, 6)) {
                 findings.unreached.push({ label, el: short(u) });
+            }
+
+            for (const u of unreachedRoving.slice(0, 6)) {
+                findings.rovingRadioConformant.push({
+                    label,
+                    el: short(u),
+                    detail: 'radio group "' + u.radioGroup.name + '" ('
+                        + u.radioGroup.members + ' members): Tab reaches the group once and '
+                        + 'ArrowDown was MEASURED to move inside it, so skipping this member is '
+                        + 'conformant',
+                });
             }
 
             perPage.push({
@@ -1023,7 +1187,8 @@ async function main() {
                 offscreen: pageOffscreen,
                 nameless: pageNameless,
                 inversions: inversions.length,
-                unreached: unreached.length,
+                unreached: unreachedReal.length,
+                rovingRadio: unreachedRoving.length,
                 clickOnly: clickOnly.length,
                 minRatio: ratios.length ? Math.min(...ratios) : null,
             });
@@ -1058,7 +1223,7 @@ async function main() {
 
     /* ------------------------------------------------------------------------------- the report */
     console.log('\nPER PAGE');
-    console.log('surface/theme/lang/appearance            dir  inj  tabbable stops  noInd weak offsc namel inver unre click  minRing');
+    console.log('surface/theme/lang/appearance            dir  inj  tabbable stops  noInd weak offsc namel inver unre rrad click  minRing');
 
     for (const p of perPage) {
         console.log(
@@ -1073,6 +1238,7 @@ async function main() {
             + String(p.nameless).padEnd(6)
             + String(p.inversions).padEnd(6)
             + String(p.unreached).padEnd(5)
+            + String(p.rovingRadio).padEnd(5)
             + String(p.clickOnly).padEnd(7)
             + (p.minRatio === null ? 'n/a' : p.minRatio.toFixed(2) + ':1')
         );
@@ -1086,6 +1252,7 @@ async function main() {
         order: findings.order.length,
         clickOnly: findings.clickOnly.length,
         unreached: findings.unreached.length,
+        rovingRadio: findings.rovingRadioConformant.length,
     };
 
     for (const [name, list] of Object.entries(findings)) {
@@ -1093,7 +1260,12 @@ async function main() {
             continue;
         }
 
-        console.log(`\n${name.toUpperCase()} — ${list.length} finding(s), first 12:`);
+        /* The conformant bucket is NOT a finding list and must not read as one: the word
+           "finding" in a heading is how a conformant reading becomes a defect in somebody's
+           summary two documents later. */
+        console.log(name === 'rovingRadioConformant'
+            ? `\nROVING RADIO GROUP MEMBERS (CONFORMANT, arrow path measured) — ${list.length}, first 12:`
+            : `\n${name.toUpperCase()} — ${list.length} finding(s), first 12:`);
 
         for (const f of list.slice(0, 12)) {
             const extra = f.ratio !== undefined ? ` ${f.ratio.toFixed(2)}:1` : '';
@@ -1125,6 +1297,7 @@ async function main() {
             + ` order-inversions=${String(sum('inversions')).padEnd(4)}`
             + ` click-only=${String(sum('clickOnly')).padEnd(4)}`
             + ` unreached=${String(sum('unreached')).padEnd(4)}`
+            + ` roving-radio=${String(sum('rovingRadio')).padEnd(4)}`
             + ` worst-ring=${ringFloors.length ? Math.min(...ringFloors).toFixed(2) + ':1' : 'n/a'}`);
     }
 
@@ -1139,6 +1312,10 @@ async function main() {
         + '  order-inversions=' + totals.order
         + '  click-only=' + totals.clickOnly
         + '  unreached=' + totals.unreached);
+    /* PRINTED ON ITS OWN LINE, NOT FOLDED INTO THE FIGURE ABOVE. These stops are conformant and
+       are not defects, and they are also not nothing: if the arrow path ever stops working they
+       move back into `unreached` and the line above grows. Both halves stay visible. */
+    console.log('CONFORMANT (not counted above)  roving-radio-group-members=' + totals.rovingRadio);
 
     const total = failures + totals.noIndicator + totals.weak + totals.offscreenFocus
         + totals.nameless + totals.clickOnly + totals.unreached + totals.order;
