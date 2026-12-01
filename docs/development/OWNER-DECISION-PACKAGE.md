@@ -3094,3 +3094,113 @@ document.** The precise residual is **Top Category, Top Brand and `aov`** — an
 
 **Status: OPEN. Nothing is blocked** — the cards ship and are tenant-scoped; what is missing is whether their
 ranking rule is the one you approved.
+
+---
+
+### J82 — `P03-MP-01(a)`: `hreflang` for Arabic and English, when **one URL serves both languages**
+
+**ID NOTE.** `J82` and `J83` were allocated from the next free id on `wk/store` on 2026-12-01. Four id
+collisions have already happened at integration on this file, so if the integrator renumbers these, the
+citations to update are `MASTER-PLAN-GAP-REGISTER.md`'s `GAP-117` row and
+`docs/development/phase-3/PHASE-03-BLOCKED-DISPOSITIONS.md` §4's `P03-MP-01` row.
+
+**What was asked.** `P03-MP-01`'s SEO obligations list five limbs. Three landed and are asserted
+(`rel=canonical`, a per-route `<meta name="robots">` with a CI-blocking route census, `Organization`
+JSON-LD, a per-store sitemap; `Product` structured data landed 2026-11-30). **`hreflang` is one of the two
+that did not**, and engineering is not able to build it correctly without this answer.
+
+**Why it is not an engineering task, measured rather than argued.** `hreflang` is a mapping from a language
+to **the URL that serves that language**. The storefront has no such URL.
+
+```
+routes/web.php:2816   Route::get('change-language-store/{lang}', ... )->name('change.languagestore')
+
+LanguageController::changeLanquageStore($lang)
+    Cookie::queue('LANGUAGE', $lang, 1440);
+    Session::put(['LANGUAGE' => $lang]);
+    return redirect()->back();          <- the SAME url the shopper was on
+
+app/Http/Middleware/ThemeLanguage::handle()
+    1. Cookie::get('LANGUAGE')
+    2. Auth::user()->language            (web guard; `customers` has NO `language` column -- measured)
+    3. $store->default_language
+    4. config('platform.default_language', 'en')
+```
+
+**No path segment, no subdomain and no query parameter carries the language** — measured: zero reads of a
+`lang` request key in `ThemeLanguage`, `SetLocate` or `app/Helper/helper.php`. So
+`https://host/{slug}/product/{x}` renders Arabic or English depending on a **cookie**, and:
+
+- every `<link rel="alternate" hreflang="ar">` and `hreflang="en">` the page could emit would carry **the
+  page's own URL** — a self-referential pair that tells a crawler nothing and that Google documents as an
+  error rather than as a no-op;
+- a crawler has no cookie, so it sees **only** step 3's `$store->default_language`. One language per store is
+  indexed today, and that is not a gap `hreflang` can close on its own;
+- the `rel=canonical` that already ships would collapse any per-language URL back onto one anyway, so the two
+  controls would contradict each other unless the canonical changes too.
+
+**So this is a URL-design decision, and three of the four options change a shipped public contract.**
+
+1. **Per-language path prefix** — `/{lang}/{slug}/...` or `/{slug}/{lang}/...`. Correct `hreflang`, correct
+   canonical, indexable in both languages. **Cost:** every storefront route gains a segment, so existing
+   links, any external link a merchant has published, and the per-store sitemap all move. The Flutter apps
+   call `api/...` and are unaffected; the storefront API is `api/{slug}/...` and no client calls it.
+2. **Per-language query parameter** — `?lang=ar`. Cheapest to build, and the weakest: a parameter-only
+   variant is routinely treated as the same page, and it adds a second source of truth beside the cookie
+   that `ThemeLanguage` would have to be taught to honour.
+3. **Subdomain per language** — `ar.host`, `en.host`. Clean for SEO, but the host is shared by every tenant
+   and by the platform's own site, so it is an infrastructure and certificate decision, not a route change.
+4. **Decline, and record that one language per store is indexed.** Nothing breaks; the limb is closed as
+   *will not build* with its reason, instead of staying an open obligation forever. `P03-MP-01` then needs a
+   receiving phase for nothing.
+
+**Engineering has no recommendation here on purpose.** Option 1 is the only one that makes `hreflang` mean
+what it says, and it also changes every public storefront URL — which is a commercial decision about links
+merchants may already have shared, not a technical one. **Nothing is currently broken:** canonical, robots
+and the sitemap all ship and agree with each other.
+
+**Status: OPEN.** Blocks: the `hreflang` limb of `P03-MP-01`, and nothing else.
+
+---
+
+### J83 — `P03-MP-01(b)`: `robots.txt` sits at the **shared host root**, so a per-store one is not a file any crawler reads
+
+**What ships.** `public/robots.txt`, 24 bytes, the vendored allow-all:
+
+```
+User-agent: *
+Disallow:
+```
+
+**Why engineering did not add to it, and why a per-store file is not the answer.** A crawler fetches
+`robots.txt` from the **origin root** and from nowhere else. The storefront is **path-based**
+(`host/{slug}/...`), so:
+
+- `host/robots.txt` is **one file shared by every tenant and by the platform's own website**. Anything written
+  there — a `Disallow`, or the `Sitemap:` line that would make the per-store sitemaps discoverable without
+  Search Console — applies to all of them at once. That is a **platform-operator** decision about the whole
+  host, not something a Phase 03 storefront change may take.
+- `host/{slug}/robots.txt` would be a route that returns a file **no crawler ever requests.** Writing one
+  would look like delivery and index nothing.
+
+**What already covers the per-page question, so this is narrower than it sounds.** Indexability is enforced
+per route by `StorefrontSeo::robotsDirectiveFor()`, whose default for an unlisted route is `noindex`, with the
+allow-list asserted against the real router by `StorefrontSeoRouteCensusTest`. An inactive store's pages are
+`noindex` too. **So `robots.txt` is not carrying any access control today and would not start to.** The only
+thing it would add is discoverability of the sitemaps.
+
+**The options.**
+1. **Add a `Sitemap:` line to the shared root file.** It must name a single URL, so it would have to be a
+   platform-level sitemap index listing each store's sitemap — which does not exist and is a slice, not a
+   line. Makes every store's sitemap discoverable without Search Console.
+2. **Add nothing, and submit per-store sitemaps through Search Console.** What happens today. Each merchant
+   (or the operator on their behalf) submits `host/{slug}/sitemap.xml`. No code, a manual step per store.
+3. **Declare the limb closed as *not applicable to a path-based multi-tenant host*,** with the reason above
+   recorded, so it stops being an open obligation. Option 1 can still be raised later as its own slice.
+
+**What engineering must not do, and this is the reason this is an entry and not a commit.** Editing the shared
+`robots.txt` changes crawler behaviour for **every tenant and for the platform's own marketing site** from one
+24-byte file. No Phase 03 requirement authorises that, and the file is vendored.
+
+**Status: OPEN. Nothing is blocked** — the storefront's indexability is enforced per route and the sitemaps
+exist and are correct; what is missing is only whether they should be discoverable without Search Console.

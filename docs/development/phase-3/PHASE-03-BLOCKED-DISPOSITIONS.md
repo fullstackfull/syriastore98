@@ -382,7 +382,7 @@ and engineering has a recommendation for every one. **None of these is decided b
 | `P03-C-01` | Accept the architectural deviation — first-party code-owned pages instead of `LandingPage` content? | **Accept**, on M5 §2's measurements | The deviation was decided *and documented* by engineering. There is no Phase 03 decision register for an approval to live in (Group E) |
 | `P03-C-02` | What is the **front door**? Either `/platform` becomes what `/` serves, or `LandingPage` links to it | Decide either way; both are small | **Seven well-built, well-tested pages that no visitor path reaches.** Recorded in neither M5 §11 nor the final report |
 | `P03-C-05` | Accept code-owned marketing copy, or schedule a managed-content path? | Record the acceptance **and** name where legal text is published from | Knock-on: the five legal documents and the contact details the owner must supply **can only be published by a developer** |
-| `P03-MP-01` | Which phase receives the remaining SEO limbs — **`hreflang` for ar/en** and **`robots.txt`**? | Assign both to a named phase | Three of five SEO obligations landed (canonical, per-route `robots` with a CI-blocking census, `Organization` JSON-LD, per-store sitemap; `Product` structured data landed 2026-11-30). The two that remain have no receiving phase |
+| `P03-MP-01` | Which phase receives the remaining SEO limbs — **`hreflang` for ar/en** and **`robots.txt`**? | **RAISED 2026-12-01 as `J82` (hreflang) and `J83` (robots.txt)** — and the question turned out NOT to be "which phase": neither limb is buildable as specified. `hreflang` needs a per-language URL and the storefront's language is a cookie, so every alternate would point at the page itself; `robots.txt` sits at the shared host root, and a per-store `{slug}/robots.txt` is a route no crawler requests. Each entry states the measurement and the options, with no recommendation | Three of five SEO obligations landed (canonical, per-route `robots` with a CI-blocking census, `Organization` JSON-LD, per-store sitemap; `Product` structured data landed 2026-11-30). The two that remain have no receiving phase |
 | `P03-B-06` | Decision **`I18`**: make the three `main_file.blade.php` consume saved ordering, or **withdraw the reorder screen**? | Decide; do not leave it shipping | **Re-verified on this branch after the merge (§6): the engineering option ships.** `StorefrontSectionOrder` is present and all three `main_file.blade.php` carry the `@push`/`@stack` sequence (10/11/12 pushes, 1 stack each). The final report's *"deferred; waits on the storefront consuming saved ordering (Phase 04)"* is an **engineering** deferral with no owner decision, and the thing it waits on is already built |
 | `CUST-005` | Decision **`J19`** — the review rule itself | Answer `J19` | The *verified-purchase* clause is a business rule, not engineering. Separately: the record is **point-in-time with no reversal**, so a later cancellation does not withdraw the badge — named, not assumed safe |
 | `P03-D-04` | Decision **`I19`** — who owns documentation (the names) | Name a documentation owner | The process is written (`PHASE-03-DOCS-EDITORIAL-WORKFLOW.md` §3) and `DocumentationStatus` plus a CI-gated status census and an operator editorial screen exist. **Only the names are missing** |
@@ -391,14 +391,35 @@ and engineering has a recommendation for every one. **None of these is decided b
 
 ## 5. Groups D and E — an open defect, and the register that explains several rows
 
-### Group D — `CUST-003`: a live defect, OPEN
+### Group D — `CUST-003`: `GAP-356` CLOSED at three call sites, the general question OPEN as `J36`
+
+**THIS ENTRY CARRIES TWO FACTS AND USED TO CARRY ONE.** It was headed *"a live defect, OPEN"* and
+gave `GAP-356` as its whole substance, while `MASTER-PLAN-GAP-REGISTER.md` and the traceability
+matrix both recorded that same id **CLOSED**. Each document was defensible on its own and together
+they were a flat contradiction, so a reader had to pick — and the one they would pick is the one
+that sends a lane to redo a finished fix. The matrix's `Next action` says so in capitals: *"do not
+redo it."* Both halves are now stated here, and
+`Phase03DispositionsCoverEveryOpenRowTest::test_group_d_states_both_the_closed_call_sites_and_the_open_decision`
+fails if either is deleted — including the "tidy" that would delete the open half and declare the
+row done.
 
 | | |
 |---|---|
-| **Disposition** | **OPEN ENGINEERING DEFECT. Not dispositioned away, and not this lane's to close silently.** |
-| **The defect** | `GAP-356` — `Category::product_details()` is `hasMany(Product::class, 'category_id', 'id')` with **no `status` filter**, and **stylique's and greentic's home-page category blocks render it, so the home page lists unpublished products.** Three storefront call sites. |
-| **Why it is not closed here** | It is a catalogue-visibility change on the storefront's highest-traffic surface and it is adjacent to open decision `J36`, which governs 26 further predicate-less reads. Closing one site without `J36` risks the inconsistent half-fix the matrix already warns about. |
-| **Note** | This is the same shape as the defect `P03-MP-01` found on this branch — `product_detail()` resolving without a `status` predicate, so an unpublished product kept a publicly reachable, `index, follow` page while the sitemap withheld it. One was fixed; this one is open. |
+| **Disposition** | **ROW STILL OPEN, AND THE DEFECT INSIDE IT IS CLOSED.** The two are not the same object. `CUST-003` is not `VERIFIED COMPLETE` because its remaining substance is owner decision `J36` plus `GAP-190`'s Arabic synonym work (`J38`). The *engineering* defect that used to be this entry's substance is finished. **Not dispositioned away, and not discharged here either:** only `J36` can close the row. |
+| **`GAP-356` — CLOSED, and re-verified** | **CLOSED 2026-11-30 at the three storefront call sites, re-verified by execution 2026-12-01, and re-read on this branch after the merge (below).** `Category::product_details()` is `hasMany(Product::class, 'category_id', 'id')` with **no `status` filter**, and stylique's and greentic's home-page category blocks iterate it — so the home page listed unpublished products with a price and an add-to-cart control. The predicate is now at the **three storefront call sites**: `HomeController::storeSlug()`'s `$top_categories` and **both** branches of `getProductCategory()`. A **store** predicate landed with it, for a second measured defect rather than as a precaution: `Product` is outside `config/tenancy.php`'s `scoped_models`, the relation keys on `category_id` alone and `products.category_id` carries no foreign key, so a store-B product moved on to a store-A category id **was listed on store A's home page**. Evidence: `tests/Feature/Storefront/CategoryListingsDoNotOfferUnpublishedProductsTest` — 6 tests, 5 red before the fix; `tests/Support/bin/mutate-gap356-category-listing.py` — 5 mutations, 5 caught. |
+| **Why the relation is still unfiltered** | On purpose, and a test holds it. `Category::getTotalProductAttribute()` counts the same relation for a **merchant**, whose "how many products are in this category" must keep counting the ones they have unpublished. The fifth mutation in the battery is the predicate moved **on to** the relation, which is the shape this row rejects. |
+| **What is OPEN, and whose it is** | **Decision `J36`, the owner's.** A comment-stripped, brace-matched-per-method census found **26** further storefront methods reading `products` with no `status` predicate, and **several must not have one** — an order already placed must still resolve its product after the merchant unpublishes it, so a blanket predicate would break fulfilment. Carried meanwhile by a **bounded** assertion (`<= 24`), so closing a door cannot redden it and only opening a new one can. **Answer `J36` before touching the other 26 sites.** `GAP-190`'s synonym half and the filter question are `J38`'s and are sized, not built. |
+| **Note** | The same shape as the defect `P03-MP-01` found on this branch — `product_detail()` resolving without a `status` predicate, so an unpublished product kept a publicly reachable, `index, follow` page while the sitemap withheld it. **Both are now fixed**; the sentence that said *"one was fixed; this one is open"* was true of the general question and false of this defect, which is exactly the conflation this entry now refuses. |
+
+**Re-read on `wk/store` after merging `origin/claude/zealous-faraday-lsli57`**, so the closure is
+not being taken from another document:
+
+```
+app/Http/Controllers/HomeController.php   $top_categories  -> where('status', 1)->where('store_id', $store->id)
+app/Helper/helper.php    getProductCategory()  $published   -> where('status', 1)->where('store_id', $storeId)
+                                       both branches use $published  (whereIn + bare)
+app/Models/Category.php  product_details()  -> hasMany(Product::class, 'category_id', 'id')   [deliberately bare]
+```
 
 ### Group E — `P03-M0-01`: the decision register, opened 2026-12-01
 
@@ -445,11 +466,11 @@ Pinned by `tests/Unit/Ui/StorefrontSectionOrderPermutationTest.php`,
 | `P03-C-01` | C | Owner decision. Recommend accepting the deviation |
 | `P03-C-02` | **A** | **Engineering done 2026-12-01** — the choice is now a switch and the default is unchanged; the decision is still the owner's. Its "nothing links to it" half was an operator action all along. See `PHASE-03-C-FAMILY-DISPOSITIONS.md` §2 |
 | `P03-C-05` | C | Owner decision: content management, and where legal text publishes from |
-| `P03-MP-01` | C | Owner decision: receiving phase for `hreflang` and `robots.txt` |
+| `P03-MP-01` | C | Owner decision, **raised 2026-12-01 as `J82` + `J83`**. Not a receiving-phase question: neither limb is buildable as written (see §4) |
 | `P03-B-06` | C | Owner decision `I18`. Engineering option re-verified as shipping (§6) |
 | `P03-D-04` | C | Owner decision `I19`: the names. Process and tooling already exist |
 | `CUST-005` | C | Owner decision `J19`. Reversal gap named, not assumed safe |
-| `CUST-003` | D | **Open defect `GAP-356`.** Not dispositioned away |
+| `CUST-003` | D | **Row OPEN on decision `J36`; the defect `GAP-356` inside it is CLOSED and re-verified.** Not dispositioned away, and not discharged here (§5 Group D) |
 | `P03-M0-01` | E | **Register opened 2026-12-01** (`PHASE-03-DECISION-PROVENANCE.md`). Owner ratification of all three is what is left |
 
 **Nothing above is recorded as done because a document exists.** Four rows have engineering landing
