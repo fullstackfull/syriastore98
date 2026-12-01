@@ -1,0 +1,307 @@
+<?php
+
+namespace Tests\Feature\Analytics;
+
+use App\Models\Order;
+use App\Models\Store;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
+use Tests\Feature\Security\SecurityTestCase;
+
+/**
+ * `P05-02` / `P05-05` / `GAP-221` — THE THREE CHART HANDLERS THE SUITE COULD NOT EXECUTE AT ALL.
+ * =================================================================================================
+ *
+ * `reports_chart`, `order_reports_chart` and `order_reports_chart_data` were the last handlers in
+ * `ReportController` that SQLite could not run. Between them they projected **43** occurrences of
+ * `MONTH()` and `YEAR()` inside `selectRaw` alongside `orders.*` and bucketed on the alias, so each
+ * answered HTTP 500 in a Feature test — and CLAUDE.md records that blindness as how *"3,660 lines
+ * with zero `payment_status` predicates and an 18-site date-boundary bug survived 9,112 tests"*.
+ * `GAP-221`'s own disposition named the two ways out and said which was better: *"replace their
+ * `selectRaw` date grouping with Eloquent so the suite can reach them — the second is the larger
+ * change and the one that removes the blindness permanently"*.
+ *
+ * THIS FILE IS WHAT THAT CHANGE BOUGHT. Every assertion here was unreachable before it.
+ *
+ * WHAT IS ASSERTED, AND WHY EACH CASE EXISTS RATHER THAN A STATUS CODE. A status code is the one
+ * thing these screens could never fail on once they ran: a handler whose month grouping collapsed
+ * to a single bucket renders perfectly and answers 200. So the figures are asserted:
+ *
+ *   * ONE ORDER ON THE 15TH OF EVERY MONTH OF THE CURRENT YEAR, each at a distinct amount, and the
+ *     `year` arm must return them in calendar order. This is deterministic whatever today's date
+ *     is, and it is the case that fails if `MONTH()` and `ReportController::monthOf()` ever
+ *     disagree — including by the off-by-one a 0-indexed month would produce.
+ *   * AN ORDER AT 23:45 ON THE LAST DAY OF THE MONTH must land in the LAST day bucket. The old SQL
+ *     projected `DATE(order_date)`, which truncates the time; the replacement reads `order_date`
+ *     itself. A fixture whose rows all sit at midnight cannot tell the two apart, so the one with
+ *     a time of day is the only one that proves the substitution.
+ *   * ANOTHER STORE'S ORDER, at an amount nothing else in the fixture could produce, must not move
+ *     a single figure on any of the three screens.
+ *
+ * `tests/Support/Security/bin/verify-report-chart-dialect-equivalence-on-mysql.php` is the other
+ * half and neither replaces the other: that script proved the 18 (handler, arm) figures IDENTICAL
+ * on MariaDB before and after the rewrite, and then identical BETWEEN MariaDB and SQLite. This file
+ * is the evidence every later agent gets for free on every run.
+ */
+class ChartReportsSuiteReachabilityTest extends SecurityTestCase
+{
+    use RefreshDatabase;
+
+    private const CHARTS = [
+        'reports.chart' => '/reports-chart',
+        'reports.order.chart' => '/order-reports-chart',
+        'reports.order.chart.data' => '/order-reports-chart-data',
+    ];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        /* The screen must answer a merchant, not a stack trace. With debug on, a rendered exception
+           page is still an HTTP 500 and a status assertion reads the same -- but the failure
+           message a future reader gets is the one this config produces. */
+        config(['app.debug' => false]);
+    }
+
+    /** @return array{0: \App\Models\User, 1: Store} */
+    private function merchantWhoMayRead(): array
+    {
+        [$merchant, $store] = $this->makeTenant();
+        $this->grantPermission($merchant, 'Manage Reports');
+        Cache::forget('admin_details');
+
+        return [$merchant, $store];
+    }
+
+    private function orderOn(Store $store, string $when, float $final, int $isGuest = 0): Order
+    {
+        return Order::create([
+            'product_order_id' => 'CHT-'.strtoupper($this->uniqueFixtureRef()),
+            /* `order_date`, not `created_at`: every series in this centre windows `order_date`. */
+            'order_date' => $when,
+            'customer_id' => 0,
+            'is_guest' => $isGuest,
+            'product_json' => json_encode([['id' => 1, 'qty' => 1, 'price' => $final]]),
+            'product_id' => '1',
+            'product_price' => $final,
+            'coupon_price' => 0,
+            'delivery_price' => 0,
+            'tax_price' => 0,
+            'final_price' => $final,
+            'payment_type' => 'cod',
+            'payment_status' => 'Paid',
+            'delivered_status' => 1,
+            'store_id' => $store->id,
+            'created_by' => $store->created_by,
+        ]);
+    }
+
+    private function open($merchant, string $path, array $query = [])
+    {
+        return $this->actingAs($merchant->fresh())
+            ->get($path.($query === [] ? '' : '?'.http_build_query($query)));
+    }
+
+    // ------------------------------------------------------------------ it runs at all
+
+    public function test_all_three_chart_handlers_answer_a_merchant_in_every_arm_of_their_period_vocabulary(): void
+    {
+        [$merchant, $store] = $this->merchantWhoMayRead();
+        $this->orderOn($store, now()->toDateTimeString(), 100);
+
+        $arms = [
+            [],
+            ['chart_data' => 'this-month'],
+            ['chart_data' => 'last-month'],
+            ['chart_data' => 'seven-day'],
+            ['chart_data' => 'year'],
+            ['Date' => now()->subMonthsNoOverflow(2)->toDateString().' to '.now()->toDateString()],
+        ];
+
+        foreach (self::CHARTS as $name => $path) {
+            foreach ($arms as $query) {
+                $label = $name.' '.json_encode($query);
+
+                $response = $this->open($merchant, $path, $query);
+
+                $this->assertSame(200, $response->status(),
+                    $label.' did not answer 200. This is the HTTP 500 the dialect dependency caused; '
+                    .'a MySQL-only construct has probably come back into the handler.');
+                $this->assertIsArray($response->json(), $label.' did not answer JSON');
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ the month bucketing
+
+    /**
+     * THE CASE THAT FAILS IF `MONTH()` AND `monthOf()` EVER DISAGREE. One order on the 15th of each
+     * month of the current year, each at a distinct amount, read back through the `year` arm whose
+     * window is 1 January to 31 December of this year. Deterministic whatever today's date is.
+     */
+    public function test_the_year_arm_buckets_every_month_of_the_current_year_in_calendar_order(): void
+    {
+        [$merchant, $store] = $this->merchantWhoMayRead();
+        $year = (int) now()->format('Y');
+
+        for ($month = 1; $month <= 12; $month++) {
+            $this->orderOn($store, sprintf('%d-%02d-15 10:00:00', $year, $month), 100 + $month);
+        }
+
+        $json = $this->open($merchant, self::CHARTS['reports.order.chart'], ['chart_data' => 'year'])->json();
+
+        $this->assertSame(array_fill(0, 12, 1), $json['TotalOrderCount'],
+            'the year arm did not put exactly one order in each month; the month grouping is wrong');
+
+        $this->assertSame(
+            array_map(static fn (int $m) => (float) (100 + $m), range(1, 12)),
+            array_map(static fn ($v) => (float) $v, $json['GrossSaleTotal']),
+            'each month must carry its own order\'s amount, in calendar order'
+        );
+
+        $this->assertSame('January', $json['monthList'][0]);
+        $this->assertSame('December', $json['monthList'][11]);
+    }
+
+    /** The same fixture through the customer-series handler, whose four series bucket the same way. */
+    public function test_the_year_arm_separates_guest_and_signed_in_orders_by_month(): void
+    {
+        [$merchant, $store] = $this->merchantWhoMayRead();
+        $year = (int) now()->format('Y');
+
+        $this->orderOn($store, sprintf('%d-03-15 10:00:00', $year), 100, isGuest: 0);
+        $this->orderOn($store, sprintf('%d-03-16 10:00:00', $year), 100, isGuest: 0);
+        $this->orderOn($store, sprintf('%d-07-15 10:00:00', $year), 100, isGuest: 1);
+
+        $json = $this->open($merchant, self::CHARTS['reports.chart'], ['chart_data' => 'year'])->json();
+
+        $this->assertSame(2, $json['userTotal'][2], 'March must hold both signed-in orders');
+        $this->assertSame(0, $json['guestTotal'][2], 'March must hold no guest order');
+        $this->assertSame(1, $json['guestTotal'][6], 'July must hold the one guest order');
+        $this->assertSame(0, $json['userTotal'][6], 'July must hold no signed-in order');
+    }
+
+    // ------------------------------------------------------------------ the day bucketing
+
+    /**
+     * THE CASE THAT PROVES READING `order_date` IS THE SAME AS PROJECTING `DATE(order_date)`.
+     * `DATE()` truncates the time; the PHP read does not. An order at 23:45 on the last day of the
+     * month must still land in the last day's bucket, and nowhere else.
+     */
+    public function test_an_order_late_on_the_last_day_of_the_month_lands_in_that_days_bucket(): void
+    {
+        [$merchant, $store] = $this->merchantWhoMayRead();
+        $days = (int) now()->format('t');
+        $firstDay = now()->startOfMonth()->toDateString();
+        $lastDay = now()->endOfMonth()->toDateString();
+
+        $this->orderOn($store, $firstDay.' 00:00:00', 100);
+        $this->orderOn($store, $lastDay.' 23:45:00', 200);
+
+        $json = $this->open($merchant, self::CHARTS['reports.order.chart'], ['chart_data' => 'this-month'])->json();
+
+        $this->assertCount($days, $json['TotalOrderCount'], 'the month must have one bucket per day');
+        $this->assertSame(1, $json['TotalOrderCount'][0], 'the midnight order on day 1 is missing');
+        $this->assertSame(1, $json['TotalOrderCount'][$days - 1],
+            'the 23:45 order on the last day is not in the last day\'s bucket. `DATE(order_date)` '
+            .'truncated the time and the PHP read must behave identically.');
+        $this->assertSame(200.0, (float) $json['GrossSaleTotal'][$days - 1]);
+        $this->assertSame(100.0, (float) $json['GrossSaleTotal'][0]);
+    }
+
+    /**
+     * THE SAME PROPERTY ON THE `last-month` ARM, AND THIS CASE EXISTS BECAUSE A MUTATION FOUND THE
+     * HOLE. Pointing the day bucket at `created_at` instead of `order_date` SURVIVED the whole file
+     * while only the `this-month` arm was driven: `Order::create()` stamps `created_at` with today,
+     * so the two columns differ by weeks for a back-dated order -- and the `last-month` arm is where
+     * every order is back-dated. The two arms carry byte-identical blocks, which is exactly why
+     * testing one of them felt like testing both.
+     */
+    public function test_the_last_month_arm_buckets_a_back_dated_order_on_its_own_day(): void
+    {
+        [$merchant, $store] = $this->merchantWhoMayRead();
+        $lastMonth = now()->subMonthNoOverflow();
+        $days = (int) $lastMonth->copy()->endOfMonth()->format('j');
+
+        $this->orderOn($store, $lastMonth->copy()->startOfMonth()->toDateString().' 00:00:00', 100);
+        $this->orderOn($store, $lastMonth->copy()->endOfMonth()->toDateString().' 23:45:00', 200);
+
+        $json = $this->open($merchant, self::CHARTS['reports.order.chart'], ['chart_data' => 'last-month'])->json();
+
+        $this->assertCount($days, $json['TotalOrderCount'], 'last month must have one bucket per day');
+        $this->assertSame(1, $json['TotalOrderCount'][0],
+            'the order on the first of last month is not in the first bucket');
+        $this->assertSame(1, $json['TotalOrderCount'][$days - 1],
+            'the 23:45 order on the last day of LAST month is not in the last bucket. A day bucket '
+            .'read from `created_at` rather than `order_date` lands every back-dated order on today.');
+        $this->assertSame(200.0, (float) $json['GrossSaleTotal'][$days - 1]);
+        $this->assertSame(100.0, (float) $json['GrossSaleTotal'][0]);
+    }
+
+    /**
+     * The customer series of the same arm, whose FOUR loops carry the identical day read -- and both
+     * of the order-backed ones are driven, because a mutation showed that driving one proves nothing
+     * about the other.
+     *
+     * BOTH FIXTURES SIT ON THE LAST DAY, and that is not laziness. A `created_at`-instead-of-
+     * `order_date` mutation buckets every back-dated row on TODAY, so a fixture on the FIRST of last
+     * month would be indistinguishable from the defect on any day whose day-of-month is 1 -- which
+     * is the day this case was first written on. The last day of a 30- or 31-day month can never
+     * collide with today's day-of-month while `created_at` is today.
+     */
+    public function test_the_last_month_arm_buckets_both_customer_series_on_the_order_date_too(): void
+    {
+        [$merchant, $store] = $this->merchantWhoMayRead();
+        $lastMonth = now()->subMonthNoOverflow();
+        $days = (int) $lastMonth->copy()->endOfMonth()->format('j');
+        $lastDay = $lastMonth->copy()->endOfMonth()->toDateString();
+
+        $this->orderOn($store, $lastDay.' 23:45:00', 200, isGuest: 1);
+        $this->orderOn($store, $lastDay.' 23:50:00', 300, isGuest: 0);
+
+        $json = $this->open($merchant, self::CHARTS['reports.chart'], ['chart_data' => 'last-month'])->json();
+
+        foreach (['guestTotal', 'userTotal'] as $series) {
+            $this->assertCount($days, $json[$series], $series.' must have one bucket per day');
+            $this->assertSame(1, $json[$series][$days - 1],
+                $series.': the order late on the last day of last month is not in the last bucket');
+            $this->assertSame(0, array_sum(array_slice($json[$series], 0, $days - 1)),
+                $series.': it is also somewhere it should not be');
+        }
+    }
+
+    // ------------------------------------------------------------------ tenancy
+
+    /**
+     * `Order` carries NO `StoreScope` (CLAUDE.md's scoped-model table), so every predicate on these
+     * screens is the handler's own. An amount nothing else in the fixture could produce makes a leak
+     * visible as a number rather than as a count.
+     */
+    public function test_another_stores_orders_move_no_figure_on_any_of_the_three_screens(): void
+    {
+        [$merchant, $store] = $this->merchantWhoMayRead();
+        [, $otherStore] = $this->makeTenant();
+        $year = (int) now()->format('Y');
+
+        $this->orderOn($store, sprintf('%d-05-15 10:00:00', $year), 111);
+
+        $before = [];
+
+        foreach (self::CHARTS as $name => $path) {
+            $before[$name] = $this->open($merchant, $path, ['chart_data' => 'year'])->json();
+        }
+
+        $this->orderOn($otherStore, sprintf('%d-05-15 11:00:00', $year), 987654);
+
+        foreach (self::CHARTS as $name => $path) {
+            $after = $this->open($merchant, $path, ['chart_data' => 'year'])->json();
+
+            unset($before[$name]['html'], $after['html']);
+
+            $this->assertSame($before[$name], $after,
+                $name.' changed when another store gained an order; a tenant predicate is missing');
+            $this->assertStringNotContainsString('987654', (string) json_encode($after),
+                $name.' printed the other store\'s amount');
+        }
+    }
+}

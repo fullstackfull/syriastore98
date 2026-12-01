@@ -1062,6 +1062,26 @@ run_one verify-report-chart-bodies-on-mysql \
   "P0517_MYSQL_SOCKET=${SOCK}" "P0517_MYSQL_HOST=${HOST}" "P0517_MYSQL_PORT=${PORT}" \
   "P0517_MYSQL_DATABASE=report_charts_verify" "P0517_MYSQL_USERNAME=${USER_NAME}" "P0517_MYSQL_PASSWORD=${PASS}"
 
+# ---------------------------------------------------------------------------------------------
+# verify-report-chart-dialect-equivalence-on-mysql
+#
+# `P05-05` / `P05-02` / `GAP-221`. The SIBLING of the script above, and it asks the harder question.
+# That one asks whether the three chart bodies RENDER; a render is not a figure, because a handler
+# whose month grouping collapsed to one bucket renders perfectly and answers 200.
+#
+# This one drives all three handlers through every arm of their own period vocabulary -- the default,
+# `this-month`, `last-month`, `seven-day`, `year` and a custom `Date` range, 18 (handler, arm) pairs
+# -- and asserts that MySQL and SQLite return the SAME figures for each. It is what made the removal
+# of the 43 `MONTH()`/`YEAR()` projections safe: run with `--baseline` before the rewrite and
+# `--compare` after, the 18 figures were identical on MariaDB, and in this default mode the two
+# engines agree. It fails if a MySQL-only construct is reintroduced, because SQLite would raise.
+#
+# Its fixture carries one order a month at 23:45 ON PURPOSE: `DATE(order_date)` truncates the time
+# and a PHP read does not, so a fixture at midnight cannot tell the two apart.
+run_one verify-report-chart-dialect-equivalence-on-mysql \
+  "SEC13_MYSQL_SOCKET=${SOCK}" "SEC13_MYSQL_HOST=${HOST}" "SEC13_MYSQL_PORT=${PORT}" \
+  "SEC13_MYSQL_DATABASE=report_dialect_verify" "SEC13_MYSQL_USERNAME=${USER_NAME}" "SEC13_MYSQL_PASSWORD=${PASS}"
+
 
 echo "==========================================================================="
 echo "passed: ${#PASSED[@]}   failed: ${#FAILED[@]}   skipped: ${#SKIPPED[@]}"

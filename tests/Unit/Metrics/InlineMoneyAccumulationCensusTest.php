@@ -138,7 +138,26 @@ final class InlineMoneyAccumulationCensusTest extends TestCase
         ));
     }
 
-    public function test_both_chart_handlers_still_hold_the_accumulations_and_cannot_be_reached_by_the_suite(): void
+    /**
+     * THE TWO CHART HANDLERS STILL HOLD THE ACCUMULATIONS, AND ARE NOW SUITE-REACHABLE.
+     *
+     * THIS CASE USED TO ASSERT THE OPPOSITE OF ITS SECOND HALF, and the inversion is the point
+     * rather than an edit. It read `..._and_cannot_be_reached_by_the_suite` and required each
+     * handler to contain at least one MySQL-only construct, with the failure message *"so it may
+     * now be reachable by the suite — which would mean its money figures can carry ordinary Feature
+     * evidence instead of a standalone script. Measure it and move the evidence."* That is exactly
+     * what happened on 2026-12-01: the 43 `MONTH()`/`YEAR()` projections across `reports_chart`,
+     * `order_reports_chart` and `order_reports_chart_data` are gone, the month is read by
+     * `ReportController::monthOf()`, and the figures were proved identical on MariaDB before and
+     * after by `verify-report-chart-dialect-equivalence-on-mysql.php`. So the census now asserts
+     * the new fact and would fail if a dialect-only construct came back.
+     *
+     * THE ACCUMULATIONS THEMSELVES ARE UNTOUCHED, and that distinction is the whole reason this
+     * case still exists. Removing the dialect dependency made the handlers testable; it did not
+     * re-point one money figure at the metric layer. `P05-02`(1) is still open and still waits on
+     * `D1`/`D2`, because re-pointing changes numbers merchants read.
+     */
+    public function test_both_chart_handlers_still_hold_the_accumulations_and_are_now_suite_reachable(): void
     {
         $counts = $this->accumulations();
         $bodies = $this->methodBodies();
@@ -151,19 +170,54 @@ final class InlineMoneyAccumulationCensusTest extends TestCase
                 $name
             ));
 
-            $mysqlOnly = 0;
-
             foreach (self::MYSQL_ONLY as $construct) {
-                $mysqlOnly += substr_count($bodies[$name], $construct);
+                $this->assertStringNotContainsString($construct, $bodies[$name], sprintf(
+                    'ReportController::%s uses %s again, so it has stopped being reachable by the '
+                    . 'suite and `ChartReportsSuiteReachabilityTest` is now answering HTTP 500 '
+                    . 'rather than a figure. Removing that dependency was GAP-221\'s "change that '
+                    . 'removes the blindness permanently"; putting it back undoes it.',
+                    $name, $construct
+                ));
             }
-
-            $this->assertGreaterThan(0, $mysqlOnly, sprintf(
-                'ReportController::%s no longer contains a MySQL-only construct, so it may now be '
-                . 'reachable by the suite — which would mean its money figures can carry ordinary '
-                . 'Feature evidence instead of a standalone script. Measure it and move the evidence.',
-                $name
-            ));
         }
+    }
+
+    /**
+     * NO HANDLER IN THE CONTROLLER CARRIES A MySQL-ONLY CONSTRUCT ANY MORE.
+     *
+     * The whole file, not the four handlers two other cases name. CLAUDE.md §3 records this
+     * controller as the canonical suite-blind surface — *"MOST of `ReportController` cannot run
+     * under the suite"* — and as of 2026-12-01 none of it is: `top_product`'s `SUBSTRING_INDEX`
+     * cross join went in the `ANA-002` top-sales rewrite, `order_product_reports`' two constructs
+     * went with its own re-point, and the last 43 went with the chart handlers.
+     *
+     * ASSERTED OVER EVERY BODY RATHER THAN A NAMED LIST, because a list of handlers to check is
+     * short by whichever one is added next, and CLAUDE.md's rule for a census hunting something
+     * dangerous is to enumerate the SAFE set instead. Here the safe set is "all of them".
+     */
+    public function test_no_handler_in_the_controller_carries_a_mysql_only_construct(): void
+    {
+        $offenders = [];
+
+        foreach ($this->methodBodies() as $name => $body) {
+            foreach (self::MYSQL_ONLY as $construct) {
+                $found = substr_count($body, $construct);
+
+                if ($found > 0) {
+                    $offenders[] = $name.' uses '.$construct.' ('.$found.'×)';
+                }
+            }
+        }
+
+        $this->assertSame([], $offenders, sprintf(
+            "ReportController has become unreachable by the suite again, in %d place(s): %s\n"
+            . 'A MySQL-only construct here means that handler answers HTTP 500 on SQLite, which is '
+            . 'how CLAUDE.md records 3,660 lines with an 18-site date-boundary bug surviving 9,112 '
+            . 'tests. Read the month in PHP (ReportController::monthOf()) or the date part off the '
+            . 'column, and prove the figures unchanged on MariaDB with '
+            . 'verify-report-chart-dialect-equivalence-on-mysql.php before trusting the rewrite.',
+            count($offenders), json_encode($offenders)
+        ));
     }
 
     /**

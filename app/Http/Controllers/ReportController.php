@@ -103,7 +103,7 @@ class ReportController extends Controller
 
 
 
-            $user = Order::selectRaw('orders.*,DATE(order_date) as DATE,MONTH(order_date) as month');
+            $user = Order::query();
             /*
              * THE WINDOW AND THE DAY COUNT IT HAS TO AGREE WITH, FROM ONE EXPRESSION.
              *
@@ -126,15 +126,15 @@ class ReportController extends Controller
             $user->whereDate('order_date', '>=', date('Y-m-01', $start))->whereDate('order_date', '<=', date('Y-m-t', $end))->where('is_guest', '=', 0)->where('store_id', OperatorStoreSelection::reportStoreId());
             $user = $user->get();
 
-            $register_customer = Customer::selectRaw('customers.*,DATE(regiester_date) as DATE,MONTH(regiester_date) as month');
+            $register_customer = Customer::query();
             $register_customer->whereDate('regiester_date', '>=', date('Y-m-01', $start))->whereDate('regiester_date', '<=', date('Y-m-t', $end))->where('regiester_date', '!=', NULL)->where('store_id', OperatorStoreSelection::reportStoreId());
             $register_customer = $register_customer->get();
 
-            $new_guest = Customer::selectRaw('customers.*,DATE(last_active) as DATE,MONTH(last_active) as month');
+            $new_guest = Customer::query();
             $new_guest->whereDate('last_active', '>=', date('Y-m-01', $start))->whereDate('last_active', '<=', date('Y-m-t', $end))->where('regiester_date', '=', NULL)->where('store_id', OperatorStoreSelection::reportStoreId());
             $new_guest = $new_guest->get();
 
-            $guests = Order::selectRaw('orders.*,DATE(order_date) as DATE,MONTH(order_date) as month');
+            $guests = Order::query();
             $guests->whereDate('order_date', '>=', date('Y-m-01', $start))->whereDate('order_date', '<=', date('Y-m-t', $end))->where('is_guest', '=', 1)->where('store_id', OperatorStoreSelection::reportStoreId());
             $guests = $guests->get();
 
@@ -143,22 +143,22 @@ class ReportController extends Controller
             $registerTotalArray = [];
             $newguestTotalArray = [];
             foreach ($user as $users) {
-                $day = (int) date('j', strtotime($users->DATE)); // Extract day of the month
+                $day = (int) date('j', strtotime((string) $users->order_date)); // Extract day of the month
 
                 $userTotalArray[$day][] = $users->order_date;
             }
 
             foreach ($guests as $guestss) {
-                $day = (int) date('j', strtotime($guestss->DATE)); // Extract day of the month
+                $day = (int) date('j', strtotime((string) $guestss->order_date)); // Extract day of the month
                 $guestTotalArray[$day][] = $guestss->order_date;
             }
 
             foreach ($register_customer as $register_c) {
-                $day = (int) date('j', strtotime($register_c->DATE)); // Extract day of the month
+                $day = (int) date('j', strtotime((string) $register_c->regiester_date)); // Extract day of the month
                 $registerTotalArray[$day][] = $register_c->regiester_date;
             }
             foreach ($new_guest as $guest_new) {
-                $day = (int) date('j', strtotime($guest_new->DATE)); // Extract day of the month
+                $day = (int) date('j', strtotime((string) $guest_new->last_active)); // Extract day of the month
                 $newguestTotalArray[$day][] = $guest_new->last_active;
             }
             /*
@@ -187,7 +187,7 @@ class ReportController extends Controller
             $totaluser = $guest + $customer;
 
 
-            $user = Order::selectRaw('orders.*,DATE(order_date) as DATE,MONTH(order_date) as month');
+            $user = Order::query();
             $start = strtotime(date('Y-m-01'));
             $end = strtotime(date('Y-m-t'));
             $day = (int) date('j', strtotime($end));
@@ -196,15 +196,15 @@ class ReportController extends Controller
             $user = $user->get();
 
 
-            $register_customer = Customer::selectRaw('customers.*,DATE(regiester_date) as DATE,MONTH(regiester_date) as month');
+            $register_customer = Customer::query();
             $register_customer->whereDate('regiester_date', '>=', date('Y-m-01', $start))->whereDate('regiester_date', '<=', date('Y-m-t', $end))->where('regiester_date', '!=', NULL)->where('store_id', OperatorStoreSelection::reportStoreId());
             $register_customer = $register_customer->get();
 
-            $new_guest = Customer::selectRaw('customers.*,DATE(last_active) as DATE,MONTH(last_active) as month');
+            $new_guest = Customer::query();
             $new_guest->whereDate('last_active', '>=', date('Y-m-01', $start))->whereDate('last_active', '<=', date('Y-m-t', $end))->where('regiester_date', '=', NULL)->where('store_id', OperatorStoreSelection::reportStoreId());
             $new_guest = $new_guest->get();
 
-            $guests = Order::selectRaw('orders.*,DATE(order_date) as DATE,MONTH(order_date) as month');
+            $guests = Order::query();
             $guests->whereDate('order_date', '>=', date('Y-m-01', $start))->whereDate('order_date', '<=', date('Y-m-t', $end))->where('is_guest', '=', 1)->where('store_id', OperatorStoreSelection::reportStoreId());
             $guests = $guests->get();
 
@@ -213,19 +213,19 @@ class ReportController extends Controller
             $customerTotalArray = [];
             $newguestTotalArray = [];
             foreach ($user as $users) {
-                $day = (int) date('j', strtotime($users->DATE));
+                $day = (int) date('j', strtotime((string) $users->order_date));
                 $userTotalArray[$day][] = $users->order_date;
             }
             foreach ($guests as $guestss) {
-                $day = (int) date('j', strtotime($guestss->DATE));
+                $day = (int) date('j', strtotime((string) $guestss->order_date));
                 $guestTotalArray[$day][] = $guestss->order_date;
             }
             foreach ($register_customer as $register_c) {
-                $day = (int) date('j', strtotime($register_c->DATE));
+                $day = (int) date('j', strtotime((string) $register_c->regiester_date));
                 $customerTotalArray[$day][] = $register_c->regiester_date;
             }
             foreach ($new_guest as $guest_new) {
-                $day = (int) date('j', strtotime($guest_new->DATE));
+                $day = (int) date('j', strtotime((string) $guest_new->last_active));
                 $newguestTotalArray[$day][] = $guest_new->last_active;
             }
             $lastDayofMonth = Carbon::now()->endOfMonth()->toDateString();
@@ -268,21 +268,21 @@ class ReportController extends Controller
             $customer_total = Customer::where('store_id', OperatorStoreSelection::reportStoreId())->where('regiester_date', '!=', NULL)->whereYear('regiester_date', date('Y'))->get()->count();
             $totaluser = $guest + $customer;
 
-            $user = Order::selectRaw('orders.*,MONTH(order_date) as month,YEAR(order_date) as year');
+            $user = Order::query();
             $start = strtotime(date('Y-01'));
             $end = strtotime(date('Y-12'));
             $user->whereDate('order_date', '>=', date('Y-m-01', $start))->whereDate('order_date', '<=', date('Y-m-t', $end))->where('is_guest', '=', 0)->where('store_id', OperatorStoreSelection::reportStoreId());
             $user = $user->get();
 
-            $guests = Order::selectRaw('orders.*,MONTH(order_date) as month,YEAR(order_date) as year');
+            $guests = Order::query();
             $guests->whereDate('order_date', '>=', date('Y-m-01', $start))->whereDate('order_date', '<=', date('Y-m-t', $end))->where('is_guest', '=', 1)->where('store_id', OperatorStoreSelection::reportStoreId());
             $guests = $guests->get();
 
-            $register_customer = Customer::selectRaw('customers.*,MONTH(regiester_date) as month,YEAR(regiester_date) as year');
+            $register_customer = Customer::query();
             $register_customer->whereDate('regiester_date', '>=', date('Y-m-01', $start))->whereDate('regiester_date', '<=', date('Y-m-t', $end))->where('regiester_date', '!=', NULL)->where('store_id', OperatorStoreSelection::reportStoreId());
             $register_customer = $register_customer->get();
 
-            $new_guest = Customer::selectRaw('customers.*,MONTH(last_active) as month,YEAR(last_active) as year');
+            $new_guest = Customer::query();
             $new_guest->whereDate('last_active', '>=', date('Y-m-01', $start))->whereDate('last_active', '<=', date('Y-m-t', $end))->where('regiester_date', '=', NULL)->where('store_id', OperatorStoreSelection::reportStoreId());
             $new_guest = $new_guest->get();
 
@@ -292,17 +292,17 @@ class ReportController extends Controller
             $registerTotalArray = [];
             $newguestTotalArray = [];
             foreach ($user as $user) {
-                $userTotalArray[$user->month][] = $user->order_date;
+                $userTotalArray[self::monthOf($user->order_date)][] = $user->order_date;
             }
 
             foreach ($guests as $guests) {
-                $guestTotalArray[$guests->month][] = $guests->order_date;
+                $guestTotalArray[self::monthOf($guests->order_date)][] = $guests->order_date;
             }
             foreach ($register_customer as $register_c) {
-                $registerTotalArray[$register_c->month][] = $register_c->regiester_date;
+                $registerTotalArray[self::monthOf($register_c->regiester_date)][] = $register_c->regiester_date;
             }
             foreach ($new_guest as $guest_new) {
-                $newguestTotalArray[$guest_new->month][] = $guest_new->last_active;
+                $newguestTotalArray[self::monthOf($guest_new->last_active)][] = $guest_new->last_active;
             }
             for ($i = 1; $i <= 12; $i++) {
                 $userTotal[] = array_key_exists($i, $userTotalArray) ? count($userTotalArray[$i]) : 0;
@@ -333,22 +333,22 @@ class ReportController extends Controller
 
             $totaluser = $guest + $customer;
 
-            $user = Order::selectRaw('orders.*,DATE(order_date) as DATE,MONTH(order_date) as month');
+            $user = Order::query();
             $user->whereDate('order_date', '>=', $form_date)
                 ->whereDate('order_date', '<=', $to_date)->where('is_guest', '=', 0)->where('store_id', OperatorStoreSelection::reportStoreId());
             $user = $user->get();
 
-            $guests = Order::selectRaw('orders.*,DATE(order_date) as DATE,MONTH(order_date) as month');
+            $guests = Order::query();
             $guests->whereDate('order_date', '>=', $form_date)
                 ->whereDate('order_date', '<=', $to_date)->where('store_id', OperatorStoreSelection::reportStoreId())->where('is_guest', '=', 1);
             $guests = $guests->get();
 
-            $register_customer = Customer::selectRaw('customers.*,DATE(regiester_date) as DATE,MONTH(regiester_date) as month');
+            $register_customer = Customer::query();
             $register_customer->whereDate('regiester_date', '>=', $form_date)
                 ->whereDate('regiester_date', '<=', $to_date)->where('store_id', OperatorStoreSelection::reportStoreId())->where('regiester_date', '!=', NULL);
             $register_customer = $register_customer->get();
 
-            $new_guest = Customer::selectRaw('customers.*,DATE(last_active) as DATE,MONTH(last_active) as month');
+            $new_guest = Customer::query();
             $new_guest->whereDate('last_active', '>=', $form_date)
                 ->whereDate('last_active', '<=', $to_date)->where('store_id', OperatorStoreSelection::reportStoreId())->where('regiester_date', '=', NULL);
             $new_guest = $new_guest->get();
@@ -361,7 +361,7 @@ class ReportController extends Controller
             $data_month = [];
             $guestTotal = [];
             $userTotal = [];
-            $monthLists = Order::selectRaw('orders.*,DATE(order_date) as DATE,MONTH(order_date) as month');
+            $monthLists = Order::query();
             $monthLists = Order::whereDate('order_date', '>=', $form_date)
                 ->whereDate('order_date', '<=', $to_date)->where('store_id', OperatorStoreSelection::reportStoreId());
             $monthLists = $monthLists->get();
@@ -376,20 +376,20 @@ class ReportController extends Controller
             $List_month = array_values(array_unique($data_month));
             $monthList = $List_month;
             foreach ($user as $users) {
-                $day = date('y-n-j', strtotime($users->DATE));
+                $day = date('y-n-j', strtotime((string) $users->order_date));
                 $userTotalArray[$day][] = date('y-n-j', strtotime($users->order_date));
             }
             foreach ($register_customer as $register_c) {
-                $day = date('y-n-j', strtotime($register_c->DATE));
+                $day = date('y-n-j', strtotime((string) $register_c->regiester_date));
                 $registerTotalArray[$day][] = date('y-n-j', strtotime($register_c->regiester_date));
             }
 
             foreach ($new_guest as $guest_new) {
-                $day = date('y-n-j', strtotime($guest_new->DATE));
+                $day = date('y-n-j', strtotime((string) $guest_new->last_active));
                 $newguestTotalArray[$day][] = date('y-n-j', strtotime($guest_new->last_active));
             }
             foreach ($guests as $g) {
-                $day = date('y-n-j', strtotime($g->DATE));
+                $day = date('y-n-j', strtotime((string) $g->order_date));
                 $guestTotalArray[$day][] = date('y-n-j', strtotime($g->order_date));
             }
             foreach ($monthList_data as $month) {
@@ -448,6 +448,34 @@ class ReportController extends Controller
      * The default branch is a single date or a ` to ` range from the date picker, so it names the
      * actual dates rather than something vague: "12 Mar 2026" or "1 Mar 2026 – 31 Mar 2026".
      */
+    /**
+     * THE CALENDAR MONTH OF A DATE VALUE, 1-12, read in PHP instead of by `MONTH()` in SQL.
+     *
+     * `reports_chart`, `order_reports_chart` and `order_reports_chart_data` projected
+     * `MONTH(order_date) as month` (and `DATE(order_date) as DATE`, and a `YEAR()` nothing ever
+     * read) alongside `orders.*` in a `selectRaw`, and bucketed on the alias. SQLite implements
+     * none of those functions, so all three answered HTTP 500 under the suite and `GAP-221`'s own
+     * disposition called removing that dependency *"the change that removes the blindness
+     * permanently"*. This is that change: the month comes from the value the row already carries.
+     *
+     * IT IS EXACTLY WHAT `MONTH()` RETURNED, and the equality is the thing to keep in mind rather
+     * than the tidiness. MySQL's `MONTH()` yields 1-12 with no leading zero and PDO hands it back as
+     * a STRING, which PHP then coerces when it is used as an array key -- so `(int) date('n', ...)`
+     * is the same key, and `array_key_exists($i, ...)` with an integer `$i` still matches.
+     * `verify-report-chart-dialect-equivalence-on-mysql.php` proves it as figures rather than as
+     * reasoning: 18 (handler, arm) pairs, identical on MariaDB before and after this change, and
+     * identical between MariaDB and SQLite after it.
+     *
+     * `(string)` FIRST, because `order_date` can be null and `strtotime(null)` is deprecated in
+     * PHP 8.1+. `(string) null` is `''` and `strtotime('')` is `false`, which is what the SQL path
+     * also produced for a null (`MONTH(NULL)` is NULL, and NULL as an array key is `''`), so this
+     * removes a deprecation without moving a row between buckets.
+     */
+    private static function monthOf(mixed $value): int
+    {
+        return (int) date('n', (int) strtotime((string) $value));
+    }
+
     private function chartPeriodLabels(Request $request): array
     {
         switch ($request->chart_data) {
@@ -856,7 +884,7 @@ class ReportController extends Controller
             $lastDayofMonth = Carbon::parse($period['to']);
             $lastday = $period['days'];
 
-            $orders = Order::selectRaw('orders.*,DATE(order_date) as DATE,MONTH(order_date) as month');
+            $orders = Order::query();
             $orders->whereDate('order_date', '>=', date('Y-m-01', $start))->whereDate('order_date', '<=', date('Y-m-t', $end))->where('store_id', OperatorStoreSelection::reportStoreId());
             $orders = $orders->get();
             $TotalOrder = $orders->count();
@@ -877,7 +905,7 @@ class ReportController extends Controller
             $TotalShippingCharge = 0;
             $TotalCouponAmount = 0;
             foreach ($orders as $order) {
-                $day = (int) date('j', strtotime($order->DATE)); // Extract day of the month
+                $day = (int) date('j', strtotime((string) $order->order_date)); // Extract day of the month
 
                 $netSaleTotalArray[$day][] = (float) ($order->final_price - $order->delivery_price - $order->tax_price);
                 $grossSaleTotalArray[$day][] = (float) $order->final_price;
@@ -922,7 +950,7 @@ class ReportController extends Controller
             $end = strtotime(date('Y-m-t'));
             $day = (int) date('j', strtotime($end));
 
-            $orders = Order::selectRaw('orders.*,DATE(order_date) as DATE,MONTH(order_date) as month');
+            $orders = Order::query();
             $orders->whereDate('order_date', '>=', date('Y-m-01', $start))->whereDate('order_date', '<=', date('Y-m-t', $end))->where('store_id', OperatorStoreSelection::reportStoreId());
             $orders = $orders->get();
             $TotalOrder = $orders->count();
@@ -944,7 +972,7 @@ class ReportController extends Controller
             $TotalCouponAmount = 0;
 
             foreach ($orders as $order) {
-                $day = (int) date('j', strtotime($order->DATE));
+                $day = (int) date('j', strtotime((string) $order->order_date));
                 $userTotalArray[$day][] = $order->order_date;
 
                 $netSaleTotalArray[$day][] = (float) ($order->final_price - $order->delivery_price - $order->tax_price);
@@ -1074,7 +1102,7 @@ class ReportController extends Controller
 
             $TotalOrder = Order::where('store_id', OperatorStoreSelection::reportStoreId())->whereYear('order_date', date('Y'))->get()->count();
 
-            $orders = Order::selectRaw('orders.*,MONTH(order_date) as month,YEAR(order_date) as year');
+            $orders = Order::query();
             $start = strtotime(date('Y-01'));
             $end = strtotime(date('Y-12'));
             $orders->whereDate('order_date', '>=', date('Y-m-01', $start))->whereDate('order_date', '<=', date('Y-m-t', $end))->where('store_id', OperatorStoreSelection::reportStoreId());
@@ -1099,18 +1127,18 @@ class ReportController extends Controller
             $TotalShippingCharge = 0;
             $TotalCouponAmount = 0;
             foreach ($orders as $order) {
-                $netSaleTotalArray[$order->month][] = (float) ($order->final_price - $order->delivery_price - $order->tax_price);
-                $grossSaleTotalArray[$order->month][] = (float) $order->final_price;
-                $CouponTotalArray[$order->month][] = (float) $order['coupon_price'];
-                $ShippingTotalArray[$order->month][] = (float) $order->delivery_price;
-                $OrderTotalArray[$order->month][] = 1;
+                $netSaleTotalArray[self::monthOf($order->order_date)][] = (float) ($order->final_price - $order->delivery_price - $order->tax_price);
+                $grossSaleTotalArray[self::monthOf($order->order_date)][] = (float) $order->final_price;
+                $CouponTotalArray[self::monthOf($order->order_date)][] = (float) $order['coupon_price'];
+                $ShippingTotalArray[self::monthOf($order->order_date)][] = (float) $order->delivery_price;
+                $OrderTotalArray[self::monthOf($order->order_date)][] = 1;
                 $products = json_decode($order['product_json'], true);
                 foreach ($products as $product) {
                     if (!isset($product['qty']) && isset($product['quantity'])) {
                         $product['qty'] = $product['quantity'];
                     }
                     $totalProductQuantity = intval($product['qty'] ?? 1);
-                    $PurchasedItemArray[$order->month][] = $totalProductQuantity;
+                    $PurchasedItemArray[self::monthOf($order->order_date)][] = $totalProductQuantity;
                     $PurchasedProductItemTotal += $totalProductQuantity;
                 }
                 $TotalgrossSale += (float) $order->final_price;
@@ -1152,7 +1180,7 @@ class ReportController extends Controller
                 $form_date = date('Y-m-d', strtotime($request->Date));
                 $to_date = date('Y-m-d', strtotime($request->Date));
             }
-            $orders = Order::selectRaw('orders.*,DATE(order_date) as DATE,MONTH(order_date) as month');
+            $orders = Order::query();
             $orders->whereDate('order_date', '>=', $form_date)->whereDate('order_date', '<=', $to_date)->where('store_id', OperatorStoreSelection::reportStoreId());
             $orders = $orders->get();
             $TotalOrder = $orders->count();
@@ -1173,7 +1201,7 @@ class ReportController extends Controller
             $TotalShippingCharge = 0;
             $TotalCouponAmount = 0;
 
-            $monthLists = Order::selectRaw('orders.*,DATE(order_date) as DATE,MONTH(order_date) as month');
+            $monthLists = Order::query();
             $monthLists = Order::whereDate('order_date', '>=', $form_date)
                 ->whereDate('order_date', '<=', $to_date)->where('store_id', OperatorStoreSelection::reportStoreId());
             $monthLists = $monthLists->get();
@@ -1196,7 +1224,7 @@ class ReportController extends Controller
             }
 
             foreach ($orders as $order) {
-                $day = date('y-n-j', strtotime($order->DATE));
+                $day = date('y-n-j', strtotime((string) $order->order_date));
                 $userTotalArray[$day][] = date('y-n-j', strtotime($order->order_date));
 
                 $netSaleTotalArray[$day][] = (float) ($order->final_price - $order->delivery_price - $order->tax_price);
@@ -1461,11 +1489,11 @@ class ReportController extends Controller
             $lastDayofMonth = Carbon::parse($period['to']);
             $lastday = $period['days'];
 
-            $orders = Order::selectRaw('orders.*,DATE(order_date) as DATE,MONTH(order_date) as month');
+            $orders = Order::query();
             $orders->whereDate('order_date', '>=', date('Y-m-01', $start))->whereDate('order_date', '<=', date('Y-m-t', $end))->where('store_id', OperatorStoreSelection::reportStoreId());
             $orders = $orders->get();
             $TotalOrder = $orders->count();
-            $TotalOrderCount = Order::selectRaw('orders.*, MONTH(order_date) as month, YEAR(order_date) as year')
+            $TotalOrderCount = Order::query()
                 ->whereBetween('order_date', [$lastMonth, $lastDayofMonth])
                 ->where('store_id', OperatorStoreSelection::reportStoreId())
                 ->count();
@@ -1487,7 +1515,7 @@ class ReportController extends Controller
             $TotalShippingCharge = 0;
             $TotalCouponAmount = 0;
             foreach ($orders as $order) {
-                $day = (int) date('j', strtotime($order->DATE)); // Extract day of the month
+                $day = (int) date('j', strtotime((string) $order->order_date)); // Extract day of the month
 
                 $netSaleTotalArray[$day][] = (float) ($order->final_price - $order->delivery_price - $order->tax_price);
                 $grossSaleTotalArray[$day][] = (float) $order->final_price;
@@ -1532,12 +1560,12 @@ class ReportController extends Controller
             $end = strtotime(date('Y-m-t'));
             $day = (int) date('j', strtotime($end));
 
-            $orders = Order::selectRaw('orders.*,DATE(order_date) as DATE,MONTH(order_date) as month');
+            $orders = Order::query();
             $orders->whereDate('order_date', '>=', date('Y-m-01', $start))->whereDate('order_date', '<=', date('Y-m-t', $end))->where('store_id', OperatorStoreSelection::reportStoreId());
             $orders = $orders->get();
             $TotalOrder = $orders->count();
 
-            $TotalOrderCount = Order::selectRaw('orders.*, MONTH(order_date) as month, YEAR(order_date) as year')
+            $TotalOrderCount = Order::query()
                 ->whereMonth('order_date', date('m'))
                 ->where('store_id', OperatorStoreSelection::reportStoreId())
                 ->count();
@@ -1560,7 +1588,7 @@ class ReportController extends Controller
             $TotalCouponAmount = 0;
 
             foreach ($orders as $order) {
-                $day = (int) date('j', strtotime($order->DATE));
+                $day = (int) date('j', strtotime((string) $order->order_date));
                 $netSaleTotalArray[$day][] = (float) ($order->final_price - $order->delivery_price - $order->tax_price);
                 $grossSaleTotalArray[$day][] = (float) $order->final_price;
                 $CouponTotalArray[$day][] = (float) $order['coupon_price'];
@@ -1676,12 +1704,12 @@ class ReportController extends Controller
         } elseif ($request->chart_data == 'year') {
             $TotalOrder = Order::where('store_id', OperatorStoreSelection::reportStoreId())->whereYear('order_date', date('Y'))->get()->count();
 
-            $orders = Order::selectRaw('orders.*,MONTH(order_date) as month,YEAR(order_date) as year');
+            $orders = Order::query();
             $start = strtotime(date('Y-01'));
             $end = strtotime(date('Y-12'));
             $orders->whereDate('order_date', '>=', date('Y-m-01', $start))->whereDate('order_date', '<=', date('Y-m-t', $end))->where('store_id', OperatorStoreSelection::reportStoreId());
             $orders = $orders->get();
-            $TotalOrderCount = Order::selectRaw('orders.*, MONTH(order_date) as month, YEAR(order_date) as year')
+            $TotalOrderCount = Order::query()
                 ->whereYear('order_date', date('Y')) // Filter by the current year
                 
                 ->where('store_id', OperatorStoreSelection::reportStoreId())
@@ -1705,15 +1733,15 @@ class ReportController extends Controller
             $TotalCouponAmount = 0;
 
             foreach ($orders as $order) {
-                $netSaleTotalArray[$order->month][] = (float) ($order->final_price - $order->delivery_price - $order->tax_price);
-                $grossSaleTotalArray[$order->month][] = (float) $order->final_price;
-                $CouponTotalArray[$order->month][] = (float) $order['coupon_price'];
-                $ShippingTotalArray[$order->month][] = (float) $order->delivery_price;
-                $OrderTotalArray[$order->month][] = 1;
+                $netSaleTotalArray[self::monthOf($order->order_date)][] = (float) ($order->final_price - $order->delivery_price - $order->tax_price);
+                $grossSaleTotalArray[self::monthOf($order->order_date)][] = (float) $order->final_price;
+                $CouponTotalArray[self::monthOf($order->order_date)][] = (float) $order['coupon_price'];
+                $ShippingTotalArray[self::monthOf($order->order_date)][] = (float) $order->delivery_price;
+                $OrderTotalArray[self::monthOf($order->order_date)][] = 1;
                 $products = json_decode($order['product_json'], true);
                 foreach ($products as $product) {
                     $totalProductQuantity = intval($product['qty'] ?? 0);
-                    $PurchasedItemArray[$order->month][] = $totalProductQuantity;
+                    $PurchasedItemArray[self::monthOf($order->order_date)][] = $totalProductQuantity;
                     $PurchasedItemTotal += $totalProductQuantity;
                     $PurchasedProductItemTotal += $totalProductQuantity;
                 }
@@ -1754,28 +1782,28 @@ class ReportController extends Controller
                 $to_date = date('Y-m-d', strtotime($request->Date));
             }
 
-            $orders = Order::selectRaw('orders.*,DATE(order_date) as DATE,MONTH(order_date) as month');
+            $orders = Order::query();
             $orders->whereDate('order_date', '>=', $form_date)->whereDate('order_date', '<=', $to_date)->where('store_id', OperatorStoreSelection::reportStoreId());
             $orders = $orders->get();
             $TotalOrder = $orders->count();
 
-            $guests = Order::selectRaw('orders.*,DATE(order_date) as DATE,MONTH(order_date) as month');
+            $guests = Order::query();
             $guests->whereDate('order_date', '>=', $form_date)
                 ->whereDate('order_date', '<=', $to_date)->where('store_id', OperatorStoreSelection::reportStoreId())->where('is_guest', '=', 1);
             $guests = $guests->get();
 
-            $register_customer = Customer::selectRaw('customers.*,DATE(regiester_date) as DATE,MONTH(regiester_date) as month');
+            $register_customer = Customer::query();
             $register_customer->whereDate('regiester_date', '>=', $form_date)
                 ->whereDate('regiester_date', '<=', $to_date)->where('store_id', OperatorStoreSelection::reportStoreId())->where('regiester_date', '!=', NULL);
             $register_customer = $register_customer->get();
 
-            $new_guest = Customer::selectRaw('customers.*,DATE(last_active) as DATE,MONTH(last_active) as month');
+            $new_guest = Customer::query();
             $new_guest->whereDate('last_active', '>=', $form_date)
                 ->whereDate('last_active', '<=', $to_date)->where('store_id', OperatorStoreSelection::reportStoreId())->where('regiester_date', '=', NULL);
             $new_guest = $new_guest->get();
 
 
-            $TotalOrderCount = Order::selectRaw('orders.*,DATE(order_date) as DATE,MONTH(order_date) as month')
+            $TotalOrderCount = Order::query()
                 ->whereDate('order_date', '>=', $form_date)
                 ->whereDate('order_date', '<=', $to_date)
                 
@@ -1799,7 +1827,7 @@ class ReportController extends Controller
             $TotalShippingCharge = 0;
             $TotalCouponAmount = 0;
 
-            $monthLists = Order::selectRaw('orders.*,DATE(order_date) as DATE,MONTH(order_date) as month');
+            $monthLists = Order::query();
             $monthLists = Order::whereDate('order_date', '>=', $form_date)
                 ->whereDate('order_date', '<=', $to_date)->where('store_id', OperatorStoreSelection::reportStoreId());
             $monthLists = $monthLists->get();
@@ -1822,7 +1850,7 @@ class ReportController extends Controller
             }
 
             foreach ($orders as $order) {
-                $day = date('y-n-j', strtotime($order->DATE));
+                $day = date('y-n-j', strtotime((string) $order->order_date));
                 $userTotalArray[$day][] = date('y-n-j', strtotime($order->order_date));
 
                 $netSaleTotalArray[$day][] = (float) ($order->final_price - $order->delivery_price - $order->tax_price);
