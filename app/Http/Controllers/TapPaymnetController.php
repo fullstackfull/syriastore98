@@ -94,27 +94,105 @@ class TapPaymnetController extends Controller
     }
 
 
+    /**
+     * The refusal this handler answers a return it cannot verify with. Named so a test can key on
+     * the REASON rather than on the status -- a success here is also a 302 to `plan.index`, and the
+     * pre-fix behaviour flashed a PDO message from an unrelated line, so "an error was flashed" is
+     * not evidence of a refusal.
+     */
+    public const UNVERIFIABLE_TAP_RETURN = 'Plan was not activated, Please try again.';
+
+    /**
+     * THE TAP PLAN RETURN. ITS VERIFICATION USED TO BE SKIPPABLE BY DELETING ONE QUERY PARAMETER.
+     * =============================================================================================
+     *
+     * `GAP-440`. Until 2026-12-01 the whole verification sat inside
+     * `if (isset($request->tap_id) && $payment_setting['tap_secret_key'])`. `Request` defines
+     * `__isset()`, so an ABSENT `tap_id` made the first operand false and `&&` short-circuited --
+     * the settings read never happened, so there was no undefined-key error either, and no cURL was
+     * attempted. Execution fell through to `new PlanOrder` with `payment_status = 'success'` at the
+     * plan's own price and then to `assignPlan()`.
+     *
+     * **So any merchant with a web session and a verified e-mail could send
+     * `GET /plan-get-tap-status?plan=<any paid plan id>` and be given that plan** -- no Tap account,
+     * no configured key, no network, repeatable. That is a FREE ACTIVATION, not a replay, on a
+     * provider `config/payments.php` classifies as verified and therefore does not fail closed.
+     *
+     * THE SHAPE IS NOT INVENTED HERE. `PaymentController`'s Benefit block is this rail's storefront
+     * twin, and its docblock already said of this handler: *"`Tap`'s reads
+     * `if (isset($request->tap_id))`: no id, no lookup, order written. Copying that would leave a
+     * verification any shopper defeats by deleting one query parameter from their own return URL --
+     * which is not a weaker control, it is none."* It then recorded that Tap's arm was
+     * *"deliberately NOT changed here"*, because that task was a storefront one. Nobody applied it
+     * to the plan arm; this does, with the same fail-closed boolean and the same ordering.
+     *
+     * WHY THIS DOES NOT WAIT ON OWNER QUESTION `B1`, which holds the rest of `GAP-440` unfixed.
+     * `B1` asks whether `assignPlan()` should accumulate remaining entitlement rather than reset
+     * it, so it governs refusals that take something from a merchant who really paid. **A Tap return
+     * carrying no charge id did not come from Tap**, so refusing it takes nothing from anyone.
+     *
+     * FAIL CLOSED, AND THE MISSING KEY IS NOW A REFUSAL RATHER THAN A BYPASS. `$verified` starts
+     * false and only the provider answering `CAPTURED` sets it true; an unconfigured
+     * `tap_secret_key`, a non-string or empty `tap_id`, an unreachable provider and a status that is
+     * not `CAPTURED` all leave it false. The `isset()` on the settings array is kept because
+     * `getSuperAdminAllSetting()` legitimately returns an array without that key.
+     *
+     * WHAT THIS DOES NOT CLAIM, AND THE RESIDUALS ARE NAMED SO THE FIX IS NOT OVER-READ. It closes
+     * the arm that needed no payment at all. It does NOT make this rail trustworthy, and two things
+     * stay open — both found by hand-reviewing this very fix:
+     *
+     *   1. **THE CHARGE IS BOUND TO NEITHER THE PLAN NOR THE AMOUNT.** `$plan` is
+     *      `Plan::find($request->plan)` — caller-named — and nothing compares the charge's amount
+     *      or currency with `serverOwnedPlanPrice()`. So a merchant who really pays for the
+     *      CHEAPEST plan can present that `CAPTURED` charge and name the DEAREST one. The trait's
+     *      header explains why no blind amount comparison is added (a verified provider may post
+     *      minor units, and refusing real payments is worse), so this is a known deferral rather
+     *      than an oversight — but it is now the sharpest thing left here.
+     *   2. **THE CHARGE IS NOT CLAIMED, so it is re-presentable.** That is `GAP-440`'s replay half
+     *      for this rail, which waits on owner question `B1` and is NOT addressed by this change.
+     *
+     * The positive path also still cannot be exercised from this environment, because `getCharge()`
+     * is a live cURL on an object constructed inside the method.
+     */
     public function planGetTapStatus(Request $request)
     {
         $payment_setting = getSuperAdminAllSetting();
         try {
-            if (isset($request->tap_id) && $payment_setting['tap_secret_key']) {
-                $tapPay       = new Payment(['tap_secret_key' => $payment_setting['tap_secret_key']]);
-                $tapPayStatus = $tapPay->getCharge($request->tap_id);
-                if ($tapPayStatus->status != "CAPTURED") {
-                    return redirect()->route('plan.index')->with('error', __('Plan was not activated, Please try again.'));
+            $verified = false;
+            $tapChargeId = $request->tap_id;
+            $tapSecretKey = isset($payment_setting['tap_secret_key']) ? $payment_setting['tap_secret_key'] : '';
+
+            if (is_string($tapChargeId) && $tapChargeId !== '' && $tapSecretKey) {
+                $tapPay       = new Payment(['tap_secret_key' => $tapSecretKey]);
+                $tapPayStatus = $tapPay->getCharge($tapChargeId);
+
+                if (is_object($tapPayStatus) && isset($tapPayStatus->status) && $tapPayStatus->status == "CAPTURED") {
+                    $verified = true;
                 }
             }
-       
+
+            if (! $verified) {
+                return redirect()->route('plan.index')->with('error', __(self::UNVERIFIABLE_TAP_RETURN));
+            }
+
             $currency = isset($payment_setting['CURRENCY_NAME']) ? $payment_setting['CURRENCY_NAME'] : 'USD';
             $orderID = strtoupper(str_replace('.', '', uniqid('', true)));
 
             $plan = Plan::find($request->plan);
             $coupanCode = $request->coupon_code;
-            // Server-owned: was `$request->amount`. See GuardsPlanActivation. This provider
-            // verifies with Tap ($tapPayStatus->status != "CAPTURED", above), so only the
-            // RECORDED price changes; no amount-mismatch refusal is added, because the unit Tap
-            // posts back cannot be established from this environment.
+            // Server-owned: was `$request->amount`. See GuardsPlanActivation.
+            //
+            // THIS COMMENT USED TO SAY "This provider verifies with Tap ... so only the RECORDED
+            // price changes", AND THAT WAS FALSE ABOUT FORGERY UNTIL 2026-12-01 (`GAP-440`): the
+            // verification sat inside `isset($request->tap_id)`, so a return with no charge id
+            // skipped it entirely and activated a paid plan for nothing. The refusal above now
+            // makes the claim true as far as it goes.
+            //
+            // AS FAR AS IT GOES. The charge is verified CAPTURED and bound to NEITHER this plan nor
+            // this amount, and it is not claimed, so it is re-presentable. No amount-mismatch
+            // refusal is added because the unit Tap posts back cannot be established from this
+            // environment; the substitution and replay residuals are named in the method's
+            // docblock and carried by `GAP-440`.
             $getAmount = $plan ? $this->serverOwnedPlanPrice($plan, $coupanCode) : 0;
             $user = \Auth::user();
 

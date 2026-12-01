@@ -191,6 +191,64 @@ class PlanReturnReplayCensusTest extends TestCase
     private const ENGINE_REFUSED = 'engine-refused/unique order_id';
 
     /**
+     * THE PAID ACTIVATION IS REFUSED BEFORE ANY OF THIS MATTERS — owner decision `D-33`.
+     * =============================================================================================
+     *
+     * `RefusesDeferredGateway::refuseDeferredGatewayPaidActivation()` runs ABOVE the handler's
+     * `if ($plan)` and above its verify call, and `DEFERRED_GATEWAYS` is the hard-coded
+     * `['Benefit', 'Flutterwave']`. It refuses whenever the server-decided price is above zero, and
+     * for `FlutterwaveController` the price is the PLAN'S OWN: that class uses only
+     * `RefusesDeferredGateway`, so the trait's `method_exists($this, 'serverOwnedPlanPrice')` is
+     * false and the caller cannot drive the price to zero. **No paid plan can be activated on that
+     * rail at all**, so a replay question about it is moot.
+     *
+     * **THIS BUCKET EXISTS BECAUSE AN INDEPENDENT REVIEW CAUGHT THIS CENSUS ASSERTING A FALSE
+     * MEMBERSHIP WHILE GREEN, AND THE REASON IS THE TWO-AXIS TRAP ON THE AXIS THIS FILE'S OWN
+     * DOCBLOCK NAMES.** `CONTROLS` enumerated the five `GuardsPlanActivation` symbols only, so
+     * `test_every_unguarded_rail_calls_none_of_the_controls()` searched a name set that omitted
+     * `refuseDeferredGateway*` entirely. The SAFE SET was inverted — *which rails must be clean* —
+     * and the RECOGNISER was left as a known list of controls. So Flutterwave sat in the
+     * replayable family, the family read FIVE, and nothing could say otherwise. The name set is now
+     * complete AND the recogniser is inverted a second time by
+     * `test_no_family_rail_uses_an_undeclared_refusal_trait()`, so a NEW refusal mechanism reddens
+     * by default instead of being invisible.
+     */
+    private const DEFERRED_REFUSED = 'deferred-gateway/paid activation refused (D-33)';
+
+    /**
+     * THE PROVIDER'S REFERENCE IS NEVER BOUND TO THE SESSION THAT PRICES THE ORDER.
+     * =============================================================================================
+     *
+     * **RE-OPENED 2026-12-01 BY AN INDEPENDENT REVIEW: THIS CENSUS HAD REFUTED IT, AND THE
+     * REFUTATION DESCRIBED THE WRONG PROPERTY.** MyFatoorah's session key IS single-use —
+     * `paymentCallback()` reads `MyFatoorahSession` and `forget()`s it on its first statement, so a
+     * literal one-step replay reaches the `Oops something went wrong.` arm, and that measurement
+     * stands. What it does not establish is that the PAYMENT is single-use, because the two are not
+     * tied together:
+     *
+     *   - `:140`  `$paymentId = request('paymentId')`      — the reference is CALLER-SUPPLIED
+     *   - `:143`  `getPaymentStatus($paymentId, …)`         — the provider is asked about THAT id
+     *   - `:150`  `Plan::find($MyFatoorahSession['plan_id'])` — the plan comes from the SESSION
+     *   - `:160`  `$order->price = $MyFatoorahSession['price']` — so does the price
+     *
+     * and **nothing compares the response's reference with `$MyFatoorahSession['order_id']`**. The
+     * session is written only after `getInvoiceURL()` succeeds (`:91` then `:99`), and creating an
+     * invoice costs nothing and is unlimited. So: pay once for the cheapest plan and keep the
+     * `paymentId`; start a checkout for the DEAREST plan to mint a fresh session and abandon it at
+     * MyFatoorah; return with the OLD paid `paymentId`. The provider confirms a real payment, the
+     * row is priced and planned from the NEW session, and the plan is assigned. Repeat
+     * indefinitely on one payment.
+     *
+     * SO THIS IS NOT THE FOUR RAILS' SHAPE AND IS NOT COUNTED WITH THEM. Those replay ONE return
+     * against its own state; this substitutes a paid reference across two sessions, and the control
+     * it needs is different — **bind the provider's returned reference to the session's `order_id`,
+     * or key a replay guard on `paymentId`** — so folding it into the family would misdescribe the
+     * remedy. `SINGLE_USE_SESSION` named the key's lifetime and read as though it named the
+     * control; that is the correction.
+     */
+    private const UNBOUND_REFERENCE = 'provider reference not bound to the session';
+
+    /**
      * THE FINDING. A provider STATUS LOOKUP — which answers the same way on every replay for a
      * genuinely paid transaction — followed by `new PlanOrder` and `assignPlan()`, with none of
      * `GuardsPlanActivation`'s four controls anywhere on the path and no fail-closed entry.
@@ -269,19 +327,33 @@ class PlanReturnReplayCensusTest extends TestCase
             'config/payments.php `fedpay`.'],
 
         'FlutterwaveController.php::addpayment' => [self::INITIATOR, null, 'The checkout opener.'],
-        'FlutterwaveController.php::getPaymentStatus' => [self::REPLAYABLE_UNGUARDED, null,
-            'route plan.flaterwave, GET `/plan-flaterwave-payment/{txref}/{plan_id}`. The reference '
-            . 'and the plan are both URL SEGMENTS, so the whole replay is a browser back button. '
-            . 'The gate is a verify lookup answering `status == success`. order_id is `time()`, so '
-            . 'the unique key refuses only a replay landing in the SAME SECOND — a collision '
-            . 'window, not a control, and the one rail where the engine half-protects by accident.'],
+        'FlutterwaveController.php::getPaymentStatus' => [self::DEFERRED_REFUSED, 'refuseDeferredGatewayPaidActivation',
+            'route plan.flaterwave, GET `/plan-flaterwave-payment/{txref}/{plan_id}`. REFUTED as a '
+            . 'family member by an independent review, and this census had it WRONG while green. '
+            . 'The reference and the plan are both URL segments, so the replay would be a browser '
+            . 'back button — but `refuseDeferredGatewayPaidActivation(\'Flutterwave\', ...)` runs '
+            . 'ABOVE `if ($plan)` and above the verify POST, and Flutterwave is in the hard-coded '
+            . '`DEFERRED_GATEWAYS`, so any price above zero is refused with "This payment method is '
+            . 'not available for paid plans." The price cannot be driven to zero either: this class '
+            . 'uses only `RefusesDeferredGateway`, so the trait\'s '
+            . '`method_exists($this, \'serverOwnedPlanPrice\')` is false and the price is the '
+            . 'plan\'s own. Its gate being `$response[\'status\'] == \'success\'` on the verify '
+            . 'CALL\'s envelope is why `D-33` deferred it in the first place.'],
 
         'IyziPayController.php::iyzipayCallback' => [self::FAIL_CLOSED, 'assertPlanActivationEnabled',
             'config/payments.php `iyzipay`.'],
 
         'KhaltiPaymnetController.php::planGetKhaltiStatus' => [self::REPLAYABLE_UNGUARDED, null,
             'route plan.get.khalti.status. `verifyPayment($secret, $token, $expectedPaisa)` is a '
-            . 'lookup on a token taken from the posted payload. order_id is MINTED (`uniqid()`), '
+            . 'CONFIRMATION call on a token taken from the posted payload — `CAVEAT-440-KHALTI`: '
+            . '`App\\Khalti\\Khalti::verifyPayment()` posts to `payment/verify/`, a CONFIRM '
+            . 'endpoint, and the same class carries the real status read (`transactionStatus()`, '
+            . '`payment/status/`) which this handler does NOT use. A confirm endpoint refusing an '
+            . 'already-consumed token is exactly what refuted Powertranz and Paynow, so this '
+            . 'member\'s REPLAY limb is **unestablished — provider contract unread**, not '
+            . 'confirmed. It stays in this bucket on its STRUCTURE (no control, minted order_id); '
+            . 'the blanket "provider status lookup" is an assumption here and nothing in this '
+            . 'container can read Khalti\'s contract to settle it. order_id is MINTED (`uniqid()`), '
             . 'so the unique key cannot refuse the second row. The STOREFRONT Khalti path is a '
             . 'separate writer and is guarded by GuardsGatewayReturn; this plan twin is not.'],
 
@@ -299,12 +371,17 @@ class PlanReturnReplayCensusTest extends TestCase
             . 'returns. That is why a session-keyed rail is not credited as single-use unless the '
             . 'clear is asserted; see MyFatoorah below.'],
 
-        'MyFatoorahController.php::paymentCallback' => [self::SINGLE_USE_SESSION, null,
-            'The plan branch requires `$MyFatoorahSession[\'plan_id\']` and the method forgets that '
-            . 'session key on its first statement, so a replay reaches the "Oops something went '
-            . 'wrong." arm. REFUTED as a family member by reading it. It also records '
-            . '`txn_id = time()`, so a replay would not be visible in plan_orders if it did occur. '
-            . 'One method serves BOTH myfatoorah.call_back (plan) and store.myfatoorah.call_back.'],
+        'MyFatoorahController.php::paymentCallback' => [self::UNBOUND_REFERENCE, null,
+            'RE-OPENED: this census refuted it and the refutation described the wrong property. The '
+            . 'plan branch requires `$MyFatoorahSession[\'plan_id\']` and the method forgets that '
+            . 'key on its first statement, so a one-step replay reaches the "Oops something went '
+            . 'wrong." arm — that holds. But `paymentId` is `request(\'paymentId\')` while the '
+            . 'plan and price come from the SESSION, and nothing compares the provider\'s reference '
+            . 'with `$MyFatoorahSession[\'order_id\']`. A session is minted by creating a free '
+            . 'invoice, so one cheap payment re-presented against a fresh dear-plan session buys '
+            . 'the dear plan, repeatably. It also records `txn_id = time()`, so a replay leaves '
+            . 'nothing in plan_orders to find. One method serves BOTH myfatoorah.call_back (plan) '
+            . 'and store.myfatoorah.call_back.'],
 
         'NMIPayController.php::planPayWithNMI' => [self::ONE_SHOT_CHARGE, null,
             'The outbound sale is created on this request; `$parsedResponse[\'response\'] == 1` is '
@@ -463,6 +540,10 @@ class PlanReturnReplayCensusTest extends TestCase
         'existingPlanOrderForProviderTxn',
         'existingPlanOrderForProviderReference',
         'paystackExistingPlanOrder',
+        // `RefusesDeferredGateway`'s, omitted from the first version of this list — which is the
+        // whole reason Flutterwave sat in the replayable family while this file was green.
+        'refuseDeferredGatewayPaidActivation',
+        'refuseDeferredGatewayCheckout',
     ];
 
     /** @return array<string,array{file:string,method:string}> site key => site */
@@ -514,21 +595,23 @@ class PlanReturnReplayCensusTest extends TestCase
      * expected list until it is green.
      */
     #[Test]
-    public function test_the_unguarded_replayable_family_is_exactly_the_five_rails_gap_440_names(): void
+    public function test_the_unguarded_replayable_family_is_exactly_the_four_rails_gap_440_names(): void
     {
         $this->assertSame(
             [
                 'CinetPayController.php::return_url',
-                'FlutterwaveController.php::getPaymentStatus',
                 'KhaltiPaymnetController.php::planGetKhaltiStatus',
                 'TapPaymnetController.php::planGetTapStatus',
                 'XenditPaymentController.php::planGetXenditStatus',
             ],
             $this->railsIn(self::REPLAYABLE_UNGUARDED),
             'The unguarded plan-return family has changed. `GAP-326` named ONE member (Tap); this '
-            . 'census read SEVEN on its first pass and `GAP-440` records FIVE, because driving '
-            . 'Powertranz refuted it, Paynow\'s poll URL is single-use, and MyFatoorah clears its '
-            . 'session key. If a rail has been guarded, move its entry with the symbol it calls '
+            . 'census read SEVEN on its first pass, then FIVE, and `GAP-440` records FOUR: driving '
+            . 'Powertranz refuted it, Paynow\'s poll URL is single-use, and Flutterwave refuses a '
+            . 'paid activation outright under `D-33` — which this file MISSED while green, because '
+            . 'its recogniser was a list of control names that omitted `refuseDeferredGateway*`. '
+            . 'MyFatoorah was refuted here too and is RE-OPENED: its session key is single-use but '
+            . 'the `paymentId` is not bound to it. If a rail has been guarded, move its entry with the symbol it calls '
             . 'and amend GAP-440. If a rail has JOINED, that is a new live money defect and must '
             . 'be raised, not absorbed — and note that a rail can join WITHOUT ANY CODE BEING '
             . 'REMOVED, simply by changing what it writes to plan_orders.order_id.'
@@ -553,7 +636,6 @@ class PlanReturnReplayCensusTest extends TestCase
     {
         $free = [
             'CinetPayController.php::return_url' => '$order->order_id = $orderID',
-            'FlutterwaveController.php::getPaymentStatus' => '$orderID = time()',
             'KhaltiPaymnetController.php::planGetKhaltiStatus' => '$order->order_id = $orderID',
             'TapPaymnetController.php::planGetTapStatus' => '$order->order_id = $orderID',
             'XenditPaymentController.php::planGetXenditStatus' => '$order->order_id       = $request->orderId',
@@ -772,13 +854,109 @@ class PlanReturnReplayCensusTest extends TestCase
     }
 
     /**
-     * THE REFUTATION'S OWN PREMISE.
+     * THE RECOGNISER, INVERTED — SO A REFUSAL MECHANISM THIS FILE HAS NEVER HEARD OF REDDENS.
+     * =============================================================================================
      *
-     * MyFatoorah is kept OUT of the family because it clears its session key before use. If that
-     * `forget()` goes, the rail joins the family and this case is the only thing that would say so.
+     * **THIS CASE EXISTS BECAUSE THE CENSUS ABOVE WAS GREEN WHILE ASSERTING A FALSE MEMBERSHIP.**
+     * `CONTROLS` is a list of control NAMES, and Flutterwave's refusal came from a trait whose
+     * methods were not on it (`RefusesDeferredGateway`), so `test_every_unguarded_rail_calls_none_
+     * of_the_controls()` searched for the wrong words and found nothing — exactly as designed, and
+     * exactly wrong. Adding the two missing names fixes today and not tomorrow: the next refusal
+     * mechanism will have a third name nobody listed.
+     *
+     * CLAUDE.md §3 states the rule and this file's own docblock quotes it: a safe-set census has
+     * TWO axes — what counts as SAFE, and how the thing is RECOGNISED — and inverting only the
+     * first is not enough. The first axis was already inverted here (the family is declared, so an
+     * unclassified writer reddens). This inverts the second: instead of asking *does this rail call
+     * a control I know about*, it asks *does this rail use any trait I have not declared*. A new
+     * refusal arrives as a `use` statement, so the answer is yes by default.
+     *
+     * The allowed set is per-rail rather than global, so a trait that is harmless on one file
+     * cannot be borrowed as cover on another. Read with comments stripped, because these classes
+     * discuss `GuardsPlanActivation` in their own docblocks.
      */
     #[Test]
-    public function test_the_single_use_session_rail_still_clears_its_key_before_using_it(): void
+    public function test_no_family_rail_uses_an_undeclared_refusal_trait(): void
+    {
+        /** @var array<string,string[]> file => the traits that file is known to use */
+        $declared = [
+            'CinetPayController.php' => [
+                'GuardsPlanActivation', 'GuardsGatewayReturn', 'ResolvesPartialPaymentDeposit',
+                'ResolvesPendingPartialPayment', 'ApiResponser', 'AppliesCartStockChanges',
+            ],
+            'KhaltiPaymnetController.php' => [
+                'ApiResponser', 'AppliesCartStockChanges', 'GuardsGatewayReturn',
+            ],
+            'TapPaymnetController.php' => ['GuardsPlanActivation'],
+            'XenditPaymentController.php' => ['GuardsPlanActivation'],
+        ];
+
+        $family = $this->railsIn(self::REPLAYABLE_UNGUARDED);
+
+        $this->assertSame(
+            array_keys($declared),
+            array_values(array_unique(array_map(
+                fn ($key) => explode('::', $key, 2)[0],
+                $family
+            ))),
+            'premise: this case must cover exactly the declared family\'s files, or a new member '
+            . 'could arrive with its traits unread — which is the failure this case exists for.'
+        );
+
+        foreach ($declared as $file => $allowed) {
+            $source = $this->sourceWithoutComments('app/Http/Controllers/' . $file);
+
+            // Trait uses inside the class body: `use X;` / `use \Fully\Qualified\X;`, never the
+            // file-header imports, which are `use X;` at top level. Both spellings appear in these
+            // files, so the short name is taken from the end of the path either way.
+            preg_match_all('/^\s{4}use\s+([^;]+);/m', $source, $matches);
+
+            $used = [];
+
+            foreach ($matches[1] as $list) {
+                foreach (explode(',', $list) as $name) {
+                    $parts = explode('\\', trim($name));
+                    $used[] = end($parts);
+                }
+            }
+
+            $undeclared = array_values(array_diff(array_unique($used), $allowed));
+
+            $this->assertSame(
+                [],
+                $undeclared,
+                $file . ' uses a trait this census has not read: ' . implode(', ', $undeclared)
+                . '. If it refuses or guards anything, this rail may no longer belong in '
+                . 'GAP-440\'s family — which is precisely how Flutterwave sat in it while this '
+                . 'file was green, because `RefusesDeferredGateway` was not in CONTROLS. Read the '
+                . 'trait, declare it here, and if it refuses add its methods to CONTROLS and move '
+                . 'the rail to a refused bucket.'
+            );
+
+            $this->assertNotEmpty(
+                $used,
+                $file . ': no class-body trait was found at all, so the regex above has stopped '
+                . 'matching and this case is vacuous for every rail.'
+            );
+        }
+    }
+
+    /**
+     * MYFATOORAH'S SESSION KEY IS STILL SINGLE-USE — A REAL PROPERTY THAT IS NOT THE CONTROL.
+     *
+     * **THE FRAMING OF THIS CASE WAS WRONG AND IS CORRECTED RATHER THAN DELETED.** It used to say
+     * MyFatoorah is kept OUT of the replayable family *because* it clears its session key. The
+     * clearing is real and is why a one-step replay is refused — but the reference the provider is
+     * asked about is `request('paymentId')` while the plan and price come from the session, and
+     * nothing ties them, so one paid payment can be re-presented against a freshly minted session
+     * for a dearer plan. See `UNBOUND_REFERENCE`. The key's lifetime was mistaken for the control.
+     *
+     * Both halves are asserted here: that the clear is still there (it bounds the defect to a
+     * cross-session substitution rather than a bare reload), and that the BINDING is still absent
+     * (so adding it is noticed, and MyFatoorah can then be refuted on the property that matters).
+     */
+    #[Test]
+    public function test_the_myfatoorah_key_is_single_use_but_the_reference_is_still_unbound(): void
     {
         $this->assertTrue(
             OrderWriteCensus::methodCalls(
@@ -797,8 +975,34 @@ class PlanReturnReplayCensusTest extends TestCase
                 'paymentCallback',
                 "\$MyFatoorahSession['plan_id']"
             ),
-            'the plan branch no longer depends on the session value whose single use is this '
-            . 'rail\'s only replay control.'
+            'the plan branch no longer depends on the session value whose single use bounds this '
+            . 'rail\'s exposure to a cross-session substitution.'
+        );
+
+        /*
+         * AND THE BINDING IS STILL ABSENT. This is the half the first version of this case missed:
+         * the reference the provider confirms is never checked against the session that prices the
+         * order. Asserted as an ABSENCE, which is only safe because the two candidate spellings are
+         * enumerated rather than guessed — the session's own key (`order_id`) compared against
+         * anything off the provider response (`$data`).
+         */
+        $body = (string) $this->sourceWithoutComments('app/Http/Controllers/MyFatoorahController.php');
+
+        foreach (["\$MyFatoorahSession['order_id'] ===", "\$MyFatoorahSession['order_id'] =="] as $bound) {
+            $this->assertStringNotContainsString(
+                $bound,
+                $body,
+                'MyFatoorahController now compares the session order_id against something. If that '
+                . 'is the provider\'s returned reference, the UNBOUND_REFERENCE finding is CLOSED '
+                . 'and this rail should be refuted properly — read it, move its entry, and amend '
+                . 'GAP-440. If it is a comparison against something else, declare which.'
+            );
+        }
+
+        $this->assertTrue(
+            OrderWriteCensus::methodCalls('MyFatoorahController.php', 'paymentCallback', "request('paymentId')"),
+            'the reference is no longer taken from the caller, which would change this finding '
+            . 'entirely — re-read the rail.'
         );
     }
 

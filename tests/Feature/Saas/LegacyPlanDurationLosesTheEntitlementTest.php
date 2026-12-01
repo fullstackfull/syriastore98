@@ -20,13 +20,28 @@ use Tests\Feature\Security\PlanPaymentTestCase;
  * THE CHAIN, each link measured rather than reasoned:
  *
  *   1. `User::assignPlan()` branches on exactly three duration words — `Month`, `Year`,
- *      `Unlimited` — **with no default arm**. Any other word falls through all three,
- *      `plan_expire_date` keeps whatever it held, and the method answers `is_success => true`.
- *      Pinned structurally by `Tests\Unit\Saas\PlanDurationEntitlementVocabularyTest`.
- *   2. The three auth sites (`Auth\AuthenticatedSessionController::store()`,
- *      `Auth\RegisteredUserController::store()` at two sites, and `Http\Middleware\SetLocate`)
- *      guard on `$plan->duration != 'Unlimited'` and then ask
+ *      `Unlimited` — **with no default arm**. Any other word falls through all three and
+ *      `plan_expire_date` **KEEPS WHATEVER IT HELD** — it is left untouched, not nulled — while the
+ *      method answers `is_success => true`. Pinned structurally by
+ *      `Tests\Unit\Saas\PlanDurationEntitlementVocabularyTest`.
+ *
+ *      **THAT DISTINCTION BOUNDS THE DEFECT AND AN INDEPENDENT REVIEW HAD TO CORRECT IT HERE.**
+ *      The loss bites whenever the stored expiry is empty or already past — which is the ORDINARY
+ *      case, because the free plan every new merchant starts on is `Unlimited` with a NULL expiry.
+ *      A merchant who happens to hold a FUTURE expiry is not downgraded until it passes, so the
+ *      defect is "the purchase buys no new time" rather than "the plan is taken away instantly".
+ *      Both arms are driven below.
+ *   2. The LOGIN sites — `Auth\AuthenticatedSessionController::store()` and
+ *      `Auth\RegisteredUserController::store()` at two sites — guard on
+ *      `$plan->duration != 'Unlimited'` and then ask
  *      `SubscriptionLifecycle::recurringSubscriptionNeedsDowngrade()`.
+ *
+ *      **`Http\Middleware\SetLocate` IS NOT ONE OF THEM, AND LISTING IT WAS WRONG** (corrected
+ *      2026-12-01 by an independent review). It guards on
+ *      `isset($user->plan_expire_date) && !empty($user->plan_expire_date)` and then calls
+ *      `hasLapsed()`, which is false for an empty expiry — its own comment says so. An empty
+ *      expiry never reaches it. Including it implied a downgrade firing from middleware on every
+ *      request, which is a larger claim than the measurement supports: this fires at LOGIN.
  *   3. That predicate is TRUE for an empty expiry, deliberately and with its own docblock:
  *      *"`new \DateTime('')` is NOW, so those sites' `$days <= 0` was true for such a row and they
  *      downgraded it to plan 1. That is a broken row rather than a lapse, and whether the login
@@ -82,10 +97,16 @@ class LegacyPlanDurationLosesTheEntitlementTest extends PlanPaymentTestCase
             'Lifetime — verify-dashboard-rankings-on-mysql' => ['Lifetime'],
             'month (lowercase) — ThemeAnalyticVisitPredicateTest' => ['month'],
             'Monthly — PlanPaymentTestCase::makePlan\'s own default' => ['Monthly'],
+            // NULL is in the population too, and the first version of this list missed it:
+            // `plans.duration` is `$table->string('duration')->nullable()`, and the callers' guard
+            // is `!= 'Unlimited'`, which is TRUE for null. So a plan with no duration at all is
+            // treated as recurring and gets no expiry — the same outcome as a legacy word, by a
+            // route that needs no legacy data at all.
+            'NULL — plans.duration is nullable and `!= Unlimited` is true for it' => [null],
         ];
     }
 
-    private function planWithDuration(string $duration): Plan
+    private function planWithDuration(?string $duration): Plan
     {
         $plan = $this->makePlan('499');
 
@@ -101,7 +122,7 @@ class LegacyPlanDurationLosesTheEntitlementTest extends PlanPaymentTestCase
 
         $this->assertSame(
             $duration,
-            (string) Plan::find($plan->id)->duration,
+            Plan::find($plan->id)->duration === null ? null : (string) Plan::find($plan->id)->duration,
             'premise: the duration must really be stored, through the path assignPlan() reads.'
         );
 
@@ -177,8 +198,8 @@ class LegacyPlanDurationLosesTheEntitlementTest extends PlanPaymentTestCase
      */
     #[Test]
     #[DataProvider('legacyDurations')]
-    public function test_MEASURED_assign_plan_reports_success_and_writes_no_expiry_for_a_legacy_duration(
-        string $duration
+    public function test_MEASURED_assign_plan_reports_success_and_leaves_the_expiry_untouched(
+        ?string $duration
     ): void {
         $merchant = $this->merchantOnTheFreePlan();
         $plan = $this->planWithDuration($duration);
@@ -205,8 +226,53 @@ class LegacyPlanDurationLosesTheEntitlementTest extends PlanPaymentTestCase
         $this->assertSame(
             $plan->id,
             (int) $merchant->fresh()->plan_id,
-            $duration . ': premise — the plan must have been assigned, or the row below is not the '
+            ($duration ?? 'NULL') . ': premise — the plan must have been assigned, or the row below is not the '
             . 'row a paying merchant holds.'
+        );
+    }
+
+    /**
+     * AND THE OTHER ARM, WHICH BOUNDS THE CLAIM: A FUTURE EXPIRY IS NOT TAKEN AWAY.
+     *
+     * `assignPlan()` LEAVES the expiry untouched rather than nulling it, so a merchant who already
+     * holds time keeps it and is not downgraded until it passes. Without this case the row reads as
+     * "the plan is taken away instantly", which is a larger claim than the measurement supports —
+     * the honest statement is **"the purchase buys no new time"**, and for the ordinary merchant
+     * (free plan, `Unlimited`, NULL expiry) that means an immediate downgrade at next login.
+     *
+     * Driven for every affected duration, so the bound holds across the whole population rather
+     * than for one spelling.
+     */
+    #[Test]
+    #[DataProvider('legacyDurations')]
+    public function test_MEASURED_a_merchant_holding_a_future_expiry_is_not_downgraded(
+        ?string $duration
+    ): void {
+        $merchant = $this->makeMerchant([
+            'plan_id' => 1,
+            'plan_expire_date' => now()->addDays(20)->toDateString(),
+        ]);
+        $plan = $this->planWithDuration($duration);
+
+        $before = DB::table('users')->where('id', $merchant->id)->value('plan_expire_date');
+
+        $merchant->assignPlan($plan->id);
+
+        $this->assertSame(
+            $before,
+            DB::table('users')->where('id', $merchant->id)->value('plan_expire_date'),
+            ($duration ?? 'NULL') . ': assignPlan() CHANGED a stored future expiry for an '
+            . 'unrecognised duration. The finding rests on it being left UNTOUCHED — if it is now '
+            . 'nulled, the defect is worse than GAP-441 states (an instant downgrade for every '
+            . 'merchant, not only those with an empty or past expiry) and the row must be '
+            . 'rewritten upward.'
+        );
+
+        $this->assertFalse(
+            SubscriptionLifecycle::recurringSubscriptionNeedsDowngrade($merchant->fresh()),
+            ($duration ?? 'NULL') . ': a merchant holding a FUTURE expiry is called for downgrade, '
+            . 'so the bound this case exists to establish does not hold and GAP-441 understates '
+            . 'the defect.'
         );
     }
 
@@ -223,7 +289,7 @@ class LegacyPlanDurationLosesTheEntitlementTest extends PlanPaymentTestCase
     #[Test]
     #[DataProvider('legacyDurations')]
     public function test_MEASURED_the_login_predicate_then_downgrades_the_paying_merchant(
-        string $duration
+        ?string $duration
     ): void {
         $merchant = $this->merchantOnTheFreePlan();
         $plan = $this->planWithDuration($duration);
@@ -233,7 +299,7 @@ class LegacyPlanDurationLosesTheEntitlementTest extends PlanPaymentTestCase
 
         $this->assertNotSame(
             'Unlimited',
-            (string) $plan->duration,
+            (string) ($plan->duration ?? ''),
             'premise: the caller\'s own guard excludes Unlimited, so a legacy word must not be it.'
         );
 
