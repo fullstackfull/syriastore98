@@ -5502,7 +5502,34 @@ html[data-ss-theme="dark"] body .nex-prev-btn-wrp .btn,
    >> carries `!important`: no honest undo arm beats it, and the pagination case immediately
    >> below records the same conclusion. The white ink that belongs on that fill is supplied by
    >> store-syria-ds.css, which can win once this stops shouting. */
-html[data-ss-theme="dark"] body .dash-content a:not(.btn):not(.ss-btn):not(.nav-link):not(.page-link):not(.list-group-item.active) {
+/* >> AND `.alert-link`, excluded 2026-12-01. THE THIRD MEMBER OF THE SAME FAMILY AS THE TWO
+   >> ABOVE, and found the same way -- by measuring, in a browser, with the winning rule read out
+   >> of the cascade rather than counted off the selector.
+   >>
+   >>     /modules/add, dark    #7894c6 on #d8f4f7   2.657:1  FAIL   winner: THIS ARM
+   >>                  light    #1e6166 on #d8f4f7   6.156:1  PASS   winner: .alert-info .alert-link
+   >>
+   >> So light needs nothing: the vendored theme's own `.alert-info .alert-link { color: #1e6166 }`
+   >> already clears AA with margin. Dark fails because this arm repaints the anchor while
+   >> `.alert-info`'s `--bs-alert-bg: #d8f4f7` stays LIGHT in dark -- the same
+   >> light-surface-in-dark condition `.modal-content` already has recorded.
+   >>
+   >> AND AN UNDO ARM IS INERT, measured by injecting three candidates into the live page:
+   >>     A  undo arm, no !important            (0,4,3)   ->  2.657:1  INERT
+   >>     B  undo arm, WITH !important          (0,4,3)   ->  2.657:1  INERT
+   >>     C  undo arm repeating the exclusions  (0,10,3)  ->  4.655:1  wins
+   >> B is the one worth knowing: `!important` against `!important` is decided by SPECIFICITY, and
+   >> this arm is (0,8,3) -- `:not(.list-group-item.active)` contributes two classes. C works and
+   >> is still not the repair: ten classes, and it would paint the link a different ink in dark
+   >> than in light on a background identical in both themes.
+   >>
+   >> Excluded here rather than undone below, for the reason the two notes above already give. The
+   >> ink that belongs on that light ground is the vendored theme's, which wins once this stops
+   >> shouting -- at 6.156:1, better than C's. No new rule, no new hex.
+   >> NO UNDERLINE IS ADDED EITHER: measured, the link is font-weight 700 against surrounding text
+   >> at 400, so the non-colour cue WCAG 1.4.1 asks for is already there.
+   >> Pinned by AlertLinkInkFollowsTheAlertTest; instrument: measure-alert-link-cascade.cjs. */
+html[data-ss-theme="dark"] body .dash-content a:not(.btn):not(.ss-btn):not(.nav-link):not(.page-link):not(.list-group-item.active):not(.alert-link) {
     color: var(--ss-brand-ontext-dark, var(--theme-color)) !important;
 }
 

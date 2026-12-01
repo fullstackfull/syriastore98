@@ -1,0 +1,73 @@
+=== dark-en  (/setting)
+    state:   store=1 cust_darklayout=on SITE_RTL=off users.language=en (merchant@example.test, type=admin, current_store=1)
+    premise: ok (data-ss-theme=dark, dir=ltr, debugbar roots=0, .dash-content=1)
+    A  undo arm, no !important            (0,4,3)  ->  #24757c   4.655:1  WINS, PASS
+    B  undo arm, WITH !important          (0,4,3)  ->  #24757c   4.655:1  WINS, PASS
+    C  undo arm matching the exclusions   (0,10,3)  ->  #24757c   4.655:1  WINS, PASS
+
+    reading: #1e6166 on #d8f4f7  = 6.156:1 (needs 4.5)  PASS
+             --bs-alert-color=#24757c  --bs-alert-bg=#d8f4f7  decoration=none  weight=700 (text around it: 400)
+    colour rules matched, in cascade order (LAST WINS):
+       [user-agent] a:-webkit-any-link
+              color: -webkit-link
+       [regular] a
+              color: var(--bs-link-color); var(--bs-link-color)
+       [regular] .alert-info .alert-link
+              color: #1e6166; rgb(30, 97, 102)
+
+=== light-en  (/setting)
+    state:   store=1 cust_darklayout=off SITE_RTL=off users.language=en (merchant@example.test, type=admin, current_store=1)
+    premise: ok (data-ss-theme=null, dir=ltr, debugbar roots=0, .dash-content=1)
+    A  undo arm, no !important            (0,4,3)  ->  #1e6166   6.156:1  INERT (unchanged)
+    B  undo arm, WITH !important          (0,4,3)  ->  #1e6166   6.156:1  INERT (unchanged)
+    C  undo arm matching the exclusions   (0,10,3)  ->  #1e6166   6.156:1  INERT (unchanged)
+
+    reading: #1e6166 on #d8f4f7  = 6.156:1 (needs 4.5)  PASS
+             --bs-alert-color=#24757c  --bs-alert-bg=#d8f4f7  decoration=none  weight=700 (text around it: 400)
+    colour rules matched, in cascade order (LAST WINS):
+       [user-agent] a:-webkit-any-link
+              color: -webkit-link
+       [regular] a
+              color: var(--bs-link-color); var(--bs-link-color)
+       [regular] .alert-info .alert-link
+              color: #1e6166; rgb(30, 97, 102)
+
+=== dark-ar  (/setting)
+    state:   store=1 cust_darklayout=on SITE_RTL=on users.language=ar (merchant@example.test, type=admin, current_store=1)
+    premise: ok (data-ss-theme=dark, dir=rtl, debugbar roots=0, .dash-content=1)
+    A  undo arm, no !important            (0,4,3)  ->  #24757c   4.655:1  WINS, PASS
+    B  undo arm, WITH !important          (0,4,3)  ->  #24757c   4.655:1  WINS, PASS
+    C  undo arm matching the exclusions   (0,10,3)  ->  #24757c   4.655:1  WINS, PASS
+
+    reading: #1e6166 on #d8f4f7  = 6.156:1 (needs 4.5)  PASS
+             --bs-alert-color=#24757c  --bs-alert-bg=#d8f4f7  decoration=none  weight=700 (text around it: 400)
+    colour rules matched, in cascade order (LAST WINS):
+       [user-agent] a:-webkit-any-link
+              color: -webkit-link
+       [regular] a
+              color: var(--bs-link-color); var(--bs-link-color)
+       [regular] .alert-info .alert-link
+              color: #1e6166; rgb(30, 97, 102)
+
+=== light-ar  (/setting)
+    state:   store=1 cust_darklayout=off SITE_RTL=on users.language=ar (merchant@example.test, type=admin, current_store=1)
+    premise: ok (data-ss-theme=null, dir=rtl, debugbar roots=0, .dash-content=1)
+    A  undo arm, no !important            (0,4,3)  ->  #1e6166   6.156:1  INERT (unchanged)
+    B  undo arm, WITH !important          (0,4,3)  ->  #1e6166   6.156:1  INERT (unchanged)
+    C  undo arm matching the exclusions   (0,10,3)  ->  #1e6166   6.156:1  INERT (unchanged)
+
+    reading: #1e6166 on #d8f4f7  = 6.156:1 (needs 4.5)  PASS
+             --bs-alert-color=#24757c  --bs-alert-bg=#d8f4f7  decoration=none  weight=700 (text around it: 400)
+    colour rules matched, in cascade order (LAST WINS):
+       [user-agent] a:-webkit-any-link
+              color: -webkit-link
+       [regular] a
+              color: var(--bs-link-color); var(--bs-link-color)
+       [regular] .alert-info .alert-link
+              color: #1e6166; rgb(30, 97, 102)
+
+================ SUMMARY ================
+dark-en   #1e6166 on #d8f4f7   6.156:1  PASS   winner: #1e6166; rgb(30, 97, 102)   <- .alert-info .alert-link
+light-en  #1e6166 on #d8f4f7   6.156:1  PASS   winner: #1e6166; rgb(30, 97, 102)   <- .alert-info .alert-link
+dark-ar   #1e6166 on #d8f4f7   6.156:1  PASS   winner: #1e6166; rgb(30, 97, 102)   <- .alert-info .alert-link
+light-ar  #1e6166 on #d8f4f7   6.156:1  PASS   winner: #1e6166; rgb(30, 97, 102)   <- .alert-info .alert-link
