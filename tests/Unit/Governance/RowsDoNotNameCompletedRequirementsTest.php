@@ -168,6 +168,17 @@ class RowsDoNotNameCompletedRequirementsTest extends TestCase
         'P04-P8-01' => ['P04-EV-01' => 'records it as closed — "is VERIFIED COMPLETE", and states what is owed instead of forwarding'],
 
         /*
+         * THE SHAPE THIS FILE'S OWN DOCBLOCK NAMES AS LEGITIMATE, arriving the day after it was
+         * written. `P04-EV-02`'s capture harness picks a `variant_product = 0` product on purpose,
+         * because the fixture's first product is a variant one and `product_cart` refuses it -- and
+         * the entry says so, routing variant SELECTION to the row that owns it. `P04-P1-04` is
+         * VERIFIED COMPLETE *and* its own `Gap` reads "variant SELECTION is still not exercised end
+         * to end by a driven journey", with a next action to exercise it when the P4-1 harness is
+         * built. Naming it is how the §2.1 capture says what it deliberately does NOT cover.
+         */
+        'P04-EV-02' => ['P04-P1-04' => 'routes a residual to the row that owns it — that row\'s own Gap records variant SELECTION as unexercised by any driven journey'],
+
+        /*
          * ROUTING A RESIDUAL TO THE ROW THAT OWNS IT. Both of these say the editor's HUMAN visual
          * acceptance is tracked on `P03-B-02`, and `P03-B-02`'s own `Gap` carries exactly that:
          * "Human visual acceptance of a merchant-facing redesign has not happened and is not
