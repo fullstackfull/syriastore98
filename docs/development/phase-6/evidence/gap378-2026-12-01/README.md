@@ -85,7 +85,10 @@ already at +0, so for them this change is **preventative**, not a repair.
 
 ## Ratchets
 
-- `tests/Unit/Ui/ScrollWrapperIsAPositioningContextTest` — 7 cases: the positioning context, that
+- `tests/Unit/Ui/ScrollWrapperIsAPositioningContextTest` — **6 cases, 15 assertions** (this read
+  "7 cases" in the first draft of this file, the commit message and two register rows — the **7** is
+  the mutation count, and the two figures sat one line apart, which is exactly how a duplicated
+  number goes wrong here): the positioning context, that
   the wrapper still scrolls, that the rejected `contain: paint` is not used, that the fix is **not**
   generalised onto `.table-responsive`, that this screen keeps the design system's wrapper on both
   tables, and the premise that the measured escapee is still there.
