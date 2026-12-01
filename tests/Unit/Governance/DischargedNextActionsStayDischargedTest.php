@@ -65,6 +65,11 @@ class DischargedNextActionsStayDischargedTest extends TestCase
             'artefact' => 'docs/development/phase-2/tools/render-performance-baseline-readme.cjs',
             'measured' => '12 screens / 0 skipped; readme gate 4 passed, 10 assertions',
         ],
+        'P02-XC-02' => [
+            'stale' => 'Capture the seven missing web slices',
+            'artefact' => 'docs/development/phase-2/tools/shoot-xc02-missing-slices.cjs',
+            'measured' => '40 images captured, 0 unmet premises',
+        ],
         'P04-P1-02' => [
             'stale' => 'Build the two-language cart+checkout harness',
             'artefact' => 'tests/Feature/Commerce/BilingualCartCheckoutHarnessTest.php',
