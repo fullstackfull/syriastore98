@@ -186,6 +186,35 @@ const MAX_TAB_PRESSES = Number(process.env.SS_SF_MAX_TABS || 420);
  */
 const ONLY = process.env.SS_SF_ONLY || '';
 const FREEZE_CAROUSEL = process.env.SS_SF_FREEZE_CAROUSEL === '1';
+/* DIAGNOSTIC ONLY. Adds the element's own `color`, the raw `outline` shorthand and the class list
+   to every weak-indicator finding, so a reader can tell a ring that took a TOKEN from a ring that
+   fell through to `currentColor`. It changes no classification and no total -- it only lengthens
+   the `detail` string of findings that are already being reported. */
+const EXPLAIN = process.env.SS_SF_EXPLAIN === '1' || process.env.SS_SF_EXPLAIN === '2';
+const EXPLAIN_CASCADE = process.env.SS_SF_EXPLAIN === '2';
+/* NEGATIVE CONTROL for the settle: with this set the harness reads the computed style in the same
+   tick as the Tab press, which is what every figure published before 2026-12-01 did. It must
+   reproduce the old numbers; if it does not, the settle is not what changed them. */
+const NO_SETTLE = process.env.SS_SF_NO_SETTLE === '1';
+/* NEGATIVE CONTROL for the column rule: the vertical-only test every figure before 2026-12-01
+   used. It must reproduce the old order-inversion total exactly. */
+const NO_COLUMNS = process.env.SS_SF_NO_COLUMNS === '1';
+/* POSITIVE CONTROL for the column rule: injects a reversal INSIDE one column, which the rule must
+   still report. A rule that only ever removes findings is indistinguishable from an exclusion. */
+const ORDER_SELFTEST = process.env.SS_SF_ORDER_SELFTEST === '1';
+/* POSITIVE CONTROL for the replaced-node split: makes one enumerated, visible, STILL-PRESENT
+   control unreachable by Tab after stamping. It must stay in UNREACHED and must not be excused. */
+const TRAP = process.env.SS_SF_TRAP === '1';
+/* NEGATIVE CONTROL for the viewport-fixed rule: treats a fixed overlay as an in-flow element, which
+   is what every figure before 2026-12-01 did. It must reproduce the 6 Arabic-only findings. */
+const NO_FIXED = process.env.SS_SF_NO_FIXED === '1';
+/* NEGATIVE CONTROL for the end-state re-test: reports an unreached stop as a finding without asking
+   whether it was still a keyboard stop when the walk ended. EVERY RULE IN THIS INSTRUMENT GETS ONE,
+   and this one was added because the full negative control read `unreached=0` on a run where the
+   other three rules were off -- so the figure could not be attributed, and a rule with no negative
+   control is indistinguishable from the instrument getting quieter. */
+const NO_ENDSTATE = process.env.SS_SF_NO_ENDSTATE === '1';
+const SETTLE_CAP_MS = Number(process.env.SS_SF_SETTLE_CAP || 1200);
 
 const APPEARANCES = [
     { name: 'light', colorScheme: 'light', attr: null },
@@ -467,12 +496,34 @@ window.__sfkb = (function () {
             parentBackdrop: e.parentElement ? backdrop(e.parentElement)
                 : getComputedStyle(document.body).backgroundColor,
             textDecoration: cs.textDecorationLine + ' ' + cs.textDecorationThickness,
+            /* IS THIS ELEMENT IN THE PAGE'S FLOW AT ALL? A fixed or sticky overlay -- the floating
+               WhatsApp panel is the live case -- is positioned against the VIEWPORT, so its y has
+               no relation to the reading order of the document around it, and comparing the two is
+               a category error rather than a finding. Read from the element AND its ancestors,
+               because the control is a child of the positioned wrapper, not the wrapper itself. */
+            outOfFlow: (function () {
+                for (var n = e; n && n !== document.documentElement; n = n.parentElement) {
+                    var pos = getComputedStyle(n).position;
+
+                    if (pos === 'fixed' || pos === 'sticky') {
+                        return pos;
+                    }
+                }
+
+                return null;
+            })(),
         };
     }
 
     /* Every element the engine could stop on, stamped so identity across two passes is exact
        rather than matched on a selector that may not be unique. */
+    /* The NODES behind the stamps, so the caller can later ask whether a stop it never reached is
+       still in the document. See stampPresence(). */
+    var STAMPED = [];
+
     function stampTabbables() {
+        STAMPED = [];
+
         var selector = 'a[href], area[href], button, input, select, textarea, summary,'
             + ' iframe, object, embed, audio[controls], video[controls],'
             + ' [contenteditable], [tabindex]';
@@ -504,6 +555,7 @@ window.__sfkb = (function () {
             }
 
             e.setAttribute(STAMP, String(n));
+            STAMPED[n] = e;
             out.push(describe(e));
             n++;
         });
@@ -597,6 +649,246 @@ window.__sfkb = (function () {
         return document.activeElement === stop ? (stop.getAttribute(STAMP) || stop.id || '?') : null;
     }
 
+    /* DIAGNOSTIC ONLY (SS_SF_EXPLAIN=2). Every author rule in the document that MATCHES the
+       focused element and declares an outline longhand, in sheet order, with the sheet it came
+       from. This answers "which rule painted this ring", which a computed style cannot: the
+       computed value is the winner with no provenance, and the three times this instrument has
+       been wrong it was because a value was attributed to the rule somebody expected rather than
+       the rule that set it. Walks document.styleSheets, so a cross-origin sheet (there are none:
+       every off-origin request is aborted) is skipped and SAID to be skipped. Classifies nothing
+       and counts nothing. */
+    function explainOutline() {
+        var el = document.activeElement;
+
+        if (!el) {
+            return null;
+        }
+
+        var hits = [];
+        var skipped = [];
+        var seenWithOutline = [];
+        var rawOutlineText = [];
+
+        function walk(rules, where) {
+            if (!rules) {
+                return;
+            }
+            Array.prototype.slice.call(rules).forEach(function (rule) {
+                /* NO EARLY RETURN AFTER RECURSING, AND A LENGTH CHECK RATHER THAN A TRUTHINESS
+                   ONE. Chromium gives EVERY CSSStyleRule a cssRules list (CSS nesting), empty for
+                   a flat rule but TRUTHY -- so recursing on truthiness and returning recursed
+                   into nothing and skipped the rule's own declarations for all 3,200 rules in the
+                   document. The probe reported "0 outline rules" on a page that loads a five-rule
+                   focus stylesheet, which is why this function has a positive control. */
+                if (rule.cssRules && rule.cssRules.length) {
+                    walk(rule.cssRules, where + ' @' + String(rule.conditionText || rule.media || rule.name || ''));
+                }
+                if (!rule.selectorText || !rule.style) {
+                    return;
+                }
+
+                /* READ cssText, NOT getPropertyValue. A shorthand whose value contains var() is
+                   stored as a pending-substitution value: Chromium returns the empty string for
+                   BOTH the shorthand and its longhands, so a getPropertyValue probe reported
+                   "0 of 17 stops matched an author outline rule" on a page whose focus layer is
+                   five rules of exactly that shape. cssText always carries the declared text. */
+                var body = String(rule.cssText || '');
+
+                if (body.indexOf('outline') !== -1) {
+                    rawOutlineText.push(where + ' >>> ' + body.slice(0, 160));
+                }
+                var decls = body.slice(body.indexOf('{') + 1).split(';')
+                    .map(function (d) { return d.trim(); })
+                    .filter(function (d) { return /^outline(-|\s*:)/.test(d); });
+
+                if (decls.length === 0) {
+                    return;
+                }
+
+                var declared = decls;
+
+                seenWithOutline.push(where + ' {' + rule.selectorText.slice(0, 80) + '}');
+
+                var matched = false;
+                try {
+                    matched = el.matches(rule.selectorText);
+                } catch (e) {
+                    /* :focus-visible inside a selector list is fine; an unsupported pseudo is not.
+                       Try each comma part so one bad part does not discard a matching one. */
+                    matched = rule.selectorText.split(',').some(function (part) {
+                        try {
+                            return el.matches(part.trim());
+                        } catch (e2) {
+                            return false;
+                        }
+                    });
+                }
+
+                if (matched) {
+                    hits.push(where + '  {' + rule.selectorText + '}  ' + declared.join('; '));
+                }
+            });
+        }
+
+        Array.prototype.slice.call(document.styleSheets).forEach(function (sheet) {
+            try {
+                walk(sheet.cssRules, (sheet.href || 'inline <style>').replace(/^https?:\/\/[^/]+/, ''));
+            } catch (e) {
+                skipped.push((sheet.href || 'inline <style>') + ' -- ' + String(e && e.name));
+            }
+        });
+
+        var inventory = Array.prototype.slice.call(document.styleSheets).map(function (sheet) {
+            var n = '?';
+            try {
+                n = sheet.cssRules ? sheet.cssRules.length : 0;
+            } catch (e) {
+                n = 'THREW';
+            }
+
+            return (sheet.href || 'inline <style>').replace(/^https?:\/\/[^/]+/, '') + '=' + n;
+        });
+
+        return { hits: hits, seenWithOutline: seenWithOutline, rawOutlineText: rawOutlineText,
+                 skippedSheets: skipped, inventory: inventory,
+                 adopted: (document.adoptedStyleSheets || []).length,
+                 /* The three non-stylesheet places an outline can come from, so "no author rule"
+                    cannot be mistaken for "nothing set it". */
+                 inlineStyle: el.getAttribute('style') || '',
+                 focusVisible: (function () {
+                     try { return el.matches(':focus-visible'); } catch (e) { return 'THREW'; }
+                 })(),
+                 focus: (function () {
+                     try { return el.matches(':focus'); } catch (e) { return 'THREW'; }
+                 })(),
+                 /* WHAT THE DECLARATION ACTUALLY SUBSTITUTES. A custom property that is DEFINED
+                    but resolves to the guaranteed-invalid value does NOT take the var() fallback:
+                    the whole shorthand becomes invalid at computed-value time. So the three token
+                    values, read on the element, are the only way to tell a token that is missing
+                    from one that is present and broken. */
+                 tokens: ['--ss-focus-width', '--ss-focus-ring', '--ss-focus-offset',
+                     '--ss-cyan-400', '--ss-blue-500'].map(function (t) {
+                         return t + '=[' + getComputedStyle(el).getPropertyValue(t) + ']';
+                     }).join(' '),
+                 forcedColors: window.matchMedia('(forced-colors: active)').matches,
+                 prefersDark: window.matchMedia('(prefers-color-scheme: dark)').matches,
+                 ssTheme: document.documentElement.getAttribute('data-ss-theme') };
+    }
+
+    /*
+     * IS A STOP THAT TAB NEVER REACHED STILL IN THE DOCUMENT?
+     * =============================================================================================
+     *
+     * UNREACHED means "enumerated as a visible keyboard stop and never focused", and that is TWO
+     * different facts wearing one label. Measured on greentic home, every run and both appearances:
+     * exactly one stamp is never reached AND exactly one stop lands on an element the enumeration
+     * never stamped. One lost stamp plus one unstamped stop is not a keyboard trap -- it is a
+     * REPLACED NODE. Swiper loop mode duplicates slides and its observer re-renders on init and on
+     * resize, so the node carrying the stamp attribute ceases to exist and a fresh one takes its
+     * place in the tab order.
+     *
+     * The previous pass sized the remedy ("an identity scheme that survives re-creation") and did
+     * not build it, on the grounds that it was 1 finding of 646. It is built here, and NOT as a
+     * WeakMap keyed on the node -- which would not have worked, because a re-created node is a
+     * DIFFERENT node and a map keyed on identity cannot follow it. What distinguishes the two facts
+     * is whether the ORIGINAL node is still in the document:
+     *
+     *   still in the document, never focused  ->  a real keyboard defect. Stays in UNREACHED.
+     *   gone from the document                ->  it was removed while the walk was running, so
+     *                                             Tab could not reach what no longer exists.
+     *                                             Counted and printed separately, never as zero.
+     *
+     * This cannot swallow a trap: a control that is present and unreachable is exactly the case
+     * that keeps its finding, and SS_SF_TRAP=1 injects one to prove it.
+     */
+    function stampPresence(stamps) {
+        return stamps.map(function (stamp) {
+            var node = STAMPED[Number(stamp)];
+
+            if (!node) {
+                return { stamp: stamp, known: false, present: null, replaced: null };
+            }
+
+            var present = document.contains(node);
+            /* If it is gone, is something LIKE it there now? Same tag, same class list, same
+               accessible-name attribute -- the signature of a re-render rather than a removal.
+               Reported, not used to excuse anything: either way the node the walk enumerated is
+               not in the document. */
+            var replaced = null;
+
+            if (!present) {
+                var sel = node.tagName.toLowerCase()
+                    + (node.className && typeof node.className === 'string'
+                        ? '.' + node.className.trim().split(/\s+/).filter(Boolean)
+                            .map(function (c) { return CSS.escape(c); }).join('.')
+                        : '');
+
+                try {
+                    replaced = document.querySelectorAll(sel).length;
+                } catch (e) {
+                    replaced = null;
+                }
+            }
+
+            /* AND IF IT IS STILL THERE, WHY DID TAB NOT REACH IT? Read NOW, at the end of the
+               walk, not at enumeration time -- the whole point is that something changed in
+               between. Every attribute the enumeration itself tests is re-read, so a node that
+               has since been hidden, disabled, taken out of the tab order or put inside an
+               aria-hidden subtree says so instead of being reported as an unexplained defect. */
+            var now = null;
+
+            if (present) {
+                var cs = getComputedStyle(node);
+                var r = node.getBoundingClientRect();
+
+                now = {
+                    display: cs.display,
+                    visibility: cs.visibility,
+                    tabindex: node.getAttribute('tabindex'),
+                    ariaHidden: node.closest('[aria-hidden="true"]') ? 'in an aria-hidden subtree' : null,
+                    inert: node.closest('[inert]') ? 'in an inert subtree' : null,
+                    disabled: !!node.disabled,
+                    size: Math.round(r.width) + 'x' + Math.round(r.height),
+                    classesNow: String(node.className || '').slice(0, 80),
+                };
+            }
+
+            return {
+                stamp: stamp,
+                known: true,
+                present: present,
+                replaced: replaced,
+                now: now,
+                tag: node.tagName.toLowerCase(),
+                cls: String(node.className || '').slice(0, 60),
+            };
+        });
+    }
+
+    /*
+     * POSITIVE CONTROL for the unreached split, and the FIRST version of it was wrong in a way
+     * worth keeping in the record: it set tabindex="-1" on a stamped link. That is not a keyboard
+     * trap -- it is a control LEAVING the tab order, which is the very thing the end-state test
+     * below is meant to excuse, so the control and the rule tested the same case from opposite
+     * sides and one of them had to be wrong.
+     *
+     * What this injects instead is a control that stays VISIBLE, stays in the tab order, passes
+     * every test the enumeration applies, and still cannot be focused: it blurs itself on focus.
+     * Tab reaches it and focus bounces straight off, so the walk never records it. That is a real
+     * defect shape, and if the end-state excuse ever grows wide enough to swallow it, this control
+     * says so.
+     */
+    function injectFocusTrap() {
+        var a = document.createElement('a');
+        a.href = '#ss-unreached-selftest';
+        a.setAttribute('tabindex', '0');
+        a.textContent = 'unreached self-test: tabbable, visible, and blurs itself on focus';
+        a.addEventListener('focus', function () { a.blur(); });
+        (document.querySelector('main') || document.body).prepend(a);
+
+        return 'injected';
+    }
+
     /* Which radio group, if any, holds focus right now, and which member. */
     function activeRadioMember() {
         var el = document.activeElement;
@@ -613,6 +905,9 @@ window.__sfkb = (function () {
         activeRadioMember: activeRadioMember,
         stampTabbables: stampTabbables,
         activeDescription: activeDescription,
+        explainOutline: explainOutline,
+        stampPresence: stampPresence,
+        injectFocusTrap: injectFocusTrap,
         injectedRuleCount: injectedRuleCount,
         clickOnlyControls: clickOnlyControls,
         dir: function () {
@@ -708,7 +1003,12 @@ function transitionSettleMs(desc) {
         worst = Math.max(worst, (seconds + Math.max(delay, 0)) * 1000);
     });
 
-    return worst > 0 ? Math.min(Math.ceil(worst) + 32, 400) : 0;
+    /* THE CAP MUST NOT SIT BELOW WHAT THE PAGE DECLARES. It was 400ms, and stylique's
+       `.btn-primary` declares `transition: all 0.5s`, so every ring on that control was read
+       mid-flight no matter how good the condition above it was. 1200ms is above every duration
+       in the three themes (the longest measured is 0.5s) and still bounds a page whose CSS
+       declares a pathological one; `SS_SF_SETTLE_CAP` moves it for a one-off re-measurement. */
+    return worst > 0 ? Math.min(Math.ceil(worst) + 32, SETTLE_CAP_MS) : 0;
 }
 
 function indicatorColour(after) {
@@ -762,6 +1062,11 @@ function indicatorColour(after) {
  */
 function orderInversions(sequence, direction) {
     const inversions = [];
+    /* Conformant, counted and printed separately -- never folded into the findings line. The same
+       discipline as the roving radio groups: a stop excused by a measurement is still shown. */
+    const columnAdvances = [];
+    /* Transitions where one end is viewport-fixed, so the geometric test does not apply. */
+    const outOfFlowStops = [];
 
     for (let i = 1; i < sequence.length; i++) {
         const prev = sequence[i - 1];
@@ -785,12 +1090,104 @@ function orderInversions(sequence, direction) {
 
         if (!sameRow) {
             if (cur.top + cur.height <= prev.top) {
-                inversions.push({
-                    kind: 'row',
-                    from: prev,
-                    to: cur,
-                    detail: `tab moved UP the page, from y=${prev.top} to y=${cur.top}`,
-                });
+                /*
+                 * =========================================================================
+                 *  A MOVE UP THE PAGE IS ONLY AN INVERSION WITHIN ONE COLUMN, AND THIS
+                 *  INSTRUMENT HAD NO NOTION OF A COLUMN. 56 OF 80 FINDINGS WERE ONE GRID.
+                 * =========================================================================
+                 *
+                 * The footer of greentic and techzonix is
+                 * `grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4`, and at the 1440px
+                 * viewport this harness drives, it is FOUR COLUMNS. The social links are
+                 * the last stop in column 1; the phone link is near the top of column 4.
+                 * Tab therefore goes from y=701 to y=648 -- up the page by 53px -- and that
+                 * is CORRECT reading order for a multi-column grid: you finish a column and
+                 * start the next one at its top. A checker with only a vertical axis calls
+                 * every multi-column layout broken, and this one did, on every page with a
+                 * footer, in both directions. It then dispositioned the result as "a layout
+                 * decision: the footer column order", which would have sent somebody to
+                 * re-order a correct footer.
+                 *
+                 * SO THE TEST IS NOW "SAME COLUMN, OR A BACKWARD COLUMN", AND IT IS A
+                 * MEASUREMENT RATHER THAN AN EXCLUSION. Two rects are in one column when
+                 * their horizontal extents OVERLAP; the next column is the one further
+                 * along the reading axis, which inverts with direction -- rightward in LTR,
+                 * leftward in RTL. A move up INSIDE a column is still reported. A move up
+                 * into a column that is BEHIND the current one is still reported, which is
+                 * the genuine defect this rule must not swallow: that is focus going
+                 * backwards, and it reads identically to the footer case on the vertical
+                 * axis alone.
+                 *
+                 * `SS_SF_NO_COLUMNS=1` restores the vertical-only rule, which must
+                 * reproduce the old figure exactly, and `SS_SF_ORDER_SELFTEST=1` injects a
+                 * same-column reversal that must still be caught.
+                 */
+                const horizontalOverlap = Math.min(prev.right, cur.right)
+                    - Math.max(prev.left, cur.left);
+                const forwardColumn = direction === 'rtl'
+                    ? cur.right <= prev.left + 2
+                    : cur.left + 2 >= prev.right;
+                const where = `from y=${prev.top} to y=${cur.top}`
+                    + ` (x ${prev.left}..${prev.right} -> ${cur.left}..${cur.right})`;
+
+                /*
+                 * A `position: fixed` ELEMENT IS NOT IN THE DOCUMENT'S READING ORDER AT ALL, AND
+                 * THAT IS THE LAST 6 OF THE 80.
+                 *
+                 * Measured: all six are the floating WhatsApp panel's close control at
+                 * `x 1412..1428` on a 1440px viewport -- pinned to the viewport's right edge by the
+                 * widget's own inline `position: fixed`. It is the last thing in the body, so it is
+                 * the last tab stop, which is correct. Its x and y are relative to the VIEWPORT, so
+                 * comparing them with an in-flow footer link measures nothing: the same jump reads
+                 * as a column ADVANCE on the 6 English pages and as an inversion on the 6 Arabic
+                 * ones, purely because the reading axis flips while the widget does not move. A
+                 * figure that changes sign with the page direction while the markup is identical is
+                 * the instrument, not the page.
+                 *
+                 * `fixed` ONLY, NEVER `sticky`. A sticky header IS in flow -- it scrolls with the
+                 * content until it pins -- and its controls are part of reading order, so excusing
+                 * sticky would hide a real focus-order defect in exactly the component most likely
+                 * to have one. `SS_SF_NO_FIXED=1` restores the old behaviour and must reproduce 6.
+                 *
+                 * WHAT THIS DOES NOT SETTLE, and it is named rather than quietly fixed: the widget
+                 * sits on the RIGHT in a right-to-left page, where the leading edge is the right
+                 * and a floating action button conventionally sits on the leading side. That is a
+                 * visual-design question about a vendored third-party widget, not a keyboard one,
+                 * and nothing here changes it.
+                 */
+                const fixedEnd = !NO_FIXED && (prev.outOfFlow === 'fixed' || cur.outOfFlow === 'fixed')
+                    ? (cur.outOfFlow === 'fixed' ? 'the TARGET' : 'the SOURCE')
+                    : null;
+
+                if (fixedEnd !== null) {
+                    outOfFlowStops.push({
+                        from: prev,
+                        to: cur,
+                        detail: `${fixedEnd} of this transition is \`position: fixed\`, so its box is`
+                            + ' placed against the VIEWPORT and has no position in the document\'s'
+                            + ` reading order — ${where}`,
+                    });
+                } else if (NO_COLUMNS || horizontalOverlap > 0 || !forwardColumn) {
+                    inversions.push({
+                        kind: 'row',
+                        from: prev,
+                        to: cur,
+                        detail: `tab moved UP the page, ${where}`
+                            + (NO_COLUMNS ? '' : horizontalOverlap > 0
+                                ? ' — SAME COLUMN (the two boxes overlap horizontally), so this is'
+                                    + ' focus going backwards up one column'
+                                : ' — and into a column BEHIND the current one on the reading axis,'
+                                    + ' so it is not a column advance'),
+                    });
+                } else {
+                    columnAdvances.push({
+                        from: prev,
+                        to: cur,
+                        detail: `column advance, ${where} — the boxes do not overlap`
+                            + ' horizontally and the move is forward on the reading axis, which is'
+                            + ' what finishing one grid column and starting the next looks like',
+                    });
+                }
             }
 
             continue;   // a genuine move to a later row
@@ -817,6 +1214,9 @@ function orderInversions(sequence, direction) {
             });
         }
     }
+
+    inversions.columnAdvances = columnAdvances;
+    inversions.outOfFlowStops = outOfFlowStops;
 
     return inversions;
 }
@@ -873,6 +1273,11 @@ async function main() {
     /* How many focus stops looked indicator-less on the first read and had a visible ring once
        their own transition had landed. Printed, never hidden: see the settle step's comment. */
     let settleRescued = 0;
+    /* How many stops ALREADY showed a visible indicator on the first read and showed a DIFFERENT
+       one once their own transition had landed. This is the category the first correction could
+       not see, and it is counted separately from `settleRescued` so neither figure can absorb the
+       other. */
+    let settleRecoloured = 0;
     const findings = {
         noIndicator: [], weakIndicator: [], offscreenFocus: [], nameless: [],
         clickOnly: [], order: [], unreached: [],
@@ -881,6 +1286,18 @@ async function main() {
            group. Not added to the failure sum, and printed with its own heading so the figure
            cannot be mistaken for zero defects. */
         rovingRadioConformant: [],
+        /* CONFORMANT, same discipline: a move UP the page that is a grid COLUMN ADVANCE. Counted
+           and printed with its own heading, kept out of the FINDINGS line and the exit sum. */
+        columnAdvanceConformant: [],
+        /* CONFORMANT: an enumerated stop whose node had left the document by the end of the walk.
+           Tab cannot reach what no longer exists. Counted and printed, never silently dropped. */
+        replacedNodeConformant: [],
+        /* CONFORMANT: an enumerated stop that was still in the document but had stopped being a
+           keyboard stop by the end of the walk, by one of the enumeration's OWN tests. */
+        leftTabOrderConformant: [],
+        /* CONFORMANT: a transition with a viewport-fixed end, where the geometric reading-order
+           test does not apply because the box is not placed against the document. */
+        viewportFixedConformant: [],
     };
     const perPage = [];
 
@@ -989,6 +1406,28 @@ async function main() {
                read as clean: a transparent outline everywhere (Tailwind's own `outline-none`, which
                is a 2.4.7 failure that LOOKS like a declared ring), and a div that responds to a
                click and to nothing else. */
+            /* POSITIVE CONTROL FOR THE COLUMN RULE, injected before the walk. Two links stacked
+               in ONE column with their DOM order reversed against their visual order: the second
+               in the DOM is painted ABOVE the first, so Tab must move up the page inside a single
+               column. The column rule must still report it. Without this control, "the column rule
+               removed 56 findings" and "the column rule stopped reporting row inversions" are the
+               same output. */
+            if (ORDER_SELFTEST) {
+                await page.evaluate(`(function () {
+                    var box = document.createElement('div');
+                    box.style.cssText = 'display:flex;flex-direction:column-reverse;width:200px';
+                    var a = document.createElement('a');
+                    a.href = '#ss-order-selftest-first';
+                    a.textContent = 'order self-test FIRST in DOM, painted BELOW';
+                    var b = document.createElement('a');
+                    b.href = '#ss-order-selftest-second';
+                    b.textContent = 'order self-test SECOND in DOM, painted ABOVE';
+                    box.appendChild(a);
+                    box.appendChild(b);
+                    (document.querySelector('main') || document.body).prepend(box);
+                })()`);
+            }
+
             if (selfTest) {
                 /* THE CONTROL HAS TO BEAT THE FOCUS LAYER, AND THE FIRST VERSION DID NOT.
                    It used `*:focus-visible` with `!important` — specificity (0,1,0) — against
@@ -1020,8 +1459,19 @@ async function main() {
             }
 
             /* ------------------------------------------------- A/B: enumerate, then Tab through */
+            /* POSITIVE CONTROL, injected BEFORE the enumeration so it is stamped like any other
+               stop: a visible, tabbable link that blurs itself on focus. It must be reported as
+               UNREACHED and must not be excused by either of the two measurements below. */
+            if (TRAP) {
+                await page.evaluate('window.__sfkb.injectFocusTrap()');
+                console.log(`  TRAP ${label}: a tabbable, visible, self-blurring link was injected; `
+                    + 'it must be reported as UNREACHED');
+            }
+
             const before = await page.evaluate('window.__sfkb.stampTabbables()');
             const byStamp = new Map(before.map((d) => [d.stamp, d]));
+
+
 
             checks++;
 
@@ -1087,7 +1537,55 @@ async function main() {
                    therefore rescued the 16 findings on one control (whose outline property is
                    absent mid-transition) and left the 32 on another (whose outline is present and
                    transparent) exactly where they were -- a half-fix that read as a result. */
-                if (settleFor > 0 && (!firstRead || firstRead.invisible)) {
+                /*
+                 * ================================================================================
+                 *  AND THE CONDITION WAS STILL WRONG: A VISIBLE MID-TRANSITION COLOUR IS STILL A
+                 *  MID-TRANSITION COLOUR. CORRECTED 2026-12-01, SECOND PASS.
+                 * ================================================================================
+                 *
+                 * The version above re-read only when the first read showed NO visible indicator,
+                 * because the artefact it was chasing animated from `outline-none`'s transparent.
+                 * That is one of three ways the artefact presents, and the third one reads as a
+                 * perfectly ordinary opaque colour -- so the settle never fired and the figure it
+                 * produced (`weak-indicator = 152`) was a census of RING START COLOURS.
+                 *
+                 * MEASURED on `storefront-cart-stylique-en`, dark, button "Search", one press,
+                 * three reads of the same element:
+                 *
+                 *   unfocused              outline: none   3px  rgb(11, 18, 31)    offset 0
+                 *   immediately after Tab  outline: solid  3px  rgb(11, 18, 31)    offset 0
+                 *   600 ms later           outline: solid  2px  rgb(104, 203, 225) offset 2px
+                 *
+                 * `outline-style` is a DISCRETE property, so it flips to `solid` in the same tick;
+                 * `outline-width`, `outline-color` and `outline-offset` are animatable, and
+                 * stylique's `.btn-primary` carries `transition: all 0.5s`. The same-tick read
+                 * therefore sees the style of the focused state with the WIDTH, COLOUR AND OFFSET
+                 * of the unfocused one -- `outline-width: medium` (3px), `outline-color:
+                 * currentcolor` and `outline-offset: 0`, the initial values, which is why the ring
+                 * read as the element's own text colour and measured 1.32:1 against the page.
+                 * rgb(104, 203, 225) is --ss-cyan-400, 8.27:1 on that surface: the design system's
+                 * dark ring, landing exactly as declared.
+                 *
+                 * TWO CHANGES, AND THE SECOND ONE IS WHY THE FIRST WAS NOT ENOUGH ON ITS OWN:
+                 *
+                 *   - the re-read now fires for ANY stop whose own transition can carry an
+                 *     indicator, not only one that looks blank;
+                 *   - the bound was `min(duration + 32ms, 400)`, and stylique DECLARES 0.5s, so
+                 *     the cap sat BELOW the element's own transition. A cap that truncates the
+                 *     thing it is waiting for cannot be rescued by a better condition.
+                 *
+                 * THIS IS NO LONGER STRICTLY ONE-SIDED AND THE COMMENT SAYS SO RATHER THAN
+                 * IMPLYING OTHERWISE. The earlier settle could only ever remove a finding. This
+                 * one replaces the measured colour, so it can move a ratio in either direction --
+                 * which is correct, because the landed colour is the one the shopper sees and the
+                 * same-tick colour is an artefact of the instrument. A ring that is visible at
+                 * t=0 and GONE once the transition lands is a real defect, and this re-read is
+                 * what would catch it; the old condition would have skipped that stop entirely.
+                 * Both halves are counted and printed on their own lines, and the controls are
+                 * `SS_SF_SELFTEST=1` (rings really killed -- must still report) and
+                 * `SS_SF_NO_SETTLE=1` (the old same-tick read -- must reproduce the old figures).
+                 */
+                if (settleFor > 0 && !NO_SETTLE) {
                     await page.waitForTimeout(settleFor);
 
                     const settled = await page.evaluate('window.__sfkb.activeDescription()');
@@ -1095,8 +1593,10 @@ async function main() {
                     if (settled && settled.stamp === active.stamp) {
                         const after = indicatorColour(settled);
 
-                        if (after && !after.invisible) {
+                        if ((!firstRead || firstRead.invisible) && after && !after.invisible) {
                             settleRescued++;
+                        } else if (firstRead && !firstRead.invisible && settled.outline !== active.outline) {
+                            settleRecoloured++;
                         }
 
                         active = settled;
@@ -1107,6 +1607,13 @@ async function main() {
                 }
                 if (active.stamp !== null) {
                     seen.add(active.stamp);
+                }
+
+                /* DIAGNOSTIC ONLY. Provenance for the ring, attached while this element still
+                   holds focus -- the B block below reads recorded states, by which time it does
+                   not. Costs one evaluate per stop, so it is behind the knob. */
+                if (EXPLAIN_CASCADE) {
+                    active.cascade = await page.evaluate('window.__sfkb.explainOutline()');
                 }
 
                 sequence.push(active);
@@ -1120,6 +1627,21 @@ async function main() {
                     + `${before.length} tabbable elements, so the walk is broken`);
                 await context.close();
                 continue;
+            }
+
+            /* DIAGNOSTIC POSITIVE CONTROL for the cascade probe. A probe that reports "no author
+               rule paints this ring" is indistinguishable from a probe that cannot read rules at
+               all, and that is the exact shape of error this lane has already paid for once. So
+               when the knob is on, say how many of THIS page's stops had at least one matching
+               outline rule, and show one of them. A zero here means the probe is broken, not that
+               the page has no focus CSS. */
+            if (EXPLAIN_CASCADE) {
+                const withRules = sequence.filter((d) => d.cascade && d.cascade.hits.length > 0);
+                const sample = withRules.length ? withRules[0] : null;
+
+                console.log(`  PROBE CONTROL ${label}: ${withRules.length} of ${sequence.length} `
+                    + 'stops matched >= 1 author outline rule'
+                    + (sample ? `\n    e.g. ${short(sample)} -> ${sample.cascade.hits[0]}` : ''));
             }
 
             /* B — focus visibility, per stop, against its own composited backdrop. */
@@ -1203,7 +1725,29 @@ async function main() {
                         detail: `${colour.kind} offset ${colour.offset} drawn on the ${colour.drawnOn}: `
                             + `ring ${colour.colour.slice(0, 3).join(',')} on ${surface} = ${ratio.toFixed(2)}:1`
                             + ` (against the ${colour.drawnOn === 'parent' ? 'element' : 'parent'}`
-                            + ` it would read ${otherRatio.toFixed(2)}:1)`,
+                            + ` it would read ${otherRatio.toFixed(2)}:1)`
+                            + (EXPLAIN
+                                ? `\n        EXPLAIN outline="${after.outline}" color=${after.color}`
+                                    + ` bg=${after.background} cls="${after.cls}"`
+                                : '')
+                            + (EXPLAIN_CASCADE && after.cascade
+                                ? after.cascade.hits.map((h) => `\n          RULE ${h}`).join('')
+                                    + `\n          UNREADABLE ${after.cascade.skippedSheets.join(' | ') || 'none'}`
+                                    + `\n          RAW cssText CONTAINING "outline" (${after.cascade.rawOutlineText.length}): `
+                                    + after.cascade.rawOutlineText.slice(0, 6).join('\n            ')
+                                    + `\n          OUTLINE RULES IN DOCUMENT (${after.cascade.seenWithOutline.length}): `
+                                    + after.cascade.seenWithOutline.slice(0, 8).join(' ~ ')
+                                    + `\n          UNFOCUSED outline="${unfocused ? unfocused.outline : '?'}"`
+                                    + ` transition="${after.transition}"`
+                                    + `\n          TOKENS ${after.cascade.tokens}`
+                                    + `\n          ENV forced-colors=${after.cascade.forcedColors}`
+                                    + ` prefers-dark=${after.cascade.prefersDark}`
+                                    + ` data-ss-theme=${after.cascade.ssTheme}`
+                                    + `\n          STATE :focus=${after.cascade.focus}`
+                                    + ` :focus-visible=${after.cascade.focusVisible}`
+                                    + ` inline="${after.cascade.inlineStyle}"`
+                                    + ` adopted=${after.cascade.adopted}`
+                                : ''),
                     });
                 }
             }
@@ -1212,6 +1756,33 @@ async function main() {
             const inversions = orderInversions(sequence, dir);
 
             checks++;
+
+            /* THE PER-PAGE CAP IS SAID OUT LOUD WHEN IT BITES. It has never bitten -- the
+               per-page column sums to exactly the reported total, so no page has more than 6 --
+               but a silent cap is a censored figure waiting to happen, and this harness has
+               already produced one misreading from a cap nobody mentioned. */
+            if (inversions.length > 6) {
+                console.log(`  NOTE ${label}: ${inversions.length} inversions, only the first 6 `
+                    + 'are listed; the per-page table carries the real count');
+            }
+
+            for (const oof of (inversions.outOfFlowStops || []).slice(0, 4)) {
+                findings.viewportFixedConformant.push({
+                    label,
+                    detail: oof.detail,
+                    from: short(oof.from),
+                    to: short(oof.to),
+                });
+            }
+
+            for (const adv of (inversions.columnAdvances || []).slice(0, 4)) {
+                findings.columnAdvanceConformant.push({
+                    label,
+                    detail: adv.detail,
+                    from: short(adv.from),
+                    to: short(adv.to),
+                });
+            }
 
             for (const inv of inversions.slice(0, 6)) {
                 findings.order.push({
@@ -1291,8 +1862,133 @@ async function main() {
                 (conformant ? unreachedRoving : unreachedReal).push(u);
             }
 
-            for (const u of unreachedReal.slice(0, 6)) {
-                findings.unreached.push({ label, el: short(u) });
+            /*
+             * AND BEFORE ANY OF THESE IS CALLED A DEFECT: IS THE ELEMENT STILL IN THE DOCUMENT?
+             *
+             * "Enumerated as a visible stop and never focused" is two facts wearing one label. A
+             * node that was REPLACED while the walk ran -- Swiper's loop mode duplicates slides and
+             * its observer re-renders on init and resize -- cannot be reached by Tab because it no
+             * longer exists, and reporting that as a keyboard defect is the same class of error as
+             * reporting a radio-group member Tab correctly skips. The previous pass measured the
+             * arithmetic that says so (one lost stamp AND one unstamped stop, on greentic home,
+             * every run) and named the remedy without building it. It is built here.
+             *
+             * NOT A WEAKMAP, which is what "identity that survives re-creation" first suggests and
+             * which cannot work: a re-created node is a different node. The question that separates
+             * the two facts is `document.contains(originalNode)`, and an element that is PRESENT and
+             * unreachable keeps its finding -- `SS_SF_TRAP=1` injects exactly that case.
+             */
+            const presence = unreachedReal.length > 0
+                ? await page.evaluate('window.__sfkb.stampPresence('
+                    + JSON.stringify(unreachedReal.map((u) => u.stamp)) + ')')
+                : [];
+            const presenceByStamp = new Map(presence.map((pr) => [String(pr.stamp), pr]));
+            const unreachedPresent = [];
+            const unreachedGone = [];
+            const unreachedLeftTabOrder = [];
+
+            /* AND A SECOND MEASUREMENT, FOR THE SAME REASON AS THE FIRST. A node can still be in
+               the document and still not be a keyboard stop: `stampTabbables()` refuses
+               `tabindex="-1"`, a disabled control, an `aria-hidden` or `inert` subtree and anything
+               not rendered -- and it applies those tests BEFORE the walk. A rotating or
+               self-updating widget can fail one of them DURING it.
+               MEASURED on greentic home, both appearances, and with the autoplay control both
+               ways: the unreached `div "Next slide"` ends the walk as
+               `class="swiper-button-next swiper-button-disabled" tabindex="-1"`. Swiper's
+               `updateNavigation()` takes the arrow out of the tab order when the slider has no next
+               slide, and the enumeration ran before that pass. So Tab was right and the enumeration
+               was early -- the same shape as the closed language dropdown and the roving radios.
+               THIS ALSO REFUTES THE PREVIOUS PASS'S HYPOTHESIS rather than confirming it: it had
+               reasoned, from one lost stamp plus one unstamped stop, that the node was being
+               RE-CREATED, and sized a WeakMap identity scheme as the remedy. `replaced-nodes` is
+               **0** -- the node is right where it was. The same end-state read settles it. */
+            const ENUMERATION_TESTS = (now) => {
+                if (now.tabindex === '-1') {
+                    return 'tabindex="-1" at the end of the walk';
+                }
+                if (now.display === 'none' || now.visibility === 'hidden') {
+                    return `${now.display === 'none' ? 'display:none' : 'visibility:hidden'} at the end of the walk`;
+                }
+                if (now.disabled) {
+                    return 'disabled at the end of the walk';
+                }
+                if (now.ariaHidden) {
+                    return now.ariaHidden + ' at the end of the walk';
+                }
+                if (now.inert) {
+                    return now.inert + ' at the end of the walk';
+                }
+
+                return null;
+            };
+
+            for (const u of unreachedReal) {
+                const pr = presenceByStamp.get(String(u.stamp));
+
+                if (pr && pr.known && pr.present === false) {
+                    unreachedGone.push(u);
+
+                    continue;
+                }
+
+                const why = !NO_ENDSTATE && pr && pr.now ? ENUMERATION_TESTS(pr.now) : null;
+
+                if (why !== null) {
+                    unreachedLeftTabOrder.push({ u, why });
+
+                    continue;
+                }
+
+                unreachedPresent.push(u);
+            }
+
+            for (const { u, why } of unreachedLeftTabOrder.slice(0, 6)) {
+                const pr = presenceByStamp.get(String(u.stamp));
+
+                findings.leftTabOrderConformant.push({
+                    label,
+                    el: short(u),
+                    detail: `it was a keyboard stop when the page was enumerated and is ${why}`
+                        + ` — class="${pr.now.classesNow}" — so Tab did not skip a control, the`
+                        + ' control left the tab order while the walk was running. The enumeration'
+                        + ' applies exactly these tests; it just applies them earlier.',
+                });
+            }
+
+            for (const u of unreachedPresent.slice(0, 6)) {
+                const pr = presenceByStamp.get(String(u.stamp));
+                const now = pr && pr.now;
+
+                findings.unreached.push({
+                    label,
+                    el: short(u),
+                    note: 'still in the document after the walk, and Tab never focused it'
+                        + (now
+                            ? `; at the END of the walk: display=${now.display}`
+                                + ` visibility=${now.visibility} tabindex=${now.tabindex}`
+                                + ` size=${now.size}`
+                                + (now.ariaHidden ? ' ' + now.ariaHidden : '')
+                                + (now.inert ? ' ' + now.inert : '')
+                                + (now.disabled ? ' disabled' : '')
+                                + ` class="${now.classesNow}"`
+                            : ''),
+                });
+            }
+
+            for (const u of unreachedGone.slice(0, 6)) {
+                const pr = presenceByStamp.get(String(u.stamp));
+
+                findings.replacedNodeConformant.push({
+                    label,
+                    el: short(u),
+                    detail: 'the enumerated node is NO LONGER IN THE DOCUMENT after the walk'
+                        + (pr && pr.replaced !== null
+                            ? ', and ' + pr.replaced + ' element(s) matching its tag and classes '
+                                + 'are there now'
+                            : '')
+                        + ' — so Tab did not skip a control, the control was replaced while the '
+                        + 'walk was running',
+                });
             }
 
             for (const u of unreachedRoving.slice(0, 6)) {
@@ -1384,6 +2080,10 @@ async function main() {
         clickOnly: findings.clickOnly.length,
         unreached: findings.unreached.length,
         rovingRadio: findings.rovingRadioConformant.length,
+        columnAdvance: findings.columnAdvanceConformant.length,
+        replacedNode: findings.replacedNodeConformant.length,
+        leftTabOrder: findings.leftTabOrderConformant.length,
+        viewportFixed: findings.viewportFixedConformant.length,
     };
 
     for (const [name, list] of Object.entries(findings)) {
@@ -1394,8 +2094,16 @@ async function main() {
         /* The conformant bucket is NOT a finding list and must not read as one: the word
            "finding" in a heading is how a conformant reading becomes a defect in somebody's
            summary two documents later. */
-        console.log(name === 'rovingRadioConformant'
-            ? `\nROVING RADIO GROUP MEMBERS (CONFORMANT, arrow path measured) — ${list.length}, first 12:`
+        const CONFORMANT_HEADINGS = {
+            rovingRadioConformant: 'ROVING RADIO GROUP MEMBERS (CONFORMANT, arrow path measured)',
+            columnAdvanceConformant: 'GRID COLUMN ADVANCES (CONFORMANT, geometry measured)',
+            replacedNodeConformant: 'REPLACED NODES (CONFORMANT, document presence measured)',
+            leftTabOrderConformant: 'LEFT THE TAB ORDER DURING THE WALK (CONFORMANT, end state measured)',
+            viewportFixedConformant: 'VIEWPORT-FIXED ENDS (CONFORMANT, computed position measured)',
+        };
+
+        console.log(CONFORMANT_HEADINGS[name]
+            ? `\n${CONFORMANT_HEADINGS[name]} — ${list.length}, first 12:`
             : `\n${name.toUpperCase()} — ${list.length} finding(s), first 12:`);
 
         for (const f of list.slice(0, 12)) {
@@ -1425,7 +2133,11 @@ async function main() {
         const bySubject = new Map();
 
         for (const f of list) {
-            const key = f.el || '(no subject)';
+            /* AN ORDER FINDING HAS NO SINGLE SUBJECT, AND KEYING ON ONE REPORTED "80 (no subject)".
+               That is a tally that cannot be truncated into a wrong conclusion and also cannot be
+               read at all -- which is the same failure as the 12-line cap, reached from the other
+               side. An inversion IS the PAIR, so the pair is the subject. */
+            const key = f.el || (f.from ? `${f.from} -> ${f.to}` : '(no subject)');
             bySubject.set(key, (bySubject.get(key) || 0) + 1);
         }
 
@@ -1475,10 +2187,19 @@ async function main() {
     /* PRINTED ON ITS OWN LINE, NOT FOLDED INTO THE FIGURE ABOVE. These stops are conformant and
        are not defects, and they are also not nothing: if the arrow path ever stops working they
        move back into `unreached` and the line above grows. Both halves stay visible. */
-    console.log('CONFORMANT (not counted above)  roving-radio-group-members=' + totals.rovingRadio);
-    console.log('INSTRUMENT  focus stops re-read after their own transition landed, and found to '
-        + 'HAVE a ring: ' + settleRescued
+    console.log('CONFORMANT (not counted above)  roving-radio-group-members=' + totals.rovingRadio
+        + '  grid-column-advances=' + totals.columnAdvance
+        + '  replaced-nodes=' + totals.replacedNode
+        + '  left-the-tab-order=' + totals.leftTabOrder
+        + '  viewport-fixed-ends=' + totals.viewportFixed);
+    console.log('INSTRUMENT  settle: ' + (NO_SETTLE ? 'OFF (SS_SF_NO_SETTLE=1 -- same-tick read, '
+            + 'the pre-2026-12-01 instrument)' : 'on, cap ' + SETTLE_CAP_MS + 'ms'));
+    console.log('INSTRUMENT  focus stops that looked indicator-LESS on the first read and HAD a '
+        + 'ring once their own transition landed: ' + settleRescued
         + '  (these would have been reported as no-indicator by a same-tick read)');
+    console.log('INSTRUMENT  focus stops that already looked indicator-ED on the first read and '
+        + 'showed a DIFFERENT ring once it landed: ' + settleRecoloured
+        + '  (these were measured at their START colour by a same-tick read)');
 
     const total = failures + totals.noIndicator + totals.weak + totals.offscreenFocus
         + totals.nameless + totals.clickOnly + totals.unreached + totals.order;

@@ -1,5 +1,19 @@
 # `P03-A-04` — all 48 "missing focus indicators" were a same-tick read of a 300 ms transition
 
+> **SUPERSEDED THE SAME DAY, AND NOT BY A LITTLE.** Everything below is correct about the mechanism
+> it found and **wrong about the size of it**: the settle it introduced fires only when the first
+> read shows NO VISIBLE indicator, and the artefact has a **third** presentation that reads as an
+> ordinary opaque colour. Its `weak-indicator = 152` is therefore still a census of ring START
+> colours, and the per-element bound it describes (`capped at 400 ms`) sits **below** stylique's
+> declared `transition: all 0.5s`. Re-measured with the condition and the cap both corrected:
+> **weak-indicator 104**, `order-inversions` **0** (68 grid column advances, 12 viewport-fixed
+> ends) and `unreached` **0** (the Swiper arrow left the tab order during the walk). The four runs,
+> the negative control that reproduces 48 / 144 / 80 with every rule switched back off, and the
+> positive control for each rule are in
+> [`../p03-a04-instrument-truth-2026-12-01/`](../p03-a04-instrument-truth-2026-12-01/README.md).
+> The figures below are kept as written: they are what that run said.
+
+
 **Measured:** 2026-12-01 · **Branch:** `wk/store` · **Instrument:**
 `tests/Support/bin/check-storefront-keyboard-live.cjs` in real Chromium (Playwright), 84 pages,
 `SS_SF_FREEZE_CAROUSEL=1` declared.

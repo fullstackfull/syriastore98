@@ -39,7 +39,7 @@ omission."* The matrix records that Phase 03 failed it:
 > mode the owner's rule exists to prevent. … Phase 2.5 produced a BLOCKED-DISPOSITIONS document;
 > Phase 03 produced none.
 
-This is that document, in the Phase 2.5 shape. It carries **all 17**, not the nine the matrix could
+This is that document, in the Phase 2.5 shape. It carries **all 16**, not the nine the matrix could
 name.
 
 **IT TOUCHES THE MATRIX FOR EXACTLY ONE ROW — ITS OWN — AND NOT FOR ANY OTHER.** Phase 2.5's
@@ -72,13 +72,13 @@ either **owner decision**, **recommended (not yet decided)**, or **engineering, 
 
 ---
 
-## 1. The shape of the problem: 17 rows, five root causes
+## 1. The shape of the problem: 16 rows, five root causes
 
-The 17 rows are not 17 problems.
+The 16 rows are not 16 problems.
 
 | Group | Rows | What actually blocks it | Who can unblock it |
 |---|---|---|---|
-| **A** | 5 | nothing — engineering done or landing on this branch | an integrator, by merging and reconciling |
+| **A** | 4 | nothing — engineering done or landing on this branch | an integrator, by merging and reconciling |
 | **B** | 4 | content or judgement only a person can supply (legal text, contact details, native-Arabic review, human a11y review, visual acceptance) | **the owner** |
 | **C** | 6 | a product decision with no engineering blocker: the front door, the content-management path, the architectural deviation, SEO's receiving phase, the reorder UI's fate, the review rule | **the owner** |
 
@@ -93,13 +93,13 @@ content links to it"* is an **operator content action** that works today, not en
 | **D** | 1 | a live defect, open and named | an engineer |
 | **E** | 1 | a decision register that was never opened, which is the structural cause of several rows above | an integrator + the owner |
 
-**Groups B and C are 11 of the 17.** The honest headline of Phase 03's coverage is therefore not
+**Groups B and C are 11 of the 16.** The honest headline of Phase 03's coverage is therefore not
 "eleven things are unbuilt" — it is **eleven things are waiting on a person, and Phase 03 never put
 them in front of that person.** That is the real content of `P03-ACC-05`'s failure.
 
 ---
 
-## 2. Group A — engineering done or landing on this branch (5 rows)
+## 2. Group A — engineering done or landing on this branch (4 rows)
 
 Disposition: **merge, then reconcile the matrix.** No owner decision is needed for the engineering;
 `P03-A-02`'s visual acceptance is separate and sits in Group B.
@@ -319,6 +319,8 @@ labels go through the translator, because a label hard-coded in English is the g
 | **Disposition** | **ENGINEERING COMPLETE; the row's own `Gap` field is stale.** Recommend the integrator correct the field and promote. |
 | **Why** | The row is **internally inconsistent**: its `Actual behaviour` says *"KEYBOARD OPERATION IS NOW MEASURED (corrected 2026-11-30 — this clause was stale) over 60 pages"*, while its `Gap` field still says *"has no evidence of any kind on the storefront."* Both cannot be true. The measurement exists and this branch extends it from 60 to **84 pages**. |
 | **Residual** | The human a11y review is a separate owner item (Group B, `P03-D-07`) and is not the discharge of this requirement — which is what the row's `Next action` already says. |
+| **2026-12-01 — THE DEFECT SET IS NOW ONE OPEN OWNER DECISION AND NOTHING ELSE** | Re-measured over the same 84 pages with four instrument corrections, each with a negative AND a positive control: no-indicator **0**, weak-indicator **104**, offscreen **0**, nameless **0**, order-inversions **0**, click-only **0**, tabbable-never-reached **0**. The negative control reproduces the published baseline exactly (48 / 144 / 80) with every correction switched back off, and **no file under `public/css/`, `themes/` or `resources/views/front_end/` changed** — so the figures moved because the instrument did. The 104 are wholly `J15` / `GAP-300`, whose own figures were corrected in its entry because the owner was being asked to choose a remedy against partly-artefact numbers. `docs/development/phase-3/evidence/p03-a04-instrument-truth-2026-12-01/`. |
+| **Still NOT promotable, and the reason is unchanged** | INP is a field metric deferred to Phase 05 as an **engineering recommendation**, not an owner decision (`P03-E-02`), and the human accessibility review is `P03-D-07`'s. Neither is discharged by a better measurement. |
 
 ### `P03-E-02` — performance targets
 
@@ -327,7 +329,7 @@ labels go through the translator, because a label hard-coded in English is the g
 | **Disposition** | **ENGINEERING, LANDING NOW**, with one limb **RECOMMENDED (not yet decided)**. |
 | **What landed** | `PHASE-03-PERFORMANCE-TARGETS.md` — nine targets (T1–T9) covering LCP, CLS, accessibility, focus-indicator contrast and rendering correctness, each set against the figure that was actually measured and each carrying M2's caveats verbatim. |
 | **INP** | **Deferred to Phase 05 (Marketing & Analytics)**, because INP is a field metric and field instrumentation is that phase's scope. **This deferral is a recommendation, not an owner decision**, and the targets document says so. `P03-E-02` is not dischargeable as complete until the owner rules on it. |
-| **Written down failing** | **T8 (focus-indicator contrast ≥ 3:1) is currently violated 144 times** and is recorded as a target the project is failing, not omitted. T2 is deliberately set *above* a measured outlier (1456 ms on stylique) and says so. |
+| **Written down failing** | **T8 (focus-indicator contrast ≥ 3:1) is violated 104 times, corrected 2026-12-01 from 144** — the earlier figure was a same-tick read of an animated `outline-color` and the negative control reproduces it; see `P03-A-04` above. It is recorded as a target the project is failing, not omitted. T2 is deliberately set *above* a measured outlier (1456 ms on stylique) and says so. |
 
 ### `P03-ACC-05` — honesty / dispositions · **PROMOTED 2026-12-01, so it is no longer carried below**
 
@@ -335,17 +337,19 @@ labels go through the translator, because a label hard-coded in English is the g
 |---|---|
 | **Disposition** | **DISCHARGED BY THIS FILE, AND THE MATRIX ROW WAS MOVED TO `VERIFIED COMPLETE` BY THE LANE THAT BUILT IT.** |
 | **Why it was promoted here and not left to an integrator** | The first version of this file said *"IT DOES NOT TOUCH THE MATRIX, AND THAT IS DELIBERATE"*, on the ground that promoting a row on the strength of a document would be a falsification. That ground holds for the OTHER rows and does not hold for this one: `P03-ACC-05`'s requirement IS a document, its `Next action` was *"Produce a Phase 03 dispositions document carrying every row in this matrix that is not VERIFIED COMPLETE, each with a named disposition"*, and the document's coverage is asserted in **both directions** by `Phase03DispositionsCoverEveryOpenRowTest` — an open row with no disposition reddens it, and so does a disposition for a row that has since closed. So the evidence is an executable check rather than the existence of a file. |
-| **Residual** | None. All 17 rows are carried, which is 8 more than the matrix could name. |
+| **Residual** | None. All 16 rows are carried, which is 7 more than the matrix could name. |
 | **What the promotion cost, recorded because it is the ratchet's point** | This row left the §7 table, group A went 6 → 5, the row-count phrase in three headings went from eighteen to seventeen, the header figures went 20/17/18 → 21/16/17, and the owner summary's four-way split went 11+5+1+1 → 11+4+1+1. Every one of those is asserted. **A promotion that did not move them would have been caught, which is why it was safe to make.** The count phrase is spelled out in words here on purpose: `test_every_copy_of_the_row_count_is_the_real_one` matches `all <n>` **anywhere in the document**, so writing the old figure in that form — even while explaining that it changed — would redden the ratchet. That is CLAUDE.md's census-satisfied-by-prose trap, met inside the edit that moved the figure. |
 
-### `P03-M7-01` — the closeout package
+### `P03-M7-01` — the closeout package · **PROMOTED 2026-12-01, so it is no longer carried below**
 
 | | |
 |---|---|
-| **Disposition** | **PARTIALLY DISCHARGED — and it must not be promoted on this branch.** |
-| **Delivered here** | The **dispositions** document (this file) and the **performance targets**. |
-| **Still missing, named** | (a) a **coverage matrix** in the Phase 2.5 shape — Phase 2.5's is *generated* by `tools/build-coverage-matrix.py` with a `--check` mode that fails when it disagrees with the inventory, and Phase 03 has no inventory to generate from; (b) a **Phase 03 decision register** (Group E, `P03-M0-01`); (c) an **owner-facing acceptance report**, which cannot be written before (a) and (b); (d) **owner visual acceptance**, which is Group B. |
-| **Why not promoted** | Its done-when names four artefacts and two exist. Claiming the milestone on two of four is the exact failure the row records. |
+| **Disposition** | **VERIFIED COMPLETE (2026-12-01).** All four artefacts its own `Next action` names now exist, and **not one of them is a document that can go stale quietly** — which is the only reason this row is promotable rather than merely written. |
+| **The four, and what stops each going stale** | (a) **coverage matrix** — `PHASE-03-COVERAGE-MATRIX.md`, **generated** by `tools/build-coverage-matrix.py` with a `--check` mode asserted in both directions by `Phase03CoverageMatrixIsGeneratedTest`; 1,084 captures, 10 declared directories, 0 unparsed, 0 undeclared, and its inventory is **derived from the filenames** rather than hand-maintained as Phase 2.5's is. (b) **dispositions** — this file, asserted in three directions. (c) **decision register** — `PHASE-03-DECISION-PROVENANCE.md`. (d) **owner-facing acceptance report** — `PHASE-03-ACCEPTANCE-REPORT-AR.md`, in Arabic as Phase 02's is, every figure derived from the traceability matrix's Phase 03 section and asserted by `Phase03AcceptanceReportFiguresTest` (**5 mutations, 5 caught**). |
+| **Why the order was forced, not chosen** | This row's earlier disposition said (c) *"cannot be written before (a) and (b)"*. That was right, and it is why the row closed over four changes rather than one. |
+| **What is NOT discharged** | **Owner visual acceptance**, which is a separate STATE and is `P03-A-02`'s — Group B. The row is promoted in exactly `P03-B-02`'s shape (engineering plus evidence, acceptance left open and named), and that citation is declared with its reason in `RowsDoNotNameCompletedRequirementsTest::LEGITIMATE`, because promoting a row makes every undeclared mention of the row it cites fire at once. |
+| **What the promotion cost, recorded because it is the reusable part** | **Nine ratcheted figures across five documents** moved with it — the matrix's summary table (two statuses), its narrative headline, its published-five-figure block (two statuses), its per-phase table, `CLAUDE.md` §4 and §5, `PROJECT-STATE.md` (three places), this file (four places) and the acceptance report itself. **The ratchets named all nine on the first red run.** Without them a promotion moves one row and leaves the duplicated figures for a reader to find later, which is the staleness this project keeps paying for. |
+
 
 ---
 
@@ -382,7 +386,7 @@ and engineering has a recommendation for every one. **None of these is decided b
 | `P03-C-01` | Accept the architectural deviation — first-party code-owned pages instead of `LandingPage` content? | **Accept**, on M5 §2's measurements | The deviation was decided *and documented* by engineering. There is no Phase 03 decision register for an approval to live in (Group E) |
 | `P03-C-02` | What is the **front door**? Either `/platform` becomes what `/` serves, or `LandingPage` links to it | Decide either way; both are small | **Seven well-built, well-tested pages that no visitor path reaches.** Recorded in neither M5 §11 nor the final report |
 | `P03-C-05` | Accept code-owned marketing copy, or schedule a managed-content path? | Record the acceptance **and** name where legal text is published from | Knock-on: the five legal documents and the contact details the owner must supply **can only be published by a developer** |
-| `P03-MP-01` | Which phase receives the remaining SEO limbs — **`hreflang` for ar/en** and **`robots.txt`**? | Assign both to a named phase | Three of five SEO obligations landed (canonical, per-route `robots` with a CI-blocking census, `Organization` JSON-LD, per-store sitemap; `Product` structured data landed 2026-11-30). The two that remain have no receiving phase |
+| `P03-MP-01` | Which phase receives the remaining SEO limbs — **`hreflang` for ar/en** and **`robots.txt`**? | **RAISED 2026-12-01 as `J112` (hreflang) and `J113` (robots.txt)** — and the question turned out NOT to be "which phase": neither limb is buildable as specified. `hreflang` needs a per-language URL and the storefront's language is a cookie, so every alternate would point at the page itself; `robots.txt` sits at the shared host root, and a per-store `{slug}/robots.txt` is a route no crawler requests. Each entry states the measurement and the options, with no recommendation | Three of five SEO obligations landed (canonical, per-route `robots` with a CI-blocking census, `Organization` JSON-LD, per-store sitemap; `Product` structured data landed 2026-11-30). The two that remain have no receiving phase |
 | `P03-B-06` | Decision **`I18`**: make the three `main_file.blade.php` consume saved ordering, or **withdraw the reorder screen**? | Decide; do not leave it shipping | **Re-verified on this branch after the merge (§6): the engineering option ships.** `StorefrontSectionOrder` is present and all three `main_file.blade.php` carry the `@push`/`@stack` sequence (10/11/12 pushes, 1 stack each). The final report's *"deferred; waits on the storefront consuming saved ordering (Phase 04)"* is an **engineering** deferral with no owner decision, and the thing it waits on is already built |
 | `CUST-005` | Decision **`J19`** — the review rule itself | Answer `J19` | The *verified-purchase* clause is a business rule, not engineering. Separately: the record is **point-in-time with no reversal**, so a later cancellation does not withdraw the badge — named, not assumed safe |
 | `P03-D-04` | Decision **`I19`** — who owns documentation (the names) | Name a documentation owner | The process is written (`PHASE-03-DOCS-EDITORIAL-WORKFLOW.md` §3) and `DocumentationStatus` plus a CI-gated status census and an operator editorial screen exist. **Only the names are missing** |
@@ -391,14 +395,35 @@ and engineering has a recommendation for every one. **None of these is decided b
 
 ## 5. Groups D and E — an open defect, and the register that explains several rows
 
-### Group D — `CUST-003`: a live defect, OPEN
+### Group D — `CUST-003`: `GAP-356` CLOSED at three call sites, the general question OPEN as `J36`
+
+**THIS ENTRY CARRIES TWO FACTS AND USED TO CARRY ONE.** It was headed *"a live defect, OPEN"* and
+gave `GAP-356` as its whole substance, while `MASTER-PLAN-GAP-REGISTER.md` and the traceability
+matrix both recorded that same id **CLOSED**. Each document was defensible on its own and together
+they were a flat contradiction, so a reader had to pick — and the one they would pick is the one
+that sends a lane to redo a finished fix. The matrix's `Next action` says so in capitals: *"do not
+redo it."* Both halves are now stated here, and
+`Phase03DispositionsCoverEveryOpenRowTest::test_group_d_states_both_the_closed_call_sites_and_the_open_decision`
+fails if either is deleted — including the "tidy" that would delete the open half and declare the
+row done.
 
 | | |
 |---|---|
-| **Disposition** | **OPEN ENGINEERING DEFECT. Not dispositioned away, and not this lane's to close silently.** |
-| **The defect** | `GAP-356` — `Category::product_details()` is `hasMany(Product::class, 'category_id', 'id')` with **no `status` filter**, and **stylique's and greentic's home-page category blocks render it, so the home page lists unpublished products.** Three storefront call sites. |
-| **Why it is not closed here** | It is a catalogue-visibility change on the storefront's highest-traffic surface and it is adjacent to open decision `J36`, which governs 26 further predicate-less reads. Closing one site without `J36` risks the inconsistent half-fix the matrix already warns about. |
-| **Note** | This is the same shape as the defect `P03-MP-01` found on this branch — `product_detail()` resolving without a `status` predicate, so an unpublished product kept a publicly reachable, `index, follow` page while the sitemap withheld it. One was fixed; this one is open. |
+| **Disposition** | **ROW STILL OPEN, AND THE DEFECT INSIDE IT IS CLOSED.** The two are not the same object. `CUST-003` is not `VERIFIED COMPLETE` because its remaining substance is owner decision `J36` plus `GAP-190`'s Arabic synonym work (`J38`). The *engineering* defect that used to be this entry's substance is finished. **Not dispositioned away, and not discharged here either:** only `J36` can close the row. |
+| **`GAP-356` — CLOSED, and re-verified** | **CLOSED 2026-11-30 at the three storefront call sites, re-verified by execution 2026-12-01, and re-read on this branch after the merge (below).** `Category::product_details()` is `hasMany(Product::class, 'category_id', 'id')` with **no `status` filter**, and stylique's and greentic's home-page category blocks iterate it — so the home page listed unpublished products with a price and an add-to-cart control. The predicate is now at the **three storefront call sites**: `HomeController::storeSlug()`'s `$top_categories` and **both** branches of `getProductCategory()`. A **store** predicate landed with it, for a second measured defect rather than as a precaution: `Product` is outside `config/tenancy.php`'s `scoped_models`, the relation keys on `category_id` alone and `products.category_id` carries no foreign key, so a store-B product moved on to a store-A category id **was listed on store A's home page**. Evidence: `tests/Feature/Storefront/CategoryListingsDoNotOfferUnpublishedProductsTest` — 6 tests, 5 red before the fix; `tests/Support/bin/mutate-gap356-category-listing.py` — 5 mutations, 5 caught. |
+| **Why the relation is still unfiltered** | On purpose, and a test holds it. `Category::getTotalProductAttribute()` counts the same relation for a **merchant**, whose "how many products are in this category" must keep counting the ones they have unpublished. The fifth mutation in the battery is the predicate moved **on to** the relation, which is the shape this row rejects. |
+| **What is OPEN, and whose it is** | **Decision `J36`, the owner's.** A comment-stripped, brace-matched-per-method census found **26** further storefront methods reading `products` with no `status` predicate, and **several must not have one** — an order already placed must still resolve its product after the merchant unpublishes it, so a blanket predicate would break fulfilment. Carried meanwhile by a **bounded** assertion (`<= 24`), so closing a door cannot redden it and only opening a new one can. **Answer `J36` before touching the other 26 sites.** `GAP-190`'s synonym half and the filter question are `J38`'s and are sized, not built. |
+| **Note** | The same shape as the defect `P03-MP-01` found on this branch — `product_detail()` resolving without a `status` predicate, so an unpublished product kept a publicly reachable, `index, follow` page while the sitemap withheld it. **Both are now fixed**; the sentence that said *"one was fixed; this one is open"* was true of the general question and false of this defect, which is exactly the conflation this entry now refuses. |
+
+**Re-read on `wk/store` after merging `origin/claude/zealous-faraday-lsli57`**, so the closure is
+not being taken from another document:
+
+```
+app/Http/Controllers/HomeController.php   $top_categories  -> where('status', 1)->where('store_id', $store->id)
+app/Helper/helper.php    getProductCategory()  $published   -> where('status', 1)->where('store_id', $storeId)
+                                       both branches use $published  (whereIn + bare)
+app/Models/Category.php  product_details()  -> hasMany(Product::class, 'category_id', 'id')   [deliberately bare]
+```
 
 ### Group E — `P03-M0-01`: the decision register, opened 2026-12-01
 
@@ -430,14 +455,13 @@ Pinned by `tests/Unit/Ui/StorefrontSectionOrderPermutationTest.php`,
 
 ---
 
-## 7. Final dispositions — all 17
+## 7. Final dispositions — all 16
 
 | row | group | disposition |
 |---|---|---|
 | `P03-A-03` | A | Engineering landing; recommend promotion after re-run. 2 residuals named (§2.2) |
 | `P03-A-04` | A | Engineering complete; the row's own `Gap` field is stale and should be corrected |
 | `P03-E-02` | A | Targets written; **INP deferral is a recommendation, not an owner decision** |
-| `P03-M7-01` | A | Partially discharged (2 of 4 artefacts); **must not be promoted** |
 | `P03-C-03` | B | Owner item: contact details + legal text. No engineering action |
 | `P03-D-03` | B | Owner item: native Arabic review. Code samples closed by `GAP-106` |
 | `P03-D-07` | B | Owner item: human a11y review. Automated coverage is not a pass |
@@ -445,21 +469,23 @@ Pinned by `tests/Unit/Ui/StorefrontSectionOrderPermutationTest.php`,
 | `P03-C-01` | C | Owner decision. Recommend accepting the deviation |
 | `P03-C-02` | **A** | **Engineering done 2026-12-01** — the choice is now a switch and the default is unchanged; the decision is still the owner's. Its "nothing links to it" half was an operator action all along. See `PHASE-03-C-FAMILY-DISPOSITIONS.md` §2 |
 | `P03-C-05` | C | Owner decision: content management, and where legal text publishes from |
-| `P03-MP-01` | C | Owner decision: receiving phase for `hreflang` and `robots.txt` |
+| `P03-MP-01` | C | Owner decision, **raised 2026-12-01 as `J112` + `J113`**. Not a receiving-phase question: neither limb is buildable as written (see §4) |
 | `P03-B-06` | C | Owner decision `I18`. Engineering option re-verified as shipping (§6) |
 | `P03-D-04` | C | Owner decision `I19`: the names. Process and tooling already exist |
 | `CUST-005` | C | Owner decision `J19`. Reversal gap named, not assumed safe |
-| `CUST-003` | D | **Open defect `GAP-356`.** Not dispositioned away |
+| `CUST-003` | D | **Row OPEN on decision `J36`; the defect `GAP-356` inside it is CLOSED and re-verified.** Not dispositioned away, and not discharged here (§5 Group D) |
 | `P03-M0-01` | E | **Register opened 2026-12-01** (`PHASE-03-DECISION-PROVENANCE.md`). Owner ratification of all three is what is left |
 
 **Nothing above is recorded as done because a document exists.** Four rows have engineering landing
 on this branch and are not promoted; eleven are waiting on the owner and are now, for the first
-time, written down as such; one is an open defect; one is a register nobody opened. **The one row
-that WAS promoted is this file's own requirement, and it was promoted because an executable check
-covers it in both directions — not because the file exists.**
+time, written down as such; one is an open defect; one is a register nobody opened. **TWO rows have
+been promoted and both for the same reason, which is the reusable part:** this file's own
+requirement (`P03-ACC-05`) and the closeout row (`P03-M7-01`), each because an executable check
+covers it **in both directions** — not because a document exists. `P03-M7-01`'s promotion moved
+nine ratcheted figures in five documents, and the ratchets named all nine on the first red run.
 
-**The honest summary for the owner:** Phase 03 is **21 of 38** verified. Of the 17 that are not,
-**11 need a decision or a piece of content from you**, 4 are engineering landing now, 1 is an open
+**The honest summary for the owner:** Phase 03 is **22 of 38** verified. Of the 16 that are not,
+**11 need a decision or a piece of content from you**, 3 are engineering landing now, 1 is an open
 defect, and 1 is a bookkeeping artefact that explains several of the others — and that last
 one's register was opened on 2026-12-01, so what is left of it is a **twelfth** thing for you:
 ratifying the three M0 decisions, one of which engineering answered outside the options the

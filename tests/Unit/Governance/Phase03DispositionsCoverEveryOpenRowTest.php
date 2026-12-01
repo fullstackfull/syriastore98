@@ -392,6 +392,66 @@ class Phase03DispositionsCoverEveryOpenRowTest extends TestCase
         }
     }
 
+    /**
+     * `CUST-003` IS OPEN AND `GAP-356` IS CLOSED, AND THE DOCUMENT MUST SAY BOTH.
+     *
+     * The two records disagreed in a way no reader could reconcile. `MASTER-PLAN-GAP-REGISTER.md`
+     * and the traceability matrix both record `GAP-356` as **CLOSED at its three storefront call
+     * sites (2026-11-30, re-verified by execution 2026-12-01)**; this document's §5 Group D
+     * headed the same id *"a live defect, OPEN"* and gave the closed defect as its whole
+     * substance. Both statements are individually defensible — the listing door is shut, the
+     * general question of the other 26 predicate-less reads is owner decision `J36` and is open —
+     * but a reader given only the two documents has to pick, and the one they would pick is the
+     * one that sends a lane to redo a finished fix. The matrix's `Next action` says in capitals
+     * *"do not redo it"*, which is the cost being guarded here.
+     *
+     * SO THIS CASE ASSERTS THE CONJUNCTION, NOT EITHER HALF. The row stays open (that is
+     * {@see test_every_disposed_row_is_still_open()}'s business and `J36`'s), and the Group D
+     * entry must carry, in its own block, (a) that the three storefront call sites are closed and
+     * re-verified, naming `GAP-356`, and (b) that what remains is `J36` and open. Removing either
+     * sentence reddens this case, so the document cannot drift back to half the truth in either
+     * direction — including the direction where a later lane "tidies" the entry by deleting the
+     * open half and declaring the row done.
+     */
+    public function test_group_d_states_both_the_closed_call_sites_and_the_open_decision(): void
+    {
+        $document = $this->read(self::DISPOSITIONS);
+
+        $open = strpos($document, '### Group D');
+        $this->assertNotFalse($open, 'premise: the Group D entry could not be located, so nothing '
+            . 'was measured. It is the only place this document discusses `CUST-003` at length.');
+
+        $rest = substr($document, $open);
+        $next = strpos($rest, "
+### ");
+        $block = $next === false ? $rest : substr($rest, 0, $next);
+
+        /* THE CLOSED HALF. `GAP-356` by name, the three call sites, and the re-verification -- a
+           bare "closed" would be satisfied by prose that says the opposite nearby. */
+        $this->assertMatchesRegularExpression('/`GAP-356`/', $block,
+            'the Group D entry must name `GAP-356`, which is the id both other records resolve.');
+        $this->assertMatchesRegularExpression('/three storefront call sites/i', $block,
+            'the Group D entry must say that the THREE STOREFRONT CALL SITES are the closed scope. '
+            . 'That is the wording the gap register and the matrix both use, and the precision is '
+            . 'the point: the relation itself is deliberately left unfiltered.');
+        $this->assertMatchesRegularExpression('/\bCLOSED\b/', $block,
+            'the Group D entry must state that the call sites are CLOSED. It headed the entry "a '
+            . 'live defect, OPEN" while the gap register recorded the same id closed, and a reader '
+            . 'given both would have redone a finished fix.');
+        $this->assertMatchesRegularExpression('/re-verified/i', $block,
+            'the Group D entry must say the closure was RE-VERIFIED, because "closed" alone is the '
+            . 'claim this project does not accept without the execution behind it.');
+
+        /* THE OPEN HALF, which is what keeps the disposition alive. */
+        $this->assertMatchesRegularExpression('/`J36`/', $block,
+            'the Group D entry must name `J36` as the open question. Without it the entry reads as '
+            . 'a closed row and the disposition has been discharged by prose rather than by the '
+            . 'owner.');
+        $this->assertMatchesRegularExpression('/\bOPEN\b/', $block,
+            'the Group D entry must still state that something is OPEN. `CUST-003` is not '
+            . '`VERIFIED COMPLETE` in the matrix and this document may not say otherwise.');
+    }
+
     public function test_the_owner_summary_adds_up(): void
     {
         $document = $this->read(self::DISPOSITIONS);

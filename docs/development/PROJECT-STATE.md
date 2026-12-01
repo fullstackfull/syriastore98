@@ -290,7 +290,7 @@ branch name does not narrow it.
 >
 > #### FIGURES AS AT `1d1a12285`
 >
-> 386 tracked requirements: **202 verified complete, 113 partial, 7 not implemented**, plus 20
+> 386 tracked requirements: **203 verified complete, 112 partial, 7 not implemented**, plus 20
 > recovered-and-untracked. Phase 03 **19 of 38**; Phase 04 **19 of 48**; Phases 05+06 **4 of 57**.
 > Gap register **410 rows**. `resources/lang`: ar **5563**, en **5598**. Tracked `uploads/`: **443**
 > — check this first after any suite run, and never `git add -A`.

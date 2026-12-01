@@ -1,5 +1,18 @@
 # Storefront keyboard operability — both appearances, 2026-11-30
 
+> **ITS FOCUS-VISIBILITY FIGURES ARE SUPERSEDED (2026-12-01).** Every number here was read in the
+> **same tick as the Tab press**, which is the start of any transition, so the rings were measured
+> at their START colour. `weak-indicator 33 light / 50 dark` and *"stylique 2 -> 28"* are that
+> artefact: stylique's `.btn-primary` carries `transition: all 0.5s` and the same-tick read sees the
+> focused state's `outline-style` with the unfocused state's INITIAL width, colour and offset.
+> Re-measured over a wider page set with the settle corrected: **46 light / 58 dark**, worst
+> **1.02:1** light and **1.87:1** dark, and **stylique has none of them**. The `order-inversions`
+> and `unreached` figures are superseded too (both now **0**). See
+> [`../p03-a04-instrument-truth-2026-12-01/`](../p03-a04-instrument-truth-2026-12-01/README.md),
+> whose negative control reproduces these numbers exactly with every correction switched back off.
+> Kept as written: they are what these runs said.
+
+
 Three transcripts, produced by `tests/Support/bin/check-storefront-keyboard-live.cjs` in real
 Chromium with `APP_DEBUG` off, no egress (every off-origin request aborted) and the runtime
 Tailwind JIT's injected-rule count asserted per page as a premise.
