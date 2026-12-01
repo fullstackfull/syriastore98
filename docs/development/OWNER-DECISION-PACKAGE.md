@@ -1772,10 +1772,26 @@ oversight.
 ### Human acceptance owed on this family
 
 Three views are asserted to declare **no colour at all** (no inline style, no hex, no `rgb()`/`hsl()`,
-none of the host colour classes) and to pin no physical side. **That is a census, not a
-measurement** — nobody has run the compositing contrast harness with `APP_DEBUG` off, and nobody has
-looked at the RTL rendering or at the announcement banner's placement above `@yield('content')` on a
-real dashboard, order list or product form.
+none of the host colour classes) and to pin no physical side. **That was a census, not a
+measurement.**
+
+**The measurement was taken on 2026-12-01 and the contrast half is no longer owed:** `evidence/control-views-contrast-2026-12-01/` — 240 readings over 12 of 12 cells, **0 contrast findings**, tightest text margin 5.049:1 against a 4.5 floor,
+in all four combinations, `APP_DEBUG` off with `.phpdebugbar` roots asserted to be 0 per cell. The
+two RTL combinations are confirmed live rather than mislabelled LTR ones, because the Arabic strings
+are asserted to have really rendered.
+
+**Still owed from a person, and narrowed to exactly this:**
+
+1. **Acceptance itself.** A measurement is not an acceptance, and `P06-08` bars any row in this
+   family from VERIFIED COMPLETE on the register's ordered reading alone.
+2. **The RTL rendering looked at.** Contrast in RTL is measured; whether the *layout* reads well to
+   a person who reads Arabic is not a ratio and was not measured.
+3. **The banner seen above a real merchant's content** on a dashboard, order list or product form.
+   The placement measured is the layout's own insertion point (after the page header, before
+   `@yield('content')`) on the operator's own maintenance screen. Seeing it on those three merchant
+   screens needs the dev fixture seeded with a live announcement, which is held — seeding it would
+   put a banner on all 334 merchant screens in the premium lane's two trees, including the read-only
+   historical before/after baseline.
 
 ---
 

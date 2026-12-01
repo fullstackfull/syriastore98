@@ -45,9 +45,19 @@ layout change to every one of them. The dev fixture holds **zero** rows in
 `platform_maintenance_announcements`, so in every combination it contributes no element at all —
 and a contrast run over it would report "0 findings" having measured nothing.
 
-**Seeding the shared fixture was not available.** `database/p2dev.sqlite` is a symlink target shared
-with the historical checkout and every other lane's harness; a published announcement would put a
-banner on all 334 merchant screens and move the baseline other lanes measure against.
+**Seeding the fixture was not available.** `database/p2dev.sqlite` here is this worktree's own
+file, and `/home/user/wt/prem-before/database/p2dev.sqlite` is a **symlink to it** — measured
+2026-12-01, same inode `3506218`. So a published announcement would put a banner on all 334
+merchant screens in *both* of this lane's trees, including the read-only historical checkout that
+is the before/after baseline — the one thing that must not move.
+
+**The hazard is narrower than an earlier draft of this README said, and the correction is worth
+recording.** That draft said the fixture was shared with *"every other lane's harness"*, and the
+coordinator's own stated reason for holding two fixture items said the same. Measured: `comm`,
+`store` and `supp` each hold an **independent** copy (inodes 4877539, 3967890, 3147525; sizes
+2011136, 3473408, 2007040 against this one's 2031616) and nine other worktrees hold none at all.
+Both statements were wrong in the direction that **overstates** the hazard. The real reason not to
+seed it stands on its own without them.
 
 So `tests/Support/bin/render-maintenance-notice-markup.php` seeds **a throwaway copy** — it refuses
 the shared fixture by realpath comparison — renders the component's own output through the real Blade
@@ -89,10 +99,30 @@ Three distinct URLs, 5 navigations each per combination: **60 aborts in total.**
 a baseline, which is why this is measured rather than waved through. The leaflet element count is a
 per-cell premise: a surface that grows a map makes its cell unsound and says so.
 
-Those five candidate references exist on every admin page, but only three load here:
-`partision/head.blade.php`'s two `nprogress` tags are **not** reached, because
-`layouts/app.blade.php` includes `partision.header` and `partision.footerlink` and not
-`partision.head`.
+### Reconciling the figures, because two were in circulation
+
+The standing account of these aborts is **"nine per combination, five pre-existing vendored CDN
+references the WorkDo chrome loads on every admin page"**. This run measured **fifteen** per
+combination and **three** distinct URLs. Both are right, and the difference is worth stating rather
+than averaging:
+
+- **Fifteen versus nine is the number of page loads, not a different rate.** Both work out to
+  **3 off-origin requests per admin page**. The operator harness loads 2 surfaces plus the login
+  page — 3 loads, 9 aborts. This one loads 3 surfaces plus login plus one extra navigation for the
+  instrument's negative control — 5 loads, 15 aborts. The per-page rate is identical, which is the
+  figure that actually describes the chrome.
+- **Five versus three is a source census against a measurement, and the measurement is narrower.**
+  Five `unpkg`/`cdnjs` references exist in the admin view tree. Only **three** load on these pages:
+  `partision/head.blade.php`'s two `nprogress` tags are never reached, because
+  `layouts/app.blade.php` includes `partision.header` and `partision.footerlink` and **not**
+  `partision.head`. So two of the five are irrelevant here by routing, not by content.
+
+That matters for how the disposition is grounded. The support lane's parse of the five — no
+`@font-face`, no colour or font rules — makes the measurement sound, and this run does not depend on
+it: two of the three that load are JavaScript and carry no CSS at all, and the one stylesheet is
+disposed of by a **per-cell assertion that the page holds zero `.leaflet-*` elements**, so no rule in
+it can match anything the walk read. A parse of a remote file is evidence about the file; the element
+count is evidence about this page.
 
 ## What this discharges, and what it does not
 

@@ -27,10 +27,13 @@
  * holds ZERO announcements, so on every screen in every combination it contributes no element at
  * all, and a contrast run over it reports "0 findings" having measured nothing.
  *
- * AND SEEDING THE SHARED FIXTURE IS NOT AVAILABLE. `database/p2dev.sqlite` is a symlink target
- * shared with the historical checkout and every other lane's harness; a published announcement
- * would put a banner on all 334 merchant screens and move the baseline every other lane measures
- * against. So `render-maintenance-notice-markup.php` renders the component's REAL output against a
+ * AND SEEDING THE FIXTURE IS NOT AVAILABLE. `database/p2dev.sqlite` here is this worktree's own
+ * file and `prem-before`'s is a SYMLINK TO IT (measured 2026-12-01, same inode 3506218), so a
+ * published announcement would put a banner on all 334 merchant screens in both of this lane's
+ * trees — the read-only historical checkout that is the before/after baseline included. It does
+ * NOT reach other lanes: `comm`, `store` and `supp` each hold an independent copy. The first draft
+ * of this comment said it did, which overstated the hazard; the reason not to seed it stands
+ * without that. So `render-maintenance-notice-markup.php` renders the component's REAL output against a
  * THROWAWAY COPY of the database, and this file injects that markup into the real `.dash-content`
  * of a real admin page: real page, real stylesheets, real load order, real ancestor chain, only
  * the element under test placed there. The same instrument as the `a.alert-link` cascade

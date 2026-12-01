@@ -136,6 +136,27 @@ class RowsDoNotNameCompletedRequirementsTest extends TestCase
      */
     private const LEGITIMATE = [
         /*
+         * A RULE BEING CITED BY THE ROWS IT BARS — the shape this census must not punish, arriving
+         * 2026-12-01 when `CTRL-001`'s and `CTRL-002`'s contrast caveat was discharged by
+         * measurement (`evidence/control-views-contrast-2026-12-01/`, 240 readings, 0 findings).
+         *
+         * The obvious move after a measurement closes a row's missing verification is to promote
+         * the row. `P06-08` is the row that says you may not: *"no matrix row may be marked
+         * VERIFIED COMPLETE on that pairing alone"* for this family's ordered reading, and *"no
+         * human acceptance exists for any Phase 06 surface"*. So both rows now cite it as the
+         * reason they STAY at IMPLEMENTED - VERIFICATION INCOMPLETE with their verification done.
+         *
+         * That is the opposite of the defect this census hunts. The defect is a row naming a
+         * completed requirement as though work were still owed from it; here the completed row is
+         * being named as the AUTHORITY FOR NOT PROMOTING — a citation that makes the non-promotion
+         * auditable instead of looking like an oversight. Read the sentences before touching these
+         * two entries: if either row ever moves, the citation is what has to be re-argued, not
+         * deleted.
+         */
+        'CTRL-001' => ['P06-08' => 'cites it as the rule BARRING this row\'s promotion — "`P06-08` bars a VERIFIED COMPLETE here on the ordered reading alone, so this row stays where it is"'],
+        'CTRL-002' => ['P06-08' => 'cites it as the rule barring promotion — "`P06-08` bars a VERIFIED COMPLETE here on the register\'s ordered reading alone"'],
+
+        /*
          * THE CORRECTED HONESTY ROW. `P03-ACC-05` now RECORDS the removal of five closed items
          * rather than quietly shortening its list, so it necessarily names them. That is the
          * opposite of the defect: the row says, in bold, that its own enumeration had gone stale

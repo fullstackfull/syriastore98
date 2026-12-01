@@ -16,10 +16,18 @@
  * in every combination the component contributes no element at all. A contrast run over it would
  * report "0 findings" having measured nothing — the exact shape this project keeps recording.
  *
- * AND SEEDING THE SHARED FIXTURE IS NOT AVAILABLE. `database/p2dev.sqlite` is a SYMLINK target
- * shared with the historical checkout and every other lane's harness, and a published announcement
- * would put a banner on all 334 merchant screens — moving the baseline every other lane is
- * measuring against. The integrator is holding two fixture changes for exactly this reason.
+ * AND SEEDING THE FIXTURE IS NOT AVAILABLE. `database/p2dev.sqlite` in this worktree is a real
+ * file, and `prem-before`'s is a SYMLINK TO IT — measured 2026-12-01, same inode 3506218. A
+ * published announcement would therefore put a banner on all 334 merchant screens in BOTH of this
+ * lane's trees, the read-only historical checkout included, and that checkout is the before/after
+ * baseline: the one thing that must not move.
+ *
+ * THE HAZARD IS NARROWER THAN THE FIRST DRAFT OF THIS COMMENT CLAIMED, and the correction belongs
+ * here rather than only in a report. That draft said the file was shared with "every other lane's
+ * harness". Measured: `comm`, `store` and `supp` each hold an INDEPENDENT copy (different inodes
+ * and sizes) and nine other worktrees hold none. The reason not to seed it stands without the
+ * overstatement, and the guard below is unaffected either way — it refuses ONE path, the one this
+ * script could actually damage.
  *
  * SO THIS WRITES TO A COPY AND PRINTS THE MARKUP. The copy is made by the caller, named on the
  * command line, and discarded afterwards; nothing shared is touched. The markup it prints is the
@@ -47,9 +55,9 @@ if (! $database || ! is_file($database)) {
 $real = realpath(dirname(__DIR__, 3) . '/database/p2dev.sqlite');
 
 if ($real !== false && realpath($database) === $real) {
-    fwrite(STDERR, "REFUSED: that is the shared fixture, not a copy. It is a symlink target shared\n");
-    fwrite(STDERR, "with the historical checkout and every other lane's harness, and a published\n");
-    fwrite(STDERR, "announcement would put a banner on all 334 merchant screens.\n");
+    fwrite(STDERR, "REFUSED: that is the lane's fixture, not a copy. `prem-before`'s copy is a\n");
+    fwrite(STDERR, "symlink to it, so seeding it would put a banner on all 334 merchant screens in\n");
+    fwrite(STDERR, "both trees and move the read-only historical before/after baseline.\n");
     exit(2);
 }
 
