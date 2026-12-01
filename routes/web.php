@@ -1495,6 +1495,61 @@ Route::get(
         ->name('platform.stores.show');
 
     /*
+     | `SUPPORT-004` / `SUPPORT-005` / `P06-03` — THE OPERATOR'S SUPPORT-ACCESS QUEUE.
+     |
+     | The half both requirement rows name and both put on Phase 06 rather than on the owner:
+     | `SUPPORT-004` (b)'s *"the operator-facing request and approval UI"* and `SUPPORT-005`'s
+     | *"`SupportAccessGrants::decide()` is callable and nothing calls it from a screen, so the
+     | N-approver rule is enforced in code and exercised only by tests."* The merchant's own
+     | consent screen (`support-access`, in the `auth` group further down) has had a deliberate
+     | hole in it for want of this one, and says so in its own docblock.
+     |
+     | `PlatformOperatorOnly` AND NOT A PERMISSION NAME, for the same reason as every neighbour
+     | above: a merchant creates their own roles through the product, so "holds permission X" is
+     | substantially self-assignable and is the wrong KIND of gate for a screen that reads every
+     | tenant's grants at once. There is also no support permission to name — the vocabulary holds
+     | exactly two, `Manage Support Ticket` and `Delete Support Ticket`, and both are a merchant's
+     | own helpdesk inside their own tenant (`SUPPORT-005`'s elevation measurement, §7 of
+     | `PHASE-06-SAAS-REMEASUREMENT-2026-11-30.md`).
+     |
+     | THE GATE IS REPEATED IN EVERY HANDLER and that is not redundant: this middleware `abort()`s,
+     | so `GAP-307` applies — the route answers 403 whether or not the handler checks anything, and
+     | `PlanController::planDisable` admitted a `Customer` typed `super admin` behind exactly such a
+     | green gate. `SupportAccessOperatorQueueTest` calls the handlers directly.
+     |
+     | FOUR WRITERS AND ONE READER. These are the SECOND set of writing routes behind this gate
+     | after the incident log, and the first that can authorise a reach into a merchant's data —
+     | though only part of one: a grant written here allows nothing until the merchant consents or
+     | two other operators approve. `PlatformOperatorOnly`'s own partition table and
+     | `PlatformOperatorOnlyPrincipalTest::GROUP_SIZES` are moved from 29 to 34 in the same change,
+     | because a count that lives only in prose is what went stale there five times.
+     |
+     | NO ROUTE-MODEL BINDING ON `{grant}`, deliberately and for the merchant screen's reason:
+     | `SupportAccessGrant` carries no `StoreScope` (its usual reader is the operator), so a binding
+     | would resolve every tenant's grants and make the lookup a separate statement from the
+     | authorization. The handler reads the segment as an id, or `0`, which is never a key.
+     */
+    Route::get('platform/support-access', [\App\Http\Controllers\SupportAccessOperatorController::class, 'index'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.support_access.index');
+
+    Route::post('platform/support-access', [\App\Http\Controllers\SupportAccessOperatorController::class, 'store'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.support_access.store');
+
+    Route::post('platform/support-access/{grant}/approve', [\App\Http\Controllers\SupportAccessOperatorController::class, 'approve'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.support_access.approve');
+
+    Route::post('platform/support-access/{grant}/decline', [\App\Http\Controllers\SupportAccessOperatorController::class, 'decline'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.support_access.decline');
+
+    Route::post('platform/support-access/{grant}/revoke', [\App\Http\Controllers\SupportAccessOperatorController::class, 'revoke'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.support_access.revoke');
+
+    /*
      * GAP-107 / P03-D-04 — THE DOCUMENTATION CENTRE'S EDITORIAL SURFACE, for the platform
      * operator only.
      *
