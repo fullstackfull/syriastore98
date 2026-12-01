@@ -19,29 +19,70 @@
  * days, while `report-settlement-entitlement.php` shipped with `'strict' => false` and a reader
  * could reasonably infer that the `false` was load-bearing.
  *
- * WHAT THIS SCRIPT MEASURED, AND IT REFUTES THE ROW IN THE DIRECTION THAT MATTERS.
+ * WHAT THIS SCRIPT MEASURED, AND THE ROW WAS RIGHT -- THE FAULT WAS REAL AND IS NOW FIXED.
  * -------------------------------------------------------------------------------------------------
  *
- * Measured 2026-12-01 on 10.11.14-MariaDB with `sql_mode` forced to
- * `ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,...`, schema built by the repository's own migrations:
+ * I WROTE THIS DOCBLOCK FIRST PREDICTING A REFUTATION, AND THE FIRST RUN REFUTED ME INSTEAD. It
+ * said the legs would all prove legal and the row should stop asking for a fix. Then, on
+ * 10.11.14-MariaDB with `sql_mode` forced to `ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,...`, schema
+ * built by this repository's own migrations, NO ROWS AT ALL:
  *
- *   A. `items()` on an EMPTY database issues every leg and raises NOTHING. All five legs execute;
- *      the reconciler answers `[]`, which is its documented "the two sides reconcile" result.
- *   B. Each leg's statement is independently legal under `ONLY_FULL_GROUP_BY` -- including the
- *      third, the one the review named. Both grouped legs name every selected non-aggregate column
- *      in their `GROUP BY`, which is exactly what the mode requires, so there is no fault to fix.
- *   C. THE NEGATIVE CONTROL IS WHAT MAKES (A) AND (B) EVIDENCE RATHER THAN A SHRUG. A leg of the
- *      same shape with one column dropped from the `GROUP BY` is REFUSED here (SQLSTATE 42000,
- *      error 1055) and ACCEPTED with the mode off. So the instrument can see the fault class; it
- *      is the reconciler that does not carry it.
- *   D. `strict => false` in the CLI wrapper is therefore NOT escaping a GROUP BY fault. Measured
- *      both ways: every leg runs identically with the mode on and off, same row counts.
+ *     Illuminate\Database\QueryException: SQLSTATE[42000] 1463
+ *     Non-grouping field 'currency_code' is used in HAVING clause
  *
- * SO THE DISPOSITION IS "REFUTED, WITH THE INSTRUMENT COMMITTED", NOT "VERIFIED". The row should
- * stop asking for a fix to a fault that is not there -- and this script stays on the roster so that
- * if a later edit drops a column from one of those `GROUP BY` lists, the required run says so
- * instead of a production server saying it. That is the real value here: the legs are raw SQL
- * strings that no SQLite test can type-check.
+ * raised by leg 3 -- `ledgerVersusEntitlement()`, the D2 leg, which is exactly the leg the review
+ * named. `items()` therefore threw before returning, on an EMPTY database, under the mode. The
+ * prediction is left in this history deliberately: the reason to run the thing is that a
+ * well-argued expectation about SQL dialect is worth nothing against a server.
+ *
+ * THE MECHANISM, ISOLATED RATHER THAN GUESSED (three hypotheses refuted on the way). Both compared
+ * columns ARE in the leg's `GROUP BY`. The trigger is that `currency_code` exists on ALL THREE
+ * tables in that leg's FROM -- `store_order_financials`, `store_wallets` and
+ * `store_wallet_transactions`, confirmed against `information_schema` -- and MariaDB resolves a
+ * field in `HAVING` by its BARE NAME against the grouping list, discarding the table qualifier. An
+ * ambiguous bare name matches nothing in that list and is reported as non-grouping. Measured on a
+ * two-table fixture: the same column name on both tables FAILS whether or not the SELECT aliases
+ * it; two DIFFERENT names pass; the SELECT aliases in `HAVING` pass; `MAX()` around each side
+ * passes; and comparing one qualified side to a literal still FAILS. So it is name ambiguity -- not
+ * aliasing, not the LEFT JOIN, not the aggregate, and not functional dependency on the primary key,
+ * each of which was a hypothesis this bisect killed.
+ *
+ * THE THREE WRONG READINGS THAT CAME FIRST ARE WORTH ONE SENTENCE, because they were all the same
+ * mistake: the bisect probes were read with `mysql ... | head -2`, and this client echoes each
+ * statement before running it, so the echo filled the two lines and the `ERROR 1463` below was cut
+ * off. Six probes read as PASS that had every one of them FAILED. A truncated read of a tool whose
+ * output you have not characterised is not a measurement -- read the EXIT CODE.
+ *
+ * THE FIX IS IN THE PRODUCT, NOT HERE: the currency limb of that `HAVING` now names the SELECT
+ * aliases (`financial_currency <> wallet_currency`), which is exact rather than a workaround --
+ * both columns are grouped, so each has one value per group, and SQLite accepts a result alias in
+ * `HAVING` too, so one expression still serves the fixture suite and a real restore. With the fix:
+ * 21 checks, 0 failed. With the one limb reverted: sections A and D go red naming SQLSTATE 1463.
+ *
+ * THE ROW'S SECOND CLAUSE IS CONFIRMED TOO, AND IT IS THE MORE IMPORTANT HALF.
+ * `report-settlement-entitlement.php` -- the only tool that runs this reconciler against a real
+ * server -- ships `'strict' => false`, so the mode is OFF there; and SQLite has no
+ * `ONLY_FULL_GROUP_BY` at all, so `SettlementEntitlementReconciliationTest` cannot fail on it.
+ * BOTH instruments were blind, which is why a fault found by a review on 2026-11-22 was still
+ * unverified nine days later. Section D measures that: with the mode off every leg runs and answers
+ * identically, so the `false` was hiding the fault rather than needing it.
+ *
+ * WHAT IT ALSO MEASURES, so the negative cannot decay into a formality:
+ *
+ *   C. THE NEGATIVE CONTROL. A leg of the same shape with one column dropped from the `GROUP BY`
+ *      is REFUSED here (SQLSTATE 42000, error 1055) and ACCEPTED with the mode off. Without this,
+ *      a green run would not distinguish "the legs are legal" from "this script cannot see the
+ *      fault class it exists for".
+ *   E. ONE SEEDED DIVERGENCE PER LEG. A statement that parses and reports nothing is the same
+ *      failure as a skipped test (CLAUDE.md §3), and three of these five legs are
+ *      `COUNT(DISTINCT)`/`HAVING` reads whose behaviour over a LEFT JOIN with no matching rows is
+ *      engine-specific. Each leg must report its own and only its own divergence, under the mode.
+ *      Without E, a reconciler that silently matched nothing would pass A to D.
+ *
+ * So this script stays on the roster: the legs are raw SQL strings that no SQLite test can
+ * type-check, and the next edit that drops a column from one of those `GROUP BY` lists, or writes
+ * an ambiguous bare name into a `HAVING`, is caught by a required run instead of by a production
+ * server.
  *
  * AND THE LEGS ARE MEASURED FOR WHAT THEY FIND, NOT ONLY FOR BEING LEGAL. A statement that parses
  * and reports nothing is the same failure as a skipped test (CLAUDE.md §3), and three of these five
@@ -376,10 +417,12 @@ if ($failures > 0) {
 }
 
 echo "\nCONCLUSION. The reconciler's five legs are all legal under ONLY_FULL_GROUP_BY and all report\n";
-echo "their own divergence under it. `P05-GATE-01`'s \"strict-mode fault\" is REFUTED by measurement\n";
-echo "-- and the negative control proves this script could have seen one. The CLI wrapper's\n";
-echo "`strict => false` escapes nothing; it is the Laravel default for this connection and the\n";
-echo "legs do not depend on it.\n";
+echo "their own divergence under it -- WITH THE FIX THIS SCRIPT FOUND THE NEED FOR. `P05-GATE-01`'s\n";
+echo "\"strict-mode fault\" was REAL: leg 3 raised SQLSTATE 1463 (Non-grouping field 'currency_code'\n";
+echo "in HAVING) on an EMPTY database, because `currency_code` sits on all three tables in its FROM\n";
+echo "and MariaDB resolves a HAVING field by its bare name. The limb now names the SELECT aliases.\n";
+echo "The CLI wrapper's `strict => false` was HIDING that, not needing it -- section D shows every\n";
+echo "leg answers identically with the mode off, which is why nothing caught it for nine days.\n";
 exit(0);
 
 /**
@@ -431,7 +474,7 @@ function legStatements(): array
                            f.currency_code, w.currency_code, f.paid_amount
                  HAVING COUNT(DISTINCT t.currency_code) > 1
                      OR SUM(CASE WHEN t.wallet_id <> f.wallet_id THEN 1 ELSE 0 END) > 0
-                     OR f.currency_code <> w.currency_code",
+                     OR financial_currency <> wallet_currency",
 
         'D3' => "SELECT f.id, f.order_id, f.payment_status, f.customer_total, f.paid_amount
                    FROM store_order_financials f
@@ -478,15 +521,19 @@ function seedFixture(\Illuminate\Database\ConnectionInterface $db): void
         ]);
         $db->table('store_wallets')->insert([
             'id' => $id, 'store_id' => $id, 'currency_code' => 'SYP',
-            'available_balance' => 0, 'pending_balance' => 0, 'lifetime_credited' => 0,
-            'lifetime_debited' => 0, 'created_at' => $now, 'updated_at' => $now,
+            'available_balance' => 0, 'pending_balance' => 0,
+            'withdrawal_pending_balance' => 0, 'total_income' => 0, 'total_withdrawn' => 0,
+            'created_at' => $now, 'updated_at' => $now,
         ]);
     }
 
     // D4 -- a financial row naming store 1 against an order that belongs to store 2.
     $db->table('orders')->insert([
-        'id' => 101, 'order_id' => 101, 'store_id' => 2, 'payment_status' => 'paid',
-        'price' => 100, 'created_at' => $now, 'updated_at' => $now,
+        'id' => 101, 'store_id' => 2, 'payment_status' => 'paid',
+        'product_order_id' => 'SETTLE-101', 'product_json' => '[]',
+        'product_price' => 100, 'final_price' => 100,
+        'order_date' => $now->toDateString(),
+        'created_at' => $now, 'updated_at' => $now,
     ]);
     $db->table('store_order_financials')->insert([
         'id' => 1, 'order_id' => 101, 'store_id' => 1, 'wallet_id' => 1,
@@ -497,8 +544,11 @@ function seedFixture(\Illuminate\Database\ConnectionInterface $db): void
 
     // D1 -- the order settled 'paid'; the entitlement row still says 'unpaid'.
     $db->table('orders')->insert([
-        'id' => 102, 'order_id' => 102, 'store_id' => 1, 'payment_status' => 'paid',
-        'price' => 50, 'created_at' => $now, 'updated_at' => $now,
+        'id' => 102, 'store_id' => 1, 'payment_status' => 'paid',
+        'product_order_id' => 'SETTLE-102', 'product_json' => '[]',
+        'product_price' => 50, 'final_price' => 50,
+        'order_date' => $now->toDateString(),
+        'created_at' => $now, 'updated_at' => $now,
     ]);
     $db->table('store_order_financials')->insert([
         'id' => 2, 'order_id' => 102, 'store_id' => 1, 'wallet_id' => 1,
@@ -509,8 +559,11 @@ function seedFixture(\Illuminate\Database\ConnectionInterface $db): void
 
     // D2 -- the financial row and its wallet disagree on currency (the `not_comparable` bucket).
     $db->table('orders')->insert([
-        'id' => 103, 'order_id' => 103, 'store_id' => 1, 'payment_status' => 'paid',
-        'price' => 70, 'created_at' => $now, 'updated_at' => $now,
+        'id' => 103, 'store_id' => 1, 'payment_status' => 'paid',
+        'product_order_id' => 'SETTLE-103', 'product_json' => '[]',
+        'product_price' => 70, 'final_price' => 70,
+        'order_date' => $now->toDateString(),
+        'created_at' => $now, 'updated_at' => $now,
     ]);
     $db->table('store_order_financials')->insert([
         'id' => 3, 'order_id' => 103, 'store_id' => 1, 'wallet_id' => 1,
@@ -521,8 +574,11 @@ function seedFixture(\Illuminate\Database\ConnectionInterface $db): void
 
     // D3 -- a row that disagrees with ITSELF: paid + remaining does not make the total.
     $db->table('orders')->insert([
-        'id' => 104, 'order_id' => 104, 'store_id' => 1, 'payment_status' => 'pending',
-        'price' => 90, 'created_at' => $now, 'updated_at' => $now,
+        'id' => 104, 'store_id' => 1, 'payment_status' => 'pending',
+        'product_order_id' => 'SETTLE-104', 'product_json' => '[]',
+        'product_price' => 90, 'final_price' => 90,
+        'order_date' => $now->toDateString(),
+        'created_at' => $now, 'updated_at' => $now,
     ]);
     $db->table('store_order_financials')->insert([
         'id' => 4, 'order_id' => 104, 'store_id' => 1, 'wallet_id' => 1,

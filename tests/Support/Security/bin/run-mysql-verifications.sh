@@ -833,27 +833,37 @@ run_one verify-customer-email-uniqueness-on-mysql \
   "CEU_MYSQL_SOCKET=${SOCK}" "CEU_MYSQL_HOST=${HOST}" "CEU_MYSQL_PORT=${PORT}" \
   "CEU_MYSQL_USERNAME=${USER_NAME}" "CEU_MYSQL_PASSWORD=${PASS}"
 
-# THESE TWO ARE TCP-ONLY AND WILL REPORT **SKIPPED**, NOT PASSED, AGAINST A DEFAULT MariaDB.
-# Neither accepts a socket, and MariaDB's root authenticates through `unix_socket`, which PDO
-# cannot use over TCP -- verify-dashboard-rankings' own docblock says so and asks for a dedicated
-# account. To make them measure something, create one on the throwaway server and point them at it:
+# THIS PAIR USED TO REPORT **SKIPPED** AGAINST A PERFECTLY GOOD SERVER, AND THE BLOCK HERE USED TO
+# SAY THAT WAS THE RIGHT ANSWER. It read: "THESE TWO ARE TCP-ONLY ... Neither accepts a socket ...
+# Left as a documented SKIP by default rather than creating an account as a side effect of running
+# the suite", with a `CREATE USER 'ssprobe'@'127.0.0.1'` recipe for anyone who wanted a measurement.
 #
-#   mysql -u root -e "CREATE USER 'ssprobe'@'127.0.0.1' IDENTIFIED BY 'ssprobe'; \
-#                     GRANT ALL PRIVILEGES ON *.* TO 'ssprobe'@'127.0.0.1'; FLUSH PRIVILEGES;"
-#   SS_PROBE_USER=ssprobe SS_PROBE_PASS=ssprobe MYSQL_USER_NAME=ssprobe MYSQL_PASS=ssprobe \
-#     tests/Support/Security/bin/run-mysql-verifications.sh
+# THE DIAGNOSIS WAS RIGHT AND THE REMEDY WAS WRONG (2026-12-01). MariaDB's `root` does authenticate
+# through `unix_socket`, which PDO cannot satisfy over TCP -- but the answer to that is to PASS THE
+# SOCKET, not to require an account no part of this repository creates. Both scripts now read
+# `SS_PROBE_SOCKET` (falling back to `DB_SOCKET`) and default the account to root when one is given,
+# so this roster measures them by default. `SS_PROBE_USER`/`SS_PROBE_PASS` still override for a run
+# against a server where you really do want a dedicated TCP account, and the recipe above still
+# works -- it is simply no longer the only way.
 #
-# Verified that way on 10.11.14-MariaDB: rankings 13 checks 0 failed; reserved-role-name all
-# checks passed. Left as a documented SKIP by default rather than creating an account as a side
-# effect of running the suite.
+# Measured on 10.11.14-MariaDB over the socket: rankings 13 checks 0 failed, j48 18, popular-coupon
+# 16, reserved-role-name 13 -- four scripts that asserted NOTHING in the 2026-11-30 roster run.
+# `verify-reserved-role-name-collation-on-mysql` is the "1 measured skip" that run recorded, and it
+# is already registered further up; it is socket-aware now, so it measures there.
 run_one verify-dashboard-rankings-on-mysql \
-  "SS_PROBE_USER=${SS_PROBE_USER:-ssprobe}" "SS_PROBE_PASS=${SS_PROBE_PASS:-ssprobe}"
+  "SS_PROBE_SOCKET=${SS_PROBE_SOCKET:-${SOCK}}" \
+  ${SS_PROBE_USER:+"SS_PROBE_USER=${SS_PROBE_USER}"} ${SS_PROBE_PASS:+"SS_PROBE_PASS=${SS_PROBE_PASS}"}
 
-# NOTE: verify-reserved-role-name-collation-on-mysql is NOT added here -- it was already on the
-# roster further up, and adding it again ran it twice and listed it twice in the summary. Its
-# collation fix (it asked for MySQL 8's `utf8mb4_0900_ai_ci`, which MariaDB does not implement,
-# instead of the `utf8mb4_unicode_ci` this application actually configures) is in the script.
-# To make it MEASURE rather than skip on MariaDB, give the run the probe account described above.
+# The two `measure-*` ranking probes are the same pair of scripts' siblings and were off the roster
+# entirely, because they are named `measure-` rather than `verify-...-on-mysql` and so are invisible
+# to the completeness ratchet below (it globs `*-on-mysql.php`). They measure the J48 ranking rule
+# and the popular-coupon ranking rules on BOTH engines and report whether the two agree, which is
+# evidence about the production engine and belongs in a run that claims to cover it.
+for label in measure-j48-ranking-rule measure-popular-coupon-ranking-rules; do
+  run_one "${label}" \
+    "SS_PROBE_SOCKET=${SS_PROBE_SOCKET:-${SOCK}}" \
+    ${SS_PROBE_USER:+"SS_PROBE_USER=${SS_PROBE_USER}"} ${SS_PROBE_PASS:+"SS_PROBE_PASS=${SS_PROBE_PASS}"}
+done
 
 # ===========================================================================================
 # GAP-121 / P04-EV-01 -- the four money paths. The row: "Coupon allocation, tax banding, refund
@@ -1083,6 +1093,29 @@ run_one verify-gateway-reference-length-on-mysql \
   "OGR_MYSQL_SOCKET=${SOCK}" "OGR_MYSQL_HOST=${HOST}" "OGR_MYSQL_PORT=${PORT}" \
   "OGR_MYSQL_DATABASE=ogr_length_verify" "OGR_MYSQL_USERNAME=${USER_NAME}" "OGR_MYSQL_PASSWORD=${PASS}"
 
+
+# P05-GATE-01 / GAP-173 -- "the reconciler's strict-mode fault and a MySQL harness for it".
+#
+# The row carries an adversarial review's claim that `SettlementEntitlementReconciliation`'s third
+# leg "got a SQL error on an empty database" under ONLY_FULL_GROUP_BY, and that the CLI wrapper
+# "escapes it only by turning strict mode off". Nothing in this repository could test that: the legs
+# are raw SQL with GROUP BY and HAVING over COUNT(DISTINCT), and ONLY_FULL_GROUP_BY does not exist
+# in SQLite. This script puts every leg to the server under that mode, with a negative control that
+# proves it can SEE the fault class, and one seeded divergence per leg so a statement that parses
+# and reports nothing cannot pass.
+#
+# THE CLAIM WAS TRUE. Leg 3 raised SQLSTATE 1463 "Non-grouping field 'currency_code' is used in
+# HAVING clause" on an EMPTY database -- `currency_code` sits on all three tables in that leg's
+# FROM and MariaDB resolves a HAVING field by its BARE name, so a qualified ambiguous name matches
+# nothing in the grouping list. The limb now names the SELECT aliases, which is exact. And the
+# row's second clause was right too: this reconciler's only real-server tool ships
+# `strict => false`, so the mode was off there, and SQLite has none -- both instruments were blind,
+# which is why a review's finding of 2026-11-22 was still unverified nine days later. This run is
+# now the instrument that is not.
+run_one verify-settlement-reconciliation-strict-mode-on-mysql \
+  "SETTLESTRICT_MYSQL_SOCKET=${SOCK}" "SETTLESTRICT_MYSQL_HOST=${HOST}" "SETTLESTRICT_MYSQL_PORT=${PORT}" \
+  "SETTLESTRICT_MYSQL_DATABASE=settle_strict_verify" \
+  "SETTLESTRICT_MYSQL_USERNAME=${USER_NAME}" "SETTLESTRICT_MYSQL_PASSWORD=${PASS}"
 
 echo "==========================================================================="
 echo "passed: ${#PASSED[@]}   failed: ${#FAILED[@]}   skipped: ${#SKIPPED[@]}"
