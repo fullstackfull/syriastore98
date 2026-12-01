@@ -2089,17 +2089,56 @@ approval is not.
 
 ### J52 — `P03-A-03`: stylique's brand colour fails contrast, and changing it is a design decision
 
+> **WITHDRAWN AS A DECISION ON 2026-12-01, AND THE MEASUREMENT THAT WITHDREW IT IS WHY THE ENTRY STAYS.**
+> This question was raised against **8 nodes on one theme in light mode**. Widening the axe sweep to the two
+> fixture stores that render **techzonix** and **greentic** — themes no Phase 03 axe run had ever loaded on
+> `/product/{slug}` — found the **same component failing on every theme, in opposite appearances**:
+>
+> | theme | colour on surface | ratio | which appearances |
+> |---|---|---|---|
+> | stylique | `#f8796c` on `#ffffff` | **2.64:1** | light only |
+> | techzonix | `#9952e0` on `#262b33` | **3.14:1** | **dark only** |
+> | greentic | `#39843c` on `#262b33` | **3.07:1** | **dark only** |
+>
+> So the figure put to you was **8 on one theme** where the real one is **24 across three**, and the direction
+> was half of the truth: the brand is too LIGHT for white on one theme and too DARK for the dark card on the
+> other two. That is the same overclaim shape as M2's *"0 axe violations over 160 loads"* — a figure true of
+> the stores somebody happened to seed. **You were being asked to make a brand decision against the wrong
+> number**, which is why the correction is recorded here rather than only in the row.
+>
+> **AND THE ANSWER TURNED OUT NOT TO BE YOURS, because this entry's own first option was already shipping.**
+> *"A darker brand colour for text use (the bars and fills can keep the current one)"* is exactly
+> `--brand-ink-on-surface`, which **every theme already declares** with a light and a dark arm and which the
+> shared appearance layer already applies to `.text-primary`, `.btn-outline` and
+> `.border-[var(--primary-color)]`. stylique applies it **ten lines above the defect**, to
+> `.collection-sec ul li .tab-btn.active`. The product-detail tab strip (`.tab-button`, a different component
+> with a nearly identical class name) was simply never wired to it, because its route was never scanned.
+> Pointing it at that token changes **no brand colour and no fill**, so no decision was taken on your behalf:
+> driven, 8 nodes → **0**, with stylique light 2.64 → 4.98:1, techzonix dark 3.14 → 5.59:1 and greentic dark
+> 3.07 → 5.05:1. Evidence: `docs/development/phase-3/evidence/p03-a03-themes-product-checkout-2026-12-01/`.
+>
+> **WHAT IS STILL YOURS, AND IT IS SMALLER THAN THIS ENTRY ORIGINALLY ASKED.** Only whether you accept the
+> `--brand-ink-on-surface` family at all — i.e. that brand-coloured **text** is rendered at a deepened or
+> lightened shade of the brand while every bar, fill and border keeps the brand exactly. That mechanism landed
+> in M2 across all three themes and has never been put to you as a decision. **Nothing is blocked**: it ships
+> today and is tested in both directions.
+
 The storefront accessibility sweep went from **104 axe nodes to 8**, driven, before and after committed. **All
 8 remaining are one colour:** `button.tab-button` at **2.64:1**, `#f8796c` on white — stylique's own
 `--primary-color`. The theme's stylesheet already records it (*"#f8796c as text is 2.64:1 on white — a failure
 M2-B recorded and left open"*) and it is finding 1 of the keyboard measurement's declared remainder, with the
-standing disposition *"needs a visual-design decision"*.
+standing disposition *"needs a visual-design decision"*. **The two sentences above are the 2026-12-01 reading
+and are kept because they are what this entry asserted when you were asked** — the "all 8 remaining are one
+colour" clause was true of the stores that sweep covered and was never a statement about the storefront.
 
 **What is needed:** either a darker brand colour for text use (the bars and fills can keep the current one), or
-an accepted exception recorded against WCAG AA for this theme.
+an accepted exception recorded against WCAG AA for this theme. **The first of these is what shipped**, through
+a token the themes already declared; see the correction above.
 
 **Engineering will not take this one:** changing a theme's brand colour is not a defect fix, and a lane that
-repainted it to make a number go green would be making a brand decision on your behalf.
+repainted it to make a number go green would be making a brand decision on your behalf. **That rule was
+obeyed and is the reason the fix is a `var()` indirection rather than a new hex value** — not one of the three
+`--primary-color` declarations was touched.
 
 ### J53 — `P02-G5`: does a merchant's workspace layout follow them between devices?
 
@@ -3707,3 +3746,49 @@ than available to be rediscovered.
 
 **Status: OPEN — a product rule, not a defect. `MARKET-005` stays `IMPLEMENTED - VERIFICATION INCOMPLETE` either
 way, because its other open item is human acceptance.**
+---
+
+## R. The decision raised by the 2026-12-01 storefront lane
+
+### J160 — `P03-E-02`: INP has no measurement and no phase. Is deferring it to Phase 05 your decision?
+
+**THIS ENTRY EXISTS BECAUSE A DEFERRAL WAS WRITTEN DOWN AND NEVER PUT TO YOU, WHICH IS THE EXACT FAILURE
+PHASE 03 WAS AUDITED FOR.** `PHASE-03-BLOCKED-DISPOSITIONS.md` §3 names it in terms: *"eleven things are
+waiting on a person, and Phase 03 never put them in front of that person."* `P03-E-02`'s INP deferral is a
+twelfth. It is recorded in `PHASE-03-PERFORMANCE-TARGETS.md` §4 as **an engineering recommendation**, and
+that document says so honestly — but the row is then held open *because an owner decision is missing*, and
+nobody had asked for one. An engineering report deferring something is not a deferral (`CLAUDE.md` §4.1).
+
+**What the requirement asks for.** *"Set measurable targets for LCP/CLS/INP, accessibility and rendering
+correctness after baseline measurements; do not invent pass thresholds as existing facts."* Eight of the nine
+targets are set and written down — two of them **failing**, and written down failing. **INP is the one with no
+number at all.**
+
+**Why engineering did not set one.** Interaction to Next Paint is a **field** metric: the latency of real
+interactions across a real person's whole session, at the 75th percentile of that person's interactions. A
+headless browser clicking once is not a session. There is no real-user collector in this repository, and
+building a one-off one inside Phase 03 would duplicate the instrumentation Phase 05 owns. **M2's `click p75`
+column (23–30 ms) is not INP, is not a lower bound on INP, and must not be quoted as either** — it is recorded
+in the targets document only so nobody later mistakes it for the missing measurement.
+
+**The options.**
+
+1. **Defer to Phase 05 (Marketing & Analytics)** — the engineering recommendation. Phase 05 owns analytics and
+   instrumentation; the collector it needs is in that scope anyway. The cost is that the storefront ships with
+   one of its three Core Web Vitals unmeasured and untargeted, for however long Phase 05 takes.
+2. **Defer to Phase 04 (Commerce)** or any other named phase. The work is the same; only the queue position
+   changes.
+3. **Require a lab proxy now** — a scripted-interaction latency figure, targeted and tracked under a name that
+   is **not** INP. This is cheap and it is honest only if it is never called INP. Engineering will not choose
+   this on its own, because a number that resembles a Core Web Vital and is not one is the "wish" this
+   requirement exists to forbid.
+4. **Accept that INP is out of scope for this product** and record it, so the requirement's INP limb is closed
+   by a decision rather than left open indefinitely.
+
+**What is NOT being asked.** Nothing here asks you to approve the eight targets that ARE set; those are
+engineering's to set against measured baselines, and two of them are recorded as currently failing (`T7`
+accessibility, `T8` focus-indicator contrast — the latter is `J15`/`GAP-300` and is already yours).
+
+**Status: OPEN. Nothing is blocked by it, and one requirement cannot close without it.** `P03-E-02` stays
+`PARTIALLY IMPLEMENTED` until this is answered — not because work is outstanding, but because the only thing
+left in it is a deferral with no authority behind it.

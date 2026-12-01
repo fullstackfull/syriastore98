@@ -1,0 +1,14 @@
+  SS_P3_STORES="p3fixt-homs-tech,p3fixt-latakia-green" -- NARROWED RUN over 2 of 5 stores. These figures are NOT the published five-store matrix.
+
+  96 page load(s) over 16 store/locale/appearance combinations
+  2 stores x 2 locales x 4 appearance states x 4 fixed routes + /product/{discovered} + /checkout
+  base: http://127.0.0.1:8974
+  every combination yielded a product detail route to scan
+  every load rendered the appearance and text direction it was asked for
+
+  AXE-CORE, tags wcag2a/wcag2aa/wcag21a/wcag21aa
+    no violations of the rules axe can automate.
+
+  ZERO VIOLATIONS IS NOT AN ACCESSIBILITY PASS: axe automates roughly a third of
+  WCAG. Keyboard order, focus management, whether alt text is meaningful and
+  whether a label describes its control all still need a person.

@@ -68,8 +68,39 @@ appearances.
 | **T5** | platform site + docs **LCP**, worst load | **≤ 600 ms** | The measured worst is 224 ms. These are near-static pages with no runtime Tailwind build, so the baseline is tight and the target can be. |
 | **T6** | platform site + docs **CLS**, worst load | **≤ 0.05** | The measured worst is 0.0234. |
 | **T7** | **accessibility** — axe-detectable WCAG 2.0/2.1 A and AA violations | **0 nodes**, every surface, every locale, every appearance | **CURRENTLY FAILING, and the word "every" is why.** M2 reports 0 over 160 loads, but it scanned four routes. Extending the sweep to product detail and checkout (`P03-A-03`) found **104 nodes across 3 critical/serious rules — 72 on `/product/{slug}`, 32 on `/checkout`, 0 on the four M2 scanned**: `label` 48, `button-name` 32, `color-contrast` 24. So M2's 0 was true of its subset and T7 is set over the real surface set deliberately. **Those 104 were fixed on 2026-12-01 and the figure is now 8** — all of them stylique's own `--primary-color` at 2.64:1 on white, a failure that theme's stylesheet already declares and a visual-design decision rather than a defect fix. T7 is therefore still failing, by 8 nodes on one brand colour rather than by 104 across five controls. The four open `best-practice` rules (`region` 119, `heading-order` 17, `landmark-unique` 12, `landmark-one-main` 6) carry **no WCAG tag** and are explicitly **outside** T7 — see §3. |
-| **T8** | **focus-indicator contrast** (WCAG 1.4.11 non-text) | **≥ 3.0:1** on the surface the ring is actually drawn on | The instrument already applies this floor. It is listed as a target because `P03-A-03`'s measurement found it violated on a large scale, and a target the project is currently failing has to be written down as such rather than omitted. Current state: **104 findings** over 7 surfaces (re-measured 2026-12-01, **twice in one day, and both movements are corrections to the INSTRUMENT rather than regressions**: 144 -> 152 -> **104**. The harness read the computed style in the same tick as the Tab press, which is the START of a transition. The first correction settled only a stop whose ring looked ABSENT, which moved 8 stops out of `no-indicator` into this category and took `no-indicator` 48 -> **0**; the second found the artefact's third presentation -- an animating `outline` reads as the element's own `currentcolor` at `medium` width and offset 0, the CSS initial values, which is an ordinary opaque colour -- and raised a 400ms cap that sat BELOW stylique's declared `transition: all 0.5s`. The negative control reproduces 144 exactly with the settle off. Evidence, four runs and a control for every rule: `evidence/p03-a04-instrument-truth-2026-12-01/`, which supersedes `evidence/p03-a04-focus-transition-2026-12-01/`). **All 104 are owner decision `J15` / `GAP-300`** -- 76 on techzonix's purple bar, 12 on the checkout widget's white panel, 8 Swiper arrows, 8 on greentic's green bar. T8 is still being failed. |
+| **T8** | **focus-indicator contrast** (WCAG 1.4.11 non-text) | **≥ 3.0:1** on the surface the ring is actually drawn on | **CURRENTLY FAILING.** The instrument already applies this floor. It is listed as a target because `P03-A-03`'s measurement found it violated on a large scale, and a target the project is failing has to be written down as such rather than omitted. (**The capitalised token is this document's convention and is asserted:** §2.1 carries the verdict and §2 the reasoning, so a reader who quotes §2 alone must still see the declaration. A case-insensitive check here was hollow -- deleting *'CURRENTLY FAILING'* from T7's row left the clause *'T7 is therefore still failing'* to satisfy it, which the mutation battery caught.) Current state: **104 findings** over 7 surfaces (re-measured 2026-12-01, **twice in one day, and both movements are corrections to the INSTRUMENT rather than regressions**: 144 -> 152 -> **104**. The harness read the computed style in the same tick as the Tab press, which is the START of a transition. The first correction settled only a stop whose ring looked ABSENT, which moved 8 stops out of `no-indicator` into this category and took `no-indicator` 48 -> **0**; the second found the artefact's third presentation -- an animating `outline` reads as the element's own `currentcolor` at `medium` width and offset 0, the CSS initial values, which is an ordinary opaque colour -- and raised a 400ms cap that sat BELOW stylique's declared `transition: all 0.5s`. The negative control reproduces 144 exactly with the settle off. Evidence, four runs and a control for every rule: `evidence/p03-a04-instrument-truth-2026-12-01/`, which supersedes `evidence/p03-a04-focus-transition-2026-12-01/`). **All 104 are owner decision `J15` / `GAP-300`** -- 76 on techzonix's purple bar, 12 on the checkout widget's white panel, 8 Swiper arrows, 8 on greentic's green bar. T8 is still being failed. |
 | **T9** | **rendering correctness** — a capture renders the appearance, locale and direction it claims | **0 premise failures** | Not a performance number, but `P03-E-02` names "rendering correctness" and this is the measurable form of it. Both storefront harnesses assert the landed path, the theme, the direction and (for the keyboard harness) that the dark run really re-themed. Current state: **0 premise failures over 84 pages**. |
+
+### 2.1 Current state — every figure DERIVED from a committed transcript
+
+**THIS TABLE IS A RATCHET, NOT A SNAPSHOT.** `Phase03PerformanceTargetsTest` reads each named
+transcript and asserts the figure beside it, in both directions: a figure that drifts from its
+transcript reddens, and so does a transcript that moves while the figure stands still. It exists
+because the first version of this document carried its T7 state twice and the two copies
+disagreed (§3).
+
+The three targets below are the ones whose state is **measurable from a committed run in this
+repository**. T1–T6 need a dev server and a browser, so a run of them is dated evidence rather than
+a standing figure, and they are deliberately not tabulated here.
+
+| target | verdict | current figure | transcript it is read from |
+|---|---|---|---|
+| **T7** axe WCAG A/AA nodes | **FAILING** | **8** nodes | `evidence/p03-a03-product-checkout-2026-12-01/axe-AFTER-the-fixes.txt` |
+| **T8** focus-indicator contrast ≥ 3:1 | **FAILING** | **104** findings | `evidence/p03-a04-instrument-truth-2026-12-01/4-AFTER-every-rule-on.txt` |
+| **T9** rendering correctness | **MET** | **0** premise failures over **84** pages | `evidence/p03-a04-instrument-truth-2026-12-01/4-AFTER-every-rule-on.txt` |
+
+**T7'S 8 ARE BELIEVED CLOSED AND ARE DELIBERATELY NOT WRITTEN DOWN AS CLOSED.** All 8 are
+`button.tab-button` on a stylique store, and the 2026-12-01 tab-strip repair changed exactly that
+declaration in all three themes — driven on **techzonix** and **greentic**, where the same
+component's 8 nodes went to **0** in a real browser. stylique's arm is **not re-measured**, because
+a clean `migrate:fresh --seed` + `seed-p2dev.php` + the phase-3 fixture creates no stylique store
+with a catalogue, so there is no `/product/{slug}` to scan on that theme in a reproducible
+environment. What IS established for stylique: the cascade resolves to `--brand-ink-on-surface` (the
+browser proved that on the other two themes, same shared view, same selector), and that token's
+light value computes to **4.98:1** on white — arithmetic this repository already relies on for
+`.text-primary` and `.collection-sec ul li .tab-btn.active` on the same theme, both browser-measured.
+**An inference is not a measurement and this target stays FAILING until one exists**, which is the
+whole discipline this document was written under. The command is in §6.
 
 **T1, T2, T5 and T6 are lab-harness targets only.** T3, T4, T7, T8 and T9 are properties of the
 document and the stylesheet, so they transfer to production unchanged.
@@ -98,7 +129,16 @@ achievement until somebody widens the sweep. The six named defects are in
 `PHASE-03-BLOCKED-DISPOSITIONS.md` §2.1b — two unnamed buttons and an unlabelled input that
 together make the product page's quantity stepper unoperable by a screen reader, two unlabelled
 checkout inputs (one of them the bank-transfer receipt upload), and two light-mode contrast
-failures. **None is fixed**; measuring a surface is not the same slice as changing it.
+failures. ~~**None is fixed**; measuring a surface is not the same slice as changing it.~~
+
+> **THAT STRUCK-THROUGH SENTENCE WAS STALE WHEN THIS FILE WAS COMMITTED, AND IT CONTRADICTED §2's
+> OWN T7 ROW IN THE SAME DOCUMENT.** Five of the six were fixed the same day — `label` 48 → 0 and
+> `button-name` 32 → 0 — and §2 said so while §3 said the opposite. **The two halves of one
+> document disagreed and nothing checked them**, which is precisely the duplicated-figure hazard
+> `CLAUDE.md` §4 records and which this file was written to avoid for the baselines. It is
+> corrected in place rather than deleted, and §2.1 now derives every current-state figure from a
+> committed transcript, with `Phase03PerformanceTargetsTest` asserting the derivation in both
+> directions. A target document that cannot go stale is the only kind worth setting targets in.
 
 **T8 IS CURRENTLY FAILING AND IS WRITTEN DOWN FAILING.** The focus ring is a single fixed colour
 (`--ss-focus-ring`, `#4f77c0`) drawn at `outline-offset: 2px`, so it lands on the **parent's**
@@ -133,6 +173,7 @@ here only so that nobody later mistakes it for the missing measurement.
 | **Why that phase** | INP requires **field instrumentation** — a real-user measurement collector on real traffic. There is none in this repository today, and the capability to collect, store and report per-session metrics is Phase 05's scope, not Phase 03's. Building a one-off collector inside Phase 03 would duplicate it. |
 | **What is needed before a target can be set** | (1) A field collector reporting `event` and `interaction` timings from real sessions, with consent handled; (2) enough traffic for a p75 to mean anything; (3) a baseline from that collector. Then, and only then, an INP target. |
 | **What this is NOT** | **This deferral is an engineering recommendation, not an owner decision.** `CLAUDE.md` §4.1 is explicit that "an engineering report deferring something is not one". The owner has taken no decision about INP. Until they do, `P03-E-02` carries this deferral as *recommended*, and the requirement is not dischargeable as complete on the strength of this file alone. |
+| **And it is now IN FRONT OF the owner, which it was not** | **Raised 2026-12-01 as `J160`** in `docs/development/OWNER-DECISION-PACKAGE.md`. The gap this closes is the one `P03-ACC-05` exists to prevent and `PHASE-03-BLOCKED-DISPOSITIONS.md` §3 names in terms: *"eleven things are waiting on a person, and Phase 03 never put them in front of that person."* Writing a deferral into an engineering document and then recording that the requirement is blocked on an owner decision nobody asked for is that failure exactly, committed inside the document that describes it. |
 
 ---
 
