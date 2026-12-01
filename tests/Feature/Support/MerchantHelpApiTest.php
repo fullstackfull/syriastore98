@@ -266,6 +266,99 @@ class MerchantHelpApiTest extends SecurityTestCase
         );
     }
 
+    /**
+     * THE DECIDING PRINCIPAL `P04-P7-01`'s CENSUSES USE, WHICH NEITHER OF THESE TWO ROUTES HAD.
+     * =============================================================================================
+     *
+     * `AdminApiCensusVerdictCoverageGateTest` measures whether every live `api/admin/` path carries
+     * a THREE-PRINCIPAL verdict: an unpermissioned staff member of the owning store (the verdict —
+     * `creatorId()` resolves them to their employer, so every tenant predicate in these controllers
+     * admits them BY DESIGN, and a route that answers success to them is ungated IN FACT whatever
+     * the source reads like), the store's own owner (the positive control, without which "nobody
+     * got in" passes for a gate) and a principal of another tenant.
+     *
+     * This file already carried the owner (every case above) and the second-tenant observation
+     * ({@see test_two_merchants_of_two_stores_receive_identical_payloads()}). **It carried no
+     * unpermissioned-staff drive at all**, so `announcements` and `help-topics` were two of the
+     * three live admin paths with no verdict from that principal — measured 2026-12-01, and the
+     * reason the gate's declared residual names this file.
+     *
+     * THE VERDICT IS `UNGATED`, AND IT IS RECORDED RATHER THAN WANTED. These two handlers gate on
+     * `instanceof User` and nothing else, deliberately: a maintenance announcement that reached
+     * only merchants holding some permission would leave their staff told nothing during an outage,
+     * which is the defect `SUPPORT-002` exists to close. There is also nothing per-tenant to
+     * withhold — announcements have no `store_id` and the help articles are files under
+     * `resources/docs/`. So this case pins PRESENT behaviour with its reason attached, the same way
+     * census 1 pins its six UNGATED rows, and it is the measurement that makes the admission a
+     * decision rather than an oversight.
+     *
+     * IF A PERMISSION IS EVER PUT ON THESE ROUTES THIS CASE GOES RED, which is deliberate: invert
+     * it and say so in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md`'s `P04-P7-01` row rather than
+     * deleting it.
+     */
+    public function test_an_unpermissioned_staff_member_of_the_store_is_admitted_to_both_help_routes(): void
+    {
+        [$merchant] = $this->merchantWithStore();
+        $staff = $this->makeStaff($merchant);
+
+        $this->assertFalse(
+            $staff->isAbleTo('Manage Order'),
+            'premise: the staff principal must hold nothing, or an UNGATED verdict below is a '
+            . 'fixture artefact rather than a measurement of the door.'
+        );
+
+        $announcements = $this->bearer($this->tokenFor($staff))->getJson('api/admin/announcements');
+        $topics = $this->bearer($this->tokenFor($staff))->getJson('api/admin/help-topics');
+
+        /* Admission is read off the ENVELOPE, never the status: `ApiResponser::error()` answers
+           HTTP 200 with `status: 0`, so a 200 is not evidence of admission on this surface. */
+        $this->assertSame(1, $announcements->json('status'),
+            'an unpermissioned staff member no longer reaches `api/admin/announcements`. If a '
+            . 'permission was added deliberately, invert this case and record the new verdict on '
+            . '`P04-P7-01`; a merchant\'s staff being told nothing during an outage is what '
+            . 'SUPPORT-002 closed.');
+
+        $this->assertSame(1, $topics->json('status'),
+            'an unpermissioned staff member no longer reaches `api/admin/help-topics`.');
+
+        $this->assertNotEmpty($announcements->json('data.announcements'),
+            'the staff member was admitted and handed an empty feed, so the admission is not the '
+            . 'fact this case claims to measure.');
+    }
+
+    /**
+     * AND THE TENANCY CONTROL FOR THE STAFF PRINCIPAL, ASSERTED AS AN EQUALITY FOR THE SAME REASON
+     * THE MERCHANT ONE IS.
+     *
+     * A refusal is the wrong assertion here and asserting one would be inventing a rule: there is
+     * no tenant channel on either route, so what honesty demands is that a staff member of store B
+     * sees exactly what a staff member of store A sees. A DIFFERENCE would be the finding.
+     *
+     * THE NON-EMPTY PREMISE IS LOAD-BEARING AND WAS ADDED AFTER A MUTATION SURVIVED. Refusing both
+     * principals also makes their payloads identical, so without it this case stayed GREEN while
+     * `merchant()` was mutated to refuse staff — measured 2026-12-01, the sibling case red and this
+     * one green. An equality case over two refusals is an equality about nothing.
+     */
+    public function test_staff_of_two_different_stores_receive_identical_help_payloads(): void
+    {
+        [$first] = $this->merchantWithStore();
+        [$second] = $this->merchantWithStore();
+
+        $a = $this->bearer($this->tokenFor($this->makeStaff($first)))
+            ->getJson('api/admin/help-topics')->json('data');
+        $b = $this->bearer($this->tokenFor($this->makeStaff($second)))
+            ->getJson('api/admin/help-topics')->json('data');
+
+        $this->assertNotEmpty($a['surfaces'] ?? [],
+            'premise: both staff members must actually have been SERVED a help map. Two refusals '
+            . 'are identical too, so without this the equality below is an equality about nothing.');
+
+        $this->assertSame($a, $b,
+            'Staff of two different stores received different help payloads. The articles are files '
+            . 'under `resources/docs/` with no tenant dimension, so any difference between two '
+            . 'principals is a per-tenant channel that should not exist.');
+    }
+
     public function test_the_payload_names_nobody(): void
     {
         [$merchant] = $this->merchantWithStore();
