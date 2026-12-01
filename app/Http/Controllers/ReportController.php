@@ -2248,8 +2248,15 @@ class ReportController extends Controller
          * drift -- there is one sentence, already resolved by `__()` in this request's locale, so
          * an Arabic session exports Arabic. Read its docblock for why FLOAT_PRECISION is the only
          * caveat here and why no payment-status wording was invented.
+         *
+         * P05-15(4). `productRowHint()` AND NOT `orderValueHint()`: this file writes one money
+         * column AND a COUNT, and its screen carries a hint on each. The money hint alone dropped
+         * the count's qualifier -- "units ordered, not delivered or paid for" -- which is the
+         * point (4) that row measured. The category and brand files keep `orderValueHint()`
+         * because their screens have no units tile, and a file must not state a sentence its
+         * screen does not show either.
          */
-        $return['figureNote'] = ReportFigureNote::orderValueHint();
+        $return['figureNote'] = ReportFigureNote::productRowHint();
 
         /*
          * P5-R7-A. THE CURRENCY DISCLOSURE TOO, and it is a different caveat from the note above.

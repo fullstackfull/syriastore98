@@ -98,6 +98,28 @@ class MetricDefinitionsAreDocumentedTest extends TestCase
          */
         '20' => [\App\Services\SaasRevenueFigures::class, 'forPlatform'],
         '21' => [\App\Services\SaasRevenueFigures::class, 'forPlatform'],
+        /*
+         * P05-03(c) (2026-11-30). THE SIX `/analytics` FIGURES A MERCHANT READS THAT HAD NO
+         * DEFINITION IN THE DOCUMENT AT ALL -- three tiles and three breakdowns, named by that row:
+         * Orders, Page views, Buyers, Devices, Referring pages and Orders by channel. Conversion
+         * and campaign arrivals were done on 2026-11-22 as §13 and §14; these are the rest.
+         *
+         * PRESENTER FIGURES for §13's reason and a sharper version of it: `Metric` reads the three
+         * money records of §11 rule 1, and four of these six read `shetabit_visits`, which is none
+         * of them. The other two are COUNTS off `orders` with no money column in sight, so wrapping
+         * them in a money-metric base to satisfy a regex would put a false statement about their
+         * source into the result.
+         *
+         * `countOrders` and `countVisits` ARE THE FIGURES, although the tiles are assembled inline
+         * in `forStore()`: each is the one method that decides the figure's source, window and
+         * store predicate, which is what a definition has to be checkable against.
+         */
+        '22' => [\App\Support\Metrics\MerchantAnalyticsFigures::class, 'countOrders'],
+        '23' => [\App\Support\Metrics\MerchantAnalyticsFigures::class, 'countVisits'],
+        '24' => [\App\Support\Metrics\MerchantAnalyticsFigures::class, 'customers'],
+        '25' => [\App\Support\Metrics\MerchantAnalyticsFigures::class, 'devices'],
+        '26' => [\App\Support\Metrics\MerchantAnalyticsFigures::class, 'channels'],
+        '27' => [\App\Support\Metrics\MerchantAnalyticsFigures::class, 'sources'],
     ];
 
     /**
@@ -135,6 +157,28 @@ class MetricDefinitionsAreDocumentedTest extends TestCase
         '21' => [
             'tests/Feature/Saas/PlatformRevenueFiguresTest.php',
             'tests/Feature/Saas/PlatformRevenueFiguresStateTheirSourceTest.php',
+        ],
+        '22' => [
+            'tests/Feature/Analytics/MerchantAnalyticsFiguresTest.php',
+            'tests/Feature/Analytics/AnalyticsComparisonTest.php',
+        ],
+        '23' => [
+            'tests/Feature/Analytics/VisitCoverageStartTest.php',
+            'tests/Feature/Analytics/StorefrontVisitAttributionTest.php',
+            'tests/Feature/Analytics/MerchantAnalyticsFiguresTest.php',
+        ],
+        '24' => [
+            'tests/Feature/Analytics/MerchantAnalyticsFiguresTest.php',
+        ],
+        '25' => [
+            'tests/Feature/Analytics/VisitBreakdownTest.php',
+        ],
+        '26' => [
+            'tests/Feature/Analytics/VisitBreakdownTest.php',
+        ],
+        '27' => [
+            'tests/Feature/Analytics/OrdersByChannelTest.php',
+            'tests/Feature/Analytics/OrderSourceBreakdownFoldsSpellingsTest.php',
         ],
     ];
 
@@ -384,5 +428,142 @@ class MetricDefinitionsAreDocumentedTest extends TestCase
                     "§{$section} does not name " . basename($file, '.php') . ' as a verification test.');
             }
         }
+    }
+
+    /**
+     * THE OWNER'S SENTENCE IS "every metric must have an explicit definition, source,
+     * inclusion/exclusion rules AND VERIFICATION TESTS", so a section with no named test does not
+     * satisfy it — and `P05-03`(a) found two: §9 (coupon redemption) and §12 (retention) named
+     * none, although tests for both existed in code. Naming them was a one-line correction each;
+     * this is what stops the next section shipping without one.
+     *
+     * A SET ASSERTION RATHER THAN A HUNT. The sections are enumerated from the document's own
+     * headings and every numbered one is required to carry the line, so the next section added
+     * cannot be the one nobody thought of — the rule CLAUDE.md §3 states for a census over
+     * something dangerous, applied to an absence.
+     */
+    public function test_every_numbered_metric_section_names_a_verification_test(): void
+    {
+        $bodies = $this->sectionBodies((string) file_get_contents(base_path(self::DOC)));
+
+        $this->assertNotSame([], $bodies, 'premise: the section splitter found sections at all.');
+
+        $silent = [];
+
+        foreach ($bodies as $section => $body) {
+            /*
+             * `$section` ARRIVES AS AN INT for a numeric heading -- PHP casts an array key that
+             * looks like an integer -- so a strict `in_array` against a list of strings missed §0
+             * and §11 and reported the document's two prose sections as silent. Cast; do not
+             * loosen the comparison, which would also match a section named `0abc`.
+             */
+            if (in_array((string) $section, self::NON_METRIC_SECTIONS, true)) {
+                continue;
+            }
+
+            if (! preg_match('/\*\*Verification tests?\.\*\*/', $body)) {
+                $silent[] = (string) $section;
+            }
+        }
+
+        $this->assertSame([], $silent, sprintf(
+            'These sections define a figure and name no verification test: §%s. The owner\'s '
+            . 'requirement (this document\'s own header) asks for one per metric, and P05-03(a) '
+            . 'was opened because §9 and §12 were in exactly this state while their tests existed. '
+            . 'Name the test; do not delete the section.',
+            implode(', §', $silent)
+        ));
+    }
+
+    /**
+     * EVERY TEST THE DOCUMENT NAMES RESOLVES TO A REAL CLASS AND A REAL METHOD.
+     *
+     * The sibling case above checks the file list this test class DECLARES for presenter sections.
+     * This one reads what the DOCUMENT says, for every section, because that is what a person
+     * following the citation would do — and a citation that no longer resolves is the same drift as
+     * a stale line number, which CLAUDE.md §3 records going stale four times out of five for one
+     * method. A `::test_…` continuation is resolved against the last class named before it in the
+     * same paragraph, which is how the document writes them.
+     */
+    public function test_every_test_the_document_cites_resolves_to_a_real_class_and_method(): void
+    {
+        $doc = (string) file_get_contents(base_path(self::DOC));
+
+        preg_match_all('/\*\*Verification tests?\.\*\*(.*?)(?=\n## |\n---|\z)/s', $doc, $paragraphs);
+
+        $this->assertNotSame([], $paragraphs[1], 'premise: the document carries verification-test paragraphs.');
+
+        $unresolved = [];
+        $classesSeen = 0;
+        $methodsSeen = 0;
+
+        foreach ($paragraphs[1] as $paragraph) {
+            $current = null;
+
+            preg_match_all(
+                '/\b([A-Z][A-Za-z0-9]*Test)\b|::(test_\w+)/',
+                $paragraph,
+                $tokens,
+                PREG_SET_ORDER
+            );
+
+            foreach ($tokens as $token) {
+                if (($token[1] ?? '') !== '') {
+                    $current = $token[1];
+                    $classesSeen++;
+
+                    if ($this->testFilesNamed($current) === []) {
+                        $unresolved[] = $current . ' (no such test file)';
+                    }
+
+                    continue;
+                }
+
+                $method = $token[2];
+                $methodsSeen++;
+
+                if ($current === null) {
+                    $unresolved[] = '::' . $method . ' (named before any test class)';
+                    continue;
+                }
+
+                $found = false;
+
+                foreach ($this->testFilesNamed($current) as $file) {
+                    if (str_contains((string) file_get_contents($file), 'function ' . $method . '(')) {
+                        $found = true;
+                        break;
+                    }
+                }
+
+                if (! $found) {
+                    $unresolved[] = $current . '::' . $method;
+                }
+            }
+        }
+
+        $this->assertGreaterThan(10, $classesSeen, 'premise: the scan found test classes to resolve.');
+        $this->assertGreaterThan(10, $methodsSeen, 'premise: the scan found test methods to resolve.');
+
+        $this->assertSame([], $unresolved, sprintf(
+            'The definitions document cites tests that do not exist: %s. A citation that does not '
+            . 'resolve is worse than none — a reader checking the definition finds nothing and '
+            . 'concludes the figure is unverified, or trusts the citation and never looks.',
+            implode(', ', $unresolved)
+        ));
+    }
+
+    /**
+     * Every test file with this basename. A glob rather than a hardcoded directory, because these
+     * live under `tests/Unit/...`, `tests/Feature/...` and three levels deep in both.
+     *
+     * @return list<string>
+     */
+    private function testFilesNamed(string $class): array
+    {
+        return array_values(array_unique(array_merge(
+            glob(base_path('tests/*/*/' . $class . '.php')) ?: [],
+            glob(base_path('tests/*/*/*/' . $class . '.php')) ?: [],
+        )));
     }
 }

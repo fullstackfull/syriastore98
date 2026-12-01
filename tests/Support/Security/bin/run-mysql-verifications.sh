@@ -195,6 +195,17 @@ run_one verify-cart-quantity-guard-on-mysql \
   "MYSQL_SOCKET=${SOCK}" "MYSQL_HOST=${HOST}" "MYSQL_PORT=${PORT}" \
   "MYSQL_USER=${USER_NAME}" "MYSQL_PASSWORD=${PASS}"
 
+# P4-F074 -- which tax band `ORDER BY priority ASC` actually CHARGES. `tax_methods.priority` is a
+# VARCHAR, and `Tax::tax_methods()` returns every row at the first row's priority, so the sort does
+# not reorder bands, it selects one and excludes the rest. NOT a convenience: it is a money
+# column's ordering, and the suite-level reading of it was WRONG the first time -- bands 1, 2 and 10
+# AGREE under both orderings (`'1' < '10' < '2'`), so a fixture built that way pins nothing. The
+# discriminating pairs are 2/10, 9/10 and 2/100, and this script measures all of them plus what a
+# numeric cast would charge instead. Measured on this container's MariaDB: 14 checks, 0 failed.
+run_one verify-tax-band-priority-ordering-on-mysql \
+  "TAXPRIORITY_MYSQL_SOCKET=${SOCK}" "TAXPRIORITY_MYSQL_HOST=${HOST}" "TAXPRIORITY_MYSQL_PORT=${PORT}" \
+  "TAXPRIORITY_MYSQL_DATABASE=taxpriority_verify" "TAXPRIORITY_MYSQL_USERNAME=${USER_NAME}" "TAXPRIORITY_MYSQL_PASSWORD=${PASS}"
+
 run_one verify-category-product-cascade-on-mysql \
   "CASCADE_MYSQL_SOCKET=${SOCK}" "CASCADE_MYSQL_HOST=${HOST}" "CASCADE_MYSQL_PORT=${PORT}" \
   "CASCADE_MYSQL_DATABASE=cascade_verify" "CASCADE_MYSQL_USERNAME=${USER_NAME}" "CASCADE_MYSQL_PASSWORD=${PASS}"
@@ -649,6 +660,27 @@ run_one verify-ana005-sales-collection-on-mysql \
   "SESSION_DRIVER=array" \
   "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
   "FRESH_MYSQL_DATABASE=ana005_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" "FRESH_MYSQL_PASSWORD=${PASS}"
+
+# P05-02 (1) -- the SAME two chart handlers, for the clause ANA-005's script does not touch: they
+# hold EVERY remaining `+= (float)` money accumulation in `ReportController` (32 of them, measured
+# by the script itself with comments stripped and bodies brace-matched), and the requirement says
+# "no controller computes money inline". A re-point to the metric layer would change the currency
+# handling and the caveats and must change no NUMBER, so this records the baseline the re-point has
+# to reproduce: each handler's six summary figures against an independent recomputation AND against
+# the per-day series in its own response, over all four `chart_data` branches, with `last-month` as
+# the control that reads a window holding none of the fixture.
+#
+# IT ALSO PUTS A NUMBER ON THE INCLUSION QUESTION rather than describing it. On its fixture the
+# money figures exceed the ledger's collected figure by 500.00 of 1,100.00 -- an unpaid and a
+# cancelled order, which no predicate in these handlers excludes. Which figure a report SHOULD show
+# is owner decision D1/D2; the script decides nothing and says so.
+#
+# `SESSION_DRIVER=array` is load-bearing for the same reason as the script above: these handlers
+# write their series into the session for the export to replay.
+run_one verify-p0502-inline-chart-money-on-mysql \
+  "SESSION_DRIVER=array" \
+  "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
+  "FRESH_MYSQL_DATABASE=p0502_chartmoney_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" "FRESH_MYSQL_PASSWORD=${PASS}"
 
 # GAP-154 / GAP-171 -- the merchant analytics screen's three grouped reads, which `GAP-154` asks for
 # as "a MySQL harness for the screen's GROUP BY reads" and `GAP-171` lists among five items with no

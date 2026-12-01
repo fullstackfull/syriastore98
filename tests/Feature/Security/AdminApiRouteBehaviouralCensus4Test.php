@@ -52,7 +52,8 @@ use Illuminate\Support\Facades\Mail;
  *
  * (d) ELEVEN models really do filter by tenant (`Customer`, `Cart`, `DeliveryBoy`, `Menu`,
  *     `SupportTicket`, `SupportConversion`, `FlashSaleCondition`, `ThemeCustomizeOrder`,
- *     `NotifyUser`, `OrderRefund`, `OrderNote`) and 79 of 95 models are `Cachable`. So an "it was
+ *     `NotifyUser`, `OrderRefund`, `OrderNote`) and MOST models are `Cachable` (CLAUDE.md owns that
+ *     census; the figure is deliberately not restated here, and was stale at "79 of 95"). So an "it was
  *     not written" assertion made through `Model::find()` answers against whichever tenant
  *     happened to resolve, out of an array cache that survives the rest of the test. **Every row
  *     read in this file goes through `DB::table()`**, which is the only read that is a statement

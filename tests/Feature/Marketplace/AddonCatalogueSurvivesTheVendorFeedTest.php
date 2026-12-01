@@ -122,6 +122,93 @@ class AddonCatalogueSurvivesTheVendorFeedTest extends SecurityTestCase
         $this->assertShape($this->withHttpsReturning('', fn () => Utility::BuyMoreTheme()));
     }
 
+    /**
+     * MARKET-004 — THE TWO `BuyMoreTheme()` MUTATION SURVIVORS, TURNED INTO A PROVED PAIR.
+     * =============================================================================================
+     *
+     * `PHASE-06-MARKETPLACE-FINDINGS.md` §7 item 5 records two of this requirement's three
+     * mutation survivors, and both are in this method: narrowing the `catch (\Throwable)` back to
+     * `\Exception` leaves the suite green, and removing the `is_array($json)` guard leaves it green
+     * too. The findings called them "defence in depth and recorded as such rather than claimed as
+     * tested", which was honest and is why `MARKET-004` is not promoted — three live survivors is
+     * incomplete verification by this project's own standard.
+     *
+     * **THEY SURVIVE INDIVIDUALLY FOR A MEASURED REASON, AND THE MEASUREMENT IS THE DISPOSITION.**
+     * Each guard alone is OUTPUT-EQUIVALENT to its own absence, for every input the remote can
+     * send:
+     *
+     *   - Drop `is_array($json)` and `$json[$key] = ...` runs against a scalar. For a string,
+     *     `true` or a number that is PHP 8's *Cannot use a scalar value as an array* / *Cannot
+     *     assign to string offset* -- an `\Error`, which `\Throwable` catches, returning `$empty`.
+     *     For `null` (an empty body) the assignment auto-vivifies an array and the result **equals
+     *     `$empty`** anyway. Either way the caller gets the same value, so no assertion about the
+     *     RETURN can tell the two versions apart.
+     *   - Narrow the catch and, with `is_array($json)` in place, nothing in the `try` throws at
+     *     all: `file_get_contents` is `@`-suppressed and returns `false`, `json_decode` throws
+     *     only with `JSON_THROW_ON_ERROR`, and `stream_context_create` does not throw. So the
+     *     catch's TYPE is unreachable while the guard holds.
+     *
+     * **TOGETHER THEY ARE NOT EQUIVALENT, AND THAT PAIR IS WHAT "DEFENCE IN DEPTH" MEANS HERE.**
+     * Remove the guard AND narrow the catch and the `\Error` escapes `BuyMoreTheme()` entirely --
+     * a 500 on three operator screens, which is the exact failure §7 says this method's hardening
+     * closed. This case drives the input that makes the pair load-bearing, so the COMBINED
+     * mutation is caught; `mutate-market004-survivors.py` runs all three and records each result.
+     *
+     * So the two survivors are no longer unexplained: each is a declared, measured,
+     * output-equivalent redundancy, and the thing they jointly protect is asserted.
+     */
+    #[Test]
+    public function test_a_scalar_payload_is_absorbed_by_the_guard_and_the_catch_together(): void
+    {
+        /*
+         * A NUMBER, NOT A STRING, and the distinction is the point. `json_decode('5')` is `int`,
+         * and `$json['theme'] = []` on an int is PHP 8's *Cannot use a scalar value as an array*
+         * `\Error` -- not an `\Exception`. A string payload is already covered by the sibling case
+         * above; an int is what makes the catch's TYPE matter once the guard is gone.
+         */
+        $this->assertShape($this->withHttpsReturning('5', fn () => Utility::BuyMoreTheme()));
+        $this->assertShape($this->withHttpsReturning('true', fn () => Utility::BuyMoreTheme()));
+
+        /*
+         * AND THE RETURN IS THE EMPTY SHAPE AND NOT MERELY SHAPED LIKE IT. `assertShape()` only
+         * requires the three keys to be arrays, which a half-built payload would also satisfy.
+         */
+        $this->assertSame(
+            ['theme' => [], 'apps' => [], 'add_ons' => []],
+            $this->withHttpsReturning('5', fn () => Utility::BuyMoreTheme()),
+            'A scalar payload must come back as the empty catalogue, not as a partially built one.',
+        );
+    }
+
+    /**
+     * THE SAME METHOD MUST NOT THROW, STATED AS ITS OWN ASSERTION.
+     *
+     * `assertShape()` on a method that threw never runs, so the case above would fail with the
+     * `\Error` rather than with a message about the catalogue. That is a correct failure but a
+     * confusing one, and the requirement is *no screen 500s* rather than *the array has three
+     * keys*. This asserts the requirement directly: three operator screens call this method while
+     * rendering, so anything escaping it is a 500 on all three.
+     */
+    #[Test]
+    public function test_nothing_the_vendor_can_send_escapes_the_catalogue_reader(): void
+    {
+        foreach (['5', 'true', 'false', 'null', '"a string"', '', '{', '[1,2,3]', '{"theme":"not a list"}'] as $payload) {
+            try {
+                $result = $this->withHttpsReturning($payload, fn () => Utility::BuyMoreTheme());
+            } catch (\Throwable $e) {
+                $this->fail(sprintf(
+                    'BuyMoreTheme() let a %s escape for the payload %s: %s. Three operator screens '
+                    . 'call this method while rendering, so that is HTTP 500 on all three.',
+                    get_class($e),
+                    var_export($payload, true),
+                    $e->getMessage(),
+                ));
+            }
+
+            $this->assertShape($result);
+        }
+    }
+
     private function assertShape(mixed $result): void
     {
         $this->assertIsArray($result, 'BuyMoreTheme() must never return null; it used to, by falling off the end.');

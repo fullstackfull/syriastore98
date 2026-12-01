@@ -53,6 +53,16 @@ THE TWO ADDED ON RE-VERIFICATION (2026-11-30), BOTH AIMED AT THE MERCHANT-PROSE 
      `RichText::cssColor()`. Every payload is still refused, so no hostile case moves; a merchant
      whose stored colour is a hex or an `rgb()` triple silently gets a black barcode.
 
+THE ONE ADDED ON SELF-REVIEW (2026-12-01), AND IT IS A REVERT OF A REAL MISTAKE
+
+ 11. THE SVG OVERRIDE ESCAPES ON THE WAY **IN** -- `parent::getBarcodeSVG(e($code), ...)`, which is
+     exactly how this class was written on 2026-11-30. The package calls `setBarcode($code, $type)`
+     before it prints the code, so `&` in a product code gets `&amp;` encoded into the BARS: a
+     scanner reads a code the merchant never entered. Every escaping assertion still passes with
+     it -- the `<text>` element is escaped either way -- and only the comparison against the
+     PACKAGE'S OWN bars can see it. This is the corrupting direction, on the data side rather than
+     the prose side.
+
 NOT MUTATED, AND SAID RATHER THAN LEFT AS A GAP:
 
   - The ProductAffiliate statement (#15) rests on the ABSENCE of a column and of a writer. Its test
@@ -91,6 +101,7 @@ BARCODE_CONTROL = 'test_a_colour_the_settings_screen_offers_still_paints_the_bar
 PREMISE = 'test_premise_these_sixteen_are_the_censuss_own_non_landingpage_module_sinks'
 CARD_PROSE = 'test_a_sub_title_that_looks_like_markup_is_shown_as_the_merchant_typed_it'
 BARCODE_FORMS = 'test_the_colour_forms_the_rule_admits_still_paint_the_barcode'
+BARCODE_SVG = 'test_the_svg_builder_escapes_the_printed_code_and_leaves_the_encoded_one_alone'
 
 MUTATIONS = [
     Mutation(
@@ -164,6 +175,14 @@ MUTATIONS = [
         new="? (in_array($color, ['black', 'blue', 'brown', 'green', 'yellow', 'orange'], true) ? $color : self::DEFAULT_COLOUR)",
         test_file=TEST,
         filter=BARCODE_FORMS,
+    ),
+    Mutation(
+        name='11. the SVG override escapes on the way IN (corrupts the encoded barcode)',
+        path=BARCODE,
+        old='$svg = parent::getBarcodeSVG($code, $type, $w, $h, self::colour($color), $showCode, $inline);',
+        new='$svg = parent::getBarcodeSVG(is_string($code) ? e($code) : $code, $type, $w, $h, self::colour($color), $showCode, $inline);',
+        test_file=TEST,
+        filter=BARCODE_SVG,
     ),
     Mutation(
         name='8. the census re-disposition reverted to M',
