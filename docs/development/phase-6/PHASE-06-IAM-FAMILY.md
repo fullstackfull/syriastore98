@@ -462,6 +462,15 @@ specific delegation"* the owner's F206 decision asks for.
    both catalogues — but it has not been looked at by a person in either direction, and
    `GAP-378` records that this screen already overflows sideways by 484px at phone width. Nothing
    in this slice touches that, and nothing in it fixes it.
+   **`GAP-378` IS CLOSED 2026-12-01 (the overflow only) AND §8's ACCEPTANCE ITEM IS NOT.** The
+   escapee was the reject form's own visually hidden label, not the table: `.table-responsive` is
+   `position: static`, so an absolutely positioned box inside it resolves against an ancestor
+   OUTSIDE the scroll container, and in the 735px Decision column its static position is x=874 —
+   the document width. Both tables now sit in the design system's `.ss-table-wrap`, which was given
+   the `position: relative` that `.ss-visually-hidden`'s own docblock has required of every
+   scrolling component since `P2.5-DESIGN-B`. Measured 8 findings → 0 over 64 of 64 cells.
+   **A person still has not looked at this screen in Arabic or in dark mode**, which is §8, and a
+   geometric measurement in four combinations is not that.
 10. **ENFORCEMENT BEING SWITCHED OFF DOES NOT NEUTRALISE A PENDING ROW.** Measured 2026-11-30:
    with a row already `pending`, setting `enforced` to `false` and then approving still executes.
    Defensible either way — the ask was recorded while the control was in force, and a second
@@ -479,6 +488,25 @@ specific delegation"* the owner's F206 decision asks for.
    so the first two are unreachable through the governed path — with it off they stand. They belong
    to whoever owns `PlanController`, and the skill records that removing a crash a test pins has
    been the wrong move here before.
+
+   **ALL THREE ARE CLOSED, 2026-12-01, BY THE SaaS LANE — read this before re-finding them.** Two
+   of the three were LIVE on SQLite, not merely theoretical, and were measured before anything was
+   changed: `DELETE /plan/<id>.0` **and** `DELETE /plan/0<id>` both **deleted the plan**, because the
+   `id` column's INTEGER affinity converted the operand and the loose `==` then agreed, and
+   `DELETE /plan/<id>abc` dereferenced a null `Plan::find()` for an **HTTP 500**. `destroy()` now
+   parses with `filter_var($id, FILTER_VALIDATE_INT)` refusing `=== false || <= 0` — **the same
+   question `DeletePlanExecutor::execute()` asks, asked the same way**, which is what keeps §4's
+   agreement case honest — and guards the null instead of comparing loosely. The subscriber refusal
+   still runs **first**, so no message a caller can already receive changes, and the two paths' order
+   difference (this handler asks about the subscriber before the plan's existence; the executor asks
+   after) is left exactly as it was and recorded rather than "tidied", because reordering would
+   change which refusal an orphaned `plan_id` receives. Neither `is_numeric` nor a cast would have
+   done: one accepts `'5.9'` and rejects `'5abc'`, and `(int)` **normalises** `'5.0'` and `'05'` to 5
+   rather than refusing them — a cast closes neither case. The skill's warning above was honoured
+   rather than waved past: nothing in the suite pinned the crash and no decision-register entry rules
+   on it, both checked first. `tests/Feature/Saas/PlanDeletionIdentifierTest` (7 cases, 54
+   assertions, 4 of 7 red before the fix); `tests/Support/bin/mutate-p0602-plan-delete-identifier.py`
+   (8 mutations, 7 caught, 1 declared output-equivalent survivor).
 12. **THE NEW `catch` DOES NOT GUARD AGAINST ITS OWN RECORDING FAILING, DELIBERATELY.** If the row
    update or the `AuditLog::record()` inside it threw — a connection lost mid-request is the only
    realistic cause — that exception would replace the executor's, which is a worse message than

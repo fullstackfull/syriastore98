@@ -3663,3 +3663,47 @@ alone. It does **not** add an approval requirement, so nothing about the manual 
 
 **Status: OPEN. Nothing is blocked.** The suite is green. What is waiting is whether operator-created manual
 orders are a two-person action.
+
+### J150 — `MARKET-005`: when an app is removed, a merchant's own staff role silently loses the permission and a re-install does not give it back. Is that «إتلاف بيانات التاجر»?
+
+**Raised by the SaaS lane, 2026-12-01, from a measurement `MARKET-005`'s own delivery block already carries —
+this question has no `J` number and has been sitting inside a requirement row.** `J34` is `MARKET-002`'s review
+*standard* and `J33` is the deferred developer half, so neither covers it.
+
+`MARKET-005` is «تعليق التطبيقات أو سحب صلاحياتها دون إتلاف بيانات التاجر» — *suspend apps or withdraw their
+permissions without destroying merchant data*. The withdrawal itself is clean and measured: `ModuleController::remove()`
+wraps the module's `Permission` rows and its `add_on_managers` row in one transaction, touches no merchant data
+table, and a bystander module's rows, the merchant's own role and their unrelated grants all survive — asserted
+in both directions, with three of the seven mutations being **widenings** for exactly that reason.
+
+**What the measurement found, stated as it was measured rather than as it was first predicted.**
+`permission_role.permission_id` carries `onDelete('cascade')`, so deleting an app's permission also strips it
+from every role that held it — a merchant's own staff role included. A re-install on its own restores nothing
+(`install()` never calls `package:seed`); `enable()` is the restore path, and it recreates the permission as a
+**new row with a new id**. So:
+
+- the permission **comes back**;
+- a **platform** grant comes back, because the vendored seeders grant to the platform `admin` role;
+- the **merchant's** assignment does **not**, and nothing anywhere records that it existed.
+
+The first write-up of this said "no grant comes back" and the measurement read **one**. The assertion is now by
+**role name** rather than by count, because a count cannot tell a platform grant from a merchant's.
+
+**The question, in two parts.**
+
+1. Does a lost role assignment count as «إتلاف بيانات التاجر»? A permission is arguably platform configuration
+   rather than merchant data — but *which of my staff may do this* is a decision the merchant made, and it is
+   gone with no record.
+2. If it does: should a removal **record the grants it cascades away**, so a later re-install can offer them
+   back? That is a new table and a new screen, and it is not worth building on a guess.
+
+**Why engineering is not answering it.** Both parts are product rules about a merchant's own configuration, and
+the repository has no in-tree precedent to read one off: the cascade is the schema's, not a decision anybody
+recorded. Nothing is blocked and nothing is at risk today — the behaviour is measured, pinned by
+`tests/Feature/Marketplace/RemoveThenReinstallRestoresWhatItCanTest` (5 tests, 39 assertions) and
+`tests/Support/bin/mutate-market005-remove-cycle.py` (7 mutations, 7 caught), re-executed 2026-12-01 in a run of
+**210 passed, 7837 assertions**, so whichever way this is answered the current state is on the record rather
+than available to be rediscovered.
+
+**Status: OPEN — a product rule, not a defect. `MARKET-005` stays `IMPLEMENTED - VERIFICATION INCOMPLETE` either
+way, because its other open item is human acceptance.**
