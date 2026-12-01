@@ -310,14 +310,14 @@ user   : root
     PASS  (see /tmp/mysqlverify-verify-report-window-boundary-on-mysql.log)
     
     12 checks, 0 failed
-    Dropped report_boundary_verify_5039
+    Dropped report_boundary_verify_14122
 
 ---------------------------------------------------------------------------
 >>> verify-top-five-reports-on-mysql
     PASS  (see /tmp/mysqlverify-verify-top-five-reports-on-mysql.log)
     
     19 checks, 0 failed
-    Dropped top_five_verify_6146
+    Dropped top_five_verify_14605
 
 ---------------------------------------------------------------------------
 >>> verify-consent-ledger-concurrency-on-mysql
@@ -427,7 +427,7 @@ user   : root
 ---------------------------------------------------------------------------
 >>> verify-interrupted-theme-migration-on-mysql
     PASS  (see /tmp/mysqlverify-verify-interrupted-theme-migration-on-mysql.log)
-      dropped p3m3e_interrupted_19449
+      dropped p3m3e_interrupted_21825
     
       6 checks, 0 failed, 0 inconclusive
 
@@ -441,28 +441,28 @@ user   : root
 ---------------------------------------------------------------------------
 >>> verify-theme-order-theme-id-migration-on-mysql
     PASS  (see /tmp/mysqlverify-verify-theme-order-theme-id-migration-on-mysql.log)
-      dropped p3m3d_order_20933
+      dropped p3m3d_order_22721
     
       20 checks, 0 failed, 0 inconclusive
 
 ---------------------------------------------------------------------------
 >>> verify-theme-publish-concurrency-on-mysql
     PASS  (see /tmp/mysqlverify-verify-theme-publish-concurrency-on-mysql.log)
-      dropped p3m3d_publish_21550
+      dropped p3m3d_publish_23130
     
       21 checks, 0 failed, 0 inconclusive
 
 ---------------------------------------------------------------------------
 >>> verify-theme-version-concurrency-on-mysql
     PASS  (see /tmp/mysqlverify-verify-theme-version-concurrency-on-mysql.log)
-      dropped p3m3c_concurrency_22221
+      dropped p3m3c_concurrency_23515
     
       7 passed, 0 failed, 0 inconclusive
 
 ---------------------------------------------------------------------------
 >>> verify-theme-version-integrity-on-mysql
     PASS  (see /tmp/mysqlverify-verify-theme-version-integrity-on-mysql.log)
-      dropped p3m3_theme_versions_22965
+      dropped p3m3_theme_versions_24149
     
       21 passed, 0 failed, 0 inconclusive
 
@@ -492,7 +492,7 @@ user   : root
     PASS  (see /tmp/mysqlverify-verify-customer-email-uniqueness-on-mysql.log)
     ================================================================================================
     
-    (dropped throwaway database ceu_verify_2c6172d4)
+    (dropped throwaway database ceu_verify_d341a814)
 
 ---------------------------------------------------------------------------
 >>> verify-dashboard-rankings-on-mysql
@@ -648,7 +648,14 @@ user   : root
     The CLI wrapper's `strict => false` was HIDING that, not needing it -- section D shows every
     leg answers identically with the mode off, which is why nothing caught it for nine days.
 
+---------------------------------------------------------------------------
+>>> verify-p0523-residual-metrics-on-mysql
+    PASS  (see /tmp/mysqlverify-verify-p0523-residual-metrics-on-mysql.log)
+    assumed, and `NudgeLedger`'s duplicate-key limb is exercised on the engine whose driver code
+    it hard-codes -- a branch only SQLite had ever taken. Eight genuinely concurrent reservations
+    of one nudge yield exactly one send.
+
 ===========================================================================
-passed: 92   failed: 0   skipped: 0
+passed: 93   failed: 0   skipped: 0
 every MySQL verification script on disk is accounted for, and every script that measured
 anything reported all assertions held.

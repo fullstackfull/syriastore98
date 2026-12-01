@@ -1,10 +1,16 @@
 # MySQL/MariaDB verification roster — the first run with NOTHING skipped, and two defects it found
 
-**Head:** `354ea6792a65d6233c2df16ad17987396577c5e0` (`354ea6792`, branch `wk/prem`, merged from `wk/stage` at `cdacfb3f1`)
+**Head:** `912e11e0ce07232006b3f619bd65465d35b9c52a` (`912e11e0c`, branch `wk/prem`, merged from `wk/stage` at `3b89bedab`)
 **Date:** 2026-12-01
 **Engine:** 10.11.14-MariaDB-0ubuntu0.24.04.1
 **Command:** `MYSQL_SOCK=/run/mysqld/mysqld.sock MYSQL_USER_NAME=root MYSQL_PASS= tests/Support/Security/bin/run-mysql-verifications.sh`
-**Result:** `passed: 92   failed: 0   skipped: 0`, runner exit `0`, completeness ratchet green.
+**Result:** `passed: 93   failed: 0   skipped: 0`, runner exit `0`, completeness ratchet green.
+
+**The log beside this file is the FINAL run, at 93.** An earlier run on the same day at `354ea6792`
+read `passed: 92` — the difference is one harness this lane added after it
+(`verify-p0523-residual-metrics-on-mysql`), not a flake. Both are stated because the 92 is quoted
+in several rows that were written between the two runs, and a figure that changes for a known
+reason should say which reason.
 
 Compare the previous recorded run, `MYSQL-ROSTER-2026-11-30.md` on `3fa8b59ed`:
 `passed: 80   failed: 0   skipped: 1` over 81 scripts on disk.
@@ -13,7 +19,7 @@ Compare the previous recorded run, `MYSQL-ROSTER-2026-11-30.md` on `3fa8b59ed`:
 
 | | 2026-11-30 | 2026-12-01 | why |
 |---|---|---|---|
-| passed | 80 | **92** | see the three rows below |
+| passed | 80 | **93** | see the four rows below |
 | skipped | **1** | **0** | the skip was a script defect, not an environment one |
 | failed | 0 | 0 | but **two scripts failed on the first run of this head** — both fixed here |
 
@@ -30,11 +36,19 @@ Compare the previous recorded run, `MYSQL-ROSTER-2026-11-30.md` on `3fa8b59ed`:
   ratchet, which globs `*-on-mysql.php`, so being named `measure-` kept them off a run that claims
   to cover the production engine. (They are the same two as the bullet above; counted once here and
   once there because they were failing *both* conditions.)
-* **+1 new harness**, `verify-settlement-reconciliation-strict-mode-on-mysql` — see below.
+* **+2 new harnesses.** `verify-settlement-reconciliation-strict-mode-on-mysql` — see below — and
+  `verify-p0523-residual-metrics-on-mysql`, which takes `P05-23` point 6's three remaining
+  measurements (`CouponRedemptionCoverage`, `CustomerRetention`, `NudgeLedger`'s duplicate-key limb
+  and race) at **36 checks, 0 failed**. The `NudgeLedger` half was the closest of the three to a
+  live defect: `isUniqueViolation()` keys on MySQL driver code **1062** and **only the SQLite limb
+  had ever executed**, so a double-click would have rethrown — a 500 in production and nowhere else
+  — had MariaDB answered anything else. It answers 1062; a broken write answers **1364**, not the
+  **1048** the method's own comment names. The race forks eight children through a filesystem
+  barrier: **allowed=1, duplicates=7, crashed=0, one row**.
 * The remainder arrived with merges from other lanes between the two dates and were each registered
   by the lane that added them, so the ratchet stayed green rather than being satisfied afterwards.
 
-**THE HEADLINE IS THE ZERO, NOT THE 92.** A script count drifts on every merge and is not quoted as
+**THE HEADLINE IS THE ZERO, NOT THE 93.** A script count drifts on every merge and is not quoted as
 a live figure anywhere. `skipped: 0` is the first time every harness on disk has measured something
 in one run.
 

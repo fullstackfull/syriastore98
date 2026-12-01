@@ -2579,7 +2579,7 @@ those four every time and reported them green-ish for as long as the defect last
 counted a skip as a pass until that was fixed too. **So a CI job buys "somebody ran them on a schedule", and
 it does NOT buy "the harnesses are measuring what they claim".** Only reading a run's output does that, and
 the run on this head is the first with `skipped: 0` (`docs/development/phase-1/evidence/MYSQL-ROSTER-2026-12-01.md`,
-92 passed, 0 failed).
+0 failed, 0 skipped).
 
 **One factual correction for weighing the cost: there is no MySQL service to PROVISION in this container —
 there is one to START.** MariaDB 10.11.14 is installed and was merely stopped; `service mariadb start` plus
