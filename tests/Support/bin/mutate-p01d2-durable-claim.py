@@ -2,7 +2,7 @@
 """
 `P01-D2` / `GAP-009` — MUTATIONS FOR THE DURABLE GATEWAY-RETURN CLAIM.
 
-TWENTY-FOUR one-change mutations, 22 CAUGHT and TWO DECLARED SURVIVORS, each applied alone, run, and
+TWENTY-SIX one-change mutations, 24 CAUGHT and TWO DECLARED SURVIVORS, each applied alone, run, and
 reverted byte-for-byte by `tests/Support/bin/mutate.py` (which also restores mtime, because three
 earlier runs in this repository lied for want of that).
 
@@ -72,6 +72,16 @@ WHAT EACH GROUP ATTACKS.
          binds without consuming, so a second order in the same request inherits the first's
          capture. (M11) registers a binding for the UNPROTECTED outcomes too, where no row was
          written, so the observer binds a reference that does not exist.
+
+  `F4` -- THE DIVERGENCE CENSUS CAN SEE A DIVERGENCE (25-26). It compared two hard-coded booleans
+         and so stayed green when a third key source was added; it now compares the discovered set
+         of INPUT sources -- `self::` state keys plus `$this->` calls that take `$request`. Its
+         first form matched EVERY `$this->` call, which read `F9`'s `boundedDurableReference()` (a
+         bound on a value already in hand) as a third source and reported a divergence that was not
+         one. (F4a) adds a real third request-derived source to the cache claim only; (F4b) drops a
+         state key from the durable claim only. `M12`'s declared-survivor argument rests on this
+         case, so a census that could not see either direction would leave that survivor
+         unjustified.
 
   `F9` -- THE LENGTH BOUND (23-24), and this one was MEASURED ON A REAL MARIADB rather than argued
          (`tests/Support/Security/bin/verify-gateway-reference-length-on-mysql.php`, 9 checks, 0
@@ -356,6 +366,29 @@ MUTATIONS = [
         TRAIT, "        return 'sha1:' . sha1($reference);",
         '        return substr($reference, 0, 191);',
         BEHAVIOUR, 'test_an_over_length_gateway_reference_is_bounded_and_does_not_collide',
+    ),
+
+    # ---- `F4`: the divergence census -------------------------------------------------------
+    Mutation(
+        'F4a a THIRD request-derived key source is added to the CACHE claim only',
+        TRAIT,
+        "        $reference = $this->gatewayTransactionReference($request, $gateway);\n"
+        "        if ($reference !== null) {",
+        "        $reference = $this->gatewayTransactionReference($request, $gateway);\n"
+        "        $extra = $this->serverPayableAmount($request, $state);\n"
+        "        if ($reference !== null) {",
+        CENSUS, 'test_premise_both_claims_key_on_the_same_two_sources',
+    ),
+    Mutation(
+        'F4b a state key is dropped from the DURABLE claim only',
+        TRAIT,
+        "        $nonce = $state[self::CHECKOUT_NONCE_KEY] ?? null;\n\n"
+        "        if (is_string($nonce) && trim($nonce) !== '') {\n"
+        "            $candidates[] = $this->boundedDurableReference('checkout:' . trim($nonce));",
+        "        $nonce = null;\n\n"
+        "        if (is_string($nonce) && trim($nonce) !== '') {\n"
+        "            $candidates[] = $this->boundedDurableReference('checkout:' . trim($nonce));",
+        CENSUS, 'test_premise_both_claims_key_on_the_same_two_sources',
     ),
 ]
 

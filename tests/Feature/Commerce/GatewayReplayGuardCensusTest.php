@@ -658,7 +658,21 @@ class GatewayReplayGuardCensusTest extends TestCase
                 'PREMISE: ' . $method . '() must still exist, or this census measures nothing and '
                 . 'the unreachability argument behind mutation M12 is unverified.');
 
-            preg_match_all('/self::([A-Z_]+)|\$this->(\w+)\(/', $body, $found);
+            /*
+             * AN *INPUT SOURCE*, NOT EVERY CALL — and the first version of this set got that
+             * wrong, which is worth recording because it reported a divergence that was not one.
+             * It matched every `$this->` call, so `F9`'s `boundedDurableReference()` — a BOUND
+             * applied to an already-extracted value — read as a third key source and the two
+             * helpers "diverged" while reading exactly the same inputs.
+             *
+             * The question is which INPUTS each helper reads, so the set is: every `self::`
+             * constant (the `$state` keys) and every `$this->` call THAT TAKES `$request` (the
+             * request-derived extractors). A transformation of a value already in hand takes
+             * neither, and is correctly invisible. A genuine third source would be one or the
+             * other and would still show up — which is the property `M12`'s declared-survivor
+             * argument needs.
+             */
+            preg_match_all('/self::([A-Z_]+)|\$this->(\w+)\(\s*\$request\b/', $body, $found);
 
             $read = array_values(array_unique(array_filter(array_merge($found[1], $found[2]))));
             sort($read);
