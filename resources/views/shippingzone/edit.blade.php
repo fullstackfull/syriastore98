@@ -32,7 +32,11 @@
     @endif
     <div class="form-group col-md-12">
         {{ Form::label('shipping_method', __('Shipping Method'), ['class' => 'col-form-label']) }}
-        {!! Form::select('shipping_method[]', $shippingMethod, $zone_selected, ['class' => 'form-control select2', 'id' => 'choices-multiple', 'multiple','data-role'=>'tagsinput']) !!}
+        {!! Form::select('shipping_method[]', $shippingMethod, $zone_selected, ['class' => 'form-control select2', 'id' => 'choices-multiple', 'multiple','data-role'=>'tagsinput','aria-describedby'=>'shipping_method-help']) !!}
+        {{-- GAP-060 / WS I4. The same instruction as the create view, which is deliberate: the two
+             forms are the same decision and a merchant who learns it once should not meet
+             different words on edit. --}}
+        <x-ss.field-help for="shipping_method">{{ __('Pick every shipping method a customer in this zone may choose at checkout. You can pick more than one.') }}</x-ss.field-help>
     </div>
     <div class="modal-footer pb-0">
         <input type="button" value="{{__('Cancel')}}" class="btn btn-badge btn-secondary" data-bs-dismiss="modal">
@@ -59,16 +63,11 @@
                 $(this).closest('.row').find('.nice-select.state_chage').remove();
                 var state = $(this).closest('.row').find('.state_chage').attr('data-select');
 
-                var option = '';
+                // P1-SEC-80: state names become <option> NODES (text), never concatenated markup.
+                var $stateSelect = $(this).closest('.row').find('.state_chage').empty();
                 $.each(response, function(i, item) {
-                    var checked = '';
-                    if (i == state) {
-                        var checked = 'checked';
-                    }
-                    option += '<option value="' + i + '" ' + checked + '>' + item +
-                        '</option>';
+                    $stateSelect.append($('<option>').val(i).text(item));
                 });
-                $(this).closest('.row').find('.state_chage').html(option);
                 $(this).closest('.row').find('.state_chage').val(state);
 
                 if (state != 0) {

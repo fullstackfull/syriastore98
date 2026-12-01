@@ -26,8 +26,29 @@
     </div>
 @endsection
 @section('content')
+    {{-- An empty collection used to render an empty PAGE, and it was invisible for the usual
+         reason: HTTP 200, the right title, the right breadcrumb, perfect chrome, and nothing
+         between them. The only column outside the loop is the "create" card, and that card is
+         inside `@permission('Create DeliveryBoy')` -- so a merchant holding `Manage Deliveryboy`
+         alone, on a store with no drivers, which is every store on its first day, was shown four
+         nested empty divs: measured at 190 characters of markup and ZERO characters of visible
+         text.
+
+         The empty state is therefore UNGATED. It is the one thing that must render for the
+         merchant who cannot create a driver, because they are the merchant who cannot make the
+         screen non-empty by acting on it; the create affordance stays inside the permission.
+         `DeliveryBoyEmptyStateTest` asserts both halves, and asserts the state is not inside a
+         `@permission` span, because putting it there is the mistake that made this screen blank. --}}
     <div class="delivery-user-cards">
         <div class="row">
+            @if ($deliveryboys->isEmpty())
+                <div class="col-12">
+                    <x-ss.empty
+                        icon="truck-delivery"
+                        :title="__('No delivery drivers yet')"
+                        :body="__('Drivers you add appear here, ready to be assigned to orders.')" />
+                </div>
+            @endif
             @foreach ($deliveryboys as $deliveryboy)
                 <div class="col-lg-3 col-sm-6 col-md-6">
                     <div class="card text-center">
@@ -76,9 +97,9 @@
                             </div>
                             <div class="card-body">
                                 <div class="img-fluid rounded-circle card-avatar">
-                                    <a href="{{ !empty($deliveryboy->profile_image) ? asset($deliveryboy->profile_image) : asset('storage/uploads/profile/avatar.png') }}"
+                                    <a href="{{ !empty($deliveryboy->profile_image) ? asset($deliveryboy->profile_image) : asset('images/avatar-placeholder.svg') }}"
                                         target="_blank">
-                                        <img src="{{ !empty($deliveryboy->profile_image) ? asset($deliveryboy->profile_image) : asset('storage/uploads/profile/avatar.png') }}"
+                                        <img src="{{ !empty($deliveryboy->profile_image) ? asset($deliveryboy->profile_image) : asset('images/avatar-placeholder.svg') }}"
                                             class="img-user wid-80 round-img rounded-circle">
                                     </a>
                                 </div>

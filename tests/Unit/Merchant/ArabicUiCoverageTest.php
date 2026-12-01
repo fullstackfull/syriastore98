@@ -3,6 +3,7 @@
 namespace Tests\Unit\Merchant;
 
 use PHPUnit\Framework\TestCase;
+use Tests\Support\StripsSourceComments;
 
 /**
  * P2-03-4. Every `__()` string on a Phase 02 merchant surface has an Arabic translation.
@@ -37,6 +38,23 @@ use PHPUnit\Framework\TestCase;
  */
 class ArabicUiCoverageTest extends TestCase
 {
+    /*
+     * COMMENTS ARE STRIPPED BEFORE THE KEYS ARE EXTRACTED, AND THIS TEST WENT RED WITHOUT IT.
+     *
+     * 2026-12-01: `components/ss/choice-group.blade.php` gained a docblock explaining the calling
+     * convention, and the explanation contains the literal example `:hint="__('...')"`. The
+     * extraction below read that as a translation key and demanded an Arabic translation for an
+     * ellipsis. The view is correct, the Arabic file is correct, and the test was wrong -- which is
+     * CLAUDE.md's standing trap, hit again: *a census that reads comments can be satisfied, or
+     * broken, by prose about the thing it measures.* It arrived from another lane's docblock, so
+     * the commit that reddened this was not the commit that touched it.
+     *
+     * The shared trait is used rather than a tenth private copy; `collectKeys()` stopped being
+     * static for exactly that reason, since the trait's reader is an instance method and only
+     * instance methods ever called it.
+     */
+    use StripsSourceComments;
+
     /**
      * Surfaces Phase 02 is responsible for.
      *
@@ -57,6 +75,18 @@ class ArabicUiCoverageTest extends TestCase
         // caught it because `resources/views/customer/` was not scanned. A coverage test is only
         // as wide as its list, which is the one way this kind of check quietly stops working.
         'resources/views/customer/*.blade.php',
+
+        /*
+         * GAP-104's official-site content editor. Added because its strings were invisible to this
+         * census for the SAME reason the comment three lines above records: the glob list is the
+         * scan, so a new directory is simply not looked at. `resources/views/platform/*.blade.php`
+         * is non-recursive, so `platform/content/` was unscanned and fourteen of that screen's
+         * sixteen new strings would have shipped untranslated with this test green.
+         *
+         * That is now the third time this list has been the thing at fault rather than the code it
+         * measures. A coverage test is only as wide as its list.
+         */
+        'resources/views/platform/content/*.blade.php',
         'resources/views/components/ss/*.blade.php',
         // P2-05-6. The report screens became a Phase 02 surface when they were put on the
         // design system; before that nothing scanned them, so every figure, column header and
@@ -82,6 +112,70 @@ class ArabicUiCoverageTest extends TestCase
         // scanned them, so measured when this line was added: 45 `__()` strings rendered in
         // ENGLISH for an Arabic merchant on the screens that show their own money.
         'resources/views/finance/*.blade.php',
+
+        // ADDED 2026-11-21. `/analytics` (P5-4b, P5-5, P5-6) and `/platform/analytics` (P5-7) were
+        // built with every string in `__()` and both language files updated by hand, but NEITHER
+        // directory was scanned — so that discipline rested on nobody forgetting. Measured before
+        // adding: zero `resources/views/analytics` or `.../platform` globs here, which is why a
+        // read-only audit of the MKT/ANA gaps flagged this as the likeliest way the next analytics
+        // slice goes red. Adding the globs covers RETROACTIVELY: every string already on those two
+        // screens is now asserted, not just future ones.
+        'resources/views/analytics/*.blade.php',
+        'resources/views/platform/*.blade.php',
+
+        // ADDED WITH THE SURFACE ITSELF (MKT-004, 2026-11-21), which is the only time this list has
+        // ever been widened BEFORE a gap existed rather than after one was measured. This file's own
+        // comments call out twice that a coverage test is only as wide as its list and that a narrow
+        // glob is the one way such a check quietly stops working -- so a new merchant screen gets
+        // its glob in the same change that creates it, not in the audit that finds it later.
+        'resources/views/customer_segments/*.blade.php',
+        // MKT-007, added with the surface itself for the same reason as the line above.
+        'resources/views/recovery_queue/*.blade.php',
+
+        // ADDED 2026-11-25, GAP-100 / P03-B-07, and this pair is the clearest case this list has
+        // ever had for the warning it already repeats twice.
+        //
+        // `theme_customize/` holds the theme editor's section-order screen. Commit 5608bd54 gave
+        // that screen its keyboard path and introduced FIVE user-visible strings, every one of
+        // them correctly wrapped in `__()` — and no glob here matched the directory, so all five
+        // rendered in ENGLISH for an Arabic merchant and nothing said so. `__()` does not warn.
+        // MEASURED before this line was added: four of the five absent from ar.json (the fifth,
+        // ':section moved to position :n of :total', is invisible to `collectKeys()` because keys
+        // beginning with a colon are skipped as non-literals — see the note on that skip below).
+        //
+        // `attribute_option/` is the design-system pilot screen and the second of the two
+        // sortables GAP-100 names. MEASURED before adding: all 24 of its `__()` strings already
+        // have Arabic, so that glob closes a LATENT gap rather than a live one — it is added in
+        // the same change that puts new strings on the screen, which this file's own comments
+        // call the only time the list has ever been widened before a gap existed.
+        'resources/views/theme_customize/*.blade.php',
+        'resources/views/attribute_option/*.blade.php',
+
+        // ADDED 2026-11-26 WITH GAP-060 / P02-I4, in the same change that put new strings on these
+        // screens -- which this list's own comments call the only honest time to widen it.
+        //
+        // P02-I4 ("short task-oriented instructions") had been delivered on the product editor
+        // only, and the gap sentence names orders, shipping and staff. The instructions now on the
+        // role-permission matrix, the two shipping-method modals, the two shipping-zone modals and
+        // the coupon code group are user-visible sentences on screens NO glob here matched, so
+        // every one of them could have rendered in English for an Arabic merchant with this test
+        // green -- exactly the failure the `theme_customize` note three paragraphs above records.
+        //
+        // MEASURED BEFORE ADDING, with `collectKeys()`'s own extraction: shipping 18 keys,
+        // shipping_method 13, shippingzone 19, roles 23, coupon 44 -- and ZERO of the 117 missing
+        // from ar.json. So these five globs close a LATENT gap and turn nothing red; the one live
+        // Arabic defect on this surface was a WRONG translation rather than a missing one
+        // ('Manual' => 'دليل', a manual as in a handbook, on four coupon-code radios where the word
+        // means by hand), which no key-presence census can see and which is fixed in the same
+        // change.
+        //
+        // `shipping/` carries no choice group and gained no string here; its glob is added anyway
+        // because it is the same merchant surface and was equally unscanned.
+        'resources/views/shipping/*.blade.php',
+        'resources/views/shipping_method/*.blade.php',
+        'resources/views/shippingzone/*.blade.php',
+        'resources/views/roles/*.blade.php',
+        'resources/views/coupon/*.blade.php',
     ];
 
     /**
@@ -114,15 +208,61 @@ class ArabicUiCoverageTest extends TestCase
      * @param  list<string>|null  $patterns  a subset of SURFACES, or null for all of them
      * @return array<string,string> key => first file it was seen in
      */
-    private static function collectKeys(?array $patterns = null): array
+    private function collectKeys(?array $patterns = null): array
     {
         $keys = [];
         foreach ($patterns ?? self::SURFACES as $pattern) {
             foreach (glob(self::root() . '/' . $pattern) ?: [] as $file) {
-                $source = file_get_contents($file);
-                if ($source === false) {
-                    continue;
-                }
+                $source = $this->sourceWithoutComments($file);
+
+                /*
+                 * COMMENTS STRIPPED FIRST, AND THIS CENSUS WAS RED ON THE INTEGRATION BRANCH
+                 * BECAUSE OF IT.
+                 *
+                 * MEASURED 2026-12-01: `components/ss/choice-group.blade.php`'s `{{-- --}}`
+                 * docblock explains the call form a caller must use -- *"`:hint="__('...')"` is
+                 * the only correct shape"* -- and this census scraped the literal `...` out of
+                 * that sentence and demanded an Arabic translation for an ellipsis. A gate about
+                 * translation keys, broken by prose about translation keys.
+                 *
+                 * `CLAUDE.md` records this failure mode and the remedy. Blade first, because
+                 * `{{-- --}}` can legally contain PHP comment syntax; then PHP block and line
+                 * comments, so an `__('x')` written inside a block or line comment in a view's `@php` block cannot
+                 * fabricate a key either.
+                 *
+                 * THE WRONG FIX WAS AVAILABLE AND IS WORTH NAMING: adding `"..."` to
+                 * `resources/lang/ar.json`. That would have made the gate green by translating an
+                 * ellipsis, and the next docblock to mention `__('...')` would have been free.
+                 *
+                 * THE CONTROL ALREADY EXISTS AND IS WHY NO NEW ONE IS ADDED:
+                 * `test_every_surface_is_scanned_and_yields_strings()` asserts PER SURFACE that
+                 * the glob matches files AND that they yield `__()` strings. A stripper that ate
+                 * too much would make this census find nothing and pass for every surface, and
+                 * that case is what refuses it.
+                 */
+                // TWO LANES FIXED THIS TEST INDEPENDENTLY AND A CLEAN MERGE SPLICED BOTH FIXES INTO
+                // THIS ONE METHOD. Three `preg_replace` calls stood here -- the second fix -- and they
+                // are REDUNDANT AND HARMFUL on top of the first.
+                //
+                // `StripsSourceComments::sourceWithoutComments()` above already strips Blade comments
+                // FIRST and deliberately does NOT tokenize a `.blade.php` file, so the Blade half was
+                // already done. The third of the three additionally ate every line BEGINNING with a
+                // double slash, which on Blade markup is live content.
+                //
+                // MEASURED over 106 component and product/order/setting views: 822 keys with the shared
+                // stripper alone, 813 with the three extra regexes -- NINE LIVE KEYS LOST, eight of them
+                // real merchant strings (`all time`, `last 7 days`, `Sku or Slug`, `Remove variant
+                // image`, two long variant-picker sentences). A census that silently stops checking
+                // eight strings is the green-for-the-wrong-reason this file exists to prevent.
+                //
+                // The second lane's mutation script is KEPT:
+                // `mutate-arabic-ui-coverage-comment-strip.py` reproduces the original red gate and the
+                // eat-the-whole-file failure mode, which the first fix had no equivalent for.
+                //
+                // AND THIS COMMENT IS LINE-FORM ON PURPOSE. Writing it as a block comment broke the file:
+                // the regex it had to quote contains an asterisk followed by a slash, which closed the
+                // comment early -- CLAUDE.md's `a comment delimiter inside a comment` trap, in PHP rather
+                // than Blade, hit while removing a comment-stripping bug.
 
                 // `__('...')` and `__("...")`, with escaped quotes allowed inside.
                 preg_match_all(
@@ -139,8 +279,25 @@ class ArabicUiCoverageTest extends TestCase
                     }
                     $key = str_replace(["\\'", '\\"'], ["'", '"'], $raw);
 
-                    // `__($variable)` and `__(':placeholder')` are not literal strings to translate.
-                    if (str_starts_with($key, ':')) {
+                    /*
+                     * A BARE PLACEHOLDER IS NOT A STRING TO TRANSLATE. A KEY THAT MERELY BEGINS
+                     * WITH ONE IS.
+                     *
+                     * TIGHTENED 2026-11-25. This was `str_starts_with($key, ':')`, which skipped
+                     * every key whose first character is a colon — and that is a hole, not a
+                     * filter. MEASURED across all 18 globs above: TEN keys were being skipped,
+                     * including ':count left, above the low-stock level of :threshold.',
+                     * ':n notifications you have not read' and the two reorder announcements this
+                     * change adds. All ten happen to be translated already, so closing the hole
+                     * turns nothing red — but a sentence that opens with a value is an ordinary
+                     * sentence, and until now this census was blind to the whole class of them.
+                     *
+                     * `__($variable)` never reached here in the first place: the pattern above
+                     * only matches a QUOTED literal, so a variable argument never produces a key.
+                     * What is genuinely not translatable is a literal that is nothing but a
+                     * placeholder, e.g. `__(':duration')`, and that is what this now skips.
+                     */
+                    if (preg_match('/^:[a-zA-Z_][a-zA-Z0-9_]*$/', $key) === 1) {
                         continue;
                     }
 
@@ -180,7 +337,7 @@ class ArabicUiCoverageTest extends TestCase
                 "premise: `{$pattern}` matched no files, so nothing in it is checked for a "
                 . 'translation. Fix the pattern or remove it deliberately.');
 
-            $keys = self::collectKeys([$pattern]);
+            $keys = $this->collectKeys([$pattern]);
             $this->assertNotEmpty($keys,
                 "premise: `{$pattern}` matched " . count($files) . ' file(s) but yielded no '
                 . '`__()` strings, which means the regex no longer matches this surface.');
@@ -190,7 +347,7 @@ class ArabicUiCoverageTest extends TestCase
     public function test_every_phase_02_surface_string_has_an_arabic_translation(): void
     {
         $ar = self::arJson();
-        $keys = self::collectKeys();
+        $keys = $this->collectKeys();
 
         $missing = [];
         foreach ($keys as $key => $file) {

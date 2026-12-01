@@ -2,8 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Product;
-use App\Models\ProductVariant;
 use App\Models\Setting;
 use App\Models\StoreWallet;
 use App\Models\StoreWalletTransaction;
@@ -379,8 +377,105 @@ class StoreFinanceController extends Controller
             return redirect()->back()->with('error', __('Permission denied.'));
         }
 
+        /*
+         * P4-F128 -- A REASON IS REQUIRED, AND IT IS NOT COSMETIC.
+         *
+         * Owner decision: "finance-screen adjustment needs authz + reason + auditable event." This
+         * handler already had the authz (canFinance, operator-first through the `finance` gate). It
+         * had neither of the other two.
+         *
+         * WHY THE REASON IS REQUIRED RATHER THAN OPTIONAL. This is the surface that creates the
+         * divergence F128 is about: it moves store_order_financials AND the wallet, and it does not
+         * touch the order, so afterwards the customer's settlement and the merchant's entitlement
+         * disagree and no screen shows it. That is sometimes exactly right -- cash arrived outside
+         * the gateway -- and sometimes a mistake. Which one it was is a fact only the person
+         * clicking holds, and five minutes later nobody can recover it. An optional field would be
+         * left blank precisely when it matters.
+         *
+         * WHERE IT IS STORED: the AuditLog row below, NOT a new column. `store_order_financials`
+         * has no reason and no actor column, and adding one is a GATE F schema change -- a separate
+         * owner decision, and not one this fix needs, because AuditLog already carries actor, store,
+         * subject, before/after, IP and user agent.
+         */
+        /*
+         * THE ENCODING RULE IS NOT DECORATION -- IT CLOSES AN AUDIT-EVASION PATH.
+         *
+         * MEASURED, by driving it: a `reason` carrying a malformed UTF-8 byte sequence
+         * ("bad \xC3\x28 bytes") passes `string` (is_string) and `max` (mb_strlen), reaches the
+         * AuditLog write, and json_encode() returns false -- so Eloquent throws
+         * JsonEncodingException. By then markFinancialAsPaid has COMMITTED inside its own
+         * transaction, and this handler opens no outer one. Result: money moved, NO AUDIT ROW,
+         * HTTP 500. The principal who benefits is the one this slice exists to hold to account.
+         *
+         * This route carries no `xss` middleware, and Laravel's TrimStrings falls back to plain
+         * trim() when its /u preg_replace fails, so nothing upstream normalises the bytes.
+         *
+         * IT IS FIXED IN THE VALIDATOR, BEFORE ANY MONEY MOVES -- deliberately NOT by wrapping the
+         * audit write in a catch. A silently dropped audit row is the same evasion with no 500 to
+         * notice it by.
+         */
+        /*
+         * THE ACCEPTED SET IS READ FROM THE HELPER THE FORM READS -- `P05-01`.
+         *
+         * It was the literal `in:paid,unpaid`, which is what
+         * `EntitlementStateLabel::selectable()` returns today, so this changes no behaviour. What
+         * it removes is the SECOND COPY: the view offers exactly the options that helper admits
+         * (`resources/views/finance/index.blade.php`), and the two lists agreed only because
+         * nobody had changed either. Widening the form alone would have produced a 422 on an
+         * option the product itself rendered; narrowing it alone would have left this door
+         * accepting a value no form offers.
+         *
+         * THE RESTRICTION ITSELF IS DELIBERATE AND STAYS. `cancelled` and `refunded` are written
+         * by the engine (`P4-F124`, `P4-F127`), and `P5-FIN-3` settled that a refund REQUEST is
+         * not a completion -- so a dropdown declaring either by hand would be a business-rule
+         * change, which is the owner's. Both directions are pinned by
+         * `FinanceAdjustmentAccountabilityTest`.
+         */
         $request->validate([
-            'payment_status' => 'required|in:paid,unpaid',
+            'payment_status' => ['required', \Illuminate\Validation\Rule::in(
+                \App\Support\Finance\EntitlementStateLabel::selectable()
+            )],
+            'reason' => [
+                'required',
+                'string',
+                'max:255',
+                function ($attribute, $value, $fail) {
+                    if (! is_string($value) || ! mb_check_encoding($value, 'UTF-8')) {
+                        $fail(__('The reason must be valid text.'));
+                    }
+                },
+            ],
+        ], [], [
+            /*
+             * GAP-149 -- THE REFUSAL MUST NAME THE FIELD IN THE MERCHANT'S OWN LANGUAGE.
+             *
+             * Laravel derives `:attribute` from the FIELD NAME, so a refusal on this door read, in
+             * Arabic, `القيمة المحددة لـ payment status غير صحيحة.` -- an Arabic sentence with the
+             * raw snake-cased column name in the middle of it. Measured by driving the route, not
+             * reasoned: `resources/lang/ar/validation.php` has `'attributes' => []`, so there is
+             * nothing for the framework to substitute and it falls back to the column.
+             *
+             * THIS IS REACHED BY ORDINARY USE, which is why it is worth a line here. A
+             * `<option ... selected disabled>` submits NO value, so on any of the four
+             * engine-written states a merchant who presses Update without first choosing `paid` or
+             * `unpaid` sends no `payment_status` and lands on `required`. P5-R4 widened the control
+             * from the two reversals to all four, which turned a rare dead end into a routine one.
+             *
+             * `Payment Status` IS THE SCREEN'S OWN WORD FOR THIS COLUMN -- it is the table header
+             * two cells to the left -- and it is already translated in both languages
+             * (`resources/lang/ar.json`: 'حالة الدفع'), so this introduces no new string and
+             * invents no Arabic. Declared HERE rather than in `ar/validation.php`'s `attributes`
+             * array deliberately: that array is global, and `payment_status` is also a column on
+             * `orders` and on `plan_orders`, where the phrase a merchant should read is a
+             * SETTLEMENT and not an entitlement. The two must not be given one name by a global
+             * rule -- the whole of P4-F124 is that they are different facts.
+             *
+             * `reason` is deliberately NOT given one. The only candidate key, `Reason`, is in
+             * neither language file, so naming it here would substitute one untranslated English
+             * word for another while reading as though it had been fixed. It is reported as a key
+             * to add instead.
+             */
+            'payment_status' => __('Payment Status'),
         ]);
 
         $storeId = getCurrentStore();
@@ -444,6 +539,74 @@ class StoreFinanceController extends Controller
                 $e->getMessage()
             );
         }
+
+        /*
+         * P4-F128 -- the auditable event, written only after the move succeeded.
+         *
+         * AFTER the try/catch on purpose: a failed adjustment moved no money, and recording one as
+         * though it had would make the audit trail lie in the direction that matters most.
+         *
+         * WHAT IT DELIBERATELY RECORDS. `settlement_unchanged` is the order's own payment_status,
+         * captured here and written into the audit row even though this handler does not touch it.
+         * That is the point: it makes the divergence this adjustment CREATES visible at the moment
+         * it is created, from the audit trail alone, without needing the reconciliation report to
+         * find it later. A reader of this row can see both sides and the stated reason together.
+         */
+        \App\Models\AuditLog::record(
+            'finance.financial_payment_status.updated',
+            null,
+            [
+                'financial_id' => (int) $financial->id,
+                'order_id' => (int) $financial->order_id,
+                'entitlement_state' => $financial->payment_status,
+                'paid_amount' => $financial->paid_amount,
+            ],
+            [
+                'financial_id' => (int) $financial->id,
+                'order_id' => (int) $financial->order_id,
+                /*
+                 * THE STATE THAT RESULTED, RE-READ -- not the state that was requested.
+                 *
+                 * Recording `$request->payment_status` here was wrong, and ordinary use reaches it:
+                 * markFinancialAsUnpaid writes NOTHING unless the row is exactly 'paid', so an
+                 * adjustment to 'unpaid' on a `cancelled`, `refunded`, `pending` or
+                 * `partially_paid` row is a complete no-op. And the screen's select offers only
+                 * unpaid/paid, so on a cancelled row NEITHER option carries `selected` and the
+                 * browser submits the first one -- 'unpaid'. A merchant clicking Update on a
+                 * cancelled row would have signed a reasoned audit entry describing a movement
+                 * that did not happen.
+                 *
+                 * Both values are kept: `requested_state` is what was asked for, and
+                 * `entitlement_state` is what is actually in the row afterwards. Where they differ,
+                 * the audit row shows the request was a no-op instead of hiding it.
+                 */
+                'requested_state' => $request->payment_status,
+                'entitlement_state' => DB::table('store_order_financials')
+                    ->where('id', $financial->id)
+                    ->where('store_id', $storeId)
+                    ->value('payment_status'),
+                'reason' => $request->input('reason'),
+                /*
+                 * SCOPED BY store_id, and the raw-query tenancy inventory is what insisted.
+                 *
+                 * The first draft read the order by id alone, reasoning that `$financial` was
+                 * already fetched `where('store_id', $storeId)` so its order_id must belong here.
+                 * That reasoning is exactly what leg 1 of the new reconciliation exists to DOUBT:
+                 * D4 reports financial rows whose order belongs to another store. If such a row
+                 * exists, the unscoped read would have copied another tenant's settlement into
+                 * this tenant's audit log.
+                 *
+                 * Scoped, that case yields null instead -- which reads correctly as "the order
+                 * this row names is not ours", and is the honest answer.
+                 */
+                'settlement_unchanged' => optional(
+                    DB::table('orders')
+                        ->where('id', $financial->order_id)
+                        ->where('store_id', $storeId)
+                        ->first()
+                )->payment_status,
+            ]
+        );
 
         return back()->with(
             'success',
@@ -572,10 +735,24 @@ class StoreFinanceController extends Controller
         /*
          * NO SECRETS LEAVE THIS HANDLER. D-29.4: "keep the reference and available information
          * without disclosing secrets". The table holds no key or token -- `gateway` is a name,
-         * `reference` is the gateway's own public transaction id, `amount` and `capture_state` are
-         * values the merchant already owns -- so the projection below is explicit rather than
-         * passing the row through, and a column added to that table later does not reach a screen
-         * by default.
+         * `amount` and `capture_state` are values the merchant already owns -- so the projection
+         * below is explicit rather than passing the row through, and a column added to that table
+         * later does not reach a screen by default.
+         *
+         * `reference` IS NO LONGER ALWAYS "THE GATEWAY'S OWN PUBLIC TRANSACTION ID", AND THIS
+         * ARGUMENT SAID IT WAS -- `F8` of the third independent financial review. Since `P01-D2`'s
+         * durable replay claim, a return on a gateway that sends no reference of its own is keyed
+         * on the SERVER's `checkout_nonce`, written as `checkout:<uuid>`, and one whose reference
+         * exceeds `varchar(191)` is keyed on `sha1:<digest>` (`F9`). So three shapes reach this
+         * screen, not one.
+         *
+         * THE NO-SECRETS CONCLUSION IS UNCHANGED, and that is why this is a correction to the
+         * REASONING rather than to the projection. A `checkout_nonce` is a server-generated UUID
+         * that identifies a checkout attempt and authorises nothing -- it is not a session id, not
+         * a token, and holding it grants no access -- and a SHA-1 digest discloses less than the
+         * value it stands for. What was wrong was the justification, which rested on every
+         * reference being the gateway's; the merchant is the store's own owner reading their own
+         * store's captures either way.
          */
         $rows = collect($captures)->map(fn ($row) => [
             'gateway' => (string) ($row->gateway ?? ''),
@@ -854,107 +1031,150 @@ class StoreFinanceController extends Controller
             ->withQueryString();
 
         /*
+         | P5-10 / ANA-006, the SECOND profit figure on this screen. The per-order table prints
+         | `gross_profit` raw, and `product_cost` is `decimal(15,2) NOT NULL DEFAULT '0.00'`, so
+         | a row whose cost was never captured reports the WHOLE order value as margin.
+         |
+         | Counted over the store's entire ledger rather than the visible page: the table
+         | paginates 15 at a time, and a caveat that changed as the merchant paged would be
+         | describing the page instead of the books.
+         |
+         | `store_order_financials` has NO model, so no global scope will add a tenant predicate
+         | here -- the explicit `store_id` below is the only one there is.
+         */
+        $orderFinancialsTotal = (int) DB::table('store_order_financials')
+            ->where('store_id', $storeId)
+            ->count();
+
+        $orderFinancialsWithoutCost = (int) DB::table('store_order_financials')
+            ->where('store_id', $storeId)
+            ->where('product_cost', '<=', 0)
+            ->count();
+
+        /*
          |--------------------------------------------------------------------------
          | Inventory
          |--------------------------------------------------------------------------
+         |
+         | GAP-150 item 1 / owner decision `P05-02`: **no controller computes money inline** --
+         | the metric layer is the single definition. These six figures were computed here, in a
+         | nested PHP loop over every product of the store and, for a variant product, over every
+         | one of its variants: one query for the catalogue plus one per variant product, with the
+         | arithmetic, the branch choice, the rounding and the tenant predicate all inline on a
+         | money surface.
+         |
+         | They are now read from `App\Support\Metrics\StoreInventoryValuation`, which aggregates
+         | them in the DATABASE in two queries, carries the `store_id` predicate on both sides of
+         | its variant join, and states its own caveats -- that `products.cost_price` cannot
+         | distinguish a cost of zero from a cost nobody entered (measured
+         | `decimal(15,2) NOT NULL DEFAULT 0.00`), and that the retail figures rest on `double`
+         | columns while the cost figure does not (both measured on MariaDB, not read off a
+         | migration). Read-only; it writes nothing.
+         |
+         | THE SCOPE IS DERIVED FROM THE AUTHENTICATED PRINCIPAL AND NEVER FROM REQUEST INPUT.
+         | `$storeId` is `getCurrentStore()`, and the two guards above have already refused a
+         | principal who resolves no store at all and an operator who has chosen no merchant --
+         | so by this line the tenant is the caller's own. `MetricScope` cannot be built empty,
+         | which matters because `whereIn('store_id', [])` compiles to `0 = 1` and would report a
+         | figure indistinguishable from a store holding no stock.
+         |
+         | EVERY FIGURE IS UNCHANGED, and that is the whole point of the change rather than a
+         | hope: `tests/Feature/Reports/StoreInventoryValuationMetricTest` pins all seven against
+         | the values the loop produced, measured before the extraction, over a fixture that
+         | drives both branches, a zero-stock product, a product with no recorded cost, a variant
+         | product with no variants, and a second store -- including a variant row of that second
+         | store hung off this store's product.
          */
 
-        $products = Product::where(
-            'store_id',
-            $storeId
-        )->get();
+        $inventory = \App\Support\Metrics\StoreInventoryValuation::forStore((int) $storeId);
 
-        $inventoryUnits = 0;
-        $inventoryCost = 0;
-        $inventoryRetailValue = 0;
+        $inventoryUnits = $inventory->units();
+        $inventoryCost = $inventory->cost();
+        $inventoryRetailValue = $inventory->retailValue();
+        $inventoryPotentialProfit = $inventory->potentialProfit();
 
-        foreach ($products as $product) {
+        /*
+         | ANA-006's disclosure, from the same read rather than a second pass. Only products the
+         | figures actually VALUED are counted: an out-of-stock product contributes nothing to the
+         | tiles, so it must not appear in the caveat that qualifies them. The count and the amount
+         | are measured and self-adjusting -- they shrink as merchants fill cost in and the
+         | disclosure disappears on its own -- which is why the view branches on the count rather
+         | than printing a fixed sentence.
+         */
+        $inventoryValuedProducts = $inventory->valuedProducts();
+        $inventoryUncostedProducts = $inventory->uncostedProducts();
+        $inventoryUncostedRetail = $inventory->uncostedRetail();
 
-            $costPrice =
-                (float) ($product->cost_price ?? 0);
-
-            if ($product->variant_product == 1) {
-
-                $variants = ProductVariant::where(
-                        'product_id',
-                        $product->id
-                    )
-                    ->where(
-                        'store_id',
-                        $storeId
-                    )
-                    ->get();
-
-                foreach ($variants as $variant) {
-
-                    $stock =
-                        (int) ($variant->stock ?? 0);
-
-                    if ($stock <= 0) {
-                        continue;
-                    }
-
-                    $inventoryUnits += $stock;
-
-                    $inventoryCost +=
-                        ($costPrice * $stock);
-
-                    $sellingPrice = (float) (
-                        $variant->variation_price
-                        ?? $variant->price
-                        ?? 0
-                    );
-
-                    $inventoryRetailValue +=
-                        ($sellingPrice * $stock);
-                }
-
-            } else {
-
-                $stock =
-                    (int) ($product->product_stock ?? 0);
-
-                if ($stock <= 0) {
-                    continue;
-                }
-
-                $inventoryUnits += $stock;
-
-                $inventoryCost +=
-                    ($costPrice * $stock);
-
-                $sellingPrice = (float) (
-                    $product->sale_price
-                    ?? $product->price
-                    ?? 0
-                );
-
-                $inventoryRetailValue +=
-                    ($sellingPrice * $stock);
-            }
-        }
-
-        $inventoryCost =
-            round($inventoryCost, 2);
-
-        $inventoryRetailValue =
-            round($inventoryRetailValue, 2);
-
-        $inventoryPotentialProfit = round(
-            $inventoryRetailValue - $inventoryCost,
-            2
+        /*
+         | GAP-152 / P05-04. THE INVENTORY CAVEATS TRAVEL WITH THE FIGURES INSTEAD OF BEING
+         | RE-DECIDED IN THE VIEW.
+         |
+         | `StoreInventoryValuation` attaches `MONEY_FLOAT_PRECISION` unconditionally -- the retail
+         | columns are `double`, measured on MariaDB (§16) -- and `COST_UNKNOWN` when a valued
+         | product records no cost. Measured 2026-11-25: this controller passed the seven NUMBERS to
+         | the view and dropped the caveat list, so the view disclosed the cost gap in its own prose
+         | and the precision caveat reached NO surface in the product at all.
+         |
+         | `CaveatedFigure::forFigures()` is the set form of the carrier -- seven figures, one caveat
+         | list, no single value -- and its `hint()` is composed FROM that list, so a caveat added to
+         | the valuation arrives on this screen without this file or the view changing.
+         |
+         | THE COST CAVEAT IS ANSWERED IN THIS SURFACE'S OWN WORDS, and `PHASE-05-METRIC-DEFINITIONS.md`
+         | §16 requires exactly that: `COST_UNKNOWN`'s sentence is written for §8's per-ORDER margin
+         | ("for some orders ... those rows") and this screen counts PRODUCTS. The sentence below is
+         | the one the view has shown since ANA-006, unchanged and under the same translation key --
+         | it moves here only so that the carrier knows which caveat it discharges. The declaration
+         | cannot be silent: `CaveatedFigure` refuses an empty answer.
+         */
+        $inventoryDisclosure = \App\Support\Metrics\CaveatedFigure::forFigures(
+            __('right now'),
+            $inventory->caveats(),
+            [],
+            $inventory->hasCaveat(\App\Support\Metrics\MetricCaveat::COST_UNKNOWN)
+                ? [
+                    \App\Support\Metrics\MetricCaveat::COST_UNKNOWN => __('Cost is not recorded for :uncosted of :valued in-stock products. Those products contribute :amount of retail value with no cost subtracted, so Potential Profit is overstated by up to that amount.', [
+                        'uncosted' => number_format($inventoryUncostedProducts),
+                        'valued' => number_format($inventoryValuedProducts),
+                        'amount' => number_format($inventoryUncostedRetail, 2),
+                    ]),
+                ]
+                : [],
         );
+
+        /*
+         | P5-16 / owner decisions D1 and D2. `Payments received` and `Estimated gross profit`, read
+         | through the metric layer over the period the ledger can vouch for (LedgerCoverage), with the
+         | start stated. See App\Support\Metrics\FinanceLedgerFigures. Read-only.
+         */
+        $ledgerFigures = \App\Support\Metrics\FinanceLedgerFigures::forStore((int) $storeId, (string) $currencyCode);
+
+        /*
+         | GAP-222. `Available to withdraw` is the third of D2's four figures and was the only one
+         | printed as a bare decimal -- right number, no currency, on the tile whose currency is the
+         | likeliest on this page to differ, because `store_wallets.currency_code` is written once at
+         | provisioning and nothing rewrites it when `defult_currancy` changes. Read-only; converts
+         | nothing. See App\Support\Metrics\WalletEntitlementFigure.
+         */
+        $walletFigure = \App\Support\Metrics\WalletEntitlementFigure::forStore((int) $storeId, (string) $currencyCode);
 
         return view(
             'finance.index',
             compact(
+                'ledgerFigures',
+                'walletFigure',
                 'wallet',
                 'transactions',
                 'orderFinancials',
                 'inventoryUnits',
                 'inventoryCost',
                 'inventoryRetailValue',
-                'inventoryPotentialProfit'
+                'inventoryPotentialProfit',
+                'inventoryValuedProducts',
+                'inventoryUncostedProducts',
+                'inventoryUncostedRetail',
+                'inventoryDisclosure',
+                'orderFinancialsTotal',
+                'orderFinancialsWithoutCost'
             )
         );
     }
@@ -1478,7 +1698,17 @@ class StoreFinanceController extends Controller
 
         try {
 
-            DB::transaction(function () use (
+            /*
+             * P4-F128 -- THE TRANSACTION RETURNS WHAT THE AUDIT ROW NEEDS.
+             *
+             * `use (...)` captures BY VALUE, so nothing the closure computes -- the amount, the
+             * wallet it belongs to, the status it moved from -- is visible after the commit. The
+             * alternative, re-reading the row once the transaction has closed, would read a row
+             * another request may already have moved, and would record THAT instead of what this
+             * call did. Returning the facts out of the closure is the in-file precedent at
+             * `$result = DB::transaction(...)` further down this controller.
+             */
+            $audit = DB::transaction(function () use (
                 $id,
                 $storeId
             ) {
@@ -1530,6 +1760,12 @@ class StoreFinanceController extends Controller
                         'status' => 'completed',
                         'updated_at' => now(),
                     ]);
+
+                return [
+                    'withdrawal_id' => (int) $withdrawal->id,
+                    'wallet_id' => $withdrawal->wallet_id,
+                    'amount' => (float) $withdrawal->amount,
+                ];
             });
 
         } catch (\Exception $e) {
@@ -1539,6 +1775,41 @@ class StoreFinanceController extends Controller
                 $e->getMessage()
             );
         }
+
+        /*
+         * P4-F128 -- WHO APPROVED THIS PAYOUT, AND WHEN.
+         *
+         * Owner decision: a finance-screen action needs authz + reason + an auditable event. The
+         * authz was already here and operator-first. This is the auditable event.
+         *
+         * AFTER the catch, so only a transition that COMMITTED is recorded -- the same placement
+         * the F128 adjustment uses, and for the same reason: an audit trail that records attempts
+         * as movements lies in the direction that matters most.
+         *
+         * WHAT THIS HANDLER DOES AND DOES NOT DO, recorded here because the distinction is easy to
+         * get backwards: approval MOVES NO MONEY. It writes no `store_wallets` column and inserts
+         * no ledger row; it marks the existing `withdrawal_request` row completed, which makes the
+         * amount PAYABLE. The money leaves in payWithdrawal(). A new ledger row here would be a
+         * fabricated movement, not a missing one.
+         *
+         * NO REASON IS RECORDED, AND THAT IS AN OPEN OWNER QUESTION, not an oversight. Requiring
+         * one would change merchant-visible behaviour on the payout path, and the form here is a
+         * single button whose `onclick="return confirm(...)"` is pinned by two ratchets that exist
+         * because that guard is SYNCHRONOUS where the shared dialog handler is not. See
+         * docs/finance/P4-F128-SETTLEMENT-ENTITLEMENT-RECONCILIATION.md section 4.
+         */
+        \App\Models\AuditLog::record(
+            'finance.withdrawal.approved',
+            null,
+            ['withdrawal_id' => $audit['withdrawal_id'], 'status' => 'pending'],
+            [
+                'withdrawal_id' => $audit['withdrawal_id'],
+                'status' => 'approved',
+                'wallet_id' => $audit['wallet_id'],
+                'amount' => $audit['amount'],
+                'moved_money' => false,
+            ]
+        );
 
         return back()->with(
             'success',
@@ -1587,14 +1858,49 @@ class StoreFinanceController extends Controller
             );
         }
 
+        /*
+         * P4-F128 -- THE NOTE IS REQUIRED NOW, AND IT IS THE REASON.
+         *
+         * This handler RETURNS MONEY to the merchant's wallet: it draws down
+         * `withdrawal_pending_balance`, raises `available_balance` and writes a
+         * `withdrawal_refund` ledger row. `admin_note` was `nullable`, so a payout could be
+         * refused and the money moved back with nothing at all recorded about why. The owner's
+         * F128 decision -- authz + reason + auditable event -- is what this closes.
+         *
+         * IT IS CHEAP HERE AND ONLY HERE, which is why its two siblings are not changed in the
+         * same way: the textarea already exists in the reject modal, and three tests already post
+         * the field. Approve and pay have no field and no room for one; see the note on
+         * approveWithdrawal.
+         *
+         * THE ENCODING RULE IS NOT DECORATION -- the F128 adjustment proved it by execution. The
+         * note lands in an AuditLog `json`-cast column below; a malformed UTF-8 byte sequence
+         * passes `string` and `max`, then makes json_encode() return false AFTER the money has
+         * already moved, so the movement happens with no audit row at all.
+         *
+         * THE GUARD STILL RUNS FIRST, deliberately, and this is the one place the F128 precedent
+         * must NOT be copied: there the validator precedes the store guard. Three security tests
+         * assert `session('error') === __('No store is selected.')`, and a Laravel validation
+         * failure is ALSO a 302 carrying session errors -- so validating first would leave them
+         * green while measuring the wrong refusal.
+         */
         $request->validate([
-            'admin_note' =>
-                'nullable|string|max:500',
+            'admin_note' => [
+                'required',
+                'string',
+                'max:500',
+                function ($attribute, $value, $fail) {
+                    if (! is_string($value) || ! mb_check_encoding($value, 'UTF-8')) {
+                        $fail(__('The reason must be valid text.'));
+                    }
+                },
+            ],
         ]);
 
         try {
 
-            DB::transaction(function () use (
+            // P4-F128: the closure captures by value, so the amount and the balances it moved are
+            // invisible after the commit. Returned out, as approveWithdrawal does.
+            $audit = DB::transaction(function () use (
                 $request,
                 $id,
                 $storeId
@@ -1733,6 +2039,14 @@ class StoreFinanceController extends Controller
                         'status' => 'cancelled',
                         'updated_at' => now(),
                     ]);
+
+                return [
+                    'withdrawal_id' => (int) $withdrawal->id,
+                    'wallet_id' => $withdrawal->wallet_id,
+                    'amount' => (float) $withdrawal->amount,
+                    'available_before' => (float) $before,
+                    'available_after' => (float) $wallet->available_balance,
+                ];
             });
 
         } catch (\Exception $e) {
@@ -1742,6 +2056,31 @@ class StoreFinanceController extends Controller
                 $e->getMessage()
             );
         }
+
+        /*
+         * P4-F128 -- the auditable event for a REFUSAL THAT MOVED MONEY BACK.
+         *
+         * After the catch, so only a committed reversal is recorded. It carries both balances, so
+         * a reader can see the movement itself rather than infer it, and the now-required
+         * `admin_note` as the stated reason.
+         */
+        \App\Models\AuditLog::record(
+            'finance.withdrawal.rejected',
+            null,
+            [
+                'withdrawal_id' => $audit['withdrawal_id'],
+                'status' => 'pending',
+                'available_balance' => $audit['available_before'],
+            ],
+            [
+                'withdrawal_id' => $audit['withdrawal_id'],
+                'status' => 'rejected',
+                'wallet_id' => $audit['wallet_id'],
+                'amount_returned' => $audit['amount'],
+                'available_balance' => $audit['available_after'],
+                'reason' => $request->input('admin_note'),
+            ]
+        );
 
         return back()->with(
             'success',
@@ -1779,7 +2118,9 @@ class StoreFinanceController extends Controller
 
         try {
 
-            DB::transaction(function () use (
+            // P4-F128: returned out of the closure for the audit row below -- `use (...)` captures
+            // by value, and re-reading after the commit would read whatever the row is by then.
+            $audit = DB::transaction(function () use (
                 $id,
                 $storeId
             ) {
@@ -1888,6 +2229,14 @@ class StoreFinanceController extends Controller
 
                     'created_by' => auth()->id(),
                 ]);
+
+                return [
+                    'withdrawal_id' => (int) $withdrawal->id,
+                    'wallet_id' => $withdrawal->wallet_id,
+                    'amount' => (float) $withdrawal->amount,
+                    'total_withdrawn_after' => (float) $wallet->total_withdrawn,
+                    'pending_after' => (float) $wallet->withdrawal_pending_balance,
+                ];
             });
 
         } catch (\Exception $e) {
@@ -1897,6 +2246,35 @@ class StoreFinanceController extends Controller
                 $e->getMessage()
             );
         }
+
+        /*
+         * P4-F128 -- THE AUDIT ROW FOR THE HANDLER THAT ACTUALLY PAYS MONEY OUT.
+         *
+         * Of the three withdrawal surfaces this is the one where money leaves: it draws
+         * `withdrawal_pending_balance` down and raises `total_withdrawn`. Until now it recorded
+         * WHO only in the ledger row's `created_by`, and nothing at all about the action itself.
+         *
+         * `available_balance` is deliberately NOT in this row, because this handler does not touch
+         * it -- the amount was reserved out of it when the withdrawal was REQUESTED. That is also
+         * why the `withdrawal_paid` ledger row carries balance_before == balance_after, and why a
+         * reconciliation that sums it a second time reports phantom drift (see leg 4 of
+         * SettlementEntitlementReconciliation).
+         *
+         * NO REASON IS RECORDED HERE EITHER, for the same open owner question as approval.
+         */
+        \App\Models\AuditLog::record(
+            'finance.withdrawal.paid',
+            null,
+            ['withdrawal_id' => $audit['withdrawal_id'], 'status' => 'approved'],
+            [
+                'withdrawal_id' => $audit['withdrawal_id'],
+                'status' => 'paid',
+                'wallet_id' => $audit['wallet_id'],
+                'amount_paid_out' => $audit['amount'],
+                'total_withdrawn' => $audit['total_withdrawn_after'],
+                'withdrawal_pending_balance' => $audit['pending_after'],
+            ]
+        );
 
         return back()->with(
             'success',

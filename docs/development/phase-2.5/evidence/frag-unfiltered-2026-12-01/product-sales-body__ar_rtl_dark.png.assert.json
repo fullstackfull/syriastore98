@@ -1,0 +1,30 @@
+{
+  "capture": "product-sales-body__ar_rtl_dark.png",
+  "capturedAt": "2026-12-01T02:50:26.004Z",
+  "claimed": {
+    "surface": "product-sales-body",
+    "route": "/product-order-sale-reports",
+    "container": ".chart_data",
+    "theme": "dark",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/product-order-sale-reports",
+    "search": "",
+    "title": "Ecommercego saas - تقرير منتج المبيعات",
+    "status": 200,
+    "landmarkSelector": ".chart_data",
+    "landmarkFound": true,
+    "contentTextLen": 7470,
+    "contentInnerTextLen": 441,
+    "contentHead": "قيمة الطلبات ⁦462.00 USD⁩ هذه السنة (2026) إجمالي قيمة الأصناف المطلوبة. ليست مبالغ محصّلة، وليست ربحاً. هذا الرقم مخزَّن بدقة محدودة وقد يخ",
+    "visibleControls": 0,
+    "dataSsTheme": "dark",
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(34, 36, 44)",
+    "debugbarRoots": 0,
+    "contentSha256": "6d14012c3c3185c58c52fe006926d98b"
+  }
+}

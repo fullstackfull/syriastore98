@@ -35,12 +35,30 @@
 const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
 const fs = require('fs');
+const { writeSidecar } = require('./capture-assertion.cjs');
 const path = require('path');
 
 const argv = process.argv.slice(2);
 const arg = (k, d) => { const i = argv.indexOf('--' + k); return i >= 0 ? argv[i + 1] : d; };
 
-const REPO = '/home/user/syriastore98';
+/*
+ * THE REPOSITORY ROOT IS A FLAG, AND THAT IS NOT A CONVENIENCE.
+ *
+ * This read `const REPO = '/home/user/syriastore98'`. Run from a git worktree it therefore opened
+ * `/home/user/syriastore98/database/p2dev.sqlite` — ANOTHER CHECKOUT'S fixture — for both the
+ * order lookup and every `set-admin-preview-state.php` call. MEASURED on 2026-11-30 from
+ * `/home/user/wt/prem`: SQLite created that path as an empty file, `fixtureOrderId()` died with
+ * "no such table: orders", and the run continued with `{orderEnc}` unresolved. Had the other
+ * checkout held a populated fixture it would have been WORSE than a crash: the preview state
+ * would have been written there and this run would have photographed whatever theme the local
+ * server happened to be serving, which is the "my dark screenshots were not dark" failure
+ * `serve-dev.sh` already records.
+ *
+ * Four directories up from docs/development/phase-2.5/tools/ is this file's own repository root,
+ * which is the right default for a tool that lives inside the tree it measures. Same remedy, and
+ * same reason, as `measure-shared-chrome.cjs`.
+ */
+const REPO = path.resolve(arg('repo', path.join(__dirname, '../../../..')));
 const BASE = arg('base', 'http://127.0.0.1:8899');
 const EMAIL = arg('email', 'merchant@example.test');
 const PASSWORD = arg('password', 'password');
@@ -92,6 +110,30 @@ if (ORDER_ENC === null) {
  * unrotated, so this is an ENCODING and not a control -- a recorded security finding, and not
  * this harness's business. What matters here is only that it is the URL FORMAT the screens need.
  */
+/*
+ * APP_KEY HAS TO BE PASSED IN, AND WITHOUT IT THIS HARNESS FAILS IN A WAY THAT READS AS DATA LOSS.
+ *
+ * There is no `.env` in this repository (`.env.testing` is tracked and is what the suite uses), so
+ * a bare `php -r` that boots the framework throws MissingAppKeyException. MEASURED 2026-12-01: the
+ * first unfiltered run died inside `encryptOrderId()`, `ORDER_ENC` fell to null, and the run then
+ * printed "no fixture order resolved, so the {orderEnc} surfaces will report a premise failure" --
+ * which reads like a fixture with no orders rather than a harness with no key.
+ *
+ * The key comes from the TRACKED `.env.testing`, whose APP_KEY is an all-zeros placeholder and not
+ * a secret. Nothing is written and no file is created. `serve-dev.sh` records the same remedy for
+ * the same reason, and this is the second place that needed it.
+ */
+function appKey() {
+  if (process.env.APP_KEY) return process.env.APP_KEY;
+  try {
+    const line = fs.readFileSync(path.join(REPO, '.env.testing'), 'utf8')
+      .split('\n').find(l => l.startsWith('APP_KEY='));
+    return line ? line.slice('APP_KEY='.length).trim() : '';
+  } catch (e) {
+    return '';
+  }
+}
+
 function encryptOrderId(plainId) {
   const php = `
     require '${REPO}/vendor/autoload.php';
@@ -106,6 +148,7 @@ function encryptOrderId(plainId) {
       DB_DATABASE: path.join(REPO, 'database/p2dev.sqlite'),
       CACHE_STORE: 'file',
       SESSION_DRIVER: 'file',
+      APP_KEY: appKey(),
     }),
   }).trim();
 }
@@ -523,6 +566,7 @@ function setState(theme, dir, lang) {
       DB_CONNECTION: process.env.DB_CONNECTION || 'sqlite',
       DB_DATABASE: process.env.DB_DATABASE || path.join(REPO, 'database/p2dev.sqlite'),
       CACHE_STORE: process.env.CACHE_STORE || 'file',
+      APP_KEY: appKey(),
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -761,6 +805,53 @@ const MEASURE = (args) => {
     chars: text.length,
     findings,
     box,
+    /*
+     * WHAT THE FRAGMENT SAID ABOUT ITSELF, for the P2.5-B-02 sidecar. A clipped screenshot is
+     * even weaker evidence than a full-page one: it is a picture of a rectangle, and nothing in
+     * the file says which rectangle of which page it was. This is read in the SAME evaluate() as
+     * the box the screenshot is clipped to, so the two cannot describe different renders.
+     *
+     * BOTH LENGTHS, as `shoot-fragments.cjs`'s own evidence README records: the empty variant
+     * panel measured 17,186 characters of `textContent` against an `innerText` of ZERO, its
+     * children being META, SCRIPT, TEMPLATE, SCRIPT, SCRIPT. A content check over `textContent`
+     * calls that panel populated.
+     */
+    assertion: {
+      route: location.pathname,
+      search: location.search,
+      title: document.title,
+      status: args.status,
+      /* `landmarkSelector` / `landmarkFound` ARE THE COMPARATOR'S NAMES, not this harness's. A
+         fragment's landmark IS its container, and naming it `containerFound` made every one of
+         the 106 sidecars read as `incomplete-sidecar: no reading for observed.landmarkFound` --
+         measured, and the right outcome: one comparator, one vocabulary. */
+      landmarkSelector: args.container,
+      landmarkFound: true,
+      contentTextLen: (root.textContent || '').trim().length,
+      contentInnerTextLen: (root.innerText || '').trim().length,
+      contentHead: (root.innerText || '').replace(/[\n\t ]+/g, ' ').trim().slice(0, 140),
+      /*
+       * VISIBLE CONTROLS, because A STATUS CELL IS A SWITCH AND A BADGE. This harness's own
+       * arrival test already says so in terms -- "counting its characters measures nothing about
+       * whether it rendered" -- and it treats a visible control as arrival. MEASURED 2026-12-01:
+       * `customer-status-toggle` and `customer-status-toggle-off` capture at `chars=0` in all four
+       * combinations, legitimately, and the comparator's page-shaped `empty-content` rule refused
+       * all eight. The comparator now applies the SAME widening for a fragment that carries this
+       * reading, and a container with neither text nor a control still fails.
+       */
+      visibleControls: [...root.querySelectorAll(
+        'input, button, select, textarea, a[href], [role="switch"]',
+      )].filter((c) => {
+        const ccs = getComputedStyle(c);
+        return ccs.display !== 'none' && ccs.visibility !== 'hidden' && !!c.offsetParent;
+      }).length,
+      dataSsTheme: document.documentElement.getAttribute('data-ss-theme'),
+      htmlDir: document.documentElement.getAttribute('dir'),
+      htmlLang: document.documentElement.getAttribute('lang'),
+      bodyBg: getComputedStyle(document.body).backgroundColor,
+      debugbarRoots: document.querySelectorAll('.phpdebugbar, #phpdebugbar').length,
+      _contentForSha: (root.innerText || '').trim(),
+    },
   };
 };
 
@@ -803,7 +894,13 @@ const MEASURE = (args) => {
         ? s.route.replace('{orderEnc}', encodeURIComponent(ORDER_ENC))
         : s.route;
 
-      await page.goto(BASE + route, { waitUntil: 'domcontentloaded' }).catch(() => {});
+      /* THE RESPONSE STATUS IS KEPT, because the P2.5-B-02 sidecar's comparator requires it and
+         refuses an incomplete sidecar rather than passing one -- "checked nothing is never a
+         pass". `page.goto` returns null for a same-document navigation, so 0 is recorded as "not
+         read" and the comparator reports it rather than inventing a 200. */
+      const navResponse = await page.goto(BASE + route, { waitUntil: 'domcontentloaded' })
+        .catch(() => null);
+      const navStatus = navResponse ? navResponse.status() : 0;
 
       const landed = (() => { try { return new URL(page.url()).pathname; } catch (e) { return page.url(); } })();
 
@@ -1059,6 +1156,7 @@ const MEASURE = (args) => {
       await page.waitForTimeout(300);
 
       const m = await page.evaluate(MEASURE, {
+        status: navStatus,
         container: s.container,
         lang: combo.lang,
         latinOk: LATIN_OK,
@@ -1095,6 +1193,28 @@ const MEASURE = (args) => {
           + shotError + '  (clip ' + JSON.stringify(m.box) + ')');
         continue;
       }
+
+      /* THE SIDECAR IS WRITTEN IN THE SAME STEP AS THE PNG, so a capture and its assertion
+         cannot come apart -- the whole point of P2.5-B-02. The clipped PNG on its own is a
+         picture of a rectangle with nothing in the file saying which rectangle of which page.
+         `verify-capture-assertions.php` is the gate over the result, and it exits 2 when a
+         directory holds sidecars for SOME captures and not others. */
+      writeSidecar(
+        shotPath,
+        {
+          surface: s.slug,
+          /* THE HOST ROUTE, named separately because a fragment's `surface` is a SLUG. Without it
+             the comparator compared `x-datatable` against `/product` and all 106 captures read
+             `wrong-route` -- it was right to complain, and comparing the wrong two things. The
+             path only, since several surfaces need a query string to exist at all. */
+          route: route.split('?')[0].split('#')[0],
+          container: s.container,
+          theme: combo.theme,
+          dir: combo.dir,
+          lang: combo.lang,
+        },
+        m.assertion,
+      );
 
       for (const f of m.findings) note(f.kind, f.detail);
 

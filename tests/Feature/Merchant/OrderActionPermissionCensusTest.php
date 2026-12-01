@@ -369,6 +369,36 @@ class OrderActionPermissionCensusTest extends SecurityTestCase
         // handler redirects either way -- so those tests count rows instead.
         $censused[] = 'POST order';
 
+        /*
+         * `ORD-008`'s FULFILMENT-STAGE WRITER, declared 2026-11-30 — and the integration is what
+         * found it. Its workstream ran Commerce, Security, Tenancy, Ui, Contract, Governance and
+         * ApiContract and never ran `tests/Feature/Merchant`, so this ratchet fired for the first
+         * time on the consolidated gates against the integrated candidate. That is the ratchet
+         * doing precisely its job: *"a new order route must be censused, or this fails."*
+         *
+         * CENSUSED HERE RATHER THAN IN THE `ACTIONS` TABLE because that table is for GET reads and
+         * keys each row on an id ENCODING; this is a POST writer with four refusal rules, and a
+         * status code cannot tell its refusals apart — the same reason `POST order` is listed
+         * above rather than tabulated.
+         *
+         * BOTH HALVES ARE ASSERTED, and I checked the two files rather than taking the branch's
+         * word for it:
+         *   REFUSED — `Ord008FulfilmentStageDoorTest::test_a_staff_member_holding_no_permission_is_refused`,
+         *     with `::test_another_stores_merchant_is_refused_by_the_policy_and_writes_nothing`
+         *     for the cross-tenant arm and `::test_the_platform_operator_is_admitted` for the
+         *     operator ordering this codebase gets wrong in the other direction. Seventeen cases,
+         *     each keyed on the refusal SENTENCE rather than the status, because a 422 from a
+         *     sequence rule and a 422 from a settled order are the same code and opposite facts.
+         *   HIDDEN — `Ord008FulfilmentStageScreenTest::test_a_merchant_who_may_not_change_the_order_is_shown_the_stage_and_no_control`,
+         *     plus `::test_a_settled_order_draws_the_card_with_no_controls`. The card is readable
+         *     without `Manage Order`; the controls are not, and the controls come only from
+         *     `FulfilmentStage::targetsFrom()`, so the screen cannot offer what the door refuses.
+         *
+         * It invents no permission: the door is `OrderPolicy::updateStatus`, which four sibling
+         * web order doors already share. A new permission name would be a row no role holds.
+         */
+        $censused[] = 'POST order-fulfilment-stage';
+
         // Routes whose guard is elsewhere, each with the reason. Not a list of exceptions to the
         // requirement -- a list of where the requirement is met by a different mechanism.
         $guardedElsewhere = [
@@ -386,6 +416,26 @@ class OrderActionPermissionCensusTest extends SecurityTestCase
             // here so the next reader does not re-raise them.
             'GET shippinglabel/pdf/{id}',
             'GET order-receipt/{id}',
+            // The THIRD order document, added with the picking and packing list (ORD-008 /
+            // GAP-185) and guarded by the same middleware entry for the same reason: its
+            // `OrderDocumentAccessGuard::TARGETS` row is `order-packing-list/{id}`, and the
+            // handler `order_packing_list()` is `order_receipt()`'s shape line for line,
+            // asking no ownership question of its own because the guard owns that for every
+            // order document.
+            //
+            // IT IS LISTED HERE RATHER THAN CENSUSED ABOVE for the same reason as its two
+            // siblings, and it is not an exemption: removing the TARGETS entry reddens SEVEN
+            // cases across those three files -- measured here on the integrated tree, not taken
+            // from the branch's own report, which said six. Its cross-tenant refusal and its
+            // owner's admission
+            // are driven by `OrderDocumentAccessTest` and `OrderDocumentRouteResolutionTest`
+            // through the SHARED provider both siblings use -- so the same two tests measure
+            // all three documents rather than each having only its own file.
+            //
+            // This gap was found by the integration, not by the branch that added the route:
+            // that branch extended both order-document censuses in the same commit, and this
+            // census lives in a different file it had no reason to read.
+            'GET order-packing-list/{id}',
             // A MERCHANT route, not a storefront one: it sits in the ['auth','xss','setlocate',
             // 'verified'] group at routes/web.php:400 and renders the admin blade
             // `order.order_show`. An earlier version of this list filed it under the storefront
@@ -405,6 +455,28 @@ class OrderActionPermissionCensusTest extends SecurityTestCase
             'POST update-order-status/{id}',
             'POST order-return',
             'POST order-return-request',
+            // RET-002's returned-item inspection writer, authorised exactly like the writers
+            // above it: `OrderController::order_return_inspection()` calls
+            // `$this->authorize('updateStatus', $order)`, which is `OrderPolicy::updateStatus()` ->
+            // `OrderPolicy::allow($actor, $order, 'Manage Order')` -- and that helper tests
+            // `isPlatformAdmin()` FIRST, so `isAbleTo()` alone cannot lock the platform operator
+            // out of it. CLAUDE.md's operator-first ordering, already satisfied.
+            //
+            // LISTED HERE RATHER THAN CENSUSED IN `ACTIONS` for the reason `POST order` is also
+            // excluded from that table: the handler answers JSON and a status code cannot tell an
+            // accepted inspection from a refused one -- it 404s a missing order, 422s an
+            // unrecognised verdict and 422s a line that is not on the order, so "did the gate
+            // refuse" is not readable from the status alone.
+            //
+            // NOT AN EXEMPTION. `tests/Feature/Commerce/ReturnConditionInspectionDoorTest` drives
+            // this route in eight cases, including the owning merchant, the platform operator,
+            // ANOTHER STORE'S merchant (refused by the policy) and a missing order -- so both
+            // halves this file asks for are driven, by the file that owns the door.
+            //
+            // FOUND BY THE INTEGRATION AND NOT BY THE BRANCH THAT ADDED THE ROUTE, which is the
+            // same way `GET order-packing-list/{id}` above was missed: that branch extended its own
+            // door test, and this census lives in a file it had no reason to read.
+            'POST order-return-inspection',
             // Storefront/customer surfaces, not merchant order actions. These are the SHOPPER's
             // checkout and order-tracking pages, reached under the store slug by a customer or a
             // guest -- a different principal, a different guard family (the `customers` session

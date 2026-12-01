@@ -37,6 +37,7 @@ use Illuminate\Support\Facades\Cookie;
 
 use App\Http\Controllers\Concerns\GuardsPlanActivation;
 use App\Http\Controllers\Concerns\GuardsGatewayReturn;
+use App\Support\Money\RewardPointDiscount;
 
 class CinetPayController extends Controller
 {
@@ -470,10 +471,28 @@ class CinetPayController extends Controller
 
                 $request['method_id'] = $requests_data['method_id'];
             }
-            $user = Cache::remember('admin_details', 3600, function () {
-                return User::where('type','admin')->first();
-            });
-            if ($user->type == 'admin') {
+            /*
+             * P4-F014 / P4-F024. THE STORE'S OWN OWNER, not `User::where('type','admin')->first()`
+             * -- which is the first merchant in the shared database, by lowest id, and was cached
+             * under one global key for an hour. One arbitrary tenant's plan decided whether every
+             * other tenant's orders carry a delivery charge, while the shopper was QUOTED from the
+             * right plan (CartController::cart_list_sidebar:38-40,
+             * PaymentController::processOrder:1845-1846) -- a divergence inside one request.
+             * The predicate's TEXT is unchanged but its MEANING is not. The query this replaced filtered
+             * `type = 'admin'`, so the `if` below could not fail and `$plan` was always assigned; `ownerOf()` applies
+             * no type filter, so for a store owned by the platform operator, a self-demoted merchant or a deleted
+             * user `$plan` is UNDEFINED further down and the shipping read throws. See App\Support\Commerce\StorePlan.
+             *
+             * THE `$plan` GUARD IS DELIBERATELY NOT LANDED IN THIS HANDLER. Owner ruling D-13 / D-18
+             * (docs/development/phase-2/PHASE-02-DECISION-REGISTER.md): the `$plan` fix stays suspended wherever
+             * stock is decremented before the payment is proven, because landing it would turn a pre-decrement crash
+             * into a working unverified decrement. That reasoning was written when the crash was true only of "a
+             * broken install"; P4-F014 made it true of every store whose owner is not a plan-holding admin, which is
+             * new information for the owner, recorded as GAP-210 with the condition for lifting the suspension.
+             * Pinned by Tests\Feature\Commerce\ReturnHandlerPlanInitialiserTest (HELD_BACK).
+             */
+            $user = \App\Support\Commerce\StorePlan::ownerOf($store);
+            if ($user && $user->type == 'admin') {
                 $plan = Plan::find($user->plan_id);
             }
             if (module_is_active('PartialPayments')) {
@@ -1013,11 +1032,11 @@ class CinetPayController extends Controller
                 if (module_is_active('RewardClubPoint') && isset($requests_data['club_point_is_active']) && $requests_data['club_point_is_active'] == 'on') {
                     $customerDetail = Customer::find($customer_id);
                     $rewardSetting = getAdminAllSetting($store->created_by, $store->id) ?? null;
-                    $saveRewardPrice = ($customerDetail->total_club_point * $rewardSetting['reward_point_price'] ?? 0) / ($rewardSetting['reward_points'] ?? 0);
+                    $saveRewardPrice = RewardPointDiscount::for((float) ($customerDetail->total_club_point ?? 0), $rewardSetting);
                     if ($plan->shipping_method == "on") {
-                        $order->final_price = $final_sub_total_price - $saveRewardPrice;
+                        $order->final_price = RewardPointDiscount::applyTo($final_sub_total_price, $saveRewardPrice);
                     } else {
-                        $order->final_price = $final_price + $tax_price - $saveRewardPrice;
+                        $order->final_price = RewardPointDiscount::applyTo($final_price + $tax_price, $saveRewardPrice);
                     }
                 } else {
                     if ($plan->shipping_method == "on") {
@@ -1322,13 +1341,18 @@ class CinetPayController extends Controller
              * which oversells the same units to the next shopper while this order stands -- the
              * mirror image of the defect D-13 was opened for, introduced by its own fix.
              *
-             * `$order->exists` is the authoritative answer and closes that window:
-             * `Model::performInsert()` sets it at line 1341 and fires `created` at 1345, so by
-             * the time any `created` listener can throw, `exists` is already true. Measured in
+             * P4-F026 REPLACED `$order->exists` WITH A QUERY. `exists` closed the original
+             * window -- `Model::performInsert()` sets it before firing `created` -- but it is set
+             * once and never unset, so it answers "yes" for a row a rollback has removed. That is
+             * harmless in THIS writer, which opens no transaction, and was a live undersell in the
+             * two storefront API writers the moment they gained one. One spelling across all seven
+             * guards, asking the table, rather than two that disagree under a boundary;
+             * `orderRowSurvived()`'s docblock in AppliesCartStockChanges carries the argument and
+             * says why it fails closed toward NOT restoring. Measured in
              * `ApiOrderWriterStockCompensationTest`, which fails on the flag alone.
              */
             $ssOrderClaimsIt = ($ssOrderWritten ?? false)
-                || (isset($order) && $order instanceof \App\Models\Order && $order->exists);
+                || $this->orderRowSurvived($order ?? null);
 
             if (! $ssOrderClaimsIt) {
                 $this->restoreStockDecrements($appliedStockChanges ?? []);

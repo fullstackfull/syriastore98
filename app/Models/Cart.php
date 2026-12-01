@@ -75,7 +75,13 @@ class Cart extends Model
         return $this->hasOne(ProductVariant::class, 'id', 'variant_id');
     }
 
-    public static function addtocart_cookie($product_id = 0, $variant_id = 0, $qty = 0, $store_id,$chart_data = '')
+    /**
+     * THE DEFAULTS ARE GONE FROM THE FIRST THREE because `$store_id` never had one: PHP already
+     * treated all four as required, and warned that it was doing so. Arity-identical, and NOT
+     * silenced the other way (`$store_id = 0`) because a cart row with `store_id` 0 belongs to no
+     * tenant. `NoOptionalBeforeRequiredParameterTest` holds the measurement and the rule.
+     */
+    public static function addtocart_cookie($product_id, $variant_id, $qty, $store_id, $chart_data = '')
     {      
         $settings = Utility::Setting($store_id);
         $final_price = 0;
@@ -239,7 +245,7 @@ class Cart extends Model
     {
         $store = Store::find($storeid);
 
-        $store_id = $store->id ?? getCurrentStore();
+        $store_id = $store->id ?? getCurrentStore(); $store = $store ?? Store::find($store_id); // GAP-292: recover the store the rest of this method is about; see GuestCartUnresolvableStoreTest
         $Carts = $cart_Cookie = Cookie::get('cart');
         $shipping_price_1 = $data['shipping_final_price'] ?? 0;
 
@@ -282,10 +288,122 @@ class Cart extends Model
         $coupon_price = 0;
         $tax_id = null;
         $totalQtyDiscount = 0;
-        if (!empty($Carts)) {
+        // One entry per cart line, filled by the loop and consumed by the coupon/tax pass after
+        // it. See the note at the `$coupon_lines[]` push below (P4-F001 / P4-F062).
+        $coupon_lines = [];
+        /*
+         * THE GUEST TWIN OF GAP-241 / GAP-245. A COOKIE BASKET LINE WHOSE PRODUCT OR VARIANT HAS
+         * BEEN DELETED IS DROPPED HERE AND NAMED BACK TO THE SHOPPER, instead of answering 500.
+         *
+         * RAISED FROM THE CODE WHILE CLOSING THE SIGNED-IN ARM: neither GAP-241 nor GAP-245 names
+         * this method -- both describe `ApiController::cart_list()` -- so this is a finding of its
+         * own rather than a row being worked. Four unguarded dereferences in the NON-MODULE arm,
+         * the one that runs whenever no WorkDo module is loaded: `$cart_product_data->id` and
+         * `->variant_id` (the plain branch), `$ProductVariant->variant` and
+         * `$ProductVariant->discount_price * $cart_value->qty` (the variant branch), and
+         * `$cart_product_data->product_type` on the image block, which runs for BOTH.
+         *
+         * REACHABLE BY THE SAME MECHANISM, and DRIVEN rather than inferred: `scopeForGuestCookie`
+         * keys on `carts.cookie_session_id`, so a guest's basket is real `carts` ROWS, not
+         * cookie-encoded data; `carts` has no foreign key onto `products` or `product_variants`
+         * and neither model uses `SoftDeletes`. `POST {storeSlug}/cart-list-sidebar` answered
+         * HTTP 500 for a guest whose basket held a deleted product -- measured, and the shopper
+         * sees it on the cart screen.
+         *
+         * THE DECISION IS THE SAME ONE, DELIBERATELY: drop the line, name it, recompute. A shopper
+         * must not get a different answer to the same problem depending on whether they are signed
+         * in, and a divergence between the two arms is the hazard GAP-245 names. Nothing measured
+         * argued for a third behaviour here.
+         *
+         * WHAT THE PREDICATE IS ON THIS ARM, because it is NOT `customer_id` and the global scope
+         * is NOT doing it: `Cart` IS in `config/tenancy.php`'s `scoped_models`, but a guest
+         * resolves no tenant and `null_tenant => 'open'` makes the scope add NOTHING -- so the
+         * explicit `forGuestCookie($cookie)->where('store_id', $store_id)` above is the whole of
+         * it. The loop below reads only those rows and adds no new identifier, and two cases in
+         * `StorefrontGuestStaleCartLineTest` drive that boundary (another guest's cookie, and a
+         * cookie whose basket is in another store) rather than assuming it was left alone.
+         *
+         * The `continue` goes BEFORE `$cart_product_data` is assigned. Nothing after this loop
+         * reads it today -- unlike the signed-in arm, whose tax block does -- but writing a null
+         * into it for a dropped line would make that silently false the day something does.
+         */
+        $unavailable_lines = [];
+        // GAP-292: `$store` can be null here, and 12 `$store->slug` sites below dereference it.
+        if (!empty($Carts) && $store !== null) {
             foreach ($Carts as $key => $cart_value) {
                 $variant_name = '';
-                $cart_product_data = Product::find($cart_value->product_id);
+                $ssLineProduct = Product::find($cart_value->product_id);
+                $ssLineVariantId = (int) ($cart_value->variant_id ?? 0);
+                $ssLineVariant = $ssLineVariantId > 0 ? ProductVariant::find($ssLineVariantId) : null;
+
+                if (empty($ssLineProduct) || ($ssLineVariantId > 0 && empty($ssLineVariant))) {
+                    /*
+                     * THE NAME IS CARRIED ONLY WHEN IT IS THIS STORE'S TO GIVE, and the test is a
+                     * PROVABLE MISMATCH rather than equality.
+                     *
+                     * `Product::find()` here is unscoped -- `Product` carries `StoreScope` through
+                     * `BelongsToStore` but is NOT in `scoped_models`, so the scope is inert for
+                     * every principal -- and a guest `carts` row can hold a foreign `product_id`
+                     * exactly as a signed-in one can (the API writer refuses one; the vendored
+                     * module writers do not). Such a line used to answer 500, so naming it
+                     * unguarded would trade a crash for a disclosure of another merchant's product
+                     * name. That hole was opened and closed on the signed-in arm in the previous
+                     * change; it is not repeated here.
+                     *
+                     * IT COVERS THE DROPPED LINE'S NAME AND NOTHING WIDER. The SURVIVING-line arm
+                     * of this same loop still hands a foreign product's `name` (`:578`), `image`
+                     * (`:570`/`:573`/`:576`) and price over with no gate, because
+                     * `$cart_product_data` is that same unscoped `Product::find()` and
+                     * `Product::ProductPrice()` does its own (`Product.php:320`) -- the exact twin
+                     * of the signed-in arm's `:917`/`:919`. PRE-EXISTING, wider than what is fixed
+                     * here, reported for its own register row, and this comment must not be read
+                     * as claiming it.
+                     *
+                     * Mismatch and not equality because `products.store_id` is NULLABLE
+                     * (2023_12_26_092822_create_products_table.php:49) and
+                     * `Api\ApiController::productOfCartLineStore()` already accepts a NULL and
+                     * refuses only a provable mismatch (GAP-237). Equality would withhold only the
+                     * NAME -- the shopper would still get the generic "Some items are no longer
+                     * available" message, and no pricing and no flow would change -- so the choice
+                     * between them is a message-quality trade and not a safety one.
+                     *
+                     * SAME ACCEPTED RESIDUAL AS THE SIGNED-IN ARM: a `store_id IS NULL` product
+                     * still yields its name, and such products are producible
+                     * (`ProductController:912` is `$Product->store_id = getCurrentStore();`, null
+                     * for a storeless user). Deliberate, for the reason recorded there.
+                     *
+                     * BUT THIS ARM IS WEAKER THAN ITS TWIN, AND IN THE FAIL-CLOSED DIRECTION --
+                     * worth saying rather than letting it read as the same gate. `$store_id` here
+                     * is `$store->id ?? getCurrentStore()`, and `getCurrentStore()` reads the
+                     * DEFAULT (`web`) guard, so for a guest on a `Store::find('')` miss it is
+                     * null. `(int) null === 0` then matches no real product, so EVERY non-NULL
+                     * product's name is withheld. Safe; just a worse message than the signed-in
+                     * arm would give in the same state.
+                     *
+                     * `cart_id` HERE IS THE REAL `carts.id`, which is the same meaning the
+                     * signed-in arm's `unavailable_products` carries -- deliberately NOT the loop
+                     * index that `product_list.cart_id` uses on this arm (`:559` below). That
+                     * asymmetry is recorded at PaymentController.php:2101-2129, where reading the
+                     * loop index as a row id released an idempotency claim for every guest;
+                     * changing the OLD key is a storefront contract change that comment defers, so
+                     * it is left exactly as it was and only the new structure is consistent.
+                     */
+                    $ssNameIsOurs = ! empty($ssLineProduct)
+                        && ($ssLineProduct->store_id === null
+                            || (int) $ssLineProduct->store_id === (int) $store_id);
+
+                    $unavailable_lines[] = [
+                        'cart_id' => (int) $cart_value->id,
+                        'product_id' => (int) $cart_value->product_id,
+                        'variant_id' => $ssLineVariantId,
+                        'name' => $ssNameIsOurs ? (string) ($ssLineProduct->name ?? '') : '',
+                        'reason' => empty($ssLineProduct) ? 'product_unavailable' : 'variant_unavailable',
+                    ];
+
+                    continue;
+                }
+
+                $cart_product_data = $ssLineProduct;
                 if (module_is_active('WholesaleProduct')) {
                     if (!module_is_active('SizeGuideline')) {
                         if (module_is_active('WholesaleProduct')) {
@@ -295,7 +413,7 @@ class Cart extends Model
                                 'varint' => $ProductVariant->variant ?? '',
                                 'product_id' => $cart_value->product_id,
                             ];
-                            $whole_sale_pricing = \Workdo\WholesaleProduct\app\Models\WholesaleProduct::Wholesale_Product_price($cart_product_data, $request_value,$store);
+                            $whole_sale_pricing = \App\Support\Commerce\WholesaleLinePrice::line($cart_product_data, $request_value,$store);
                             if (empty($cart_value->variant_id) && $cart_value->variant_id == 0) {
                                 $per_product_discount_price = !empty($cart_product_data->discount_price) ? $cart_product_data->discount_price : 0;
                                 $product_discount_price = $per_product_discount_price * $cart_value->qty;
@@ -354,7 +472,7 @@ class Cart extends Model
                                 'varint' => $ProductVariant->variant ?? '',
                                 'product_id' => $cart_value->product_id,
                             ];
-                            $whole_sale_pricing = \Workdo\WholesaleProduct\app\Models\WholesaleProduct::Wholesale_Product_price($cart_product_data, $request_value,$store);
+                            $whole_sale_pricing = \App\Support\Commerce\WholesaleLinePrice::line($cart_product_data, $request_value,$store);
                             if (empty($cart_value->variant_id) && $cart_value->variant_id == 0) {
                                 $per_product_discount_price = !empty($cart_product_data->discount_price) ? $cart_product_data->discount_price : 0;
                                 $product_discount_price = $per_product_discount_price;
@@ -617,28 +735,119 @@ class Cart extends Model
                 $original_price += $total_product_orignal_price;
                 $shipping_original_price += $shipping_price;
 
-                if (isset($data['coupon_code'])) {
-                    // P01-SEC-14 C4: portable exact-code match. See Coupon::findByExactCode.
-                    // P01-SEC-14 D2: store-scoped. This is the GUEST (cookie) cart, and the
-                    // predicate was absent here too. `$store_id` rather than `$store->id` because
-                    // `Store::find($storeid)` above can return null, and a predicate on a null
-                    // store matches nothing -- which refuses the coupon rather than widening it.
-                    $coupon = Coupon::findByExactCode(
-                        $data['coupon_code'],
-                        fn ($query) => $query->where('store_id', $store_id)
-                            ->whereDate('coupon_expiry_date', '>=', now()->toDateString())
-                    );
-                    if ($coupon) {
-                        $coupon_apply_price = self::getCouponTotalAmount($coupon, $final_price, $cart_product_data->id, $cart_product_data->category_id);
-                        $coupon_price += $final_price - $coupon_apply_price;
-                        $final_price = $coupon_apply_price;
-                    }
-                }
-                if (isset($cart_product_data->tax_id) && $cart_product_data->tax_id) {
-                    $tax_id = $cart_product_data->tax_id;
-                    $product_tax = self::getProductTaxAmount($cart_product_data->tax_id, $final_price, $store->id, $city_id, $state_id, $country, true);
-                    $tax_price += $product_tax;
-                }
+                /*
+                 * THE COUPON AND THE TAX ARE DECIDED AFTER THIS LOOP, NOT INSIDE IT.  P4-F001 /
+                 * P4-F062. Both used to run here, per line, and a `flat` coupon was therefore
+                 * subtracted once PER LINE -- see App\Services\Commerce\CouponBasketAllocator for
+                 * the measurement (a 120.00 basket wrote a COD order of 0.00).
+                 *
+                 * A basket-wide bound cannot be computed from one line, and neither can the
+                 * `minimum_spend` / `maximum_spend` gate, so the line is recorded and both are
+                 * applied below once `$cart_final_price` holds the whole pre-coupon subtotal.
+                 *
+                 * TAX MOVES WITH IT DELIBERATELY: tax was, and still is, computed on the line price
+                 * AFTER its share of the coupon. Leaving tax here would have taxed the undiscounted
+                 * line and changed every taxed basket's total.
+                 */
+                $coupon_lines[] = [
+                    'final_price' => $final_price,
+                    'product_id' => $cart_product_data->id,
+                    'category_id' => $cart_product_data->category_id,
+                    'tax_id' => $cart_product_data->tax_id ?? null,
+                ];
+            }
+        }
+
+        /*
+         * THE GUEST TWIN, SECOND HALF: THE PAYLOAD KEEPS THE SHAPE ITS CONSUMERS READ.
+         *
+         * `product_list` is keyed by the cart collection's index, so the `continue` above leaves a
+         * GAP and `json_encode` then emits a JSON OBJECT instead of an array. On this arm there is
+         * a second invariant on top of that: `:559` sets `['cart_id'] = $key`, so `cart_id` IS the
+         * position today, and four storefront views render it into `data-id` / `cart-id`. Dropping
+         * a line without renumbering would break that silently.
+         *
+         * RENUMBERING IS SAFE, AND THAT IS MEASURED RATHER THAN ASSUMED. On the GUEST branch
+         * `CartController::change_cart:188-200` ignores the posted `cart_id` entirely and keys on
+         * `product_id`/`variant_id` (which the same views also render), so the quantity and remove
+         * paths cannot be affected by it. Renumbering therefore PRESERVES what `cart_id` means on
+         * this arm -- the loop index of the list it labels -- rather than changing it; making it a
+         * real `carts.id` is the storefront contract change PaymentController.php:2126-2129
+         * explicitly defers, and it is NOT done here.
+         *
+         * `cart_total_product` moves with the list for the same reason as on the signed-in arm:
+         * it was `$Carts->count()`, the raw rows, and `CartController::cart_list_sidebar:111`
+         * hands it to the sidebar heading that sits directly above a `@foreach` over this list.
+         * Identical for a basket with nothing stale in it.
+         */
+        $cart_array['product_list'] = array_values($cart_array['product_list']);
+
+        foreach ($cart_array['product_list'] as $ssPosition => $ssLine) {
+            $cart_array['product_list'][$ssPosition]['cart_id'] = $ssPosition;
+        }
+
+        $cart_array['unavailable_products'] = $unavailable_lines;
+        $cart_array['unavailable_message'] = '';
+
+        if (! empty($unavailable_lines)) {
+            $ssGoneNames = array_values(array_filter(array_map(
+                static fn ($ssLine) => $ssLine['name'],
+                $unavailable_lines
+            ), static fn ($ssName) => $ssName !== ''));
+
+            $cart_array['unavailable_message'] = empty($ssGoneNames)
+                ? __('Some items are no longer available and have been removed from your cart.')
+                : __('Some items are no longer available and have been removed from your cart: :products', [
+                    'products' => implode(', ', $ssGoneNames),
+                ]);
+        }
+
+        /*
+         * SECOND PASS: ONE COUPON ACROSS THE BASKET, THEN TAX ON WHAT IS LEFT.  P4-F001 / P4-F062.
+         *
+         * `$cart_final_price` is the pre-coupon subtotal -- the loop above accumulated it BEFORE the
+         * coupon block used to run -- so it is the right baseline for both the spend gate and the
+         * `flat` allowance.
+         *
+         * The lookup is the same store-scoped predicate as before -- `$store_id`, the same variable,
+         * verified against the diff -- hoisted out of the loop it used to be re-run in
+         * (P01-SEC-14 D2, preserved exactly).
+         *
+         * THE REASON THIS USED TO GIVE FOR READING `$store_id` WAS WRONG, and it is corrected here
+         * rather than carried forward: it said `Store::find($storeid)` above can return null "and a
+         * predicate on a null store matches nothing". `$store_id` is not null in that case --
+         * `:242` is `$store->id ?? getCurrentStore()`, so a null `$store` means the AMBIENT tenant,
+         * not no tenant. The predicate is nonetheless self-consistent, because the cart rows at
+         * `:253` are selected with the same `$store_id`: basket and coupon come from one store.
+         * A null `$store` is reachable -- `PaymentController.php:3130`,
+         * `PayUPaymentController.php:352` and `PaiementProPaymentController.php:557` all call this
+         * with `$store->id ?? ''`, and `Store::find('')` is null. Found by independent review.
+         */
+        $coupon = null;
+
+        if (isset($data['coupon_code'])) {
+            // P01-SEC-14 C4: portable exact-code match. See Coupon::findByExactCode.
+            $coupon = Coupon::findByExactCode(
+                $data['coupon_code'],
+                fn ($query) => $query->where('store_id', $store_id)
+                    ->whereDate('coupon_expiry_date', '>=', now()->toDateString())
+            );
+        }
+
+        $allocator = \App\Services\Commerce\CouponBasketAllocator::forBasket(
+            $coupon,
+            (float) $cart_final_price
+        );
+
+        foreach ($coupon_lines as $line) {
+            $linePrice = (float) $line['final_price'];
+            $discount = $allocator->discountForLine($linePrice, $line['product_id'], $line['category_id']);
+            $coupon_price += $discount;
+            $linePrice = max(0.0, $linePrice - $discount);
+
+            if (!empty($line['tax_id'])) {
+                $tax_id = $line['tax_id'];
+                $tax_price += self::getProductTaxAmount($line['tax_id'], $linePrice, $store->id, $city_id, $state_id, $country, true);
             }
         }
 
@@ -668,7 +877,9 @@ class Cart extends Model
             $final_total = ($cart_final_price - $coupon_price) + $shipping_price + ($is_inclusive_tax ? 0 : $tax_price);
         }
 
-        $cart_array['cart_total_product'] = $Carts->count();
+        // The guest twin of GAP-241/GAP-245: the lines actually handed back, not the raw cart
+        // rows. See the note above the re-index.
+        $cart_array['cart_total_product'] = count($cart_array['product_list']);
         $cart_array['cart_total_qty'] = $cart_total_qty;
         $cart_array['original_price'] = SetNumber($original_price);
         $cart_array['final_price'] = SetNumber($cart_final_price);
@@ -866,14 +1077,45 @@ class Cart extends Model
                 }
             }
 
+            /*
+             * P4-F005. THE THIRD QUANTITY TYPE NOW DOES WHAT THE VALIDATOR ADVERTISES.
+             *
+             * The validator above accepts `increase,decrease,remove`. This arm implemented two of
+             * them: `remove` ran `unset($cart_array->$cart_id)`, and `$cart_array` is the basket
+             * ROW -- one Eloquent model -- not an array of rows, so that removed a dynamic
+             * PROPERTY named by the request's own `cart_id` value from an object that has no such
+             * attribute. Nothing was marked dirty, the unconditional `save()` below was gated on
+             * `isDirty()` and never reached `performUpdate`, and the handler answered `status: 1`
+             * with `Cart successfully updated.` -- which the storefront toasts as a Success -- while
+             * the line stayed in the basket and the returned count still counted it. Measured
+             * through the real route: `{"count":1,"status":1,...}` with the row and its quantity
+             * untouched.
+             *
+             * THE SAVE MUST NOT RUN AFTER THE DELETE, which is why this is an `else` and not a
+             * second statement: `Model::delete()` leaves `$exists` false, so a following `save()`
+             * takes the INSERT path and would write the row back with its own id -- a resurrection
+             * that looks exactly like the no-op it replaces. `ApiController::cart_qty`'s remove
+             * branch returns from inside itself for the same reason; that is the shape copied here.
+             *
+             * THE ROW IS THE ONE THIS COOKIE'S BASKET HOLDS, not the one `cart_id` names. It was
+             * found above through `forGuestCookie($Carts)` plus product and variant, so a caller
+             * cannot delete across baskets by guessing a sequential id -- `cart_id` takes no part
+             * in the lookup, and this deliberately keeps it that way.
+             */
             if ($request->quantity_type == 'remove') {
-                unset($cart_array->$cart_id);
+                $cart_array->delete();
+            } else {
+                $cart_array->save();
             }
-            $cart_array->save();
 
             // P1-SEC-24. The count of THIS guest's basket. It was `Cart::where('customer_id', $request->user_id)`: a
             // request-chosen customer's line count (an oracle for any customer id), or, with no user_id, the NULL-customer rows.
-            $cart_count = Cart::forGuestCookie($Carts)->count();
+            // P4-F004 follow-up. SCOPED TO THE STORE THE CHANGED LINE BELONGS TO, for the reason
+            // given at `CartController::product_cartlist`'s own count: `null_tenant => 'open'`
+            // means the global scope adds no predicate for a guest, so this counted the shopper's
+            // lines in every store sharing the `cart` cookie and reported them as this store's
+            // basket. `$cart_array` is non-null here -- the `empty()` arm returned above.
+            $cart_count = Cart::forGuestCookie($Carts)->where('store_id', $cart_array->store_id)->count();
             return Utility::success(['message' => 'Cart successfully updated.'], "successfull", 200, $cart_count);
         }
     }
@@ -933,7 +1175,13 @@ class Cart extends Model
         return $this->hasOne(Customer::class, 'id', 'customer_id');
     }
 
-    public static function getProductTaxAmount($taxId = null, $sub_total, $storeId, $city_id, $state_id, $country, $flag)
+    /**
+     * `$taxId` LOST ITS DEFAULT, NOT ITS MEANING. The six parameters after it never had one, so PHP
+     * already required all seven; measured required=7 total=7 before and after, and the eight-
+     * argument callers GAP-211 records still have their last argument dropped exactly as before.
+     * `NoOptionalBeforeRequiredParameterTest` holds the measurement and the rule.
+     */
+    public static function getProductTaxAmount($taxId, $sub_total, $storeId, $city_id, $state_id, $country, $flag)
     {
         $tax_price = 0;
 
@@ -965,46 +1213,110 @@ class Cart extends Model
                     $tax_price += ($sub_total * $tax->tax_rate) / (100 + $tax->tax_rate);
                 }
             }
-            // If no location-specific tax found, calculate with all available tax rates
-            if ($tax_price == 0) {
-                foreach ($taxs as $tax) {
-                    $tax_price += ($sub_total * $tax->tax_rate) / (100 + $tax->tax_rate);
-                }
-            }
+            /*
+             * P4-F070 -- THE "IF NOTHING MATCHED, CHARGE EVERYTHING" SWEEP IS GONE.
+             *
+             * It re-walked every method whenever no jurisdiction matched, which is the inclusive
+             * spelling of the fallback removed from the exclusive branch below. Measured on a
+             * Damascus shopper against [Aleppo 3%, Homs 5%]: 7.67 charged where 0.00 is owed.
+             *
+             * A method carrying country/state/city columns is one the MERCHANT restricted. A
+             * shopper outside it owes nothing, and a shopper whose address is not known yet is
+             * outside every one of them -- which is the first view of every basket, since
+             * `country_id`, `state_id` and `city_id` are null until an address is entered. A tax
+             * that applies to everyone leaves those columns null and is taken by the universal
+             * branch above, which still applies to everyone.
+             *
+             * WHAT THIS CHANGES DEPENDS ON WHICH CART READS THE FIGURE, and the sentence that stood
+             * here said only "THIS CHANGES WHAT SHOPPERS ARE CHARGED ... DOWNWARD". That is true for
+             * one caller and false for the other:
+             *
+             *   * `Cart::cart_list_cookie` (the GUEST cart) adds `($is_inclusive_tax ? 0 : $tax_price)`
+             *     to its total and says "keep tax_price for display". Under inclusive pricing the
+             *     charge is therefore bit-identical and what moves is the tax the order RECORDS and
+             *     DISPLAYS -- `orders.tax_price`, `order_tax_details.tax_final_amount`: a shopper
+             *     matching no jurisdiction now shows 0.00 where it showed the sum of every method's
+             *     embedded share (the 7.67 measured above). A change to a VAT record on an unchanged
+             *     charge.
+             *
+             *   * `ApiController::cart_list` (the SIGNED-IN customer's cart) adds `$tax_price` to
+             *     `total_sub_price` with NO inclusive exemption (`ApiController.php`, the two
+             *     `$final_total = ... + $tax_price` lines), and the cod / bank-transfer writer
+             *     records that key as `orders.final_price`. So there the swept figure WAS in the
+             *     charged amount, and the charge falls by it. For a signed-in shopper who DOES match
+             *     a jurisdiction nothing changes -- including that cart's pre-existing addition of
+             *     a tax the inclusive price already contains, which this change does not touch and
+             *     which is recorded as its own owner item rather than fixed here.
+             *
+             * THE OTHER CALLERS, read one by one rather than assumed (paths under `packages/workdo/`
+             * are vendored and are NOT edited here):
+             *
+             *   * `AuctionProduct` `Console/Auction.php` prices the winning bid with seven arguments in
+             *     order and ADDS the figure to the amount it charges (`$maxBidAmount + $tax_price + ...`),
+             *     so it follows the signed-in cart's shape: the charge falls with the figure.
+             *   * `BoostSales` (the view composer and the controller) and the auction detail view pass the
+             *     same seven arguments and only DISPLAY the figure.
+             *   * `FrequentlyProduct` (view composer and controller) passes EIGHT: `$store->theme_id` lands
+             *     in `$city_id`, every address id moves one slot, and `$flag` receives the shopper's
+             *     country id. The `LotteryPrizes` detail view does the same and also passes a sub-total of
+             *     0, so it can only show 0.00. `Product::productTaxIncludeAmount` passes eight as well and
+             *     has no caller (Phase 04's tax-shipping finding). All of these are pre-existing, display
+             *     only, and reported rather than repaired -- see GAP-211 in the gap register.
+             *
+             * Both directions are toward what the merchant's own configuration says, and both reach
+             * only stores that have saved tax options. Nothing seeds `tax_options`, so a store that
+             * has never opened the tax settings form is unaffected in either direction -- pinned by
+             * `CartTaxJurisdictionTest::test_a_store_with_no_tax_options_still_restricts_by_jurisdiction`.
+             * Whether anyone reports from the old recorded figure is the owner's to confirm.
+             */
             return $tax_price;
         }
-        $tax_value = false;
+        /*
+         * P4-F070. THE `$taxValue` FLAG IS GONE WITH THE FALLBACK IT GATED.
+         *
+         * It was initialised once HERE, outside the loop, and never reset -- which is why the
+         * fallback fired only for non-matching methods sorting BEFORE the first matching one,
+         * and for all of them when nothing matched. Measured on a Damascus shopper against
+         * [Aleppo 3% priority 1, Damascus 5% priority 2]: 8.00 charged where 5.00 is owed.
+         * Reverse the two priorities and the same shopper is charged correctly, which is what
+         * kept this invisible.
+         */
         foreach ($taxs as $tax) {
             if ($flag) {
                 if ($tax->country_id && $tax->state_id && $tax->city_id && ($country == $tax->country_id) && ($state_id == $tax->state_id) && ($city_id == $tax->city_id)) {
-                    $tax_value = true;
                     $amount = $tax->tax_rate * $sub_total / 100;
                     $tax_price += $amount;
                     continue;
                 }
                 if ($tax->country_id && $tax->state_id && !$tax->city_id && ($country == $tax->country_id) && ($state_id == $tax->state_id)) {
-                    $tax_value = true;
                     $amount = $tax->tax_rate * $sub_total / 100;
                     $tax_price += $amount;
                     continue;
                 }
                 if ($tax->country_id && !$tax->state_id && !$tax->city_id && ($country == $tax->country_id)) {
-                    $tax_value = true;
                     $amount = $tax->tax_rate * $sub_total / 100;
                     $tax_price += $amount;
                     continue;
                 }
                 if (!$tax->country_id && !$tax->state_id && !$tax->city_id) {
-                    $tax_value = true;
                     $amount = $tax->tax_rate * $sub_total / 100;
                     $tax_price += $amount;
 
                     continue;
                 }
-                if ($tax_value == false && isset($settings['price_type']) && $settings['price_type'] != 'inclusive') {
-                    $amount = $tax->tax_rate * $sub_total / 100;
-                    $tax_price += $amount;
-                }
+                /*
+                 * P4-F070. THE FALLBACK THAT STOOD HERE CHARGED A NON-MATCHING METHOD ANYWAY,
+                 * whenever `price_type` was anything other than `inclusive`: it tested the
+                 * never-reset flag, and on false added this method's full rate.
+                 *
+                 * Falling past all four branches above means this method's own
+                 * country/state/city do not describe this shopper, and there is nothing further
+                 * to decide: the merchant restricted it and the shopper is outside it.
+                 *
+                 * `price_type` is validated only as `required`, with no `in:` rule, so this also
+                 * fired for any unrecognised string a form sends -- pinned by
+                 * `CartTaxJurisdictionTest::test_an_unrecognised_price_type_does_not_reopen_the_fallback`.
+                 */
             } else {
                 $amount = $tax->tax_rate * $sub_total / 100;
                 $tax_price += $amount;
@@ -1064,6 +1376,26 @@ class Cart extends Model
         $coupon_price = $subTotal;
 
         if (!empty($coupon)) {
+            /*
+             * P4-F061 / GAP-132 -- THE SECOND ARITHMETIC'S OWN STATUS CHECK, and it needs one.
+             *
+             * `Coupon::findByExactCode()` now refuses an inactive coupon, which closes all eight
+             * storefront lookups by CODE. This method is handed an ALREADY-RESOLVED model, so a
+             * fix made only at the lookup does not reach it -- and this is the path the
+             * `coupon_limit` family went wrong on in exactly that way (see
+             * `test_the_cart_and_apply_coupon_agree_about_a_default_usage_limit`: the two
+             * arithmetics disagreed, so the shopper was told "applied successfully" with a
+             * discount of 0.00). Measured before the gate: `api/{slug}/cart-list` reported
+             * `total_coupon_price` 50.00 for a coupon whose `status` was 0.
+             *
+             * `$subTotal`, NOT 0. The docblock above records why at length: a refusal that answers
+             * 0 means "this line is free" to both callers, which is the zeroed-line defect
+             * `RefusedCouponLinePriceTest` pins. Same answer as the three refusals below it.
+             */
+            if ((int) $coupon->status !== 1) {
+                return $subTotal;
+            }
+
             $coupon_count = $coupon->UsesCouponCount();
             $couponQuery = Coupon::query();
             $coupon_expiry_date = (clone $couponQuery)->where('id', $coupon->id)

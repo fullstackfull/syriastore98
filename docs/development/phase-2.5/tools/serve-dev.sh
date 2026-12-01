@@ -105,7 +105,80 @@ export DB_DATABASE="$(cd "$(dirname "$0")/../../../.." && pwd)/database/p2dev.sq
 export CACHE_STORE=file
 export SESSION_DRIVER=file
 
+# ---------------------------------------------------------------------------------------------
+# APP_KEY AND APP_DEBUG ARE SET HERE, EXPLICITLY, BECAUSE THERE IS NO `.env` AND BOTH MATTER.
+#
+# `php artisan serve` with no `.env` answers HTTP 500 on EVERY route with
+# "No application encryption key has been specified" -- and with APP_DEBUG off, which is what a
+# measurement run needs, the 500 page says only "Server Error". Measured 2026-12-01: that reads
+# exactly like a broken application. The key comes from the TRACKED `.env.testing`, whose APP_KEY
+# is an all-zeros placeholder and not a secret; nothing new is written and no file is created.
+#
+# APP_DEBUG=false is asserted rather than assumed. `config/app.php` already defaults it to false,
+# but the whole contrast instrument depends on it: with the bar on, a harness measures
+# `span.phpdebugbar-badge` at 3.89:1 and the number of phantom findings is however many badges the
+# bar happens to show. The harnesses count `.phpdebugbar` roots per cell as the second line of
+# defence; this is the first, and the banner below prints the setting the run actually used.
+# ---------------------------------------------------------------------------------------------
+export APP_DEBUG=false
+if [ -z "${APP_KEY:-}" ] && [ -f .env.testing ]; then
+    export APP_KEY="$(sed -n 's/^APP_KEY=//p' .env.testing | head -1)"
+fi
+
 [ -f "$DB_DATABASE" ] || { echo "fixture missing: $DB_DATABASE" >&2; exit 1; }
 
 cd "$(dirname "$0")/../../../.."
-exec php artisan serve --host=127.0.0.1 --port=8899
+
+# ---------------------------------------------------------------------------------------------
+# PHASE 03: /themes/... MUST RESOLVE, OR EVERY STOREFRONT CAPTURE IS OF AN UNSTYLED PAGE.
+#
+# `themes/` sits at the REPOSITORY ROOT, not under `public/`. On the live host that is fine and
+# needs no rule: the document root IS the repository root (P1-SEC-40 measured this), and the
+# front-controller rewrite is guarded by `RewriteCond %{REQUEST_FILENAME} !-f`, so Apache serves
+# `<root>/themes/stylique/assets/css/all.min.css` directly. Note `themes` is deliberately NOT in
+# .htaccess's `^(css|assets|...|vendor)/` alternation -- it does not need to be.
+#
+# `php artisan serve` serves `public/` ONLY, so in development every one of those files 404s.
+# MEASURED on the storefront before this line existed: 23 images, 6 stylesheets and 4 scripts all
+# present on disk, all 404 over HTTP, and the resulting capture showed a storefront with no theme
+# CSS at all. A baseline taken that way is a photograph of a bug in the harness.
+#
+# The symlink makes development answer what production already answers. It is DEV-ONLY and
+# gitignored: committing it would put a second, redundant path to the same files on the live host.
+# ---------------------------------------------------------------------------------------------
+# MEASURED, not guessed: of the ten directories .htaccess names in its rewrite alternation
+# (`^(css|assets|market_assets|images|landing|uploads|storage|installer|js|vendor)/`), seven already
+# live under public/ and resolve in development unchanged. Two do not:
+#
+#   themes/   265 files at the repository root -- every theme stylesheet, script and image
+#   uploads/  908 files at the repository root -- every product, category and brand image
+#
+# Both are served by production directly, for the reason above. Both 404 under `artisan serve`,
+# which is why a storefront capture taken without these links shows an unstyled page with broken
+# product imagery and no indication that the cause is the harness rather than the product.
+#
+# `storage/` is DELIBERATELY NOT BRIDGED. `public/storage` is a TRACKED REGULAR FILE containing the
+# vendor's absolute build path instead of a symlink -- a real, recorded defect that affects every
+# deployment, not only this container. Linking around it here would hide the one thing a developer
+# most needs to see. It stays broken in development because it is broken everywhere.
+for _d in themes uploads; do
+    if [ ! -e "public/$_d" ]; then
+        ln -s "../$_d" "public/$_d" && echo "dev: linked public/$_d -> ../$_d (see the note above)"
+    fi
+done
+
+# ---------------------------------------------------------------------------------------------
+# THE PORT IS OVERRIDABLE, BECAUSE A PORT COLLISION MAKES YOU MEASURE ANOTHER LANE'S CODE.
+#
+# Recorded on this project: a lane measured port 8899 and got a DIFFERENT worktree's server, and
+# with the wrong document root every stylesheet answered 200 as `text/html` and parsed to ZERO
+# rules -- so a completely unstyled page reported "0 contrast failures". 8899 stays the default so
+# every existing harness invocation keeps working; `PORT=8931 serve-dev.sh` is how a second
+# worktree gets a server of its own. The banner prints the port AND the document root it is
+# serving, because those are the two readings that tell you whose code you are about to measure.
+# ---------------------------------------------------------------------------------------------
+_port="${PORT:-8899}"
+echo "dev: serving $(pwd)/public on 127.0.0.1:${_port}  (repo root: $(pwd))"
+echo "dev: APP_DEBUG=${APP_DEBUG}  APP_KEY=$([ -n "${APP_KEY:-}" ] && echo present || echo MISSING)  DB=${DB_DATABASE}"
+
+exec php artisan serve --host=127.0.0.1 --port="${_port}"

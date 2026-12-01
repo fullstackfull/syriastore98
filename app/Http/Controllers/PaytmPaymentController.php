@@ -138,7 +138,7 @@ class PaytmPaymentController extends Controller
                  *
                  * MEASURED: `Schema::hasColumn('users', 'plan')` is **false** on the schema the
                  * migrations build, and `users.plan_id` is true. Pinned by
-                 * `PlanCouponRefusalPersistsNothingTest::test_premise_f240_...`, so if anyone adds
+                 * `PlanCouponRefusalPersistsNothingTest::test_f240_the_free_plan_coupon_is_consumed_only_after_the_plan_activates`, so if anyone adds
                  * that column the finding dissolves loudly instead of rotting.
                  *
                  * Two things are fixed together, and both are F196 Option A / D-28b -- the refusal

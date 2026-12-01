@@ -57,12 +57,19 @@
                     <div class="col-md-6">
                         <div class="form-group">
                             {{ Form::label('payment_type', __('Payment Type'), ['class' => 'form-label']) }}<span class="ss-label__required" aria-hidden="true">*</span>
-                            <select name="payment_type" class="form-control select2 @error('payment_type') is-invalid @enderror" required>
+                            {{-- GAP-060 / WS I4. The instruction is bound to the control with
+                                 `aria-describedby`, which is the half the component cannot do for
+                                 itself -- `x-ss.field-help` only owns the id. A `<select>` is ONE
+                                 control in the accessibility tree however many options it holds,
+                                 so this is the single-field pattern and not the fieldset one. --}}
+                            <select name="payment_type" class="form-control select2 @error('payment_type') is-invalid @enderror"
+                                aria-describedby="payment_type-help" required>
                                 <option value="">{{ __('Select Payment Method') }}</option>
                                 @foreach($activePaymentMethods as $key => $name)
                                     <option value="{{ $key }}">{{ $name }}</option>
                                 @endforeach
                             </select>
+                            <x-ss.field-help for="payment_type">{{ __('Record how the customer is paying. Set the payment status below once the money has reached you.') }}</x-ss.field-help>
                             @error('payment_type')
                                 <span class="invalid-feedback" role="alert"><strong>{{ $message }}</strong></span>
                             @enderror
@@ -72,10 +79,18 @@
                     <div class="col-md-6">
                         <div class="form-group">
                             {{ Form::label('payment_status', __('Payment Status'), ['class' => 'form-label']) }}<span class="ss-label__required" aria-hidden="true">*</span>
-                            <select name="payment_status" class="form-control @error('payment_status') is-invalid @enderror" required>
+                            {{-- GAP-060 / WS I4. "You can change this later on the order page" is
+                                 verified, not reassurance: `order/view.blade.php` carries a
+                                 `payment_status` select on the same two values. The instruction
+                                 deliberately does NOT claim reports count a paid order -- CLAUDE.md
+                                 records that ReportController has no payment_status predicate at
+                                 all, so that sentence would have been false. --}}
+                            <select name="payment_status" class="form-control @error('payment_status') is-invalid @enderror"
+                                aria-describedby="payment_status-help" required>
                                 <option value="Unpaid">{{ __('Unpaid') }}</option>
                                 <option value="Paid">{{ __('Paid') }}</option>
                             </select>
+                            <x-ss.field-help for="payment_status">{{ __('Choose Paid only if the money has already reached you. You can change this later on the order page.') }}</x-ss.field-help>
                             @error('payment_status')
                                 <span class="invalid-feedback" role="alert"><strong>{{ $message }}</strong></span>
                             @enderror
@@ -106,9 +121,9 @@
                 <div id="products-container">
                     <div class="product-item row mb-3 p-3 border rounded">
                         <div class="col-md-4">
-                            <label class="form-label">{{ __('Product') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
+                            <label class="form-label" for="ss-order-product-0">{{ __('Product') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
                             <!-- لاحظ هنا الكلاس product-select-temp لمنع تعارض القالب -->
-                            <select name="products[0][product_id]" class="form-control product-select-temp" required>
+                            <select name="products[0][product_id]" id="ss-order-product-0" class="form-control product-select-temp" required>
                                 <option value="">{{ __('Select Product') }}</option>
                                 @foreach($products as $product)
                                     <option value="{{ $product->id }}" data-price="{{ $product->price }}">
@@ -118,19 +133,20 @@
                             </select>
                         </div>
                         <div class="col-md-2">
-                            <label class="form-label">{{ __('Quantity') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
-                            <input type="number" name="products[0][quantity]" class="form-control product-qty" min="1" value="1" required>
+                            <label class="form-label" for="ss-order-qty-0">{{ __('Quantity') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
+                            <input type="number" name="products[0][quantity]" id="ss-order-qty-0" class="form-control product-qty" min="1" value="1" required>
                         </div>
                         <div class="col-md-2">
-                            <label class="form-label">{{ __('Price') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
-                            <input type="number" name="products[0][price]" class="form-control product-price" step="0.01" required>
+                            <label class="form-label" for="ss-order-price-0">{{ __('Price') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
+                            <input type="number" name="products[0][price]" id="ss-order-price-0" class="form-control product-price" step="0.01" required>
                         </div>
                         <div class="col-md-3">
-                            <label class="form-label">{{ __('Subtotal') }}</label>
-                            <input type="text" class="form-control product-subtotal" readonly>
+                            <label class="form-label" for="ss-order-subtotal-0">{{ __('Subtotal') }}</label>
+                            <input type="text" id="ss-order-subtotal-0" class="form-control product-subtotal" readonly>
                         </div>
                         <div class="col-md-1 d-flex align-items-end">
-                            <button type="button" class="btn btn-danger btn-sm remove-product">
+                            <button type="button" class="btn btn-danger btn-sm remove-product"
+                                    aria-label="{{ __('Remove this product from the order') }}">
                                 <i class="ti ti-trash"></i>
                             </button>
                         </div>
@@ -322,6 +338,17 @@
 @endpush
 
 @push('custom-script')
+{{--
+    P1-SEC-80. The product options used to be written INTO the template literal below with Blade `{{ }}`. That escapes HTML, not JavaScript: a product named with a backtick and `${` ran as code
+    on this page, with no tag in it. The options are real markup in a <template> now (Blade escapes them for the context they are in), and the script reads that markup back with
+    `.innerHTML`, which never puts a product name into the SCRIPT.
+--}}
+<template id="ss-product-options">
+    <option value="">{{ __('Select Product') }}</option>
+    @foreach($products as $product)
+        <option value="{{ $product->id }}" data-price="{{ $product->price }}">{{ $product->name }} - {{ number_format($product->price, 2) }}</option>
+    @endforeach
+</template>
 <script>
     let productIndex = 1;
 
@@ -364,30 +391,26 @@
         const html = `
             <div class="product-item row mb-3 p-3 border rounded bg-light">
                 <div class="col-md-4">
-                    <label class="form-label">{{ __('Product') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
-                    <select name="products[${productIndex}][product_id]" class="form-control product-select" required>
-                        <option value="">{{ __('Select Product') }}</option>
-                        @foreach($products as $product)
-                            <option value="{{ $product->id }}" data-price="{{ $product->price }}">
-                                {{ $product->name }} - {{ number_format($product->price, 2) }}
-                            </option>
-                        @endforeach
+                    <label class="form-label" for="ss-order-product-${productIndex}">{{ __('Product') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
+                    <select name="products[${productIndex}][product_id]" id="ss-order-product-${productIndex}" class="form-control product-select" required>
+                        ${document.getElementById('ss-product-options').innerHTML}
                     </select>
                 </div>
                 <div class="col-md-2">
-                    <label class="form-label">{{ __('Quantity') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
-                    <input type="number" name="products[${productIndex}][quantity]" class="form-control product-qty" min="1" value="1" required>
+                    <label class="form-label" for="ss-order-qty-${productIndex}">{{ __('Quantity') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
+                    <input type="number" name="products[${productIndex}][quantity]" id="ss-order-qty-${productIndex}" class="form-control product-qty" min="1" value="1" required>
                 </div>
                 <div class="col-md-2">
-                    <label class="form-label">{{ __('Price') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
-                    <input type="number" name="products[${productIndex}][price]" class="form-control product-price" step="0.01" required>
+                    <label class="form-label" for="ss-order-price-${productIndex}">{{ __('Price') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
+                    <input type="number" name="products[${productIndex}][price]" id="ss-order-price-${productIndex}" class="form-control product-price" step="0.01" required>
                 </div>
                 <div class="col-md-3">
-                    <label class="form-label">{{ __('Subtotal') }}</label>
-                    <input type="text" class="form-control product-subtotal" readonly>
+                    <label class="form-label" for="ss-order-subtotal-${productIndex}">{{ __('Subtotal') }}</label>
+                    <input type="text" id="ss-order-subtotal-${productIndex}" class="form-control product-subtotal" readonly>
                 </div>
                 <div class="col-md-1 d-flex align-items-end">
-                    <button type="button" class="btn btn-danger btn-sm remove-product">
+                    <button type="button" class="btn btn-danger btn-sm remove-product"
+                            aria-label="{{ __('Remove this product from the order') }}">
                         <i class="ti ti-trash"></i>
                     </button>
                 </div>

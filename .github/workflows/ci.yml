@@ -214,20 +214,31 @@ jobs:
           .github/scripts/guard-no-workdo-changes.sh "$base" .
 
       - name: Guard - no NEW user upload is committed to the repository root
-        # P1-OWN-10 (#103), OWNER DECISION 11. The 407 files already tracked under `uploads/` are
+        # P1-OWN-10 (#103), OWNER DECISION 11. The files already tracked under `uploads/` are
         # ACCEPTED RISK and are not touched: the owner's decision is "Do not delete or rewrite
         # historical user uploads in Git." This guard stops that set GROWING, which is the half of
         # D11 that is not accepted risk.
         #
         # WHY IT MATTERS MORE THAN "a binary in the repo". A file that EXISTS at the repository root
         # is served directly by the webserver: the tracked `.htaccess` rewrites `/uploads/...` to
-        # `public/uploads/...` only when the file is NOT there (`!-f` at :33-35), and the
-        # front-controller rule above it is skipped for image extensions (:23). So a new upload
-        # committed to `uploads/` is a new unauthenticated disclosure path, not just repository
-        # weight. See docs/security/P01-OWN-10-ROOT-UPLOADS-EXPOSURE.md.
+        # `public/uploads/...` only when the file is NOT there (`RewriteCond %{REQUEST_FILENAME}
+        # !-f`), and the front-controller rule above it is skipped for image extensions (its
+        # `RewriteCond %{REQUEST_URI} !(\.css|\.js|\.png|...)$` line). Cited by rule rather than by
+        # line: the J32 deny directives now sit above that block and moved every line number. So a
+        # new upload committed to `uploads/` is a new unauthenticated disclosure path, not just
+        # repository weight. See docs/security/P01-OWN-10-ROOT-UPLOADS-EXPOSURE.md.
         #
         # Same base resolution as the sibling guard above, and for the same measured reason: a push
         # of N commits must be inspected over its whole range, not one commit deep.
+        #
+        # AND THIS STEP CANNOT BE THE ONLY CHECK, BECAUSE IT DOES NOT RUN ON THIS PROJECT'S PUSHES.
+        # This workflow triggers on `pull_request` and on `push` restricted to [main, master]; every
+        # lane here pushes to a `claude/...` branch, so the guard is reached only through a pull
+        # request. Thirty files got in that way in `c265b1b3b` while the guard sat here working --
+        # run by hand against a base predating them it exits 1 and names all thirty. The frozen set
+        # is therefore ALSO asserted in the blocking Unit suite, which does run on every push:
+        # `tests/Unit/Security/RootUploadsSetIsFrozenTest`, in both directions. Do not delete this
+        # step -- it catches an addition in a pull request before the suite is reached.
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           BEFORE_SHA: ${{ github.event.before }}
@@ -840,7 +851,36 @@ jobs:
           # the job fails regardless of the ceiling. Strictly stronger than the previous
           # behaviour, where a ceiling raised for an upstream advisory would also have absorbed a
           # genuinely new vulnerable dependency added in the same pull request.
-          AUDIT_CEILING: '58'
+          # LOWERED 58 -> 38 on 2026-11-26, a TIGHTENING of twenty, and the odd figure is
+          # deliberate: 38 and not 37 because of THIS STEP'S OWN lock-change rule below.
+          #
+          # WHY THE COUNT MOVED AT ALL. CI #679 failed here with 60 against the ceiling of
+          # 58 on a `composer.lock` that no commit in this batch had touched. Two advisories
+          # had been PUBLISHED upstream at 2026-11-25T09:12:09Z -- CVE-2026-133746 and
+          # CVE-2026-133754, both `symfony/routing` UrlGenerator host-escape issues -- after
+          # CI #677 was green on 84a0316a. So it was the external database growing, which is
+          # the case this ratchet is least good at telling apart from a real one.
+          #
+          # The standing directive forbids RAISING the ceiling for that, so the dependency
+          # was updated instead: `symfony/{routing,yaml,http-foundation,http-kernel,mailer,
+          # mime,process,filesystem}` v7.4.0/v7.4.3/v7.4.21 -> v7.4.24, a lock-only targeted
+          # update that moved nothing else (0 installs, 0 removals, 8 updates). Measured:
+          #     composer audit --locked --format=plain  ->  Found 37 security vulnerability
+          #     advisories affecting 12 packages        (was 60 / 20 before the update)
+          # 23 advisories cleared, five of them the `symfony/routing` set that includes
+          # CVE-2026-118516, a path-based access-control bypass in compiled URL matchers --
+          # which is a route-matching defect in a multi-tenant application, not a cosmetic
+          # version bump.
+          #
+          # AND WHY 38. The lock-change rule below fails when the lock differs from the base
+          # AND `found >= AUDIT_CEILING`. `composer.lock` differs from this PR's base for as
+          # long as this change is in the PR, so a ceiling of exactly 37 would make `37 >= 37`
+          # true and fail the job on the very change that LOWERED the count -- the opposite of
+          # what the rule is for. 38 is the tightest value that leaves the rule able to do its
+          # job: one advisory of headroom, not twenty-one. The step's closing notice will keep
+          # asking for 37, and 37 is correct the moment a head carries this lock unchanged
+          # against its base.
+          AUDIT_CEILING: '38'
         run: |
           set -o pipefail
           composer audit --locked --format=plain > audit.txt 2>&1 && rc=0 || rc=$?
@@ -1838,6 +1878,66 @@ jobs:
   #
   # NOTHING HERE ACCEPTS ANYTHING. Inherited failures are reported as unresolved baseline drift
   # on every run. This job should be deleted once the manifest is reconciled.
+  capture-assertions:
+    name: "Capture-assertion gate (evidence shows the surface it claims)"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Refuse to run as root
+        run: '[ "$(id -u)" != "0" ] || { echo "refusing to run as root"; exit 1; }'
+
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: ctype,curl,dom,fileinfo,filter,gd,iconv,intl,mbstring,openssl,pdo,pdo_sqlite,phar,simplexml,sodium,tokenizer,xml,xmlreader,xmlwriter,zip
+          coverage: none
+          tools: composer:v2
+
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress || \
+             composer install --no-interaction --prefer-dist --no-progress --ignore-platform-reqs
+
+      # WHY ONLY ONE DIRECTORY IS GATED HERE, AND WHY THAT IS NOT A WEAKENED GATE.
+      #
+      # `verify-capture-assertions.php` judges a `<capture>.assert.json` sidecar against the
+      # capture beside it, and it EXITS 2 when a directory holds sidecars and no PNGs -- because
+      # "checked nothing" is never a pass. That rule is the whole reason the tool exists: a
+      # predecessor gate once exited 0 when its image library was absent, i.e. when it had
+      # verified nothing, and was filed as green.
+      #
+      # Measured on this tree, 2026-12-01:
+      #   frag-unfiltered-2026-12-01                 107 PNG + 107 sidecars, all TRACKED -> exit 0
+      #   merchant-admin-sweep-2026-12-01/after      244 sidecars, 0 PNG committed      -> exit 2
+      #
+      # The page captures are 42 MB and were deliberately left uncommitted, with the sidecars kept
+      # as the assertion; the gate ran over PNGs and sidecars together before they were dropped.
+      # So pointing this job at that directory would fail its own premise on every run, and
+      # adding `--allow-unasserted` to silence it would turn a real gate into a decorative one.
+      #
+      # Gating the directory that CAN be judged is therefore the honest scope. Committing the
+      # 42 MB, or regenerating those captures in CI with a browser and a served application, is a
+      # separate decision -- recorded here rather than hidden behind a flag.
+      - name: Judge the committed capture sidecars
+        run: |
+          set -euo pipefail
+          php docs/development/phase-2.5/tools/verify-capture-assertions.php \
+            docs/development/phase-2.5/evidence/frag-unfiltered-2026-12-01
+
+      # A gate whose subject can vanish is not a gate. If the directory above ever loses its
+      # captures or its sidecars, the step above exits 2 and this one explains why in one line.
+      - name: Premise - the gated directory still carries both halves
+        run: |
+          set -euo pipefail
+          D=docs/development/phase-2.5/evidence/frag-unfiltered-2026-12-01
+          P=$(git ls-files "$D" | grep -c '\.png$')
+          S=$(git ls-files "$D" | grep -c '\.assert\.json$')
+          echo "tracked captures: $P, tracked sidecars: $S"
+          [ "$P" -ge 100 ] && [ "$S" -ge 100 ] && [ "$P" = "$S" ] || {
+            echo "PREMISE FAILED: the gated evidence directory no longer carries a sidecar per capture."
+            echo "Do not point this job somewhere else to make it green -- find out what removed them."
+            exit 1; }
+
   regression-gate:
     name: "Merge-base regression gate (new failures only)"
     runs-on: ubuntu-latest

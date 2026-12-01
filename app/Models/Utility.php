@@ -232,7 +232,7 @@ class Utility extends Model
             }
         }
 
-        return \App\Payments\RetiredGateways::providerForEnableKey($name) !== null ? 'off' : $return;
+        return \App\Payments\RetiredGateways::providerForEnableKey($name) !== null ? 'off' : \App\Support\Money\CurrencySymbol::cleanSetting($name, $return); // P1-SEC-80 round 4: a symbol or a code is cleaned where it is read
     }
 
     public static function GetValByName($name = '', $store_id = '')
@@ -430,53 +430,55 @@ class Utility extends Model
 
 
                 $file = !empty($image) ? $image : (is_array($request) ? $request[$key_name] : $request->$key_name);
-                if (count($custom_validation) > 0) {
-                    $validation = $custom_validation;
-                } else {
 
-                    $validation = [
-                        'mimes:' . $mimes,
-                        'max:' . $max_size,
-                    ];
-                }
+                // P1-SEC-73 (upload_file): ONE decision for every caller -- see App\Services\PlatformUploadPolicy. This was `mimes:<list>` and `max:` alone, built only
+                // `if (empty($image))`: the sixth argument skipped it, the CLIENT'S extension was never looked at (the stored name keeps it, and a
+                // server acts on the name), and an empty list parsed to `mimes:[null]` and passed everything.
+                $refusal = \App\Services\PlatformUploadPolicy::refusal($file, (string) $name, (string) $mimes, $max_size, $custom_validation);
 
-                if (empty($image)) {
-                    $validator = \Validator::make((is_array($request) ? $request : $request->all()), [
-                        $key_name => $validation
-                    ]);
-                }
-
-
-                if (empty($image) && $validator->fails()) {
+                if ($refusal !== null) {
                     $res = [
                         'flag' => 0,
-                        'msg' => $validator->messages()->first(),
+                        'msg' => $refusal,
                     ];
                     return $res;
                 } else {
 
-                    $name = $name;
+                    // P1-SEC-71 (upload_file): a stranger's upload never replaces a file that is already there -- see PlatformUploadPolicy::nonReplacingName().
+                    $name = \App\Services\PlatformUploadPolicy::nonReplacingName($settings['storage_setting'] == 'local' ? 'theme' : (string) $settings['storage_setting'], (string) $path, $name);
 
                     if ($settings['storage_setting'] == 'local') {
                         $path = Str::finish($path, '/');
                         createAndSetPermissionsRecursively($path, 'theme');
                        
                         $image = !empty($image) ? $image : (is_array($request) ? $request[$key_name] : $request->file($key_name));
-                        \Storage::disk('theme')->putFileAs(
+                        $written = \Storage::disk('theme')->putFileAs(
                             $path,
                             $image,
                             $name
                         );
+                        // P1-SEC-73 (upload_file): `putFileAs()` answers false when the write fails, and this reported success with a URL for a file that was never written.
+                        if (! is_string($written) || $written === '') {
+                            return ['flag' => 0, 'msg' => __('The file could not be saved.')];
+                        }
                         $path = $path . $name;
                     } else if ($settings['storage_setting'] == 'wasabi') {
                         $image = !empty($image) ? $image : (is_array($request) ? $request[$key_name] : $request->file($key_name));
                         $path = \Storage::disk('wasabi')->putFileAs($path, $image, $name);
+                        // P1-SEC-73 (upload_file, wasabi): the remote branches check the write as the local one does.
+                        if (! is_string($path) || $path === '') {
+                            return ['flag' => 0, 'msg' => __('The file could not be saved.')];
+                        }
                     } else if ($settings['storage_setting'] == 's3') {
                         $path = \Storage::disk('s3')->putFileAs(
                             $path,
                             $file,
                             $name
                         );
+                        // P1-SEC-73 (upload_file, s3): the remote branches check the write as the local one does.
+                        if (! is_string($path) || $path === '') {
+                            return ['flag' => 0, 'msg' => __('The file could not be saved.')];
+                        }
                     }
 
                     $image_url = '';
@@ -565,6 +567,28 @@ class Utility extends Model
 
     public static function delete_directory($dir)
     {
+        /*
+         * A SYMLINK IS UNLINKED, NEVER RECURSED INTO -- AND IT IS CHECKED FIRST.
+         *
+         * P06-MOD-2. This recursion decided with `is_dir($dir)`, which FOLLOWS links, so a symlink
+         * to a directory anywhere under the tree being removed had every file beneath its TARGET
+         * unlinked through it. The same defect as `ModuleController::deleteDirectory()` (fixed in
+         * `c3010288`), in a second copy of the same helper -- which is why the confinement half now
+         * lives in one shared class instead of being written a third time.
+         *
+         * BEFORE `file_exists`, not after, and that ordering does real work: `file_exists()` follows
+         * the link too, so for a BROKEN symlink it answers false and the old code returned true
+         * while leaving the dangling link in place. Checking `is_link` first removes it.
+         *
+         * Not live on this checkout -- `find` reports zero symlinks under `resources/lang` or
+         * `packages/workdo` -- so this is hardening, and it is here because the only caller that
+         * takes a caller-named path is the language-delete door, where the requirement names unsafe
+         * symlink resolution explicitly.
+         */
+        if (is_link($dir)) {
+            return unlink($dir);
+        }
+
         if (!file_exists($dir)) {
             return true;
         }
@@ -858,18 +882,32 @@ class Utility extends Model
 
 
     //for storage limit start
+    /**
+     * THE CHARGE SIDE. Every merchant upload in the application comes through here -- 40 call sites.
+     *
+     * It computed `number_format($image_size / 1048576, 2)` and then used that DISPLAY STRING as a
+     * number, so **every file under 5,243 bytes was charged 0.00** and a merchant had unlimited
+     * free storage in files of that size. The plan check below compared against the same quantised
+     * figure. `App\Support\Storage\StorageUsage` has the full measurement, the latent
+     * thousands-separator half, and why the persisted form is a fixed-point string rather than a
+     * raw float -- this column is a VARCHAR and a raw float stringifies to scientific notation for
+     * a small file.
+     *
+     * THE COMPARISON IS UNCHANGED IN MEANING AND DELIBERATELY SO: still `<=`, still exempting `-1`,
+     * now against exact floats on both sides instead of a rounded string on one. A plan whose limit
+     * equals the new total still refuses; that is shipped policy, not something this fix decides.
+     */
     public static function updateStorageLimit($createdId, $image_size)
     {
-        $image_size = number_format($image_size / 1048576, 2);
         $user   = User::find($createdId);
         if ($user) {
             $plan = Plan::find($user->plan_id);
-            $total_storage = $user->storage_limit + $image_size;
-            if (isset($plan) && $plan->storage_limit <= $total_storage && $plan->storage_limit != -1) {
+            $total_storage = \App\Support\Storage\StorageUsage::plus($user->storage_limit, $image_size);
+            if (isset($plan) && (float) $plan->storage_limit <= $total_storage && (float) $plan->storage_limit != -1) {
                 $error = __('Plan storage limit is over so please upgrade the plan.');
                 return $error;
             } else {
-                $user->storage_limit = $total_storage;
+                $user->storage_limit = \App\Support\Storage\StorageUsage::persist($total_storage);
             }
 
             $user->save();
@@ -887,11 +925,16 @@ class Utility extends Model
             $fileSize += \File::size($file);
         }
 
-        $image_size = number_format($fileSize / 1048576, 2);
+        /*
+         * THE CREDIT-BACK, and it has to use the same arithmetic as the charge or usage drifts on
+         * every upload-delete cycle. Clamped at zero by `StorageUsage::minus()`: a file charged
+         * 0.00 before this fix is credited its real size now, which could otherwise drive the
+         * stored figure negative and hand the merchant free quota on top of the plan limit.
+         */
         $user   = User::find($createdId);
         if ($user) {
-            $total_storage = $user->storage_limit - $image_size;
-            $user->storage_limit = $total_storage;
+            $total_storage = \App\Support\Storage\StorageUsage::minus($user->storage_limit, $fileSize);
+            $user->storage_limit = \App\Support\Storage\StorageUsage::persist($total_storage);
             $user->save();
         }
 
@@ -948,12 +991,17 @@ class Utility extends Model
         foreach ($files as $file) {
             $fileSize += \File::size($file);
         }
-        $image_size = number_format($fileSize / 1048576, 2);
-
+        /*
+         * The product credit-back -- the same arithmetic as `changeStorageLimit()` above, for the
+         * same reason. `$user` is dereferenced unguarded here and that is PRE-EXISTING: this method
+         * has always assumed `$company_id` names a row. Left as it is, because adding a guard would
+         * change which callers silently stop crediting, and that is a separate decision from the
+         * arithmetic this slice was opened for.
+         */
         $user   = User::find($company_id);
-        $total_storage = $user->storage_limit - $image_size;
+        $total_storage = \App\Support\Storage\StorageUsage::minus($user->storage_limit, $fileSize);
 
-        $user->storage_limit = $total_storage;
+        $user->storage_limit = \App\Support\Storage\StorageUsage::persist($total_storage);
         $user->save();
 
         $status = false;
@@ -1016,41 +1064,35 @@ class Utility extends Model
 
                 $file = $request->$key_name;
 
+                // P1-SEC-73 (keyWiseUpload_file): ONE decision for every caller -- see App\Services\PlatformUploadPolicy. This was `mimes:<list>` and `max:` alone, built only
+                // `if (empty($image))`: the sixth argument skipped it, the CLIENT'S extension was never looked at (the stored name keeps it, and a
+                // server acts on the name), and an empty list parsed to `mimes:[null]` and passed everything.
+                $refusal = \App\Services\PlatformUploadPolicy::refusal($multifile[$key_name], (string) $name, (string) $mimes, $max_size, $custom_validation);
 
-                if (count($custom_validation) > 0) {
-                    $validation = $custom_validation;
-                } else {
-
-                    $validation = [
-                        'mimes:' . $mimes,
-                        'max:' . $max_size,
-                    ];
-                }
-
-                $validator = \Validator::make($multifile, [
-                    $key_name => $validation
-                ]);
-
-
-                if ($validator->fails()) {
+                if ($refusal !== null) {
                     $res = [
                         'flag' => 0,
-                        'msg' => $validator->messages()->first(),
+                        'msg' => $refusal,
                     ];
                     return $res;
                 } else {
 
-                    $name = $name;
+                    // P1-SEC-71 (keyWiseUpload_file): a stranger's upload never replaces a file that is already there -- see PlatformUploadPolicy::nonReplacingName().
+                    $name = \App\Services\PlatformUploadPolicy::nonReplacingName($settings['storage_setting'] == 'local' ? 'theme' : (string) $settings['storage_setting'], $settings['storage_setting'] == 'local' ? 'uploads/' . $path : (string) $path, $name);
 
                     if ($settings['storage_setting'] == 'local') {
                         // $path = $path . '/';
                         $path = 'uploads/' . $path . '/';
                         createAndSetPermissionsRecursively($path, 'theme');
-                        \Storage::disk('theme')->putFileAs(
+                        $written = \Storage::disk('theme')->putFileAs(
                             $path,
                             $request->file($key_name)[$data_key],
                             $name
                         );
+                        // P1-SEC-73 (keyWiseUpload_file): a failed write is a failure, not a URL for a file that does not exist.
+                        if (! is_string($written) || $written === '') {
+                            return ['flag' => 0, 'msg' => __('The file could not be saved.')];
+                        }
 
 
                         $path = $path . $name;
@@ -1061,6 +1103,10 @@ class Utility extends Model
                             $request->file($key_name)[$data_key],
                             $name
                         );
+                        // P1-SEC-73 (keyWiseUpload_file, wasabi): the remote branches check the write as the local one does.
+                        if (! is_string($path) || $path === '') {
+                            return ['flag' => 0, 'msg' => __('The file could not be saved.')];
+                        }
 
                         // $path = $path.$name;
 
@@ -1071,6 +1117,10 @@ class Utility extends Model
                             $request->file($key_name)[$data_key],
                             $name
                         );
+                        // P1-SEC-73 (keyWiseUpload_file, s3): the remote branches check the write as the local one does.
+                        if (! is_string($path) || $path === '') {
+                            return ['flag' => 0, 'msg' => __('The file could not be saved.')];
+                        }
                     }
 
                     $image_url = '';
@@ -1116,8 +1166,54 @@ class Utility extends Model
         return $theme;
     }
 
-    private static $store_id = null;
-    private static $customer = null;
+    /**
+     * Is the signed-in customer a customer OF THIS STORE?  P4-F123.
+     *
+     * THIS USED TO MEMOISE ITS ANSWER IN TWO PROCESS-GLOBAL STATICS KEYED ON NOTHING:
+     *
+     *     private static $store_id = null;
+     *     private static $customer = null;
+     *     ...
+     *     if (is_null(self::$store_id)) { self::$store_id = Store::where('slug', $slug)->...; }
+     *     else                          { $store_id = self::$store_id; }
+     *     if (is_null(self::$customer)) { self::$customer = Customer::where('store_id', $store_id)
+     *                                        ->where('email', $auth_customer->email)->count(); }
+     *     else                          { $customer = self::$customer; }
+     *
+     * The first call for ANY slug filled both, and every later call in the process returned them --
+     * whatever slug it was given, whoever was signed in. Not keyed on the slug, not on the customer,
+     * not on anything.
+     *
+     * WHAT IT DECIDES, which is why this was worth removing rather than documenting: this function is
+     * the switch that chooses which cart reader prices a basket --
+     * `ApiController::couponSpendBaseline:118` and `apply_coupon:4619` both branch on it between
+     * `Cart::cart_list_cookie()` and `cart_list()`. A stale answer prices the signed-in `carts` rows
+     * where the guest cookie basket was intended, or the reverse, underneath the whole coupon
+     * arithmetic.
+     *
+     * PRODUCTION WAS HARDENING, NOT A HOLE, and that was measured rather than assumed: all 21 call
+     * sites are controllers, middleware or views -- no job, listener, command or observer -- so under
+     * PHP-FPM the statics died with the request, and within one request the slug is the route's store
+     * and the authenticated customer does not change.
+     *
+     * IN THE TEST SUITE IT WAS LIVE. MEASURED: `CustomerAuthCheck()` returned TRUE for a customer of
+     * another store, because the previous test in the same PHPUnit process had filled the memo and
+     * `RefreshDatabase` had meanwhile restarted the id space.
+     * `tests/Feature/Security/CustomerAuthCheckIsNotMemoisedTest` drives exactly that sequence.
+     *
+     * THE RULE THIS BELONGS TO, worth stating because this codebase has three recorded variants of
+     * it: a process-static memo of SCHEMA is safe (`BulkDeleteTenantGuard::$storeColumnMemo` caches
+     * which tables carry a store column, and the schema does not change inside a test process); a
+     * process-static memo of ROWS, IDS or COUNTS is not, because `RefreshDatabase` restarts the id
+     * space inside the static's lifetime. Where a request-scoped memo really is needed, `StoreScope`
+     * already solves it properly -- it pairs each memo with the container instance it was built under
+     * and discards it when that changes (`forgetSlugMemoIfStale()`, `forgetOwnedStoreMemoIfStale()`).
+     * Here the two queries are a slug lookup and a count against `Cachable` models, which is cheaper
+     * than a global.
+     *
+     * Found by independent review sweeping for the shape of a defect this phase had just introduced
+     * and removed in `App\Support\Commerce\StorePlan`.
+     */
     public static function CustomerAuthCheck($slug = null)
     {
         if ($slug == null) {
@@ -1125,18 +1221,10 @@ class Utility extends Model
         }
         $auth_customer = auth('customers')->user();
         if (!empty($auth_customer)) {
-            if (is_null(self::$store_id)) {
-                $store_id = Store::where('slug', $slug)->pluck('id')->first();
-                self::$store_id = $store_id;
-            } else {
-                $store_id = self::$store_id;
-            }
-            if (is_null(self::$customer)) {
-                $customer = Customer::where('store_id', $store_id)->where('email', $auth_customer->email)->count();
-                self::$customer = $customer;
-            } else {
-                $customer = self::$customer;
-            }
+            $store_id = Store::where('slug', $slug)->pluck('id')->first();
+            $customer = Customer::where('store_id', $store_id)
+                ->where('email', $auth_customer->email)
+                ->count();
             if ($customer > 0) {
                 return true;
             } else {
@@ -1147,15 +1235,71 @@ class Utility extends Model
         }
     }
 
-    public static function BuyMoreTheme()
+    /**
+     * THE VENDOR'S ADD-ON CATALOGUE, AND IT MUST NOT BE ABLE TO TAKE A SCREEN DOWN. MARKET-001.
+     *
+     * WHAT THIS RETURNED BEFORE, AND WHAT THAT COST. The body was
+     * `json_decode(file_get_contents('https://ecom-demo.workdo.io/cronjob/addon.json'), true)`
+     * inside a `try`, with `return []` in the catch and **no return statement on the fall-through**:
+     *
+     *   - the fetch fails -> Laravel's `HandleExceptions::handleError` turns the warning into an
+     *     `ErrorException`, which IS an `Exception`, so the catch fires -> `[]`;
+     *   - the fetch succeeds but the payload is empty -> falls off the end -> **null**.
+     *
+     * Both values go straight into a view. `resources/views/module/index.blade.php` guards every
+     * use; `addon/index.blade.php` does `@foreach ($theme['theme'] ...)` and `addon/apps.blade.php`
+     * does `@foreach ($apps['apps'] ...)`, neither guarded. MEASURED by rendering those two views
+     * with each value: **"Undefined array key"**, which Laravel raises as an `ErrorException` and
+     * the operator sees as **HTTP 500**. So `GET /addon` and `GET /addon-apps` were down for any
+     * installation whose egress does not reach that host -- which is the normal state of a
+     * restricted production network, and is not an edge case.
+     *
+     * THREE THINGS CHANGE AND NOTHING ELSE:
+     *
+     *  1. THE SHAPE IS GUARANTEED. The three keys every view reads -- `theme`, `apps`, `add_ons` --
+     *     are always present and always arrays, whatever the remote said. The views are guarded as
+     *     well (belt and braces, since either alone would do and neither is where a reader looks).
+     *  2. `\Throwable`, NOT `\Exception`. A PHP `Error` -- `json_decode` on a resource, a TypeError
+     *     from a changed payload -- is not an `Exception` and was not caught at all. The same
+     *     correction `PackageServiceProvider`'s addon loader needed, for the same reason.
+     *  3. A TIMEOUT. `file_get_contents` on a URL uses `default_socket_timeout`, which is **60
+     *     seconds** by default, so a hanging vendor host held the operator's screen for a minute
+     *     before failing. Six seconds is enough for a catalogue nobody is waiting on.
+     *
+     * WHAT DELIBERATELY DOES NOT CHANGE: the call is still made, to the same host. Whether a
+     * first-party catalogue should replace the vendor's is `MARKET-001`'s question and is coupled to
+     * `MARKET-003`'s unapproved commercial model -- an owner decision, not a bug fix. And the result
+     * is still not cached: `Cache::remember` here would need a TTL nobody has chosen, and the
+     * failure mode this closes was a 500, not a slow page.
+     */
+    public static function BuyMoreTheme(): array
     {
+        $empty = ['theme' => [], 'apps' => [], 'add_ons' => []];
+
         try {
-            $json = json_decode(file_get_contents('https://ecom-demo.workdo.io/cronjob/addon.json'), true);
-            if (!empty($json)) {
-                return $json;
+            $raw = @file_get_contents(
+                'https://ecom-demo.workdo.io/cronjob/addon.json',
+                false,
+                stream_context_create(['http' => ['timeout' => 6]])
+            );
+
+            if (! is_string($raw) || $raw === '') {
+                return $empty;
             }
-        } catch (\Exception $e) {
-            return [];
+
+            $json = json_decode($raw, true);
+
+            if (! is_array($json)) {
+                return $empty;
+            }
+
+            foreach (array_keys($empty) as $key) {
+                $json[$key] = isset($json[$key]) && is_array($json[$key]) ? $json[$key] : [];
+            }
+
+            return $json;
+        } catch (\Throwable $e) {
+            return $empty;
         }
     }
 
@@ -2200,7 +2344,7 @@ class Utility extends Model
      * "Attempt to read property \"id\" on null". There is no storefront request on which
      * `getCurrentStore()` CAN resolve, so this was not an edge case.
      *
-     * AND THE ORDER IS ALREADY WRITTEN WHEN IT FIRES (ApiController::place_order:3690), which is
+     * AND THE ORDER IS ALREADY WRITTEN WHEN IT FIRES (ApiController::place_order()), which is
      * what made it worse than a 500: the row exists, the caller is told the request failed, and a
      * client that retries on error places the order twice -- for COD, two deliveries. Measured.
      *
@@ -3365,9 +3509,9 @@ class Utility extends Model
 
     public static function city_insert()
     {
-        \DB::statement('SET FOREIGN_KEY_CHECKS=0;');
+        \Schema::disableForeignKeyConstraints();  // MySQL grammar emits this verbatim; SQLite has no SET.
         City::truncate();
-        \DB::statement('SET FOREIGN_KEY_CHECKS=1;');
+        \Schema::enableForeignKeyConstraints();
 
         $csvData = fopen(base_path('country/cities.csv'), 'r');
         $ca = [];
@@ -3390,9 +3534,9 @@ class Utility extends Model
 
     public static function state_insert()
     {
-        \DB::statement('SET FOREIGN_KEY_CHECKS=0;');
+        \Schema::disableForeignKeyConstraints();  // MySQL grammar emits this verbatim; SQLite has no SET.
         State::truncate();
-        \DB::statement('SET FOREIGN_KEY_CHECKS=1;');
+        \Schema::enableForeignKeyConstraints();
         $csvData = fopen(base_path('country/states.csv'), 'r');
         while (($data = fgetcsv($csvData, 555, ',')) !== false) {
             State::create([
@@ -3406,9 +3550,9 @@ class Utility extends Model
 
     public static function country_insert()
     {
-        \DB::statement('SET FOREIGN_KEY_CHECKS=0;');
+        \Schema::disableForeignKeyConstraints();  // MySQL grammar emits this verbatim; SQLite has no SET.
         Country::truncate();
-        \DB::statement('SET FOREIGN_KEY_CHECKS=1;');
+        \Schema::enableForeignKeyConstraints();
         $csvData = fopen(base_path('country/countries.csv'), 'r');
         while (($data = fgetcsv($csvData, 555, ',')) !== false) {
             Country::create([
@@ -3709,7 +3853,7 @@ class Utility extends Model
         try {
             $settings = Setting::where('created_by', 1)->pluck('value', 'name')->toArray();
             if (!isset($settings['storage_setting'])) {
-                $settings = Utility::Seting();
+                $settings = Utility::Setting();
             }
 
             if (!empty($settings['storage_setting'])) {
@@ -3746,50 +3890,54 @@ class Utility extends Model
 
 
                 $file = !empty($image) ? $image : (is_array($request) ? $request[$key_name] : $request->$key_name);
-                if (count($custom_validation) > 0) {
-                    $validation = $custom_validation;
-                } else {
 
-                    $validation = [
-                        'mimes:' . $mimes,
-                        'max:' . $max_size,
-                    ];
-                }
+                // P1-SEC-73 (jsonUpload_file): ONE decision for every caller -- see App\Services\PlatformUploadPolicy. This was `mimes:<list>` and `max:` alone, built only
+                // `if (empty($image))`: the sixth argument skipped it, the CLIENT'S extension was never looked at (the stored name keeps it, and a
+                // server acts on the name), and an empty list parsed to `mimes:[null]` and passed everything.
+                $refusal = \App\Services\PlatformUploadPolicy::refusal($file, (string) $name, (string) $mimes, $max_size, $custom_validation);
 
-                if (empty($image)) {
-                    $validator = \Validator::make((is_array($request) ? $request : $request->all()), [
-                        $key_name => $validation
-                    ]);
-                }
-
-
-                if (empty($image) && $validator->fails()) {
+                if ($refusal !== null) {
                     $res = [
                         'flag' => 0,
-                        'msg' => $validator->messages()->first(),
+                        'msg' => $refusal,
                     ];
                     return $res;
                 } else {
+                    // P1-SEC-71 (jsonUpload_file): a stranger's upload never replaces a file that is already there -- see PlatformUploadPolicy::nonReplacingName().
+                    $name = \App\Services\PlatformUploadPolicy::nonReplacingName($settings['storage_setting'] == 'local' ? 'theme' : (string) $settings['storage_setting'], (string) $path, $name);
+
                     if ($settings['storage_setting'] == 'local') {
                         $path = Str::finish($path, '/');
                         createAndSetPermissionsRecursively($path, 'theme');
                        
                         $image = !empty($image) ? $image : (is_array($request) ? $request[$key_name] : $request->file($key_name));
-                        \Storage::disk('theme')->putFileAs(
+                        $written = \Storage::disk('theme')->putFileAs(
                             $path,
                             $image,
                             $name
                         );
+                        // P1-SEC-73 (jsonUpload_file): `putFileAs()` answers false when the write fails, and this reported success with a URL for a file that was never written.
+                        if (! is_string($written) || $written === '') {
+                            return ['flag' => 0, 'msg' => __('The file could not be saved.')];
+                        }
                         $path = $path . $name;
                     } else if ($settings['storage_setting'] == 'wasabi') {
                         $image = !empty($image) ? $image : (is_array($request) ? $request[$key_name] : $request->file($key_name));
                         $path = \Storage::disk('wasabi')->putFileAs($path, $image, $name);
+                        // P1-SEC-73 (jsonUpload_file, wasabi): the remote branches check the write as the local one does.
+                        if (! is_string($path) || $path === '') {
+                            return ['flag' => 0, 'msg' => __('The file could not be saved.')];
+                        }
                     } else if ($settings['storage_setting'] == 's3') {
                         $path = \Storage::disk('s3')->putFileAs(
                             $path,
                             $file,
                             $name
                         );
+                        // P1-SEC-73 (jsonUpload_file, s3): the remote branches check the write as the local one does.
+                        if (! is_string($path) || $path === '') {
+                            return ['flag' => 0, 'msg' => __('The file could not be saved.')];
+                        }
                     }
 
                     $image_url = '';

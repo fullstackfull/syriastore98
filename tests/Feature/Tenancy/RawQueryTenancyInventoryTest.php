@@ -54,6 +54,13 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
      * builder, and the surrounding query still carries its scopes, so conflating the two would
      * overstate this inventory.
      */
+    /*
+     * THE NAME'S NUMBER IS STALE AND IS LEFT ALONE DELIBERATELY. It said 168 when written; the
+     * measured total has since moved to 223 through eleven recorded changes, each with its reason
+     * in the notes below. The name is an IDENTITY -- `.github/known-test-outcomes.json` and the
+     * gate script match tests by `Class::method` -- so renaming it to chase the number would change
+     * that identity for no behavioural gain. The assertions carry the real figures.
+     */
     public function test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight(): void
     {
         $perDir = [];
@@ -394,7 +401,494 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
          * its result only selects which of two operator log messages is written. Counted here
          * because every raw site is counted here, not because it is an exposure.
          */
-        $this->assertSame(['app' => 177, 'packages' => 45], $perDir,
+        // 176, DOWN FROM 177. P3-M3-C removed the raw `DB::table('theme_customizes')
+        // ->updateOrInsert()` from Api/DashboardController (the Flutter admin app's social-links
+        // save) and routed it through App\Services\Theme\ThemeConfigurationService, which writes
+        // through Eloquent. The raw write did not invalidate the Cachable model, so the save never
+        // reached the storefront -- measured on MariaDB with CACHE_STORE=database. One fewer raw
+        // entry point is the point, not a side effect.
+        /*
+         * 176 -> 178 [P3-M3-E]: the two `information_schema` reads in
+         * `App\Support\Database\ThemeSchemaGuard`, which the three M3-B theme migrations now call
+         * instead of opening with a blind `if (Schema::hasTable(...)) return;`.
+         *
+         * CLASSIFIED, not merely counted, because that is what this census is for:
+         *
+         *   - They query `information_schema.statistics` and
+         *     `information_schema.referential_constraints`. **Those tables have no `store_id` and no
+         *     tenant**; they describe the SCHEMA, not any tenant's rows. A `store_id` predicate is
+         *     not merely unnecessary here, it is unexpressible.
+         *   - Both are parameterised on a TABLE NAME supplied by the migration as a literal. Nothing
+         *     caller-controlled reaches either query, and neither runs in a request: migrations run
+         *     from the console.
+         *   - Each can produce exactly one outcome -- a `RuntimeException` that STOPS the migration.
+         *     They feed no authorization decision and cannot admit anything.
+         *
+         * WHY THEY ARE RAW AT ALL, since the alternative was considered: `Schema::hasIndex()` does
+         * not exist in this Laravel version for the shapes needed (a named index and a named
+         * referential constraint), and the Doctrine-based introspection the schema builder would use
+         * reports a foreign key's auto-created index inconsistently -- which is the very thing being
+         * asserted. `information_schema` is the authority the engine itself answers from.
+         *
+         * WHAT THEY EXIST TO STOP, measured on MariaDB 10.11.14: MySQL DDL is not transactional, so
+         * an interrupted migration leaves its CREATE TABLE committed and its constraints missing.
+         * The blind early return then reported `DONE` in 0.54ms, exit 0, and RECORDED the migration
+         * -- leaving `tpv_version_identity_foreign` permanently absent while `migrate:status` showed
+         * green. That is the constraint the sibling migration calls "the key that makes cross-tenant
+         * publication impossible". With the guard the same database answers `FAIL`, names the missing
+         * foreign key, exits 1, and is NOT recorded, so it can be repaired.
+         */
+        /* 178 -> 180 on 2026-11-16, both in `app`, both accounted for in the per-table table
+           below: P4-F132's `DB::table('customers')` ownership predicate in OrderController::store()
+           (which NAMES store_id, so the unscoped half does not move) and P4-F131's
+           `DB::table('orders')` primary-key existence probe in AppliesCartStockChanges (which does
+           move the unscoped half, and whose reason is written out where that number lives). */
+        /* 180 -> 182 on 2026-11-16 [P4-F124]: BOTH in `app`, both in
+           `App\Services\OrderEntitlementReversal`, and BOTH NAME `store_id` -- so the unscoped
+           half of the per-table row below does NOT move.
+
+           They are the locked read of the order's `store_order_financials` row and the status
+           update that records the reversal. RAW rather than Eloquent for the reason every other
+           statement against this table is raw: the row is read, decided on and written inside one
+           `DB::transaction` with `lockForUpdate()`, and a `Cachable` model would serve a pre-write
+           row to the very next read in the same request -- the failure this repository has
+           measured three times.
+
+           The UPDATE carries `->where('store_id', $storeId)` even though the row was selected with
+           it three statements earlier. That is deliberate: this census flagged the statement as
+           store-less when it was keyed on `id` alone, and it was right to -- a reader of that line
+           in isolation could not tell the id came from a scoped lookup. */
+        /* 184 -> 188 on 2026-11-17 [P5-2, the Phase 05 metric layer]: FOUR new sites, all in
+           `app/Support/Metrics/Metric.php`, and ALL FOUR NAME `store_id` -- so no unscoped half
+           moves below.
+
+           They are the whole raw surface of the metric layer **that a metric can reach**, and
+           they are deliberately in ONE file: `orders()`, `financials()`, `transactions()` and
+           `wallets()`, each returning a builder with `whereIn('<table>.store_id',
+           $scope->storeIds())` applied IN THE SAME EXPRESSION that names the table. Ten metric
+           classes are built on them and none of the ten can obtain an unscoped builder, by
+           construction rather than by review. (`LedgerCoverage`, added by P5-16 below, is the one
+           raw query in that namespace OUTSIDE `Metric`, and is protected by review and by tests,
+           not by construction -- corrected after an independent review found this note untrue.)
+
+           WHY RAW AND NOT ELOQUENT. `store_order_financials` has no model at all. The other three
+           are GROUP BY aggregates over money columns; hydrating rows to sum them would be slower
+           and no safer. And `Order` is not in `config/tenancy.php`'s `scoped_models`, so an
+           Eloquent read of it would carry no predicate either -- the thing this census exists to
+           notice.
+
+           WHY THE TENANT PREDICATE CANNOT BE OPTIONAL HERE. `MetricScope` has no constructor
+           meaning "every tenant" and refuses an empty store list, so there is no value a caller
+           can pass that produces an unfiltered money query. `tests/Unit/Metrics/
+           MetricValueObjectTest` pins that, and `tests/Feature/Metrics/MetricLayerTest`'s
+           cross-tenant case drives every one of the ten metrics against a two-store fixture.
+
+           `order_coupon_details` is reached by JOINING from `orders` rather than queried directly,
+           because -- measured -- that table has NO `store_id` column. It therefore adds no row to
+           the per-table census and its tenant predicate comes from the order it belongs to. */
+        /* 190 -> 191 on 2026-11-18 [P5-16, D1 Option A]: ONE new site, `LedgerCoverage::forStore()` in
+           `app/Support/Metrics/LedgerCoverage.php`, and it NAMES `store_id` -- `->where('orders.store_id',
+           $storeId)`, placed BEFORE the join so that this census, which reads a statement only up to its
+           first `;` (inside the join closure), sees the `where` as well as the join's own `store_id`
+           conditions (an independent review found the first ordering hid the `where` from it, so the
+           ratchet could not have seen that predicate deleted) -- so no unscoped half moves below.
+
+           It asks one question of the books: from what day can the financial ledger vouch for every
+           order of THIS store. The LEFT JOIN to `store_order_financials` repeats the store on the join
+           condition (`store_order_financials.store_id = orders.store_id`), and
+           `LedgerCoverageTest::test_a_ledger_row_that_belongs_to_another_store_does_not_cover_this_stores_order`
+           proves a row filed under another store is not cover. It lives beside the metric layer rather
+           than inside `Metric` because it is not a metric: it decides which WINDOW a metric may be read
+           over. `store_order_financials` still has no model, so the join adds no per-table row. */
+        /* 191 -> 192 [P1-SEC-67b]: `StoreScope::rootIsAMerchant()`, ONE raw read of `users.type` for the principal's own tenant root. It is the
+           only way the owned-store set can refuse a root that is not a merchant (a demoted merchant, or staff the operator created: `creatorId()` is
+           then the OPERATOR'S id, and the set held the operator's stores). `users` is the principals' registry -- on the do-not-scope list, not
+           tenant-owned data -- and the read is raw so that no `Cachable` query (and no cached `type`) sits inside query compilation; it does not need
+           to be raw to avoid re-entering the scope, which `User` cannot do. Classified on the `users` row below; asserted by what it reads in
+           ResidualTenancyExposureTest. */
+        /* 192 -> 193 [P5-5]: `CouponRedemptionCoverage::forStore()`, one aggregate over an anti-join from
+           `orders` to `order_coupon_details`, answering from when a store's coupon-redemption record is
+           complete. It is LedgerCoverage's rule applied to a different pair of tables, and exists because
+           P4-F134's fix is forward-only: pre-fix `order-save` orders have no redemption row and are not
+           backfilled, so a redemption figure needs a derived start rather than a hard-coded cut-over date.
+           Scoped by `where('orders.store_id', $storeId)`; classified on the `orders` row below.
+           `order_coupon_details` has no model and no `store_id` column, so the join adds no per-table row. */
+        /* 193 -> 194 [GAP-222]: `WalletEntitlementFigure::siblings()` is one new literal-table SELECT in
+           app/, on `store_wallets`, carrying `where('store_wallets.store_id', $storeId)`. It is raw only
+           because the four SUM() aliases must be spelled; nothing about it is unscoped, and no wallet
+           figure writes. `packages` does not move -- GAP-222 touches no vendored file. */
+        /* 194 -> 195 [MKT-007]: `RecoveryCandidates::payments()` is ONE literal-table SELECT in app/, on the
+           `store_order_financials`/`orders` join -- the incomplete-payment detector. It is raw because
+           `store_order_financials` has no model, so there is no Eloquent route to it. It carries the predicate
+           on BOTH tables (`store_order_financials.store_id` AND `orders.store_id`), because the join does not
+           carry it across and `orders` is not in `scoped_models`. It writes nothing.
+
+           IT WAS BRIEFLY TWO, AND THE SECOND WAS WRONG. `baskets()` read `DB::table('carts')`, which
+           `NullCookieCartTest` forbids OUTRIGHT in app/: a raw read bypasses `Cart::forGuestCookie()`, the
+           single choke point whose job is to refuse a MISSING guest cookie. That query never touched
+           `cookie_session_id` and required `customer_id > 0`, so the hazard could not occur -- but the right
+           answer was the model, not an exemption, and it now reads
+           `Cart::withoutGlobalScopes()->disableCache()`. The census caught it on the Feature gate, which is
+           what it is for. `packages` does not move -- MKT-007 touches no vendored file. */
+        /* 195 -> 194 [P05-19, GAP-167]: ONE site REMOVED, and it is the removal this assertion's own
+           message hopes for -- a raw query became a scoped one. `HomeController::handleSuperAdmin()` read
+           `DB::table('shetabit_visits')->whereNotNull('store_id')->pluck('store_id')`: the store id of
+           EVERY row of the visit log, for every tenant, pulled into PHP and counted there to rank five
+           stores on the operator's dashboard. It is now `PlatformAnalyticsFigures::topStoresByPageViews()`
+           -- Eloquent, grouped and limited in the database, with the set of stores passed in as a
+           required `MetricScope`.
+
+           AND THIS CENSUS HAD IT FILED AS SCOPED, which is LIMIT 1 in the class docblock meeting a real
+           case. The statement contained the word `store_id` twice -- in `whereNotNull` and in `pluck` --
+           so it sat in the `shetabit_visits` row's "aware" column while filtering nothing. `store_id` in
+           a statement shows the author knew the discriminator existed; this one read every store's rows
+           ON PURPOSE and said so only by what it left out. The per-table row moves 16 -> 15 and its
+           no-store_id column stays 0, so the number that changed is the honest one. `packages` does not
+           move. */
+        /* 194 -> 198 [2026-11-22, P1-SEC-69 b and c]: FOUR new sites in two middleware files, both
+           ownership guards over a vendored Campaigns handler that takes its row from caller-supplied
+           input. `ModuleAdministrativeRouteGuard` gains the `stores` read behind the new
+           `tenant-store:` rule; `CampaignIntentOwnershipGuard` is a new file with three -- one
+           `stores` read whose `created_by` is compared with the caller's merchant tenant root, and
+           the two `products` limbs (is any matched row foreign, is every requested id owned). The
+           per-table rows below move with them: `products` 8 -> 10 with its UNSCOPED HALF STILL AT 3,
+           and `stores` 24 -> 26 with the unscoped half 23 -> 25, which is the honest reading -- a
+           `stores` row IS the store, so there is no `store_id` for those two statements to carry.
+           `packages` does not move: no vendored file is edited. */
+        /* 198 -> 197 [2026-11-22, P1-SEC-69 c after review]: ONE site REMOVED, and it is the
+           removal this assertion's own message hopes for. `CampaignIntentOwnershipGuard` asked the
+           product question in the TWO limbs `ComparesRowOwnership` documents, because it was
+           written for a comma-separated LIST of ids. Independent review showed the list parse was
+           itself the bypass -- `campaigns.product` is an `integer` column and the mysql connection
+           is not strict, so a value the parser rejected was dropped from the check and TRUNCATED
+           into another tenant's id by the database. The rule is now one canonical id, and with one
+           id the two limbs are one question: a single `exists()`. `products` moves 10 -> 9 with its
+           unscoped half still at 3. */
+        /* 197 -> 198 [2026-11-22, P1-SEC-86]: ONE new site in one new middleware file,
+           `CampaignsCostOwnershipGuard`, the same shape as the guard above and the same oversight:
+           33404a32 added the guard, ran its own nine cases, and did not run the censuses its new
+           raw read moves. It counts the `cost_setting` rows a POST body names that the caller's
+           merchant tenant root owns and refuses unless every named id is accounted for -- the
+           vendored handler deleted and re-saved them by bare id with no ownership test, and its
+           update limb reassigned `created_by` to the caller. The new per-table row `cost_setting`
+           [1, 1] is below: its UNSCOPED half is 1 and that is the honest reading, because the
+           table HAS NO `store_id` to carry a predicate on -- `created_by` is its discriminator.
+           `packages` does not move: no vendored file is edited. */
+        /* 198 -> 200 [2026-11-23, GAP-156]: TWO new sites in one new first-party file,
+           `App\Support\Customers\CustomerMoneyFigures`, and BOTH carry a `store_id` predicate --
+           the per-table `orders` row below moves 8 -> 10 with its UNSCOPED half unchanged at 1,
+           which is the reading that matters. `hasDirectOrders()` is an `exists()` on
+           `orders.store_id` + `orders.customer_id`; `guestOrderIds()` plucks ids with
+           `orders.store_id` + `orders.customer_id = 0` and an `order_billing_details` e-mail match
+           as a narrowing `whereIn`.
+           They are raw rather than Eloquent on purpose. `Order` is absent from `scoped_models`, so
+           an Eloquent read would add NO predicate and would merely look safer; and these two choose
+           WHICH attribution limb applies, so they run per customer on a list -- a model hydration
+           per row to answer a boolean is cost for nothing. The predicate is written at the call
+           site, which the docblock above states is the only remedy at such a site.
+           `packages` does not move: no vendored file is edited. */
+        /* 200 -> 201 [2026-11-23, ANA-TOP]: ONE new site, `TopSellersByRevenue::primaryCurrency()`,
+           reading this store's configured currency so the category/brand ranking can be denominated
+           in it instead of adding two currencies together. It carries a `store_id` predicate and
+           the `settings` row below moves 17 -> 18 with its unscoped half unchanged at 5. */
+        /* 201 -> 200 [2026-11-23, ANA-TOP part 3]: THE SAME SITE, REMOVED, AND THE REASON MATTERS
+           MORE THAN THE NUMBER. `primaryCurrency()` no longer queries `settings` at all: it calls
+           `OrderCurrencyStamp::configuredCodeFor($storeId)`, the reader that already owned the
+           "which currency does this store trade in" decision for every order writer. A raw site
+           disappearing is normally the edit this assertion exists to catch, so what makes it
+           honest here is that THE PREDICATE DID NOT: `Utility::GetValueByName()` applies
+           `where('store_id', $store_id)` itself, and the store id is passed explicitly.
+
+           THE NOTE ADDED WITH PART 1 WAS WRONG ABOUT THIS and is corrected rather than deleted.
+           It said the alternative was "the store's configured currency via a helper that resolves
+           `getCurrentStore()` -- the bug GAP-156 fixed on the customer timeline". That is true of
+           a helper CALLED WITHOUT a store id; `GetValueByName($name, $storeId)` falls back to
+           `getCurrentStore()` only when the argument is empty. Passing the reported store's id is
+           what separates the two, which is why `TopSellersRevenueAccuracyTest` now asserts that
+           the call site carries `$storeId` and not merely that it delegates.
+
+           200 -> 201 [the same day, after the review of part 3]: AND THE SITE CAME BACK, in a
+           different file. The review measured that `GetValueByName` is the wrong reader for a
+           NAMED store -- it falls through to `Utility::Setting()`, which ignores its store-id
+           argument whenever `Auth::check()` is true -- which is the very defect the
+           `DocumentDirection::ownRow()` note below records. So `configuredCodeFor()` now does
+           what `ownRow()` does: a raw `settings` read with an explicit `store_id` predicate, in
+           `app/Support/Money/OrderCurrencyStamp.php` rather than in `TopSellersByRevenue`. These
+           counts are per DIRECTORY and per TABLE, not per file, so the net effect across part 1,
+           part 3 and this correction is ONE raw scoped site -- the same one, moved to the class
+           that owns the decision. */
+        /*
+           201 -> 202 [2026-11-23, ANA-TOP part 4]: ONE new site,
+           `DimensionPeriodRevenue::forOrders()`, resolving every product the orders name in one
+           SCOPED query so the category and brand reports stop calling `Product::find()` once per
+           ORDER LINE in eight branches. That `find()` is why a line naming another tenant's
+           product was attributed by the FOREIGN catalogue's `category_id`/`brand_id`: `Product`
+           registers no StoreScope and is absent from `config/tenancy.php`'s `scoped_models`, so
+           it reaches every tenant's rows. The replacement carries `->where('store_id', $storeId)`,
+           so the `products` row below moves 9 -> 10 with its UNSCOPED half unchanged at 3. */
+        /*
+           202 -> 204 [2026-11-25, #204 the payment reconciliation surface]: TWO new sites, both in
+           `app/Services/PlanPurchaseIntent.php` -- `awaitingReconciliation()`, the list of
+           `pending` intents a reconciliation run may ask a provider about, and
+           `outsideReconciliationWindow()`, the count of the ones it did not look at.
+
+           NEITHER NAMES `store_id`, FOR THE REASON THE OTHER EIGHT IN THAT FILE DO NOT: the table
+           has no such column, because a SaaS plan is bought by a USER from the platform. Both are
+           read-only, both are reached only from the operator's `payments:reconcile` command and
+           never from a request, and neither discloses a row to anybody but the person with a
+           shell on the server. They are raw for the reason the file's header gives -- a
+           `Cachable` read of this table is how a just-written intent reads as absent -- and they
+           live in the service that owns the table rather than in the command, so the table still
+           has exactly one class that queries it.
+
+           204 -> 217 [the same change, the second half of #204]: THIRTEEN sites in the new
+           `app/Services/ModulePaymentLedger.php`, the host's record that a payment was initiated
+           through a vendored module -- the record the disabled-application boundary needs and the
+           three payment modules do not keep (`module_payment_initiations`' migration has the
+           measurement).
+
+           THIS IS THE LARGEST SINGLE DELTA IN THIS ASSERTION'S HISTORY AND ELEVEN OF THE THIRTEEN
+           NAME NO `store_id`, SO IT IS WORTH BEING EXACT ABOUT WHY THAT IS NOT THE THING THIS FILE
+           EXISTS TO CATCH. Every one of the eleven finds a row by one of three keys: the 128-bit
+           reference the server minted into the payer's own SESSION (four), the module name with a
+           request hash or a time window (three, all refusal bookkeeping), or a primary key or
+           status from the operator's console (four). None reads a store's rows for a caller who
+           names the store. The table does carry `store_id` and both INSERTs write it, as a fact
+           for whoever reads the row later. `ServiceLayerRawQueryInventoryTest` declares each
+           fragment with its reason, and `DisabledModulePaymentBoundaryTest` drives the isolation
+           that actually applies: another session cannot spend a payer's initiation, and one
+           module's reference cannot open another module's writer. */
+        /*
+           217 -> 221 [the same day, the independent financial review of #204]: FOUR more --
+           `PlanPurchaseIntent::findForUpdate()` (a LOCKING re-read, because a plain one answered
+           from the settlement transaction's own snapshot and made a lost race read as a mismatching
+           amount on MariaDB), `recordedProviders()` (a DISTINCT so a mistyped `--provider` is
+           refused rather than reported clean), and the ledger's `reopenInitiation()` and
+           `initiationStore()`. Three name no `store_id`, because neither table has the column;
+           `ServiceLayerRawQueryInventoryTest` declares each with its reason. */
+        /*
+           221 -> 223 [the same day, the same review's finding 9]: TWO more, both in
+           `PlanPurchaseIntent` and both about an intent a PERSON has answered --
+           `needingAPerson()`, the narrow predicate for which intents an acknowledgement may name,
+           and `acknowledge()`, the conditional `UPDATE ... WHERE acknowledged_at IS NULL`.
+
+           Neither names a `store_id` and neither could: `plan_purchase_intents` has no such column,
+           because a plan purchase is between the platform and a merchant's ACCOUNT rather than
+           inside one of their stores. The isolation that applies is the purchaser's, carried as
+           `user_id` on the row, and both statements identify the row by its primary key from the
+           operator's console -- never by anything a caller supplied.
+
+           What the acknowledgement is FOR is the point this census cannot see: it closes the only
+           remaining door through which the payment could be settled, which is why
+           `PlanPaymentReconciliationTest` drives the settlement refusing one as its own case rather
+           than trusting the reconciler's earlier refusal. */
+        /*
+           223 -> 225 the same day [the two independent reviews of that change]: `answerableById()`
+           (which REPLACED two statements with one, so the predicate a read uses is the predicate the
+           write carries -- the financial review measured an acknowledgement landing on a payment a
+           concurrent settlement had just granted), plus `reopen()`, `acknowledged()` and `byId()`,
+           which make a mistyped id correctable on the record and let the audit row describe the row
+           as it is rather than as a caller last saw it. Net +2 statements for +4 methods.
+
+           `byId()` is in the SERVICE and not in the console command that needs it, deliberately: the
+           first version wrote `DB::table('plan_purchase_intents')` in the command, which broke the
+           invariant recorded above -- every statement against this table belongs to the service that
+           owns it, so the table has exactly one class that queries it -- and put the table into the
+           per-table exposure map as a literal for the first time. */
+        /* 225 -> 227 [2026-11-25, GAP-221 / ANA-002]: the two statements in
+           `App\Support\Reports\TopSellersByOrderCount`, which replaced `ReportController::
+           top_product()`'s `SUBSTRING_INDEX` join against a generated 1..102 series -- the reason
+           that screen answered HTTP 500 under the whole Feature suite and had no executable
+           evidence at all. BOTH CARRY AN EXPLICIT `store_id` PREDICATE, read at :137 and :163 when
+           re-pointing this count rather than assumed: `DB::table('products')->where('store_id',
+           $storeId)` resolves every product the orders name in one query, and
+           `DB::table($table)->where('store_id', $storeId)` resolves the dimension LABELS, where
+           `$table` is `categories` or `product_brands` chosen by the caller, never by request input.
+           So the unscoped halves of every table below are unchanged, which is the assertion that
+           matters. `DB::table()` and not Eloquent is deliberate and the class says why: `Product`
+           registers `StoreScope` but is ABSENT from `scoped_models`, so the scope would add no
+           predicate anyway, and 79 of the 95 models are `Cachable`. */
+        /* 227 -> 228 [GAP-140]: `OrderRefundController::markRefundedLinesRestored()` re-reads
+           `orders.product_json` RAW inside its stock transaction. Raw deliberately and for two
+           stated reasons -- `Order` is `Cachable`, so an Eloquent read can serve the pre-write row,
+           and the write then goes back THROUGH the model so the cache is flushed. It carries an
+           explicit `where('store_id', $order->store_id)` read at the call site when re-pointing
+           this count, and that `$order` was itself selected on `getCurrentStore()`, so the
+           predicate is session-derived rather than caller-supplied. */
+        /* 228 -> 229 [GAP-140 / P4-F086]: `App\Services\RefundPolicy::allows()`, the ONE place the
+           store's refund-policy toggles are read server-side. Raw deliberately and for two stated
+           reasons -- `OrderRefundSetting` is `Cachable`, so an Eloquent read can serve a row from
+           before the merchant's own save, and `order_refund_settings` is ABSENT from
+           `config/tenancy.php`'s `scoped_models`, so there is no global scope to bypass in the
+           first place (the model carries no `BelongsToStore` either; both read when re-pointing
+           this count, not assumed). It carries an explicit `where('store_id', $storeId)`, and that
+           `$storeId` is `getCurrentStore()` at the restock door and `getStore($slug)->id` -- the
+           ROUTE's store -- at the storefront door, so the predicate is session- or route-derived
+           and never caller-supplied. */
+        /* 229 -> 230 [GAP-278 / P01-B2]: `OrderCurrencyStamp::configuredSymbolFor()` reads a NAMED
+           store's `defult_currancy_symbol` then `currency_symbol` with an explicit
+           `where('store_id', $storeId)` and `orderByDesc('id')`. It is the exact twin of
+           `configuredCodeFor()` four entries down the `settings` note below, added for the same
+           measured reason: `Utility::GetValueByName()` falls through on a miss to
+           `Utility::Setting()`, which IGNORES its store-id argument whenever `Auth::check()` is
+           true and reads the VIEWER's store -- so a store with no symbol row served the NEIGHBOUR
+           merchant's currency symbol to a viewer holding that neighbour's panel session. The
+           predicate was read at the method itself when re-pointing this count, not assumed, and
+           the store id is a `declare(int)` parameter the two callers fill from
+           `getStore($slug)->id` -- route-derived, never request input. `DB::table()` rather than
+           Eloquent deliberately: `Setting` is `Cachable`, and the whole point is to NOT route
+           through the helper whose fall-through is the defect. The unscoped half of `settings`
+           below is unchanged at 5, which is the assertion that matters. */
+        /* 228 -> 230 [2026-11-26, ORD-008 / GAP-185]: `App\Support\Orders\PackingSlip` reads
+           `products.product_code` and `product_variants.sku` for the order's own line items, to put
+           a barcode on the picking and packing list the master plan's 04-C clause asks for. Raw and
+           not Eloquent for the reason the class above gives and one more of its own: `product_code`
+           is added by `packages/workdo/ProductBarCode`'s migration, so it does not exist on an
+           installation that has never enabled the module and the read sits behind
+           `Schema::hasColumn()`. BOTH CARRY AN EXPLICIT `store_id` PREDICATE against the ORDER's
+           store -- not the viewer's, because the operator legitimately opens another store's order --
+           and the variant one is `store_id = that store OR store_id IS NULL`, because
+           `product_variants.store_id` is nullable (measured) and blanking a legacy row's SKU would
+           be a regression. The unscoped halves of every table below are therefore unchanged, which
+           is the assertion that matters; `product_variants` arrives with an unscoped half of 0, and
+           it arrives scoped BECAUSE THIS CENSUS REFUSED the first version of that read. */
+        /* 232 -> 247 in app/ [2026-11-26, OPS-001]: the fifteen raw statements of
+           `app/Services/SaasOperationsProbe.php`. `packages` is untouched. Every one names its
+           table as a quoted LITERAL, so all fifteen are attributable in the per-table map below
+           rather than joining the unattributable remainder -- which is half of why the probe is
+           written that way, the other half being that a table identifier is interpolated into the
+           SQL rather than bound and so must not come from configuration. The argument for why
+           thirteen of them carry no `store_id` is beside the unscoped total further down. */
+        /* 247 -> 253 on 2026-11-26 [THE INTEGRATION RECONCILIATION]. SIX statements from THREE
+           branches, and they are listed per file because a single number here would hide that two
+           of the three were never declared on their own branch at all. MEASURED at each branch
+           tip, with this test's own scanner: `ws/p4-price` measures 233 and asserts 232;
+           `ws/p6-market` measures 234 and asserts 232. Both were already red on this census before
+           any merge touched them -- so "the merge discarded a declaration" is only the story for
+           `ws/p4-ret` (which measures and asserts 235) and `ws/p6-ops` (247). For the other two the
+           declaration was never written, and a reconciliation that had only composed the two sides
+           of the conflict would still have been short by three.
+
+             +3  `app/Services/ReturnInspection.php` [RET-002, `ws/p4-ret`]. All three name
+                 `store_id` as a PREDICATE (or, for the `upsert()`, as a key column and a conflict
+                 target), every caller derives it from the authenticated principal or from an order
+                 a policy has already authorised, and the whole of the +3 therefore lands in
+                 `$scoped` in `ServiceLayerRawQueryInventoryTest` with the store-less count
+                 unchanged. The table is `order_return_inspections`, named through a class constant,
+                 so this per-table map cannot key on it; the service census classifies it instead.
+
+             +2  `app/Support/Modules/ModuleTrust.php` [MARKET-004, `ws/p6-market`].
+                 `ModuleTrust::mayExecute()` reads and `ModuleTrust::recordUpload()` writes
+                 `module_review_records` on the pair `(subject_type, subject)`. THE TABLE HAS NO
+                 `store_id` COLUMN and could not: the subject is a package extracted into
+                 `packages/workdo/<name>`, one directory shared by every tenant, so "may this
+                 package's code run" has no per-store answer. Named through `self::TABLE`, so it
+                 joins the unattributable remainder rather than the per-table map below.
+
+             +1  `app/Services/Commerce/PriceExplanation.php` [PRICE-006, `ws/p4-price`]. The
+                 `wholesale_products` tier read, UNSCOPED ON PURPOSE -- the new row in the per-table
+                 map below carries the argument, and it is the only one of the six that reaches that
+                 map's unscoped total at all. */
+/* 278 -> 281 on 2026-11-29 [`ORD-008`]. THREE statements, all in
+           `app/Services/OrderFulfilment.php`: the stage read, the `upsert()` and the `delete()`.
+           Every one names `store_id` as a PREDICATE (or, for the `upsert()`, as a
+           key column and a conflict target), and every store id arrives from an order a policy has
+           already authorised -- never from request input -- so the whole of the +3 lands in
+           `$scoped` in `ServiceLayerRawQueryInventoryTest` with the store-less count unchanged at
+           51. The table is `order_fulfilment_stages`, named through a class constant exactly as
+           `order_return_inspections` is, so this per-table map cannot key on it and the service
+           census classifies it instead. */
+/* 281 -> 282 on 2026-11-30 [`P04-P4-02` hardening]: ONE new raw entry point, the
+           `store_id`-predicated `lockForUpdate()` added to `WarehouseInventory::updateWarehouse()`
+           to serialise two concurrent default-warehouse promotions within one store.
+           `createWarehouse()`'s existence read moved inside its own transaction in the same change
+           and is net zero. NOTE FOR THE NEXT INTEGRATOR: this number moved on a MERGE and neither
+           branch could have predicted it -- `ORD-008` declared 281 without `J48` in the tree and
+           `J48` declared 278 without `ORD-008`; the integrated tree reads 282. Run it, do not add
+           the two diffs. */
+/*  +1  `app/Services/OrderFinancialService.php` [`J20` / `GAP-257`, `ws/p7-money`]. The
+                locked transaction's read of the ORDER a financial row belongs to, which the owner's
+                "terminal for credit, pay what it is now worth" ruling needs before it may credit a
+                wallet. **It names `store_id`, taken from the financial row the method was already
+                given, so the `orders` row in the per-table map below moves 11 -> 12 while that
+                row's UNSCOPED count is UNCHANGED at 1.** That split is the evidence; this total
+                would have moved either way. */
+                                /* 282 -> 283 on 2026-11-30 [`J39`/`J20`]: one more raw entry point, whose `store_id`
+           comes from the ORDER'S FINANCIAL ROW and never from a caller. THREE successive merges
+           moved this number and no two of them could see each other -- 278 at the candidate, 281
+           after ORD-008, 282 after J48 (that one the integrator's own lockForUpdate), 283 now.
+           Measured on the integrated tree every time; never added up from the branches. */
+        /* 283 -> 285 on 2026-11-30 [`J30` / `P06-SUPPORT`]: the two `DB::table('audit_logs')`
+           reads in the `support:access-gap` console command. THIS RATCHET WAS ALREADY RED BEFORE
+           THE FIVE MERGES THAT FOLLOWED IT, and that is worth recording because it says what the
+           gate did and did not cover: the two sites arrived with the `ws/p9-kyc` merge
+           (998fa4a71), the gate run after that merge covered Unit and Contract only, and the
+           Feature suite was not re-run until the next integration milestone. Verified by running
+           these two censuses at 355e932a6 -- the commit BEFORE the five later merges -- where the
+           same 6 cases fail. So the merges did not introduce it and the gap was in the gating,
+           not in the code. */
+        /* 285 -> 286 on 2026-12-01 [`J39`-b, `wk/money`]: ONE new raw entry point, the
+           `store_id`-predicated `DB::table('store_order_financials')` read in
+           `RefundIntegrityService::amountActuallyPaid()`. `packages` is untouched. The per-table
+           map below moves 17 -> 18 with its UNSCOPED half UNCHANGED at 5, and
+           `ServiceLayerRawQueryInventoryTest` moves 112 -> 113 with `$scoped` 61 -> 62 and
+           `$storeLess` unchanged at 51 -- three censuses agreeing that the delta is scoped, which
+           is more than any one of them says alone. MEASURED ON THE MERGED TREE and not added up
+           from the branches, as every earlier note on this number warns: this one moved on a merge
+           too, and the dev branch's own figure could not have predicted it. */
+        /* 286 -> 280 on 2026-12-01: SIX raw entry points REMOVED from `app/Models/Utility.php`,
+           and NOT by this workstream. `e0133187d` ("A clean database could not be seeded on the
+           documented dev path") replaced all six
+           `DB::statement('SET FOREIGN_KEY_CHECKS=0/1;')` calls in `Utility::country_insert()`,
+           `state_insert()` and `city_insert()` with `\Schema::disableForeignKeyConstraints()` /
+           `::enableForeignKeyConstraints()`, because SQLite -- which CLAUDE.md names as the dev and
+           test database -- rejects that statement as a syntax error and `migrate:fresh --seed`
+           aborted on it. Laravel 11's `MySqlGrammar` emits the same string verbatim, so MySQL
+           receives byte-identical SQL.
+           MEASURED, not inferred: `Utility.php` read 7 entry points at `e0133187d^` and reads
+           1 now (`:953`, `Utility::cookies()`), and that is the whole delta -- `packages` is
+           untouched. This is "A REMOVED one probably means a raw query became Eloquent, which is
+           an improvement worth recording here", with the amendment that it became SCHEMA rather
+           than Eloquent: a DDL call touches no model and no row, so it is not a scope bypass in
+           this inventory's sense at all.
+           THE RATCHET WAS LEFT RED BY THAT COMMIT and found by a workstream running it because it
+           had edited `routes/web.php`. `ResidualTenancyExposureTest` carried the same six sites as
+           exact `path:line` rows and was red for the same reason; both are discharged together.
+           CLAUDE.md §6b warns that an edit ABOVE a line-keyed inventory breaks it -- the sharper
+           half is that a REMOVAL breaks it too, and a removal reads as a tidy-up rather than as a
+           census edit.
+           280 -> 287 on 2026-12-01 [OPS-001 / `GAP-368`, `wk/saas6`]: SEVEN more entry points in
+           `app`, and **ONLY SIX OF THEM BELONG TO THAT SLICE** -- this ratchet was ALREADY RED on
+           the dev tip `ecc2e8498`. Measured rather than inferred: `app/Services` reads 114
+           non-recursively at `ecc2e8498` against the 113 its own census declares, and a per-file
+           diff against `c1f89f459` (the commit that set 113) locates the one statement --
+           `GatewayReference.php` 4 -> 5, arriving with the money lane's merge `0fbb04754`. It
+           carries `where('store_id', ...)` like the other four in that class, so the per-table
+           entry for `payment_gateway_references` moves in its SCOPED half only and this total is
+           the only place the arrival shows. That is the quietest version of CLAUDE.md's "a merge
+           can undo a sweep": an undeclared statement that is CORRECTLY SCOPED gives a reviewer of
+           the merging branch no reason to open this file.
+           The six that are the slice's are `platform_integration_failures` -- one writer in
+           `PlatformIntegrationFailureLog::record()` and five readers in
+           `SaasOperationsProbe::integrationFailures()`. The table declares no `store_id` column at
+           all (the subject is a third-party integration, which has no tenant), so all six are in
+           the rawly-unscoped set BY DESIGN and each is declared with its reason in
+           `ServiceLayerRawQueryInventoryTest::STORE_LESS_BY_DESIGN`. */
+        /* 280 -> 281 on 2026-12-01 [`wk/money`, MEASURED ON THE MERGED TREE]: ONE new raw entry
+           point, `GatewayReference::recorded()`'s read of `order_gateway_references`. It carries
+           `->where('store_id', (int) $storeId)` at the call site, plus `gateway` and `reference`,
+           so it is SCOPED and lands nowhere near the store-less half.
+           WHERE THAT STORE ID COMES FROM IS THE WHOLE QUESTION, and it is not request input: the
+           only caller is `GuardsGatewayReturn::claimGatewayReturnDurably()`, which takes it from
+           `$state['store_id']` where `$state` is `Session::get(...)` -- the server-side checkout
+           state the store itself wrote at initiation. CLAUDE.md's rule is that a predicate built
+           from caller-supplied input (`$request->store_id`) is not a tenant check at all, having
+           produced four separate defects; a session value the server wrote is.
+           `ServiceLayerRawQueryInventoryTest` moves 113 -> 114 with `$storeLess` UNCHANGED at 51,
+           so two censuses agree the delta is scoped -- which is more than either says alone.
+           MEASURED ON THE MERGED TREE and not added up from the branches: it moved on the merge of
+           `0fbb04754`, and neither branch's own figure predicted it. */
+        $this->assertSame(['app' => 287, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -462,9 +956,9 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // is deliberate rather than drift: the table carries no store_id column at all, so
         // there is nothing to scope by. Each one is declared with its reason and the isolation
         // is per-purchaser. See the note on the per-directory assertion above.
-        // 215 -> 219 [2026-11-01]: the same four sites as the per-directory assertion above
+        // 215 -> 224 [2026-11-01]: the same four sites as the per-directory assertion above
         // (174 + 45). Stated here as well because this sum is what a reader quotes.
-        // 219 -> 221 [2026-11-10, P0]: the two UserDeletionSafety entry points (176 + 45). The
+        // 224 -> 221 [2026-11-10, P0]: the two UserDeletionSafety entry points (176 + 45). The
         // UNSCOPED sum moves again, and for the second time it is deliberate: a `store_id`
         // predicate on a guard that counts a user's dependants before a hard delete would hide
         // dependants rather than hide rows, and the thing it would hide is a store or a wallet
@@ -472,7 +966,110 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // ServiceLayerRawQueryInventoryTest::STORE_LESS_BY_DESIGN; see the per-directory note.
         // 221 -> 222 [2026-11-11, P1-SEC-61]: the logSlugCollision twin lookup (177 + 45). It
         // carries a `store_id` predicate, so the UNSCOPED sum below does not move.
-        $this->assertSame(222, array_sum($perDir));
+        // 221, DOWN FROM 222: one raw theme_customizes WRITE removed by P3-M3-C. See the
+        // per-directory note above.
+        // 221 -> 223 [P3-M3-E]: ThemeSchemaGuard's two information_schema reads. Classified in full
+        // in the per-directory note above -- schema introspection on tables that HAVE no store_id,
+        // parameterised on a literal table name, reachable only from the console, and able to
+        // produce exactly one outcome: a RuntimeException that stops the migration.
+        /* 223 -> 225: the same two P4 sites counted in the per-directory assertion above. */
+        /* 225 -> 227 [P4-F124]: OrderEntitlementReversal's two `store_order_financials`
+           statements, both naming `store_id`. Classified in full in the per-directory note. */
+        /* 227 -> 228 [P4-F128]: ONE statement, in
+           StoreFinanceController::updateFinancialPaymentStatus. It reads the ORDER's own
+           payment_status into the new audit row, so the divergence that adjustment creates is
+           visible from the audit trail at the moment it is created. It names `store_id`, so the
+           unscoped total does not move -- and that is not a coincidence: the first draft read the
+           order by id alone, THIS INVENTORY FLAGGED IT, and the scope was added in response. The
+           reasoning is in the handler, beside the query. */
+        /* 228 -> 229 [P4-F128, after review]: the entitlement-state re-read in the same handler,
+           replacing a recorded value that was the REQUEST rather than the RESULT. Scoped. */
+        /* 229 -> 233 [P5-2]: the four `App\Support\Metrics\Metric` table accessors, every one
+           of them scoped. See the note on the per-directory assertion above. */
+        /* 233 -> 235 [P5-10]: the two `store_order_financials` coverage counts in
+           StoreFinanceController::index(), both naming `store_id`, so the UNSCOPED totals do not
+           move. They exist to qualify the per-order `Profit` column with how many of its rows
+           report a margin the data cannot support. Classified in full on the per-table row. */
+        /* 235 -> 236 [P5-16]: `LedgerCoverage::forStore()`, which names `store_id`; the unscoped totals
+           do not move. See the note on the per-directory figure above. */
+        /* 236 -> 237 [P1-SEC-67b]: the `users.type` probe in StoreScope (see the per-directory note); it names no `store_id`, so it is also +1 unscoped. */
+        /* 237 -> 238 [P5-5]: `CouponRedemptionCoverage::forStore()`, which names `store_id`; the unscoped
+           totals do not move. See the note on the per-directory figure above. */
+        /* 238 -> 239 [GAP-222]: the one new `store_wallets` SELECT in `WalletEntitlementFigure::siblings()`. */
+        /* 239 -> 240 [MKT-007]: `RecoveryCandidates::payments()`. This line of the trail was never written
+           when that site landed -- the per-directory note above (194 -> 195) records it, and the figure
+           here had already moved to 240. Added so the trail reaches the number it sits above. */
+        /* 240 -> 239 [P05-19]: the operator dashboard's whole-table read of the visit log, REMOVED. See
+           the per-directory note above (195 -> 194). */
+        /* 239 -> 243 [P1-SEC-69 b and c]: the four sites recorded in the per-directory note above. */
+        /* 243 -> 242 [P1-SEC-69 c after review]: the one site removed in the note above. */
+        /* 242 -> 243 [2026-11-22, P1-SEC-86]: CampaignsCostOwnershipGuard, per the note above. */
+        /* 243 -> 245 [2026-11-23, GAP-156]: the two `CustomerMoneyFigures` sites, per the note
+           above the per-directory assertion. Both carry a `store_id` predicate. */
+        /* 245 -> 246 [ANA-TOP]: the one `primaryCurrency()` site above. */
+        /* 246 -> 245 [ANA-TOP part 3]: that site removed -- it read through `OrderCurrencyStamp`.
+           245 -> 246 [part 3 after review]: and back, as a raw scoped read inside
+           `OrderCurrencyStamp` itself, for the reason the per-directory note gives.
+           246 -> 247 [ANA-TOP part 4]: the one `DimensionPeriodRevenue` products read.
+           247 -> 249 [2026-11-25, #204]: the two `PlanPurchaseIntent` reconciliation reads noted
+           on the per-directory assertion above (204 + 45). The UNSCOPED sum moves with them, on
+           purpose and for the stated reason: the table has no `store_id` to scope by.
+           249 -> 262 [the same change]: the thirteen `ModulePaymentLedger` sites (217 + 45).
+           262 -> 266 [the review of the same change]: the four above (221 + 45).
+           266 -> 268 [the same review's finding 9]: `needingAPerson()` and `acknowledge()`
+           (223 + 45).
+           268 -> 270 [the two reviews of that change]: the four acknowledgement methods above,
+           net +2 (225 + 45).
+           272 -> 273 [GAP-140]: the refund door's in-transaction `product_json` re-read
+           (228 + 45).
+           273 -> 274 [GAP-140 / P4-F086]: `RefundPolicy::allows()`, the one server-side read of the
+           store's refund-policy toggles (229 + 45). Scoped, so the UNSCOPED sums do not move.
+           274 -> 275 [GAP-278 / P01-B2]: `OrderCurrencyStamp::configuredSymbolFor()`, the scoped
+           symbol reader (229 + 45). Its `store_id` predicate was read at the method rather than
+           assumed, and the `settings` row below holds its unscoped half at 5.
+           275 -> 277 [2026-11-26, ORD-008 / GAP-185]: `PackingSlip`'s two reads (232 + 45); the
+           note above the per-directory assertion carries the reasoning and the predicates. */
+        /* 277 -> 292 [2026-11-26, OPS-001]: the same fifteen counted above (247 + 45). */
+        /* 298 -> 323 [2026-11-27, P04-P4-02 / INV-001 / INV-007]: all NINETEEN of
+           `app/Services/WarehouseInventory.php`'s statements. EVERY ONE NAMES `store_id` at the
+           call site -- `ServiceLayerRawQueryInventoryTest` carries the split (scoped 37 -> 56,
+           store-less UNCHANGED at 51), which is the assertion that matters. Only TWO of the
+           nineteen reach the per-table map below (`products` and `product_variants`, the two
+           halves of `totalFor()`); the other seventeen name `warehouses` and
+           `product_warehouse_stock` through class constants and join the unattributable
+           remainder, exactly as `ReturnInspection`'s three and `ModuleTrust`'s two already do
+           -- see the note at the per-table sum. */
+        /* 292 -> 298 [2026-11-26, the integration reconciliation]: the same six counted above
+           (253 + 45), from `ws/p4-ret`, `ws/p6-market` and `ws/p4-price`. Nothing in `packages/`
+           moved, which is itself worth recording -- all six are first-party. */
+/* 323 -> 326 [2026-11-29, `ORD-008`]: the same three counted above, all in
+           `app/Services/OrderFulfilment.php`. Nothing in `packages/` moved. */
+/* 326 -> 327 [2026-11-30, `P04-P4-02` hardening]: the one counted above, the
+           `store_id`-predicated `lockForUpdate()` in `WarehouseInventory::updateWarehouse()`. */
+/* 323 -> 324 [2026-11-29, `J20` / `GAP-257`]: the one `OrderFinancialService` statement
+           counted above. First-party, and it names `store_id`. */
+                /* 328 -> 330 [2026-11-30, `J30`]: the two `audit_logs` reads counted above. */
+        /* 330 -> 331 [2026-12-01, `J39`-b]: the one `store_order_financials` read counted above,
+           first-party and `store_id`-predicated from the order's own row. */
+        /* 331 -> 325 [2026-12-01]: the SIX `SET FOREIGN_KEY_CHECKS` statements removed from
+           `app/Models/Utility.php` by `e0133187d`, counted in the per-directory note above. This
+           is the same delta read through the other total, which is why both move together; a
+           disagreement between them would mean the enumeration itself had changed. */
+        /* 325 -> 326 [2026-12-01, `wk/money`]: the one `order_gateway_references` read counted in
+           the per-directory note above -- `GatewayReference::recorded()`, first-party and
+           `store_id`-predicated from the server-written checkout session state. This is the same
+           delta read through the other total, which is why both move together. */
+        /* 326 -> 332 [2026-12-01, OPS-001 / `GAP-368`]: the SIX new `app` entry points read
+           through the other total, which is the same delta and moves for the same reason -- all six
+           the integration-failure record's. **COMPOSED ON THE MERGE, NOT TAKEN FROM ONE SIDE:** this
+           lane asserted 332 against a base of 325 (reading the `GatewayReference` statement as its
+           own seventh, because that statement was undeclared on the dev tip and this lane had just
+           declared it), and the money lane asserted 326 against the same 325 for that one
+           statement. The two deltas are the same statement counted once each, so the integrated
+           figure is 332 either way -- and it is asserted here because it was MEASURED on the merged
+           tree, which is the only thing CLAUDE.md permits when two figure-moving branches meet. The
+           argument for each site is in the per-directory note above. */
+        $this->assertSame(332, array_sum($perDir));
     }
 
     /**
@@ -499,6 +1096,40 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             // would refuse a bid the page invited. `product_id` is globally unique, since `Product`
             // carries no scope at all, so keying on it does identify one store's product.
             'auction_product_bids' => [1, 1],
+            // J30 (2026-11-30): `audit_logs`'s two sites are both inside the `support:access-gap`
+            // console command and both unscoped BY DESIGN -- a `store_id` predicate would drop the
+            // null-attributed operator rows the report exists to count. The full reasoning is in
+            // the tenant-discriminated list below, where the console-only property it rests on is
+            // ASSERTED rather than written down.
+            'audit_logs' => [2, 2],
+            /* ---------------------------------------------------------------------------------
+               OPS-001 (2026-11-26): FOUR NEW TABLES, every one of the framework's own, and every
+               one unscoped BECAUSE IT HAS NO `store_id` COLUMN TO SCOPE BY.
+
+               `jobs`, `failed_jobs` (`0001_01_01_000002_create_jobs_table.php` and
+               `2019_08_19_000000_create_failed_jobs_table.php`), `cache` and `sessions` are
+               Laravel's own tables. There is no predicate available here to omit, and there could
+               not be: the queue is ONE shared queue, and a depth counted per store would not be a
+               queue depth. `SaasOperationsProbe` is the only reader, through
+               `SaasPlatformOperations` and `SuperAdminOperationsController`, gated by
+               `PlatformOperatorOnly` on the route and by the same test again inside the handler.
+
+               EVERY SITE IS A COUNT, A MIN, A MAX OR A DISTINCT LIST OF QUEUE NAMES. None returns
+               a row of anybody's data, and the handler reads nothing from the request at all --
+               `PlatformOperationsScreenTest::test_a_query_string_changes_nothing` asserts the
+               absence rather than leaving it to be read off the code. Each of the thirteen
+               store-less statements is declared with its own reason in
+               `ServiceLayerRawQueryInventoryTest::STORE_LESS_BY_DESIGN`.
+
+               THE TABLE NAMES ARE LITERALS ON PURPOSE AND THIS CENSUS IS HALF THE REASON. All four
+               are also configuration keys (`DB_QUEUE_TABLE`, `queue.failed.table`,
+               `DB_CACHE_TABLE`, `SESSION_TABLE`), and the obvious reader is
+               `DB::table(config(...))` -- which this map cannot key on at all, so an unscoped site
+               written that way would raise nothing here. The probe compares the configured name
+               against the literal instead and WITHHOLDS the figure on a deployment that has
+               renamed the table, which is also the honest answer.
+               --------------------------------------------------------------------------------- */
+            'cache' => [1, 1],
             'campaigns' => [1, 1],
             // NEW WITH THE D13 REVIEW FOLLOW-UP, and store-AWARE: the child-category guard added to
             // Api\DashboardController::DeleteCategory, which the web twin has had since P1-INV-08. Raw because the
@@ -523,11 +1154,22 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             // unreachable behind CodCollectionService::isAvailable(). They are inventoried anyway:
             // the day the table lands is the day nobody re-reads this file.
             'cod_collection_events' => [2, 0],
+            // NEW WITH P1-SEC-86, and unscoped because THERE IS NOTHING TO SCOPE IT BY.
+            // `CampaignsCostOwnershipGuard` counts the `cost_setting` rows a POST body names
+            // against `created_by`, which is that table's whole discriminator: its migration
+            // declares id, min, max, price, created_by and timestamps and no `store_id`
+            // (packages/workdo/Campaigns/src/database/migrations/..._create_cost_setting_table.php).
+            // So the second number is 1 and must be -- a `store_id` predicate is not available,
+            // let alone omitted. What makes the read safe is the comparison that follows it: the
+            // count must equal the number of ids asked for, or the request is refused, and the
+            // tenant compared against is UserPolicy::merchantTenantRoot() rather than anything in
+            // the request. Classified per-site as 'comparison' in OwnedPathRawQueryInventoryTest.
+            'cost_setting' => [1, 1],
         // P1-SEC-04: ModuleAdministrativeRouteGuard::ownsCampaign (the row named by `id`; compared to the caller's tenant)
             'coupon_requests' => [3, 3],
             'coupons' => [2, 0],
             'currency' => [3, 3],
-            'customers' => [7, 3],   // 5 -> 6 with P1-SEC-04 ModuleStorefrontInputGuard::customerBelongsTo (it READS `store_id` as the value to compare); 6 -> 7 with the follow-up's sameShopperInStore, WITH a store_id predicate -- so the unscoped column does not move either time
+            'customers' => [9, 3],   // 5 -> 6 with P1-SEC-04 ModuleStorefrontInputGuard::customerBelongsTo (it READS `store_id` as the value to compare); 6 -> 7 with the follow-up's sameShopperInStore, WITH a store_id predicate -- so the unscoped column does not move either time; 7 -> 8 with P4-F132's ownership predicate in OrderController::store(), which is `where('id', ...)->where('store_id', $ssOrderStoreId)` -- the unscoped half does not move for that one either
             // NEW WITH P1-INV-20, and the only WRITE in this population.
             // LotteryMailTemplatePrerequisite inserts the authenticated merchant's own
             // `Lottery Win` / `Lottery Fail` / `Lottery Remainder` rows before a draw, because
@@ -549,9 +1191,15 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             // unique -- and the only `store_id` the listener could add to the predicate is the one
             // on the model being written, i.e. the untrusted side. The question it asks is "what
             // does THAT lottery charge", and the primary key answers it exactly.
+            'failed_jobs' => [5, 5],   // OPS-001, see the note above 'cache'.
             'helpdesk_tickets' => [1, 1], // P1-SEC-04: ModuleAdministrativeRouteGuard::ownsTicket
+            'jobs' => [3, 3],   // OPS-001, see the note above 'cache'.
             'lottery_settings' => [1, 1],
-            'migrations' => [1, 1],
+            /* MKT-005's append-only points ledger. One statement, in `LoyaltyLedger`, which
+         * opens with `where('store_id', …)`. RE-DECLARED FOUR TIMES: four successive
+         * merges each took one side of this file wholesale. */
+        'loyalty_point_transactions' => [1, 0],
+        'migrations' => [1, 1],
             // `notify_users` USED TO BE LISTED HERE AT [2, 1] AND HAS LEFT THIS POPULATION
             // ALTOGETHER: it now has no literal raw statement at all. P01-SEC-14 Work Package C
             // deleted both -- the aware read and the unscoped insert -- when
@@ -578,11 +1226,62 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             // carries `->where('store_id', $store)`. The customer predicate is applied in PHP on the
             // row it returns, for the engine reason recorded on the per-directory assertion above.
             'order_partial_payments' => [1, 0],
+            'order_refund_settings' => [1, 0],    // GAP-140 / P4-F086: RefundPolicy::allows() -- one site, and it carries an explicit store_id predicate, so the unscoped half is zero
             'order_refunds' => [2, 2],    // P1-ORD-12: OrderDocumentAccessGuard resolves a refund id to its order id; the ORDER's store is what is compared to the caller
             // 1 -> 3 [2026-11-01]: OrderReplacement's lockForUpdate re-read (E13 / D-15 condition 8) and
             // TopSellersByRevenue's line-revenue query (F242). **THE UNSCOPED HALF STAYS AT 0, which is the
             // assertion that matters** -- both new sites name `store_id` at the call site.
-            'orders' => [3, 0],
+            /*
+             * 3 -> 4, AND THE UNSCOPED HALF 0 -> 1, WHICH IS THE ASSERTION THAT MATTERS AND IS
+             * BEING CHANGED DELIBERATELY. P4-F131.
+             *
+             * `AppliesCartStockChanges::orderRowSurvived()` asks, from inside the D-13 stock
+             * compensation catch, whether the order row THIS REQUEST JUST INSERTED survived. Its
+             * argument is the handler's own `new Order()` and its predicate is
+             * `where('id', $order->getKey())` -- the primary key the database minted microseconds
+             * earlier, never a caller-supplied value.
+             *
+             * A `store_id` predicate would make it WORSE, not better. A primary key is globally
+             * unique, so there is no other tenant's row to reach; what a tenant predicate would
+             * add is a SECOND way for the probe to answer "gone" -- a null store_id, or one a
+             * rollback has already reverted -- and the gate reads "gone" as "give the stock back".
+             * That converts a mis-read tenant value into a stock restore behind a committed order,
+             * which is precisely the oversell this guard exists to prevent.
+             *
+             * `OwnedPathRawQueryInventoryTest` carries the same reasoning as a declaration that is
+             * asserted to still match the statement, so this number is not the only place it is
+             * written down.
+             */
+            // 5 raw entry points, 1 of them unscoped. The fifth was added by P4-F128:
+            // StoreFinanceController::updateFinancialPaymentStatus reads the order's own
+            // payment_status into its audit row, to record the divergence that adjustment
+            // creates. It is SCOPED by store_id -- the unscoped count stays at 1 -- because
+            // this inventory flagged the first draft, which read by id alone.
+            // 5 -> 6 [P5-2]: `Metric::orders()`, which applies `whereIn('orders.store_id', ...)`
+            // in the same expression that names the table, so the unscoped half stays at 1.
+            // 6 -> 7 [P5-16]: `LedgerCoverage::forStore()` -- `where('orders.store_id', $storeId)`, so the
+            // unscoped half stays at 1. See the matching note on the per-directory total above.
+            // 7 -> 8 [P5-5]: `CouponRedemptionCoverage::forStore()`, the same shape as LedgerCoverage for a
+            // different pair of tables -- `where('orders.store_id', $storeId)` in the same expression that
+            // names the table, so the unscoped half stays at 1. Its `leftJoin` reaches
+            // `order_coupon_details`, which HAS NO `store_id` column (measured; `CouponRedemption` records
+            // it), so that side cannot carry a predicate and the rows are reachable only through the
+            // scoped order -- stated here because this inventory exists to make exactly that visible.
+            // 8 -> 10 [GAP-156]: `CustomerMoneyFigures::hasDirectOrders()` and `::guestOrderIds()`.
+            // The UNSCOPED half does not move -- both write `orders.store_id` at the call site --
+            // and that is the column this row exists to ratchet.
+            // 10 -> 11 [GAP-140]: the refund door's in-transaction `product_json` re-read. The
+            // UNSCOPED half does not move -- it writes `orders.store_id` at the call site -- and
+            // that is the column this row exists to ratchet.
+            'orders' => [12, 1],
+            /* OPS-001: `otp_integrations` DOES carry a `store_id`, and both sites are deliberately
+               platform-wide: the figures are how many stores have configured an SMS or WhatsApp
+               provider and how many of those have it switched on, which is a statement about the
+               platform's integrations rather than about one merchant's. Both are counts. Raw and
+               not Eloquent for a reason worth keeping: `OtpIntegration::$casts` makes `api_secret`
+               `encrypted`, so a model read would decrypt every merchant's provider secret into the
+               request's memory to answer a count. */
+            'otp_integrations' => [2, 2],
             'owner_menu_items' => [1, 1],
             'owner_menu_settings' => [1, 1],
             'owner_menus' => [1, 1],
@@ -617,9 +1316,36 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             // remedy is, uniquely here, the defect. Verified on MySQL 8.0.46 by
             // tests/Support/Security/bin/verify-category-product-cascade-on-mysql.php (6 checks, 0 failures) and by
             // mutant B of the removal check. None of the three returns rows -- each is a COUNT read only to refuse.
-            'products' => [8, 3],     // 7 -> 8 total [2026-11-11, P1-SEC-61] with AuctionBidIdentityGuard::logSlugCollision()'s twin lookup, WITH a store_id predicate -- it asks whether the ROUTED store holds its own product under the colliding slug, so THE UNSCOPED HALF STAYS AT 3, which is again the assertion that matters. 1 -> 2 with P1-SEC-04 ModuleStorefrontInputGuard::productOfStoreOrAbsent, WITH a store_id predicate -- the product must be the slug store's own. 5 -> 6 total [2026-10-30, F207 / D-29.2] with ModuleResourceOwnershipGuard:523's existence check; THE UNSCOPED HALF STAYS AT 3, which is the assertion that matters -- the new site names `store_id`. 6 -> 7 [2026-11-01, F242] with TopSellersByRevenue:106's dimension lookup, AGAIN WITH a store_id predicate, so the unscoped half still does not move
-            'settings' => [17, 5],   // 16 -> 17 with P1-SEC-11 criterion 4's review follow-up (DocumentDirection::ownRow reads the ORDER store's SITE_RTL and invoice_logo rows, WITH a store_id predicate -- see the entry-point note above for why it cannot go through GetValueByName); 15 -> 16 with P1-SEC-11 (OrderController::shippinglabel reads the order store's five address rows, WITH a store_id predicate); earlier: 15 -> 16 with P1-SEC-27 (StoreSettingsAccess::storedRows, WITH a store_id predicate); 16 -> 15 and 9 -> 5 with P1-SEC-29 (HostClaims)
-            'shetabit_visits' => [16, 0],
+            /* CTRL-001's pilot membership. One statement in `FeatureControl::subject()`,
+         * carrying `where('store_id', $storeId)`; `decide()` has zero production callers. */
+            /* OPS-001 / `GAP-368` (2026-12-01): THE INTEGRATION-FAILURE RECORD, and the second
+               number being EQUAL to the first is the correct outcome rather than a regression.
+               Five readers in `SaasOperationsProbe::integrationFailures()`, none of them naming
+               `store_id`, because `platform_integration_failures` HAS NO SUCH COLUMN: the subject
+               is a third-party integration, which has no tenant, and the table is read only behind
+               `PlatformOperatorOnly`. It is deliberately absent from `config/tenancy.php`'s
+               `scoped_models` for the same reason the two `platform_incidents` tables are.
+               THE SIXTH STATEMENT IS THE WRITER AND IS NOT COUNTED HERE: `PlatformIntegration
+               FailureLog::record()` names the table through `self::TABLE`, which is not a literal
+               this per-table map can key on, so it lands in the per-directory total above instead.
+               The reader spells the literal precisely so that it CAN be keyed here --
+               `PlatformOperationsMeasurementTest` refuses a variable table name in the probe.
+               WHAT A ROW HOLDS, since the unscoped half is 5: a provider label, an exception
+               CLASS, a rail, a time, and a `user_id` on the plan rail only. No message, no
+               payload, no amount, no order and no customer -- the provider's message is
+               deliberately not stored, because it can carry a merchant's key. */
+        'platform_integration_failures' => [5, 5],
+        'platform_pilot_group_members' => [1, 0],
+        'product_variants' => [2, 0],   // 1 -> 2 [2026-11-27, P04-P4-02 / INV-001]: `WarehouseInventory::totalFor()` reads a variant's own `stock` -- the authoritative total the per-warehouse breakdown is derived from -- WITH a `store_id` predicate AND a `product_id` one, so THE UNSCOPED HALF STAYS AT 0, which is the assertion that matters. It is a READ of the figure, never a write: nothing in the warehouse dimension mutates a stock column. NEW [2026-11-26, ORD-008 / GAP-185]: `PackingSlip::variantSkus()` reads the SKU of every variant the order's own lines name, for the picking and packing list. THE UNSCOPED HALF IS 0 AND THAT IS THIS CENSUS'S DOING: the first version of that method carried no store predicate and argued for it (`product_variants.store_id` is nullable, so a plain filter blanks a legacy row's SKU), and this file put the table in the rawly-unscoped set. The argument was wrong, because `product_json` is written at checkout from the cart and S19 established a cart can carry a FOREIGN product id -- so an order's own recorded `variant_id` is not proof of ownership. The predicate is now `store_id = the ORDER's store OR store_id IS NULL`, the shape five other readers of a nullable store_id already use (`Cart`, `Tax`, `ShippingClassOwnership` and two gateway controllers), which refuses another tenant's variant and keeps the legacy rows. Pinned both ways by `PackingSlipTest::test_the_variant_sku_read_does_not_cross_tenants`.
+            'products' => [13, 3],    // 12 -> 13 [2026-11-27, P04-P4-02 / INV-001]: the `products.product_stock` half of `WarehouseInventory::totalFor()`, WITH a `store_id` predicate, so THE UNSCOPED HALF STAYS AT 3 -- which is the assertion that matters. A READ only. `products.product_stock` remains the single authoritative sellable total and the warehouse dimension derives its default warehouse's figure from it rather than storing a second one (ARCH-002). 11 -> 12 [2026-11-26, ORD-008 / GAP-185]: `PackingSlip::productCodes()` reads `products.product_code` (the ProductBarCode module's column, behind `Schema::hasColumn`) for the order's own line items, WITH a `store_id` predicate against the ORDER's store, so THE UNSCOPED HALF STAYS AT 3 -- which is the assertion that matters. 10 -> 11 [2026-11-25, GAP-221 / ANA-002]: `TopSellersByOrderCount:136`'s dimension-by-product lookup, WITH a `store_id` predicate at :137, so THE UNSCOPED HALF STAYS AT 3 -- which is the assertion that matters. Only ONE of that class's two statements lands here: the other names its table through a `$table` VARIABLE (`categories` or `product_brands`), so it is not a literal this per-table map can key on, and it is counted in the per-directory total above instead. It too carries a `store_id` predicate. 9 -> 10 [2026-11-23, ANA-TOP part 4]: `DimensionPeriodRevenue::forOrders()` resolves every product the orders name in ONE query WITH a store_id predicate, replacing a `Product::find()` per ORDER LINE in eight report branches. That `find()` is why a line naming another tenant's product was attributed by the FOREIGN catalogue's category_id/brand_id -- `Product` registers no StoreScope and is absent from scoped_models. THE UNSCOPED HALF STAYS AT 3. 10 -> 9 [2026-11-22, P1-SEC-69 c after review]: the guard's two ownership limbs became one `exists()` when the product rule became "one canonical id" -- see the per-directory note above. The unscoped half is unchanged at 3, as it was when they arrived. 8 -> 10 total [2026-11-22, P1-SEC-69 c] with CampaignIntentOwnershipGuard's two ownership limbs over the product ids a campaign names. BOTH carry a `store_id` comparison -- built from the store the caller was just authorised for, never from request input -- so THE UNSCOPED HALF STAYS AT 3, which is the assertion that matters. 7 -> 8 total [2026-11-11, P1-SEC-61] with AuctionBidIdentityGuard::logSlugCollision()'s twin lookup, WITH a store_id predicate -- it asks whether the ROUTED store holds its own product under the colliding slug, so THE UNSCOPED HALF STAYS AT 3, which is again the assertion that matters. 1 -> 2 with P1-SEC-04 ModuleStorefrontInputGuard::productOfStoreOrAbsent, WITH a store_id predicate -- the product must be the slug store's own. 5 -> 6 total [2026-10-30, F207 / D-29.2] with ModuleResourceOwnershipGuard:523's existence check; THE UNSCOPED HALF STAYS AT 3, which is the assertion that matters -- the new site names `store_id`. 6 -> 7 [2026-11-01, F242] with TopSellersByRevenue:106's dimension lookup, AGAIN WITH a store_id predicate, so the unscoped half still does not move
+            /* OPS-001: `sessions`, the row count of the database-backed session store. Not a count
+               of people signed in -- a row survives until the framework's own sweep removes it. It
+               is here because a sessions table that stops growing is a session store that stopped
+               accepting writes, which signs every principal on the platform out. */
+            'sessions' => [1, 1],
+            'settings' => [22, 6],   /* 19 -> 22 AND THE UNSCOPED HALF 5 -> 6 [2026-11-26, OPS-001]: the platform-wide gateway-enablement reader on `/platform/operations`. THREE statements, and the split is the thing to read: TWO carry `store_id` (they `select('name', 'store_id')`, so the string is present and this census counts them as aware -- but they SELECT the column, they do not PREDICATE on it, and they are as platform-wide as the third; the column is selected precisely so the per-store figures can be computed in PHP, which is what the screen shows). The THIRD names it nowhere and is the +1: it counts on/off rows holding a value that is neither `on` nor `off`, a disagreement between the settings WRITER (which stores only those two literals) and most of the product's READERS (which test the row for emptiness and read anything else as switched ON). NONE of the three selects a `value` -- `on`, `off` and the emptiness test are literals in the PREDICATE -- so no credential is read to produce any of it, and `PlatformOperationsMeasurementTest` asserts that against the SQL actually issued rather than against the source. Declared with their reasons in ServiceLayerRawQueryInventoryTest::STORE_LESS_BY_DESIGN. */
+            // 18 -> 19 [GAP-278 / P01-B2]: `OrderCurrencyStamp::configuredSymbolFor()` -- the SYMBOL twin of `configuredCodeFor()` below, same shape and same reason. It reads a NAMED store's `defult_currancy_symbol` then `currency_symbol` with an explicit `store_id` predicate and `orderByDesc('id')` (readers serve the newest duplicate; `settings` has no unique index). Raw and not `GetValueByName` because that helper falls through on a miss to `Utility::Setting()`, which ignores its store id when Auth::check() is true and reads the VIEWER's store -- measured at the checkout: a store with no symbol row served the NEIGHBOUR merchant's symbol to a viewer holding that neighbour's panel session. `symbolFor()` is deliberately NOT routed through it, because five ORDER writers stamp `orders.currency_symbol` from that method. The UNSCOPED half holds at 5. 17 -> 18 [ANA-TOP part 3 AFTER REVIEW]: `OrderCurrencyStamp::configuredCodeFor()` reads a NAMED store's `defult_currancy` then `currency` with an explicit store_id predicate and `orderByDesc('id')` (readers serve the newest duplicate). Raw and not `GetValueByName` for the measured reason the DocumentDirection::ownRow entry below gives -- that helper falls through to `Utility::Setting()`, which ignores its store id when Auth::check() is true and reads the VIEWER's store. The UNSCOPED half holds at 5. 18 -> 17 [ANA-TOP part 3]: the earlier site REMOVED -- `primaryCurrency()` reads through `OrderCurrencyStamp::configuredCodeFor($storeId)`, whose own `Utility::GetValueByName()` carries the `store_id` predicate, so the scoping moved rather than went away and the unscoped half still holds at 5. 17 -> 18 [ANA-TOP]: TopSellersByRevenue::primaryCurrency() read this store's `defult_currancy` with a raw query, WITH a store_id predicate. Its note said the alternative was "a helper that resolves `getCurrentStore()` -- the bug GAP-156 fixed on the customer timeline"; that is only true of a helper called WITHOUT a store id, and passing the reported store's id is the difference. 16 -> 17 with P1-SEC-11 criterion 4's review follow-up (DocumentDirection::ownRow reads the ORDER store's SITE_RTL and invoice_logo rows, WITH a store_id predicate -- see the entry-point note above for why it cannot go through GetValueByName); 15 -> 16 with P1-SEC-11 (OrderController::shippinglabel reads the order store's five address rows, WITH a store_id predicate); earlier: 15 -> 16 with P1-SEC-27 (StoreSettingsAccess::storedRows, WITH a store_id predicate); 16 -> 15 and 9 -> 5 with P1-SEC-29 (HostClaims)
+            'shetabit_visits' => [15, 0],   // 16 -> 15 [P05-19]: the operator dashboard's whole-table read is gone (see the entry-point note). It was counted "aware" here while filtering nothing -- LIMIT 1, in the flesh.
             'side_menus_option' => [28, 0],
             'store_devices' => [2, 1],
             // 7 -> 10 AND 3 -> 5 ON 2026-11-02, and NOTHING IN app/ MOVED. This is the scanner's
@@ -633,7 +1359,50 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             // So the census was under-reporting this money table by exactly the two sites that
             // matter. Found by independent review of the wave-4 change, which re-derived the
             // number instead of accepting it.
-            'store_order_financials' => [10, 5],
+            // 10 -> 12 on 2026-11-16 [P4-F124], AND THE UNSCOPED HALF STAYS AT 5.
+            // `App\Services\OrderEntitlementReversal` adds the locked read of the order's
+            // financial row and the status update that records the reversal of entitlement.
+            // BOTH NAME `store_id`, which is the whole point of this row's second number: the
+            // table gained two statements and gained no new cross-tenant exposure.
+            //
+            // The UPDATE names `store_id` even though the SELECT three statements earlier already
+            // did. That is not belt-and-braces -- this census flagged it as store-less when it was
+            // keyed on `id` alone, exactly as it flags the two OrderFinancialService reads above,
+            // and the predicate was added rather than an exception declared.
+            // 12 -> 13 [P4-F128, after review]: the entitlement-state re-read in
+            // updateFinancialPaymentStatus. The UNSCOPED count stays at 5 -- it names store_id.
+            // 13 -> 14 [P5-2]: `Metric::financials()`, scoped at the call site; unscoped half
+            // unchanged at 5.
+            // 14 -> 16 [P5-10], AND THE UNSCOPED HALF AGAIN STAYS AT 5. The two ledger-coverage
+            // counts StoreFinanceController::index() runs for the ANA-006 disclosure: a total
+            // over the store's rows and a count of those whose `product_cost` is <= 0. Both
+            // carry `->where('store_id', $storeId)`, and `$storeId` is `getCurrentStore()`, not
+            // request input -- verified in independent review. They are COUNTS used to qualify
+            // a figure, so they read nothing they do not already display: the table they
+            // describe is the one rendered three columns away on the same screen.
+            // They are raw because `store_order_financials` has NO MODEL, so there is no
+            // Eloquent route to it and no global scope that could help -- the predicate written
+            // at the call site is the only control that exists, which is this row's whole point.
+            // 16 -> 17 [MKT-007]: `RecoveryCandidates::payments()`, the incomplete-payment detector. It
+            // reads the LEDGER rather than `orders.payment_status`, because the ledger is where this
+            // project's settled payment state lives (`CollectedCustomerPayments` and
+            // `FinanceLedgerFigures` both read it) and a recovery list that disagreed with the finance
+            // screen about who has paid would be the worst kind of wrong. It carries the predicate on BOTH
+            // tables -- `store_order_financials.store_id` AND `orders.store_id` -- because the join does
+            // not carry it across and `orders` is not in `scoped_models`. Store-aware, so the second number
+            // does not move. The same method's statuses (`unpaid`, `pending`) deliberately exclude
+            // `partially_paid`: money arrived, so that is a different conversation.
+            // 17 -> 18 on 2026-12-01 [`J39`-b, `wk/money`]: `RefundIntegrityService::
+            // amountActuallyPaid()`'s read of the ledger row that bounds a refund by what the
+            // customer actually paid -- the owner's ruling "never refund more than the eligible
+            // amount actually paid". IT CARRIES `->where('store_id', $storeId)` AND THE SECOND
+            // NUMBER DOES NOT MOVE, which is the assertion that matters: `$storeId` is
+            // `$order->store_id`, from the order `findOrderInCurrentStore()` has already resolved
+            // under `getCurrentStore()`, and never `$request->store_id` -- a predicate built from
+            // caller input is not a tenant check and has produced four defects here. Raw for this
+            // row's stated reason: the table has no model, so the call-site predicate is the only
+            // control that exists.
+            'store_order_financials' => [18, 5],
             // 18 -> 19 AND 17 -> 18 with P1-INV-20: LotteryRefundOwnershipGuard's slug lookup,
             // `DB::table('stores')->where('slug', $slug)->value('id')`.
             //
@@ -652,11 +1421,66 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             // guard's two entry points with a literal table name, which is why `app` moved by 2
             // above and this row by 1. Unscoped on purpose -- it must see every store the user
             // owns, because one it misses is one the delete destroys.
-            'stores' => [24, 23],    // P1-SEC-10 (DeliverySyriaCredential: stores created by a matched owner), P1-SEC-04 (Duo setting rule) and the P0 deletion guard; the Zid controller's own stores read is gone.
+            // BOTH NEW WITH P5-2 AND BOTH SCOPED, which is what the 0 says. `Metric::
+            // transactions()` and `Metric::wallets()` are the movement-record and running-balance
+            // halves of the metric layer; §6's net receipts and §7's wallet drift check are built
+            // on them. Neither table is in `scoped_models` either, so the predicate at the call
+            // site is the only one there is.
+            'store_wallet_transactions' => [1, 0],
+            // 1 -> 2 WITH GAP-222, AND STILL 0 UNSCOPED. `WalletEntitlementFigure::siblings()`
+            // reads the four wallet columns beside `available_balance` for the /finance card, with
+            // `where('store_wallets.store_id', $storeId)` -- the store id the handler already
+            // resolved, never a request value. It is a raw SELECT only because the four SUM()
+            // aliases have to be spelled, and it is a READ: no wallet figure writes anything.
+            'store_wallets' => [2, 0],
+            'stores' => [27, 26],    // P1-SEC-10 (DeliverySyriaCredential: stores created by a matched owner), P1-SEC-04 (Duo setting rule) and the P0 deletion guard; the Zid controller's own stores read is gone. 24 -> 26, AND THE UNSCOPED HALF 23 -> 25 [2026-11-22, P1-SEC-69 b and c]: the two ownership reads that fetch the `created_by` of the store a caller NAMED, so that it can be compared with their merchant tenant root and the request refused -- ModuleAdministrativeRouteGuard's `tenant-store:` rule and CampaignIntentOwnershipGuard. Neither can carry a `store_id` predicate, because the row IS the store; a predicate would compare the column with itself. The thing that makes them safe is not a predicate but the comparison that follows, and the value compared against comes from UserPolicy::merchantTenantRoot(), never from the request. This is the one direction this ratchet is designed to make somebody read, so it is spelled out rather than absorbed.
                                      // 20 -> 23 and 20 -> 22 with ModuleStorefrontInputGuard: two slug resolutions (no store_id to predicate on yet) and the thread read's by-id lookup, whose statement names `store_id` because the id comes from the body and is compared, not trusted
-            'theme_customizes' => [2, 0],
+            // [1, 0], DOWN FROM [2, 0]. The remaining raw statement is the READ at
+            // Api/DashboardController::extractSocialMediaLinks(), which constrains store_id,
+            // theme_id AND name. The raw WRITE is gone -- see the note on the per-directory total.
+            'theme_customizes' => [1, 0],
             'user_email_templates' => [1, 1], // P1-SEC-04: ModuleAdministrativeRouteGuard::ownsEmailTemplate (the row named in the body)
-            'users' => [5, 5],
+            // [6, 6], UP FROM [5, 5], WITH P1-SEC-67b: StoreScope::rootIsAMerchant() reads `users.type` of the principal's own tenant root. No `store_id`
+            // exists to predicate on (`users` carries none and is not scoped), and the value is one column of one row the principal already resolves
+            // through `creatorId()` -- it carries no tenant data out of the scope.
+            'users' => [7, 7],
+            /* ---------------------------------------------------------------------------------
+               NEW ON 2026-11-26 [PRICE-006, the integration reconciliation], AND UNSCOPED BY
+               DESIGN -- the same shape as `auction_product_bids` at the top of this map, and for
+               the same reason: a guard or an explanation that reads NARROWER than the engine it
+               describes disagrees with the engine.
+
+               `PriceExplanation::matchedTier()` reads `where('product_id', $product->id)` with no
+               store predicate. The engine whose number it must reconcile against,
+               `WholesaleProduct::Wholesale_Product_price()`, reads
+               `WholesaleProduct::where('product_id', $product->id)->get()` -- also with none, and
+               nothing adds one for it either: the model is a PACKAGE model, so it is absent from
+               `config/tenancy.php`'s `scoped_models` and `StoreScope` short-circuits for it. The
+               one property `PriceExplanation` exists to guarantee is that its components sum to the
+               price the engine CHARGES, and a tier the engine uses but the explanation filtered out
+               would break exactly that -- it would show a merchant a breakdown that is a lie, which
+               the class's own docblock names as worse than showing none.
+
+               `wholesale_products` DOES carry a `store_id` column
+               (WholesaleProduct/..._create_wholesale_products_table.php, nullable), so this row
+               belongs in the unscoped population and listing it is the accurate answer rather than
+               an exemption.
+
+               WHAT MAKES IT SAFE IS THE DOOR, NOT THE PREDICATE, and the class says so in terms:
+               "IT AUTHORISES NOTHING ... every caller must authorise the target itself". The one
+               caller is `ProductController::price_explanation()`, which is operator-first gated on
+               `Manage Products`, refuses any product whose `store_id` is not the caller's own
+               `getCurrentStore()`, and refuses a variant that is not the product's. A tier row is
+               keyed on `product_id` and a product belongs to exactly one store, so the rows this
+               read returns are the rows of a product the caller has already been found to own.
+
+               THE RESIDUAL IS THE ENGINE'S, AND IT IS RECORDED RATHER THAN ABSORBED: a tier row
+               written against another store's `product_id` would be read here -- and would be
+               CHARGED by the engine, not merely explained. Mirroring the engine is what keeps the
+               explanation true about the charge; narrowing this read would hide the discrepancy
+               instead of fixing it. Whether that write is reachable is the vendored module's
+               question, not this census's. */
+            'wholesale_products' => [1, 1],
             'zid_events' => [2, 2],
             'zid_orders' => [11, 9],   // 11 -> 9 with P1-SEC-10: the lookup and the local status write now carry the authenticated stores
             'zid_stores' => [7, 2],
@@ -744,8 +1568,120 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // 171 -> 172 [2026-11-11, P1-SEC-61]: AuctionBidIdentityGuard::logSlugCollision()'s twin
         // lookup names `products` as a literal, so it is attributable and lands in the per-table
         // count rather than the remainder. 172 literal-table sites of the 222 entry points.
-        $this->assertSame(172, array_sum(array_map(fn ($r) => $r[0], $actual)),
-            '[2026-11-02] 167 -> 170 AND the remainder 52 -> 49, with NOTHING IN app/ CHANGED. '
+        // 171, DOWN FROM 172: same single removed raw write.
+        /* 171 -> 173: P4-F132's customers predicate and P4-F131's orders probe. */
+        /* 173 -> 175 [P4-F124]: OrderEntitlementReversal's two `store_order_financials`
+           statements. Both name `store_id`, so the companion unscoped total below does not move --
+           which is the assertion that would have caught a cross-tenant addition. */
+        /* 175 -> 176 [P4-F128]: the audit-row read of `orders` in
+           StoreFinanceController::updateFinancialPaymentStatus. Scoped by `store_id`, so again the
+           companion unscoped total does not move. It moved on the first draft, which is how the
+           missing predicate was found. */
+        /* 176 -> 177 [P4-F128, after review]: the entitlement-state re-read. Scoped, so the
+           companion unscoped total below again does not move. */
+        /* 177 -> 181 [2026-11-17, P5-2]: the four `App\Support\Metrics\Metric` table accessors.
+           All four spell their table as a quoted LITERAL, so unlike `StockMovement::TABLE` or
+           `TopSellersByRevenue`'s `DB::table($table)` every one of them lands in this per-table
+           census rather than the unattributable remainder -- which is the point of spelling them
+           that way. All four name `store_id`, so the companion unscoped total below does NOT
+           move. */
+        /* 181 -> 183 [2026-11-17, P5-10]: the two `store_order_financials` ledger-coverage counts
+           in StoreFinanceController::index(). Both spell the table as a quoted literal and both
+           name `store_id`, so they land in this per-table census and the companion unscoped total
+           below does NOT move. Classified in full on the per-table row above. */
+        /* 183 -> 184 [P5-16]: `LedgerCoverage::forStore()` spells `orders` as a quoted literal and names
+           `store_id`, so it lands in this per-table census (the `orders` row above, 6 -> 7) and the
+           companion unscoped total below does NOT move. */
+        /* 184 -> 185 [P1-SEC-67b]: `StoreScope::rootIsAMerchant()`'s read of `users.type`. It spells the table as a quoted literal, so it lands in this
+           per-table census (the `users` row above, 5 -> 6). It names no `store_id` -- `users` has none -- so the companion UNSCOPED total below DOES move,
+           82 -> 83, and the argument for that is written beside it. */
+        /* 185 -> 186 [P5-5]: `CouponRedemptionCoverage::forStore()` spells `orders` as a quoted literal and
+           names `store_id`, so it lands in this per-table census (the `orders` row above, 7 -> 8) and the
+           companion unscoped total below does NOT move. Its `leftJoin` target `order_coupon_details` has no
+           `store_id` column at all, which is why that side carries no predicate -- see the `orders` row. */
+        /* 186 -> 187 [GAP-222]: the same single `store_wallets` SELECT as the per-directory note above --
+           attributable to its table, so it lands here, and scoped, so the unscoped total does not move. */
+        /* 187 -> 188 [MKT-007]: `RecoveryCandidates::payments()`, a quoted-literal table, scoped on both
+           sides of its join. The trail line was missing here as it was above; the figure had moved. */
+        /* 188 -> 187 [P05-19]: the operator dashboard's whole-table read of `shetabit_visits`, REMOVED
+           (that table's row above, 16 -> 15). It was counted as scoped, so the unscoped total below does
+           not move -- and that is the point recorded on the per-directory note: it filtered nothing. */
+        /* 187 -> 191 [2026-11-22, P1-SEC-69 b and c]: the four ownership reads recorded on the
+           per-directory note and on the `products` and `stores` rows above. All four name their
+           table as a plain literal, so all four are attributable and land here. */
+        /* 191 -> 190 [P1-SEC-69 c after review]: the same one site. */
+        /* 190 -> 191 [2026-11-22, P1-SEC-86]: CampaignsCostOwnershipGuard's `cost_setting` count,
+           a plain literal and so attributable. THE UNSCOPED SUM BELOW MOVES TOO, 85 -> 86, and
+           that is the honest reading rather than an escape: the table has no `store_id` column for
+           a statement to carry. See its row above for why the control is the comparison that
+           follows the count. */
+        // 191 -> 193 [GAP-156]: the same two `orders` sites as the row above. This total counts
+        // sites reached by a LITERAL table name, so it moves with them; the unscoped total below
+        // does not, which is the pair of numbers worth reading together.
+        // 193 -> 194 [ANA-TOP]: the same `settings` site as the row above.
+        // 194 -> 193 [ANA-TOP part 3]: and removed again with it.
+        // 193 -> 194 [part 3 after review]: and back, in OrderCurrencyStamp. Same table, same
+        // predicate, different file; see the note above the per-directory assertion.
+        // 194 -> 195 [ANA-TOP part 4]: the `DimensionPeriodRevenue` products read, scoped.
+        // 195 -> 196 [2026-11-25, GAP-221 / ANA-002]: `TopSellersByOrderCount`'s products read,
+        // also scoped -- the per-table note beside `products` above carries the reasoning. The
+        // UNSCOPED sum below does not move, which is the half that matters.
+        // 196 -> 197 [2026-11-25, GAP-140]: the refund door's in-transaction `orders` re-read,
+        // also scoped, and the unscoped sum again does not move.
+        // 197 -> 198 [2026-11-26, GAP-140 / P4-F086]: `RefundPolicy::allows()` on
+        // `order_refund_settings`, a table new to this map. Also scoped -- its row is [1, 0] -- so
+        // the unscoped sum does not move for a third time, which is the half that matters.
+        // 198 -> 199 [2026-11-26, GAP-278 / P01-B2]: `OrderCurrencyStamp::configuredSymbolFor()`'s
+        // `settings` read -- the SYMBOL twin of the `configuredCodeFor()` site two entries up, same
+        // table and same explicit `store_id` predicate, which is why the UNSCOPED sum below does
+        // not move. The `settings` row above carries the measured reason.
+        // 197 -> 199 [2026-11-26, ORD-008 / GAP-185]: `PackingSlip`'s `products.product_code` and
+        // `product_variants.sku` reads for the picking and packing list, BOTH scoped to the ORDER's
+        // store, so the UNSCOPED sum below again does not move. `product_variants` is a new table
+        // in this map and arrives with an unscoped half of 0 -- see its per-table note, which
+        // records that it arrives scoped because this census refused the first version of the read.
+        // 201 -> 216 [2026-11-26, OPS-001]: the fifteen raw statements of
+        // `app/Services/SaasOperationsProbe.php`, all fifteen of them attributable because every
+        // table is named as a quoted LITERAL -- which is half of why they are written that way, and
+        // is recorded in the probe's own docblock. Four of the tables are new to this map (`jobs`,
+        // `failed_jobs`, `cache`, `sessions`) and have no `store_id` column to scope by; `settings`
+        // and `otp_integrations` already had rows and gained three and two. Their notes above carry
+        // the argument.
+        // 216 -> 217 [2026-11-26, PRICE-006, the integration reconciliation]: the one
+        // `wholesale_products` site, attributable because its table is a quoted LITERAL. The other
+        // FIVE statements that arrived with it are NOT here -- `ReturnInspection`'s three name
+        // `order_return_inspections` through a class constant and `ModuleTrust`'s two name
+        // `module_review_records` through `self::TABLE`, so all five join the unattributable
+        // remainder for the reason LIMIT 2 in this class's docblock gives. The per-directory total
+        // above moved by six; this one moves by one, and the difference is that remainder.
+        // 217 -> 224 [2026-11-27, P04-P4-02]: the TWO literal-table statements of
+        // `WarehouseInventory::totalFor()` (`products`, `product_variants`). The other SEVENTEEN
+        // that arrived with them name `warehouses` and `product_warehouse_stock` through class
+        // constants, so they join the unattributable remainder for the same reason
+        // `ReturnInspection`'s three and `ModuleTrust`'s two did. The per-directory total above
+        // moved by nineteen; this one moves by two, and the difference is that remainder.
+        // 224 -> 225 [2026-11-29, `J20` / `GAP-257`]: the `orders` read in
+        // `OrderFinancialService::markFinancialAsPaid()`, which names its table as a literal and so
+        // IS attributable -- it lands in the `orders` row above (11 -> 12) with that row's unscoped
+        // count unchanged at 1, because the statement carries `->where('store_id', ...)`.
+        // 227 -> 228 [2026-12-01, `J39`-b]: the `store_order_financials` read in
+        // `RefundIntegrityService::amountActuallyPaid()`, which names its table as a LITERAL and
+        // so IS attributable -- it lands in the `store_order_financials` row above (17 -> 18) with
+        // that row's unscoped count unchanged at 5, because the statement carries
+        // `->where('store_id', $storeId)` taken from the order, not from request input.
+        // 228 -> 233 [2026-12-01, OPS-001 / `GAP-368`]: the FIVE literal-table reads of
+        // `platform_integration_failures` in `SaasOperationsProbe::integrationFailures()`, which
+        // land in the new per-table row above. The sixth statement of that slice is the WRITER and
+        // names its table through `self::TABLE`, so it joins the unattributable remainder for the
+        // same reason `GatewayReference`'s and `StockMovement`'s statements do -- and what covers
+        // it instead is direct: `IntegrationFailureRecordTest` drives the write through the real
+        // funnel, including the case where the table does not exist.
+        $this->assertSame(233, array_sum(array_map(fn ($r) => $r[0], $actual)),
+            'THE FIGURES INSIDE THIS MESSAGE ARE THE 2026-11-02 MEASUREMENT AND ARE NOT RATCHETED; '
+            . 'the current totals are the ones ASSERTED above and in the dated notes beside them. '
+            . 'That split is itself one of this file\'s findings, recorded rather than tidied away '
+            . 'because the history is what explains the numbers. '
+            . '[2026-11-02] 167 -> 170 AND the remainder 52 -> 49, with NOTHING IN app/ CHANGED. '
             . 'Three entry points were counted by RAW_ENTRY_POINT_PATTERN and NOT attributed to '
             . 'their table, because they write `DB::table(` on one line and the name on the next: '
             . 'OrderFinancialService.php:289 and :402 and StoreFinanceController.php:545, all '
@@ -753,7 +1689,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             . 'for the WRONG reason -- that remainder is for names built from a variable or a '
             . 'class constant, and these are plain literals the scanner simply could not see. '
             . 'OPEN_TABLE_CALL_PATTERN closes it, which moves them from the remainder into the '
-            . 'per-table count and leaves 219 unchanged. Two of the three are the store-less money '
+            . 'per-table count and leaves 224 unchanged. Two of the three are the store-less money '
             . 'reads of F219, so the blind spot was hiding exactly what this census exists for. '
             . 'Found by independent review re-deriving the number rather than accepting it. '
             . '172 literal-table sites of the 222 entry points; the other 50 build their table name '
@@ -761,7 +1697,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             . 'this class docblock). [2026-11-01] THIS MESSAGE SAID "164 of 207 / the other 43" '
             . 'while the assertion itself read 164 and the real total was 215 -- the number in the '
             . 'ASSERTION was ratcheted and the numbers in its own MESSAGE were not, which is the '
-            . 'same split this file keeps finding elsewhere. Measured now: 167 + 52 = 219. '
+            . 'same split this file keeps finding elsewhere. Measured now: 167 + 52 = 224. '
             . '164 -> 167 [F242 / E13]: TopSellersByRevenue adds two literal sites (products, '
             . 'orders) and OrderReplacement one (orders); its third statement names the table '
             . 'through a variable and so joins the unattributable remainder. '
@@ -796,14 +1732,95 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // cross-tenant read: it is a count keyed on the target user id that can only produce a
         // refusal, behind a UserPolicy::delete() check that has already refused a foreign target.
         // Declared with that reason in ServiceLayerRawQueryInventoryTest::STORE_LESS_BY_DESIGN.
-        $this->assertSame(81, array_sum(array_map(fn ($r) => $r[1], $actual)));
+        /* 81 -> 82, AND THIS IS THE UNSCOPED TOTAL, so it is the one number here that should not
+           move without an argument. The single addition is P4-F131's primary-key existence probe
+           on `orders`; the argument for why a tenant predicate would weaken rather than strengthen
+           it is written in full beside that table's entry, and again as a declaration in
+           OwnedPathRawQueryInventoryTest that is asserted to still match the statement. */
+        /* 82 -> 83 [P1-SEC-67b], AND AGAIN THIS IS THE UNSCOPED TOTAL, so the argument is written rather than assumed. The addition is
+           `StoreScope::rootIsAMerchant()`: `DB::table('users')->where('id', $rootId)->value('type')`. It is a statement with no `store_id`, but it is
+           NOT a cross-tenant read, for three reasons that can each be checked: (1) `users` has no `store_id` column (the sibling test classifies it as
+           not discriminated, and says why), so a tenant predicate is not expressible; (2) the id it reads is the principal's OWN tenant root, derived
+           from `creatorId()` of the authenticated user, never from request input; (3) it returns ONE COLUMN, a role name, and its only consumer is a
+           comparison that can make the owned-store set SMALLER (an empty set fails closed through admissibleStoreIds()) -- it cannot widen what a
+           principal reaches. It exists because the previous behaviour widened it: a root that is not a merchant (a demoted merchant, or staff the
+           operator created) resolved to the OPERATOR'S id and "the stores this principal owns" held the operator's stores. */
+        /* 83 -> 85 [2026-11-22, P1-SEC-69 b and c]: the TWO `stores` ownership reads, and this is
+           the half of the ratchet that is supposed to make somebody read. Each fetches the
+           `created_by` of the store a caller NAMED -- in a POST body's `store_id`, and in the JSON
+           intent blob the Campaigns gateway-return handler writes from -- so that it can be
+           compared with `UserPolicy::merchantTenantRoot()` and the request REFUSED. A `store_id`
+           predicate is not expressible on them: the row IS the store, and the predicate would
+           compare the column with itself. What makes them safe is the comparison that follows, and
+           the value compared against is never read from the request. The two `products` reads added
+           by the same change are NOT here: both carry an explicit `store_id`, so the unscoped total
+           moves by two and not by four. */
+        // 85 -> 86 [2026-11-22, P1-SEC-86]: CampaignsCostOwnershipGuard's one `cost_setting`
+        // statement. It is in the unscoped half because `cost_setting` HAS NO `store_id` -- the
+        // column does not exist, so no predicate was omitted -- and its tenancy control is the
+        // `created_by` comparison the count feeds, against UserPolicy::merchantTenantRoot() and
+        // never against request input. Classified per-site as 'comparison' in
+        // OwnedPathRawQueryInventoryTest, which is where its controls are pinned.
+        /* 86 -> 99 [2026-11-26, OPS-001], AND THIS IS THE UNSCOPED TOTAL, so the argument is
+           written rather than assumed -- the biggest single rise this number has had, and the
+           reason is the same for all thirteen.
+
+           `app/Services/SaasOperationsProbe.php` measures the SHARED INFRASTRUCTURE: the queue, the
+           failure history, the cache and session stores, and what the platform's integrations are
+           configured as. A `store_id` predicate on any of it would not narrow an exposure -- it
+           would produce a figure that is wrong by however much belongs to everybody else. A queue
+           depth of one store's jobs is not a queue depth, and the queue is one queue.
+
+           ELEVEN OF THE THIRTEEN ARE ON TABLES WITH NO `store_id` COLUMN AT ALL (`jobs`,
+           `failed_jobs`, `cache`, `sessions` -- the framework's own), so a predicate is not
+           expressible, let alone omitted. The other two are on `otp_integrations`, which does have
+           one, and they are counts of how many stores have configured an SMS provider and how many
+           of those have it switched on: platform-wide on purpose, because that is the question.
+           `settings` contributes the thirteenth +1 for the same kind of reason, recorded beside its
+           own row.
+
+           NONE OF THE THIRTEEN RETURNS A ROW OF ANYBODY'S DATA. Every one is a `count()`, a
+           `min()`, a `max()` or a `distinct()->pluck()` of queue NAMES. Their only reader is
+           `SaasPlatformOperations`, whose only reader is `SuperAdminOperationsController`, gated by
+           `PlatformOperatorOnly` on the route AND by the same test again inside the handler; the
+           handler reads nothing at all from the request, which its own test asserts rather than
+           leaves to be read off the code. Each statement is declared with its reason in
+           `ServiceLayerRawQueryInventoryTest::STORE_LESS_BY_DESIGN`. */
+        /* 99 -> 102 [2026-11-26, PRICE-006, the integration reconciliation], AND THIS IS THE
+           UNSCOPED TOTAL, so the argument is written rather than assumed. The single addition is
+           `PriceExplanation::matchedTier()`'s `wholesale_products` tier read. It is in the
+           numerator of "statements with no `store_id`" and it is NOT a new cross-tenant reach: the
+           table's rows are keyed on `product_id`, the engine this class must agree with reads them
+           with no predicate either (and nothing scopes that model), and the only caller has already
+           refused any product that is not the authenticated principal's own. The full argument,
+           including the residual that belongs to the vendored engine rather than to this read, is
+           beside the table's own row above.
+
+           Of the six statements this reconciliation added, this is the ONLY one that moves this
+           number: `ReturnInspection`'s three carry explicit `store_id` predicates, and
+           `ModuleTrust`'s two are on a table with no such column and are unattributable to a
+           literal, so neither pair reaches this map at all. */
+/* 102 -> 104 [2026-11-30, `J30`]: the two unscoped `audit_logs` reads. */
+        /* 104 -> 109 [2026-12-01, OPS-001 / `GAP-368`], AND THIS IS THE UNSCOPED TOTAL, so the
+           argument is written rather than assumed. All five of the new
+           `platform_integration_failures` reads are in it, and that is correct rather than a new
+           cross-tenant reach: the table HAS NO `store_id` COLUMN, so there is no predicate to
+           omit; the subject is a third-party integration, which has no tenant; the whole of it is
+           read behind `PlatformOperatorOnly`; and the only values a row can yield are a provider
+           label, an exception class, a rail, a time and a plan-rail `user_id`. No message, no
+           payload, no amount, no order, no customer. The sixth statement of the slice is the
+           writer, which names its table through `self::TABLE` and so does not reach this map.
+           The seventh new entry point on the tree -- `GatewayReference`'s fifth statement, which
+           left these ratchets red on the dev tip -- carries a `store_id` predicate and therefore
+           does NOT move this number, which is the distinction this total exists to make. */
+        $this->assertSame(109, array_sum(array_map(fn ($r) => $r[1], $actual)));
     }
 
     /**
      * WHICH OF THOSE TABLES REALLY ARE TENANT-DISCRIMINATED, read from the LIVE MIGRATED SCHEMA
      * rather than from a name or a model's $fillable.
      *
-     * This is what separates a finding from a number. `users` has FIVE statements with no
+     * This is what separates a finding from a number. `users` has SIX statements with no (five, plus P1-SEC-67b's `StoreScope::rootIsAMerchant()`)
      * `store_id` and that is correct -- `users` has no such column; membership is
      * `users.current_store` plus `users.created_by`. `migrations` and `personal_access_tokens`
      * are platform tables. Counting those as exposure would have inflated the finding by eight
@@ -812,6 +1829,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
     public function test_only_these_tables_are_both_tenant_discriminated_and_rawly_unscoped(): void
     {
         $discriminated = [];
+        $discriminatedSites = [];
         $foreignNamespace = [];
         $foreignNamespaceSites = [];
         $notDiscriminated = [];
@@ -892,6 +1910,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
                 $foreignNamespaceSites[$table] = $info['unscoped'];
             } else {
                 $discriminated[$table] = count($info['unscoped']);
+                $discriminatedSites[$table] = $info['unscoped'];
             }
         }
 
@@ -905,8 +1924,29 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // classification below is answering a different question than it claims to and must be
         // re-read before any entry in it is trusted.
         $this->assertSame([
+            /* J30 (2026-11-30): `audit_logs.store_id` is `unsignedBigInteger(...)->nullable()`,
+               so it satisfies this map's premise -- it can hold `stores.id` and is not one of the
+               three textual Zid discriminators. Its NULLABILITY is load-bearing and is the reason
+               its unscoped reads must stay unscoped; see the note in the list below. */
+            'audit_logs' => 'integer',
             'customers' => 'integer',
             'order_refunds' => 'integer',
+            /* P4-F131: `orders` joins this list because `orderRowSurvived()` reads it rawly with
+               no store_id predicate. `orders.store_id` is an integer, which is what this map
+               asserts -- a tenant discriminator must be able to hold `stores.id`. The reason the
+               predicate is absent, and why adding one would weaken the probe rather than
+               strengthen it, is written where the per-table count lives. */
+            'orders' => 'integer',
+            /* OPS-001 (2026-11-26): `otp_integrations` joins this list because
+               `SaasOperationsProbe` reads it rawly with no `store_id` predicate -- deliberately,
+               because the two figures are how many stores across the PLATFORM have configured an
+               SMS or WhatsApp provider and how many of those have it switched on. The column is
+               an `unsignedBigInteger`, so the premise this map asserts holds for it: it can hold
+               `stores.id` and is not one of the three textual Zid discriminators. Both statements
+               are counts, behind `PlatformOperatorOnly`, and raw rather than Eloquent because
+               `OtpIntegration::$casts` makes `api_secret` `encrypted` -- a model read would
+               decrypt every merchant's provider secret to answer a count. */
+            'otp_integrations' => 'integer',
             'products' => 'integer',
             'settings' => 'integer',
             'store_devices' => 'integer',
@@ -930,6 +1970,33 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             // deleted, because the reason it was a false positive is the same reason the handler
             // that produced it could not be made correct in place:
             //
+            /* J30 / P06-SUPPORT (2026-11-30). `audit_logs` joins this list because
+               `SupportAccessGapReport` reads it rawly, TWICE, with no `store_id` predicate --
+               deliberately, and a predicate here would BREAK the measurement rather than tighten
+               it. Two independent reasons, both measured:
+
+               1. THE FIGURE IS THE PLATFORM'S BY DEFINITION. The command is `support:access-gap`,
+                  whose own description reads "Read-only count of support access taken without
+                  merchant consent (J30: measure before enforcing)". The owner's J30 decision was
+                  *measure first, then enforce*, so a count that spanned only one tenant would
+                  answer a different question than the one the decision asked.
+
+               2. THE COLUMN IS NULLABLE WITH MEANING, which is the sharper reason.
+                  `AuditAttribution::storeFor()` gives the operator `null` rather than a fabricated
+                  tenant when the action carries no store-bearing subject, and the console, a queue
+                  job and a storefront request all resolve `null` too. That class exists BECAUSE
+                  `getCurrentStore()` used to file every operator action under store 1. So
+                  `where('store_id', ...)` would silently DROP every null-attributed row -- exactly
+                  the platform-wide operator population this report counts -- and the report would
+                  then read "fewer violations" rather than "I filtered some out". A predicate here
+                  makes the instrument lie in the direction that hides the finding.
+
+               Read-only, console-only, reached by no HTTP route and no authenticated principal.
+               That last property is ASSERTED below rather than written down -- the same control
+               the independent review asked for on the Zid bucket, and for the same reason: the
+               first version of that comment asserted a schedule that did not exist. */
+            'audit_logs' => 2,
+
             // `customers` -- NOT a tenancy finding, and this note is a CORRECTION of what was
             // first written here. The first version of this comment called it "the one that
             // matters most" on the reasoning that Customer is now an allowlisted Eloquent model
@@ -951,6 +2018,19 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             // per-table note -- because `Order::refund()` is a hasOne keyed on `order_id`, and a check narrower than
             // the relation it protects would miss exactly the row that makes the relation ambiguous.
             'order_refunds' => 2,
+            // `orders` -- NEW WITH P4-F131, and it is NOT a live exposure. The single site is
+            // `AppliesCartStockChanges::orderRowSurvived()`, which asks whether the order row
+            // THIS REQUEST JUST INSERTED survived a rollback. Its argument is the handler's own
+            // `new Order()`, never caller input, and its predicate is the PRIMARY KEY the database
+            // minted for that row microseconds earlier. A primary key is globally unique, so there
+            // is no other tenant's row within reach; the table holds exactly one row with that id
+            // or none, and "none" is the answer the stock-compensation gate exists to get.
+            //
+            // A store_id predicate would WEAKEN it. It would add a second way for the probe to
+            // answer "gone" -- a null store_id, or one a rollback has already reverted -- and the
+            // gate reads "gone" as "give the stock back". That turns a mis-read tenant value into
+            // a stock restore behind a committed order: the oversell the guard exists to prevent.
+            'orders' => 1,
             // `products` => 3 IS NEW WITH OWNER DECISION D13 / P1-INV-12, and it is the second entry in this list that
             // is NOT a live exposure -- stated here because the list's own header tells a reader to check the per-table
             // note before treating any entry as one.
@@ -963,6 +2043,10 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             // to produce a refusal. The refusal bodies carry no identifiers -- the category ids go to Log::warning
             // only -- and on the bulk path the tenant-side caller passes the ownership-narrowed `$owned` list, so the
             // only principal whose raw input reaches an unnarrowed count is the platform operator.
+            /* OPS-001 (2026-11-26): `otp_integrations`, two sites, both counts and both
+               deliberately platform-wide -- see this table's entry in the per-table map above and
+               the two declarations in ServiceLayerRawQueryInventoryTest::STORE_LESS_BY_DESIGN. */
+            'otp_integrations' => 2,
             'products' => 3,
             // `notify_users` => 1 WAS HERE AND IS NOT ANY MORE, and it is not reclassified: it
             // has left the population this list describes, because P01-SEC-14 Work Package C
@@ -1006,7 +2090,15 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             //     app/Http/Controllers/AITemplateController.php:52
             //     packages/workdo/Donation/.../DonationController.php:187
             //     packages/workdo/PartialPayments/.../PartialPaymentsController.php:459, :470
-            'settings' => 5,
+            /* OPS-001 (2026-11-26): a SIXTH, and it is not one of the five above.
+               `SaasOperationsProbe` counts the gateway on/off rows holding a value that is neither
+               `on` nor `off` -- the disagreement between the settings WRITER (which stores only
+               those two literals) and most of the product's READERS (which test the row for
+               emptiness and therefore read anything else as switched ON). The figure is that
+               disagreement existing in the data ACROSS the platform, which per-store would say
+               nothing at all. It selects no `value` column, so it reads no credential, and its
+               only reader is the operator-only operations screen. */
+            'settings' => 6,
             // `order_refunds` => 1 (P1-ORD-12): OrderDocumentAccessGuard::handle() maps a refund id to its order id so that the ORDER's ownership is
             // what gets judged; it returns no refund data to anyone.
             // `store_devices` -- app/Services/StoreNotificationService.php:195. Push-notification
@@ -1063,6 +2155,31 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             . '`store_id` predicate changed. Each statement here is an unconstrained cross-tenant '
             . 'query that NO global scope can reach; the remedy is an explicit predicate at the '
             . 'call site, in files this workstream does not own.');
+
+        /*
+         * THE PROPERTY `audit_logs`'S ENTRY RESTS ON, ASSERTED RATHER THAN WRITTEN DOWN.
+         *
+         * Its note argues the two statements are not a cross-tenant exposure because the caller is
+         * not a tenant: both are inside a console command, reached by no HTTP route and no
+         * authenticated principal. If either ever appears in a controller, a middleware or a
+         * service reachable from a request, that argument stops being true at that moment -- and
+         * this fails, which is the correct outcome. Do NOT answer a failure here by adding a
+         * `store_id` predicate: reason 2 of the note above explains why that would hide rows
+         * rather than protect them.
+         */
+        $auditOutsideConsole = [];
+
+        foreach ($discriminatedSites['audit_logs'] ?? [] as $site) {
+            if (! str_starts_with($site, 'app/Console/Commands/')) {
+                $auditOutsideConsole[] = $site;
+            }
+        }
+
+        $this->assertSame([], $auditOutsideConsole, 'An unscoped raw `audit_logs` statement is no '
+            . 'longer inside a console command. The entry for it in the list above is justified '
+            . 'ONLY by the caller not being a tenant, so that justification must be re-read before '
+            . 'this assertion is changed -- and the remedy is not a `store_id` predicate, which '
+            . 'would drop the null-attributed operator rows the gap report exists to count.');
 
         $this->assertSame([
             // TABLES WITH A `store_id` COLUMN THAT IS NOT A STORE SYRIA TENANT DISCRIMINATOR.
@@ -1197,6 +2314,18 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             // ChatwootOrderNotificationService in 1bd56358 (see the per-table breakdown above).
             // It still has no `store_id` column, so if a new unscoped statement on it ever
             // appears it belongs back here -- and the per-table ratchet will say so first.
+            /* OPS-001 (2026-11-26): `cache`, `failed_jobs` and `jobs` -- THE FRAMEWORK'S OWN
+               TABLES, and NOT tenancy findings for the most basic reason available: none of them
+               declares a `store_id`, so a predicate is not expressible rather than omitted.
+               `jobs` and `failed_jobs` come from `0001_01_01_000002_create_jobs_table.php` and
+               `2019_08_19_000000_create_failed_jobs_table.php`, `cache` and `sessions` from
+               Laravel's own skeleton migration. They are read by `SaasOperationsProbe` for the
+               `/platform/operations` screen, which is the queue depth, the failure history and the
+               row counts of the two database-backed stores -- a question about the machine every
+               tenant shares rather than about any one of them. Every statement is a count, a min,
+               a max or a distinct list of queue NAMES; none returns a row of anybody's data.
+               `sessions` is listed with them below, in alphabetical order. */
+            'cache',
             'currency',
             // NEW WITH P1-INV-20, AND NOT A TENANCY FINDING -- measured, not inferred from the
             // name. `email_templates` genuinely has no `store_id` column: it discriminates on
@@ -1220,7 +2349,9 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             // App\Models\EmailTemplate, would reach every module's template reads and the
             // operator's own management screens). Recorded as an upstream item on #67 rather than
             // left for the next reader to rediscover from this row.
-            'email_templates',         // owner-discriminated, like owner_menus below
+            'email_templates',
+            'failed_jobs',   // OPS-001, see the note above 'cache'.
+            'jobs',          // OPS-001, see the note above 'cache'.         // owner-discriminated, like owner_menus below
             'migrations',              // platform
             // THE LANDINGPAGE owner_menu* TABLES, MOVED HERE FROM THE UNDECLARED-SCHEMA LIST
             // BELOW because they now EXIST. They were absent only because of
@@ -1254,6 +2385,10 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             'owner_menu_settings',
             'owner_menus',
             'personal_access_tokens',  // platform; tokens belong to a user, not a store
+            /* OPS-001 / `GAP-368` (2026-12-01). A third-party integration has no tenant, so the
+               table declares no `store_id` column and its five raw reads are not tenancy findings.
+               Read only behind `PlatformOperatorOnly`. */
+            'platform_integration_failures',
             'stores',                  // the tenant REGISTRY itself -- ownership, not scoping
             'user_email_templates',    // no store_id column: per-USER rows; P1-SEC-04's ownership rule compares the row's user to the caller's tenant
             'users',                   // no store_id column at all; see the DO-NOT-SCOPE list
@@ -1288,6 +2423,19 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             // `campaigns` and `helpdesk_tickets` (P1-SEC-04's ModuleAdministrativeRouteGuard reads each row's owner) are declared only by their
             // PACKAGE module's migrations, like `coupon_requests`: absent from a fresh database until the module is in `add_on_managers`.
             'campaigns',
+            // NEW WITH P1-SEC-86, and here for the same reason `campaigns` is: `cost_setting` is
+            // declared only by the Campaigns module's own migration, and PackageServiceProvider
+            // runs a module's migrations only when it is listed in `add_on_managers`, which is
+            // empty in a fresh database. So the table does not exist under this suite, and the
+            // one raw statement on it cannot be classified by whether it carries a `store_id`
+            // predicate -- it could not, the table has no such column. Listing it here is the
+            // accurate answer rather than an exemption.
+            //
+            // IT IS NOT A TENANCY FINDING: the statement IS the tenancy control. It counts the
+            // rows a caller named that their merchant tenant root owns, and the request is refused
+            // unless every id is accounted for. See the `cost_setting` row in the per-table
+            // assertion above, and the per-site classification in OwnedPathRawQueryInventoryTest.
+            'cost_setting',
             'coupon_requests',
             'helpdesk_tickets',
             // NEW WITH P1-INV-21, and it belongs HERE rather than in the no-store_id list above --
@@ -1302,6 +2450,44 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             // correcting, i.e. the untrusted side. Classified per-site as 'derivation' in
             // tests/Feature/Tenancy/OwnedPathRawQueryInventoryTest, where its controls are pinned.
             'lottery_settings',
+            /* OPS-001 (2026-11-26) — AND THIS ENTRY IS A FINDING RATHER THAN BOOKKEEPING.
+
+               `sessions` is in THIS list (tables the suite's database does not have) and not in
+               the no-`store_id` list above, because the table genuinely does not exist. Measured:
+               `grep -rln "create('sessions'" database/migrations/` is EMPTY, while `cache` and
+               `jobs` each have a migration (`0001_01_01_000001`, `0001_01_01_000002`). And this is
+               not a test-environment artefact — `.env.example` ships `SESSION_DRIVER=database` and
+               `config/session.php` defaults to `database`, so a deployment taking the shipped
+               defaults points its session store at a table nothing creates.
+
+               `SaasOperationsProbe` reads it for the `/platform/operations` row count and
+               distinguishes that case BY NAME: `sessionState()` answers `table_absent` rather than
+               `not_database`, and the screen says "this store is configured to use the database
+               and the sessions table does not exist" instead of blaming the driver. Pinned by
+               `PlatformOperationsMeasurementTest::test_a_database_backed_store_whose_table_is_
+               absent_says_that_rather_than_blaming_the_driver`, whose first assertion is the
+               premise that the table really is absent — so the day a migration for it lands, that
+               test says so rather than silently passing.
+
+               NOT A TENANCY FINDING either way: `sessions` has no `store_id` column in any
+               Laravel schema, the one statement is a `count()`, and its only reader is the
+               operator-only operations screen. */
+            'sessions',
+            /* NEW ON 2026-11-26 [PRICE-006, the integration reconciliation], and here for exactly
+               the reason `coupon_requests`, `campaigns` and `cost_setting` are: `wholesale_products`
+               is declared only by a PACKAGE module
+               (packages/workdo/WholesaleProduct/src/database/migrations/..._create_wholesale_products_table.php),
+               and PackageServiceProvider runs a module's migrations only when it is listed in
+               `add_on_managers`, which is empty in a fresh database (NEW-ADDON-SCHEMA-03). So the
+               table is absent HERE while existing in production, and its one unscoped statement is
+               unclassified by THIS test rather than cleared by it.
+
+               IT IS NOT UNEXAMINED, which is the distinction this list exists to keep. The table
+               does carry a `store_id` column, the statement carries no predicate on it, and the
+               argument for why that is the engine-matching design rather than an omission is
+               written in full beside the `wholesale_products` row in the per-table assertion above
+               -- where the per-table ratchet will see a second statement the day one appears. */
+            'wholesale_products',
             // `owner_menu_items`, `owner_menu_settings` and `owner_menus` USED TO BE LISTED
             // HERE. They are not absent any more: PackageServiceProvider registers each addon's
             // real on-disk migration directory, which fixes NEW-ADDON-SCHEMA-02, so the six

@@ -106,6 +106,7 @@
                                         <th>{{ __('Item') }}</th>
                                         <th>{{ __('Quantity') }}</th>
                                         <th>{{ __('Total') }}</th>
+                                        <th>{{ __('Condition') }}</th>
                                     </tr>
                                 </thead>
 
@@ -131,6 +132,40 @@
                                                 {{ $data["return_price"] }}
                                             @endif
                                         </td>
+                                        <td class="return-condition-cell">
+                                            <label class="form-label mb-1" for="return_condition_{{ $productRefundId }}">
+                                                {{ __('Condition of the returned item') }}
+                                            </label>
+                                            <select class="form-select form-select-sm return-condition-select"
+                                                    id="return_condition_{{ $productRefundId }}"
+                                                    data-product-id="{{ $productRefundId }}"
+                                                    data-variant-id="{{ $data['variant_id'] ?? 0 }}"
+                                                    aria-describedby="return_condition_{{ $productRefundId }}-help">
+                                                <option value="">{{ __('Not inspected yet') }}</option>
+                                                @foreach (($returnVerdicts ?? []) as $verdict => $isResellable)
+                                                    <option value="{{ $verdict }}"
+                                                            @if (($data['inspection']['verdict'] ?? null) === $verdict) selected @endif>
+                                                        @switch($verdict)
+                                                            @case('resellable')
+                                                                {{ __('Inspected - can go back on sale') }}
+                                                                @break
+                                                            @case('damaged')
+                                                                {{ __('Inspected - damaged, not for sale') }}
+                                                                @break
+                                                            @case('quarantined')
+                                                                {{ __('Held for inspection - not for sale') }}
+                                                                @break
+                                                            @default
+                                                                {{ $verdict }}
+                                                        @endswitch
+                                                    </option>
+                                                @endforeach
+                                            </select>
+                                            <x-ss.field-help for="return_condition_{{ $productRefundId }}">{{ __('Only an item inspected and marked as able to go back on sale is returned to stock. Choose a condition, then save it.') }}</x-ss.field-help>
+                                            <button type="button"
+                                                    class="ss-btn ss-btn--secondary ss-btn--sm mt-2 save-return-condition"
+                                                    data-product-id="{{ $productRefundId }}">{{ __('Save Condition') }}</button>
+                                        </td>
                                     </tr>
                                     @endforeach
                                 </tbody>
@@ -141,20 +176,115 @@
                                             @if ($RefundStatus['shiping_deduct'] ?? '' && $RefundStatus['shiping_deduct'] == '1')
                                                 @if(isset($plan->shipping_method) && $plan->shipping_method == 'on')
                                                     <div class="col-md-4">
-                                                        <label for=""><b>{{ __('Refund Shipping Amount')}} : </b></label>
+                                                        {{-- GAP-060 / WS I4. TWO THINGS, and only the
+                                                             second is this row's subject.
+
+                                                             The caption carried `for=""` -- an empty
+                                                             `for` reads as an attribute that is
+                                                             present and associates the words with no
+                                                             control at all, so clicking them toggled
+                                                             nothing and no reader tied them to the
+                                                             checkbox. It now names the checkbox, and
+                                                             the empty sibling label that followed is
+                                                             gone rather than left to announce a second
+                                                             nameless control.
+
+                                                             The instruction is the requirement: ticking
+                                                             this ADDS `delivered_charge` to the refund
+                                                             and POSTs to `updateFinalPrice` on the
+                                                             click, so the total changes and is stored
+                                                             before the merchant presses anything else.
+                                                             Nothing on the screen said either half. --}}
+                                                        <label class="form-check-label" for="customCheckdef1trending"><b>{{ __('Refund Shipping Amount')}} : </b></label>
                                                         <input type="hidden" name="trending" value="0">
-                                                        {!! Form::checkbox("trending", 1, null, ["class" => "form-check-input input-primary check-shipp", "id"=>"customCheckdef1trending"]) !!}
-                                                        <label class="form-check-label" for="customCheckdef1trending"></label>
+                                                        {!! Form::checkbox("trending", 1, null, ["class" => "form-check-input input-primary check-shipp", "id"=>"customCheckdef1trending", "aria-describedby" => "refund_shipping-help"]) !!}
+                                                        <x-ss.field-help for="refund_shipping">{{ __('Tick this to add the delivery charge to the refund. The refund total is saved as soon as you tick it.') }}</x-ss.field-help>
                                                     </div>
                                                 @endif
                                             @endif
                                         </td>
                                         <input type="hidden" value="{{ $refund_requests->product_refund_price }}" name="refunded_amount" class="refunded_amount">
                                         <td class="refunded_amount"><b>{{ $refund_requests->product_refund_price }}</b></td>
+                                        <td></td>
                                     </tr>
                                 </tfoot>
                             </table>
                         </div>
+
+                        {{-- J39-a / owner decision 2026-11-30 (batch five).
+
+                             THE MERCHANT COULD NOT SEE WHAT THEY WERE PAYING OUT, AND THAT IS
+                             HALF OF WHY THE TAX RULING WAS NOT MET. Measured before this block:
+                             this file contained ZERO occurrences of `tax` (case-insensitive) and
+                             ZERO editable `refund_amount` inputs, and the figure the refund button
+                             posts is the TEXT of the cell above. So the only figure on the screen
+                             was the goods -- the shopper's own posted sub-total -- and the tax the
+                             platform now pays out appeared nowhere at all.
+
+                             EVERY FIGURE HERE IS SERVER-COMPUTED, by the same method that bounds
+                             the payout (`RefundIntegrityService::refundEntitlementLimit()`), so the
+                             screen cannot disagree with the settlement. Nothing here is posted
+                             anywhere: it is a disclosure, not an input, which is deliberate --
+                             making the tax client-supplied is exactly what the ruling forbids. --}}
+                        @if(! empty($refundEntitlement))
+                            <div class="mt-4" data-ss-refund-breakdown>
+                                <h6 class="mb-2">{{ __('Refund breakdown') }}</h6>
+                                {{-- `aria-describedby`, because the hint below is the TABLE's
+                                     description and the design system's own component docblock
+                                     forbids an orphan: "a hint nothing points at is decoration --
+                                     on screen for a sighted mouse user and absent from the
+                                     accessible description". --}}
+                                <table class="table ss-table mb-0" aria-describedby="refund_breakdown-help">
+                                    <tbody>
+                                        <tr>
+                                            <th scope="row" class="fw-normal">{{ __('Returned goods') }}</th>
+                                            <td class="text-end">{{ $refundEntitlement['goods'] }}</td>
+                                        </tr>
+                                        <tr>
+                                            <th scope="row" class="fw-normal">{{ __('Shipping charged') }}</th>
+                                            <td class="text-end">{{ $refundEntitlement['shipping'] }}</td>
+                                        </tr>
+                                        <tr>
+                                            <th scope="row" class="fw-normal">{{ __('Tax paid') }}</th>
+                                            <td class="text-end">{{ $refundEntitlement['tax'] }}</td>
+                                        </tr>
+                                        <tr>
+                                            <th scope="row">{{ __('Most that can be refunded') }}</th>
+                                            <td class="text-end"><b>{{ $refundEntitlement['limit'] }}</b></td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                                {{-- `F1` OF THE SECOND INDEPENDENT FINANCIAL REVIEW RESHAPED THIS
+                                     CHAIN, and the reason is worth keeping with it. The clamp and
+                                     the tax used to be ONE arm, keyed on `bounded_by_what_was_paid`
+                                     -- so a couponed order was told "the refund is limited to what
+                                     was paid and no tax is added", and the second half of that
+                                     sentence WAS the defect. They are two independent facts: a
+                                     couponed order is bounded AND carries its tax; an inclusive
+                                     order may be neither. So the chain below answers only the tax
+                                     question, and the bound is a second sentence after it. --}}
+                                <x-ss.field-help for="refund_breakdown">
+                                    @if($refundEntitlement['nothing_paid'])
+                                        {{ __('Nothing has been recorded as paid on this order, so no amount can be refunded against it yet.') }}
+                                    @elseif($refundEntitlement['no_recorded_amount'])
+                                        {{ __('This order records neither a total nor a payment amount, so no amount can be refunded against it yet. Record the order total first.') }}
+                                    @else
+                                        @if($refundEntitlement['tax_inside_the_lines'])
+                                            {{ __('The tax on this order is already inside the item prices, so returning the items gives it back and no tax is added on top.') }}
+                                        @elseif($refundEntitlement['tax_not_decomposable'])
+                                            {{ __('This order\'s goods, shipping and tax do not add up to the amount it records as charged, so no tax is added automatically.') }}
+                                        @elseif($refundEntitlement['includes_tax'])
+                                            {{ __('This is a full return, so the tax recorded on the order is added to the refund automatically.') }}
+                                        @else
+                                            {{ __('A refund cannot exceed this amount. The tax is added only when the whole order comes back.') }}
+                                        @endif
+                                        @if($refundEntitlement['bounded_by_what_was_paid'])
+                                            {{ __('The amount is also limited to what this order records as paid.') }}
+                                        @endif
+                                    @endif
+                                </x-ss.field-help>
+                            </div>
+                        @endif
                     </div>
                 </div>
             </div>
@@ -300,6 +430,47 @@
             $('#manage-button').hide();
             $('#refund-amount').hide();
         }
+    });
+
+    /*
+     * RET-002 -- RECORD THE INSPECTED CONDITION OF ONE RETURNED LINE.
+     *
+     * It posts the product id AND the variant id the SERVER resolved from the order's own
+     * product_json, never 0 for a variant line: the gate the three restock doors consult keys a
+     * verdict on (store, order, product, variant), so a verdict filed under the wrong variant would
+     * show the merchant "damaged" while the goods went back on sale.
+     *
+     * Uses refundAjaxRefusal() like every other call on this screen, so a 403, 404, 422 or 500 is
+     * shown with the server's own reason instead of looking dead. It hides no control and sets no
+     * localStorage key, for the reason that function's own note gives.
+     */
+    $('.save-return-condition').click(function() {
+        var productId = $(this).data('product-id');
+        var $select = $('#return_condition_' + productId);
+        var verdict = $select.val();
+
+        if (!verdict) {
+            show_toastr('{{ __('Error') }}', '{{ __('Choose a condition for the returned item.') }}', 'error');
+            return;
+        }
+
+        $.ajax({
+            type: 'POST',
+            url: '{{ route('order.return.inspection') }}',
+            data: {
+                _token: '{{ csrf_token() }}',
+                id: '{{ $order['id'] }}',
+                product_id: productId,
+                variant_id: $select.data('variant-id'),
+                verdict: verdict
+            },
+            success: function(data) {
+                show_toastr('{{ __('Success') }}', data.message, 'success');
+            },
+            error: function(xhr) {
+                refundAjaxRefusal(xhr);
+            }
+        });
     });
 
     $('.accept-button').click(function() {

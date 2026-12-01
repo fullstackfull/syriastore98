@@ -44,7 +44,8 @@ use Throwable;
  * allowlisting stays behaviour-neutral.
  *
  * GATE G2 (the model-cache question) IS SETTLED, GREEN, AND MEASURED.
- *   - 78 of the 95 models use `GeneaLabs\LaravelModelCaching\Traits\Cachable`, and
+ *   - Most models use `GeneaLabs\LaravelModelCaching\Traits\Cachable` (CLAUDE.md carries the
+ *     asserted census; this file deliberately does not restate it), and
  *     `config/laravel-model-caching.php` does not exist, so package defaults apply. The open
  *     question was whether its cache keys incorporate global-scope constraints; if they did not,
  *     enabling this scope would make tenant B serve tenant A's warmed rows and so CREATE a
@@ -114,7 +115,7 @@ use Throwable;
  *     "app/Http/Controllers/RoleController.php:182 is a live example". THAT SITE NO LONGER
  *     EXISTS: the `DB::table('role_user')->where('role_id', ...)` / `User::whereIn(...)
  *     ->update(['type' => ...])` pair WAS the SEC-F3 privilege-escalation primitive and was
- *     deleted in that fix -- all that survives at RoleController.php:232-240 is the commented
+ *     deleted in that fix -- all that survives at RoleController.php:373-392 is the commented
  *     record of what it was. Re-measured over the paths this workstream owns (the seven
  *     controllers, app/Policies, app/Http/Middleware, routes/), the raw query ENTRY POINTS are:
  *       app/Http/Controllers/StoreController.php:800      shetabit_visits, `where('store_id', $store->id)`
@@ -309,7 +310,7 @@ class StoreScope implements Scope
         // ONE ADMISSIBLE STORE -> the SAME single-column equality this scope has always
         // emitted, bindings included. That is not a micro-optimisation: it is what keeps the
         // emitted SQL -- and therefore every `genealabs/laravel-model-caching` cache key on the
-        // 78 models using `Cachable` -- byte-for-byte identical for a single-store merchant,
+        // models using `Cachable` -- byte-for-byte identical for a single-store merchant,
         // which is the overwhelming majority of principals. See `admissibleStoreIds()`.
         if (count($storeIds) === 1) {
             $builder->where($qualified, $storeIds[0]);
@@ -1013,7 +1014,8 @@ class StoreScope implements Scope
      *  THE FIX: SCOPE TO WHAT THE PRODUCT ITSELF CALLS AUTHORISED.
      * ============================================================================================
      *
-     * The predicate admits `{current_store} UNION {stores whose created_by = creatorId()}`, which
+     * The predicate admits `{current_store} UNION {stores whose created_by = creatorId()}` -- the second term only when `creatorId()` names a MERCHANT
+     * (P1-SEC-67b: a root of 1 is the operator, whose stores are not a merchant's to own) -- which
      * is exactly `resolveOwnedStore()`'s own test plus today's value. Two properties follow, and
      * both are asserted in tests/Feature/Tenancy/OwnedStoresTenantResolutionTest:
      *
@@ -1111,7 +1113,9 @@ class StoreScope implements Scope
     protected static bool $resolvingOwnedStoreIds = false;
 
     /**
-     * The store ids this principal owns, per `stores.created_by` = `creatorId()`.
+     * The store ids this principal owns, per `stores.created_by` = `creatorId()` -- WHEN `creatorId()` NAMES A MERCHANT, a type-`admin` user
+     * (P1-SEC-67b). For a root that is not one (the platform operator, a merchant who demoted their own `type`, staff of either) the set is empty,
+     * because the operator's stores are not theirs to own.
      *
      * Fails to an EMPTY array on any problem -- no container, no `stores` table (early migration,
      * console bootstrap), an unresolvable creator. Empty means `admissibleStoreIds()` falls back to
@@ -1142,10 +1146,31 @@ class StoreScope implements Scope
         static::$resolvingOwnedStoreIds = true;
 
         try {
-            $ids = array_values(array_map(
-                static fn ($id) => (int) $id,
-                DB::table('stores')->where('created_by', $creatorId)->pluck('id')->all()
-            ));
+            // P1-SEC-67b -- THE OWNED SET IS A MERCHANT'S. `creatorId()` is the user's own id for type admin / super admin and `created_by` for every
+            // other type, and every merchant has `created_by = 1`, the operator, whose own store carries `created_by = 1`. A merchant who demotes their
+            // own `type` therefore had `creatorId() = 1`, and "the stores this principal owns" became the OPERATOR'S: every handler whose only tenant
+            // control is this scope (Menu and SupportTicket destroy; the Customer, Cart, OrderNote and DeliveryBoy reads) reached the operator's rows.
+            //
+            // A root that is not a type-`admin` merchant owns nothing here, so the set is EMPTY and `admissibleStoreIds()` degrades to
+            // `[current_store]` -- the narrow predicate, "never to zero rows and never to no predicate at all" (this method's own contract). That is why
+            // this fails CLOSED while changing `resolveTenant()`'s MODE would fail open under `null_tenant => 'open'`.
+            //
+            // ONE RULE FOR EVERY PRINCIPAL, because the memo below is keyed on `$creatorId` alone: the answer must be a function of that id and nothing else, or
+            // a principal of one kind could be served the set memoised for another. (A first draft asked only principals that define `creatorId()` and left the
+            // rest on the old query; the review of it noted the memo then mixed the two. The only production caller passes `auth()->user()` on the `web` guard,
+            // always a `User`, so nothing real took the other branch -- the uniform rule costs nothing and cannot be mis-keyed.)
+            //
+            // RAW, like the `stores` read below and for the reason that read gives: this runs inside query compilation, and a model read here would put a
+            // `Cachable` query and its cache-key machinery inside it. (`User` carries no `store_id` and is on the do-not-scope list, so re-entering THIS scope
+            // is not the risk; staleness of a cached row and the cache layer inside compilation are.)
+            if (! static::rootIsAMerchant($creatorId)) {
+                $ids = [];
+            } else {
+                $ids = array_values(array_map(
+                    static fn ($id) => (int) $id,
+                    DB::table('stores')->where('created_by', $creatorId)->pluck('id')->all()
+                ));
+            }
         } catch (Throwable $e) {
             // No database, no `stores` table, or a connection that is mid-migration. Degrade to
             // the old predicate rather than to a broken one.
@@ -1155,6 +1180,22 @@ class StoreScope implements Scope
         }
 
         return static::$ownedStoreIdMemo[$creatorId] = $ids;
+    }
+
+    /**
+     * Is this tenant root a MERCHANT -- a type-`admin` user? The same question `UserPolicy::tenantRootIsAMerchant()` answers, asked with a raw query
+     * (no model, no `Cachable`) because this runs inside query compilation. `type` is normalised the way that method and `isOperator()`
+     * normalise it: lower-cased, trailing SPACES ignored (MySQL's collation ignores those and the case, not a leading space or a tab). A root that
+     * cannot be read is NOT a merchant. Throws only into `ownedStoreIds()`'s own catch, which degrades to an empty set.
+     *
+     * This is a SECOND COPY of the policy's rule, which `UserPolicy` itself warns against; it exists because the policy reads through the cached `User`
+     * model. `TenantRootSinksTest` compares the two on every spelling it knows, so a change to one without the other fails there.
+     */
+    protected static function rootIsAMerchant(int $rootId): bool
+    {
+        $type = DB::table('users')->where('id', $rootId)->value('type');
+
+        return is_string($type) && strtolower(rtrim($type, ' ')) === 'admin';
     }
 
     /**

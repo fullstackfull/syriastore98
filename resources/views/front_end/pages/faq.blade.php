@@ -5,7 +5,8 @@
 @endsection
 
 @section('content')
- <main>
+ {{-- GAP-095: this element was a nested main landmark. A document may hold only one, and the one that exists on EVERY storefront page -- and that the skip link targets -- is the layout's, so this one is a div. Nothing in any theme stylesheet or script selects the element: measured zero `main` selectors across all three. --}}
+ <div class="ss-page">
     @if ($themeSettings['faq_banner_status'] && $themeSettings['faq_banner_status'] == '1')
     <!-- Common Banner Section -->
     <section class="banner-section relative lg:py-16 py-10 bg-cover bg-center"
@@ -45,7 +46,12 @@
                                     </svg>
                                 </button>
                                 <div class="px-6 pb-4 hidden">
-                                    <p class="text-gray-600">{!! $detail->answer !!}</p>
+                                    {{-- GAP-370 / J43. ESCAPED, and it used to be `{!! !!}` while
+                                         `$detail->question` nine lines above was already `{{ }}` --
+                                         the same loop, the same rows, and the panel edits both with
+                                         `Form::textarea`, which is a plain field and not a rich-text
+                                         one. `StorefrontFreeTextEscapingTest` holds it. --}}
+                                    <p class="text-gray-600">{{ $detail->answer }}</p>
                                 </div>
                             </div>
                             @endforeach
@@ -57,5 +63,5 @@
       </div>
     </section>
     @endif
-  </main>
+  </div>
 @endsection

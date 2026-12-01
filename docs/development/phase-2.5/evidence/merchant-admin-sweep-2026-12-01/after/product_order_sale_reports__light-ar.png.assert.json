@@ -1,0 +1,29 @@
+{
+  "capture": "product_order_sale_reports__light-ar.png",
+  "capturedAt": "2026-12-01T01:47:35.451Z",
+  "claimed": {
+    "surface": "/product-order-sale-reports",
+    "theme": "light",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/product-order-sale-reports",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - تقرير منتج المبيعات",
+    "h1": "تقرير منتج المبيعات",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 1376,
+    "contentInnerTextLen": 528,
+    "contentHead": "هذه السنة الشهر الماضي هذا الشهر آخر 7 أيام أو اختر تاريخاً توليد المنتجات تطبيق إعادة تعيين قيمة الطلبات ⁦462.00 USD⁩ هذه السنة (2026) إجمالي قيمة الأصناف المط",
+    "dataSsTheme": null,
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-rtl.css",
+    "debugbarRoots": 0,
+    "contentSha256": "3862c419e40de1b6e69bc60f06404e2b"
+  }
+}

@@ -12,7 +12,7 @@ use App\Models\BlogCategory;
 use App\Models\Blog;
 use App\Models\Product;
 use App\Models\ProductVariant;
-use App\Models\{FlashSale, ProductQuestion, Testimonial, Wishlist, TaxOption};
+use App\Models\{FlashSale, ProductQuestion, Testimonial, TaxOption};
 use Qirolab\Theme\Theme;
 use App\Http\Controllers\Api\ApiController;
 use Shetabit\Visitor\VisitorFacade as Visitor;
@@ -25,6 +25,10 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Artisan;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
+use App\Support\Metrics\GrossMerchandiseValue;
+use App\Support\Metrics\MetricScope;
+use App\Support\Metrics\MetricWindow;
+use App\Support\Search\ProductNameIndex;
 
 class HomeController extends Controller
 {
@@ -121,6 +125,41 @@ class HomeController extends Controller
             }
         } else {
             $settings = getSuperAdminAllSetting();
+
+            /*
+             * P03-C-02 — THE FRONT DOOR IS A THREE-WAY QUESTION AND THIS COULD ONLY EXPRESS TWO.
+             *
+             * The requirement is "build the official company/platform website" — the site a
+             * visitor to Store Syria actually reaches. The official site exists, at `/platform`,
+             * and the matrix records it as "an unreferenced island reachable only by typing the
+             * URL". The reason was here: the two states below are the VENDORED WorkDo landing page
+             * and a LOGIN FORM, and neither of them is the official site. Turning the landing page
+             * off did not reveal `/platform`; it sent every anonymous visitor to `/login`.
+             *
+             * So the owner's decision — should the official site be the front door? — could not be
+             * answered in the product at all. There was no value that meant "yes".
+             *
+             * THIS TAKES NO DECISION. `platform_front_door` defaults to `landing`, and absent or
+             * `landing` is byte-for-byte the behaviour above: the two branches below are untouched.
+             * Only the exact string `platform` opts in, so a typo or a stale row cannot move what
+             * every anonymous visitor sees. `PlatformFrontDoorTest` asserts both directions,
+             * including that the default is unchanged and that an unrecognised value changes
+             * nothing.
+             *
+             * IT IS DELIBERATELY INDEPENDENT OF `display_landing`. That flag answers "is the
+             * vendored landing page enabled" and also governs the login fallback; an operator who
+             * chose the official site must not have to disable something else to get it, nor have
+             * the choice silently overridden by a flag about a different page.
+             *
+             * A REDIRECT RATHER THAN RENDERING `/platform`'s VIEW HERE, so the official site keeps
+             * ONE canonical URL. Rendering it at `/` as well would put the same pages at two
+             * addresses, which is the duplicate-content problem `StorefrontSeo`'s canonical work
+             * exists to avoid.
+             */
+            if (($settings['platform_front_door'] ?? 'landing') === 'platform') {
+                return redirect()->route('platform.home');
+            }
+
             if (isset($settings['display_landing']) && $settings['display_landing'] == 'on') {
                 $this->ensureLandingPageInstalled();
 
@@ -208,22 +247,80 @@ class HomeController extends Controller
         $user = auth()->user();
         Utility::userDefaultData($user->id);
 
-        if ($user->type == 'super admin') {
+        /*
+         * ADM-001 / GAP-231 -- ONE DEFINITION OF THE OPERATOR, AND THIS LINE WAS THE SECOND ONE.
+         *
+         * This read `$user->type == 'super admin'` -- a plain PHP string comparison -- while
+         * `handleRegularUser()` immediately below asks `UserPolicy::isOperator()`. Two definitions
+         * on ONE request path, and `GAP-231` records that as a measured property of the dashboard
+         * this requirement is about.
+         *
+         * THEY DISAGREE FOR `'super admin '`, AND THE DATABASE AGREES WITH THE HELPER.
+         * `utf8mb4_unicode_ci` is a PAD SPACE collation, so a TRAILING space is ignored: that row
+         * IS the operator to every SQL comparison in the product, to `PlatformOperatorOnly` and to
+         * `User::isPlatformAdmin()`. It was a stranger only to this line -- which sent it to
+         * `handleRegularUser()`, where `isOperator()` then answered TRUE, skipping the
+         * storeless-merchant logout guard and every `if (! $isOperator)` figure block, and drew the
+         * MERCHANT dashboard, empty, for the platform operator.
+         *
+         * `isOperator()` USES `rtrim`, NOT `trim`, DELIBERATELY: PAD SPACE does not fold a LEADING
+         * space, so `' super admin'` must stay a non-operator -- the opposite failure and a worse
+         * one. `OperatorDashboardOneOperatorDefinitionTest` drives all four spellings, including
+         * that one, so a later `trim()` here fails a test instead of granting the platform
+         * dashboard to a row the engine refuses.
+         *
+         * LATENT RATHER THAN LIVE, established and not assumed: the only writers of `users.type`
+         * are the seeder's exact literal and `UserController`'s role-name path, which normalises
+         * before refusing the reserved names. It needs a hand-edited row. Converted anyway -- the
+         * cost is one call, and a command dashboard that cannot agree with itself about who is
+         * reading it is not the `لوحة قيادة شاملة` the decision asks for.
+         */
+        if (\App\Policies\UserPolicy::isOperator($user)) {
             Utility::defaultEmail();
             $data = $this->handleSuperAdmin($user);
 
             return view('superadmin.dashboard', $data);
         } else {
             $data = $this->handleRegularUser($user);
+
+            /*
+             * GAP-013. `handleRegularUser()` answers a RESPONSE, not a data array, when the
+             * merchant resolves no store -- see the guard at its `$store = getStoreById(...)`
+             * line and `StorelessMerchantDashboardTest` for why the page cannot be rendered for
+             * that principal at all. Handing a Response to `view()` would be a second fault on
+             * the same path, so the branch is explicit rather than implied.
+             */
+            if ($data instanceof \Symfony\Component\HttpFoundation\Response) {
+                return $data;
+            }
+
             return view('dashboard', $data);
         }
     }
 
     private function handleSuperAdmin($user)
     {
-        $user['total_user'] = $user->countCompany();
-        $user['total_orders'] = PlanOrder::total_orders();
-        $user['total_plan'] = Plan::total_plan();
+        /*
+         * PLAIN DATA, NOT ATTRIBUTES ON THE AUTHENTICATED MODEL.
+         *
+         * These three were written as `$user['total_user'] = ...` -- onto the very `User`
+         * instance the session guard holds, as attributes `users` has no column for. That is
+         * harmless until anything SAVES the user later in the request, and something did:
+         * `getOrderChart()` signed out an operator with no resolvable store, `logout()` cycles the
+         * remember token, and that save became `UPDATE users SET total_user = ...` -- HTTP 500 on
+         * the operator's landing page.
+         *
+         * NOT A DISCOVERY OF THIS CHANGE. The 500 and its cause were already written down as an
+         * open finding in `OperatorImplicitStoreFinancialGuardTest::
+         * test_the_refusal_does_not_strand_the_operator`, with an instruction to turn its
+         * assertion round when somebody repaired it. Repaired 2026-11-22, that assertion turned
+         * round, and `OperatorDashboardWithoutAStoreTest` holds the repair.
+         */
+        $platformTotals = [
+            'stores' => $user->countCompany(),
+            'orders' => PlanOrder::total_orders(),
+            'plans' => Plan::total_plan(),
+        ];
         $chartData = $this->getOrderChart(['duration' => 'week']);
         $topAdmins = $user->createdAdmins()
             ->with('stores')
@@ -232,31 +329,84 @@ class HomeController extends Controller
             ->limit(5)
             ->get();
 
-        $visitors = DB::table('shetabit_visits')->whereNotNull('store_id')->pluck('store_id')->toArray();
-        $visitors = array_count_values($visitors);
-        arsort($visitors);
-        $visitors = array_slice($visitors, 0, 5, true);
-
         $plan_order = Plan::most_purchese_plan();
-        $coupons = PlanCoupon::get();
-        $maxValue = 0;
-        $couponName = '';
-        foreach ($coupons as $coupon) {
-            $max = $coupon->used_coupon();
-            if ($max > $maxValue) {
-                $maxValue = $max;
-                $couponName = $coupon->name;
-            }
-        }
+        /*
+         * J48 -- OWNER DECISION, 2026-11-29. BOTH RANKING CARDS MIRROR `F257`, AND THE ONE
+         * EXCLUSION THAT REMAINS IS DISCLOSED BY COUNT RATHER THAN DROPPED SILENTLY.
+         *
+         * `F257` is the merchant dashboard's *Order value*: cancelled orders out, every other order
+         * in regardless of `payment_status`. `GAP-231` had narrowed these two cards to SETTLED
+         * purchases -- broader than the one exclusion the owner had approved, since it also dropped
+         * `pending`, `failed` and `rejected` -- and `J48` overrules it. Measured on one fixture of
+         * 5 coupons and 30 redemptions, on MariaDB at the production collation and on SQLite: the
+         * narrowing printed a DIFFERENT coupon, moved the leader's count from 12 to 5, and changed
+         * all five positions.
+         *
+         * A PLAN PURCHASE HAS NO CANCELLED STATE, so the exclusion has nothing to exclude.
+         * `App\Support\Operator\OperatorPlanRankings` carries that derivation, the two candidate
+         * counterparts it rejects, and the tripwire test for the day one arrives.
+         *
+         * THE ORPHAN COUNT IS A THIRD FIGURE ON THIS SCREEN, not a footnote in a docblock.
+         * `plan_user_coupons.order` is a string against `plan_orders.order_id` with no foreign key,
+         * so a redemption can name an order that does not exist -- a row that is not an unpaid
+         * purchase but no purchase at all. Those rows are the only thing the coupon ranking still
+         * excludes, and the owner's third sentence is that they must be disclosed. On the J48
+         * fixture one coupon held seven of them, ranked SECOND on the platform, and then vanished
+         * with nothing on the screen telling that exclusion from "unpaid".
+         *
+         * THE QUERIES THEMSELVES, AND WHY THEIR SHAPE IS LOAD-BEARING, are in that class: both are
+         * rooted on `PlanUserCoupon` (the table redemptions are written to, so a write invalidates
+         * the cache the figure is served from -- `PlanCouponRankingFreshnessTest` pins the
+         * `withCount`-under-`plan_coupons` staleness this replaced), both use `EXISTS` rather than
+         * a join (the match column carries no foreign key, so a join's correctness would rest on a
+         * unique index the live table may not have), and both aggregate in the database. Two
+         * statements against `plan_user_coupons` per request whatever the number of coupons --
+         * `OperatorDashboardCardLabelsTest::test_the_coupon_ranking_does_not_query_once_per_coupon`
+         * holds the ceiling at two, which these exactly meet.
+         */
+        $couponName = \App\Support\Operator\OperatorPlanRankings::popularCoupon();
+        $orphanedRedemptions = \App\Support\Operator\OperatorPlanRankings::orphanedRedemptionCount();
 
-        $allStores = Order::select('store_id', DB::raw('SUM(final_price) as total_amount'))
-            ->groupBy('store_id')
-            ->orderByDesc('total_amount')
-            ->limit(5)
-            ->get();
+        /*
+         * P05-14 / P05-19 (GAP-162, GAP-167). THE ONE DELIBERATELY CROSS-TENANT MONEY FIGURE ON
+         * THIS SCREEN, AND IT NOW SAYS SO WHERE IT IS READ.
+         *
+         * `MetricScope::stores()` with every store id: the breadth is an argument at the call
+         * site, as it is for every Phase 05 figure, instead of the absence of a predicate on a bare
+         * `Order` query. Nothing here is an authorization boundary. This handler is reached only
+         * for the platform operator -- `index()` dispatches on `users.type`, and
+         * `OperatorDashboardTopStoresTest` holds a merchant out.
+         *
+         * WHAT THE OLD QUERY GOT WRONG is recorded on `PlatformAnalyticsFigures::
+         * topStoresByOrderValue()`: it ranked stores across currencies by the raw number, and its
+         * view printed every total in the signed-in operator's own store's currency.
+         *
+         * An empty platform is answered here because a scope with no store is refused by
+         * construction: it would compile to "0 = 1" and read as stores that sold nothing.
+         */
+        $everyStoreId = \App\Models\Store::query()->orderBy('id')->pluck('id')
+            ->map(fn ($id) => (int) $id)->all();
+
+        $topStoresByCurrency = $everyStoreId === []
+            ? []
+            : \App\Support\Metrics\PlatformAnalyticsFigures::topStoresByOrderValue(
+                \App\Support\Metrics\MetricScope::stores($everyStoreId)
+            );
+
+        /*
+         * P05-19 (GAP-167). THE OTHER CROSS-TENANT RANKING ON THIS SCREEN, declared the same way.
+         * This was three lines that pulled the store id of EVERY row in the visit log into PHP and
+         * counted it there -- no predicate, no bound, on every load of this page. What it got
+         * wrong is recorded on `PlatformAnalyticsFigures::topStoresByPageViews()`.
+         */
+        $popularStores = $everyStoreId === []
+            ? []
+            : \App\Support\Metrics\PlatformAnalyticsFigures::topStoresByPageViews(
+                \App\Support\Metrics\MetricScope::stores($everyStoreId)
+            );
         $plan_requests = PlanRequest::count();
 
-        $data = compact('user', 'chartData', 'couponName', 'plan_order', 'plan_requests', 'allStores', 'topAdmins', 'visitors');
+        $data = compact('user', 'platformTotals', 'chartData', 'couponName', 'orphanedRedemptions', 'plan_order', 'plan_requests', 'topStoresByCurrency', 'popularStores', 'topAdmins');
         return $data;
     }
 
@@ -316,9 +466,96 @@ class HomeController extends Controller
          * question with a different right answer, and the owner's instruction is to preserve such a
          * report with an accurate label rather than silently change its meaning.
          */
-        $total_revenues = (clone $orderQuery)
-            ->where('delivered_status', '!=', self::ORDER_STATUS_CANCEL)
-            ->sum('final_price');
+        /*
+         * P5-R7-C. THE SAME PREDICATE, BUT NO LONGER ADDING CURRENCIES TOGETHER.
+         *
+         * This was `->sum('final_price')` -- one ungrouped aggregate with no reference to
+         * `orders.currency_code` -- and `overview.blade.php` printed it through
+         * `currency_format_with_sym(..., getCurrentStore())`, which stamps the STORE's own
+         * `defult_currancy_symbol` over whatever came back. A store that had taken 100 EUR and
+         * 50 USD was shown 150 behind the euro sign, and the hint said the figure was "in this
+         * store's currency" -- which for that store is false. Worse than the category and brand
+         * cards ANA-TOP fixed: those were silent, this one asserted the untrue thing.
+         *
+         * `GrossMerchandiseValue(includeCancelled: false)` applies
+         * `(delivered_status IS NULL OR delivered_status != 2)`, and `ORDER_STATUS_CANCEL` is 2 --
+         * so the F257 exclusion is preserved exactly, and the NULL limb makes it strictly more
+         * inclusive than the bare `!=` was. `MetricWindow::allTime()` adds no date predicate, so
+         * the tile keeps its all-time meaning and drops no order for a null `order_date`.
+         *
+         * THE RESULT IS NOT TOTALLED HERE. `MetricResult::total()` throws
+         * `MixedCurrencyException` when the rows are not single-currency, which would make this
+         * dashboard a 500 on exactly the stores that have the defect. The view is handed the
+         * result and asks it what it can honestly say.
+         */
+        $ssStoreId = (int) getCurrentStore();
+
+        /* The store's OWN currency, NORMALISED. `defult_currancy` is merchant-written and owner
+           decision D-N34 leaves existing rows alone, so the stored value can be a symbol or
+           lower case rather than a code (FIN-SYM). Reading an unnormalised value would name a
+           bucket that holds nothing -- printing 0.00 -- and then list the store's own currency
+           back to the merchant as "another currency". */
+        $storeCurrencyCode = \App\Support\Money\CurrencySymbol::code(
+            \App\Support\Money\OrderCurrencyStamp::configuredCodeFor($ssStoreId)
+        );
+
+        /*
+         * A MERCHANT WITH NO STORE REACHES THIS LINE. `getCurrentStore()` is null for that
+         * principal, and `MetricScope::store()` REFUSES a non-positive id rather than widening
+         * to every tenant -- so an unguarded call throws here, ABOVE `getOrderChart()`, whose
+         * own defensive `auth()->logout()` is this codebase's documented answer for them
+         * (`OperatorDashboardWithoutAStoreTest`). Guard the call; the view already has a branch
+         * for a figure it cannot have.
+         */
+        $totalRevenueResult = $ssStoreId > 0
+            ? (new GrossMerchandiseValue(false))->for(
+                MetricScope::store($ssStoreId),
+                MetricWindow::allTime()
+            )
+            : null;
+
+        /*
+         * FOLD THE UNRECORDED ROWS IN BEFORE READING ONE BUCKET. `orders.currency_code` is NOT
+         * backfilled by its migration, so every order placed before the stamp landed sits in the
+         * `unknown` bucket. `totalIn()` reads ONE bucket and never throws, so an unfolded read
+         * would silently drop that history out of the headline -- and the view's appended
+         * sentence would then name it to the merchant as "another currency: 1,250.00 unknown".
+         * `FinanceLedgerFigures`, `MerchantAnalyticsFigures`, `MetricThreshold` and
+         * `CustomerMoneyTiles` all fold first, for this reason. Folding also keeps `total()`
+         * unreachable: the view reads the folded result, so its "other currencies" list is the
+         * genuinely-other ones.
+         */
+        $total_revenues = null;
+
+        if ($totalRevenueResult !== null) {
+            // Returns `$this` unchanged when the code is empty or there is nothing unrecorded,
+            // so "an assumption was made" stays distinguishable from "none was".
+            $totalRevenueResult = $totalRevenueResult->assumingUnknownCurrencyIs($storeCurrencyCode);
+
+            $total_revenues = $storeCurrencyCode === ''
+                ? ($totalRevenueResult->isSingleCurrency() ? $totalRevenueResult->total() : null)
+                : $totalRevenueResult->totalIn($storeCurrencyCode);
+        }
+
+        /*
+         * GAP-152 / P05-04 — THE TILE IS A `CaveatedFigure`, COMPOSED HERE AND NOT IN THE VIEW.
+         *
+         * `dashboard/overview.blade.php` built this hint inside a thirty-line `@php` block from the
+         * result above, consulting its `currencies()` and `totalIn()` and never its `caveats()`.
+         * `GrossMerchandiseValue` attaches `MetricCaveat::FLOAT_PRECISION` unconditionally -- GMV is
+         * the one money metric that cannot read `store_order_financials`' DECIMAL and must come off
+         * `orders.final_price`, which is FLOAT -- so the busiest money figure in the product stated
+         * no precision limit on any screen. The row named this omission rather than leaving it to be
+         * rediscovered; this is the fix.
+         *
+         * The sentences are the view's own, moved byte for byte, owner-decision text included.
+         */
+        $ssRevenueFigure = \App\Support\Metrics\DashboardOrderValueFigure::make(
+            $totalRevenueResult,
+            $storeCurrencyCode,
+            $total_revenues === null ? null : currency_format_with_sym($total_revenues, $ssStoreId),
+            __('all time, gross, excluding cancelled'),
+        );
 
         $topSellingProductIds = (clone $orderQuery)->pluck('product_id')
             ->flatMap(function ($productIds) {
@@ -452,7 +689,55 @@ class HomeController extends Controller
         $chartData = $this->getOrderChart(['duration' => 'week']);
 
         $store = getStoreById(getCurrentStore());
-       
+
+        /*
+         * GAP-013 -- NO STORE, NO MERCHANT DASHBOARD.
+         *
+         * `$slug = $store->slug;` below was the LAST unguarded dereference of
+         * `getStoreById(getCurrentStore())` in this file, and the gap's own two lines (:610 and
+         * :612, both `route('landing_page', $store->slug)` inside `getThemeUrl()`) were only its
+         * siblings. Fixing those on 2026-11-20 made the shared CHROME render; it did not make
+         * this screen render, and `GET /dashboard` stayed an `ErrorException: Attempt to read
+         * property "slug" on null` for any merchant or staff member whose store does not
+         * resolve. `StoreFinanceController` had written that down twice (:806, :1639) while
+         * routing its own refusals here.
+         *
+         * THE ANSWER IS THIS REDIRECT BECAUSE LINE 633 ALREADY CHOSE IT. `getOrderChart()`
+         * answers a non-operator with no resolvable store by `auth()->logout()` plus
+         * `redirect()->route('login')`, and this method was discarding that into `$chartData` and
+         * carrying on -- so every principal who can arrive here with a null store has already
+         * been signed out. Rendering was never an option anyway: with only the dereference
+         * guarded, the request dies in `dashboard.blade.php` instead, on
+         * `route('theme.pages', $theme_name)` with a null `$theme_name`.
+         *
+         * THE TEST IS ON THE STORE, NOT ON `$chartData` BEING A REDIRECT. Reading another
+         * function's return type would make this screen's tenant safety a side effect of a chart
+         * helper. `config/tenancy.php` sets `null_tenant => 'open'`, so an unresolved tenant adds
+         * no predicate anywhere: a null store has to be refused where it is read.
+         *
+         * `! $store` AND NOTHING WEAKER. A falsy test on the slug or the name would refuse a
+         * store that exists and works -- see the two premise cases in
+         * `StorelessMerchantDashboardTest`, and the same correction forced by review on
+         * `getThemeUrl()` (`StorelessChromeRendersTest`).
+         *
+         * THE SIGN-OUT IS REPEATED HERE RATHER THAN ASSUMED, and that is not belt-and-braces --
+         * it is what stops this redirect becoming an infinite one. `/login` answers an
+         * AUTHENTICATED visitor with a redirect to `/dashboard`, so a dashboard that redirects to
+         * sign-in without ending the session is a two-page ring in a real browser.
+         * `FinanceNullStoreGuardTest` exists for exactly that hazard ("A 302 chain is worse than
+         * the 500 it replaces") and routes its own storeless refusals here. `logout()` is
+         * idempotent, so doing it twice when `getOrderChart()` already did costs nothing;
+         * depending on it having happened would make this screen's termination a side effect of a
+         * chart helper. MEASURED: `GET /login` after this answers 200, not a redirect.
+         */
+        if (! $store) {
+            if (auth()->check()) {
+                auth()->logout();
+            }
+
+            return redirect()->route('login')->with('message', __('You have been logged out.'));
+        }
+
         $slug = $store->slug;
         $storage_limit = 0;
         $users = User::find($user->id);
@@ -481,6 +766,13 @@ class HomeController extends Controller
             'plan',
             'topSellingProducts',
             'total_revenues',
+            /* P5-R7-C: the view needs the result, not only the one-currency total, so it can say
+               what it cannot state and list what it did not add. GAP-152 moved the COMPOSITION out
+               of the view -- `ssRevenueFigure` is the carrier the tile renders -- and both are kept
+               because other blocks on this screen still read the raw total. */
+            'totalRevenueResult',
+            'ssRevenueFigure',
+            'storeCurrencyCode',
             'totle_cancel_order',
             'out_of_stock_threshold',
             'out_of_stock_products',
@@ -596,6 +888,34 @@ class HomeController extends Controller
 
     public static function getThemeUrl($store)
     {
+        /*
+         * NO STORE, NO STOREFRONT LINK.
+         *
+         * `partision/header.blade.php:12` hands this the result of
+         * `getStoreById(getCurrentStore())`, which is NULL for any principal who resolves no store:
+         * a merchant between stores, and the platform operator, for whom `getCurrentStore()`
+         * returns the hardcoded literal 1 and `getStoreById(1)` finds nothing when store 1 does not
+         * exist. The method then reached `route('landing_page', $store->slug)` and died, so THE
+         * SHARED CHROME WAS A 500 ON EVERY MERCHANT SCREEN SUCH A PRINCIPAL OPENED --
+         * `StoreFinanceController` measured and reported that twice (:806, :1639) and routed its
+         * own refusals to `/dashboard` while recording that the dashboard was a 500 there too.
+         *
+         * THE CALL SITE ALREADY HANDLES NULL. Line 250 of that partial renders
+         * `{{ $theme_url ?? '#' }}`, and `dashboard.blade.php:50` guards with `@isset`, so both
+         * consumers expected this to be absent -- the fallbacks had simply never been reachable,
+         * because the function threw before it could return. Returning null makes existing
+         * defences live rather than adding new ones.
+         *
+         * RETURNING HERE, BEFORE THE SETTINGS READS, IS THE WHOLE REASON THIS LIMB IS SEPARATE.
+         * Each read below falls back to `getCurrentStore()`, which for the operator is the literal
+         * 1, so continuing with no store would read ANOTHER MERCHANT'S `domains` and `subdomain`
+         * and could hand the operator a link to an arbitrary tenant's storefront labelled as their
+         * own. A missing link is correct; a confident wrong one is a disclosure.
+         */
+        if (! $store) {
+            return null;
+        }
+
         $enable_storelink = Utility::GetValueByName('enable_storelink', $store->id ?? getCurrentStore());
         $enable_domain = Utility::GetValueByName('enable_domain', $store->id ?? getCurrentStore());
         $enable_subdomain = Utility::GetValueByName('enable_subdomain', $store->id ?? getCurrentStore());
@@ -604,13 +924,30 @@ class HomeController extends Controller
 
         if ($enable_domain == 'on') {
             return 'https://' . $domains;
-        } elseif ($enable_subdomain == 'on') {
-            return 'https://' . $subdomain;
-        } elseif ($enable_storelink) {
-            return route('landing_page', $store->slug);
-        } else {
-            return route('landing_page', $store->slug);
         }
+
+        if ($enable_subdomain == 'on') {
+            return 'https://' . $subdomain;
+        }
+
+        /*
+         * THE SLUG IS CHECKED HERE AND NOT WITH THE NULL STORE, which is a correction found by
+         * review of the first version of this fix. `stores.slug` is nullable, and a store with no
+         * slug but `enable_domain = 'on'` returned a WORKING custom-domain link above without ever
+         * touching the slug. Guarding it alongside `! $store` would have taken that link away --
+         * a change well beyond the null-store defect, for a store that exists and is reachable.
+         * The two branches below are the only ones that address the store BY SLUG, so this is
+         * where "no slug" means "no link".
+         *
+         * The original `elseif ($enable_storelink) ... else ...` pair had byte-identical bodies,
+         * so collapsing them changes nothing; `$enable_storelink` is still read above because the
+         * read itself is unconditional in the original and this is not the change to alter that.
+         */
+        if (! isset($store->slug)) {
+            return null;
+        }
+
+        return route('landing_page', $store->slug);
     }
 
     /**
@@ -650,9 +987,18 @@ class HomeController extends Controller
         if (!$user) {
             return redirect()->route('login')->with('message', __('You have been logged out.'));
         }
-        $store = getStoreById($user->current_store);
+        /*
+         * THE OPERATOR IS NOT ASKED FOR A STORE THEIR BRANCH NEVER READS. Below, the operator's
+         * chart is built from `PlanOrder` alone; only the merchant branch touches a store. This
+         * check used to run for both, so an operator whose selected store had been deleted, or
+         * was never set, was signed out of the platform by their own dashboard -- and
+         * `handleSuperAdmin()` then rendered the view anyway with this redirect where the chart
+         * data should be. A merchant or staff member with no resolvable store is still signed
+         * out, exactly as before.
+         */
+        $isOperator = \App\Policies\UserPolicy::isOperator($user);
 
-        if (!$store) {
+        if (! $isOperator && ! getStoreById($user->current_store)) {
             if (auth()->check()) {
                 auth()->logout();
             }
@@ -712,8 +1058,6 @@ class HomeController extends Controller
          * operator to be defined ONCE, and that helper normalises the way
          * MySQL's PAD SPACE does.
          */
-        $isOperator = \App\Policies\UserPolicy::isOperator($user);
-
         foreach ($arrDuration as $date => $label) {
             if (! $isOperator) {
                 $data = Order::select(\DB::raw('count(*) as total'))                    
@@ -810,18 +1154,80 @@ class HomeController extends Controller
     }
 
 
-    private function storeSlug($storeSlug)
+    /**
+     * PHASE 03 M4-5 — MADE PUBLIC, AND NOTHING ELSE ABOUT IT CHANGED.
+     *
+     * This is the real storefront renderer: it resolves the store, loads the page's data and
+     * returns `main_file`. The draft preview needs exactly this and nothing else, so it calls it
+     * rather than growing a second renderer that would have to be kept in step with three themes --
+     * and the first time the two diverged, the merchant would be previewing a page no shopper ever
+     * sees, which is worse than having no preview at all.
+     *
+     * `landing_page()` cannot be reused for that: it re-derives the store from `url()->full()` and
+     * the request's host settings rather than from its argument, so from any path other than a
+     * storefront URL it resolves the wrong store or none. Measured -- calling it from
+     * `/theme-draft/{id}/preview` answered 404.
+     *
+     * Widening the visibility adds no caller that could not already reach the same rendering
+     * through `landing_page()`, and the preview's own authorization happens in middleware before
+     * this runs.
+     */
+    public function storeSlug($storeSlug)
     {
-        if (!empty($storeSlug)) {
+        // PHASE 03 M0 -- an unknown store slug must FAIL CLOSED with a not-found response.
+        //
+        // This used to be `if (!empty($storeSlug))`, and `!empty('0')` is FALSE in PHP: a store
+        // whose slug is `0` was unreachable and answered 403 "The Link is not active." An explicit
+        // emptiness test asks the question that was meant.
+        if ($storeSlug !== null && $storeSlug !== '') {
             $store = getStore($storeSlug);
-            if (!view()->exists('main_file') || !$store) {
-                return redirect()->back()->with('error', __("Store Not Found."));
+
+            // THE DEFECT THE PHASE 03 BASELINE MIS-DESCRIBED. This arm was
+            //
+            //     return redirect()->back()->with('error', __("Store Not Found."));
+            //
+            // and `redirect()->back()` reads the `Referer`. The capture harness had navigated from
+            // store A, so an unknown slug sent it BACK to store A and it photographed a real
+            // storefront -- which the baseline recorded as "an unknown slug serves another
+            // tenant's shop". It never did. With no `Referer` the same line redirects to `/`,
+            // which lands a shopper on the MERCHANT login page.
+            //
+            // Either way it is a soft 404: wrong for a crawler, wrong for a typo'd link, and an
+            // evidence-integrity hazard for every harness that trusts the URL it asked for. Seven
+            // of this controller's nine sibling page handlers already `abort(404)` here; this one
+            // is now consistent with them.
+            if (!$store) {
+                abort(404);
             }
-            $store = getStore($storeSlug);
+
+            // A STORE THAT EXISTS BUT WHOSE THEME HAS NO `main_file` IS A DIFFERENT FAILURE and no
+            // longer shares this one's answer. It is the empty-`stores.theme_id` path: `ActiveTheme`
+            // skips `Theme::set()`, so no theme view root is prepended and the lookup misses. That
+            // is a server-side misconfiguration, not a missing store, and answering 404 for it
+            // would tell a merchant their shop does not exist. Kept as a distinct refusal so the
+            // two causes stay separable.
+            if (!view()->exists('main_file')) {
+                abort(503, 'The store theme is not available.');
+            }
+
             $testimonials = Testimonial::where('store_id', $store->id)->where('status', 1)->get();
             $brands = ProductBrand::where('store_id', $store->id)->where('status', 1)->get();
             $categories = Category::where('store_id', $store->id)->where('status', 1)->take(8)->get();
-            $top_categories = Category::with('product_details')->where('store_id', $store->id)->where('status', 1)->take(3)->get();
+            /*
+             * GAP-356 / CUST-003 — THE HOME-PAGE CATEGORY BLOCK LISTS ONLY PUBLISHED PRODUCTS, AND
+             * ONLY THIS STORE'S. `Category::product_details()` is
+             * `hasMany(Product::class, 'category_id', 'id')` with neither predicate, and
+             * stylique's and greentic's `main_file` iterate it -- so an unpublished product was
+             * listed here with its price and an add-to-cart control.
+             *
+             * CONSTRAINED AT THE CALL SITE, NOT ON THE RELATION: a merchant's own category product
+             * COUNT (`Category::getTotalProductAttribute()`) reads the same relation and must keep
+             * counting everything. The store predicate is a second measured defect, not a
+             * precaution -- `Product` is outside `scoped_models`, so no global scope filters it.
+             */
+            $top_categories = Category::with(['product_details' => function ($query) use ($store) {
+                $query->where('status', 1)->where('store_id', $store->id);
+            }])->where('store_id', $store->id)->where('status', 1)->take(3)->get();
             $bestseller_products = Product::where('store_id', $store->id)->where('status', 1)->take(10)->get();
             $blogs = Blog::where('store_id', $store->id)->take(10)->get();
             $productQuery = Product::where('store_id', $store->id)->where('product_type', null)->where('status', 1);
@@ -848,6 +1254,14 @@ class HomeController extends Controller
 
     public function about_page(Request $request, $storeSlug)
     {
+        // PHASE 03 M0 (independent review). This handler never looked the store up, so for an
+        // unknown slug its ONLY store check was the `abort(404)` in ViewServiceProvider's composer
+        // -- which is a control one `return response()->json(...)` away from silently vanishing,
+        // with no test noticing. The composer guard stays; this is the handler saying it too.
+        if (! getStore($storeSlug)) {
+            abort(404);
+        }
+
         return view('front_end.pages.about');
     }
 
@@ -1295,7 +1709,40 @@ class HomeController extends Controller
        
         $search_pro = $request->product;
 
-        $products = Product::where('name', 'LIKE', '%' . $search_pro . '%')->where('store_id', $store->id)->get();
+        /*
+         * CUST-003. `where('status', 1)` — the typeahead must not offer a product the merchant has
+         * unpublished, and then hand back a working link to it.
+         *
+         * `product_page_filter` in this same controller — the storefront's filter panel, the other
+         * half of this requirement's own surface — is already
+         * `Product::where('product_type', null)->where('store_id', …)->where('status', 1)`. So this
+         * applies a rule the sibling door already applies rather than deciding a new one.
+         *
+         * STILL UNBOUNDED (`get()`, no `limit`), deliberately: a cap on a typeahead is a UX decision
+         * about how many suggestions to show and is reported rather than taken here.
+         */
+        /*
+         * CUST-003 / GAP-190 / J38 — THE ARABIC HALF. «بحث ذكي ومرادفات وفلاتر ديناميكية».
+         *
+         * `LIKE` cannot normalise the haystack, so a shopper typing `شاشه` never reached a product
+         * the merchant stored as `شاشة` however the query was cleaned up. The fold is now STORED
+         * (`products.name_normalised`) and `ProductNameIndex::applyNameFilter()` asks both columns
+         * in a PARENTHESISED group.
+         *
+         * THE GROUP IS THE TENANT CONTROL, NOT A TIDINESS CHOICE. `Product` is absent from
+         * `config/tenancy.php`'s `scoped_models`, so `StoreScope` adds no predicate for any
+         * principal and the `store_id` below is the whole isolation. `AND` binds tighter than `OR`,
+         * so an ungrouped second limb would answer with every store's catalogue — the measured
+         * shape of `GAP-341` in the API twin of this door.
+         *
+         * IT ONLY EVER ADDS ROWS. The raw `name LIKE` limb stays first and is the authority, so a
+         * product whose fold is NULL (every row until the owner runs the backfill) or stale is
+         * found exactly as it is found today, and a Latin-script query's answer is unchanged.
+         */
+        $products = ProductNameIndex::applyNameFilter(
+            Product::where('store_id', $store->id)->where('status', 1),
+            $search_pro
+        )->get();
        
         // Check if any matching products were found
         if (!$products->isEmpty()) {
@@ -1327,8 +1774,10 @@ class HomeController extends Controller
     public function privacy_page(Request $request, $slug)
     {
         $store = getStore($slug);
+        // PHASE 03 M0 -- was `redirect()->back()`, i.e. a 302 to the Referer or, with none, to the
+        // merchant login. A public legal page for a store that does not exist is a 404.
         if (empty($store)) {
-            return redirect()->back();
+            abort(404);
         }
 
         return view('front_end.pages.privacy-policy', compact('slug'));
@@ -1534,7 +1983,14 @@ class HomeController extends Controller
            shared by the Top Category and Top Brand cards and had no way to tell them apart, so
            both rendered the same bare "No Data Found" -- display-only; nothing is computed from
            it and the populated path is untouched. */
-        $html = view('order.brand_category_chart', compact('tab_name', 'top_sales', 'type'))->render();
+        /* ANA-TOP. THE STORE THE FIGURES WERE COMPUTED FOR GOES TO THE VIEW, rather than the view
+           calling `getCurrentStore()` a second time. GAP-156 is the precedent and the reason: the
+           customer timeline summed from one store and formatted with another's currency for
+           months, because the sum and the symbol each resolved the store independently. One
+           resolution, passed down. */
+        $top_sales_store = getCurrentStore();
+
+        $html = view('order.brand_category_chart', compact('tab_name', 'top_sales', 'type', 'top_sales_store'))->render();
 
         $return['html'] = $html;
         $return['tab_name'] = $tab_name;
@@ -1960,21 +2416,52 @@ class HomeController extends Controller
     public function pageError(Request $request, $slug)
     {
         $store = getStore($slug);
+        // PHASE 03 M0 -- was `redirect()->back()`. This route renders a store's OWN themed error
+        // page; for a store that does not exist there is no theme to render it in, so the generic
+        // not-found response is the correct answer rather than a bounce to the referrer.
         if (empty($store)) {
-            return redirect()->back();
+            abort(404);
         }
 
         return view('front_end.pages.error', compact('store'));
     }
 
+    /**
+     * THE PUBLIC WISHLIST PAGE. GAP-286.
+     *
+     * WHAT WAS HERE: a commented-out `auth('customers')` guard, a commented-out scoped query, and
+     * live beneath them `Wishlist::with('ProductData')->get()` -- every wishlist row belonging to
+     * every customer of every store, each with its product eager-loaded, on a route that carries no
+     * `auth` (`routes/customer.php:123`). `Wishlist` is in no `scoped_models` entry and carries no
+     * global scope, so nothing narrowed it.
+     *
+     * MEASURED, on two stores each holding one wishlist row: an anonymous request collected BOTH.
+     *
+     * THE DEAD QUERY IS REMOVED RATHER THAN THE GUARD RESTORED, and that is the part worth reading
+     * before changing this again.
+     *
+     *   - NOTHING EVER READ `$wishlists`. `front_end/pages/wishlist.blade.php` is the only copy of
+     *     that view -- no theme override exists in any of the four theme roots -- and it references
+     *     the variable zero times. The page is a shell: its `.wishlist-table-section` div is empty
+     *     and `public/assets/js/front-theme.js:1108` fills it by AJAX.
+     *   - THAT AJAX PATH IS THE REAL ONE AND IT IS ALREADY CORRECT. `WishlistController` reads
+     *     `where('customer_id', auth('customers')->user()->id)->where('store_id', $store->id)` and
+     *     hands an anonymous caller an empty collection.
+     *   - SO RESTORING THE COMMENTED-OUT GUARD WOULD REMOVE A WORKING PAGE. This route is public by
+     *     design; an anonymous visitor is meant to see the shell and an empty list. A redirect would
+     *     be a user-visible regression dressed as a security fix, and
+     *     `PublicWishlistQueryScopeTest::test_control_an_anonymous_visitor_still_gets_the_page`
+     *     fails if anyone tries it.
+     *
+     * WHAT THE DEFECT ACTUALLY WAS, stated precisely because GAP-286 was dispatched as a cross-tenant
+     * DISCLOSURE: there was no disclosure -- the rows were loaded and discarded. The live problem
+     * was the READ: an unbounded, unauthenticated, platform-wide query with an eager load, on a URL
+     * anyone can request as often as they like, growing with every wishlist ever saved. Removing it
+     * costs nothing a visitor can see, because nothing a visitor sees came from it.
+     */
     public function wishlist(Request $request)
     {
-        // if (! auth('customers')->user()) {
-        //     return redirect()->back()->with('error', __('Permission denied'));
-        // }
-        // $wishlists = Wishlist::with('ProductData')->where('customer_id', auth('customers')->id())->get();
-        $wishlists = Wishlist::with('ProductData')->get();
-        return view('front_end.pages.wishlist', compact('wishlists'));
+        return view('front_end.pages.wishlist');
     }
 
     public function showCategory(Request $request, $slug)
@@ -2010,7 +2497,33 @@ class HomeController extends Controller
     {
         $store = getStore($request->route('storeSlug'));
         if ($store && $request->route('page_slug')) {
-            $page   = Page::where('page_slug', $request->route('page_slug'))->where('page_status', 1)->first();
+            /*
+             * THE `store_id` PREDICATE, WITHOUT WHICH THIS SERVED ANY STORE'S PAGE UNDER ANY SLUG.
+             *
+             * `$store` is resolved from the route on the line above and was then never used as a
+             * predicate, so `GET /store-b/page/<a-slug-belonging-to-store-a>` answered 200 with
+             * store A's `page_content` inside store B's theme — anonymously, on an open storefront
+             * route (`routes/customer.php:132`).
+             *
+             * NOTHING UNDERNEATH CONTAINED IT. `Page` is `use HasFactory, Cachable;` with no
+             * `BelongsToStore` and no `StoreScope`, and it appears ZERO times in
+             * `config/tenancy.php`'s `scoped_models` — the "no scope at all" variety rather than
+             * the inert-scope variety `Product` and `Category` have, so there was no predicate for
+             * any principal.
+             *
+             * ITS OWN SIBLING ALREADY HAD THE CLAUSE: `article_page` reads
+             * `Blog::where('slug', $blogSlug)->where('store_id', $store_id)` at `:1235`. This was a
+             * gap in one handler of a pair, not a platform design.
+             *
+             * A PAGE SLUG IS MERCHANT-CHOSEN FREE TEXT, so two stores both having `about-us` or
+             * `terms` is the ordinary case, not an exotic one — and before this, which of them
+             * `first()` returned was arbitrary. Found by the independent review of the GAP-117 SEO
+             * change, which did not introduce the leak but was about to classify this route as
+             * "a store's public content".
+             */
+            $page   = Page::where('page_slug', $request->route('page_slug'))
+                ->where('store_id', $store->id)
+                ->where('page_status', 1)->first();
             if ($page) {
                 $slug = $store->slug;               
                 return view('front_end.pages.page', compact('page', 'store'));

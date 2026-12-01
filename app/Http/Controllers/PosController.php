@@ -147,6 +147,65 @@ class PosController extends Controller
         }
     }
 
+    /**
+     * THE TILL'S CUSTOMER AND THEIR ADDRESS, both derived from the SIGNED-IN PRINCIPAL.
+     *
+     * One shared predicate for the three doors that resolve a named customer at the till --
+     * `create()`, `store()` and `printView()` -- which until 2026-12-01 each carried their own copy
+     * of two statements with three defects between them. The copies are what made the defects
+     * survive: a fix to one would have left the other two. `ApiController::resolveStoreCustomer()`
+     * is the same shape on the storefront side.
+     *
+     * WHAT CHANGED, AND WHY EACH PART, measured by `PosCustomerAddressTenancyTest`:
+     *
+     *   1. THE STORE COMES FROM `getCurrentStore()`, NOT FROM `$request->store_id`. The old copies
+     *      keyed both statements on a caller-supplied value while the SAME METHOD used
+     *      `getCurrentStore()` for its session key, its store lookup and its tax options. For an
+     *      ordinary merchant the request value could not actually reach another tenant -- `Customer`
+     *      is scoped, so a foreign `store_id` made the FIRST statement miss and the handler raised
+     *      on the null before the address was queried -- but `CLAUDE.md` is explicit that a
+     *      predicate built from caller input is not a tenant check, and it stopped being inert for
+     *      a principal the scope does not narrow: `StoreScope::MODE_SUPER_ADMIN` adds no predicate
+     *      at all, so the platform operator working in one store could compose ANOTHER store's
+     *      shopper onto this store's sale and receipt. That is misattribution of a real sale rather
+     *      than a privilege escalation -- the operator's cross-store visibility is deliberate -- and
+     *      it is closed by asking the principal rather than the request.
+     *
+     *   2. THE ADDRESS IS MATCHED ON `customer_id`, NOT ON `id`. The old copies read
+     *      `DeliveryAddress::where('id', $customer_detail->id)`, i.e. an ADDRESS's primary key
+     *      against a CUSTOMER's, although `delivery_addresses` carries a `customer_id` column with
+     *      a foreign key on it. Measured: a customer who HAS an address in this store got a panel
+     *      whose "Shipped To" read `-`, because the address's own id is not the customer's; and
+     *      `store()` wrote that address id into `purchased_products.customer_id`. The row the old
+     *      shape returned was whichever address happened to share a number.
+     *
+     *   3. A NAME THAT MATCHES NOTHING RETURNS NULLS instead of raising. `$customer_detail->id` was
+     *      dereferenced with no null check, so one mistyped name at the till was an HTTP 500 on
+     *      `pos/create` and on `printview/pos`. Both callers below treat a null customer exactly as
+     *      they already treated "no name given": a walk-in sale.
+     *
+     * @return array{0: ?\App\Models\Customer, 1: ?\App\Models\DeliveryAddress}
+     */
+    private function tillCustomerAndAddress(?string $name): array
+    {
+        $storeId = getCurrentStore();
+
+        if (empty($name) || empty($storeId)) {
+            return [null, null];
+        }
+
+        $customer = Customer::where('first_name', $name)->where('store_id', $storeId)->first();
+
+        if ($customer === null) {
+            return [null, null];
+        }
+
+        return [
+            $customer,
+            DeliveryAddress::where('customer_id', $customer->id)->where('store_id', $storeId)->first(),
+        ];
+    }
+
     public function create(Request $request)
     {
         if (auth()->user() && auth()->user()->isAbleTo('Create Pos')) {
@@ -155,12 +214,7 @@ class PosController extends Controller
             if (isset($sess) && !empty($sess) && count($sess) > 0) {
                 $user = auth()->user();
                 $settings = getAdminAllSetting();
-                if (!empty($request->vc_name)) {
-                    $customer_detail = Customer::where('first_name', $request->vc_name)->where('store_id', $request->store_id)->first();
-                    $customer = DeliveryAddress::where('id', '=', $customer_detail->id)->where('store_id', $request->store_id)->first();
-                } else {
-                    $customer = [];
-                }
+                [$customer_detail, $customer] = $this->tillCustomerAndAddress($request->vc_name);
                 $new_pos_id = time();
                 $session_key = 'new_pos_id_' . getCurrentStore();
                 session()->put($session_key, $new_pos_id);
@@ -174,27 +228,27 @@ class PosController extends Controller
                     'date' => date('Y-m-d'),
                     'pay' => 'show',
                 ];
-                if (!empty($details['customer']) || isset($customer_detail)) {
-                    $storedetails = '<h7 class="text-dark">' . ucfirst($details['store']['name'])  . '</p></h7>';
+                if (!empty($details['customer']) || !empty($customer_detail)) {
+                    $storedetails = '<h7 class="text-dark">' . e(ucfirst($details['store']['name']))  . '</p></h7>';
 
                     if (!empty($details['customer'])) {
-                        $customerdetails = '<h6 class="text-dark">' . ucfirst($customer_detail->name) . '</h6> <p class="m-0 h6 font-weight-normal">' . $customer_detail->phone . '</p>' . '<p class="m-0 h6 font-weight-normal">' .  $details['customer']['address'] . '</p>' . '<p class="m-0 h6 font-weight-normal">' . $details['customer']['city_name'] . '</p>' . '<p class="m-0 h6 font-weight-normal">' . $details['customer']['country_name'] . '</p>' . '<p class="m-0 h6 font-weight-normal">' . $details['customer']['postcode'] ?? '' . '</p>';
+                        $customerdetails = '<h6 class="text-dark">' . e(ucfirst($customer_detail->name)) . '</h6> <p class="m-0 h6 font-weight-normal">' . e($customer_detail->phone) . '</p>' . '<p class="m-0 h6 font-weight-normal">' . e($details['customer']['address']) . '</p>' . '<p class="m-0 h6 font-weight-normal">' . e($details['customer']['city_name']) . '</p>' . '<p class="m-0 h6 font-weight-normal">' . e($details['customer']['country_name']) . '</p>' . '<p class="m-0 h6 font-weight-normal">' . e($details['customer']['postcode'] ?? '') . '</p>';
 
-                        $shippdetails = '<h6 class="text-dark"><b>' . ucfirst($customer_detail->name) . '</h6> </b>' . '<p class="m-0 h6 font-weight-normal">' . $customer_detail->phone . '</p>' . '<p class="m-0 h6 font-weight-normal">' . $details['customer']['address'] . '</p>' . '<p class="m-0 h6 font-weight-normal">' . $details['customer']['city_name']  . '</p>' . '<p class="m-0 h6 font-weight-normal">' . $details['customer']['country_name'] . '</p>' . '<p class="m-0 h6 font-weight-normal">' . $details['customer']['postcode'] . '</p>';
+                        $shippdetails = '<h6 class="text-dark"><b>' . e(ucfirst($customer_detail->name)) . '</h6> </b>' . '<p class="m-0 h6 font-weight-normal">' . e($customer_detail->phone) . '</p>' . '<p class="m-0 h6 font-weight-normal">' . e($details['customer']['address']) . '</p>' . '<p class="m-0 h6 font-weight-normal">' . e($details['customer']['city_name']) . '</p>' . '<p class="m-0 h6 font-weight-normal">' . e($details['customer']['country_name']) . '</p>' . '<p class="m-0 h6 font-weight-normal">' . e($details['customer']['postcode']) . '</p>';
                     } else {
-                        $customerdetails = '<h2 class="h6"><b>' . ucfirst($customer_detail->name) . '</b><h2>';
+                        $customerdetails = '<h2 class="h6"><b>' . e(ucfirst($customer_detail->name)) . '</b><h2>';
                         $shippdetails = '-';
                     }
                 } else {
                     $customerdetails = '<h2 class="h6"><b>' . __('Walk-in Customer') . '</b><h2>';
-                    $storedetails = '<h7 class="text-dark">' . ucfirst($details['store']['name'])  . '</p></h7>';
+                    $storedetails = '<h7 class="text-dark">' . e(ucfirst($details['store']['name']))  . '</p></h7>';
                     $shippdetails = '-';
                 }
 
-                $store['city'] = !empty($store->city) ? ", " . $store->city . "," : '';
-                $store['country'] = !empty($store->country) ? ", " . $store->country . "," : '';
+                $store['city'] = !empty($store->city) ? ", " . e($store->city) . "," : '';
+                $store['country'] = !empty($store->country) ? ", " . e($store->country) . "," : '';
 
-                $userdetails = '<h6 class="text-dark"><b>' . ucfirst($details['user']['name']) . ' </b><p class="m-0 font-weight-normal">' . $store->address . $store['city'] . '</p>' . '<p class="m-0 font-weight-normal">' .  $store->state . $store['country']  . '</p>' . '<p class="m-0 h6 font-weight-normal">' . $store->zipcode . '</p>';
+                $userdetails = '<h6 class="text-dark"><b>' . e(ucfirst($details['user']['name'])) . ' </b><p class="m-0 font-weight-normal">' . e($store->address) . $store['city'] . '</p>' . '<p class="m-0 font-weight-normal">' . e($store->state) . $store['country']  . '</p>' . '<p class="m-0 h6 font-weight-normal">' . e($store->zipcode) . '</p>';
                 $details['customer']['details'] = $customerdetails;
                 $details['store']['details'] = $storedetails;
                 $details['customer']['shippdetails'] = $shippdetails;
@@ -217,13 +271,13 @@ class PosController extends Controller
                             foreach ($Tax->tax_methods() as $key1 => $value1) {
                                 $amount = $subtotal * $value1->tax_rate / 100;
                                 //$cart_array['tax_info'][$key1]["tax_price"] = SetNumber($amount);
-                                //$product_tax .= !empty($value1) ? "<span class='badge bg-primary'>" . $value1->name . ' (' . $value1->tax_rate . '%)' . "</span><br>" : '';
+                                //$product_tax .= !empty($value1) ? "<span class='badge bg-primary'>" . e($value1->name) . ' (' . e($value1->tax_rate) . '%)' . "</span><br>" : '';
                                 $tax_price += $amount;
 
                                 $cart_array['tax_info'][$key1]["tax_name"] = $value1->name;
                                 $cart_array['tax_info'][$key1]["tax_type"] = $value1->tax_rate;
                                 $cart_array['tax_info'][$key1]["tax_amount"] = $amount;
-                                $product_tax .= !empty($value1) ? "<span class='badge bg-primary'>" . $value1->name . ' (' . $value1->tax_rate . '%)' . "</span><br>" : '';
+                                $product_tax .= !empty($value1) ? "<span class='badge bg-primary'>" . e($value1->name) . ' (' . e($value1->tax_rate) . '%)' . "</span><br>" : '';
                                 $cart_array['tax_info'][$key1]["id"] = $value1->id;
                                 $cart_array['tax_info'][$key1]["tax_price"] = SetNumber($amount);
                             }
@@ -298,12 +352,7 @@ class PosController extends Controller
 
             $currency_symbol = Utility::GetValueByName('defult_currancy_symbol', getCurrentStore()) ?? '$';
             $price = floatval(str_replace(',', '.', str_replace($currency_symbol, '', $request->price)));
-            if (!empty($request->vc_name)) {
-                $customer = Customer::where('first_name', $request->vc_name)->where('store_id', $request->store_id)->first();
-                $cust_details = DeliveryAddress::where('id', '=', $customer->id)->where('store_id', $request->store_id)->first();
-            } else {
-                $cust_details = [];
-            }
+            [$customer, $cust_details] = $this->tillCustomerAndAddress($request->vc_name);
             $store = getStoreById(getCurrentStore());
             $sales = session()->get('pos_' . getCurrentStore());
             $loopPrice = 0;
@@ -612,7 +661,22 @@ class PosController extends Controller
                 foreach ($sales as $product_id) {
                     $purchased_products = new PurchasedProducts();
                     $purchased_products->product_id = $product_id['id'];
-                    $purchased_products->customer_id = isset($cust_details->id) ? $cust_details->id : '';
+                    /*
+                     * THE CUSTOMER, NOT THEIR ADDRESS. This read `$cust_details->id` -- the
+                     * `delivery_addresses` row -- into a column named `customer_id`, so a till sale
+                     * recorded an ADDRESS id as its customer. The sibling line that writes
+                     * `$pos->customer_id` ten lines above already uses `$customer`, which is the
+                     * `Customer`; these two disagreed about the same sale. Measured by
+                     * `PosCustomerAddressTenancyTest`, and the mismatch only became visible once
+                     * the address lookup started finding a row at all: before
+                     * `tillCustomerAndAddress()` matched on `customer_id`, `$cust_details` was
+                     * almost always null and this wrote the empty string.
+                     *
+                     * Nothing reads this table -- the only other mention of `PurchasedProducts` in
+                     * `app/` or `packages/workdo/` is an unused import in `CashfreeController` --
+                     * so no surface changes behaviour; the stored value simply stops being wrong.
+                     */
+                    $purchased_products->customer_id = isset($customer->id) ? $customer->id : '';
                     $purchased_products->order_id = $pos->id;
                     $purchased_products->store_id = $store->id;
 
@@ -729,13 +793,7 @@ class PosController extends Controller
         $store = getStoreById(getCurrentStore());
         $settings = getAdminAllSetting();
 
-        if (!empty($request->vc_name)) {
-            $customer_detail = Customer::where('first_name', $request->vc_name)->where('store_id', $request->store_id)->first();
-            $customer = DeliveryAddress::where('id', '=', $customer_detail->id)->where('store_id', $request->store_id)->first();
-        } else {
-            $customer_detail = '';
-            $customer = [];
-        }
+        [$customer_detail, $customer] = $this->tillCustomerAndAddress($request->vc_name);
 
         $details = [
             'pos_id' => $new_pos_id,
@@ -746,27 +804,27 @@ class PosController extends Controller
             'pay' => 'show',
         ];
         if (!empty($details['customer']) || !empty($customer_detail)) {
-            $storedetails = '<h7 class="text-dark">' . ucfirst($details['store']['name'])  . '</p></h7>';
+            $storedetails = '<h7 class="text-dark">' . e(ucfirst($details['store']['name']))  . '</p></h7>';
 
             if (!empty($details['customer'])) {
-                $customerdetails = '<h6 class="text-dark">' . ucfirst($customer_detail->name) . '</h6> <p class="m-0 h6 font-weight-normal">' . $customer_detail->phone . '</p>' . '<p class="m-0 h6 font-weight-normal">' .  $details['customer']['address'] . '</p>' . '<p class="m-0 h6 font-weight-normal">' . $details['customer']['city_name'] . '</p>' . '<p class="m-0 h6 font-weight-normal">' . $details['customer']['country_name'] . '</p>' . '<p class="m-0 h6 font-weight-normal">' . $details['customer']['postcode'] ?? '' . '</p>';
+                $customerdetails = '<h6 class="text-dark">' . e(ucfirst($customer_detail->name)) . '</h6> <p class="m-0 h6 font-weight-normal">' . e($customer_detail->phone) . '</p>' . '<p class="m-0 h6 font-weight-normal">' . e($details['customer']['address']) . '</p>' . '<p class="m-0 h6 font-weight-normal">' . e($details['customer']['city_name']) . '</p>' . '<p class="m-0 h6 font-weight-normal">' . e($details['customer']['country_name']) . '</p>' . '<p class="m-0 h6 font-weight-normal">' . e($details['customer']['postcode'] ?? '') . '</p>';
 
-                $shippdetails = '<h6 class="text-dark"><b>' . ucfirst($customer_detail->name) . '</h6> </b>' . '<p class="m-0 h6 font-weight-normal">' . $customer_detail->phone . '</p>' . '<p class="m-0 h6 font-weight-normal">' . $details['customer']['address'] . '</p>' . '<p class="m-0 h6 font-weight-normal">' . $details['customer']['city_name']  . '</p>' . '<p class="m-0 h6 font-weight-normal">' . $details['customer']['country_name'] . '</p>' . '<p class="m-0 h6 font-weight-normal">' . $details['customer']['postcode'] . '</p>';
+                $shippdetails = '<h6 class="text-dark"><b>' . e(ucfirst($customer_detail->name)) . '</h6> </b>' . '<p class="m-0 h6 font-weight-normal">' . e($customer_detail->phone) . '</p>' . '<p class="m-0 h6 font-weight-normal">' . e($details['customer']['address']) . '</p>' . '<p class="m-0 h6 font-weight-normal">' . e($details['customer']['city_name']) . '</p>' . '<p class="m-0 h6 font-weight-normal">' . e($details['customer']['country_name']) . '</p>' . '<p class="m-0 h6 font-weight-normal">' . e($details['customer']['postcode']) . '</p>';
             } else {
-                $customerdetails = '<h2 class="h6"><b>' . ucfirst($customer_detail->name) . '</b><h2>';
+                $customerdetails = '<h2 class="h6"><b>' . e(ucfirst($customer_detail->name)) . '</b><h2>';
                 $shippdetails = '-';
             }
         } else {
             $customerdetails = '<h2 class="h6"><b>' . __('Walk-in Customer') . '</b><h2>';
-            $storedetails = '<h7 class="text-dark">' . ucfirst($details['store']['name'])  . '</p></h7>';
+            $storedetails = '<h7 class="text-dark">' . e(ucfirst($details['store']['name']))  . '</p></h7>';
             $shippdetails = '-';
         }
 
 
-        $store['city'] = !empty($store->city) ? ", " . $store->city . "," : '';
-        $store['country'] = !empty($store->country) ? ", " . $store->country . "," : '';
+        $store['city'] = !empty($store->city) ? ", " . e($store->city) . "," : '';
+        $store['country'] = !empty($store->country) ? ", " . e($store->country) . "," : '';
 
-        $userdetails = '<h6 class="text-dark"><p class="m-0 font-weight-normal">' . $store->address . $store['city'] . '</p>' . '<p class="m-0 font-weight-normal">' .  $store->state . $store['country']  . '</p>' . '<p class="m-0 h6 font-weight-normal">' . $store->zipcode . '</p>';
+        $userdetails = '<h6 class="text-dark"><p class="m-0 font-weight-normal">' . e($store->address) . $store['city'] . '</p>' . '<p class="m-0 font-weight-normal">' . e($store->state) . $store['country']  . '</p>' . '<p class="m-0 h6 font-weight-normal">' . e($store->zipcode) . '</p>';
 
         $details['customer']['details'] = $customerdetails;
         $details['store']['details'] = $storedetails;
@@ -795,7 +853,7 @@ class PosController extends Controller
                             $cart_array['tax_info'][$key1]["tax_name"] = $value1->name;
                             $cart_array['tax_info'][$key1]["tax_type"] = $value1->tax_rate;
                             $cart_array['tax_info'][$key1]["tax_amount"] = $amount;
-                            $product_tax .= !empty($value1) ? "<span class='badge bg-primary'>" . $value1->name . ' (' . $value1->tax_rate . '%)' . "</span><br>" : '';
+                            $product_tax .= !empty($value1) ? "<span class='badge bg-primary'>" . e($value1->name) . ' (' . e($value1->tax_rate) . '%)' . "</span><br>" : '';
                             $cart_array['tax_info'][$key1]["id"] = $value1->id;
                             $cart_array['tax_info'][$key1]["tax_price"] = SetNumber($amount);
                         }

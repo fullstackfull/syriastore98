@@ -38,7 +38,7 @@
                                         <a href="{{ route('shippinglabel.pdf', \Illuminate\Support\Facades\Crypt::encrypt($order['id'])) }}"
                                             target="_blank" class="btn btn-sm btn-primary btn-icon align-items-center"
                                             data-bs-toggle="tooltip" data-bs-placement="top" title="Print"
-                                            aria-label="Print">
+                                            aria-label="{{ __('Print') }}">
                                             <i class="ti ti-printer" style="font-size:20px"></i>
                                         </a>
                                     @endif
@@ -369,7 +369,7 @@
                             <li>
                                 <a href="{{ $section->footer->section->footer_link->social_link->{$i} ?? '#' }}"
                                     target="_blank" id="social_link_{{ $i }}">
-                                    <img src="{{ asset($section->footer->section->footer_link->social_icon->{$i}->image ?? 'themes/' . $currentTheme . '/assets/images/youtube.svg') }}"
+                                    <img loading="lazy" decoding="async" src="{{ asset($section->footer->section->footer_link->social_icon->{$i}->image ?? 'themes/' . $currentTheme . '/assets/images/youtube.svg') }}"
                                         class="{{ 'social_icon_' . $i . '_preview' }}" alt="icon"
                                         id="social_icon_{{ $i }}">
                                 </a>

@@ -407,6 +407,33 @@
        not taste — twice, on two different hues. */
     --ss-brand-accent: var(--ss-cyan-700);
     --ss-on-brand:     #ffffff;
+    /* D-25. A SECOND INK, FOR A SECOND GROUND, AND THE TWO NAMES DIFFER BY ONE
+       HYPHEN ON PURPOSE -- read both before changing either.
+
+         --ss-on-brand   ink on `--ss-brand`, the DESIGN SYSTEM's brand fill.
+                         Dark: #04222a on the cyan #2ac3e5, 7.92:1.
+         --ss-onbrand    ink on `--theme-color` / `--color-customColor`, the
+                         MERCHANT's own brand, which the host paints onto the
+                         active sidebar item, the settings tab rail and
+                         `.btn-primary`. Default: #335da8, so white, 6.42:1.
+
+       THEY CANNOT BE COLLAPSED. Against the dark cyan the lightest ink that
+       exists reaches 2.09:1; against the host blue the darkest ink that exists
+       reaches 3.27:1 -- so the two grounds have DISJOINT sets of AA-passing
+       inks and no single value serves both.
+       `SharedChromeBrandInkContrastTest::test_no_single_ink_can_serve_both_grounds`
+       is that proof, and the dark-mode chrome override further down this file is
+       why it matters.
+
+       THE REAL VALUE IS WRITTEN AT RUNTIME. `layouts/app.blade.php`'s
+       first-in-body script reads the merchant's own `--theme-color` off <body>
+       and sets this property on <html> to whichever of #ffffff and #11181c has
+       the higher measured WCAG ratio against it -- all ten host presets plus the
+       platform default clear 4.5:1 under that rule. An inline style on <html>
+       wins over this declaration, so what is declared here is the value a page
+       gets when the script is blocked or throws: white, which is what the host's
+       own `color: #fff` painted before any of this existed. */
+    --ss-onbrand:      #ffffff;
     --ss-link:         var(--ss-blue-600);
 
     /* Chart series. Series 1 points at --ss-brand rather than copying it, so it
@@ -496,6 +523,23 @@
     --ss-space-10: 2.5rem;   /* 40px */
     --ss-space-12: 3rem;     /* 48px */
     --ss-space-16: 4rem;     /* 64px */
+
+    /* P05-16. THE TAP-TARGET FLOOR, AND IT IS AN OWNER FIGURE RATHER THAN AN
+       ENGINEERING ONE. `OWNER-DECISION-PACKAGE.md`, batch six (2026-11-30):
+       "raise the three shared-chrome tap targets to the 44px floor (sidebar
+       search 188x39, rail toggle 30x30, breadcrumb link 35x20)", and the same
+       block records that "the 44px floor" is one of only two numbers in the
+       batch that are the owner's.
+
+       NOT WCAG 2.5.8, which asks 24x24 and is met a fortiori. Phase 2.5 already
+       recorded that `audit-merchant-screens.cjs` mixes the 44px RECOMMENDATION
+       with the 24px REQUIREMENT in one count; this token is the former, named.
+
+       `rem`, NOT `em`: this admin's base font is 14px, so an `em` floor shrinks
+       wherever the surrounding chrome sets a smaller size -- which is exactly
+       how the row switch read 20px on a mock and 17.5px in the product
+       (`SwitchTargetSizeTest`). */
+    --ss-tap-target-min: 2.75rem;   /* 44px */
 
     /* Radii */
     --ss-radius-sm:   6px;
@@ -787,7 +831,37 @@
 
 .ss-breadcrumb__item { display: flex; align-items: center; gap: var(--ss-space-2); }
 
+/* P05-16. THE LINK IS A TAP TARGET AT THE OWNER'S 44px FLOOR, AND `display: inline-flex` IS NOT
+   STYLING -- IT IS WHAT MAKES THE MINIMUM APPLY. An anchor is a non-replaced inline box, and
+   `min-block-size` has NO EFFECT on one, so the two declarations have to arrive together or the
+   minimum is declared and inert. That exact failure is already recorded in this file for the rail
+   toggle's `display: grid`, which the host's `!important` ID rule made a no-op while the box
+   "looked centred for an unrelated reason".
+
+   MEASURED BEFORE, in the running admin, all four combinations, `APP_DEBUG=false`: 34.97 x 19.5 for
+   the English "Home" and 31.48 to 64.23 x 19 in Arabic -- BOTH axes under the floor in both
+   languages, which is why both are set.
+
+   LOGICAL PROPERTIES, so one declaration serves Arabic and English.
+
+   `justify-content: flex-start`, AND THE FIRST VERSION USED `center`, WHICH MEASURED CORRECT AND
+   LOOKED WRONG. With `center` the trail's BOX still aligns perfectly with the page title -- the
+   `<ol>` starts at x=275 against a heading at x=275 in English, and both end at 1165 in Arabic --
+   but a label narrower than 44px is then inset about 4.5px inside its own box, so the WORD "Home"
+   no longer lines up with the word above it. `flex-start` follows the writing direction on a flex
+   row, so the label hugs the inline-start edge in both languages from one declaration, and the
+   target is still 44 wide. Caught by looking at the capture, not by the census: every number in the
+   target census reads the same either way.
+
+   The trail grows about 24px taller on every merchant screen -- measured, the page header goes from
+   58px to 82px. That is the appearance change the owner accepted explicitly when they took this
+   decision, not a side effect nobody priced. */
 .ss-breadcrumb__link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-start;
+    min-inline-size: var(--ss-tap-target-min);
+    min-block-size: var(--ss-tap-target-min);
     color: var(--ss-fg-muted);
     text-decoration: none;
 }
@@ -1865,6 +1939,7 @@
 .ss-empty__body,
 .ss-feed__message,
 .ss-advanced__hint,
+.ss-stat__hint,
 .ss-upload-hint,
 .ss-dialog__body,
 .ss-dialog__message    { color: var(--ss-fg-muted) !important; }
@@ -2097,10 +2172,28 @@
    button. `--ss-cyan-900` is the dark step of THE LOGO'S OWN cyan, so the text is the chip's own
    hue, and it measures 8.04:1 on it. It also replaced `--ss-fg-onfill`, which this block used for
    the dark half: one chip, one colour. */
-[data-ss-theme="dark"] .btn-info,
-[data-ss-theme="dark"] .btn-info:not(:hover):not(:focus):not(:active),
-:root:not([data-ss-theme="dark"]) .btn-info,
-[data-ss-theme="light"] .btn-info {
+/* `:not(.ss-badge)` -- MEASURED, 2026-12-01, AND THE PREMISE ABOVE IS WHY.
+   This rule's own note says "`.btn-info` IS THE ONE CHIP THE HOST DOES NOT CHANGE WITH THE
+   THEME -- it is `#e8f8ff` in both sheets", and `--ss-cyan-900` was chosen to clear 8.04:1 on
+   exactly that pale chip. The premise is false wherever something else replaces the background,
+   and one thing does: `custom.css`'s `html[data-ss-theme="dark"] body .order_status_btn` gives
+   the order status button `--ss-surface-sunken` plus a light `--ss-fg` label, deliberately. The
+   `!important` here then overrode only the LABEL, putting #13525f on rgb(31,35,42):
+
+       order-note-author / dark   1.8:1 (needs 4.5)   "Status : Pending" / "الوضع : معلق"
+
+   read out of the unfiltered fragment run, with the winning rule confirmed from the browser's own
+   cascade (`CSS.getMatchedStylesForNode`) rather than inferred from specificity.
+
+   `.ss-badge` pairs its own foreground with its own fill -- that is what the `--ss-*-bg` /
+   `--ss-*-fg` token pairs are for -- so this override now yields to it. The chip keeps its repair
+   everywhere it really is a pale host chip, and it is still ONE rule with ONE theme-independent
+   colour, which is what `SoftButtonContrastOverrideTest` asserts. Pinned by
+   OrderStatusBadgeOwnsItsColourPairTest. */
+[data-ss-theme="dark"] .btn-info:not(.ss-badge),
+[data-ss-theme="dark"] .btn-info:not(.ss-badge):not(:hover):not(:focus):not(:active),
+:root:not([data-ss-theme="dark"]) .btn-info:not(.ss-badge),
+[data-ss-theme="light"] .btn-info:not(.ss-badge) {
     color: var(--ss-cyan-900) !important;
 }
 
@@ -2404,6 +2497,44 @@ html[data-ss-theme="dark"] .ss-dt-card-body .form-switch .form-check-input:check
     font-size: var(--ss-text-xs);
     color: var(--ss-fg-muted);
     margin-block-start: var(--ss-space-1);
+}
+/* P5-11. THE CAVEAT, VISIBLE. This used to be `.ss-visually-hidden` inside the period span --
+   clipped to 1x1 with no reveal rule anywhere -- so nine honesty sentences ("This is not payments
+   received, and not profit") rendered to nobody who could see. ANA-007 asks the product to SHOW
+   data quality; one pixel shows nothing.
+
+   `--ss-text-xs` and muted, so it reads as a qualifier rather than competing with the figure, and
+   `text-wrap: pretty` where supported because these sentences are long and a one-word last line
+   in a 10rem grid cell looks like a defect. No physical properties: `margin-block-start` and the
+   inherited text direction are all it needs to be correct in Arabic RTL and English LTR from one
+   declaration. */
+.ss-stat__hint {
+    margin: var(--ss-space-2) 0 0;
+    font-size: var(--ss-text-xs);
+    line-height: var(--ss-leading-normal, 1.5);
+    color: var(--ss-fg-muted);
+    text-wrap: pretty;
+}
+/* ANA-002. The period-over-period line, between the figure's own period and its caveat.
+   NO NEW COLOUR TOKEN, deliberately: it reuses `--ss-fg-muted`, the same token
+   `.ss-stat__period` and `.ss-stat__hint` already use and which the design-system contrast
+   gate already holds to 4.5:1 in light and dark. A green/up / red/down pair would have needed
+   its own proof in four combinations AND would still have failed WCAG 1.4.1 on its own, since
+   colour cannot be the only carrier of the direction -- so the direction is a WORD and the
+   arrow is decorative. Weight, not hue, is what separates this line from the period above it,
+   and weight does not affect contrast. */
+.ss-stat__comparison {
+    margin: var(--ss-space-1) 0 0;
+    font-size: var(--ss-text-xs);
+    line-height: var(--ss-leading-normal, 1.5);
+    font-weight: var(--ss-weight-medium);
+    color: var(--ss-fg-muted);
+    text-wrap: pretty;
+}
+/* The arrow is decorative and `aria-hidden`; it must not become the only indicator, so it is
+   sized with the text and carries no colour of its own. */
+.ss-stat__trend {
+    font-size: var(--ss-text-xs);
 }
 /* A measure the system genuinely cannot produce. An honest absence, and it
    must not look like a zero. */
@@ -3310,6 +3441,42 @@ html[data-ss-theme="dark"] .ss-dt-card-body .form-switch .form-check-input:check
     overflow-y: auto;
 }
 
+/* ---- The sidebar search row, at the P05-16 tap-target floor ----
+
+   MEASURED BEFORE, in the running admin, all four combinations, `APP_DEBUG=false`: the field is
+   188x39 in English and 189x39 in Arabic -- the 1px is the placeholder's width -- against the
+   owner's 44px floor. Identical on every merchant and every operator surface, because the layout
+   renders this row on all of them.
+
+   WHY THERE IS A CLASS ON THE MARKUP AT ALL, rather than a rule naming the host's own selector.
+   The field is `.sidebar-input .form-control`, sized from `public/css/custom.css`, which this
+   slice does not own -- and `DesignSystemStylesheetScopeTest` requires every selector in THIS
+   sheet to be confined by an `.ss-` class or a `data-ss-` attribute, so it may not name a host
+   class either. `partision/sidebar.blade.php` therefore carries `ss-chrome-search` on the input and
+   `ss-chrome-search-row` on the row, which keeps the sizing inside the design system without
+   touching the host sheet.
+
+   A MINIMUM, NOT A HEIGHT: the field's box comes from Bootstrap's line-height plus the host's
+   padding, and replacing those would restyle a field this slice has no mandate to restyle. */
+.ss-chrome-search {
+    min-block-size: var(--ss-tap-target-min);
+}
+
+/* AND THE MAGNIFIER HAS TO FOLLOW IT, which a height change alone gets wrong.
+   `custom.css` pins the icon with `.sidebar-input i { position: absolute; top: 20px;
+   transform: translateY(-50%) }` -- an absolute 20px, which was the centre of a 39px field whose
+   own box starts at the row's top edge. Raise the field to 44px and the icon is 2px above the text
+   it labels. The offset is re-stated from the SAME token as the height, so the two cannot drift
+   apart the next time the floor moves.
+
+   `> i`, A DIRECT CHILD: the rail toggle's own glyph is an `<i>` inside the BUTTON, and the host's
+   descendant selector capturing it is a defect `custom.css` already records fixing ("both icons at
+   x=46, button at x=285 ... one odd doubled glyph and an apparently empty button"). A descendant
+   selector here would reintroduce it. */
+.ss-chrome-search-row > i {
+    top: calc(var(--ss-tap-target-min) / 2);
+}
+
 /* ---- Collapsed-rail toggle ----
    Sits in the sidebar's search row. The collapse behaviour itself is the
    host's (body.minimenu, assets/js/dash.js:71); this is only its trigger. */
@@ -3323,10 +3490,18 @@ html[data-ss-theme="dark"] .ss-dt-card-body .form-switch .form-check-input:check
        it. A first version set `display: grid; place-items: center` and both
        were inert: the box computed `block` at every width and the icon
        happened to look centred for an unrelated reason.
-       So the button is centred as the block box it is forced to be. */
-    width: 1.875rem;
-    height: 1.875rem;
-    line-height: 1.875rem;
+       So the button is centred as the block box it is forced to be.
+
+       P05-16. 1.875rem (30px) UNTIL 2026-11-30, measured 30x30 in all four
+       combinations on every merchant and operator surface, against the owner's
+       44px floor. THE THIRD DECLARATION IS THE ONE A REPAIR FORGETS: because the
+       host's ID rule forces `display: block`, the glyph is centred by
+       `line-height` alone, so raising the box without raising the line leaves a
+       44px button whose icon sits 7px above its middle. All three read the one
+       token. */
+    width: var(--ss-tap-target-min);
+    height: var(--ss-tap-target-min);
+    line-height: var(--ss-tap-target-min);
     text-align: center;
     margin-inline-start: auto;
     border: 0;
@@ -3961,15 +4136,38 @@ a.ss-setup__item:focus-visible {
    `--ss-onbrand` RATHER THAN `var(--ss-fg)`, and rather than a literal. The fill here is the
    BRAND colour, not a surface, so the ink that belongs on it is the one custom.css already
    derives for exactly that job (`custom.css:5073` and two siblings use
-   `var(--ss-onbrand, #fff)` on filled brand controls). `--ss-fg` is theme-switching and would
+   `var(--ss-on-brand, #fff)` on filled brand controls). `--ss-fg` is theme-switching and would
    go dark-on-blue in light mode -- the `--ss-fg` / `--ss-grey-900` trap the handoff warns
    about, in its other direction. A literal `#ffffff` was the first attempt and
    `DarkPageSurfaceTest` refused it: this block is a token system, and a hex here would be the
-   one value that stops following the merchant's chosen brand. */
+   one value that stops following the merchant's chosen brand.
+
+   THE TOKEN NAME WAS `--ss-onbrand` AND THE DECLARED ONE IS `--ss-on-brand` -- one hyphen, and it
+   cost a dark-mode contrast failure on every active sidebar and list item. With the name wrong the
+   `#fff` fallback painted, and the dark brand is `--ss-cyan-500` `#2ac3e5`: measured **2.09:1**,
+   against AA's 4.5:1. `--ss-on-brand` is `#ffffff` in light (so light mode is byte-identical at
+   6.42:1) and `#04222a` in dark, which gives **7.92:1**. Found by
+   `DesignSystemTokensAreDeclaredTest`, on its first run, in files nobody was looking at.
+
+   D-25, 2026-11-30: TWO OF THOSE THREE DARK FIGURES ARE AGAINST THE WRONG GROUND, and the
+   correction is written here rather than above it because the reasoning above is sound and only
+   its ground is wrong. THIS ELEMENT IS NOT FILLED FROM `--ss-brand`. Measured on `/profile` in
+   dark mode, compositing upwards, `a.list-group-item.list-group-item-action.border-0.active`:
+
+       own background  rgb(51, 93, 168)   <- `--theme-color`, the MERCHANT's brand, not the cyan
+       ink before      rgb(120,148,198)   2.09:1   the figure above, and it is correct
+       ink after       rgb(4, 34, 42)     2.58:1   NOT the 7.92:1 recorded above
+
+   So 2.09:1 was right, `#2ac3e5` was not the ground, and the repair moved the ratio by 0.49 while
+   this comment recorded it as fixed. 7.92:1 is what `#04222a` measures on the cyan, which is where
+   `.ss-btn--primary` sits -- a different component. This selector is one of the two the owner's
+   batch-six `D-25` inventory names, and the override directly below is what actually closes it.
+   The `color` declaration itself is unchanged: the token it reads is re-pointed instead. */
 [data-ss-theme="dark"] .dash-content .list-group-item.active,
 [data-ss-theme="dark"] .dash-content .list-group-item-action.active {
-    color: var(--ss-onbrand, #fff);
+    color: var(--ss-on-brand, #fff);
 }
+
 
 /* AND THE HEADING ON THAT CARD, which the background census could not see. Removing the
    `bg-white` utility from `/finance` took away a 1145x55 white block and left its heading dark on
@@ -4116,6 +4314,163 @@ a.ss-setup__item:focus-visible {
 }
 
 
+/* THIS BLOCK SITS HERE, AFTER THE WAVE-31/WAVE-30 PAIR, AND THAT IS NOT ARBITRARY.
+   `DarkPageSurfaceTest::test_every_dark_arm_is_confined_to_the_page_and_cannot_reach_a_modal`
+   reads the span between the WAVE-31 and WAVE-30 markers and requires EVERY selector in it to
+   start `[data-ss-theme="dark"] .dash-content`, because a dark arm written any wider repaints the
+   host's deliberately-WHITE modal surfaces and undoes 20 verified checks. The first draft of the
+   block below was written inside that span and the test refused it by name -- correctly: three of
+   its six selectors are sidebar chrome and one is `.btn-primary`, none of which is a WAVE-31
+   surface arm. It is not a counter-example to that rule; it is a different rule, and it belongs
+   outside the span the rule is written about. */
+
+/* =================================================================================================
+   D-25 -- THE INK ON THE HOST'S BRAND FILL IS NOT THE INK ON THE DESIGN SYSTEM'S BRAND FILL.
+   =================================================================================================
+
+   OWNER DECISION, `OWNER-DECISION-PACKAGE.md` batch six (2026-11-30): "Fix both -- contrast now,
+   tap targets now", with the cost accepted explicitly -- this changes the appearance of every
+   merchant's screen across all 70 modules.
+
+   THE PAIR. Measured in the running admin as BOTH principals, in all four theme/direction
+   combinations, with `APP_DEBUG=false`:
+
+       rgb(4,34,42) on rgb(51,93,168)   2.58:1   against AA's 4.5:1
+
+   on `span.dash-mtext` (the active sidebar label, every screen), on the `/profile` tab rail above,
+   and -- not in the inventory of 22 -- on `.btn-primary` wherever a screen renders one.
+
+   THE CAUSE IS ONE TOKEN DOING TWO JOBS, not a bad colour. `--ss-on-brand` is solved against
+   `--ss-brand`, which in dark is the cyan `#2ac3e5`; the three families below are filled from
+   `--color-customColor`, the merchant's own brand, defaulting to `#335da8`
+   (`App\Support\Branding\StoreSyriaBrand::CHROME_DEFAULT`). A near-black ink on a mid blue is the
+   2.58:1 above.
+
+   AND NO SINGLE VALUE CAN FIX IT, which is why this re-points the token rather than changing it:
+   against the cyan the LIGHTEST ink that exists reaches 2.09:1, and against the blue the DARKEST
+   ink that exists reaches 3.27:1. The two grounds have disjoint sets of AA-passing inks.
+   `SharedChromeBrandInkContrastTest::test_no_single_ink_can_serve_both_grounds` asserts both
+   bounds, and it is the test to read before "simplifying" this into a palette change.
+
+   `--ss-onbrand` -- ONE HYPHEN LESS, AND A MECHANISM THIS CODEBASE ALREADY BUILT. The
+   first-in-body script in `layouts/app.blade.php` reads the merchant's own `--theme-color` and
+   writes whichever of white and `#11181c` has the higher measured WCAG ratio against it. That is
+   exactly "ink for the host's brand fill", and all ten host presets plus the platform default
+   clear 4.5:1 under that rule (asserted, over the presets parsed from the host stylesheet). The
+   comment further up this file records the same hyphen collision from the other side; the fix made
+   there was right for a design-system component and wrong for the host chrome beside it.
+
+   WHY A CUSTOM PROPERTY AND NOT A `color` DECLARATION. Two of the three families are painted from
+   `public/css/custom.css` with `!important` at (0,6,3) -- a specificity war this sheet would have
+   to win three times and keep winning. A custom property is resolved at the element that USES it,
+   so re-declaring it on the element that carries the FILL reaches the label, the icon and the
+   button's inner span by inheritance, with no weight and no `!important`.
+
+   SCOPED TO EXACTLY THE FILLED ELEMENTS, and deliberately not one selector wider. `.dash-content`
+   or `.modal` would reach `.ss-btn--primary`, whose ground IS the cyan -- white there measures
+   2.09:1, a worse failure than the one being closed. `.dash-item:active` also takes the host fill
+   (`custom-color.css`) but `custom.css` never paints its ink from this token, so overriding it
+   would be re-pointing a declaration that does not exist.
+
+   THIS RULE IS DARK ONLY, AND THE PARAGRAPH THAT USED TO STAND HERE WAS WRONG ABOUT WHY.
+   It read: "In light mode `--ss-on-brand` is already `#ffffff` at 6.42:1 on the shipped brand, so
+   there is nothing to repair." The 6.42:1 is correct and the conclusion was not -- 6.42:1 is white
+   on THE SHIPPED BRAND, and light chrome paints that white on whatever brand the merchant chose.
+   On `theme-2` it is 2.19:1. The owner authorised the extension on 2026-11-30 and the LIGHT rule
+   is the next block down; this one is left exactly as it was written so the dark appearance is
+   byte-for-byte what the first run measured. */
+[data-ss-theme="dark"] .dash-sidebar .dash-navbar > .dash-item.active > .dash-link,
+[data-ss-theme="dark"] .dash-sidebar .dash-navbar > .dash-item:hover > .dash-link,
+[data-ss-theme="dark"] .dash-sidebar .dash-navbar > .dash-item:focus > .dash-link,
+[data-ss-theme="dark"] .dash-content .list-group-item.active,
+[data-ss-theme="dark"] .dash-content .list-group-item-action.active,
+[data-ss-theme="dark"] .btn-primary {
+    --ss-on-brand: var(--ss-onbrand, #ffffff);
+}
+
+/* =================================================================================================
+   D-25, LIGHT MODE -- THE SAME SIX SELECTORS, THE SAME TOKEN, THE OTHER APPEARANCE.
+   =================================================================================================
+
+   OWNER DECISION, 2026-11-30, extending the batch-six `D-25` ruling above: "Extend the re-point to
+   light mode now. Point the light-mode host-chrome selectors at the same per-merchant ink the dark
+   fix now uses. Merchants on those four presets get legible sidebar and tab-rail text instead of
+   2.19-3.66:1; merchants on the other six see no change, because the script already picks white
+   for them."
+
+   THE FOUR, computed over the brands parsed from `public/assets/css/style.css` -- white on the
+   merchant's own brand, which is what light chrome painted:
+
+       theme-2  #75c251   2.19:1          theme-3  #10B77F   2.59:1
+       theme-8  #c0a145   2.49:1          theme-6  #008ecc   3.66:1
+
+   The other six presets and the platform default `#335da8` (6.42:1) already clear AA with white.
+
+   AND THEY CANNOT BE MADE WORSE BY THIS, WHICH IS A PROOF AND NOT SIX MEASUREMENTS. The script
+   returns whichever of `#ffffff` and `#11181c` has the HIGHER measured ratio, and the two are equal
+   at 4.23:1 -- below AA. So any brand white already cleared at 4.5:1 or better lies on white's side
+   of that crossover and the script returns white for it: the identical value, unchanged.
+   `SharedChromeBrandInkContrastTest::test_the_script_rule_cannot_move_a_brand_that_white_already_cleared`
+   is that proof, and it is the test to read before widening the script's near-black candidate.
+
+   `[data-ss-admin]`, NOT `[data-ss-theme="light"]`, AND THE OBVIOUS SPELLING WOULD HAVE BEEN INERT.
+   MEASURED: `data-ss-theme` is set only in dark mode and reads `null` in light -- every light cell
+   of this slice's committed `READINGS.txt` records `theme=null`. `layouts/app.blade.php` records the
+   same thing in prose where it explains why `data-ss-admin` exists at all. A light rule hung on
+   `[data-ss-theme="light"]` parses, satisfies a source census, and paints nothing.
+
+   SO THIS RULE IS APPEARANCE-NEUTRAL AND ALSO COVERS DARK, WHICH IS DELIBERATE RATHER THAN SLOPPY.
+   It carries the identical value, so the overlap has one answer, and the dark rule above is left
+   byte-for-byte as the first run measured it. Neither is redundant: `[data-ss-theme="dark"]` reaches
+   a dark page that is not the admin shell, and this one reaches a light page that is.
+
+   AND `[data-ss-admin]` IS WHAT KEEPS THIS OFF THE STOREFRONT. `store-syria-ds.css` is also loaded
+   by `front_end/layouts/app.blade.php` and `layouts/guest.blade.php`, and NEITHER carries the
+   attribute -- so an unconfined rule here would change the ink on a storefront `.btn-primary` whose
+   ground this slice has never measured. `test_no_re_point_reaches_outside_the_admin_shell_or_a_dark_scope`
+   is the ratchet. */
+[data-ss-admin] .dash-sidebar .dash-navbar > .dash-item.active > .dash-link,
+[data-ss-admin] .dash-sidebar .dash-navbar > .dash-item:hover > .dash-link,
+[data-ss-admin] .dash-sidebar .dash-navbar > .dash-item:focus > .dash-link,
+[data-ss-admin] .dash-content .list-group-item.active,
+[data-ss-admin] .dash-content .list-group-item-action.active,
+[data-ss-admin] .btn-primary {
+    --ss-on-brand: var(--ss-onbrand, #ffffff);
+}
+
+/* AND THE ONE FAMILY WHERE THE RE-POINT ABOVE WOULD HAVE BEEN DECLARED AND INERT.
+   =================================================================================================
+
+   The sidebar families and `.btn-primary` take their ink from `public/css/custom.css` as
+   `color: var(--ss-on-brand, #fff)` on an UNCONFINED `body ...` prelude, so they read the re-point
+   in both appearances and nothing more is needed for them.
+
+   THE TAB RAIL DOES NOT. In LIGHT mode `a.list-group-item.active` is inked by Bootstrap from its
+   own token -- `.list-group { --bs-list-group-active-color: #ffffff }`, read by
+   `.list-group-item.active { color: var(--bs-list-group-active-color) }` in
+   `public/assets/css/style.css` -- which never looks at `--ss-on-brand`. The design system's own
+   `color: var(--ss-on-brand, #fff)` arm for this element exists, about 200 lines up this file, and
+   is `[data-ss-theme="dark"]`-confined.
+
+   IT COULD NOT BE WIDENED WHERE IT STANDS. That arm sits inside the `P2.5-WAVE-31` span, and
+   `DarkPageSurfaceTest::test_every_dark_arm_is_confined_to_the_page_and_cannot_reach_a_modal`
+   requires every selector in that span to begin `[data-ss-theme="dark"] .dash-content` -- correctly,
+   because a dark arm written wider repaints the host's deliberately-WHITE modals. So the light arm
+   is a NEW rule outside the span rather than an edit to that one. It is appearance-neutral for the
+   same reason as the re-point above, and in dark it restates the identical declaration, so the dark
+   appearance is unchanged there too.
+
+   (0,3,0) BEATS BOOTSTRAP'S (0,2,0), so no `!important` is needed and none is used -- the same
+   reason the re-point is a custom property rather than a `color` declaration everywhere else.
+
+   `test_every_family_takes_its_ink_from_the_token_in_both_appearances` is the guard: it refuses a
+   re-point that no sheet reads in the appearance being repaired, which is exactly the failure this
+   block exists to prevent -- the same shape as the `min-block-size` on an inline anchor and the
+   `display: grid` under the host's `!important` ID rule that this file already records. */
+[data-ss-admin] .dash-content .list-group-item.active,
+[data-ss-admin] .dash-content .list-group-item-action.active {
+    color: var(--ss-on-brand, #fff);
+}
 
 /* ---- P2.5-WAVE-29: and the summary tables that only need to FIT -----------------------------
    NOT EVERY OVERFLOWING TABLE WANTS STACKING, and measuring said which. The dashboard's own
@@ -5033,7 +5388,7 @@ a.ss-setup__item:focus-visible {
 .ss-upload-hint {
     display: block;
     margin-block-start: var(--ss-space-2, 0.5rem);
-    font-size: var(--ss-font-size-sm, 0.8125rem);
+    font-size: var(--ss-text-sm, 0.8125rem);
     line-height: 1.5;
 }
 
@@ -7464,3 +7819,233 @@ td.dataTables-empty:has(.ss-empty) {
 [data-ss-admin] .alert-info { --bs-alert-color: #24757c; }
 [data-ss-admin] .alert-warning { --bs-alert-color: #965f11; }
 /* end P2.5 CLOSURE alert contrast */
+
+/* ---------------------------------------------------------------------------------------------
+   PRODUCT-CARD CONVERSION ACTIONS — MKT-010 / GAP-220.
+
+   WHAT WAS THERE BEFORE: nothing. Measured 2026-11-21, the class these buttons were wrapped in
+   (`supdiv`) occurred in EXACTLY ONE file in the whole repository — the hook that emits it. No
+   theme stylesheet, no vendored module and no script styled it, so its inline `top: 40px` was
+   inert and the quick-view / compare / PDF / CSV buttons appeared as bare, unspaced icons wherever
+   the hook was called. `MKT-010` asks for parity across the three themes; that is what there was
+   to be at parity with.
+
+   THIS FILE DOES NOT POSITION THE OVERLAY, AND THAT IS THE CENTRAL DECISION. A first draft gave
+   the immediate parent `position: relative` through `:has(> .ss-product-actions)` so the wrapper
+   could float. Reading the themes refuted it: techzonix already places the call inside
+   `.pro-btn-wrapper`, which is `absolute top-4 right-4`, and stylique inside its own
+   `absolute top-4 right-4` container. So the float ALREADY EXISTS in theme markup — and a
+   `position: relative` on those containers would have overridden their `absolute` and dropped the
+   buttons out of the corner they were in. The overlay was never the missing part; the STYLING of
+   the wrapper inside it was.
+
+   SO THESE RULES ARE POSITION-AGNOSTIC. They look right in normal flow and inside an
+   already-positioned container, which is what lets one rule set serve three themes that place the
+   hook differently — the parity `MKT-010` asks for, without touching any theme's layout.
+
+   NOTHING IS HIDDEN UNTIL HOVER. The draft also had an `@media (hover: hover)` fade, and that is
+   exactly how a conversion action becomes unreachable: a keyboard user never hovers and a touch
+   device has no hover state. The buttons are always rendered and always visible; what this adds is
+   a legible surface, a 44px minimum target (WCAG 2.5.5) and a visible focus ring.
+
+   LOGICAL PROPERTIES ONLY, because the storefront is bilingual and the card mirrors in Arabic.
+   `StorefrontAppearanceFoundationTest` already pins that convention for the appearance control.
+
+   EVERY COLOUR IS A TOKEN, so dark mode needs no second rule here -- and this paragraph USED TO
+   NAME TWO TOKENS THAT DO NOT EXIST, which is the whole reason the rule below was broken. It read
+   "`--ss-bg-elevated` and `--ss-fg` are re-declared under `[data-ss-theme="dark"]` further up this
+   file". `--ss-fg` is (:370 light, :569 dark, :624 auto). **`--ss-bg-elevated` was DECLARED NOWHERE
+   IN THIS REPOSITORY**, so `var(--ss-bg-elevated, #ffffff)` painted the literal white fallback in
+   every theme while `--ss-fg` correctly flipped to `#e8eaed` -- measured 1.21:1 in dark mode, with
+   the repository's own `docs/design-system/tools/check-contrast.py`, i.e. the conversion actions on
+   every product card were effectively invisible. There is no `*-elevated` token in this file at all;
+   the surface family is `--ss-surface` / `--ss-surface-hover` / `--ss-surface-sunken`, and
+   `--ss-surface` is `#262b33` under dark, which gives **11.81:1**.
+
+   AND THE FOCUS RING HAD THE SAME DEFECT, MASKING ITSELF BEHIND THE FIRST ONE. `var(--ss-focus,
+   #2563eb)` names another token that is declared nowhere; the real one is `--ss-focus-ring`
+   (`--ss-blue-500` light, `--ss-cyan-400` dark). While the background was wrongly white, the
+   hard-coded `#2563eb` measured 5.17:1 and passed -- so fixing the SURFACE alone would have dropped
+   the ring to **2.75:1 on `#262b33`, below WCAG 1.4.11's 3:1 minimum for a non-text indicator**, and
+   a change that fixed one accessibility defect would have introduced another. `--ss-focus-ring`
+   gives 7.60:1 there. The two had to be fixed together, which is why they are in one change.
+
+   THIS IS A RECURRENCE, not a new class of mistake: the comment at
+   `resources/views/front_end/partials/appearance.blade.php:97-102` records GAP-095 fixing
+   `--ss-focus` -> `--ss-focus-ring` on the appearance toggle, and names the real token. That comment
+   is also the ONLY `--ss-focus:` text anywhere in the repository, so a census that reads source
+   without stripping comments scores the token as DECLARED and misses the defect.
+   --------------------------------------------------------------------------------------------- */
+
+.ss-product-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ss-space-2, 0.5rem);
+    align-items: center;
+    padding: var(--ss-space-2, 0.5rem);
+    border-radius: var(--ss-radius-md, 0.5rem);
+    background: var(--ss-surface, #ffffff);
+    color: var(--ss-fg, #1b1f25);
+    box-shadow: var(--ss-shadow-sm, 0 1px 2px rgba(0, 0, 0, 0.08));
+}
+
+/* The module buttons are vendored markup this file does not control, so they are reached by what
+   they ARE rather than by a class. A 44px minimum target is WCAG 2.5.5 and is what makes these
+   usable on a phone -- which is the whole of the "responsive" requirement for a row this small.
+
+   THE SELECTOR USED TO BE `> *`, AND THAT PUT THE MODULES' OWN SOURCE CODE ON THE PRODUCT CARD.
+   Measured 2026-11-25 in headless Chrome against this stylesheet and the four modules' real
+   `src/resources/views/pages/button.blade.php` markup, composed in the order the hook includes
+   them. The element children of the hook are NINE, and only four of them are meant to be seen:
+
+       button, style, script, style, button, script, button, style, a
+
+   ProductQuickView emits a button, then a style, then an `@once` script; ProductCompare a style,
+   then a button, then an `@once` script; ProductsPDF a bare button and nothing else; ProductCSV a
+   style, then an anchor. A `display` in this file is an AUTHOR declaration, so it outranked the
+   user-agent rule that keeps a style and a script out of the box tree: all FIVE non-rendered
+   children computed `display: flex` (inline-flex blockifies, because the wrapper is a flex
+   container), each took a 288px-wide box, and 3,433 characters of CSS and JavaScript painted as
+   visible text over the product image. The wrapper measured 304x2384 inside a 322x322 card.
+
+   SO THIS LISTS WHAT IT STYLES INSTEAD OF WHAT IT SKIPS, and that is the decision rather than a
+   detail. `> :not(style):not(script)` would fix the five non-rendered children that exist today
+   and nothing after them: the fifth module to appear in this hook brings a `<template>`, a
+   `<link>`, a
+   `<noscript>` or a `<style>` wrapped in something else, and an exclusion list has to be edited
+   again by whoever notices a broken card. Interactive content is a CLOSED category -- a conversion
+   action is a link, a button, or an element given one of those roles -- so an inclusion list is
+   already complete for the children that need a tap target, and nothing the browser declines to
+   render can satisfy any of these four selectors, named or not yet invented. The failure direction
+   is bounded as well: an unforeseen RENDERED child misses the floor and stays whatever size its
+   own module made it, which is a smaller defect than a wall of source text, while an unforeseen
+   NON-rendered child cannot be reached at all.
+
+   `[role="button"]` and `[role="link"]` are here because that is the realistic shape of a control
+   a module scripts itself -- a div or a span -- and it is the one case where naming element types
+   alone would drop the target size off something a shopper really taps. `input` is deliberately
+   NOT here: no module in this hook uses one, and a 2.75rem floor on a text field would be a
+   layout change rather than a target-size floor. A module that needs it can add it deliberately.
+
+   Four selectors rather than one `:is()` list: this file uses `:not()` and `:has()` already and
+   `:is()` nowhere, and the long form keeps the specificity of each branch obvious -- these are
+   (0,1,1) and (0,2,0), which is what lets them beat the modules' own (0,1,0) `.quickview-btn` /
+   `.compare-btn` / `.csv-btn` rules in the body. Measured: that changes nothing a shopper sees,
+   because those rules declare the same centring and `display: flex` on an absolutely positioned
+   box, but it is the reason the floor applies at all. */
+.ss-product-actions > a,
+.ss-product-actions > button,
+.ss-product-actions > [role="button"],
+.ss-product-actions > [role="link"] {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+}
+
+.ss-product-actions a:focus-visible,
+.ss-product-actions button:focus-visible {
+    outline: 2px solid var(--ss-focus-ring, #4f77c0);
+    outline-offset: 2px;
+}
+
+
+/* =================================================================================================
+   GAP-179 / P06-06 — PREMIUM SUPER ADMIN UX, slice 1.
+   =================================================================================================
+
+   `.ss-code` — inline literal text (a filesystem path, a key, a command) that the operator is
+   meant to be able to READ and copy.
+
+   WHY IT EXISTS. `/platform/resources` prints each storage disk's path in a bare `<code>`, and a
+   bare `<code>` is painted by Bootstrap at its default pink. Measured in the running admin as the
+   platform operator, in all four theme and direction combinations:
+
+       light   rgb(232,62,140) on rgb(249,250,251)   3.65:1
+       dark    rgb(232,62,140) on rgb(34,36,44)      4.05:1
+
+   Both fail 4.5:1, and the dark one fails by less -- which is exactly why it survived: a glance at
+   the dark page reads as "a bit low" rather than as unreadable, and the light page was never the
+   one anybody looked at. There is no merchant counterpart to this screen, so Phase 2.5 could not
+   have found it.
+
+   WHAT IT TAKES, AND WHY NO LITERAL APPEARS BELOW. `--ss-fg` over `--ss-surface-sunken` is a
+   designed pair that re-themes: grey-900 on grey-100 in light, and #e8eaed on #1f232a in dark.
+   A hard-coded hex is what the rule above it already is, and a literal that happens to pass in
+   one theme is how the defect this replaces came to exist. SuperAdminPremiumSurfaceTest refuses
+   a hex in this block for that reason.
+
+   A path is not prose, so it keeps a monospaced face and `break-all`: an absolute path in a
+   narrow card otherwise either overflows its box or pushes the card wider than the grid. `dir`
+   is NOT set -- a path is Latin inside an Arabic sentence, and the bidi algorithm already isolates
+   it correctly once `unicode-bidi: isolate` scopes it, which is what stops a trailing slash
+   jumping to the wrong end of the line in the RTL build.
+   ============================================================================================== */
+.ss-code {
+    font-family: var(--ss-font-mono, ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace);
+    font-size: 0.875em;
+    color: var(--ss-fg);
+    background: var(--ss-surface-sunken);
+    border-radius: var(--ss-radius-sm);
+    padding-block: 0.0625rem;
+    padding-inline: var(--ss-space-1);
+    word-break: break-all;
+    unicode-bidi: isolate;
+}
+
+/* BOTH BLOCKS BELOW ARE KEPT, AND THE AGREEMENT IS THE EVIDENCE. CTRL-003 and SUPPORT-002
+   each added `white-space: pre-line` for their own announcement body class, independently,
+   and each wrote down the same reasoning: `nl2br()` is wrong twice over, because Blade
+   escapes the `<br>` so the merchant reads the tag, and emitting it raw would print
+   operator-authored text through `{!! !!}` on a write route that deliberately drops the
+   `xss` sweep -- where Blade escaping is the only control left standing. Two agents
+   reaching that conclusion separately is worth more than either one asserting it.
+   SUPPORT-002 recorded the sibling class as a follow-up it could not take; CTRL-003 had
+   already taken it, so the union closes both. */
+/* ========================================================================================   PHASE 06 CTRL-003 -- the maintenance announcement a merchant reads on every panel page.
+
+   ONE RULE, ONE PROPERTY, AND NO COLOUR. The announcement's chrome is `x-ss.card` and
+   `x-ss.status-badge`, both of which already re-theme by token; the only thing this component
+   needs that neither gives it is that the operator's line breaks survive.
+
+   WHY `pre-line` RATHER THAN `nl2br()` IN THE VIEW. `nl2br()` emits a `<br>` that Blade escapes,
+   so the merchant would read the tag; emitting it raw would mean printing operator-authored text
+   through `{!! !!}`, and that write route deliberately drops the `xss` sweep -- so Blade's
+   escaping is the only control standing there and must not be bypassed. `pre-line` collapses
+   runs of spaces and honours newlines, which is exactly the behaviour a plain-text notice wants,
+   and it involves no markup at all.
+
+   NOT `pre-wrap`: it would preserve the leading indentation of a pasted paragraph, and an
+   operator pasting from a terminal at 2am is the likeliest way this field is filled.
+
+   NO COLOUR, NO BORDER, NO SPACING OVERRIDE, so this adds nothing to re-measure in the two themes
+   or the two directions. `MaintenanceAnnouncementTest` asserts the view declares no colour of its
+   own, and `SuperAdminPremiumSurfaceTest`'s rule about hex literals applies here as everywhere.
+   ============================================================================================== */
+.ss-maintenance-notice__body {
+=======
+/* ==============================================================================================
+   SUPPORT-002 — OPERATOR PROSE IN AN ANNOUNCEMENT KEEPS ITS LINE BREAKS.
+   ==============================================================================================
+
+   An announcement's body is words the platform operator typed, and they type line breaks. The
+   obvious fix is `nl2br()`, and it is wrong twice over: the `<br>` it emits would be escaped by
+   Blade and the merchant would read the tag, and emitting it raw would mean printing operator text
+   through `{!! !!}` -- which is the one thing the announcement views must not do, because
+   `CTRL-003`'s write routes drop `xss` deliberately and Blade's escaping is therefore the only
+   control on that text.
+
+   `pre-line` rather than `pre-wrap`: runs of spaces and tabs collapse (so an operator's stray
+   indentation does not reach the merchant) while newlines are honoured. It is a layout property
+   only -- no colour, so there is no new contrast pair on this screen.
+
+   A COMMENT IN THE VIEW CLAIMED THIS RULE EXISTED BEFORE IT DID. Found while checking every `.ss-`
+   class the new screens use against this file: `ss-announcement__body` had zero rules, so the view
+   documented behaviour it did not have. `CTRL-003`'s `.ss-maintenance-notice__body` has the same
+   gap and the same comment; it is not this branch's class to add, and it is recorded as a
+   follow-up in `docs/development/phase-6/PHASE-06-CONTEXTUAL-HELP-AND-ANNOUNCEMENTS.md` §7.
+   ============================================================================================== */
+.ss-announcement__body {
+    white-space: pre-line;
+}

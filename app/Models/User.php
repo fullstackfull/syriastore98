@@ -122,32 +122,116 @@ class User extends Authenticatable implements LaratrustUser, MustVerifyEmail, \L
         $slug = preg_replace('/\s+/', '-', $slug); // Replace spaces with hyphens
         $slug = preg_replace('/-+/', '-', $slug); // Replace multiple hyphens with single hyphen
 
-        // If slug is empty after sanitization, use a fallback
-        if(empty($slug)) {
-            $slug = 'store-' . uniqid();
-        }
-
         // Remove special characters
         $slug = preg_replace('/[^a-zA-Z0-9\s-]/', '', $slug);
-        
+
         // Replace multiple spaces with a single hyphen
         $slug = preg_replace('/\s+/', '-', trim($slug));
         // Convert to lowercase
         $slug = strtolower($slug);
 
+        /*
+         * THE FALLBACK HAS TO RUN **AFTER** THE ASCII PASS, AND IT USED TO RUN BEFORE IT -- so it
+         * was dead code for every Arabic store name.
+         *
+         * Two sanitisation passes happen above. The first is Unicode-aware
+         * (`/[^\p{L}\p{N}\s-]/u`) and KEEPS Arabic; the second is ASCII-only
+         * (`/[^a-zA-Z0-9\s-]/`, no `/u`) and STRIPS it. The `empty($slug)` check sat between them,
+         * testing a string that was not yet empty, while the pass that emptied it ran afterwards.
+         *
+         * MEASURED, on names a Syrian merchant would really type:
+         *
+         *     متجر سوريا    -> `-`     (just the hyphen the space became)
+         *     صيدلية الشام  -> `-`     so the SECOND Arabic store collided into `-1`, the third `-2`
+         *     مطعم          -> ``      single word, no space: AN EMPTY SLUG
+         *     مقهى 24       -> `-24`
+         *     Store Syria   -> `store-syria`   unaffected
+         *
+         * `stores.slug` is the storefront's routing segment (`/{slug}/home`), so an empty slug
+         * makes that `//home` and a slug of `-` gives every Arabic-named merchant the same URL.
+         * On a platform whose first-class languages are Arabic and English that is the ordinary
+         * case, not an edge one.
+         *
+         * `! preg_match('/[a-z0-9]/', ...)` RATHER THAN `empty()`, because `-` and `-24`... no:
+         * `-24` keeps its digits and is left alone. The test is "holds no alphanumeric character
+         * at all", which is exactly the unusable set: `''`, `-`, `--`. A slug that kept any part of
+         * the merchant's name keeps it.
+         *
+         * NOTHING NEW IS INVENTED. `'store-' . uniqid()` is the fallback this function already
+         * shipped for an unusable slug; the decision was made, it just could not fire. The
+         * commented-out `transliterator_transliterate('Any-Latin; Latin-ASCII', ...)` above shows
+         * the original intent was transliteration, which would give `mtjr-swrya` instead and read
+         * better -- but it needs the `intl` extension and it is a product decision about what a
+         * merchant's URL looks like, so engineering does not pick it here. Carried as an owner
+         * question.
+         *
+         * Existing stores are untouched: this mints new slugs only.
+         */
+        if (! preg_match('/[a-z0-9]/', $slug)) {
+            $slug = 'store-' . uniqid();
+        }
+
         $table = with(new Store)->getTable();
         $allSlugs = self::getRelatedSlugs($table, $slug ,$id = 0);
 
-        if (!$allSlugs->contains('slug', $slug)) {
+        /* PHASE 03 M5/M6. A RESERVED SLUG IS TREATED EXACTLY LIKE A TAKEN ONE.
+           ----------------------------------------------------------------------------------
+           Why `platform` may not be a store's slug is explained once, on the model that owns the
+           column: `Store::RESERVED_SLUGS`. Here is the MINT path, and it SUFFIXES rather than
+           refuses -- the merchant gets `platform-1`, exactly what already happens when the name
+           they chose is taken -- because nobody is watching a registration form's slug derivation
+           and failing it would block the sign-up.
+
+           THE CALLER INVENTORY, CORRECTED AFTER AN INDEPENDENT REVIEW OF M5. An earlier version of
+           this comment called this "the ONE place store slugs are minted (StoreController :134,
+           :283 and :563)". Both halves were wrong. It is not the only writer of `stores.slug` --
+           `AppSettingController::store()` and the Flutter store-settings endpoint in
+           `Api\DashboardController` each assign one straight from request input, which is why the
+           reserved list is on the model and those two consult it as a VALIDATION rule. And the
+           inventory was incomplete: `Auth\RegisteredUserController` calls this at :137 and :273
+           for merchant self-registration. (`ShopifyProductController` :252 and :537 also call it,
+           but for a `ProductAttribute` slug, not a store's -- the suffix is cosmetic there because
+           `product_attributes.slug` is not routed.)
+
+           `PlatformSiteRoutesTest` and `ReservedStoreSlugTest` drive the halves: `/platform`
+           resolves to the platform controller through the real router, a store named "Platform"
+           does not get the bare slug here, and neither rename path accepts it. */
+        if (! Store::slugIsReserved($slug) && !$allSlugs->contains('slug', $slug)) {
             return $slug;
         }
         for ($i = 1; $i <= 100; $i++) {
             $newSlug = $slug . '-' . $i;
-            if (!$allSlugs->contains('slug', $newSlug)) {
+            /* `platform-1` is not itself reserved today, so this check cannot currently be false.
+               It is kept so that adding a two-word reserved slug later cannot be handed out here. */
+            if (! Store::slugIsReserved($newSlug) && !$allSlugs->contains('slug', $newSlug)) {
                 return $newSlug;
 
             }
         }
+
+        /*
+         * P01-DOMAIN-IDENTITY-AUDIT section 3.2, STAGE 4 -- the loop used to fall off the end and
+         * this function RETURNED NULL.
+         *
+         * The audit measured the consequence on MySQL 8.0.46 and corrected its own first draft
+         * while doing so, which is why the remedy is shaped this way. An explicit NULL into the
+         * `NOT NULL` `slug` column is refused under BOTH `strict => true` and `strict => false`
+         * (non-strict mode waives implicit defaults and truncation, not a NOT NULL violation from
+         * an explicit NULL), so the real consequence was not a silent `whereNull` fail-open -- it
+         * was a HARD FAILURE: the 101st colliding store could not be created at all and the
+         * merchant got a 500.
+         *
+         * The threshold was "101 ARABIC-NAMED stores, not 101 identically-named ones", because
+         * section 3.1 collapsed every Arabic name to the same `-`. That half is fixed above, so
+         * reaching this line now requires 101 stores whose names really do sanitise alike -- but
+         * "harder to reach" is not "handled", and a merchant hitting it still gets a 500 rather
+         * than a store.
+         *
+         * `uniqid()` and not a wider loop: a 101st suffix only moves the wall. The fallback is the
+         * same one this function already uses for an unusable slug, so nothing new is invented,
+         * and the result is guaranteed routable and unique.
+         */
+        return 'store-' . uniqid();
     }
 
     public function dateFormat($date)
@@ -198,13 +282,28 @@ class User extends Authenticatable implements LaratrustUser, MustVerifyEmail, \L
      *      exists to drive down — and the comparison cannot be reworded to
      *      dodge the regex, because dodging it is the thing the ratchet is for.
      *
-     * So the type question is not asked at all. For `admin` and `super admin`
+     * So the type question was not asked at all. For `admin` and `super admin`
      * creatorId() returns `$this->id` (creatorId(), above), so the operator's
      * chip lists the stores the OPERATOR created. That is strictly NARROWER
      * than changeStore() accepts, which is the direction the `is_active`
      * narrowing already established, and it cannot be broader for any shape of
      * `users.type` — null, a role name, 'admin', ' super admin', 'Super Admin'
-     * — because every one of them now takes the same single branch.
+     * — because every one of them took the same single branch.
+     *
+     * P1-SEC-67c CHANGED THAT, AND NARROWED IT FURTHER. changeStore() has asked
+     * for a MERCHANT tenant root since P1-SEC-66, and for a principal rooted at
+     * the platform operator (a merchant who demoted their own `type`, or staff
+     * the operator created) creatorId() is the operator's id, so the chip listed
+     * the OPERATOR'S stores and offered a control the handler refuses. The method
+     * now asks the type question: the operator first (their own `creatorId()`
+     * stores, exactly as before), then UserPolicy::merchantTenantRoot() for
+     * everyone else, and an EMPTY list for a root that is not a merchant. The
+     * first attempt's hazard above does not arise: the operator branch still
+     * lists `creatorId()`'s stores, never every store, so a row typed
+     * 'Super Admin' (isOperator() true, creatorId() = created_by) lists the
+     * stores of that id -- none, in practice -- and cannot list another tenant's.
+     * The census pattern is not matched either: no `type === 'super admin'`
+     * literal is written here.
      *
      * It also bounds the query. The operator branch was
      * `Store::where('is_active', 1)->get()` with no limit: every store on the
@@ -225,8 +324,20 @@ class User extends Authenticatable implements LaratrustUser, MustVerifyEmail, \L
      */
     public function switchableStores()
     {
+        // P1-SEC-67c. This list "mirrors changeStore()'s predicate exactly", and changeStore() has asked for a MERCHANT tenant root since P1-SEC-66: for a
+        // principal rooted at the platform operator (a merchant who demoted their own `type`, or staff the operator created) `creatorId()` is the operator's id,
+        // so the chip printed the OPERATOR'S store names and offered a control changeStore() refuses. The operator is admitted first, as there, and keeps the
+        // list of their own stores.
+        $root = \App\Policies\UserPolicy::isOperator($this)
+            ? (int) $this->creatorId()
+            : \App\Policies\UserPolicy::merchantTenantRoot($this);
+
+        if ($root === null || $root <= 0) {
+            return new \Illuminate\Database\Eloquent\Collection();
+        }
+
         return Store::where('is_active', 1)
-            ->where('created_by', $this->creatorId())
+            ->where('created_by', $root)
             ->orderBy('name')
             ->get();
     }
@@ -270,7 +381,27 @@ class User extends Authenticatable implements LaratrustUser, MustVerifyEmail, \L
                 $modules_array = explode(',',$modules);
                 $currentActiveModules = userActiveModule::where('user_id', $this->id)->pluck('module')->toArray();
 
-                if(!empty($user->active_module) && $oldplan->custom_plan == 1)
+                /*
+                 * `$oldplan?->` -- it is NULLABLE. `Plan::where('id', $this->plan_id)->first()`
+                 * (above) returns null for a subject whose stored `plan_id` matches no row, and
+                 * Laravel promotes the resulting warning to an `ErrorException`. That threw HERE,
+                 * after `plan_id` and `plan_expire_date` were mutated in memory and BEFORE
+                 * `$this->save()` below -- so on a gateway path the `PlanOrder` row was already
+                 * written and the money captured while the entitlement was never stored. Null is
+                 * falsy, so every case that does not currently throw is byte-identical: it takes
+                 * the replace branch, which is what already happens.
+                 *
+                 * THE FIRST OPERAND IS DELIBERATELY LEFT READING `$user`, THE ACTING PRINCIPAL.
+                 * Changing it to `$this` looks like the same correction as the delete below and is
+                 * the opposite: every merchant who has held a plan has a non-empty
+                 * `active_module`, so `$this` would make it true on exactly the operator-driven
+                 * downgrade path, and the merge branch would then PRESERVE modules the new plan
+                 * does not grant whenever the old plan was a custom plan. That re-opens the
+                 * over-entitlement the delete below closes, and whether a custom plan keeps its
+                 * extras through an operator-initiated change is an owner decision. Found by
+                 * independent review, which named it as a trap rather than a follow-on.
+                 */
+                if(!empty($user->active_module) && $oldplan?->custom_plan == 1)
                 {
                     $user_module = $currentActiveModules;
                     foreach ($modules_array as $module) {
@@ -297,7 +428,24 @@ class User extends Authenticatable implements LaratrustUser, MustVerifyEmail, \L
                 }
 
                 foreach ($modulesToRemove as $moduleName) {
-                    userActiveModule::where('user_id', $user->id)->where('module', $moduleName)->delete();
+                    /*
+                     * `$this->id`, NOT `$user->id`. `$user` is `\Auth::user()` (read at the top of
+                     * this method) -- the principal performing the change, which is NOT always the
+                     * subject of it. `$modulesToRemove` was computed from `$this`'s own rows and the
+                     * `create()` above already writes `$this->id`, so the delete reading a different
+                     * user was a plain inconsistency inside one loop body, not a design.
+                     *
+                     * MEASURED on the operator-driven path, which is the one that diverges:
+                     * `BankTransferController::orderapprove()` loads the buyer explicitly
+                     * (`$user = User::find($order->user_id)`) and calls `assignPlan()` on them while
+                     * the OPERATOR is signed in. Approving a downgrade therefore did both halves to
+                     * the wrong people -- the merchant kept modules the new plan does not grant, so
+                     * the downgrade did not downgrade, and the operator lost those modules from
+                     * their own account. Both are pinned by
+                     * `tests/Feature/Saas/PlanAssignmentTargetsTheRightUserTest.php`, in both
+                     * directions, with the self-service path asserted byte-identical.
+                     */
+                    userActiveModule::where('user_id', $this->id)->where('module', $moduleName)->delete();
                 }
 
                 $this->active_module = implode(',',$user_module);
@@ -305,8 +453,88 @@ class User extends Authenticatable implements LaratrustUser, MustVerifyEmail, \L
             }
 
             $this->save();
-            $users    = User::where('created_by', '=', $this->id)->where('type', '!=', 'super admin')->get();
-           
+
+            /*
+             * `created_by` IS NOT A TENANT, AND THESE TWO CASCADES READ IT AS ONE.
+             *
+             * Both select "the subject's own rows" as `created_by = $this->id`. That is right for
+             * a merchant and catastrophic for the platform operator, because EVERY MERCHANT IS
+             * CREATED WITH `created_by = 1` -- `Auth\RegisteredUserController:133` and `:286`,
+             * `StoreController:280` -- and user 1 is the operator. With the operator as subject the
+             * staff query therefore selects every merchant on the platform (`type != 'super admin'`
+             * excludes only other operators), in `->get()` order with no `orderBy`, and deactivates
+             * all of them past `$plan->max_users`. One request, platform-wide deactivation.
+             *
+             * Reachable: `StoreController::activePlan` and `PlanRequestController::acceptRequest`
+             * both take the subject from input and are operator-gated, so an operator can name
+             * themselves. Self-inflicted rather than an escalation, which is why this is a safety
+             * guard and not a security report.
+             *
+             * This is the same trap CLAUDE.md records costing an account takeover once already:
+             * "`created_by = 1` is NOT a tenant, and reading it as one was an account-takeover".
+             *
+             * NOTHING IS LOST BY SKIPPING THEM. `helper.php:1932-1933` gives a `super admin` every
+             * active module regardless of any row, so an operator is not plan-limited in the first
+             * place -- there are no operator seats or operator stores for a plan to cap. The
+             * operator's own plan row above still updates exactly as before, so this does not
+             * decide whether an operator may hold a plan; only that holding one cannot deactivate
+             * other people's accounts.
+             *
+             * The guard is on the CASCADES rather than on the method's audience on purpose:
+             * refusing `assignPlan()` outright for an operator subject would change whether an
+             * operator can buy a plan at all, and that is a product question.
+             */
+            $subjectIsPlatformOperator = strtolower(trim((string) $this->type)) === 'super admin';
+
+            /*
+             * AND THE CASCADE NEVER SELECTS ITS OWN SUBJECT. Owner decision I17, 2026-11-30,
+             * verbatim: "Never select the subject; floor at 1 seat." (GAP-266 / GAP-020 / GAP-324.)
+             *
+             * `created_by = $this->id` means "the rows this subject created", so a row whose
+             * `created_by` equals its own `id` SELECTED ITSELF and was then switched off past the
+             * allowance. Registration hard-codes `created_by => 1`
+             * (`Auth\RegisteredUserController::store()`), so on any database whose first `users` row
+             * is a merchant that row is its own creator: measured end to end, `POST /register`
+             * provisioned the user, store, wallet and role and left `users.is_active = '0'`, after
+             * which `SuspendedAccountGuard` sent the brand-new merchant to `/login` with the
+             * operator's deactivation message. On a paid path that is a customer who has just paid.
+             *
+             * THE PREDICATE IS THE FIX, NOT A WIDER EXEMPTION, and that was the owner's own
+             * constraint: a cascade that can select its own subject is wrong for EVERY principal,
+             * not just id 1, and extending the `super admin` exemption is the same special-case
+             * shape that left this row uncovered. So `whereKeyNot()` here, and the operator
+             * exemption above untouched -- it answers a different question (every merchant carries
+             * `created_by = 1`, so an operator subject selects the whole platform, not itself).
+             *
+             * NOTHING LEGITIMATE IS LOST. The subject's own entitlement is its `plan_id` and
+             * `plan_expire_date`, written by `$this->save()` above; its `is_active` is the
+             * operator's suspension control and was never a seat. A merchant whose `created_by` is
+             * the operator -- production's ordinary shape -- is byte-identical before and after,
+             * which `PlanSeatCascadeSelfLockoutTest` asserts as a control rather than assuming.
+             */
+            $users    = $subjectIsPlatformOperator
+                ? collect()
+                : User::where('created_by', '=', $this->id)
+                    ->whereKeyNot($this->id)
+                    ->where('type', '!=', 'super admin')->get();
+
+            /*
+             * AND A PLAN OFFERING FEWER THAN ONE SEAT DEACTIVATES NOBODY -- the second half of I17.
+             *
+             * `plans.max_users` is a `string` column, DEFAULT 0 and NOT nullable, so a plan inserted
+             * or imported without that field holds `'0'` and `1 <= '0'` is false: the cascade
+             * switched off EVERY staff member of every merchant such a plan was applied to. The
+             * floor reads "the account itself always has a seat", so a sub-one allowance can no
+             * longer be read as "zero seats, switch everybody off".
+             *
+             * IT WRITES NOTHING, deliberately: it does not activate staff either, because granting
+             * seats a plan does not offer is the opposite error. `max_users = -1` remains the
+             * branch that activates, and it is tested FIRST so that the sentinel is never caught by
+             * the floor. A non-numeric value casts to 0 and therefore lands here too, which is the
+             * safe direction for a column with no validation on it.
+             */
+            $seatsOffered = (int) $plan->max_users;
+
             if($plan->max_users == -1)
             {
                 foreach($users as $user)
@@ -315,13 +543,18 @@ class User extends Authenticatable implements LaratrustUser, MustVerifyEmail, \L
                     $user->save();
                 }
             }
+            elseif($seatsOffered < 1)
+            {
+                // I17's floor: fewer than one seat deactivates nobody. No write at all -- see the
+                // block above for why this is not an activation.
+            }
             else
             {
                 $userCount = 0;
                 foreach($users as $user)
                 {
                     $userCount++;
-                    if($userCount <= $plan->max_users)
+                    if($userCount <= $seatsOffered)
                     {
                         $user->is_active = 1;
                         $user->save();
@@ -334,7 +567,13 @@ class User extends Authenticatable implements LaratrustUser, MustVerifyEmail, \L
                 }
             }
 
-            $stores    = Store::where('created_by', '=', $this->id)->get();
+            // The twin of the query above, guarded for the same reason. Stores are created with
+            // `created_by => $user->id` (the merchant), so an operator subject selects only stores
+            // the operator personally created -- a far smaller blast radius than the staff query,
+            // but the same wrong question, and leaving one of a pair guarded is how a guard rots.
+            $stores    = $subjectIsPlatformOperator
+                ? collect()
+                : Store::where('created_by', '=', $this->id)->get();
 
             if ($plan->max_stores == -1) {
                 foreach ($stores as $store) {

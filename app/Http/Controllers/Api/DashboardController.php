@@ -140,6 +140,8 @@ use App\Services\MerchantPermissions;
  */
 class DashboardController extends Controller
 {
+    use \App\Http\Controllers\Concerns\RestoresCancelledOrderStock;
+
     /*
      * D-21. The same private-helper shape `OrderController` uses (`:53-58`), rather than the
      * `AppliesCartStockChanges` trait, and the difference is deliberate: that trait's
@@ -205,6 +207,37 @@ public function AddOrderNote(Request $request)
 
     if (!$store) {
         return $this->storeAccessDenied();
+    }
+
+    /*
+     * GAP-142 / P4-F110. THE PERMISSION AXIS. The tenancy repair above (and the one in
+     * `DeleteOrderNote`) closed WHICH STORE; neither closed WHO INSIDE IT. Any authenticated member
+     * of the tenant holding no order-note permission could write a note onto any of that tenant's
+     * orders -- and `note_type` admits `to_customer`, validated three lines above, so this route
+     * writes MERCHANT-TO-SHOPPER text. An unpermitted staff member could put words in the
+     * merchant's mouth to a named customer.
+     *
+     * `Create Order Note` IS THE WEB TWIN'S OWN NAME: `OrderNoteController::store()` authorises
+     * through `OrderNotePolicy::create()`, which is `isAbleTo('Create Order Note')` (`:65`). Seeded
+     * by `Utility.php` in the merchant block and granted to the shared global `admin` role, so no
+     * merchant is locked out in production.
+     *
+     * `Manage Order Note` IS SEEDED AND IS DELIBERATELY NOT ACCEPTED -- the opposite of the choice
+     * the coupon and tax rows made, so here is the reason. On the web it is a READ right and
+     * nothing else: `resources/views/order/view.blade.php:603` wraps the notes SECTION in
+     * `@permission('Manage Order Note')` and then wraps the buttons inside it in
+     * `@permission('Create Order Note')` (`:670`) and `@permission('Delete Order Note')` (`:649`),
+     * and the controller gate never accepts it. The coupon argument -- "the screen's own name
+     * already grants this read, so admitting it to the write adds nobody who cannot already see the
+     * data" -- does not transfer, because here the write is a separate, narrower grant a merchant
+     * ticks on purpose. `Manage Order` is not accepted either: it is the ORDER right, and the web
+     * order screen does not let it write notes.
+     *
+     * ABOVE THE ORDER LOOKUP, so an unpermitted caller cannot use the not-found branch to probe
+     * which order ids exist inside the store.
+     */
+    if (! $this->callerMayActInStore(['Create Order Note'], $store->id)) {
+        return $this->storePermissionDenied();
     }
 
     $order = Order::query()
@@ -296,6 +329,25 @@ public function DeleteOrderNote(Request $request)
         return $this->storeAccessDenied();
     }
 
+    /*
+     * GAP-142 / P4-F110. THE PERMISSION AXIS, the sibling of the gate in `AddOrderNote` -- read
+     * that one for the reasoning in full, including why `Manage Order Note` is seeded and
+     * deliberately NOT accepted.
+     *
+     * `Delete Order Note` IS THE WEB TWIN'S OWN NAME: `OrderNoteController::destroy()` authorises
+     * through `OrderNotePolicy::delete()`, which is `isAbleTo('Delete Order Note')` (`:92`).
+     *
+     * THE TWO NAMES DO NOT CROSS, deliberately: a staff member granted `Create Order Note` may not
+     * delete, and one granted `Delete Order Note` may not write. `order_notes` has no soft delete,
+     * so a deletion removes the record of what the merchant told a customer.
+     *
+     * ABOVE BOTH LOOKUPS, so an unpermitted caller cannot use the two not-found branches to probe
+     * which order ids and which note ids exist inside the store.
+     */
+    if (! $this->callerMayActInStore(['Delete Order Note'], $store->id)) {
+        return $this->storePermissionDenied();
+    }
+
     $order = Order::query()
         ->where('id', $request->order_id)
         ->where('store_id', $store->id)
@@ -344,7 +396,63 @@ public function DeleteOrderNote(Request $request)
 
 
 
- public function updateStatus(Request $request): JsonResponse
+ /**
+     * The payment statuses a MERCHANT may set by hand on this endpoint.  P4-F145.
+     *
+     * Deliberately NOT the set of values `orders.payment_status` can hold. `Pending` is a third
+     * real value of that column, but the server DERIVES it from verification evidence
+     * (`PaymentVerificationService::STATUS_PENDING`) and a merchant may not assert it; admitting it
+     * here would let a merchant claim a settlement state nobody verified.
+     *
+     * This is the same pair the validator's `in:Paid,Unpaid` rule carried before P4-F145 moved the
+     * check to where the order's stored value is known, so no transition that was permitted became
+     * forbidden and none that was forbidden became permitted.
+     */
+    private const MERCHANT_SETTABLE_PAYMENT_STATUSES = ['Paid', 'Unpaid'];
+
+    /**
+     * `orders.delivered_status` => the status WORD the fulfilment state machine governs. GAP-135.
+     *
+     * This door speaks integers and the machine speaks the six words
+     * `Order::order_status_change()`'s own branch chain matches, so a translation is unavoidable.
+     * Both sides of every row are read from `FulfilmentStateMachine`'s own constants rather than
+     * typed out, so the map cannot drift from the matrix it is used against.
+     *
+     * THREE VALUES ARE ABSENT AND EACH ABSENCE IS A DECISION, not an oversight:
+     *
+     *   0  Pending — the machine has no word for it and neither does the shared writer; there is no
+     *      `pending` arm in that branch chain. A move back to Pending is therefore UNGOVERNED here
+     *      exactly as it is there, and inventing a rule for it would be a business-rule change,
+     *      which is in the escalate-to-owner set.
+     *   7  Partially Paid and
+     *   8  Pre Order — not fulfilment states at all. They share this column (a payment state and an
+     *      order type in the same integer), they are handled by the module arms further down the
+     *      shared writer, and `governs()` answers false for them. Refusing them here would break
+     *      `ApiOrderFilterStatusCoverageTest`'s "the write accepts every value the column holds",
+     *      which exists because a hand-typed status list had already hidden those two orders once.
+     *
+     * A missing key yields `null`, and `refusalFor()` answers `null` for a word it does not govern
+     * — so the "I have nothing to say" decision stays inside the machine instead of being made
+     * twice.
+     *
+     * @var array<int, string>
+     */
+    private const FULFILMENT_WORD_FOR_STATUS = [
+        \App\Support\Orders\FulfilmentStateMachine::STATE_DELIVERED
+            => \App\Support\Orders\FulfilmentStateMachine::DELIVERED,
+        \App\Support\Orders\FulfilmentStateMachine::STATE_CANCELLED
+            => \App\Support\Orders\FulfilmentStateMachine::CANCEL,
+        \App\Support\Orders\FulfilmentStateMachine::STATE_RETURN
+            => \App\Support\Orders\FulfilmentStateMachine::RETURNED,
+        \App\Support\Orders\FulfilmentStateMachine::STATE_CONFIRMED
+            => \App\Support\Orders\FulfilmentStateMachine::CONFIRMED,
+        \App\Support\Orders\FulfilmentStateMachine::STATE_PICKED_UP
+            => \App\Support\Orders\FulfilmentStateMachine::PICKED_UP,
+        \App\Support\Orders\FulfilmentStateMachine::STATE_SHIPPED
+            => \App\Support\Orders\FulfilmentStateMachine::SHIPPED,
+    ];
+
+    public function updateStatus(Request $request): JsonResponse
     {
         $validator = Validator::make($request->all(), [
             'product_order_id' => [
@@ -397,10 +505,35 @@ public function DeleteOrderNote(Request $request)
                 'required_without:payment_status',
             ],
 
+            /*
+             * P4-F145 -- FORMAT ONLY HERE. THE TRANSITION IS VALIDATED AFTER THE ORDER IS LOADED.
+             *
+             * This read `in:Paid,Unpaid`, and that refused a request the shipped app makes on every
+             * DELIVERY-status change: `order_repository.dart:81-94` declares `paymentStatus` as a
+             * `required String` and writes it into the body unconditionally, and the delivery-status
+             * sheet fills it with the order's OWN CURRENT VALUE
+             * (`payment_status_bottom_sheet.dart:686-693` -> `order_screen.dart:563-564`).
+             *
+             * So any order whose stored status is neither literal died here with HTTP 422 before the
+             * handler looked at it. The third value is `Pending`
+             * (`PaymentVerificationService::STATUS_PENDING`), which covers COD under owner decision
+             * D-06, a bank transfer awaiting settlement, and EVERY gateway return whose capture could
+             * not be verified. A merchant could not move any of those orders at all from the app.
+             *
+             * WIDENING THE LIST WOULD BE THE WRONG FIX: admitting `Pending` would let a merchant
+             * ASSERT a payment state the server is supposed to derive. Owner policy is that a
+             * merchant may not assert settlement without evidence. So the rule here is reduced to
+             * FORMAT, and the real question -- is this an actual TRANSITION, and is that transition
+             * permitted -- is asked below, where the stored value is known. An echo of the order's
+             * own value is not a transition and is ignored entirely.
+             *
+             * `required_without:delivered_status` is unchanged, so a request carrying neither field
+             * is still refused exactly as before.
+             */
             'payment_status' => [
                 'nullable',
                 'string',
-                'in:Paid,Unpaid',
+                'max:50',
                 'required_without:delivered_status',
             ],
 
@@ -502,6 +635,129 @@ $storeId = getCurrentStore();
             : $oldPaymentStatus;
 
         /*
+         * P4-F145, PART 3 -- AN ECHO IS NOT A TRANSITION ON THE DELIVERY COLUMN EITHER.
+         * =========================================================================================
+         *
+         * PART 1, BELOW THIS ONE, drops an echoed `payment_status` because "a request that asks for
+         * the state the order is already in is asking for NOTHING". (It is below, and it runs
+         * AFTER the validator rather than before it -- the `in:Paid,Unpaid` rule had to move out of
+         * the rule array precisely because the stored value is not known at validation time. An
+         * earlier draft of this paragraph said the opposite of both, and comments here are
+         * load-bearing: a census reads them.) THE SAME CLIENT DOES THE SAME THING WITH THIS COLUMN
+         * and the rules below did not know it: the
+         * payment sheet fills `delivered_status` with the order's own stored value on a
+         * payment-only change (`payment_status_bottom_sheet.dart:177` -> `getDeliveredStatus`).
+         *
+         * MEASURED CONSEQUENCE, by driving this door: a merchant could not record a payment on a
+         * CANCELLED or a RETURNED order at all. The cancel guard below reads an echoed `2` as an
+         * attempt to cancel, and `FulfilmentStateMachine::refusalForLeaving()` reads an echoed `3`
+         * as an attempt to leave a settled order. A COD bag handed over on a returned order and a
+         * bank transfer that clears after a cancellation are both ordinary, and payment and
+         * fulfilment are different axes -- which is the whole reason this endpoint accepts either
+         * field alone.
+         *
+         * THIS PREDICATE GATES THE WRITE ARM TOO, AND THAT IS NOT TIDINESS. `case 2` of the switch
+         * restocks every line and reverses the merchant's wallet entitlement, and its own comment
+         * relies on the cancel guard to mean it "only ever runs from Pending"; the other arms stamp
+         * `cancel_date` / `delivery_date` / `return_date` with `now()`. Exempting the echo from the
+         * REFUSALS alone would have walked it into that arm and turned a wrong refusal into a
+         * double stock credit and a re-stamped settlement date.
+         * `SettledOrderPaymentEchoTest::test_an_echo_does_not_re_run_the_cancellation_side_effects`
+         * is that assertion.
+         *
+         * NOTHING IS RELAXED FOR A REAL MOVE. The comparison is on EQUALITY of the two values, so a
+         * genuine backward transition out of a settled order is still refused (decision H2) and a
+         * genuine cancel out of a non-pending state is still refused (P4-F105). Both have a case.
+         *
+         * TWO CONSEQUENCES DISCLOSED RATHER THAN DISCOVERED LATER, both traced through the code:
+         *
+         *   `case 3` of the write arm also sets `return_status = 1`, and an echo no longer reaches
+         *   it. THAT LOSES NOTHING, BECAUSE AN ECHO NEVER REACHED IT: an echo of 3 from a row at 3
+         *   passes both local guards and then meets `refusalForLeaving(3)` -- 3 is in `TERMINAL` --
+         *   and, in every version that shipped before that predicate existed, `refusalFor(3,
+         *   'return')` refused it too, because `PERMITTED[STATE_RETURN]` is empty. So the arm was
+         *   unreachable on an echo at this door throughout.
+         *
+         *   AN EARLIER DRAFT GAVE A DIFFERENT REASON AND IT WAS FALSE, which is worth leaving
+         *   recorded: it claimed `delivered_status = 3` with `return_status = 0` is unreachable
+         *   because every writer of 3 sets `return_status` in the same breath. There is a FOURTH
+         *   writer -- `Api\ApiController`'s `ordersave` assigns `delivered_status` straight from
+         *   unvalidated request input (its rule array has two keys, neither of them this one) and
+         *   writes no `return_status` at all, so a store's own customer can create exactly that row.
+         *   A census over writers is the shape CLAUDE.md warns about, and this one had already
+         *   missed one. The reason above needs no census: it is two predicates in one file.
+         *
+         *   For the record, `(3, 0)` is workflow-stuck rather than money-exposed either way:
+         *   `order_return_request`'s restock guard is `return_status !== 2`, not `!== 0`, so `1` is
+         *   what the web's Approve/Reject controls are gated on, not the idempotency marker.
+         *
+         *   A row holding the literal `'-'` that `Api\ApiController` writes casts to 0, so a
+         *   request naming `0` now reads as an echo and the write arm no longer normalises the
+         *   column to a real `0`. This only arises when payment or a note changes in the same
+         *   request: without one, `(int) '-' === 0` already took the "nothing changed" early
+         *   return above, so the behaviour is unchanged there. Leaving the value is also what
+         *   GAP-254 established for the board -- an unrecognised status keeps its own bucket and
+         *   stays reachable rather than being silently folded into Pending.
+         */
+        $deliveredStatusChanges = $hasDeliveredStatus
+            && $oldDeliveredStatus !== (int) $newDeliveredStatus;
+
+        /*
+         * P4-F145, PART 1 -- AN ECHO IS NOT A TRANSITION.
+         * =========================================================================================
+         *
+         * The shipped app sends `payment_status` on every call to this endpoint, and on a
+         * DELIVERY-status change it sends back the order's own stored value. A request that asks
+         * for the state the order is already in is asking for NOTHING: there is no settlement
+         * event, no transition to authorise, and nothing to validate.
+         *
+         * Dropping it here rather than admitting the value to the validator is what keeps the two
+         * questions apart, which is the owner's requirement: "Validate delivery status
+         * independently from an actual payment-status transition."
+         *
+         * CASE-INSENSITIVE because the comparison is about IDENTITY of state, not spelling. A
+         * client echoing `paid` for a stored `Paid` is naming the same state, so treating it as a
+         * change would re-run a settlement write for no reason -- and `$order->save()` below would
+         * make `wasChanged('payment_status')` true, firing `OrderObserver::updated()` and moving
+         * money through `OrderFinancialService` on a request that asked for no such thing.
+         */
+        if ($hasPaymentStatus
+            && strcasecmp(trim($newPaymentStatus), trim($oldPaymentStatus)) === 0) {
+
+            $hasPaymentStatus = false;
+            $newPaymentStatus = $oldPaymentStatus;
+        }
+
+        /*
+         * P4-F145, PART 2 -- A REAL TRANSITION IS STILL CONSTRAINED, EXACTLY AS BEFORE.
+         *
+         * `in:Paid,Unpaid` used to live in the validator. It still applies, but only to a request
+         * that genuinely asks to MOVE the payment status, and it is asked here because only here is
+         * the stored value known.
+         *
+         * THE SET IS DELIBERATELY NOT WIDENED. `Pending` is a state the SERVER derives from
+         * verification evidence (`PaymentVerificationService::resolveOrderPaymentStatus()`); a
+         * merchant asserting it by hand would be claiming knowledge of a capture nobody checked.
+         * Owner policy: a merchant may not assert settlement without the required evidence.
+         *
+         * THE RESPONSE SHAPE IS THE VALIDATOR'S OWN, byte for byte -- same HTTP 422, same
+         * `success: false`, same `message`, same `errors.payment_status` key -- so a client cannot
+         * tell this refusal from the one it replaced. A new shape here would be a contract change
+         * on a path the shipped app calls.
+         */
+        if ($hasPaymentStatus
+            && ! in_array($newPaymentStatus, self::MERCHANT_SETTABLE_PAYMENT_STATUSES, true)) {
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Validation failed.',
+                'errors' => [
+                    'payment_status' => [__('The selected payment status is invalid.')],
+                ],
+            ], 422);
+        }
+
+        /*
          * إذا لم يتغير شيء، نعيد نجاح بدون تنفيذ حفظ غير ضروري.
          */
         if (
@@ -516,16 +772,139 @@ $storeId = getCurrentStore();
             ]);
         }
 
+        /*
+         * THE TRANSITION GUARDS THE WEB HAS AND THIS HANDLER DID NOT.  P4-F105.
+         *
+         * MEASURED: every non-pending state was cancellable over this endpoint -- Delivered(1),
+         * Return(3), Confirmed(4), Picked Up(5) and Shipped(6) all moved to 2 with `cancel_date`
+         * stamped -- while `Order::order_status_change()` answers `error` for every one of them
+         * (app/Models/Order.php:702). And Pending -> Return landed too, which the web refuses at
+         * `:757`. Five states and one, measured one by one.
+         *
+         * The refusal is `success: false` with HTTP 200, matching this handler's own no-op branch
+         * above rather than inventing a shape. NOT 401: CLAUDE.md records that the shipped Flutter
+         * admin app force-clears its session on any 401, so a new 401 here logs merchants out. Not
+         * 403 or 404 either -- those are this handler's permission and lookup refusals and a client
+         * cannot tell them apart from this.
+         */
+        if ($deliveredStatusChanges && (int) $newDeliveredStatus === 2 && $oldDeliveredStatus !== 0) {
+            return response()->json([
+                'success' => false,
+                'message' => __('Only a pending order can be cancelled.'),
+                'data' => $this->orderResponse($order),
+            ]);
+        }
+
+        if ($deliveredStatusChanges && (int) $newDeliveredStatus === 3 && $oldDeliveredStatus === 0) {
+            return response()->json([
+                'success' => false,
+                'message' => __('A pending order cannot be returned.'),
+                'data' => $this->orderResponse($order),
+            ]);
+        }
+
+        /*
+         * GAP-135, THE REMAINDER — THE FULFILMENT STATE MACHINE THIS DOOR COULD NOT REACH.
+         * =========================================================================================
+         *
+         * `Order::refuseIllegalTransition()`'s docblock names this handler by name as "THE ONE DOOR
+         * THIS CANNOT REACH", because it writes `delivered_status` directly in the switch below
+         * instead of calling `Order::order_status_change()` — the writer the merchant web screen,
+         * the order board, the storefront customer's own order, `OrderReplacement::cancelAndReplace()`
+         * and the vendored LotteryPrizes screen all share, and the one place the machine is asked.
+         * So this door grew two rules of its own (above) and had NOTHING on the four progression
+         * arms.
+         *
+         * MEASURED HERE, BY DRIVING THE ROUTE, BEFORE THIS BLOCK EXISTED: twelve governed
+         * transitions landed that the shared writer refuses — Cancelled(2) and Return(3) each to
+         * Delivered, Confirmed, Picked Up and Shipped, 2 -> 3 as well, and Delivered(1) backwards to
+         * Confirmed, Picked Up and Shipped. Cancelled -> Delivered is the money leg:
+         * `Order::product_return()` refuses unless `delivered_status == 1` and then REDUCES
+         * `final_price`, so a cancelled order whose merchant entitlement `OrderEntitlementReversal`
+         * has already walked back could be marched into the return and refund workflow.
+         *
+         * BELOW THE TWO ESTABLISHED RULES, DELIBERATELY. The cancel and return refusals above answer
+         * for the transitions they govern with strings a client may be matching on (P4-F104/F105,
+         * and `MESSAGE_CANCEL_REFUSED` / `MESSAGE_RETURN_REFUSED` are different sentences). Putting
+         * this first would reword two shipped refusals; putting it here adds the arms that had no
+         * rule at all and changes nothing that already had one.
+         *
+         * THE RAW COLUMN VALUE, NOT `$oldDeliveredStatus`, which is a cast. One shipped handler
+         * writes the literal `-` into this column, and under PHP 8 a cast would make such a row
+         * movable where the shared writer's own loose comparisons do not. This passes exactly what
+         * `Order::refuseIllegalTransition()` passes, so the two cannot disagree.
+         *
+         * ONLY WHEN A DELIVERY STATUS WAS ACTUALLY ASKED FOR. The shipped app sends
+         * `payment_status` on every call; a payment-only request is not a fulfilment transition and
+         * no fulfilment rule may touch it.
+         *
+         * THE SHAPE IS THIS HANDLER'S OWN: HTTP 200, `success: false`, `data` => `orderResponse()`,
+         * matching the two refusals above rather than inventing a fourth. NOT 401 — the shipped
+         * Flutter admin app force-clears its session on any 401 — and not 403 or 404, which are this
+         * handler's permission and lookup refusals and which a client could not tell apart from
+         * this.
+         */
+        if ($deliveredStatusChanges) {
+            /*
+             * TWO QUESTIONS, AND THE FIRST ONE IS WHY THE ONE-STEP VERSION OF THIS GATE WAS A
+             * BYPASS. `refusalFor()` answers about a target WORD, and `governs()` lists no
+             * `pending` word -- so a request naming a status this door can express but the word
+             * map cannot translate (0 Pending, 7 Partially Paid, 8 Pre Order) fell through from
+             * EVERY state, settled ones included.
+             *
+             * MEASURED ON THIS DOOR, by driving it, with the one-step gate in place: a CANCELLED
+             * order answered `{"success":true}` to `delivered_status = 0`, and
+             * `PERMITTED[PENDING]` then admits five of the six words -- so `2 -> 0 -> 1` reached
+             * `delivered_status = 1` in two requests, which is exactly what
+             * `Order::product_return()` gates on before it REDUCES `final_price`. Ten pairs, every
+             * one of them, except the `-> return` legs that `PERMITTED[PENDING]` does not hold.
+             *
+             * `refusalForLeaving()` IS THE MACHINE'S OWN PREDICATE AND NOT A SECOND LOCAL RULE.
+             * That matters more than tidiness here: a local check would be a third definition of a
+             * rule `TERMINAL` and `PERMITTED` already publish ("Nothing leaves them through the
+             * shared writer"; `matrix()[2]` is `[]`), and the two would drift. It is also NOT a new
+             * business rule -- `Order::order_status_change()` has no pending arm, so no other
+             * surface in this product can make the move, and refusing it makes this door agree with
+             * every other surface rather than diverge from one.
+             */
+            /*
+             * 7 AND 8 NEED NO EXEMPTION LIST, AND AN EARLIER DRAFT CARRIED ONE. `refusalFor()`
+             * answers null for a word it does not govern, and no entry in
+             * `FULFILMENT_WORD_FOR_STATUS` maps `STATE_PARTIALLY_PAID` or `STATE_PRE_ORDER` --
+             * deliberately, because the machine's own docblock calls those two "a schema problem
+             * that this machine must not pretend to have solved". So the pair below already permits
+             * them out of a non-settled row, which is what `P2-07-12` widened this endpoint for,
+             * while `refusalForLeaving()` still refuses them out of a SETTLED one:
+             * `PERMITTED[STATE_PARTIALLY_PAID]` admits `delivered`, so `2 -> 7 -> 1` would
+             * otherwise reopen a cancelled order exactly as `-> 0` did. The explicit list gave the
+             * same answers and read as though the machine needed correcting here.
+             */
+            $fulfilmentRefusal = \App\Support\Orders\FulfilmentStateMachine::refusalForLeaving($order->delivered_status)
+                ?? \App\Support\Orders\FulfilmentStateMachine::refusalFor(
+                    $order->delivered_status,
+                    self::FULFILMENT_WORD_FOR_STATUS[$newDeliveredStatus] ?? null
+                );
+
+            if ($fulfilmentRefusal !== null) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $fulfilmentRefusal,
+                    'data' => $this->orderResponse($order),
+                ]);
+            }
+        }
+
         try {
             DB::transaction(function () use (
                 $request,
                 $order,
-                $hasDeliveredStatus,
+                $deliveredStatusChanges,
                 $newDeliveredStatus,
                 $hasPaymentStatus,
-                $newPaymentStatus
+                $newPaymentStatus,
+                $oldPaymentStatus
             ) {
-                if ($hasDeliveredStatus) {
+                if ($deliveredStatusChanges) {
                     $order->delivered_status = $newDeliveredStatus;
 
                     /*
@@ -544,6 +923,37 @@ $storeId = getCurrentStore();
                         case 2:
                             // Cancel
                             $order->cancel_date = now();
+
+                            /*
+                             * THE GOODS.  P4-F034. MEASURED before this line: a merchant cancelling
+                             * through the shipped app left a 3-unit line's stock at 4 where 7 was
+                             * due. The guard above means this only ever runs from Pending, so a
+                             * replay -- including the second POST carrying a `note`, which this
+                             * handler's no-op branch does NOT catch -- is refused before here; the
+                             * trait's per-line markers bound it a second time.
+                             */
+                            $this->restoreCancelledOrderStock(
+                                $order,
+                                is_array($cancelLines = json_decode((string) $order->product_json, true)) ? $cancelLines : []
+                            );
+
+                            /*
+                             * P4-F124 -- THE MONEY. This door writes `delivered_status = 2`
+                             * DIRECTLY rather than through `Order::order_status_change()`, so it
+                             * does not inherit the engine's reversal and a cancelled order kept its
+                             * wallet credit for ever. The owner's instruction is to test all the
+                             * cancellation doors, so every door that cancels must reverse.
+                             *
+                             * `reverseOrLog` and not `reverse`: a ledger fault must not fail the
+                             * merchant's cancellation. It is idempotent on the financial row's own
+                             * status, so a replay -- which this handler's guards already bound --
+                             * moves money at most once regardless.
+                             */
+                            app(\App\Services\OrderEntitlementReversal::class)->reverseOrLog(
+                                $order,
+                                \App\Services\OrderEntitlementReversal::REASON_CANCELLED,
+                                'flutter admin updateStatus'
+                            );
                             break;
 
                         case 3:
@@ -555,8 +965,33 @@ $storeId = getCurrentStore();
                              * 1 = request
                              * 2 = approve
                              * 3 = cancel
+                             *
+                             * `1`, NOT `2`.  P4-F104 / P4-F105.
+                             *
+                             * This wrote `2` -- APPROVED -- and restocked nothing. That value is the
+                             * exact durable idempotency marker
+                             * `OrderController::order_return_request` reads before crediting
+                             * (OrderController.php:1421-1422), so an app-side "Return" DISARMED the
+                             * merchant's subsequent genuine web approval: `restoreReturnedStock()`
+                             * was skipped, the response still read "Return request approve
+                             * successfully", and the goods were lost silently and permanently.
+                             * MEASURED: stock 4 before and after both the app transition and the
+                             * merchant's approval, where 7 was due.
+                             *
+                             * And there was no UI-reachable recovery, because both web controls are
+                             * gated on `return_status == 1` (order/action.blade.php:35,
+                             * order/grid.blade.php:230) -- only a crafted reject-then-approve pair
+                             * of POSTs could get the stock back.
+                             *
+                             * `1` means "a return has been requested", which is what a tap in the
+                             * app actually is. The merchant then approves it in the web UI and the
+                             * single existing restore door credits the goods. No restock is added
+                             * here on purpose: `restoreReturnedStock()` is private to
+                             * OrderController and owns the per-line marker and the store predicate,
+                             * so copying it would create a FOURTH restock door beside
+                             * status_cancel, order_return_request and RefundStock.
                              */
-                            $order->return_status = 2;
+                            $order->return_status = 1;
                             break;
 
                         case 4:
@@ -577,6 +1012,76 @@ $storeId = getCurrentStore();
                 }
 
                 if ($hasPaymentStatus) {
+                    /*
+                     * AN AUDIT LINE, NOT A REFUSAL, AND THE DISTINCTION IS DELIBERATE.
+                     * =============================================================================
+                     *
+                     * Letting an echoed `delivered_status` through is what makes recording a
+                     * payment on a settled order possible at all -- the whole point of PART 3
+                     * above -- and a refusal here would re-break it. But the request that is now
+                     * permitted can also move money: `$order->save()` reaches `OrderObserver` ->
+                     * `OrderFinancialService::syncFromOrder()`, and a `Paid` there runs
+                     * `markFinancialAsPaid()`.
+                     *
+                     * THE CONTROL IS ALREADY THERE AND IS NAMED FOR THIS: P4-F124's guard in
+                     * `OrderFinancialService` returns early when the financial row is already
+                     * `cancelled` or `refunded`, its own docblock saying "a late `Paid` on a
+                     * cancelled order would reach `markFinancialAsPaid()` and CREDIT the merchant a
+                     * second time". It did NOT cover every case -- a RETURNED order's financial row
+                     * is moved to `refunded` only by the refund door, and a cancellation whose
+                     * reversal threw leaves the row non-terminal -- and that was NOT new: the web
+                     * twin, `OrderController::order_payment_status`, writes `payment_status` with no
+                     * `delivered_status` predicate at all, behind the SAME `Manage Order` ability.
+                     * What changed is that the shipped app can now do what the panel always could.
+                     *
+                     * **BOTH GAPS WERE CLOSED ON 2026-11-29 BY THE OWNER'S `J20` RULING**
+                     * ("terminal for credit, pay what it is now worth"), and NOT here: the credit
+                     * is refused inside `markFinancialAsPaid()`, which both callers of the credit
+                     * go through.
+                     *
+                     * So: still no refusal, and a trace, because an operator reconstructing a
+                     * credit should not have to infer that this request happened -- and refusing
+                     * HERE would re-break recording a genuine late payment on a settled order,
+                     * which is the regression PART 3 above exists to close. This door's behaviour
+                     * is therefore unchanged; only the predicate below is, and it is no longer a
+                     * second copy of anything.
+                     */
+                    /*
+                     * J20 -- THE PREDICATE IS ONE COPY NOW, AND IT IS WIDER.
+                     *
+                     * OWNER DECISION 2026-11-29. This read
+                     * `in_array((int) $order->delivered_status, [2, 3], true)`, and the same literal list lived
+                     * in the twin door -- so the rule had TWO copies, which is the drift this codebase records
+                     * as its own defect class. `SettledOrderRule::isSettled()` is the single copy, and the
+                     * credit refusal in `OrderFinancialService::markFinancialAsPaid()` reads the same one, so
+                     * the trace and the money rule cannot disagree about what "settled" means.
+                     *
+                     * AND THE WIDENING IS THE POINT, not tidiness. `Order::product_return()` -- the LINE-level
+                     * return -- does NOT move `delivered_status`; it stays 1, and writes `return_price` and
+                     * `final_price` down. The order-level `3` comes from `order_status_change()`'s `return`
+                     * arm, which leaves `final_price` alone. So TWO different things are called a return, and
+                     * the old list covered the one that does not touch the money while missing the one that
+                     * does. `delivered_status = 3 OR return_price > 0` is the platform's own wider test,
+                     * already used by `Api\ApiController`'s returned-orders query.
+                     */
+                    if (\App\Services\SettledOrderRule::isSettled($order->delivered_status, $order->return_price)
+                        && strcasecmp((string) $newPaymentStatus, (string) $oldPaymentStatus) !== 0
+                    ) {
+                        Log::warning('Payment status changed on a settled order', [
+                            'order_id' => $order->id,
+                            'product_order_id' => $order->product_order_id,
+                            'store_id' => $order->store_id,
+                            'actor_id' => auth()->id(),
+                            'delivered_status' => (int) $order->delivered_status,
+                            /* J20: the twin of the panel door's own line, for the same reason -- a
+                               LINE-level return carries delivered_status 1 and a positive
+                               return_price. */
+                            'return_price' => $order->return_price,
+                            'old_payment_status' => $oldPaymentStatus,
+                            'new_payment_status' => $newPaymentStatus,
+                        ]);
+                    }
+
                     $order->payment_status = $newPaymentStatus;
                 }
 
@@ -678,6 +1183,310 @@ $storeId = getCurrentStore();
         ];
     }
 
+    /**
+     * `ORD-008` — MOVE ONE ORDER THROUGH THE PICKED AND PACKED FULFILMENT STAGES, OVER THE API.
+     * =============================================================================================
+     *
+     * The owner's decision of 2026-11-30, verbatim: *"Authorize an additive, backward-compatible
+     * admin API endpoint for updating picked and packed fulfilment stages. Complete the Flutter-side
+     * workflow, not merely the endpoint. Enforce tenant isolation, merchant permissions, valid
+     * transitions, audit attribution and compatibility with existing clients."*
+     *
+     * `ORD-008` shipped the READ half here — `ViewOrder()` carries `fulfilment_stage`,
+     * `fulfilment_stage_label`, `fulfilment_picked_at` and `fulfilment_packed_at` — and the write
+     * half only on the WEB door ({@see \App\Http\Controllers\OrderController::order_fulfilment_stage()}),
+     * which needs a session. So the shipped admin app could see a stage and not move one. This is
+     * that door for a token-bearing client.
+     *
+     * ---------------------------------------------------------------------------------------------
+     * IT WRITES NO COLUMN OF `orders`, AND THAT IS THE WHOLE COMPATIBILITY ARGUMENT
+     * ---------------------------------------------------------------------------------------------
+     *
+     * `orders.delivered_status` is READ (to ask whether the order is settled) and never written, so
+     * every installed copy of the Flutter app — which renders `'status_unrecognised'.tr` for
+     * anything outside 0..8 (`order_status_badge.dart`, `getOrderLabel`'s `default:`) — sees exactly
+     * the value it would have seen had this feature never shipped. **No existing response changes
+     * either**: this is a new path, `ViewOrder`'s payload is untouched, and
+     * `Ord008StagedOrderIsUnchangedForOldClientsContractTest` asserts the whole detail payload minus
+     * its four declared keys in both directions.
+     *
+     * The response says `order_status` and `order_status_key` out loud, because a client that moved
+     * a stage and was told nothing about the order status is how the two representations get
+     * confused for each other.
+     *
+     * ---------------------------------------------------------------------------------------------
+     * THE SAME ABILITY ITS SIBLING DOORS USE. IT INVENTS NO PERMISSION AND NO SECOND STATE MACHINE.
+     * ---------------------------------------------------------------------------------------------
+     *
+     * `OrderPolicy::updateStatus` — operator FIRST (there is no super-admin bypass here and
+     * `isAbleTo()` alone refuses the platform operator), then `Manage Order`, then the order's own
+     * store. {@see self::updateStatus()} above and `OrderController`'s four `authorize('updateStatus')`
+     * sites use the same ability for the same reason: a NEW permission name would be a row no role
+     * holds, i.e. a permanent 403, and two names would let the app and the panel drift about who may
+     * touch an order.
+     *
+     * `Gate::forUser(...)->allows()` rather than `authorize()`, exactly as `updateStatus()` does, so
+     * the STATUS is ours to choose instead of whatever the exception handler renders for an API
+     * route — and **403, NEVER 401**: the shipped app force-clears its session on any 401, so a 401
+     * would sign a merchant out for pressing a button they were not allowed to press.
+     *
+     * **THE `$actor instanceof User` LIMB IS LOAD-BEARING, NOT DEFENSIVE NOISE.** `custom.auth` logs
+     * a token's owner into whichever guard matches the TOKENABLE CLASS, so a `Customer` or
+     * `DeliveryBoy` token PASSES the middleware while `\Auth::user()` — the `web` guard — stays
+     * null. CLAUDE.md records that shape as the single most productive defect pattern in this
+     * codebase (31 measured handlers). Without this limb the gate would be asked about a null actor
+     * and `auth()->id()` below would attribute the change to nobody.
+     *
+     * **OWNERSHIP IS THE POLICY'S `sameStore()` LIMB AND NOTHING ELSE SUPPLIES IT.** `Order` is not
+     * in `config/tenancy.php`'s `scoped_models`, so the lookup below reaches every tenant's orders
+     * and the policy is the only control on the row. The store the stage is filed under is taken
+     * from `$order->store_id` **after** the policy has admitted the caller — never from request
+     * input, which CLAUDE.md records as having produced four separate defects because it only
+     * compares the caller's own two values. For that reason this endpoint does not accept a
+     * `store_id` at all.
+     *
+     * ---------------------------------------------------------------------------------------------
+     * EVERY REFUSAL CARRIES ITS OWN REASON, AND THE SENTENCE IS WHAT TELLS THEM APART
+     * ---------------------------------------------------------------------------------------------
+     *
+     *     HTTP 403                only `OrderPolicy` (permission, tenant, or a non-`User` principal)
+     *     HTTP 500                only a write that was attempted and did not land
+     *     `status: 0` + sentence  the validator, the missing row, no migration, or one of
+     *                             `FulfilmentStage`'s four transition sentences
+     *
+     * The refusals are `ApiResponser::error()` — HTTP **200** with `{status: 0}` — rather than the
+     * web door's 422, and that is deliberate rather than lax. The client turns a 422 into
+     * `FailureReason.validation`, and `failureMessage()` (`lib/network/result.dart`) returns the
+     * SCREEN's fallback for every reason but `unauthorized`, so a 422 would throw the sentence away
+     * and show "could not update" — while `status: 0` lands in `onSuccess`, where `apiRefused()`
+     * catches it and `apiMessage()` prints `data.message`. The sentences exist to say which of four
+     * rules refused; a shape that discards them would make them pointless.
+     *
+     * **THE OUTCOME IS VERIFIED BY RE-READING THE STORE OF RECORD, not by trusting the writer's
+     * boolean.** `clear()` answers false when it deleted nothing, which is also true of a row that
+     * had already gone — so a merchant would have been shown a failure for a state that was in fact
+     * correct. The post-state read is the authority and goes through the raw table, so no `Cachable`
+     * model can serve a pre-write row.
+     */
+    public function updateFulfilmentStage(Request $request): JsonResponse
+    {
+        /*
+         * `order_id` ONLY. The STAGE is deliberately not validated here: `FulfilmentStage` owns the
+         * vocabulary, and an `in:picked,packed,not_started` rule would be a second copy of it that
+         * could drift — and would answer with a validator sentence where the machine has four
+         * sentences that say WHICH rule refused. An absent, mis-cased, array or numeric `stage` all
+         * reach `refusalFor()` and come back as `MESSAGE_UNKNOWN_STAGE`.
+         *
+         * `warehouse_id` is likewise unvalidated: `OrderFulfilment::warehouseFor()` tells apart
+         * absent (keep what is stored), empty string (clear it) and a number (set it if this store
+         * owns it), and a validator rule here would collapse that three-way distinction.
+         */
+        $validator = Validator::make($request->all(), [
+            'order_id' => 'required|integer|min:1',
+        ]);
+
+        if ($validator->fails()) {
+            return $this->error([
+                'message' => $validator->errors()->first(),
+            ]);
+        }
+
+        /*
+         * `GAP-393` -- THE PRINCIPAL IS ESTABLISHED BEFORE THE ROW IS LOOKED UP, AND THE ORDER OF
+         * THESE TWO STATEMENTS IS THE WHOLE FIX.
+         *
+         * Raised by the independent authorization review of this endpoint. The lookup used to run
+         * first, so the deliberate 403-vs-not-found distinction below -- which exists for a `User`,
+         * for three reasons stated at that branch -- was also handed to principals those reasons do
+         * NOT cover. `custom.auth` admits a `Customer` or `DeliveryBoy` token while `Auth::user()`
+         * (the `web` guard) stays null, and `POST api/{slug}/register` is declared with `['APILog']`
+         * and no auth, ending in `createToken(...)`. Abilities are decorative here (CLAUDE.md:
+         * `CheckAbilities` is imported in `routes/api.php` and never used), so TWO UNAUTHENTICATED
+         * REQUESTS mint a token that passes the middleware, and this route carries no `throttle`.
+         * Walking `order_id` from 1 therefore enumerated existing platform orders for free.
+         *
+         * NOTHING ABOUT WHAT A MERCHANT IS TOLD HAS CHANGED. This is an ordering move, and the
+         * staff-honesty argument for the merchant-side trade is correct and kept.
+         */
+        $actor = \Auth::user();
+
+        if (! $actor instanceof \App\Models\User) {
+            return $this->orderPermissionDenied();
+        }
+
+        $order = Order::find($request->input('order_id'));
+
+        if (! $order) {
+            /*
+             * THE ENVELOPE `ViewOrder` AND `AddOrderNote` ALREADY USE, so a client needs no new
+             * branch.
+             *
+             * AND THIS DOES NOT HIDE WHICH IDS EXIST, WHICH AN EARLIER DRAFT OF THIS COMMENT
+             * CLAIMED IT DID. The claim was false about this very handler: a FOREIGN order answers
+             * 403 below while a NONEXISTENT one answers this, so a caller walking `order_id`
+             * 1..N can tell the two apart. Said plainly rather than left as a sentence that
+             * flatters the code, because `AdminApiCustomerExistenceOracleTest` exists for this
+             * class of thing and a reader would otherwise believe it was closed here.
+             *
+             * IT IS A DELIBERATE TRADE AND NOT AN OVERSIGHT, for three reasons that hold together:
+             *
+             *   WHAT LEAKS IS A COUNT, NOT A PERSON. `orders.id` is a platform-wide sequence of
+             *   opaque integers. Learning that id 12345 exists somewhere reveals the platform's
+             *   order volume -- which a merchant's own rows already bound -- and nothing about any
+             *   order's store, customer, contents or money. The customer oracle that test is named
+             *   for is a different thing: it answered whether a NAMED EMAIL is a customer.
+             *
+             *   CLOSING IT WOULD MISINFORM THE PRINCIPAL IT MATTERS MOST TO. The 403 below is also
+             *   what a staff member of the order's OWN store gets when they lack `Manage Order`.
+             *   Folding it into "Order not found!" would tell them their employer's order does not
+             *   exist. `Result.failureMessage`'s own docblock in repo B calls that out by name:
+             *   "a staff member who may not read orders was told the orders FAILED TO LOAD, which
+             *   is the same dishonesty as a withheld figure rendered as 0".
+             *
+             *   THE WEB TWIN BEHAVES IDENTICALLY. `OrderController::order_fulfilment_stage()` is
+             *   `Order::find()` -> 404, then `authorize()` -> 403. Diverging here would make the
+             *   two doors answer differently about the same order.
+             *
+             * `Ord008FulfilmentStageApiDoorTest::test_the_two_refusals_are_told_apart_on_purpose`
+             * pins both shapes, so changing this is a decision somebody takes rather than a drift.
+             */
+            return $this->error([
+                'message' => __('Order not found!'),
+            ]);
+        }
+
+        /*
+         * THE LIMB ABOVE IS KEPT SEPARATE, AND THE REVIEW CORRECTED THE REASON GIVEN FOR IT.
+         * An earlier docblock claimed a null actor would otherwise reach the policy. Measured
+         * against the vendored framework, it would not: `Gate::canBeCalledWithUser()` defers to
+         * `methodAllowsGuests()`, and `OrderPolicy::updateStatus(User $actor, ...)` is
+         * non-nullable, so a null actor is refused by the gate itself and deleting the limb would
+         * change no response on any of the three tokenable classes.
+         *
+         * IT IS STILL LOAD-BEARING FOR A REASON THAT DOCBLOCK DID NOT NAME: if the default guard
+         * is ever `customers` on this request -- the `actingAs($c, 'customers')` / `GAP-307`
+         * shape -- `Auth::user()` returns a `Customer`, `canBeCalledWithUser()` answers true, and
+         * `$policy->updateStatus($customer, $order)` is a TypeError and an HTTP 500, not a
+         * refusal. The limb turns that into a clean 403.
+         */
+        if (! \Illuminate\Support\Facades\Gate::forUser($actor)->allows('updateStatus', $order)) {
+            return $this->orderPermissionDenied();
+        }
+
+        if (! \App\Services\OrderFulfilment::available()) {
+            /*
+             * THE MIGRATION IS DEVELOPMENT-AND-TEST ONLY UNTIL AN OWNER AUTHORISES IT, so this is
+             * the honest answer in production rather than a 500 from a missing table. It is the
+             * branch EVERY production call takes today, which is why it must carry a readable
+             * reason rather than a bare failure.
+             */
+            return $this->error([
+                'message' => __('Fulfilment stages are not available on this installation yet.'),
+            ]);
+        }
+
+        $fulfilment = app(\App\Services\OrderFulfilment::class);
+
+        $from = $fulfilment->stageFor($order->store_id, $order->id);
+        $to = $request->input('stage');
+
+        /*
+         * THE RAW COLUMN VALUE, NEVER A `(int)` CAST. `FulfilmentStateMachine::stateOf()`'s docblock
+         * records that casting changes what a `'-'` row may do — `(int) '-'` is 0 while `'-' == 0`
+         * is false under PHP 8 — and `FulfilmentStage` delegates the reading to it. This passes
+         * exactly what the web door passes, so the two cannot disagree.
+         */
+        $refusal = \App\Support\Orders\FulfilmentStage::refusalFor($from, $to, $order->delivered_status);
+
+        if ($refusal !== null) {
+            return $this->error([
+                'message' => $refusal,
+                'fulfilment_stage' => $from,
+            ]);
+        }
+
+        if ($to === \App\Support\Orders\FulfilmentStage::NOT_STARTED) {
+            $fulfilment->clear($order->store_id, $order->id);
+        } else {
+            $fulfilment->record(
+                $order->store_id,
+                $order->id,
+                $to,
+                $actor->id,
+                $request->input('warehouse_id')
+            );
+        }
+
+        $row = $fulfilment->rowFor($order->store_id, $order->id);
+        $landed = $row !== null && is_string($row->stage)
+            ? $row->stage
+            : \App\Support\Orders\FulfilmentStage::NOT_STARTED;
+
+        if ($landed !== $to) {
+            /*
+             * The service has already logged why. The client is told nothing was stored rather than
+             * being shown a stage the record does not hold — telling a merchant a parcel is packed
+             * when the record says otherwise is how an unpacked parcel reaches a courier.
+             *
+             * 500 and not a 200, matching `updateStatus()`'s own exception branch: this is a server
+             * fault rather than a refusal, and no client can read a 500 as success.
+             *
+             * THROUGH `ApiResponser::error()` WITH AN EXPLICIT CODE, not a hand-built
+             * `response()->json()`: the trait is where this surface's envelope is decided, and a
+             * second copy of the same three keys is how two shapes drift apart. `error()` defaults
+             * to HTTP 200, so the code is passed on purpose and is the only thing that differs
+             * from the refusals above.
+             */
+            return $this->error([
+                'message' => __('The fulfilment stage could not be recorded. Nothing was changed.'),
+                'fulfilment_stage' => $landed,
+            ], 'fail', 500);
+        }
+
+        try {
+            \App\Models\AuditLog::record(
+                'order.fulfilment_stage',
+                $order,
+                ['stage' => $from],
+                [
+                    'stage' => $to,
+                    'order_id' => (int) $order->id,
+                    'store_id' => (int) $order->store_id,
+                    'delivered_status_unchanged' => $order->delivered_status,
+                    'source' => 'admin api',
+                ]
+            );
+        } catch (\Throwable $e) {
+            Log::error('An order fulfilment stage change could not be attributed; the stage itself stands', [
+                'order_id' => $order->id ?? null,
+                'error' => $e->getMessage(),
+            ]);
+        }
+
+        /*
+         * THE KEYS ARE `ViewOrder`'s OWN SPELLINGS, so a client parses one shape for both the read
+         * and the write. `fulfilment_stage` is the STABLE key and is never translated;
+         * `fulfilment_stage_label` is the display string in the MERCHANT's language — this API never
+         * runs `SetLocate`, so a bare `__()` would answer in the application default language rather
+         * than theirs, which is the split `OrderStatusContract` established.
+         */
+        return $this->success([
+            'message' => __('Fulfilment stage updated.'),
+            'order_id' => (int) $order->id,
+            'product_order_id' => $order->product_order_id,
+            'fulfilment_stage' => $landed,
+            'fulfilment_stage_label' => \App\Support\Orders\FulfilmentStage::label(
+                $landed,
+                \App\Support\Api\OrderStatusContract::localeForRequest()
+            ),
+            'fulfilment_picked_at' => $row->picked_at ?? null,
+            'fulfilment_packed_at' => $row->packed_at ?? null,
+            'order_status' => $order->delivered_status,
+            'order_status_key' => \App\Support\Api\OrderStatusContract::key(
+                $order->delivered_status === null ? null : (int) $order->delivered_status
+            ),
+        ]);
+    }
 
 
 
@@ -1284,6 +2093,41 @@ public function logouto(Request $request)
         return $this->storeAccessDenied();
     }
 
+        /*
+         * WITHIN-TENANT PERMISSION AXIS [2026-11-25] -- WHO INSIDE THE STORE MAY READ THE CATEGORY
+         * TREE.
+         *
+         * MEASURED, not inferred: the behavioural route census drove this door with a real bearer
+         * token held by a staff member of the owning store holding NO permission at all, and the whole
+         * category tree came back. The only control was tenancy, and tenancy admits every employee of
+         * the merchant by design -- `creatorId()` resolves a staff row to their employer.
+         *
+         * A GAP IN ONE OF SEVEN LIST HANDLERS AND NOT A DESIGN THIS SURFACE TOOK: `ProductList` asks
+         * `Manage Products`, `CouponList` `Manage Coupon`, and `ShippingList`, `TaxList`, `VariantList`
+         * and `ReviewList` each carry a name. Only the category list did not.
+         *
+         * THE NAME IS THE WEB TWIN'S OWN, read from `CategoryController::index()` -- the same screen --
+         * and is seeded by `Utility.php`, both as a row and onto the global `admin` role every
+         * self-registered merchant holds, so a merchant can really grant it and no production merchant
+         * loses the screen.
+         *
+         * `callerMayActInStore()` AND NOT `refuseWithoutPermission()`, AND THE SIX SIBLINGS ARE SPLIT
+         * BETWEEN THE TWO: `ProductList`, `VariantList` and `CouponList` use
+         * `refuseWithoutPermission()`, which has NO OWNER LIMB -- that is why the census records
+         * `couponlist` and `Top_orders` refusing the store's own BARE owner -- while `ShippingList`,
+         * `TaxList` and `ReviewList` use this owner-limbed helper. The owner-limbed one is the later
+         * shape and the correct one; reproducing a known defect on a new door would be shipping it on
+         * purpose. Its `MerchantPermissions` limb also answers the platform operator the wildcard,
+         * which `isAbleTo()` alone REFUSES -- there is no super-admin bypass here.
+         *
+         * BELOW the tenancy control, so a foreign tenant keeps `storeAccessDenied()`'s own words
+         * ("access this store") rather than being told they lack a permission -- both answers are 403
+         * on this door, so the message is what separates the two readings.
+         */
+        if (! $this->callerMayActInStore(['Manage Product Category'], $store->id)) {
+            return $this->storePermissionDenied();
+        }
+
         $Category = Category::where('store_id', $store->id)->OrderBy('id', 'desc')->paginate(10);
 
         if (!empty($Category)) {
@@ -1581,6 +2425,34 @@ public function OrderList(Request $request)
         return $this->storeAccessDenied();
     }
 
+        /*
+         * WITHIN-TENANT PERMISSION AXIS [2026-11-25] -- WHO INSIDE THE STORE MAY READ THE SHIPPING
+         * CLASSES.
+         *
+         * MEASURED, not inferred: the behavioural route census drove this door with a real bearer token
+         * held by a staff member of the owning store holding NO permission at all, and they were served
+         * the list. The only control was tenancy, and tenancy admits every employee of the merchant by
+         * design -- `creatorId()` resolves a staff row to their employer.
+         *
+         * THE NAME IS THE WEB TWIN'S OWN, read from `ShippingController::index()`, and is seeded by
+         * `Utility.php` so a merchant can really grant it. A permission name invented here would be a
+         * business rule invented by engineering, and one that no row exists for is a permanent 403.
+         *
+         * BELOW the tenancy control, so a foreign tenant keeps the refusal it already gets, and through
+         * `callerMayActInStore()` rather than `isAbleTo()`: its owner limb keeps the store's own owner
+         * admitted (a merchant holds no permission implicitly, and refusing the owner is the regression
+         * this family has already produced), and its `MerchantPermissions` limb answers the platform
+         * operator the wildcard, which `isAbleTo()` alone REFUSES -- there is no super-admin bypass here.
+         *
+         * ITS TWO SIBLINGS IN THIS BLOCK ALREADY HAVE A GATE and this one did not: `OrderList` asks for
+         * `Manage Order`/`Show Order` and `CouponList` for `Manage Coupon`, both through
+         * `refuseWithoutPermission()`. The shape here is the owner-limbed one because refusing a store's
+         * own owner is the regression this family has produced.
+         */
+        if (! $this->callerMayActInStore(['Manage Shipping Class'], $store->id)) {
+            return $this->storePermissionDenied();
+        }
+
         $shipping = Shipping::where('store_id', $store->id)->OrderBy('id', 'desc')->paginate(10);
 
         if (!empty($shipping)) {
@@ -1624,6 +2496,28 @@ public function OrderList(Request $request)
         return $this->storeAccessDenied();
     }
 
+        /*
+         * WITHIN-TENANT PERMISSION AXIS [2026-11-25] -- WHO INSIDE THE STORE MAY READ THE TAX CLASSES.
+         *
+         * MEASURED, not inferred: the behavioural route census drove this door with a real bearer token
+         * held by a staff member of the owning store holding NO permission at all, and they were served
+         * the list. The only control was tenancy, and tenancy admits every employee of the merchant by
+         * design -- `creatorId()` resolves a staff row to their employer.
+         *
+         * THE NAME IS THE WEB TWIN'S OWN, read from `TaxController::index()`, and is seeded by
+         * `Utility.php` so a merchant can really grant it. A permission name invented here would be a
+         * business rule invented by engineering, and one that no row exists for is a permanent 403.
+         *
+         * BELOW the tenancy control, so a foreign tenant keeps the refusal it already gets, and through
+         * `callerMayActInStore()` rather than `isAbleTo()`: its owner limb keeps the store's own owner
+         * admitted (a merchant holds no permission implicitly, and refusing the owner is the regression
+         * this family has already produced), and its `MerchantPermissions` limb answers the platform
+         * operator the wildcard, which `isAbleTo()` alone REFUSES -- there is no super-admin bypass here.
+         */
+        if (! $this->callerMayActInStore(['Manage Tax'], $store->id)) {
+            return $this->storePermissionDenied();
+        }
+
         $tax = Tax::where('store_id', $store->id)->OrderBy('id', 'desc')->paginate(10);
 
         if (!empty($tax)) {
@@ -1652,6 +2546,33 @@ public function OrderList(Request $request)
         $store = $this->resolveOwnedStore($request->store_id);
         if (empty($store)) {
             return $this->error(['message' => __('Store not found!')]);
+        }
+
+        /*
+         * WITHIN-TENANT PERMISSION AXIS [2026-11-25] -- WHO INSIDE THE STORE MAY CREATE A CATEGORY.
+         *
+         * MEASURED, not inferred: the behavioural route census drove this door with a real bearer token
+         * held by a staff member of the owning store holding NO permission at all, and they were admitted
+         * all the way to the INSERT. The only control was tenancy, and tenancy admits every employee of
+         * the merchant by design -- `creatorId()` resolves a staff row to their employer.
+         *
+         * THE NAME IS THE WEB TWIN'S OWN, read from `CategoryController::store()`, and is seeded by
+         * `Utility.php` so a merchant can really grant it. A permission name invented here would be a
+         * business rule invented by engineering, and one that no row exists for is a permanent 403.
+         *
+         * BELOW the tenancy control, so a foreign tenant keeps the refusal it already gets, and through
+         * `callerMayActInStore()` rather than `isAbleTo()`: its owner limb keeps the store's own owner
+         * admitted (a merchant holds no permission implicitly, and refusing the owner is the regression
+         * this family has already produced), and its `MerchantPermissions` limb answers the platform
+         * operator the wildcard, which `isAbleTo()` alone REFUSES -- there is no super-admin bypass here.
+         *
+         * THE INSERT ITSELF IS STILL BROKEN AND THAT IS A SEPARATE FINDING, left alone here:
+         * `categories.slug` is NOT NULL with no default and this handler never sets one, so the write
+         * fails on any engine that enforces it (production's MariaDB does). The gate is above that
+         * failure, so a refused caller never reaches it.
+         */
+        if (! $this->callerMayActInStore(['Create Product Category'], $store->id)) {
+            return $this->storePermissionDenied();
         }
 
         $validator = \Validator::make(
@@ -1715,6 +2636,30 @@ public function OrderList(Request $request)
             return $this->error(['message' => __('Store not found!')]);
         }
 
+        /*
+         * WITHIN-TENANT PERMISSION AXIS [2026-11-25] -- WHO INSIDE THE STORE MAY REWRITE A CATEGORY.
+         *
+         * MEASURED, not inferred: the behavioural route census drove this door with a real bearer token
+         * held by a staff member of the owning store holding NO permission at all, and they renamed it;
+         * the write covers `name`, the two images, `parent_id`, `trending` and `status`, and a category's
+         * `status` decides whether its products are reachable on the storefront. The only control was
+         * tenancy, and tenancy admits every employee of the merchant by design -- `creatorId()` resolves a
+         * staff row to their employer.
+         *
+         * THE NAME IS THE WEB TWIN'S OWN, read from `CategoryController::update()`, and is seeded by
+         * `Utility.php` so a merchant can really grant it. A permission name invented here would be a
+         * business rule invented by engineering, and one that no row exists for is a permanent 403.
+         *
+         * BELOW the tenancy control, so a foreign tenant keeps the refusal it already gets, and through
+         * `callerMayActInStore()` rather than `isAbleTo()`: its owner limb keeps the store's own owner
+         * admitted (a merchant holds no permission implicitly, and refusing the owner is the regression
+         * this family has already produced), and its `MerchantPermissions` limb answers the platform
+         * operator the wildcard, which `isAbleTo()` alone REFUSES -- there is no super-admin bypass here.
+         */
+        if (! $this->callerMayActInStore(['Edit Product Category'], $store->id)) {
+            return $this->storePermissionDenied();
+        }
+
         $rules = [
             'category_id' => 'required'
         ];
@@ -1775,6 +2720,39 @@ public function OrderList(Request $request)
         $store = $this->resolveOwnedStore($request->store_id);
         if (empty($store)) {
             return $this->error(['message' => __('Store not found!')]);
+        }
+
+        /*
+         * WITHIN-TENANT PERMISSION AXIS [2026-11-25] -- WHO INSIDE THE STORE MAY DESTROY A CATEGORY.
+         *
+         * MEASURED, not inferred: the behavioural route census drove this door with a real bearer
+         * token held by a staff member of the owning store holding NO permission at all, and the
+         * category row was destroyed. `categories` has no soft delete and this path writes no audit
+         * row. The only control was tenancy, and tenancy admits every employee of the merchant by
+         * design -- `creatorId()` resolves a staff row to their employer.
+         *
+         * THE TWO INTEGRITY GUARDS BELOW ARE NOT THIS AXIS. They refuse a category that still holds
+         * products (the `products.category_id` cascade) or child categories, which bounds the loss;
+         * neither asks WHO the caller is. And `AddCategory` / `UpdateCategory` in this file are
+         * already gated on `Create Product Category` / `Edit Product Category`, so the irreversible
+         * delete was the one category door with no permission axis.
+         *
+         * THE NAME IS THE WEB TWIN'S OWN, read from `CategoryController::destroy()`, and is seeded by
+         * `Utility.php` -- both as a row and onto the global `admin` role every self-registered
+         * merchant holds -- so a merchant can really grant it and no production merchant loses the
+         * door. A permission name invented here would be a business rule invented by engineering, and
+         * one that no row exists for is a permanent 403.
+         *
+         * BELOW the tenancy control, so a foreign tenant keeps the refusal it already gets, and ABOVE
+         * the row lookup, so an unpermitted caller cannot use the not-found branch to probe which
+         * category ids exist. Through `callerMayActInStore()` rather than `isAbleTo()`: its owner limb
+         * keeps the store's own owner admitted (a merchant holds no permission implicitly, and
+         * refusing the owner is the regression this family has already produced), and its
+         * `MerchantPermissions` limb answers the platform operator the wildcard, which `isAbleTo()`
+         * alone REFUSES -- there is no super-admin bypass here.
+         */
+        if (! $this->callerMayActInStore(['Delete Product Category'], $store->id)) {
+            return $this->storePermissionDenied();
         }
 
         $rules = [
@@ -1884,6 +2862,47 @@ public function OrderList(Request $request)
             return $this->error(['message' => __('Store not found!')]);
         }
 
+    /*
+     * GAP-142 / P4-F065. THE PERMISSION AXIS ON THE THREE COUPON WRITERS.
+     *
+     * `resolveOwnedStore()` above settles TENANCY and the per-row lookup carries a `store_id`
+     * predicate. Neither says who INSIDE the store may run a coupon, and nothing else did -- so any
+     * authenticated member of the tenant holding no coupon permission could mint a coupon, rewrite a
+     * live campaign's `discount_amount`, or delete one. That is price-affecting: `discount_amount`,
+     * `coupon_limit` and `coupon_expiry_date` are what a shopper's basket is reduced by.
+     *
+     * EACH HANDLER TAKES ITS OWN WEB TWIN'S NAME: `CouponController::store()` gates on
+     * `Create Coupon` (`:89`), `update()` on `Edit Coupon` (`:417`), `destroy()` on `Delete Coupon`
+     * (`:483`). All four Coupon names are seeded by `Utility.php` in the merchant block, so nothing
+     * is invented here.
+     *
+     * `Manage Coupon` IS ALSO ACCEPTED, and that is wider than the web rather than equal to it, so
+     * it is a stated choice: `CouponController::index()` and `show()` gate the coupon SCREEN on
+     * `Manage Coupon`, so a staff member holding only that name already reads every coupon in the
+     * store, `discount_amount` included. The admin API is the Flutter app's only coupon surface and
+     * has no separate read screen, so a merchant who ticked that one box for a staff member can run
+     * coupons in the app today. Refusing them would be a NEW refusal of a live capability, which
+     * this row is not authorised to take. `AdminApiCouponWritePermissionTest` pins it by name, so
+     * narrowing it later is a visible change rather than a silent one.
+     *
+     * THE OPERATOR IS ADMITTED AND THE WEB REFUSES THEM -- RECORDED, NOT RESOLVED.
+     * `CouponController::refuseOperatorWrite()` refuses the platform operator every coupon write by
+     * name, on the owner's decision of 2026-10-28 ("read and export only"). The API does not adopt
+     * that, because the operator can write through these three routes TODAY --
+     * `resolveOwnedStore()` admits them to any store and nothing else asked -- and withdrawing a
+     * live capability is a second, unstated product decision that must not ride on a security fix.
+     * GAP-142's recorded next action is to gate these routes "with the operator-first predicate
+     * already in `MerchantPermissions::allowsAny`", and that predicate answers `WILDCARD` for them.
+     * Pinned by `test_the_platform_operator_still_writes_coupons`.
+     *
+     * 403 THROUGH `storePermissionDenied()`, never `$this->error()` (HTTP 200 with `{status: 0}`,
+     * which no client distinguishes from success) and never 401 (the shipped app force-clears its
+     * session on one).
+     */
+        if (! $this->callerMayActInStore(['Create Coupon', 'Manage Coupon'], $store->id)) {
+            return $this->storePermissionDenied();
+        }
+
         $validator = \Validator::make(
             $request->all(),
             [
@@ -1923,6 +2942,15 @@ public function UpdateCoupon(Request $request)
     $store = $this->resolveOwnedStore($request->store_id);
     if (empty($store)) {
         return $this->error(['message' => __('Store not found!')]);
+    }
+
+    // GAP-142 / P4-F065. `Edit Coupon` is what `CouponController::update()` names. See `AddCoupon`
+    // above for the full reasoning, including why `Manage Coupon` also admits and why the operator
+    // is still admitted here while the web refuses them. `discount_amount` is assigned verbatim
+    // from the request below, so this gate is what stands between a staff member with nothing
+    // granted and a live discount.
+    if (! $this->callerMayActInStore(['Edit Coupon', 'Manage Coupon'], $store->id)) {
+        return $this->storePermissionDenied();
     }
 
     $validator = \Validator::make(
@@ -1980,6 +3008,13 @@ public function UpdateCoupon(Request $request)
             return $this->error(['message' => __('Store not found!')]);
         }
 
+        // GAP-142 / P4-F065. `Delete Coupon` is what `CouponController::destroy()` names. See
+        // `AddCoupon` for the full reasoning. Ahead of the validator and of the row lookup, so an
+        // unpermitted caller cannot use the not-found branch to probe which coupon ids exist.
+        if (! $this->callerMayActInStore(['Delete Coupon', 'Manage Coupon'], $store->id)) {
+            return $this->storePermissionDenied();
+        }
+
         $rules = [
             'coupon_id' => 'required'
         ];
@@ -2028,6 +3063,60 @@ public function UpdateCoupon(Request $request)
             return $this->error(['message' => __('Store not found!')]);
         }
 
+        /*
+         * GAP-142 / P4-F075. THE PERMISSION AXIS ON THE SIX TAX AND SHIPPING WRITERS.
+         *
+         * `resolveOwnedStore()` above settles TENANCY and the per-row lookups carry a `store_id`
+         * predicate. Neither asks who INSIDE the store may act, and nothing else did -- so any
+         * authenticated member of the tenant holding nothing could create, rename or delete the
+         * store's tax and shipping classes.
+         *
+         * WHERE THE MONEY ACTUALLY IS, MEASURED -- and the brief's "price-affecting" framing
+         * corrected rather than repeated. `taxes` holds `name` and `store_id` ONLY
+         * (`2023_12_22_060417`) and `shippings` holds `name`, `description`, `slug`, `store_id`
+         * (`2023_12_19_054936`). Neither carries a rate or an amount. **THE PRICE IS ONE TABLE
+         * AWAY, THROUGH A CASCADE, AND THAT IS WORSE:** `tax_methods.tax_id` is
+         * `->onDelete('cascade')` against `taxes.id` (`2023_12_25_040519:27`) and
+         * `tax_methods.tax_rate` is the percentage a basket is taxed at -- so `DeleteTax` destroys
+         * every rate hanging off the class BELOW the application, with no model event, no log line
+         * and nothing to roll back. Same cascade shape as `categories` -> `products` (P1-INV-12).
+         * `shippings` has no foreign key referencing it, so the shipping half is a commercial
+         * SETTING rather than money, and `AdminApiTaxShippingWritePermissionTest` asserts each as
+         * what it is.
+         *
+         * EACH HANDLER TAKES ITS OWN WEB TWIN'S NAME. `Shipping` is the shipping CLASS model and
+         * its twin is `ShippingController` -- `store()` `Create Shipping Class` (`:229`), `update()`
+         * `Edit Shipping Class` (`:287`), `destroy()` `Delete Shipping Class` (`:332`). `Tax` is the
+         * tax CLASS model and its twin is `TaxController` -- `store()` `Create Tax` (`:50`),
+         * `update()` `Edit Tax` (`:172`), `destroy()` `Delete Tax` (`:218`). All six, and both
+         * `Manage` names, are seeded by `Utility.php` in the merchant block.
+         *
+         * `Manage Tax` / `Manage Shipping Class` ALSO ADMIT, for the reason `AddCoupon` records in
+         * full: those are what the web SCREENS gate on (`TaxController::index` `:21`,
+         * `ShippingController::index` `:186`), the Flutter app has no separate read screen for
+         * either, and refusing them would be a NEW refusal of a capability a merchant's staff have
+         * today. Pinned by `test_staff_holding_the_screens_manage_name_still_write`.
+         *
+         * THE OPERATOR IS ADMITTED AND THE WEB REFUSES THEM ON ALL SIX WRITES, NOT THREE -- corrected
+         * by the independent review, and the distinction it drew matters:
+         *
+         *   SHIPPING: `ShippingController::shippingWriteRefusal()` (:139-162) refuses the operator
+         *   BY NAME. That is a DECISION somebody took.
+         *
+         *   TAX: `TaxController` :50, :172, :218 are bare `isAbleTo('Create|Edit|Delete Tax')` with
+         *   no operator limb anywhere in the file -- and `isAbleTo()` has no super-admin bypass, so
+         *   the operator is refused there as a BY-PRODUCT of that shape, not by anyone's choice.
+         *
+         * Both are recorded and neither is resolved here, on the same reasoning as the coupon row:
+         * withdrawing a live capability is a product decision, not a side effect of closing a
+         * permission hole. But the coupon refusal is an explicit owner decision of 2026-10-28 and
+         * this API contradicts it, so that one is in `OWNER-DECISION-PACKAGE.md` rather than merely
+         * noted here.
+         */
+        if (! $this->callerMayActInStore(['Create Shipping Class', 'Manage Shipping Class'], $store->id)) {
+            return $this->storePermissionDenied();
+        }
+
         $validator = \Validator::make(
             $request->all(),
             [
@@ -2057,6 +3146,12 @@ public function UpdateCoupon(Request $request)
         $store = $this->resolveOwnedStore($request->store_id);
         if (empty($store)) {
             return $this->error(['message' => __('Store not found!')]);
+        }
+
+        // GAP-142 / P4-F075. `Edit Shipping Class` is what `ShippingController::update()` names.
+        // See `AddShipping` above for the full reasoning.
+        if (! $this->callerMayActInStore(['Edit Shipping Class', 'Manage Shipping Class'], $store->id)) {
+            return $this->storePermissionDenied();
         }
 
         $rules = [
@@ -2097,6 +3192,13 @@ public function UpdateCoupon(Request $request)
             return $this->error(['message' => __('Store not found!')]);
         }
 
+        // GAP-142 / P4-F075. `Delete Shipping Class` is what `ShippingController::destroy()`
+        // names. Ahead of the validator and the row lookup, so an unpermitted caller cannot use
+        // the not-found branch to probe which shipping-class ids exist. See `AddShipping`.
+        if (! $this->callerMayActInStore(['Delete Shipping Class', 'Manage Shipping Class'], $store->id)) {
+            return $this->storePermissionDenied();
+        }
+
         $rules = [
             'shipping_id' => 'required'
         ];
@@ -2128,6 +3230,12 @@ public function UpdateCoupon(Request $request)
             return $this->error(['message' => __('Store not found!')]);
         }
 
+        // GAP-142 / P4-F075. `Create Tax` is what `TaxController::store()` names. See
+        // `AddShipping` above for the full reasoning, including where the money really is.
+        if (! $this->callerMayActInStore(['Create Tax', 'Manage Tax'], $store->id)) {
+            return $this->storePermissionDenied();
+        }
+
         $validator = \Validator::make(
             $request->all(),
             [
@@ -2155,6 +3263,12 @@ public function UpdateCoupon(Request $request)
         $store = $this->resolveOwnedStore($request->store_id);
         if (empty($store)) {
             return $this->error(['message' => __('Store not found!')]);
+        }
+
+        // GAP-142 / P4-F075. `Edit Tax` is what `TaxController::update()` names. See
+        // `AddShipping` above for the full reasoning.
+        if (! $this->callerMayActInStore(['Edit Tax', 'Manage Tax'], $store->id)) {
+            return $this->storePermissionDenied();
         }
 
         $validator = \Validator::make(
@@ -2200,6 +3314,24 @@ public function UpdateCoupon(Request $request)
 
         if (empty($store)) {
             return $this->error(['message' => __('Store not found!')]);
+        }
+
+        /*
+         * GAP-142 / P4-F075. `Delete Tax` is what `TaxController::destroy()` names, and THIS is the
+         * money one: `tax_methods.tax_id` is ON DELETE CASCADE against `taxes.id`, so the delete
+         * below destroys every `tax_rate` hanging off the class, beneath the application. Ahead of
+         * the validator and the row lookup, so the not-found branch is not an oracle.
+         *
+         * BELOW THE `empty($store)` GUARD, AND THAT ORDER IS NOT COSMETIC. The first draft of this
+         * gate landed between the resolution and the guard, so `$store->id` dereferenced null for a
+         * caller who does not own the store: the clean HTTP-200 `{status: 0}` tenancy refusal became
+         * a 500. Caught by `test_another_tenants_member_is_still_refused_and_destroys_no_rate`,
+         * which is the only case in this suite that drives a store the caller does not own -- and
+         * precisely why a cross-tenant control belongs in every one of these suites even though
+         * tenancy is not what the row is about.
+         */
+        if (! $this->callerMayActInStore(['Delete Tax', 'Manage Tax'], $store->id)) {
+            return $this->storePermissionDenied();
         }
 
         $rules = [
@@ -2631,6 +3763,63 @@ public function ViewOrder(Request $request)
         ]);
     }
 
+    /*
+     * GAP-142 / P4-F106. THE PERMISSION AXIS, WHICH THIS ROUTE HAD NONE OF.
+     *
+     * `resolveOwnedStore()` above settles TENANCY -- a foreign store id resolves nothing -- and
+     * the order lookup below is scoped by `store_id`. Neither says anything about WHO INSIDE THE
+     * STORE may read an order, and nothing else did either: any authenticated member of the store
+     * could read the whole order, its billing details and every internal order note while holding
+     * no order permission of any kind. That is the merchant's own employee-level access control
+     * over customer PII.
+     *
+     * THROUGH `MerchantPermissions`, NOT `isAbleTo()`, and the ordering is the reason: `isAbleTo()`
+     * alone REFUSES the platform operator -- there is no super-admin bypass here and operator
+     * status is a string on `users.type` -- so a gate built on it would lock out the one principal
+     * who may do everything, on a store `resolveOwnedStore()` has already admitted them to.
+     * `MerchantPermissions` answers `WILDCARD` for the operator and scopes a staff member's names
+     * to THIS store, which `allPermissions()` does not.
+     *
+     * THE OWNER LIMB IS NOT REDUNDANT. A merchant does not implicitly hold the order permissions,
+     * and the known-outcome gate caught a gate in this family refusing the store's own owner once
+     * already; `DeleteOrder` carries the same two limbs for the same reason.
+     *
+     * THE NAMES ARE THE SINGULAR FAMILY, and the reason is not the one I first wrote. `Utility`
+     * seeds a singular merchant family (`Manage Order`, beside Coupon and Newsletter) and a plural
+     * platform one (`Manage Orders`, beside Manage Dashboard). I claimed a merchant cannot grant
+     * the plural names; independent review refuted that -- both become real `Permission` rows and
+     * `RoleController::create` lists `Permission::all()`, so a merchant can tick either. The true
+     * and stronger fact is that **NO GATE IN THE CODEBASE READS THE PLURAL NAMES**: they appear
+     * nowhere in `app/` except the two seeding arrays, while every order surface checks the
+     * singular ones (`OrderController:916`, `:577`, `MerchantDashboardAbilities::PERMISSION_ORDERS`,
+     * whose docblock warns against "correcting" it to the plural).
+     *
+     * BOTH SINGULAR NAMES ADMIT, AND THAT IS NOT AN OVER-ADMISSION ON ANY REACHABLE PATH -- also a
+     * correction. The web's single-order view gates on `Show Order` alone, which made this look
+     * wider than the web. But this route's own API siblings -- the order LIST at `:1639` and
+     * `Top_orders` at `:7920` -- already admit on EITHER name, and the list is the only way the
+     * shipped app reaches a detail view. So `Manage Order` admits nobody who cannot already read
+     * that order's `final_price`, `payment_status` and customer name in the list row. Naming both
+     * makes this agree with its siblings rather than diverge from the web.
+     *
+     * ONE ASYMMETRY, RECORDED RATHER THAN RESOLVED: the sibling list uses
+     * `refuseWithoutPermission()`, which has NO owner limb -- so a merchant who edited their own
+     * role to drop both names could open an order here and not list it. This gate keeps the owner
+     * limb because refusing a store's own owner is the regression this family has already produced
+     * (the register records `DeleteOrder` breaking that way), and fail-open for the legitimate owner
+     * is the right direction for a read they own. Normalising the two belongs with the remaining
+     * eight rows of GAP-142, not here.
+     *
+     * 403, NEVER 401, and NEVER `$this->error()`: the shipped Flutter app force-clears its session
+     * on any 401, and `ApiResponser::error()` answers HTTP 200 by default -- a refusal no client
+     * distinguishes from success. `orderPermissionDenied()` is the shape `DeleteOrder` and
+     * `createOrderViaApi` already use.
+     */
+    if (! $this->callerIsStoreOwner($store->id)
+        && ! MerchantPermissions::allowsAny(\Auth::user(), ['Show Order', 'Manage Order'], $store->id)) {
+        return $this->orderPermissionDenied();
+    }
+
     $orderModel = Order::query()
         ->where('id', $request->order_id)
         ->where('store_id', $store->id)
@@ -2677,6 +3866,57 @@ public function ViewOrder(Request $request)
 
     $order['currency_code'] = $currencyCode;
     $order['currency_symbol'] = $currencyRate ? $currencyRate->symbol : ($currencyCode === 'USD' ? '$' : $currencyCode);
+
+    /*
+     * ORD-008 — THE PICKED/PACKED FULFILMENT STAGE, ADDED HERE AND NOT IN `Order::order_detail()`.
+     *
+     * `order_detail()` builds the array THIS endpoint returns, the array the STOREFRONT endpoint
+     * (`api/{slug}/order-detail`) returns, AND the array the merchant web order screen renders --
+     * the same method, the same keys. Widening it would put a per-order query and three keys on all
+     * three surfaces, including a shopper's own order detail, for a fact only the merchant app
+     * needs. `order_source` is kept out of it for exactly this reason and says so in
+     * `OrderController::order_view()`; `notes`, `currency_code` and `currency_symbol` above are the
+     * precedent for enriching the admin payload HERE instead.
+     *
+     * THREE NEW KEYS, AND NOT ONE EXISTING KEY MOVES. `order_status`, `order_status_text`,
+     * `order_status_key`, `order_status_label` and `delivered_status` are byte-identical for a
+     * staged and an unstaged order, because this workflow never writes `orders` --
+     * `Ord008StagedOrderIsUnchangedForOldClientsContractTest` asserts the whole payload minus these
+     * keys, in both directions. A shipped client that does not know these keys ignores them, and a
+     * shipped client that reads `order_status` still reads the integer it has always read: the app
+     * renders `'status_unrecognised'.tr` for anything outside 0..8 (`order_status_badge.dart`,
+     * `getOrderLabel`'s `default:`), which is why the stages are NOT two new values in that column.
+     *
+     * `fulfilment_stage` is the STABLE key and is never translated, and
+     * `fulfilment_stage_label` is the display string in the MERCHANT'S own language -- the split
+     * `App\Support\Api\OrderStatusContract` established for `order_status_key` /
+     * `order_status_label`, and for its reason: this API never runs `SetLocate`, so a `__()` here
+     * would answer in the application default language rather than the merchant's.
+     *
+     * THE STORE COMES FROM `$store`, which `resolveOwnedStore()` has already proved the caller owns
+     * and which the order lookup above is scoped by -- never from request input, which would only
+     * compare the caller's own two values.
+     */
+    $order['fulfilment_stage'] = \App\Support\Orders\FulfilmentStage::NOT_STARTED;
+    $order['fulfilment_picked_at'] = null;
+    $order['fulfilment_packed_at'] = null;
+
+    if (\App\Services\OrderFulfilment::available()) {
+        $stageRow = app(\App\Services\OrderFulfilment::class)->rowFor($store->id, $orderModel->id);
+
+        if ($stageRow !== null) {
+            $order['fulfilment_stage'] = is_string($stageRow->stage)
+                ? $stageRow->stage
+                : \App\Support\Orders\FulfilmentStage::NOT_STARTED;
+            $order['fulfilment_picked_at'] = $stageRow->picked_at;
+            $order['fulfilment_packed_at'] = $stageRow->packed_at;
+        }
+    }
+
+    $order['fulfilment_stage_label'] = \App\Support\Orders\FulfilmentStage::label(
+        $order['fulfilment_stage'],
+        \App\Support\Api\OrderStatusContract::localeForRequest()
+    );
 
     $formatNumber = function ($value) {
         return number_format((float) ($value ?? 0), 2, '.', '');
@@ -2792,6 +4032,38 @@ public function DeleteProduct(Request $request)
         ]);
     }
 
+    /*
+     * WITHIN-TENANT PERMISSION AXIS [2026-11-25] -- WHO INSIDE THE STORE MAY DESTROY A PRODUCT.
+     *
+     * MEASURED, not inferred: the behavioural route census drove this door with a real bearer token
+     * held by a staff member of the owning store holding NO permission at all, and the product was
+     * destroyed -- the row, its `product_images`, every `carts` and `wishlists` line referencing it,
+     * and its image FILES on disk. There is no soft delete and no audit row on this path. The only
+     * controls were `OperatorCatalogueWrite::refuses()` (which withdraws this door from the PLATFORM
+     * OPERATOR -- the opposite axis) and tenancy, and tenancy admits every employee of the merchant
+     * by design: `creatorId()` resolves a staff row to their employer.
+     *
+     * AND ITS ADD AND UPDATE TWINS IN THIS FILE WERE ALREADY GATED (`Create Product`, `Edit
+     * Products`), so the irreversible delete was the one product door with no permission axis.
+     *
+     * THE NAME IS THE WEB TWIN'S OWN, read from `ProductController::destroy()`, and is seeded by
+     * `Utility.php` -- both as a row and onto the global `admin` role every self-registered merchant
+     * holds -- so a merchant can really grant it and no production merchant loses the door. A
+     * permission name invented here would be a business rule invented by engineering, and one that
+     * no row exists for is a permanent 403.
+     *
+     * BELOW the tenancy control, so a foreign tenant keeps the refusal it already gets, and BELOW
+     * `OperatorCatalogueWrite::refuses()`, so the operator keeps that owner decision's own answer
+     * rather than being told they lack a permission. Through `callerMayActInStore()` rather than
+     * `isAbleTo()`: its owner limb keeps the store's own owner admitted (a merchant holds no
+     * permission implicitly, and refusing the owner is the regression this family has already
+     * produced), and its `MerchantPermissions` limb answers the platform operator the wildcard,
+     * which `isAbleTo()` alone REFUSES -- there is no super-admin bypass here.
+     */
+    if (! $this->callerMayActInStore(['Delete Products'], $store->id)) {
+        return $this->storePermissionDenied();
+    }
+
     // مهم: تأكد أن المنتج تابع لنفس المتجر
     $product = Product::where('id', $request->product_id)
         ->where('store_id', $store->id)
@@ -2900,6 +4172,35 @@ public function AddProduct(Request $request)
         return $this->error(['message' => __('Store not found!')]);
     }
 
+    /*
+     * WITHIN-TENANT PERMISSION AXIS [2026-11-25] -- WHO INSIDE THE STORE MAY PUBLISH A PRICED PRODUCT.
+     *
+     * MEASURED, not inferred: the behavioural route census drove this door with a real bearer token
+     * held by a staff member of the owning store holding NO permission at all, and they published a
+     * sellable product, setting its own `price` and `product_stock`. `products.price` is what a
+     * shopper is charged. The only control was tenancy, and tenancy admits every employee of the
+     * merchant by design -- `creatorId()` resolves a staff row to their employer.
+     *
+     * THE NAME IS THE WEB TWIN'S OWN, read from `ProductController::store()`, and is seeded by
+     * `Utility.php` so a merchant can really grant it. A permission name invented here would be a
+     * business rule invented by engineering, and one that no row exists for is a permanent 403.
+     *
+     * BELOW the tenancy control, so a foreign tenant keeps the refusal it already gets, and through
+     * `callerMayActInStore()` rather than `isAbleTo()`: its owner limb keeps the store's own owner
+     * admitted (a merchant holds no permission implicitly, and refusing the owner is the regression
+     * this family has already produced), and its `MerchantPermissions` limb answers the platform
+     * operator the wildcard, which `isAbleTo()` alone REFUSES -- there is no super-admin bypass here.
+     *
+     * BELOW the F206 operator refusal as well, so the platform operator keeps
+     * `OperatorCatalogueWrite`'s own answer on this door -- that was a decision and must not be
+     * reworded into a permission refusal. The sibling `UpdateProduct` took `Edit Products` the same
+     * way and its own note said this door "needs its own measurement, not an assumption"; this is that
+     * measurement.
+     */
+    if (! $this->callerMayActInStore(['Create Product'], $store->id)) {
+        return $this->storePermissionDenied();
+    }
+
     $validator = \Validator::make($request->all(), [
         'name' => 'required|string',
         'category_id' => 'required|integer',
@@ -2993,7 +4294,7 @@ public function AddProduct(Request $request)
         $Product->status = $request->status ?? 1;
 
         $Product->product_weight = $request->product_weight ?? 0;
-        $Product->shipping_id = $request->shipping_id ?? null;
+        $Product->shipping_id = \App\Support\Commerce\ShippingClassOwnership::keepOwned($request->shipping_id ?? null, $store->id, null);
         $Product->tax_status = $request->tax_status ?? 'none';
 
         if (!empty($request->tax_id)) {
@@ -3006,9 +4307,22 @@ public function AddProduct(Request $request)
         if ($request->track_stock == 1) {
             $Product->track_stock = 1;
             $Product->stock_status = $request->stock_status ?? 'in_stock';
+            /*
+             * INV-006 (GAP-182). THIS METHOD WROTE `stock_order_status` NOWHERE, so every product
+             * the shipped Flutter admin app has created carries NULL -- and
+             * `ProductStockService::mustNotOversell()` reads anything but the exact word
+             * `not_allow` as "oversell permitted". The app's products therefore oversold with no
+             * merchant decision anywhere, which is INV-004's "by default" inverted and INV-006's
+             * "explicit" absent. The default written here is the one
+             * `resources/views/product/create.blade.php` already ships `checked`, so the API now
+             * agrees with the screen; an explicit `allow` or `notify_customer` from the app is
+             * still honoured verbatim.
+             */
+            $Product->stock_order_status = \App\Support\Commerce\BackorderPolicy::forCreate($request->stock_order_status);
         } else {
             $Product->track_stock = 0;
             $Product->stock_status = $request->stock_status ?? 'in_stock';
+            $Product->stock_order_status = \App\Support\Commerce\BackorderPolicy::untracked();
         }
 
         $Product->store_id = $request->store_id;
@@ -3058,6 +4372,40 @@ public function UpdateProduct(Request $request)
     $store = $this->resolveOwnedStore($request->store_id);
     if (empty($store)) {
         return $this->error(['message' => __('Store not found!')]);
+    }
+
+    /*
+     * GAP-250 / P4-F119 — AND THEN WHETHER THIS PRINCIPAL MAY WRITE THE CATALOGUE AT ALL.
+     *
+     * Measured by the behavioural route census of 2026-11-25: an unpermissioned staff member of the
+     * owning store rewrote `price` 100 -> 1, `sale_price` 90 -> 1, **`cost_price` 40 -> 1** and
+     * `product_stock` 50 -> 0, and got `{status:1}` "Product Updated Successfully!". A money write
+     * by a principal granted nothing.
+     *
+     * NEITHER CONTROL ABOVE IS THIS ONE, which is why it survived both. `OperatorCatalogueWrite`
+     * withdraws the door from the platform OPERATOR (F206) -- the opposite axis, and its own comment
+     * records that this door "had no permission check of any kind". `resolveOwnedStore()` settles
+     * TENANCY and admits the owner's staff by design.
+     *
+     * THE SHARPEST FACT: `searchProductsByName`, one route over, was gated on `Manage Products` the
+     * same day PRECISELY BECAUSE IT READS `cost_price` (GAP-142 / P4-F111). The route that WRITES
+     * `cost_price` was not in that work, because it came from a list of nine named families rather
+     * than a measurement of the population. This row is the cost of that difference.
+     *
+     * `Edit Products` is the PLURAL seeded name the web twin uses (`ProductController:1646`); the
+     * singular `Edit Product` is seeded nowhere and would admit nobody a merchant can grant.
+     *
+     * BELOW both existing controls, so the operator keeps `OperatorCatalogueWrite`'s own refusal
+     * (F206 was a decision and must not be reworded into a permission refusal) and a foreign tenant
+     * keeps `Store not found!`. Both are pinned by `AdminApiProductWritePermissionTest`.
+     *
+     * NOTE FOR WHOEVER TAKES `AddProduct`: it carries the IDENTICAL two-control block, which is why
+     * an anchor on that block alone matched twice and this insertion is rooted at the handler
+     * declaration instead. AddProduct was not in this census group and is NOT gated here -- it
+     * needs its own measurement, not an assumption.
+     */
+    if (! $this->callerMayActInStore(['Edit Products'], $store->id)) {
+        return $this->storePermissionDenied();
     }
 
     $validator = \Validator::make(
@@ -3157,7 +4505,7 @@ public function UpdateProduct(Request $request)
     $product->status = $request->status ?? 1;
 
     $product->product_weight = $request->product_weight ?? 0;
-    $product->shipping_id = $request->shipping_id ?? null;
+    $product->shipping_id = \App\Support\Commerce\ShippingClassOwnership::keepOwned($request->shipping_id ?? null, $store->id, $product->shipping_id);
     $product->tax_status = $request->tax_status ?? 'none';
 
     if (!empty($request->tax_id)) {
@@ -3167,9 +4515,13 @@ public function UpdateProduct(Request $request)
     if ($request->track_stock == 1) {
         $product->track_stock = 1;
         $product->stock_status = $request->stock_status ?? 'in_stock';
+        /* INV-006 (GAP-182), as in AddProduct(). `forUpdate()` and not `forCreate()`: an app build
+           that sends no backorder key must KEEP the merchant's stored choice, not replace it. */
+        $product->stock_order_status = \App\Support\Commerce\BackorderPolicy::forUpdate($request->stock_order_status, $product->getOriginal('stock_order_status'));
     } else {
         $product->track_stock = 0;
         $product->stock_status = $request->stock_status ?? 'in_stock';
+        $product->stock_order_status = \App\Support\Commerce\BackorderPolicy::untracked();
     }
 
     $product->store_id = $request->store_id;
@@ -3337,6 +4689,49 @@ public function ViewProduct(Request $request)
         //
         // A foreign order answers 'Order not found.' rather than a 403, so the
         // response does not confirm that an order id exists.
+        /*
+         * P4-F107 -- AND WHETHER THIS PRINCIPAL MAY DELETE AT ALL.
+         * =========================================================================================
+         *
+         * The TENANT boundary above was repaired earlier and the comment records it. What this
+         * handler never had is a PERMISSION check, so any staff member of the merchant's own
+         * tenant -- holding a role with no permissions whatsoever -- could irreversibly destroy an
+         * order and its tax, coupon and billing rows by sending one integer. Measured through the
+         * real route: HTTP 200, `{"status":1,...,"Order deleted successfully!."}`, four rows gone.
+         * There is no soft delete and no audit row on this path.
+         *
+         * `MerchantPermissions::allowsAny()` AND NOT `isAbleTo()`. Laratrust runs here with
+         * `permissions_as_gates => false` and there is no super-admin bypass, so
+         * `isAbleTo('Delete Order')` REFUSES the platform operator, who holds no roles.
+         * `allowsAny()` tests operator status first and returns the wildcard --
+         * `AdminApiOrderDeletePermissionTest::test_the_operator_is_not_refused()` is what holds
+         * that, and it is the case the naive spelling fails.
+         *
+         * `$store->id` AND NOT `current_store`, for the reason `MerchantPermissions::names()`
+         * states: this handler serves whichever store `?store_id=` names, and `resolveOwnedStore()`
+         * admits any store in the caller's tenant, so a gate keyed on `current_store` would weigh
+         * store A's grants against store B's rows.
+         *
+         * BELOW THE TENANT CHECK AND ABOVE THE ORDER LOOKUP. Below, because a principal with no
+         * business in this store should not learn whether it exists from a permission message;
+         * above, because the lookup is the step before the destructive one and nothing may run
+         * between a refusal and it.
+         *
+         * 403, NEVER 401. `ApiResponser::error()` answers HTTP 200 by default and the shipped
+         * Flutter app force-clears its session on any 401, so a 401 here logs merchants out of the
+         * whole app. `response()->json(..., 403)` rather than `$this->error()` for that reason,
+         * matching `createOrderViaApi`'s gate in this same file.
+         *
+         * WHAT THIS COSTS, stated rather than discovered in production: the shipped app calls this
+         * route and a merchant OWNER does not implicitly hold `Delete Order`, so a merchant whose
+         * role lacks it is now refused. That is the same trade the web side's S2 records, and it is
+         * the right direction -- an un-permissioned irreversible delete is the worse failure.
+         */
+        if (! $this->callerIsStoreOwner($store->id)
+            && ! MerchantPermissions::allowsAny(\Auth::user(), ['Delete Order'], $store->id)) {
+            return $this->orderPermissionDenied();
+        }
+
         $order = Order::where('id', $request->order_id)
             ->where('store_id', $store->id)
             ->first();
@@ -3345,10 +4740,18 @@ public function ViewProduct(Request $request)
             return $this->error(['message' => __('Order not found.')]);
         }
 
-        OrderTaxDetail::where('order_id', $order->id)->delete();
-        OrderCouponDetail::where('order_id', $order->id)->delete();
-        OrderBillingDetail::where('order_id', $order->id)->delete();
-        $order->delete();
+        /*
+         * ONE TRANSACTION. The four deletes were four autocommitted statements, so a throw
+         * part-way -- a failing observer, a lock timeout, a lost connection -- left the order's
+         * tax or coupon rows destroyed while the order itself survived, pointing at money records
+         * that are no longer there. Nothing on this path could put them back.
+         */
+        \Illuminate\Support\Facades\DB::transaction(function () use ($order) {
+            OrderTaxDetail::where('order_id', $order->id)->delete();
+            OrderCouponDetail::where('order_id', $order->id)->delete();
+            OrderBillingDetail::where('order_id', $order->id)->delete();
+            $order->delete();
+        });
 
         return $this->success(['message' => __('Order deleted successfully!.')]);
     }
@@ -3388,6 +4791,41 @@ public function ViewProduct(Request $request)
             ]);
         }
         if ($request->type == 'order') {
+            /*
+             * GAP-142 / P4-F112. THE PERMISSION AXIS, AND IT IS THE ORDER LIST'S DATA.
+             *
+             * The line below is `->get()->toArray()` with no column list: every column of every
+             * matching order -- `final_price`, `payment_status`, `payment_type`, `customer_id`,
+             * `deliveryboy_id`, the whole `product_json`. `OrderList` resolves the same store the
+             * same way and then calls `refuseWithoutPermission(['Manage Order', 'Show Order'], ...)`
+             * with the comment "final_price is set on every row of the paginator below". THIS route
+             * had nothing, so a staff member refused by the list could read the same figures here.
+             *
+             * AND `name` IS NOT REQUIRED -- only `type` is -- so `like '%%'` matched EVERY order in
+             * the store. An ungated caller did not even need to know a reference.
+             *
+             * THE SAME TWO NAMES AS THE LIST, deliberately: a narrower set would mean a staff
+             * member could list orders and not search them, and a wider one would admit somebody
+             * the list already refuses.
+             *
+             * INSIDE THIS BRANCH AND NOT AT THE TOP OF THE HANDLER, which is the whole point of its
+             * placement. `type == 'category'` below answers category rows; gating the whole handler
+             * on the ORDER permissions would refuse a category search to a staff member holding
+             * category rights and no order rights -- a NEW refusal of a working capability rather
+             * than the hole this row was asked to close. Gating the category branch on category
+             * permissions is a separate decision GAP-142 did not assign here, so it is left as it
+             * is and `AdminApiSearchDataPermissionTest::test_the_category_branch_is_untouched` pins
+             * the asymmetry as deliberate.
+             *
+             * `$store->id`, not `$request->store_id`: the grant is evaluated against the store that
+             * was authorised. (The query below still reads the request value, which
+             * `resolveOwnedStore()` has already matched against `stores.id`; that is pre-existing
+             * and out of this row's scope.)
+             */
+            if (! $this->callerMayActInStore(['Manage Order', 'Show Order'], $store->id)) {
+                return $this->storePermissionDenied();
+            }
+
             $order = Order::where('store_id', $request->store_id)->where('product_order_id', 'like',  '%' . $request->name . '%');
             $Data = $order->get()->toArray();
         }
@@ -3475,6 +4913,36 @@ public function ViewProduct(Request $request)
             return $this->error(['message' => __('Store not found!')]);
         }
 
+        /*
+         * WITHIN-TENANT PERMISSION AXIS [2026-11-25] -- WHO INSIDE THE STORE MAY PUBLISH A REVIEW.
+         *
+         * MEASURED, not inferred: the behavioural route census drove this door with a real bearer token
+         * held by a staff member of the owning store holding NO permission at all, and they published a
+         * live 5-star review ATTRIBUTED TO A NAMED SHOPPER of that store -- `user_id` is taken straight
+         * from request input -- and `Testimonial::AvregeRating()` folded it into the product's displayed
+         * rating. The only control was tenancy, and tenancy admits every employee of the merchant by
+         * design -- `creatorId()` resolves a staff row to their employer.
+         *
+         * THE NAME IS THE WEB TWIN'S OWN, read from `TestimonialController::store()`, the same
+         * `Testimonial` model, and is seeded by `Utility.php` so a merchant can really grant it. A
+         * permission name invented here would be a business rule invented by engineering, and one that no
+         * row exists for is a permanent 403.
+         *
+         * BELOW the tenancy control, so a foreign tenant keeps the refusal it already gets, and through
+         * `callerMayActInStore()` rather than `isAbleTo()`: its owner limb keeps the store's own owner
+         * admitted (a merchant holds no permission implicitly, and refusing the owner is the regression
+         * this family has already produced), and its `MerchantPermissions` limb answers the platform
+         * operator the wildcard, which `isAbleTo()` alone REFUSES -- there is no super-admin bypass here.
+         *
+         * THE OTHER HALF OF THAT FINDING IS NOT CLOSED HERE: `user_id` still carries no `exists:` rule and
+         * no store predicate, so a permitted caller can still attribute a review to another tenant's
+         * customer id or to none at all. That is a validation question with its own disposition; a
+         * permission gate is not a fix for it and must not be reported as one.
+         */
+        if (! $this->callerMayActInStore(['Create Testimonial'], $store->id)) {
+            return $this->storePermissionDenied();
+        }
+
         $validator = \Validator::make(
             $request->all(),
             [
@@ -3531,17 +4999,90 @@ public function ViewProduct(Request $request)
      //   $Testimonial->delete();
       //  return $this->success(['message' => __('Review deleted successfully!.')]);
     //}
+/*
+ * GAP-242 / P4-F115 — THIS HANDLER CARRIED NO PREDICATE OF ANY KIND, so `DELETE
+ * api/admin/deletereview/N` destroyed review N for ANY bearer token: a shopper's, a delivery
+ * driver's, or a competing merchant's. `custom.auth` is not a role check (it logs a token's owner
+ * into the guard matching the TOKENABLE CLASS, `CustomAuth:112-120`), the `admin` URL prefix is not
+ * an authorization boundary, `AdminApiLog` only logs, and `Testimonial` is NOT in
+ * `config/tenancy.php`'s `scoped_models`, so the global scope adds no predicate for any principal.
+ * The bare `Testimonial::find($id)` was the only control and it is not one.
+ *
+ * THE PREDICATE RUNS FROM THE REVIEW TO THE CALLER, not from request input — and that direction is
+ * forced by the shipped app, which sends no `store_id` and no body at all
+ * (`StoreSyria_app98/lib/config/repository/review_repository.dart:29-33`). Copying the sibling
+ * shape (`resolveOwnedStore($request->store_id)`, used by `UpdateReview` and `AddReview`)
+ * would refuse every real delete in production. So: load the review, take ITS `store_id`, and ask
+ * `resolveOwnedStore()` whether this caller owns that store. Same authorization outcome, no client
+ * change. `resolveOwnedStore()` derives the principal from `\Auth::user()` and carries the operator
+ * limb, so the platform operator is admitted and a review with a null `store_id` is refused.
+ *
+ * THE PERMISSION AXIS WAS DEFERRED HERE ON A REASON THAT HAS SINCE EXPIRED, AND IS NOW CLOSED.
+ * GAP-242 recorded "neither sibling has one, so adding one to the deleter alone would invent a rule
+ * for one handler of three". Both siblings have one now: `AddReview` on `Create Testimonial` and
+ * `UpdateReview` on `Edit Testimonial`, so the deleter had become the only review door with no
+ * permission axis -- and it is the irreversible one (`testimonials` has no soft delete). The gate is
+ * below, on `Delete Testimonial`, read from `TestimonialController::destroy()`.
+ *
+ * Tenancy is pinned by `AdminApiReviewDeletionTenancyTest` (6 cases: shopper, driver, foreign
+ * merchant, own merchant WITHOUT a store_id, operator, unknown id); the permission axis by
+ * `AdminApiCatalogueDeletePermissionTest`.
+ */
 public function DeleteReview($id)
 {
-        $testimonial=Testimonial::find($id);
-        if($testimonial){
-        $testimonial->delete();
+    $testimonial = Testimonial::find($id);
 
-
-        return $this->success(['message' => __('Review deleted successfully!.')]);
+    /*
+     * BOTH REFUSALS ARE HTTP **200**, NOT 404, AND THAT IS DELIBERATE RATHER THAN A BUG -- recorded
+     * because the `404` here reads as a status and is not one. `ApiResponser::error()` is
+     * `error($data = [], $message = 'fail', int $code = 200, ...)`, so this `404` lands in
+     * `$message` and the wire carries `{"status":0,"message":404,...}` with a 200. Left as it is:
+     * it is byte-identical to the sibling `UpdateReview()`, a 401 is the one answer that would
+     * be harmful (the shipped app force-clears its session on one), and the delete does not happen
+     * either way. Flagged by the independent review of this slice.
+     *
+     * THE TWO BODIES ARE IDENTICAL ON PURPOSE: "no such review" and "someone else's review" must
+     * not be distinguishable, or the endpoint becomes an existence oracle across tenants.
+     */
+    if (! $testimonial) {
+        return $this->error(['message' => __('Review not found.')], 404);
     }
 
-    return $this->error(['message' => __('Review not found.')], 404);
+    $store = $this->resolveOwnedStore($testimonial->store_id);
+
+    if (empty($store)) {
+        return $this->error(['message' => __('Review not found.')], 404);
+    }
+
+    /*
+     * WITHIN-TENANT PERMISSION AXIS [2026-11-25] -- WHO INSIDE THE STORE MAY DESTROY A REVIEW.
+     *
+     * MEASURED, not inferred: the behavioural route census drove this door with a real bearer token
+     * held by a staff member of the owning store holding NO permission at all, and the public review
+     * was destroyed. The only control was the tenancy predicate above, and tenancy admits every
+     * employee of the merchant by design -- `creatorId()` resolves a staff row to their employer.
+     *
+     * THE GRANT IS EVALUATED AGAINST THE REVIEW'S OWN STORE, not against a store_id from the request
+     * -- there is none to read, and that is the point of the predicate above. `$store` is the store
+     * whose review is about to be destroyed, so a staff member permitted in one of the merchant's
+     * stores cannot act on another's rows through this door.
+     *
+     * BELOW the tenancy control, so a shopper, a driver, another tenant's merchant and a review with
+     * a null `store_id` all keep the `Review not found.` answer they already got -- the same body as
+     * "no such review", deliberately, so this endpoint is not an existence oracle across tenants.
+     * Through `callerMayActInStore()` rather than `isAbleTo()`: its owner limb keeps the store's own
+     * owner admitted (a merchant holds no permission implicitly, and refusing the owner is the
+     * regression this family has already produced), and its `MerchantPermissions` limb answers the
+     * platform operator the wildcard, which `isAbleTo()` alone REFUSES -- there is no super-admin
+     * bypass here.
+     */
+    if (! $this->callerMayActInStore(['Delete Testimonial'], $store->id)) {
+        return $this->storePermissionDenied();
+    }
+
+    $testimonial->delete();
+
+    return $this->success(['message' => __('Review deleted successfully!.')]);
 }
 
 
@@ -3550,6 +5091,30 @@ public function DeleteReview($id)
     $store = $this->resolveOwnedStore($request->store_id);
     if (empty($store)) {
         return $this->error(['message' => __('Store not found!')]);
+    }
+
+    /*
+     * WITHIN-TENANT PERMISSION AXIS [2026-11-25] -- WHO INSIDE THE STORE MAY REWRITE A REVIEW.
+     *
+     * MEASURED, not inferred: the behavioural route census drove this door with a real bearer token
+     * held by a staff member of the owning store holding NO permission at all, and they rewrote the
+     * public review text; the write also covers `rating_no`, `status`, `user_id`, `category_id` and
+     * `product_id`, and recomputes the product's average rating. The only control was tenancy, and
+     * tenancy admits every employee of the merchant by design -- `creatorId()` resolves a staff row to
+     * their employer.
+     *
+     * THE NAME IS THE WEB TWIN'S OWN, read from `TestimonialController::update()`, and is seeded by
+     * `Utility.php` so a merchant can really grant it. A permission name invented here would be a
+     * business rule invented by engineering, and one that no row exists for is a permanent 403.
+     *
+     * BELOW the tenancy control, so a foreign tenant keeps the refusal it already gets, and through
+     * `callerMayActInStore()` rather than `isAbleTo()`: its owner limb keeps the store's own owner
+     * admitted (a merchant holds no permission implicitly, and refusing the owner is the regression
+     * this family has already produced), and its `MerchantPermissions` limb answers the platform
+     * operator the wildcard, which `isAbleTo()` alone REFUSES -- there is no super-admin bypass here.
+     */
+    if (! $this->callerMayActInStore(['Edit Testimonial'], $store->id)) {
+        return $this->storePermissionDenied();
     }
 
     $validator = \Validator::make(
@@ -3571,6 +5136,61 @@ public function DeleteReview($id)
 
     if (!$review) {
         return $this->error(['message' => __('Review not found.')], 404);
+    }
+
+    /*
+     * F1 OF THE GAP-193 REVIEW. THE ROW WAS SCOPED AND THE COLUMNS WERE NOT.
+     *
+     * The lookup above confines the review to this store, so a merchant may only edit their OWN
+     * review -- and `product_id`/`category_id` were then written STRAIGHT FROM REQUEST INPUT, after
+     * which `AvregeRating($review->product_id)` ran with the FOREIGN id and wrote another store's
+     * `products.average_rating`. Measured here as the owning merchant, own token, own store, own
+     * review: store B's average went 5 -> 1, HTTP 200 `{"status":1}`.
+     *
+     * **ALL THREE INPUT-WRITTEN COLUMNS, ACCOUNTED FOR EXPLICITLY. `product_id` CLOSED,
+     * `category_id` CLOSED, `user_id` STILL OPEN.** `user_id` is written straight from input below
+     * with no `exists:` rule and no store predicate, and `testimonials.user_id` is read through
+     * `Testimonial::UserData()` and emitted as `user_email` by `ApiController::product_detail()`.
+     * So a merchant posting `{store_id: <own>, id: <own review>, user_id: 1}` and then reading
+     * their own product's detail gets the PLATFORM OPERATOR's `users.email` back in
+     * `data.product_Review[].user_email` -- measured in
+     * `Gap193ReviewPurchaseGateAndTenancyTest`. Live and PRE-EXISTING, and this door is where the
+     * primitive is most useful, because the attacker re-points an EXISTING row instead of needing
+     * a reviewable pair.
+     *
+     * IT IS NAMED RATHER THAN CLOSED, AND NOT BY ADDING IT TO THE SHARED CLASS, for the reason
+     * `AddReview`'s own block already gives: the column holds ids from **two different tables**
+     * depending on which writer created the row -- the storefront writers store a `customers` id,
+     * the admin writers a `users` id -- so the correct predicate is a DECISION about what that
+     * column means, not a copy of the product one. Widening `ReviewTargetOwnership` would commit
+     * to one of those two answers silently.
+     *
+     * THE ENVELOPE AND THE CLIENT ARE BOTH VERIFIED, not assumed -- I raised each as a concern and
+     * an independent pass settled both in the fix's favour. `$this->error()` is right: the shipped
+     * app's `apiRefused()` returns true for `status: 0`, `apiMessage()` reads
+     * `body['data']['message']` first -- exactly the key set below -- and the controller raises a
+     * red toast carrying the server's message and returns BEFORE `Get.back()`, so the sheet stays
+     * open with the merchant's typed text intact. A merchant sees a real message, not a silent
+     * no-op. And the app CANNOT TRIP THIS GUARD AT ALL: its update path posts `productId` and
+     * `categoryId` from the product-detail screen the merchant is already on, so always their own
+     * -- zero regression risk, and a legacy mis-pointed review edited through the app is silently
+     * REPAIRED.
+     *
+     * The predicate, why it is SHARED with the two panel writers rather than copied, and why
+     * `$store->id` rather than `$request->store_id` (and why that equivalence depends on this guard
+     * sitting BELOW `resolveOwnedStore()`), are all in
+     * `App\Support\Commerce\ReviewTargetOwnership`. `$this->error()` and NEVER 401 (the shipped
+     * Flutter app force-clears its session on a 401); it is the envelope the sibling `AddReview`
+     * already uses for this same condition. ABOVE every write, so a refusal changes nothing.
+     */
+    $reviewTargetRefusal = \App\Support\Commerce\ReviewTargetOwnership::refusalFor(
+        $store->id,
+        $request->input('product_id'),
+        $request->input('category_id')
+    );
+
+    if ($reviewTargetRefusal !== null) {
+        return $this->error(['message' => $reviewTargetRefusal], $reviewTargetRefusal);
     }
 
     if ($request->has('user_id') && $request->user_id !== null && $request->user_id !== '') {
@@ -3609,6 +5229,31 @@ public function DeleteReview($id)
         $store = $this->resolveOwnedStore($request->store_id);
         if (empty($store)) {
             return $this->error(['message' => __('Store not found!')]);
+        }
+
+        /*
+         * WITHIN-TENANT PERMISSION AXIS [2026-11-25] -- WHO INSIDE THE STORE MAY PUBLISH OR UNPUBLISH A
+         * REVIEW.
+         *
+         * MEASURED, not inferred: the behavioural route census drove this door with a real bearer token
+         * held by a staff member of the owning store holding NO permission at all, and the toggle landed.
+         * The only control was tenancy, and tenancy admits every employee of the merchant by design --
+         * `creatorId()` resolves a staff row to their employer.
+         *
+         * THE NAME IS THE WEB TWIN'S OWN, read from `TestimonialController::update()`, which is where the
+         * web writes `$Testimonial->status`; this controller has no separate status screen, so the
+         * editor's name is the twin, and is seeded by `Utility.php` so a merchant can really grant it. A
+         * permission name invented here would be a business rule invented by engineering, and one that no
+         * row exists for is a permanent 403.
+         *
+         * BELOW the tenancy control, so a foreign tenant keeps the refusal it already gets, and through
+         * `callerMayActInStore()` rather than `isAbleTo()`: its owner limb keeps the store's own owner
+         * admitted (a merchant holds no permission implicitly, and refusing the owner is the regression
+         * this family has already produced), and its `MerchantPermissions` limb answers the platform
+         * operator the wildcard, which `isAbleTo()` alone REFUSES -- there is no super-admin bypass here.
+         */
+        if (! $this->callerMayActInStore(['Edit Testimonial'], $store->id)) {
+            return $this->storePermissionDenied();
         }
 
         $validator = \Validator::make(
@@ -3674,6 +5319,32 @@ public function DeleteReview($id)
             return $this->error(['message' => __('Store not found!')]);
         }
 
+        /*
+         * WITHIN-TENANT PERMISSION AXIS [2026-11-25] -- WHO INSIDE THE STORE MAY READ A CATEGORY'S
+         * PRODUCTS.
+         *
+         * MEASURED, not inferred: the behavioural route census drove this door with a real bearer token
+         * held by a staff member of the owning store holding NO permission at all, and they were served
+         * every product column, `cost_price` -- the merchant's margin -- included: the handler answers the
+         * model's own array and `App\Models\Product` declares no hidden attributes. The only control was
+         * tenancy, and tenancy admits every employee of the merchant by design -- `creatorId()` resolves a
+         * staff row to their employer.
+         *
+         * THE NAME IS THE ONE ITS OWN SIBLING ALREADY CARRIES. `searchProductsByName`, one route over, is
+         * gated on `Manage Products` PRECISELY because it serves `cost_price`, and the web catalogue
+         * screen (`ProductController::index()`) uses the same name. This door serves the same column and
+         * was missed.
+         *
+         * BELOW the tenancy control, so a foreign tenant keeps the refusal it already gets, and through
+         * `callerMayActInStore()` rather than `isAbleTo()`: its owner limb keeps the store's own owner
+         * admitted (a merchant holds no permission implicitly, and refusing the owner is the regression
+         * this family has already produced), and its `MerchantPermissions` limb answers the platform
+         * operator the wildcard, which `isAbleTo()` alone REFUSES -- there is no super-admin bypass here.
+         */
+        if (! $this->callerMayActInStore(['Manage Products'], $store->id)) {
+            return $this->storePermissionDenied();
+        }
+
         $rules = [
             'category_id' => 'required'
         ];
@@ -3699,6 +5370,29 @@ public function DeleteReview($id)
         $store = $this->resolveOwnedStore($request->store_id);
         if (empty($store)) {
             return $this->error(['message' => __('Store not found!')]);
+        }
+
+        /*
+         * WITHIN-TENANT PERMISSION AXIS [2026-11-25] -- WHO INSIDE THE STORE MAY READ A PRODUCT'S REVIEWS.
+         *
+         * MEASURED, not inferred: the behavioural route census drove this door with a real bearer token
+         * held by a staff member of the owning store holding NO permission at all, and they were served
+         * the list. The only control was tenancy, and tenancy admits every employee of the merchant by
+         * design -- `creatorId()` resolves a staff row to their employer.
+         *
+         * THE NAME IS THE WEB TWIN'S OWN, read from `TestimonialController::index()`, the web review LIST
+         * screen, and is seeded by `Utility.php` so a merchant can really grant it. A permission name
+         * invented here would be a business rule invented by engineering, and one that no row exists for
+         * is a permanent 403.
+         *
+         * BELOW the tenancy control, so a foreign tenant keeps the refusal it already gets, and through
+         * `callerMayActInStore()` rather than `isAbleTo()`: its owner limb keeps the store's own owner
+         * admitted (a merchant holds no permission implicitly, and refusing the owner is the regression
+         * this family has already produced), and its `MerchantPermissions` limb answers the platform
+         * operator the wildcard, which `isAbleTo()` alone REFUSES -- there is no super-admin bypass here.
+         */
+        if (! $this->callerMayActInStore(['Manage Testimonial'], $store->id)) {
+            return $this->storePermissionDenied();
         }
 
         $rules = [
@@ -3908,6 +5602,45 @@ public function DeleteReview($id)
         // and multi-store merchants working.
         $admin = $this->resolveManageableUser($request->user_id);
 
+        /*
+         * GAP-251 / P4-F120 — A COLLEAGUE PANEL-ACCOUNT TAKEOVER VECTOR.
+         *
+         * Measured: an unpermissioned staff member rewrote another panel user's `users.email` and
+         * `name`. That e-mail is what `adminlogin` authenticates on and where the web password reset
+         * sends, so this points a colleague's login at an attacker-controlled address.
+         *
+         * BOUNDED, and the bound is measured rather than assumed: the reach is every panel user the
+         * MERCHANT created, and the store OWNER is NOT reachable — their `created_by` is the
+         * operator, not themselves, so `resolveManageableUser()` refuses them. That is the
+         * difference between this and an account takeover of the tenant.
+         *
+         * `Edit User` is the seeded name, and WHICH web action it belongs to is the whole point of
+         * the self exception below.
+         *
+         * THE SELF EXCEPTION WAS MISSING FROM THIS DOOR AND THE INDEPENDENT REVIEW CAUGHT IT —
+         * THE FOURTH INSTANCE OF A REGRESSION THIS BATCH HAD ALREADY PRODUCED TWICE.
+         *
+         * `UpdatePassword` and all three driver doors got the exemption; this one did not, so an
+         * ordinary panel staff member could no longer edit their OWN name, e-mail or avatar.
+         *
+         * THE WEB SPLITS THE TWO ACTIONS AND THIS ENDPOINT CONFLATES THEM, which is why the name
+         * alone was the wrong control. `UserController::editprofile()` (`:506`, route
+         * `web.php:1165`) takes its subject from `\Auth::guard()->user()` and has **no permission
+         * check at all** — it IS the self-service editor. `Edit User` belongs to
+         * `UserController::update()` (`:232`), the OTHER-user editor. This API door accepts a
+         * `user_id` and therefore serves both, so it needs both rules. Exactly the same split
+         * exists for passwords (`UserController::password_update:574` is self-only with
+         * `Hash::check` and no permission), which is what the `UpdatePassword` exemption mirrors.
+         *
+         * So admitting a user to their own row is not a weakening: it is what the web already
+         * allows unconditionally, and the permission is required only for someone else's row.
+         */
+        if (! empty($admin)
+            && (int) $admin->id !== (int) \Auth::id()
+            && ! $this->callerMayActInStore(['Edit User'], $store->id)) {
+            return $this->storePermissionDenied();
+        }
+
         if (!empty($admin)) {
             if (!empty($request->name)) {
                 $admin->name = $request->name;
@@ -3968,6 +5701,49 @@ public function DeleteReview($id)
         // The read is moved inside the guard, which is what the existing
         // `!empty($admin)` branch was always for.
         $admin = $this->resolveManageableUser($request->user_id);
+
+        /*
+         * GAP-251 / P4-F120 — A LATERAL CREDENTIAL WRITE BETWEEN COLLEAGUES, AND THIS ONE REUSES
+         * THE WEB'S POLICY RATHER THAN INVENTING A PERMISSION NAME.
+         *
+         * Measured in all three directions: an unpermissioned staff member COULD set a sibling
+         * staff member's password (same tenant root), the store OWNER's row was refused, and a
+         * foreign tenant was refused. No permission was consulted anywhere — the only controls were
+         * `resolveManageableUser()` (tenancy) and `Hash::check($old_password)`, so the attack is
+         * held back only by knowing the colleague's current password. That makes it a real lateral
+         * credential write and NOT an account takeover of the tenant, which is why it is reported
+         * as the former.
+         *
+         * THE WEB DOES NOT USE A PERMISSION NAME HERE EITHER. `UserController::updatePassword()`
+         * calls `$this->authorize('resetPassword', $user)`, and `UserPolicy::resetPassword()` is a
+         * complete control already: operator first, then `Reset Password`, then it refuses an
+         * OPERATOR as the target however the `type` row is spelled (a MySQL collation subtlety that
+         * cost a real finding), then `sameTenant()`. Porting that is strictly better than choosing a
+         * name by analogy, and it means the two surfaces cannot drift.
+         *
+         * `Gate::forUser()->allows()` rather than `authorize()`, because `authorize()` throws an
+         * `AuthorizationException` whose 403 is an HTML error page the shipped Flutter app does not
+         * parse. The refusal keeps this API's own envelope.
+         *
+         * THE SELF EXCEPTION IS NOT A WEAKENING, AND IT WAS A REGRESSION I CAUSED AND CAUGHT.
+         *
+         * This endpoint serves TWO purposes: a user changing their OWN password, and a privileged
+         * user resetting someone else's. The policy alone refuses the first, because
+         * `UserPolicy::resetPassword()` requires the `Reset Password` permission after its operator
+         * limb -- so the first version of this gate refused an ordinary staff member changing their
+         * own password, which the shipped app certainly does. The behavioural census's own pin
+         * caught it: its leg (i) drives exactly that and went red.
+         *
+         * `$admin->id === Auth::id()` admits only the caller's own row, and `Hash::check(
+         * $old_password)` below still applies to it -- so self-service needs the current password
+         * exactly as before. Nothing else is admitted that the policy would refuse: the lateral
+         * write between COLLEAGUES, which is what this row is about, is a different id.
+         */
+        if (! empty($admin)
+            && (int) $admin->id !== (int) \Auth::id()
+            && ! \Illuminate\Support\Facades\Gate::forUser(\Auth::user())->allows('resetPassword', $admin)) {
+            return $this->storePermissionDenied();
+        }
 
         if (!empty($admin)) {
             $current_password = $admin->password;
@@ -4131,6 +5907,34 @@ public function DeleteReview($id)
             return $this->error(['message' => __('Store not found!')]);
         }
 
+        /*
+         * WITHIN-TENANT PERMISSION AXIS [2026-11-25] -- WHO INSIDE THE STORE MAY READ THE LOYALTY
+         * SETTINGS.
+         *
+         * MEASURED, not inferred: the behavioural route census drove this door with a real bearer token
+         * held by a staff member of the owning store holding NO permission at all, and they were served
+         * `loyality_program_enabled` and `reward_point`. The only control was tenancy, and tenancy admits
+         * every employee of the merchant by design -- `creatorId()` resolves a staff row to their
+         * employer.
+         *
+         * THE WRITER NEXT DOOR ALREADY ASKS THIS QUESTION, so the gate had been applied per HANDLER rather
+         * than per SUBJECT. `LoyalitySetting` (the POST) and its web twin
+         * `SettingController::LoyalityProgramSettings()` both go through `StoreSettingsAccess::permits()`;
+         * the settings screen that READS these two names (`SettingController::settingForm()`, which
+         * renders the `loyality_pro_setting` tab) goes through the same predicate; and both names are in
+         * that class's own restricted list, whose comment calls the reward "what a point is worth". The
+         * two sibling settings READERS in this controller, `GetEmailSetting` and `GetStripePayment`,
+         * already call the helper below -- and the census measured this door admitting the same principal
+         * they refuse 403.
+         *
+         * `permits()` IS OPERATOR-FIRST, THEN THE TENANT OWNER, THEN `Manage Setting`, so neither the
+         * platform operator nor the store's own owner is refused. Below the tenancy control, so a foreign
+         * tenant keeps the answer it already gets.
+         */
+        if ($refusal = $this->refuseUnlessMayAdministerStoreSettings()) {
+            return $refusal;
+        }
+
         $loyalitydata = [];
         $settings = Setting::where('store_id', $request->store_id)->pluck('value', 'name')->toArray();
 
@@ -4178,10 +5982,14 @@ public function DeleteReview($id)
             $is_cod_enabled = !empty($request->is_cod_enabled) ? $request->is_cod_enabled : 'off';
 
             if ($request->is_cod_enabled == 'on' && !empty($request->cod_image)) {
+                // P1-SEC-72: stored in the folder of the store this handler resolved and authorised, not in whichever store
+                // the caller's account happens to point at -- the two differ for a merchant with a second store and for the
+                // operator, and the row written below belongs to `$store`. A refusal answers in the shape of every other
+                // refusal here (this branch could not be reached before the helper checked anything).
                 $theme_image = $request->cod_image;
-                $image = upload_theme_image($theme_image);
+                $image = upload_theme_image($theme_image, 0, 0, $store->id);
                 if ($image['status'] == false) {
-                    return $this->error($image['message']);
+                    return $this->error(['message' => $image['message']], $image['message']);
                 } else {
                     $where = ['name' => 'cod_image'];
                     // P1-SEC-18 F6: this store's row. Unscoped, ->first() was the LOWEST-ID row on the platform -- some other
@@ -4229,6 +6037,35 @@ public function DeleteReview($id)
         $store = $this->resolveOwnedStore($request->store_id);
         if (empty($store)) {
             return $this->error(['message' => __('Store not found!')]);
+        }
+
+        /*
+         * WITHIN-TENANT PERMISSION AXIS [2026-11-25] -- WHO INSIDE THE STORE MAY READ THE COD
+         * PAYMENT CONFIGURATION.
+         *
+         * MEASURED, not inferred: the behavioural route census drove this door with a real bearer
+         * token held by a staff member of the owning store holding NO permission at all, and the COD
+         * configuration came back. The only control was tenancy, and tenancy admits every employee of
+         * the merchant by design -- `creatorId()` resolves a staff row to their employer.
+         *
+         * THE SAME PREDICATE ITS OWN WRITE TWIN ALREADY USES. `CodPayment` -- the handler that WRITES
+         * these exact rows -- is gated by `refuseUnlessMayAdministerStoreSettings()`, and so is the
+         * READ twin one resource over, `GetStripePayment`. So on this one resource a staff member
+         * could read a payment configuration they may not change, while the Stripe equivalent was
+         * closed: this is the gap, not a design. `is_cod_enabled`, `cod_info` and `cod_image` are also
+         * `StoreSettingsAccess::RESTRICTED_EXACT` names, which is the same classification asking the
+         * same question on the write side.
+         *
+         * `refuseUnlessMayAdministerStoreSettings()` answers 403 and never 401 (the shipped Flutter
+         * app force-clears its session on any 401), and `StoreSettingsAccess::permits()` asks the
+         * operator FIRST, then the tenant owner, then `Manage Setting` -- the ordering a Laratrust
+         * codebase with no super-admin bypass requires.
+         *
+         * BELOW the tenancy control, so a foreign tenant keeps the `Store not found!` envelope it
+         * already gets.
+         */
+        if ($refusal = $this->refuseUnlessMayAdministerStoreSettings()) {
+            return $refusal;
         }
 
         $coddata = [];
@@ -4280,10 +6117,14 @@ public function DeleteReview($id)
             $is_bank_transfer_enabled = !empty($request->is_bank_transfer_enabled) ? $request->is_bank_transfer_enabled : 'off';
 
             if ($request->is_bank_transfer_enabled == 'on' && !empty($request->bank_transfer_image)) {
+                // P1-SEC-72: stored in the folder of the store this handler resolved and authorised, not in whichever store
+                // the caller's account happens to point at -- the two differ for a merchant with a second store and for the
+                // operator, and the row written below belongs to `$store`. A refusal answers in the shape of every other
+                // refusal here (this branch could not be reached before the helper checked anything).
                 $theme_image = $request->bank_transfer_image;
-                $image = upload_theme_image( $theme_image);
+                $image = upload_theme_image($theme_image, 0, 0, $store->id);
                 if ($image['status'] == false) {
-                    return $this->error($image['message']);
+                    return $this->error(['message' => $image['message']], $image['message']);
                 } else {
                     $where = ['name' => 'bank_transfer_image'];
                     // P1-SEC-18 F6: this store's row. Unscoped, ->first() was the LOWEST-ID row on the platform -- some other
@@ -4331,6 +6172,34 @@ public function DeleteReview($id)
         $store = $this->resolveOwnedStore($request->store_id);
         if (empty($store)) {
             return $this->error(['message' => __('Store not found!')]);
+        }
+
+        /*
+         * WITHIN-TENANT PERMISSION AXIS [2026-11-25] -- WHO INSIDE THE STORE MAY READ THE STORE'S
+         * BANK DETAILS.
+         *
+         * MEASURED, not inferred: the behavioural route census drove this door with a real bearer
+         * token held by a staff member of the owning store holding NO permission at all, and
+         * `bank_transfer` came back -- the free-text account / IBAN block a shopper is told to pay
+         * into -- together with the uploaded transfer-slip path. The only control was tenancy, and
+         * tenancy admits every employee of the merchant by design.
+         *
+         * THE SAME PREDICATE ITS OWN WRITE TWIN ALREADY USES. `BankPayment` -- the handler that WRITES
+         * these exact rows -- is gated by `refuseUnlessMayAdministerStoreSettings()`, and so is the
+         * READ twin one resource over, `GetStripePayment`. `bank_transfer`,
+         * `is_bank_transfer_enabled` and `bank_transfer_image` are also
+         * `StoreSettingsAccess::RESTRICTED_EXACT` names.
+         *
+         * `refuseUnlessMayAdministerStoreSettings()` answers 403 and never 401 (the shipped Flutter
+         * app force-clears its session on any 401), and `StoreSettingsAccess::permits()` asks the
+         * operator FIRST, then the tenant owner, then `Manage Setting` -- the ordering a Laratrust
+         * codebase with no super-admin bypass requires.
+         *
+         * BELOW the tenancy control, so a foreign tenant keeps the `Store not found!` envelope it
+         * already gets.
+         */
+        if ($refusal = $this->refuseUnlessMayAdministerStoreSettings()) {
+            return $refusal;
         }
 
         $bankdata = [];
@@ -4382,10 +6251,14 @@ public function DeleteReview($id)
             $is_stripe_enabled = !empty($request->is_stripe_enabled) ? $request->is_stripe_enabled : 'off';
 
             if ($request->is_stripe_enabled == 'on' && !empty($request->stripe_image)) {
+                // P1-SEC-72: stored in the folder of the store this handler resolved and authorised, not in whichever store
+                // the caller's account happens to point at -- the two differ for a merchant with a second store and for the
+                // operator, and the row written below belongs to `$store`. A refusal answers in the shape of every other
+                // refusal here (this branch could not be reached before the helper checked anything).
                 $theme_image = $request->stripe_image;
-                $image = upload_theme_image($theme_image);
+                $image = upload_theme_image($theme_image, 0, 0, $store->id);
                 if ($image['status'] == false) {
-                    return $this->error($image['message']);
+                    return $this->error(['message' => $image['message']], $image['message']);
                 } else {
                     $where = ['name' => 'stripe_image'];
                     // P1-SEC-18 F6: this store's row. Unscoped, ->first() was the LOWEST-ID row on the platform -- some other
@@ -4597,7 +6470,16 @@ public function DeleteReview($id)
         // 102 call sites in this file, so it is the last place that should be comparing an
         // unnormalised `type` string.
         if (strtolower(trim((string) $user->type)) !== 'super admin') {
-            $query->where('created_by', $user->creatorId());
+            // P1-SEC-66: the tenant root must be a MERCHANT. This helper carries the tenancy decision for 102 call sites, and `creatorId()` alone is
+            // the operator's id for a user rooted at the platform (a demoted merchant, or staff the operator created), which selected the
+            // operator's stores. A null root resolves no store; every caller already answers a null store with its 403 envelope, never a 401.
+            $root = \App\Policies\UserPolicy::merchantTenantRoot($user);
+
+            if ($root === null) {
+                return null;
+            }
+
+            $query->where('created_by', $root);
         }
 
         return $query->first();
@@ -4638,7 +6520,14 @@ public function DeleteReview($id)
         $query = Store::query();
 
         if ($user->type !== 'super admin') {
-            $query->where('created_by', $user->creatorId());
+            // P1-SEC-66: no merchant tenant root, no owned stores -- an empty set makes every whereIn() using it match nothing (fail closed).
+            $root = \App\Policies\UserPolicy::merchantTenantRoot($user);
+
+            if ($root === null) {
+                return [];
+            }
+
+            $query->where('created_by', $root);
         }
 
         return $query->pluck('id')->all();
@@ -4726,6 +6615,170 @@ public function DeleteReview($id)
      * Legitimate principals: the delivery boy the order is ASSIGNED to, and
      * the merchant (or platform operator) who owns the order's store.
      */
+    /**
+     * IS THE CALLER THE STORE'S OWNER — the tenant root, not merely somebody inside the tenant?
+     * =============================================================================================
+     *
+     * THIS LIMB EXISTS BECAUSE THE FIRST VERSION OF THE P4-F037 AND P4-F107 GATES BROKE A SHIPPED
+     * CONTRACT, and two independent tests said so in as many words.
+     * `DeliveryAndOrderApiAuthorizationTest::test_status_change_still_works_for_the_owning_merchant`
+     * was written by an earlier package precisely to catch this, and its failure message is *"The
+     * predicate is too tight -- that is a defect, not a fix."*
+     * `AdminApiTenancyTest::test_delete_order_still_works_for_the_owning_merchant` says the same for
+     * the delete route. Both merchants in those fixtures hold NO role, and a permission-only gate
+     * refused them.
+     *
+     * NEITHER NAME IS SPLIT ACROSS A LINE ANY MORE, and that is not tidying. Both were wrapped
+     * mid-identifier, splitting `DeliveryAndOrderApiAuthorization` from the `Test` that ended its
+     * name, so a per-line census read the class as a bare `Test`, which nothing declares, and a
+     * reader grepping for either name found nothing. `CitedTestMethodsExistTest` reported it on its first run (2026-12-01).
+     *
+     * IT IS NOT A PRIVILEGE ESCALATION, which is the question worth asking before adding any
+     * bypass. The store's owner is the principal who CREATES the roles and grants the permissions
+     * in their own tenant; there is no permission they cannot give themselves through the product.
+     * Refusing them is therefore a live breakage with no security gain, and in production it is a
+     * breakage for every merchant whose role happens to lack the specific permission.
+     *
+     * `$store->created_by === $user->id` AND NOT `creatorId()`. `User::creatorId()` returns the
+     * OWNER's id for a staff member too, so a `creatorId()` comparison would admit every employee
+     * and dissolve the permission gate entirely. The owner's own id is the only spelling that
+     * separates the tenant root from the tenant.
+     *
+     * The platform operator is not handled here: `MerchantPermissions::allowsAny()` already
+     * returns the wildcard for them, which is where that decision belongs.
+     */
+    private function callerIsStoreOwner($storeId): bool
+    {
+        /* GAP-277: the body moved to App\Support\Orders\OrderStateChangeAuthorization, verbatim, so
+           that the two STOREFRONT order doors can ask the same question instead of carrying a second
+           copy of it. Everything above still holds and is the account of why this limb exists. */
+        return \App\Support\Orders\OrderStateChangeAuthorization::callerOwnsStore($storeId);
+    }
+
+    /**
+     * P4-F037 — MAY THIS PRINCIPAL CHANGE THIS ORDER'S STATE?
+     * =============================================================================================
+     *
+     * `resolveChangeableOrder()` answers a DIFFERENT question: whose order is it. It is a tenant
+     * check and a delivery-driver allowance, and it never asks whether the actor may change an
+     * order. So a staff member of the merchant's own tenant, holding a role with no permissions at
+     * all, could move any of that tenant's orders to Delivered or CANCEL them — and cancelling is
+     * money-bearing, because it routes through `Order::order_status_change()`, which writes
+     * `payment_status = 'Unpaid'` and makes `OrderObserver` reverse the merchant's wallet credit,
+     * and it returns the goods to the shelf. Measured through both routes: HTTP 200, order
+     * cancelled, by a principal with nothing granted.
+     *
+     * THIS IS A SEPARATE PREDICATE RATHER THAN A CHANGE TO THE RESOLVER, deliberately. The
+     * resolver has a third caller that serves a READ, and gating reads is a different decision
+     * with its own cost in the shipped app — one the finding does not claim. Folding the
+     * permission into the resolver would have made that change invisibly.
+     *
+     * THE ASSIGNED DRIVER IS NOT GATED. A `DeliveryBoy` is not a Laratrust subject —
+     * `MerchantPermissions::names()` returns `[]` for anything that is not a `User`, and
+     * `isAbleTo()` on one is a fatal — and carrying the parcel IS the authorization, recorded in
+     * `orders.deliveryboy_id`. A gate that required a permission of every caller would refuse
+     * every driver on the platform.
+     *
+     * THE OPERATOR IS TESTED FIRST, by `allowsAny()`, which returns the wildcard for them. This
+     * codebase has no super-admin bypass, so `isAbleTo('Manage Order')` REFUSES the operator.
+     *
+     * `$order->store_id` AND NOT `current_store`: the order names its own store, and that is the
+     * store whose grants decide.
+     */
+    private function callerMayChangeOrderState($order): bool
+    {
+        /* GAP-277: the three limbs moved to App\Support\Orders\OrderStateChangeAuthorization,
+           unchanged, because the two STOREFRONT order doors (Api\ApiController::order_status_change
+           and ::product_return) asked no permission at all and are in another class -- a roleless
+           staff member cancelled their tenant's order there, reversing the merchant's entitlement
+           and putting the goods back on the shelf. A copy would have been how the four doors drift
+           apart. Everything above still holds and is the account of each limb. */
+        return \App\Support\Orders\OrderStateChangeAuthorization::allows($order);
+    }
+
+    /** The refusal every state-changing order endpoint in this controller gives.
+     *
+     * 403, NEVER 401: `ApiResponser::error()` answers HTTP 200 by default and the shipped Flutter
+     * app force-clears its session on any 401, so a 401 here logs merchants out of the whole app.
+     * Same shape as `createOrderViaApi`'s gate in this file.
+     */
+    private function orderPermissionDenied()
+    {
+        return response()->json([
+            'status' => 'error',
+            'message' => __('You do not have permission to perform this action.'),
+        ], 403);
+    }
+
+    /**
+     * GAP-142 — MAY THIS PRINCIPAL ACT IN THIS STORE? The two-limb predicate, written ONCE.
+     * =============================================================================================
+     *
+     * WHY A HELPER AND NOT ELEVEN COPIES. GAP-142 adds this gate to eleven handlers across four
+     * resources, and the two limbs have to be in a particular order for two separate reasons that
+     * are easy to get wrong one site at a time:
+     *
+     *   THE OWNER LIMB IS FIRST AND IS LOAD-BEARING. A merchant does not implicitly hold any of
+     *   these permission names, and `AdminApiTenancyTest::test_assign_order_lets_the_owner_past_the
+     *   _gate_and_completes` drives `assignOrder` as a merchant built by `twoTenants()`, which
+     *   grants nothing at all — a permission-only gate turns that already-green test red. CLAUDE.md
+     *   records this family producing exactly that regression once before. It is not an escalation:
+     *   the store's owner is the principal who creates the roles and grants the permissions in
+     *   their own tenant, so there is no right they cannot give themselves through the product.
+     *
+     *   THE OPERATOR IS NOT TESTED HERE, DELIBERATELY. `MerchantPermissions::allowsAny()` already
+     *   returns `WILDCARD` for them, which is where that decision belongs — and it must happen
+     *   somewhere, because `isAbleTo()` alone REFUSES the platform operator (no super-admin bypass;
+     *   operator status is a string on `users.type`). A gate built on `isAbleTo()` would lock out
+     *   the one principal who may do everything.
+     *
+     * `MerchantPermissions` RATHER THAN `isAbleTo()` FOR THE SECOND REASON TOO: `allPermissions()`
+     * unions every role the principal holds with no store predicate, so a staff member granted a
+     * name in store A would carry it into store B of the same merchant. These handlers key their
+     * rows on `resolveOwnedStore($request->store_id)`, which admits ANY store in the caller's
+     * tenant by design, so the grant must be evaluated against THAT store — which is why the
+     * `$storeId` argument is required rather than defaulted to `current_store`.
+     *
+     * THIS IS THE PERMISSION AXIS ONLY. Tenancy is settled before any call to this, by
+     * `resolveOwnedStore()` and the per-row `store_id` predicates. Neither replaces the other, and
+     * `Order`, `Product` and `Store` are not in `config/tenancy.php`'s `scoped_models`, so those
+     * explicit predicates are the ONLY tenancy control on the rows involved.
+     *
+     * @param  list<string>  $permissions  any one of which suffices
+     * @param  int|string|null  $storeId  the store whose rows are about to be written
+     */
+    private function callerMayActInStore(array $permissions, $storeId): bool
+    {
+        if ($this->callerIsStoreOwner($storeId)) {
+            return true;
+        }
+
+        return MerchantPermissions::allowsAny(\Auth::user(), $permissions, $storeId);
+    }
+
+    /**
+     * GAP-142 — the refusal for a non-order resource whose handler has no envelope of its own.
+     *
+     * 403, NEVER 401, AND NEVER `$this->error()`. `ApiResponser::error()` answers HTTP **200** with
+     * `{status: 0}` by default, so a refusal through it is a 200 no client distinguishes from
+     * success — and the coupon, tax and shipping handlers refuse everything ELSE that way, which is
+     * exactly why the permission refusal must not. A 401 is worse than useless: the shipped Flutter
+     * app force-clears its session on any 401, so it would sign a merchant's staff out of the whole
+     * app instead of telling them they lack a right.
+     *
+     * The body is `orderPermissionDenied()`'s, because the shipped app already parses that shape
+     * from `DeleteOrder`, `ViewOrder` and `createOrderViaApi`. It is a separate method rather than a
+     * reuse so that the name does not say "order" on a coupon route — a comment that is wrong about
+     * its own subject sends the next reader to the wrong code.
+     */
+    private function storePermissionDenied()
+    {
+        return response()->json([
+            'status' => 'error',
+            'message' => __('You do not have permission to perform this action.'),
+        ], 403);
+    }
+
     private function resolveChangeableOrder($orderId)
     {
         if (empty($orderId)) {
@@ -4781,10 +6834,12 @@ public function DeleteReview($id)
      * nonexistent user_id raised "Attempt to read property on null" -- the
      * same null-guard class as get_file().
      *
-     * The predicate: yourself always; anyone in your tenant if you are an admin
-     * (created_by = creatorId(), the same predicate resolveOwnedStore and
-     * StoreController::changeStore:637 use, so staff keep working); anyone if
-     * you are the platform operator. Returns null otherwise, and callers answer
+     * The predicate: yourself always; anyone in your tenant if your tenant root is
+     * a MERCHANT (created_by = UserPolicy::merchantTenantRoot(), the root
+     * resolveOwnedStore and StoreController::changeStore use since P1-SEC-66/67,
+     * so staff keep working; for a root that is not a merchant it is null and
+     * nobody but yourself resolves); anyone if you are the platform operator.
+     * Returns null otherwise, and callers answer
      * null the way they already answered a missing user -- 'User not found.' --
      * which also avoids confirming that a user id exists.
      */
@@ -4810,9 +6865,15 @@ public function DeleteReview($id)
             return $target;
         }
 
-        $tenant = $actor->creatorId();
+        // P1-SEC-67b: `creatorId()` is NOT a tenant for a user whose root is not a merchant. A merchant who demoted
+        // their own `type` (PUT /users/{self} with a role they created), or staff the OPERATOR created, resolves to
+        // the operator's id -- and every merchant has `created_by` = the operator's id, so the comparison below
+        // returned ANY merchant to that principal. merchantTenantRoot() answers null for such a root and the
+        // refusal is the same null a foreign target already gets. The operator was admitted above, and the
+        // principal's own row above that, so nothing a legitimate caller reaches changes.
+        $tenant = \App\Policies\UserPolicy::merchantTenantRoot($actor);
 
-        if (empty($tenant) || empty($target->created_by)) {
+        if ($tenant === null || empty($target->created_by)) {
             return null;
         }
 
@@ -4909,6 +6970,34 @@ public function DeleteReview($id)
         $store = $this->resolveOwnedStore($request->store_id);
         if (empty($store)) {
             return $this->storeAccessDenied();
+        }
+
+        /*
+         * WITHIN-TENANT PERMISSION AXIS [2026-11-25] -- WHO INSIDE THE STORE MAY READ A COUPON'S
+         * REDEMPTION LEDGER.
+         *
+         * MEASURED, not inferred: the behavioural route census drove this door with a real bearer token
+         * held by a staff member of the owning store holding NO permission at all, and they were served
+         * every redemption: which customer redeemed, for how much, on which order. The only control was
+         * tenancy, and tenancy admits every employee of the merchant by design -- `creatorId()` resolves a
+         * staff row to their employer.
+         *
+         * BOTH NAMES, BECAUSE THE WEB SPELLS THIS SCREEN WITH TWO. `CouponController::show()` -- the
+         * screen that renders exactly this ledger -- asks for `Create Coupon`, and the coupon list screen
+         * it is reached from (`CouponController::couponReadRefusal()`, shared by the list and the export)
+         * asks for `Manage Coupon`, which is also what the API sibling `CouponList` carries. Naming both
+         * admits nobody the web already refuses and refuses nobody the web admits; picking one would have
+         * invented a narrowing. The same reasoning `ViewOrder` records for naming `Show Order` and `Manage
+         * Order` together.
+         *
+         * BELOW the tenancy control, so a foreign tenant keeps the refusal it already gets, and through
+         * `callerMayActInStore()` rather than `isAbleTo()`: its owner limb keeps the store's own owner
+         * admitted (a merchant holds no permission implicitly, and refusing the owner is the regression
+         * this family has already produced), and its `MerchantPermissions` limb answers the platform
+         * operator the wildcard, which `isAbleTo()` alone REFUSES -- there is no super-admin bypass here.
+         */
+        if (! $this->callerMayActInStore(['Manage Coupon', 'Create Coupon'], $store->id)) {
+            return $this->storePermissionDenied();
         }
 
         $rules = [
@@ -5299,8 +7388,48 @@ public function DeleteStore(Request $request)
         //     must never be 401;
         //   - "not found" and "not yours" are deliberately indistinguishable, so the endpoint
         //     cannot be used to enumerate which order ids exist on the platform.
-        if (!$this->resolveChangeableOrder($request->order_id)) {
+        $orderRow = $this->resolveChangeableOrder($request->order_id);
+
+        if (!$orderRow) {
             return $this->error(['message' => __('Order not found!')]);
+        }
+
+        /*
+         * WITHIN-TENANT PERMISSION AXIS [2026-11-25] -- WHO INSIDE THE STORE MAY READ THE ORDER
+         * DOCUMENT.
+         *
+         * MEASURED: an unpermissioned staff member of the owning store was served the customer's
+         * name, e-mail and telephone, the billing AND delivery address, `payment_status` and
+         * `final_price` -- while the SIBLING `vieworder`, which serves the same document, refused
+         * that same principal 403. The resolver above is a tenancy check and a driver allowance; it
+         * asks nothing about what the actor may do, and nothing else did either.
+         *
+         * THE NAMES ARE `vieworder`'s OWN, not a choice made here: `ViewOrder` gates this document
+         * on `Show Order` / `Manage Order` with a store-owner limb above them, and its docblock
+         * records why both singular names admit (the order LIST and `Top_orders` already admit on
+         * either, and the list is how the shipped app reaches a detail view -- so `Manage Order`
+         * admits nobody who cannot already read that order's money in a list row). The plural
+         * `Manage Orders` is read by no gate in this codebase.
+         *
+         * THE ASSIGNED DRIVER IS ADMITTED ON THEIR OWN MERITS AND IS NOT ASKED FOR A PERMISSION.
+         * This route is declared inside the `//delivery boy` block of `routes/api.php` and is the
+         * driver app's order screen; a `DeliveryBoy` is not a Laratrust subject, so
+         * `MerchantPermissions` answers `[]` for one and a merchant permission on this door would
+         * refuse every driver on the platform -- a failure mode this project has shipped twice. The
+         * limb is the same test the resolver above already makes, and
+         * `AdminApiPiiAndCatalogueRouteGateTest` pins the driver leg by name.
+         *
+         * 403 THROUGH `orderPermissionDenied()`, the shape `ViewOrder`, `DeleteOrder` and
+         * `createOrderViaApi` already use -- never 401 (the shipped Flutter app force-clears its
+         * session on any 401) and never `error()`, which answers HTTP 200. The tenancy refusal above
+         * keeps its own `Order not found!` envelope, so "no such order" and "not yours" stay
+         * indistinguishable and this door is still not an order-id oracle.
+         */
+        $driver = auth('deliveryboy')->user();
+
+        if (! ($driver && (int) $orderRow->deliveryboy_id === (int) $driver->id)
+            && ! $this->callerMayActInStore(['Show Order', 'Manage Order'], $orderRow->store_id)) {
+            return $this->orderPermissionDenied();
         }
 
         $order = Order::order_detail($request->order_id);
@@ -5345,32 +7474,111 @@ public function DeleteStore(Request $request)
             return $this->error(['message' => __('Order not found.')]);
         }
 
+        /* P4-F037. Whose order it is was already asked; whether this principal may change it was
+           not. See callerMayChangeOrderState(). */
+        if (! $this->callerMayChangeOrderState($order) || \App\Support\Orders\OrderStateChangeAuthorization::courierMayNotSay($order, $request->delivered)) { // `J21` (owner, 2026-11-30): "No -- the courier may not declare a return." This route is declared inside the `//delivery boy` block of `routes/api.php` and the assigned driver is admitted by the limb above with NO permission at all, so `delivered=return` answered 200 {"status":1} and took the row 6 -> 3 (and 1 -> 3), stamping `return_status = 1` and `return_date` -- the state the web Approve/Reject controls act on. `||` keeps the permission answer first and the ownership resolver above still answers `Order not found.` for a foreign driver. Account, figures and why the rule is not scoped to one from-state: OrderStateChangeAuthorization::courierMayNotSay(). Folded into this condition so NO LINE NUMBER IN THIS FILE MOVES. Pinned by J21CourierReturnRefusedTest.
+            return $this->orderPermissionDenied();
+        }
+
         $data['order_id'] = $order->id;
         $data['order_status'] = $request->delivered;
         $responce = Order::order_status_change($data);
 
+        /*
+         * THE GOODS.  P4-F034, the doors P4-4 did not reach -- found by the P4-F124 ledger
+         * inventory, which noticed the exact inverse of that finding: this door routes through
+         * `Order::order_status_change()`, so it writes `payment_status = 'Unpaid'` and
+         * `OrderObserver` reverses the merchant's wallet credit, and then loses the stock.
+         * P4-F124 restores the stock and loses the money; this one restored the money and lost
+         * the goods.
+         *
+         * `=== 'success'` is the replay guard: the engine answers `error` for a cancel from any
+         * non-pending state (app/Models/Order.php:702), so a second attempt never reaches here.
+         * The trait's per-line markers bound it again.
+         */
+        if (($responce['status'] ?? null) === 'success'
+            && strtolower(trim((string) ($data['order_status'] ?? ''))) === 'cancel') {
+            $this->restoreCancelledOrderStock(
+                $order,
+                is_array($cancelLines = json_decode((string) $order->product_json, true)) ? $cancelLines : []
+            );
+        }
+
         $order = $order->fresh();
 
-        if ($order->delivered_status == 0) {
-            $responce['order_status'] = __('Pending');
+        /*
+         * P4-F039 -- THE SECOND COPY OF THE STATUS MAP IS GONE, AND IT WAS A RUNG OUT.
+         * =========================================================================================
+         *
+         * What stood here was eleven lines re-deriving the label from `delivered_status`, and the
+         * top three rungs were shifted one place up the ladder:
+         *
+         *       delivered_status   this said    the model says   the writer reaches it by
+         *       4                  pickedup     Confirmed        delivered=confirmed
+         *       5                  shipped      Picked Up        delivered=pickedup
+         *       6                  delivered    Shipped          delivered=shipped
+         *
+         * So this endpoint told a merchant their order had been PICKED UP when it had only been
+         * confirmed, SHIPPED when it had only been picked up, and DELIVERED when it had only been
+         * shipped -- the worst of the three, because `delivered` is the rung the return window and
+         * the COD settlement hang off.
+         *
+         * IT WAS ALSO TWO VOCABULARIES IN ONE FIELD, which is why the drift was invisible to a
+         * reader: 0, 1 and 2 were translated display phrases while 4, 5 and 6 were bare machine
+         * words, so `'pickedup'` beside `__('Picked Up')` reads as a key beside a label rather than
+         * as two spellings of one thing.
+         *
+         * NOW IT ASKS THE MODEL. `Order::getDeliveredStatusStringAttribute()` is the map the
+         * merchant's own screens render, so the two cannot drift apart again -- which they did
+         * because the map was duplicated, not because anyone mistyped it once.
+         *
+         * `OrderStatusContract::label()` was the obvious candidate and is deliberately NOT used:
+         * it calls state 2 `Cancelled` where this endpoint has always said `Cancel`, and F154's
+         * recorded policy for this family is that an existing field keeps its exact current value
+         * while new vocabulary arrives as new fields. 0, 1, 2 and 8 are byte-identical to before.
+         * A consumer that wants to BRANCH should read F154's `order_status_key`, not a phrase.
+         *
+         * THE PRE-ORDER BRANCH STAYS, and that is not tidiness left behind: the accessor has no
+         * branch for `delivered_status == 8`, so delegating the whole label would silently call a
+         * pre-order `Pending` -- the same defect as the one being fixed, one rung down.
+         *
+         * No consumer reads this field. `FulfilmentStateMachine::wordOf()` records the census of
+         * the shipped app: its only status endpoint is the INTEGER door `/orders/update-status`,
+         * and a `delivered` request key appears nowhere in it. Re-checked against
+         * `manifests/flutter-endpoints.json`, the Blades and the first-party JS.
+         *
+         * Pinned in both directions by AdminApiStatusChangeAnswersTruthfullyTest.
+         */
+        if (! empty($responce)) {
+            /* GUARDED so the falsy limb below keeps its exact previous answer: the old block
+               assigned nothing when `delivered_status` matched none of its seven values, and an
+               assignment onto a null `$responce` would auto-vivify an array and turn that
+               `Something went wrong.` into a success. */
+            $responce['order_status'] = $order->delivered_status == 8
+                ? __('Pre Order')
+                : $order->delivered_status_string;
         }
-        if ($order->delivered_status == 1) {
-            $responce['order_status'] = __('Delivered');
-        }
-        if ($order->delivered_status == 2) {
-            $responce['order_status'] = __('Cancel');
-        }
-        if ($order->delivered_status == 4) {
-            $responce['order_status'] = 'pickedup';
-        }
-        if ($order->delivered_status == 5) {
-            $responce['order_status'] = 'shipped';
-        }
-        if ($order->delivered_status == 6) {
-            $responce['order_status'] = 'delivered';
-        }
-        if ($order->delivered_status == 8) {
-            $responce['order_status'] = __('Pre Order');
+
+        /*
+         * P4-F038 -- A REFUSAL IS NO LONGER DRESSED AS A SUCCESS.
+         * =========================================================================================
+         *
+         * `$responce` is whatever `Order::order_status_change()` returned, and on a refusal that is
+         * the NON-EMPTY array ['status' => 'error', 'message' => <the machine's sentence>]. A
+         * non-empty array is truthy, so `if ($responce)` sent `{"status":1,"message":"successfull"}`
+         * over a move the state machine had just refused: a merchant whose transition was rejected
+         * was told it had been applied, and the engine's reason was carried inside a success body
+         * where no client would look for it.
+         *
+         * The engine's own refusal reaches the caller unchanged in `data`, so a client can say WHY
+         * rather than only that something failed. This is the idiom the rest of this controller
+         * already uses for the same shape (`if (!empty($order['message'])) { return $this->error(...) }`).
+         *
+         * THE FALSY LIMB IS KEPT. `$responce` is null only where the engine returned nothing and
+         * the order's state matched no branch above, and that answer has not changed.
+         */
+        if (($responce['status'] ?? null) === 'error') {
+            return $this->error($responce);
         }
 
         if ($responce) {
@@ -5581,6 +7789,50 @@ public function changeProfile(Request $request)
         // so any valid token rewrote any driver's name, email and contact.
         $deliveryboy = $this->resolveManageableDeliveryBoy($request->id);
 
+        /*
+         * GAP-251 / P4-F120 — A DRIVER ACCOUNT-TAKEOVER VECTOR. Measured: an unpermissioned staff member
+         * rewrote `delivery_boys.email` and `name`. That e-mail is the identifier
+         * `deliveryLogin` authenticates on, so rewriting it points the driver's login at an
+         * address the attacker controls. The password hash is NOT written by this handler
+         * (measured), so this is a takeover VECTOR rather than a credential write — stated that
+         * way so the finding is not overstated.
+         *
+         * TWO DOORS ONTO ONE ACCOUNT, ONE GATED: the sibling `deliveryboysUpdate/{id}` already
+         * requires `Edit Deliveryboy` and `deliveryboysReset-password` requires
+         * `Reset password Deliveryboy` (both closed 2026-11-25). This one was missed because it
+         * lives on a different controller surface.
+         *
+         * `resolveManageableDeliveryBoy()` above settles TENANCY (it replaced a bare
+         * `DeliveryBoy::find($request->id)` that reached every tenant). It settles nothing about
+         * who INSIDE the store may do this, so every employee could.
+         *
+         * The store comes from the RESOLVED DRIVER, not from request input — the same direction the
+         * review deleter uses (GAP-242), and necessary here because this handler never resolves a
+         * `$store` of its own. A driver with a null `store_id` resolves no store and is refused.
+         *
+         * THE DRIVER'S OWN ROW IS EXEMPT, AND THAT IS NOT A WEAKENING — IT IS THE LIMB THIS HELPER
+         * EXISTS FOR. `resolveManageableDeliveryBoy()` admits a caller acting on THEMSELVES first
+         * (`:5375-5379`, a `DeliveryBoy` on the `deliveryboy` guard), which is how a driver signs
+         * themselves out and maintains their own profile from the driver app. A merchant permission
+         * cannot be held by a `DeliveryBoy` at all, so the limb below would refuse every driver on
+         * their own account. `DeliveryAndOrderApiAuthorizationTest::test_a_driver_can_still_log_
+         * themselves_out` names that self-service limb and caught this when the first version of
+         * these gates omitted the exemption. The permission is required only when the caller is
+         * acting on SOMEONE ELSE.
+         */
+        if (! empty($deliveryboy)) {
+            $self = auth('deliveryboy')->user();
+            $actingOnSelf = $self && (int) $self->id === (int) $deliveryboy->id;
+
+            if (! $actingOnSelf) {
+                $driverStore = \App\Models\Store::find($deliveryboy->store_id);
+
+                if (empty($driverStore) || ! $this->callerMayActInStore(['Edit Deliveryboy'], $driverStore->id)) {
+                    return $this->storePermissionDenied();
+                }
+            }
+        }
+
         $dir        = 'uploads';
 
         if (!empty($deliveryboy)) {
@@ -5627,6 +7879,51 @@ public function changeProfile(Request $request)
         // service against a delivery fleet from one request body field.
         $user = $this->resolveManageableDeliveryBoy($request->user_id);
 
+        /*
+         * GAP-251 / P4-F120 — AN AVAILABILITY WRITE: revokes ANY tenant driver's tokens, repeatedly.
+         * Measured: an unpermissioned staff member deleted a target driver's
+         * `personal_access_tokens` rows, signing them out of the shipped driver app.
+         * `$request->user_id` is not even validated as present.
+         *
+         * `Edit Deliveryboy` IS CHOSEN BY ANALOGY AND THAT IS FLAGGED, because it is the only
+         * name here not copied from a web twin: there is no standalone driver-logout action on
+         * the web at all. The web revokes a driver's tokens only INSIDE a password reset
+         * (`DeliveryBoyController:251`, gated on `Reset password Deliveryboy`). Acting on a
+         * driver's account is what `Edit Deliveryboy` governs on the two sibling doors, so it is
+         * the closest existing right; if the owner would rather this needed the reset
+         * permission, it is a one-word change and the test names the choice.
+         *
+         * `resolveManageableDeliveryBoy()` above settles TENANCY (it replaced a bare
+         * `DeliveryBoy::find($request->id)` that reached every tenant). It settles nothing about
+         * who INSIDE the store may do this, so every employee could.
+         *
+         * The store comes from the RESOLVED DRIVER, not from request input — the same direction the
+         * review deleter uses (GAP-242), and necessary here because this handler never resolves a
+         * `$store` of its own. A driver with a null `store_id` resolves no store and is refused.
+         *
+         * THE DRIVER'S OWN ROW IS EXEMPT, AND THAT IS NOT A WEAKENING — IT IS THE LIMB THIS HELPER
+         * EXISTS FOR. `resolveManageableDeliveryBoy()` admits a caller acting on THEMSELVES first
+         * (`:5375-5379`, a `DeliveryBoy` on the `deliveryboy` guard), which is how a driver signs
+         * themselves out and maintains their own profile from the driver app. A merchant permission
+         * cannot be held by a `DeliveryBoy` at all, so the limb below would refuse every driver on
+         * their own account. `DeliveryAndOrderApiAuthorizationTest::test_a_driver_can_still_log_
+         * themselves_out` names that self-service limb and caught this when the first version of
+         * these gates omitted the exemption. The permission is required only when the caller is
+         * acting on SOMEONE ELSE.
+         */
+        if (! empty($user)) {
+            $self = auth('deliveryboy')->user();
+            $actingOnSelf = $self && (int) $self->id === (int) $user->id;
+
+            if (! $actingOnSelf) {
+                $driverStore = \App\Models\Store::find($user->store_id);
+
+                if (empty($driverStore) || ! $this->callerMayActInStore(['Edit Deliveryboy'], $driverStore->id)) {
+                    return $this->storePermissionDenied();
+                }
+            }
+        }
+
         if (!empty($user)) {
             return $this->success([
                 'message' => __('User Logout'),
@@ -5658,6 +7955,44 @@ public function changeProfile(Request $request)
         // holder of any valid token DELETED any delivery boy account on the
         // platform. Irreversible.
         $user = $this->resolveManageableDeliveryBoy($request->user_id);
+
+        /*
+         * GAP-251 / P4-F120 — IRREVERSIBLE: deletes a `delivery_boys` row. Measured: an unpermissioned
+         * staff member deleted a driver account and got `{status:1}` "User Deleted
+         * successfully". The sibling `deliveryboysDestroy/{id}` already requires
+         * `Delete Deliveryboy` (closed 2026-11-25); this is the same capability on a second,
+         * ungated door.
+         *
+         * `resolveManageableDeliveryBoy()` above settles TENANCY (it replaced a bare
+         * `DeliveryBoy::find($request->id)` that reached every tenant). It settles nothing about
+         * who INSIDE the store may do this, so every employee could.
+         *
+         * The store comes from the RESOLVED DRIVER, not from request input — the same direction the
+         * review deleter uses (GAP-242), and necessary here because this handler never resolves a
+         * `$store` of its own. A driver with a null `store_id` resolves no store and is refused.
+         *
+         * THE DRIVER'S OWN ROW IS EXEMPT, AND THAT IS NOT A WEAKENING — IT IS THE LIMB THIS HELPER
+         * EXISTS FOR. `resolveManageableDeliveryBoy()` admits a caller acting on THEMSELVES first
+         * (`:5375-5379`, a `DeliveryBoy` on the `deliveryboy` guard), which is how a driver signs
+         * themselves out and maintains their own profile from the driver app. A merchant permission
+         * cannot be held by a `DeliveryBoy` at all, so the limb below would refuse every driver on
+         * their own account. `DeliveryAndOrderApiAuthorizationTest::test_a_driver_can_still_log_
+         * themselves_out` names that self-service limb and caught this when the first version of
+         * these gates omitted the exemption. The permission is required only when the caller is
+         * acting on SOMEONE ELSE.
+         */
+        if (! empty($user)) {
+            $self = auth('deliveryboy')->user();
+            $actingOnSelf = $self && (int) $self->id === (int) $user->id;
+
+            if (! $actingOnSelf) {
+                $driverStore = \App\Models\Store::find($user->store_id);
+
+                if (empty($driverStore) || ! $this->callerMayActInStore(['Delete Deliveryboy'], $driverStore->id)) {
+                    return $this->storePermissionDenied();
+                }
+            }
+        }
 
         if (!empty($user)) {
             $user->delete();
@@ -5698,18 +8033,63 @@ public function changeProfile(Request $request)
         // ASSIGNED DRIVER cancelling, so the assignment is released. A
         // merchant cancelling leaves the assignment alone, exactly as before.
         $order = $this->resolveChangeableOrder($request->order_id);
+
+        /* P4-F037, and this is the money-bearing half: cancelling writes `payment_status =
+           'Unpaid'`, which makes OrderObserver reverse the merchant's wallet credit, and it
+           restores the stock. REFUSED BEFORE THE DELIVERY-BOY LOOKUP BELOW, so a refused caller
+           triggers no further reads. */
+        if ($order && ! $this->callerMayChangeOrderState($order)) {
+            return $this->orderPermissionDenied();
+        }
+
         $user = $order ? $this->resolveManageableDeliveryBoy($request->user_id) : null;
 
         if (!empty($order)) {
             if ($order->delivered_status == '0') {
+                /*
+                 * THE GOODS.  P4-F034, the third door P4-4 did not reach. This one writes
+                 * `delivered_status = 2` DIRECTLY rather than through the engine, so it moves no
+                 * money either -- it simply lost the stock. The `== '0'` test above is its replay
+                 * guard: a second call finds the order already cancelled and is refused.
+                 */
+                $cancelLines = json_decode((string) $order->product_json, true);
+
                 if ($user && $order->deliveryboy_id == $user->id) {
                     $order->deliveryboy_id = null; // Removed quotes around null
                     $order->delivered_status = 2;
                     $order->save();
+                    $this->restoreCancelledOrderStock($order, is_array($cancelLines) ? $cancelLines : []);
+                    /*
+                     * P4-F124 -- THE MONEY, on both branches of this handler.
+                     *
+                     * `orderCancel` writes `delivered_status = 2` directly and, uniquely among the
+                     * doors, writes no `cancel_date` either. It is registered under TWO URIs
+                     * (api/{slug}/order-cancel and api/admin/order-cancel), so this call serves a
+                     * storefront-prefixed route and an admin-prefixed one.
+                     */
+                    app(\App\Services\OrderEntitlementReversal::class)->reverseOrLog(
+                        $order,
+                        \App\Services\OrderEntitlementReversal::REASON_CANCELLED,
+                        'orderCancel'
+                    );
                     return $this->success(['message' => __('Order cancel Successfully.')]);
                 } else {
                     $order->delivered_status = 2;
                     $order->save();
+                    $this->restoreCancelledOrderStock($order, is_array($cancelLines) ? $cancelLines : []);
+                    /*
+                     * P4-F124 -- THE MONEY, on both branches of this handler.
+                     *
+                     * `orderCancel` writes `delivered_status = 2` directly and, uniquely among the
+                     * doors, writes no `cancel_date` either. It is registered under TWO URIs
+                     * (api/{slug}/order-cancel and api/admin/order-cancel), so this call serves a
+                     * storefront-prefixed route and an admin-prefixed one.
+                     */
+                    app(\App\Services\OrderEntitlementReversal::class)->reverseOrLog(
+                        $order,
+                        \App\Services\OrderEntitlementReversal::REASON_CANCELLED,
+                        'orderCancel'
+                    );
                     return $this->success(['message' => __('Order cancel Successfully.')]);
                 }
             } else {
@@ -5726,6 +8106,35 @@ public function changeProfile(Request $request)
         if (empty($store)) {
             return $this->error(['message' => __('Store not found!')]);
         }
+
+        /*
+         * WITHIN-TENANT PERMISSION AXIS [2026-11-25] -- WHO INSIDE THE STORE MAY CREATE A BRAND.
+         *
+         * MEASURED, not inferred: the behavioural route census drove this door with a real bearer token
+         * held by a staff member of the owning store holding NO permission at all, and they created one --
+         * uploading its logo against the OWNER's plan storage quota. The only control was tenancy, and
+         * tenancy admits every employee of the merchant by design -- `creatorId()` resolves a staff row to
+         * their employer.
+         *
+         * THE NAME IS THE WEB TWIN'S OWN, read from `ProductBrandController::store()`, and is seeded by
+         * `Utility.php` so a merchant can really grant it. A permission name invented here would be a
+         * business rule invented by engineering, and one that no row exists for is a permanent 403.
+         *
+         * BELOW the tenancy control, so a foreign tenant keeps the refusal it already gets, and through
+         * `callerMayActInStore()` rather than `isAbleTo()`: its owner limb keeps the store's own owner
+         * admitted (a merchant holds no permission implicitly, and refusing the owner is the regression
+         * this family has already produced), and its `MerchantPermissions` limb answers the platform
+         * operator the wildcard, which `isAbleTo()` alone REFUSES -- there is no super-admin bypass here.
+         *
+         * THE GRANT IS EVALUATED AGAINST THE STORE THE CALLER NAMED, which is the convention every other
+         * gate in this controller follows. This writer stamps the row with the caller's own
+         * `current_store`, which for a merchant with two stores need not be that store; naming the
+         * requested store is the fail-closed direction and matches the sibling doors.
+         */
+        if (! $this->callerMayActInStore(['Create Product Brand'], $store->id)) {
+            return $this->storePermissionDenied();
+        }
+
         $validator = \Validator::make(
             $request->all(),
             [
@@ -5783,6 +8192,30 @@ public function changeProfile(Request $request)
         if (empty($store)) {
             return $this->error(['message' => __('Store not found!')]);
         }
+
+        /*
+         * WITHIN-TENANT PERMISSION AXIS [2026-11-25] -- WHO INSIDE THE STORE MAY REWRITE A BRAND.
+         *
+         * MEASURED, not inferred: the behavioural route census drove this door with a real bearer token
+         * held by a staff member of the owning store holding NO permission at all, and they renamed it;
+         * the write covers `name`, `slug`, `logo` and `status`, and `status` is the column the storefront
+         * filters on. The only control was tenancy, and tenancy admits every employee of the merchant by
+         * design -- `creatorId()` resolves a staff row to their employer.
+         *
+         * THE NAME IS THE WEB TWIN'S OWN, read from `ProductBrandController::update()`, and is seeded by
+         * `Utility.php` so a merchant can really grant it. A permission name invented here would be a
+         * business rule invented by engineering, and one that no row exists for is a permanent 403.
+         *
+         * BELOW the tenancy control, so a foreign tenant keeps the refusal it already gets, and through
+         * `callerMayActInStore()` rather than `isAbleTo()`: its owner limb keeps the store's own owner
+         * admitted (a merchant holds no permission implicitly, and refusing the owner is the regression
+         * this family has already produced), and its `MerchantPermissions` limb answers the platform
+         * operator the wildcard, which `isAbleTo()` alone REFUSES -- there is no super-admin bypass here.
+         */
+        if (! $this->callerMayActInStore(['Edit Product Brand'], $store->id)) {
+            return $this->storePermissionDenied();
+        }
+
         $validator = \Validator::make(
             $request->all(),
             [
@@ -5860,6 +8293,43 @@ public function changeProfile(Request $request)
             return $this->error(['message' => __('Store not found!')]);
         }
 
+        /*
+         * WITHIN-TENANT PERMISSION AXIS [2026-11-25] -- WHO INSIDE THE STORE MAY DESTROY A BRAND.
+         *
+         * MEASURED, not inferred: the behavioural route census drove this door with a real bearer
+         * token held by a staff member of the owning store holding NO permission at all, and the
+         * brand row was destroyed. `product_brands` has no soft delete and this path writes no audit
+         * row. The only control was tenancy, and tenancy admits every employee of the merchant by
+         * design -- `creatorId()` resolves a staff row to their employer.
+         *
+         * AND THE NEIGHBOURING DOORS WERE ALREADY GATED: `AddProductBrand` on `Create Product Brand`,
+         * `UpdateProductBrand` and both status toggles on `Edit Product Brand`. The irreversible
+         * delete was the one brand door with no permission axis.
+         *
+         * THE NAME IS THE WEB TWIN'S OWN, read from `ProductBrandController::destroy()`, and is seeded
+         * by `Utility.php` -- both as a row and onto the global `admin` role every self-registered
+         * merchant holds -- so a merchant can really grant it and no production merchant loses the
+         * door. A permission name invented here would be a business rule invented by engineering, and
+         * one that no row exists for is a permanent 403.
+         *
+         * BELOW the tenancy control, so a foreign tenant keeps the refusal it already gets, and ABOVE
+         * the row lookup, so an unpermitted caller cannot use the not-found branch as an existence
+         * oracle. Through `callerMayActInStore()` rather than `isAbleTo()`: its owner limb keeps the
+         * store's own owner admitted (a merchant holds no permission implicitly, and refusing the
+         * owner is the regression this family has already produced), and its `MerchantPermissions`
+         * limb answers the platform operator the wildcard, which `isAbleTo()` alone REFUSES -- there
+         * is no super-admin bypass here.
+         *
+         * `$store->id` AND NOT `ownedStoreIds()`, although the lookup below is tenant-wide: brands are
+         * stamped with the caller's `current_store` at creation and may legitimately sit in another of
+         * the merchant's own stores, so the LOOKUP must stay wide. The GRANT is still evaluated
+         * against the store the caller named, which is the store `callerMayActInStore()` documents as
+         * the right subject -- a staff member permitted in store A must not act through store B.
+         */
+        if (! $this->callerMayActInStore(['Delete Product Brand'], $store->id)) {
+            return $this->storePermissionDenied();
+        }
+
         $rules = [
             'productbrand_id' => 'required'
         ];
@@ -5890,6 +8360,31 @@ public function changeProfile(Request $request)
         if (empty($store)) {
             return $this->error(['message' => __('Store not found!')]);
         }
+
+        /*
+         * WITHIN-TENANT PERMISSION AXIS [2026-11-25] -- WHO INSIDE THE STORE MAY PUBLISH OR UNPUBLISH A
+         * BRAND.
+         *
+         * MEASURED, not inferred: the behavioural route census drove this door with a real bearer token
+         * held by a staff member of the owning store holding NO permission at all, and the toggle landed:
+         * `product_brands.status` moved. The only control was tenancy, and tenancy admits every employee
+         * of the merchant by design -- `creatorId()` resolves a staff row to their employer.
+         *
+         * THE WEB TWIN OF THIS EXACT TOGGLE IS GATED AND THIS ONE WAS NOT, which is the sharpest fact
+         * about this row: `ProductBrandController::resolveOwnedBrand()` -- the shared guard of the web
+         * status and popular toggles -- requires `Edit Product Brand`, the name its own `edit()` and
+         * `update()` use, and `BrandLabelStatusAuthorizationTest` pins it. Somebody closed one surface.
+         *
+         * BELOW the tenancy control, so a foreign tenant keeps the refusal it already gets, and through
+         * `callerMayActInStore()` rather than `isAbleTo()`: its owner limb keeps the store's own owner
+         * admitted (a merchant holds no permission implicitly, and refusing the owner is the regression
+         * this family has already produced), and its `MerchantPermissions` limb answers the platform
+         * operator the wildcard, which `isAbleTo()` alone REFUSES -- there is no super-admin bypass here.
+         */
+        if (! $this->callerMayActInStore(['Edit Product Brand'], $store->id)) {
+            return $this->storePermissionDenied();
+        }
+
         $rules = [
             'productbrand_id' => 'required'
         ];
@@ -5924,6 +8419,31 @@ public function changeProfile(Request $request)
         if (empty($store)) {
             return $this->error(['message' => __('Store not found!')]);
         }
+
+        /*
+         * WITHIN-TENANT PERMISSION AXIS [2026-11-25] -- WHO INSIDE THE STORE MAY FEATURE OR UNFEATURE A
+         * BRAND.
+         *
+         * MEASURED, not inferred: the behavioural route census drove this door with a real bearer token
+         * held by a staff member of the owning store holding NO permission at all, and the toggle landed:
+         * `product_brands.is_popular` moved. The only control was tenancy, and tenancy admits every
+         * employee of the merchant by design -- `creatorId()` resolves a staff row to their employer.
+         *
+         * THE NAME IS THE WEB TWIN'S OWN, read from `ProductBrandController::resolveOwnedBrand()`, the
+         * shared guard of the web toggles, and is seeded by `Utility.php` so a merchant can really grant
+         * it. A permission name invented here would be a business rule invented by engineering, and one
+         * that no row exists for is a permanent 403.
+         *
+         * BELOW the tenancy control, so a foreign tenant keeps the refusal it already gets, and through
+         * `callerMayActInStore()` rather than `isAbleTo()`: its owner limb keeps the store's own owner
+         * admitted (a merchant holds no permission implicitly, and refusing the owner is the regression
+         * this family has already produced), and its `MerchantPermissions` limb answers the platform
+         * operator the wildcard, which `isAbleTo()` alone REFUSES -- there is no super-admin bypass here.
+         */
+        if (! $this->callerMayActInStore(['Edit Product Brand'], $store->id)) {
+            return $this->storePermissionDenied();
+        }
+
         $rules = [
             'productbrand_id' => 'required'
         ];
@@ -5957,6 +8477,29 @@ public function changeProfile(Request $request)
         if (empty($store)) {
             return $this->error(['message' => __('Store not found!')]);
         }
+
+        /*
+         * WITHIN-TENANT PERMISSION AXIS [2026-11-25] -- WHO INSIDE THE STORE MAY CREATE A PRODUCT LABEL.
+         *
+         * MEASURED, not inferred: the behavioural route census drove this door with a real bearer token
+         * held by a staff member of the owning store holding NO permission at all, and they created one.
+         * The only control was tenancy, and tenancy admits every employee of the merchant by design --
+         * `creatorId()` resolves a staff row to their employer.
+         *
+         * THE NAME IS THE WEB TWIN'S OWN, read from `ProductLabelController::store()`, and is seeded by
+         * `Utility.php` so a merchant can really grant it. A permission name invented here would be a
+         * business rule invented by engineering, and one that no row exists for is a permanent 403.
+         *
+         * BELOW the tenancy control, so a foreign tenant keeps the refusal it already gets, and through
+         * `callerMayActInStore()` rather than `isAbleTo()`: its owner limb keeps the store's own owner
+         * admitted (a merchant holds no permission implicitly, and refusing the owner is the regression
+         * this family has already produced), and its `MerchantPermissions` limb answers the platform
+         * operator the wildcard, which `isAbleTo()` alone REFUSES -- there is no super-admin bypass here.
+         */
+        if (! $this->callerMayActInStore(['Create Product Label'], $store->id)) {
+            return $this->storePermissionDenied();
+        }
+
         $validator = \Validator::make(
             $request->all(),
             [
@@ -5993,6 +8536,33 @@ public function changeProfile(Request $request)
         $store = $this->resolveOwnedStore($request->store_id);
         if (empty($store)) {
             return $this->error(['message' => __('Store not found!')]);
+        }
+
+        /*
+         * WITHIN-TENANT PERMISSION AXIS [2026-11-25] -- WHO INSIDE THE STORE MAY REWRITE A PRODUCT LABEL.
+         *
+         * MEASURED, not inferred: the behavioural route census drove this door with a real bearer token
+         * held by a staff member of the owning store holding NO permission at all, and they renamed it.
+         * The only control was tenancy, and tenancy admits every employee of the merchant by design --
+         * `creatorId()` resolves a staff row to their employer.
+         *
+         * THE NAME IS THE WEB TWIN'S OWN, read from `ProductLabelController::update()`, and is seeded by
+         * `Utility.php` so a merchant can really grant it. A permission name invented here would be a
+         * business rule invented by engineering, and one that no row exists for is a permanent 403.
+         *
+         * BELOW the tenancy control, so a foreign tenant keeps the refusal it already gets, and through
+         * `callerMayActInStore()` rather than `isAbleTo()`: its owner limb keeps the store's own owner
+         * admitted (a merchant holds no permission implicitly, and refusing the owner is the regression
+         * this family has already produced), and its `MerchantPermissions` limb answers the platform
+         * operator the wildcard, which `isAbleTo()` alone REFUSES -- there is no super-admin bypass here.
+         *
+         * A SECOND FINDING ON THIS HANDLER IS NOT CLOSED BY THIS GATE and is left as it was: the write
+         * rewrites `store_id` from the caller's `current_store` unconditionally, so a caller whose current
+         * store differs MOVES the label between two stores of the same tenant. That is a tenancy-shaped
+         * question inside one tenant, not a permission one, and conflating the two would hide it.
+         */
+        if (! $this->callerMayActInStore(['Edit Product Label'], $store->id)) {
+            return $this->storePermissionDenied();
         }
 
         $rules = [
@@ -6038,6 +8608,42 @@ public function changeProfile(Request $request)
         if (empty($store)) {
             return $this->error(['message' => __('Store not found!')]);
         }
+
+        /*
+         * WITHIN-TENANT PERMISSION AXIS [2026-11-25] -- WHO INSIDE THE STORE MAY DESTROY A LABEL.
+         *
+         * MEASURED, not inferred: the behavioural route census drove this door with a real bearer
+         * token held by a staff member of the owning store holding NO permission at all, and the
+         * product-label row was destroyed. `product_labels` has no soft delete and this path writes no
+         * audit row. The only control was tenancy, and tenancy admits every employee of the merchant
+         * by design -- `creatorId()` resolves a staff row to their employer.
+         *
+         * AND THE NEIGHBOURING DOORS WERE ALREADY GATED: `AddProductLable` on `Create Product Label`,
+         * `UpdateProductLable` and the status toggle on `Edit Product Label`. The irreversible delete
+         * was the one label door with no permission axis.
+         *
+         * THE NAME IS THE WEB TWIN'S OWN, read from `ProductLabelController::destroy()`, and is seeded
+         * by `Utility.php` -- both as a row and onto the global `admin` role every self-registered
+         * merchant holds -- so a merchant can really grant it and no production merchant loses the
+         * door. A permission name invented here would be a business rule invented by engineering, and
+         * one that no row exists for is a permanent 403.
+         *
+         * BELOW the tenancy control, so a foreign tenant keeps the refusal it already gets, and ABOVE
+         * the row lookup, so an unpermitted caller cannot use the not-found branch as an existence
+         * oracle. Through `callerMayActInStore()` rather than `isAbleTo()`: its owner limb keeps the
+         * store's own owner admitted (a merchant holds no permission implicitly, and refusing the
+         * owner is the regression this family has already produced), and its `MerchantPermissions`
+         * limb answers the platform operator the wildcard, which `isAbleTo()` alone REFUSES -- there
+         * is no super-admin bypass here.
+         *
+         * `$store->id` AND NOT `ownedStoreIds()`, for the reason spelled out on `DeleteProductBrand`:
+         * the lookup stays tenant-wide because labels are stamped with `getCurrentStore()`, while the
+         * grant is evaluated against the store the caller named.
+         */
+        if (! $this->callerMayActInStore(['Delete Product Label'], $store->id)) {
+            return $this->storePermissionDenied();
+        }
+
         $rules = [
             'lable_id' => 'required'
         ];
@@ -6068,6 +8674,31 @@ public function changeProfile(Request $request)
         if (empty($store)) {
             return $this->error(['message' => __('Store not found!')]);
         }
+
+        /*
+         * WITHIN-TENANT PERMISSION AXIS [2026-11-25] -- WHO INSIDE THE STORE MAY PUBLISH OR UNPUBLISH A
+         * PRODUCT LABEL.
+         *
+         * MEASURED, not inferred: the behavioural route census drove this door with a real bearer token
+         * held by a staff member of the owning store holding NO permission at all, and the toggle landed:
+         * `product_labels.status` moved. The only control was tenancy, and tenancy admits every employee
+         * of the merchant by design -- `creatorId()` resolves a staff row to their employer.
+         *
+         * THE NAME IS THE WEB TWIN'S OWN, read from `ProductLabelController::changeStatus()`, the web twin
+         * of this exact toggle, and is seeded by `Utility.php` so a merchant can really grant it. A
+         * permission name invented here would be a business rule invented by engineering, and one that no
+         * row exists for is a permanent 403.
+         *
+         * BELOW the tenancy control, so a foreign tenant keeps the refusal it already gets, and through
+         * `callerMayActInStore()` rather than `isAbleTo()`: its owner limb keeps the store's own owner
+         * admitted (a merchant holds no permission implicitly, and refusing the owner is the regression
+         * this family has already produced), and its `MerchantPermissions` limb answers the platform
+         * operator the wildcard, which `isAbleTo()` alone REFUSES -- there is no super-admin bypass here.
+         */
+        if (! $this->callerMayActInStore(['Edit Product Label'], $store->id)) {
+            return $this->storePermissionDenied();
+        }
+
         $rules = [
             'lable_id' => 'required'
         ];
@@ -6096,6 +8727,74 @@ public function changeProfile(Request $request)
         }
     }
 
+
+/**
+ * GAP-156. THE TWO CUSTOMER LEDGER FIGURES AS THE ADMIN APP RECEIVES THEM.
+ *
+ * PHASE-05-METRIC-DEFINITIONS.md §15 defines both. They are deliberately NOT one number and
+ * never collapsed into one here: collected is the history of money handed over, including
+ * amounts later cancelled or refunded; retained is what is left after completed reversals.
+ *
+ * A NEW KEY RATHER THAN A REPOINTED ONE. `total_spend` and `orders` keep their shipped meaning
+ * and their shipped values. The alternative -- quietly changing what `total_spend` returns --
+ * would have altered a figure already on merchants' phones with nothing in the payload to say
+ * it had changed, which is the mislabelling this whole slice exists to stop.
+ *
+ * ONE DIVERGENCE IS LEFT OPEN AND IS FLAGGED IN THE PAYLOAD RATHER THAN DECIDED HERE. This
+ * endpoint's `orders`/`total_spend`/`aov` attribute orders by `customer_id` ALONE, while the
+ * web's `Customer::ownStoreOrders()` -- which these ledger figures follow, so that the figure
+ * and the `Total Spend` beside it cover one order set -- falls back to matching unattributed
+ * orders on the billing e-mail for a customer who has none of their own. So for such a customer
+ * this endpoint can report `orders: 0` beside a non-zero collected figure. That is a real
+ * product question (which rule is right), not a correctness one, so `attribution` states which
+ * rule produced the figure instead of a guess being made on the owner's behalf.
+ *
+ * NOT AN AUTHORIZATION BOUNDARY. The caller's right to see this customer is established before
+ * this is reached -- `resolveOwnedStore()` on the named store, and a customer query scoped to
+ * it. This formats figures for a customer already cleared; it clears nobody.
+ *
+ * @param  null|array{collected: \App\Support\Metrics\MetricResult, retained: \App\Support\Metrics\MetricResult, attribution: string}  $figures
+ * @return array<string, mixed>
+ */
+private static function customerLedgerPayload(?array $figures, int $storeId): array
+{
+    if ($figures === null) {
+        /* The resolver returned no entry for this customer. Not zero -- unknown. Saying
+           "available: false" is the only honest answer, and the app must not print 0.00. */
+        return [
+            'available' => false,
+            'payments_collected' => null,
+            'net_retained' => null,
+            // THE SAME KEY SET AS THE POPULATED BRANCH. The first version omitted `period`, so a
+            // client written against one shape met the other. The branch is unreachable from
+            // either call site today -- `forCustomers()` writes an entry for every id it is given
+            // and `forCustomer()` never returns null -- which is exactly why a divergence in it
+            // would go unnoticed until the day it stops being unreachable.
+            'period' => __('all time'),
+            'attribution' => 'unresolvable',
+            'payments_collected_note' => __('This figure could not be read.'),
+            'net_retained_note' => __('This figure could not be read.'),
+            'order_value_note' => \App\Support\Customers\CustomerMoneyTiles::spendHint(),
+        ];
+    }
+
+    $tiles = \App\Support\Customers\CustomerMoneyTiles::fromFigures($figures, $storeId);
+
+    return [
+        // `false` whenever EITHER figure had to be withheld -- a client showing one and hiding
+        // the other would invite the two to be read as a pair when only half is known.
+        'available' => $tiles['collected']['value'] !== null && $tiles['retained']['value'] !== null,
+        'payments_collected' => $tiles['collected']['value'],
+        'net_retained' => $tiles['retained']['value'],
+        'period' => $tiles['collected']['period'],
+        'attribution' => $tiles['attribution'],
+        'payments_collected_note' => $tiles['collected']['hint'],
+        'net_retained_note' => $tiles['retained']['hint'],
+        // So the app can caveat the `total_spend` key it already shows, without having to know
+        // why that figure is not money.
+        'order_value_note' => $tiles['spend_hint'],
+    ];
+}
 
 public function CustomerList(Request $request)
 {
@@ -6136,12 +8835,57 @@ public function CustomerList(Request $request)
             ], 403);
         }
 
+
+        /*
+         * GAP-142 / P4-F113 (READ HALF) — THE PERMISSION LIMB, BELOW THE TENANCY GATE.
+         *
+         * `resolveOwnedStore()` above already refuses a store this caller does not own, so this is
+         * not a tenancy fix: it is that EVERY MEMBER OF THE STORE read the whole customer book -- every name, mobile, e-mail,
+         * order count, TOTAL SPEND, the ledger block and the default postal address, paginated in
+         * one call -- whatever they were
+         * granted.
+         *
+         * `Manage Customer` ALONE, NOT the `Show Customer` pair, AND THAT IS A CORRECTION. The
+         * first version admitted either name on the argument that the web admits either "on a
+         * customer READ". Measured, that is true of the web's DETAIL screen (`CustomerController::
+         * show():335`, gated `:339-341`: operator OR `Show Customer`) and FALSE of its LIST, which
+         * requires `Manage Customer` only (`index():312`, gated `:314`). And the difference is not
+         * cosmetic: the web puts the MONEY COLUMNS on the list behind that name
+         * (`CustomerDataTable:296-297`, `Payments Collected` / `Net Retained`), while the
+         * `Show Customer` detail screen is handed `compact('orders')` and shows none. This payload
+         * carries `total_spend`, `aov`, the whole `ledger` block and the default postal address, so
+         * admitting `Show Customer` here would hand a deliberately-restricted staff member money
+         * the web withholds from them. Found by the independent review of this slice.
+         *
+         * BELOW the tenancy gate, not above it: a caller from another tenant must keep getting the
+         * STORE refusal they get today, which shipped suites assert. 403 through
+         * `storePermissionDenied()` -- never 401 (the shipped app force-clears its session on one).
+         */
+        if (! $this->callerMayActInStore(['Manage Customer'], $store->id)) {
+            return $this->storePermissionDenied();
+        }
+
         $query = \App\Models\Customer::where('store_id', $storeId);
 
         $customers = $query->orderBy('created_at', 'desc')
             ->paginate($request->per_page ?? 10);
 
-        $customersData = $customers->map(function ($customer) use ($storeId) {
+        /*
+         * GAP-156. THE TWO LEDGER FIGURES FOR THE WHOLE PAGE IN ONE GROUPED QUERY, resolved
+         * before the map rather than inside it. `CustomerMoneyFigures::forCustomers()` exists for
+         * exactly this shape; the merchant customer LIST cannot use it, because a DataTable row
+         * callback never sees its own page, and that is the only reason these two surfaces
+         * resolve differently. The DEFINITION is the same object in both, so the figures cannot
+         * drift.
+         *
+         * `$customers` is already scoped to `$storeId`, which `resolveOwnedStore()` above has
+         * authorised. `CustomerMoneyFigures` scopes again, to each customer's OWN `store_id`;
+         * that is not redundant belt-and-braces but the rule the class states -- the viewer's
+         * store is never the tenant it reads.
+         */
+        $ledgerFigures = \App\Support\Customers\CustomerMoneyFigures::forCustomers($customers);
+
+        $customersData = $customers->map(function ($customer) use ($storeId, $ledgerFigures) {
             $ordersCount = \App\Models\Order::where('customer_id', $customer->id)
                 ->where('store_id', $storeId)
                 ->count();
@@ -6197,8 +8941,36 @@ public function CustomerList(Request $request)
                     ? \Carbon\Carbon::parse($customer->regiester_date)->format('F d, Y')
                     : null,
                 'orders' => $ordersCount,
+                /*
+                 * GAP-156. `total_spend` IS UNCHANGED, DELIBERATELY, AND IT IS NOT A MONEY
+                 * FIGURE. It sums `orders.final_price` with no payment predicate: cancelled,
+                 * refunded and never-paid orders all count in full. The shipped Flutter app reads
+                 * this key and labels it as spend, so repointing it at the ledger would change,
+                 * silently, a number already on merchants' screens -- the exact mislabelling the
+                 * owner's instruction forbids, committed from the other direction. The two keys
+                 * below are the money question, each named for what it is.
+                 */
                 'total_spend' => number_format($totalSpend, 2),
                 'aov' => number_format($aov, 2),
+                /*
+                 * `$customer->store_id`, NOT `$storeId`, AND THE DIFFERENCE IS UNOBSERVABLE HERE
+                 * -- recorded as such rather than chased. The query above is
+                 * `Customer::where('store_id', $storeId)`, so every row's own store IS the named
+                 * one and a mutation swapping them survives. No fixture can separate the two
+                 * without breaking the scoping that
+                 * `test_the_list_never_carries_another_tenants_customer` pins, so the two
+                 * properties are entailed rather than independently testable.
+                 *
+                 * It reads the customer's own store anyway, because that is the rule
+                 * `CustomerMoneyFigures` states and this value labels a CURRENCY: if the list
+                 * query is ever widened, the figures would still be read per customer while the
+                 * label silently followed the request. A correct amount under the wrong currency
+                 * is the failure this slice exists to fix.
+                 */
+                'ledger' => self::customerLedgerPayload(
+                    $ledgerFigures[(int) $customer->id] ?? null,
+                    (int) ($customer->store_id ?? $storeId),
+                ),
                 'status' => (int) ($customer->status ?? 1),
                 'status_text' => ($customer->status ?? 1) == 1 ? 'Active' : 'Inactive',
                 'address' => $address,
@@ -6278,6 +9050,59 @@ public function destroy(Request $request, $id = null)
             ], 403);
         }
 
+        /*
+         * GAP-142 / P4-F113 (write half). THE PERMISSION AXIS, AND THE ASYMMETRY IT CLOSES.
+         *
+         * `resolveOwnedStore()` above settles TENANCY and the customer lookup below carries a
+         * `store_id` predicate. Neither asks who INSIDE the store may act, so `$targetCustomer
+         * ->delete()` ran for any authenticated member of the tenant holding nothing at all --
+         * against `customers`, the highest-value PII table that is not storefront-public.
+         *
+         * **THE CREATE SIDE OF THIS SAME RESOURCE WAS ALREADY GATED.** `addCustomer()` checks
+         * `MerchantDashboardAbilities::PERMISSION_CUSTOMERS` through `MerchantPermissions`, with its
+         * own pinned suite. So until this line one staff member could DELETE a customer they could
+         * not CREATE. Measured before the fix, one principal driving both halves: create answered
+         * 403, delete answered 200.
+         *
+         * THE SAME CONSTANT AS THE CREATE SIDE, not the literal, so the two halves of one resource
+         * cannot drift apart. It resolves to `Manage Customer`, which is also what the web twin
+         * `CustomerController::destroy()` (`:289`) names. `Show Customer` is deliberately NOT
+         * accepted: it is a READ right, neither the web delete nor the API create accepts it, and
+         * accepting it would let a read-only grant destroy PII.
+         *
+         * THE ENVELOPE IS THE CREATE SIDE'S, NOT `storePermissionDenied()`'s, and that is
+         * deliberate. This handler speaks `{status: 0, message: 'fail', data: {message}}` with real
+         * HTTP codes throughout, and the ownership refusal immediately above is already a 403 in
+         * exactly that shape. Matching it keeps one envelope per route for the shipped app, and
+         * makes "I do not own that store" indistinguishable from "I lack the right" -- no new
+         * existence oracle, which is the property `addCustomer` was explicitly repaired for.
+         *
+         * 403 AND NEVER 401: the shipped Flutter app force-clears its session on any 401.
+         *
+         * PLACED BELOW THE OWNERSHIP 403 AND ABOVE THE CUSTOMER LOOKUP, so an unpermitted caller
+         * cannot use the 404 branch to probe which customer ids exist inside the store.
+         *
+         * ONE ASYMMETRY REMAINS AND IS RECORDED RATHER THAN HIDDEN: this gate has the owner limb
+         * (`callerMayActInStore()`) and the create side does not, so a store owner holding no role
+         * at all can now delete a customer they could not create. The limb stays because refusing a
+         * store's own owner is the regression this family has already produced once, and because
+         * there is no security gain -- the owner grants the permissions in their own tenant. In
+         * production it is moot: `Utility.php` grants `Manage Customer` to the shared global `admin`
+         * role that every self-registered merchant holds. Both owner shapes are asserted by
+         * `AdminApiCustomerDeletePermissionTest`, so neither reading is left to inference, and
+         * widening `addCustomer` instead would change a handler with its own pinned behaviour.
+         */
+        if (! $this->callerMayActInStore(
+            [\App\Support\MerchantDashboardAbilities::PERMISSION_CUSTOMERS],
+            $store->id
+        )) {
+            return response()->json([
+                'status' => 0,
+                'message' => 'fail',
+                'data' => ['message' => 'You do not have permission to delete customers from this store.']
+            ], 403);
+        }
+
         $targetCustomer = \App\Models\Customer::where('id', $customerId)
             ->where('store_id', $storeId)
             ->first();
@@ -6322,8 +9147,8 @@ public function createOrderViaApi(Request $request)
         'store_id' => 'required|integer|exists:stores,id'
     ])->validate();
 
-$currentCurrencyCode = \App\Models\Utility::GetValueByName('defult_currancy', $storeId) ?? 'USD';
-$currentCurrencySymbol = \App\Models\Utility::GetValueByName('defult_currancy_symbol', $storeId) ?? '$';
+$currentCurrencyCode = \App\Support\Money\OrderCurrencyStamp::codeFor($storeId);          // P5-R14: the one resolver, so the admin app's order
+$currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($storeId);      // and the storefront's record one store's currency alike
 
 
     $validated = $request->validate([
@@ -6348,6 +9173,53 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('defult_currancy_sy
         'postcode' => 'nullable|string|max:20',
         'additional_note' => 'nullable|string',
     ]);
+
+    /*
+     * P4-F126 -- AN UNCOLLECTED COD PARCEL MAY NOT BE ASSERTED AS ALREADY PAID.
+     * =============================================================================================
+     *
+     * This door takes `payment_type` and `payment_status` from the caller and writes them verbatim,
+     * and it never consults `PaymentVerificationService`. So `cod` + `Paid` was accepted, and
+     * `OrderObserver::created()` then credited the merchant's wallet AT CREATION -- for a parcel
+     * that has not left the building and cash nobody has handled.
+     *
+     * That is the literal condition owner decision D-06 forbids, and the STOREFRONT already obeys
+     * it: `resolveOrderPaymentStatus()`'s first branch returns `Pending` unconditionally for COD.
+     * The gap was never the policy; it was that this door never asked.
+     *
+     * NO NEW VOCABULARY IS INVENTED, because the counter sale is already sayable. `POS` exists, is
+     * already written as a literal `Paid` by the POS door, and is already in
+     * `OFFLINE_PAYMENT_TYPES` -- the set whose own comment reads "settles off-platform by
+     * arrangement, so record Paid at once". A merchant who took cash across a counter records a POS
+     * sale; a merchant dispatching a parcel for collection records COD, and COD is Pending until
+     * somebody collects. That is the owner's "distinguish them using an explicit supported payment
+     * type", satisfied with zero schema change.
+     *
+     * AND THE EVIDENCE STORE ALREADY EXISTS AND CANNOT YET BE FILLED. `CodCollectionService`
+     * enforces exactly the four fields the owner named -- collector type, collector id, a strictly
+     * positive amount, a timestamp -- and refuses a partial collection. It stores nothing because
+     * `cod_collection_events` is declared by no migration, so `codMayBeSettled()` cannot return
+     * true in shipped code. Creating that table is a production migration and is not authorised
+     * here, so COD settles through no door at all today. Recorded, not worked around.
+     *
+     * CREATION-TIME ONLY. Existing `cod` + `Paid` rows are untouched: reclassifying them would move
+     * real money through the observer, which is what the withdrawn COD trigger's own note warned
+     * about.
+     *
+     * THE REFUSAL IS 422 AND NEVER 401 -- the shipped app force-clears its session on any 401.
+     */
+    if (app(\App\Services\PaymentVerificationService::class)
+            ->isCashOnDelivery($validated['payment_type'] ?? null)
+        && strcasecmp(trim((string) ($validated['payment_status'] ?? '')), 'Paid') === 0) {
+
+        return response()->json([
+            'success' => false,
+            'message' => __('A cash-on-delivery order cannot be created as already paid. Record it as Unpaid; it becomes Paid when collection is verified. For an over-the-counter cash sale, use the POS payment type.'),
+            'errors' => [
+                'payment_status' => [__('Cash on delivery cannot be marked Paid before collection is verified.')],
+            ],
+        ], 422);
+    }
 
     \DB::beginTransaction();
 
@@ -6958,6 +9830,33 @@ public function getStoreOwnerInfo(Request $request)
             return response()->json(['status' => 'error', 'message' => 'Permission denied.', 'data' => null], 403);
         }
 
+        /*
+         * WITHIN-TENANT PERMISSION AXIS [2026-11-25] -- WHO INSIDE THE STORE MAY READ THE STORE
+         * AND OWNER PROFILE.
+         *
+         * MEASURED: an unpermissioned staff member of the owning store was served the store
+         * OWNER's `users.email`. That is the address the password-reset flow sends to, so this is
+         * the first half of an account-takeover chain rather than a directory listing; their name,
+         * their mobile, the store address block and the store's currency settings come with it.
+         * The control above settles tenancy only -- this handler's own note records closing the
+         * CROSS-TENANT hole and says nothing about the intra-tenant one.
+         *
+         * THE TWIN IS THE SETTINGS SCREEN, which is where the web reads these same fields:
+         * `SettingController::settingForm()` renders every settings tab -- the `brand_setting` tab
+         * is the store name, e-mail and address block -- behind `StoreSettingsAccess::permits()`,
+         * and `BusinessSettings()`, which WRITES them, is behind the same predicate. The API
+         * sibling that writes them, `updateStoreOwnerInfo`, keeps its own owner-identity rule
+         * (P1-SEC-18); this is the read.
+         *
+         * `permits()` IS OPERATOR-FIRST, THEN THE TENANT OWNER, THEN `Manage Setting`, so the
+         * platform operator and the store's own owner are both still admitted. Placed below the
+         * tenancy refusal, so an unowned store id and an absent one still answer identically and
+         * this door is still not a store-id oracle.
+         */
+        if ($refusal = $this->refuseUnlessMayAdministerStoreSettings()) {
+            return $refusal;
+        }
+
         $storeId = $store->id;
 
         $owner = \App\Models\User::find($store->created_by);
@@ -7097,6 +9996,25 @@ private function extractLinksAndGuessIcons($rawString)
     return $links;
 }
 
+/**
+ * P1-SEC-73. The stored name of the store owner's invoice logo and store image (`updateStoreOwnerInfo`, a call the shipped app makes).
+ *
+ * This handler never went through the platform uploader: it validated the BYTES (`image|mimes:jpeg,png,jpg,gif,svg`) and `move()`d the file
+ * under `time() . '_' . basename(<client name>)`, so PNG bytes named `page.html`, `a.pht` or `shell.php.png` were stored under exactly
+ * that name in `public/uploads/<store>/` -- the name is what a web server acts on. The base is now the client's name reduced to letters,
+ * digits, `_` and `-`, and the extension is the one the BYTES decide (`jpg`, `png`, `gif` or `svg`, which is all the rule above admits).
+ */
+private function ownerImageName(\Illuminate\Http\UploadedFile $file): string
+{
+    $base = trim((string) preg_replace('/[^A-Za-z0-9_-]+/', '_', pathinfo(basename($file->getClientOriginalName()), PATHINFO_FILENAME)), '_');
+    $extension = $file->guessExtension();
+
+    // the validation rule admits nothing else: a name is never built from anything the bytes did not decide
+    abort_unless(in_array($extension, ['jpg', 'png', 'gif', 'svg'], true), 422, 'The image type is not accepted.');
+
+    return time() . '_' . ($base !== '' ? $base : 'image') . '.' . $extension;
+}
+
 private function getDefaultIcon($platform)
 {
     $icons = [
@@ -7189,6 +10107,39 @@ private function buildStoreUrlLikeWeb($store, $settings)
             'message' => 'fail',
             'data' => ['message' => 'You do not have permission to access this store.']
         ], 403);
+    }
+
+    /*
+     * GAP-142 / P4-F111 — THE PERMISSION LIMB, AND A MEASUREMENT THAT HAD TO BE STATED HERE.
+     *
+     * This handler serves `products.cost_price` -- the merchant's margin, the most commercially
+     * sensitive column in the catalogue -- to every member of the store, whatever they held.
+     * `resolveOwnedStore()` above covers tenancy; this covers the right.
+     *
+     * `Manage Products` MATCHES THE WEB (`ProductController:1514`) AND IS SEEDED, so this is an
+     * ordinary grantable control that a merchant can delegate.
+     *
+     * AN EARLIER VERSION OF THIS COMMENT CLAIMED THE OPPOSITE -- that the whole core product
+     * permission family is "seeded nowhere in this repository" -- and raised a gap row for it. That
+     * was WRONG, and the cause is worth more than the correction: the measuring script extracted
+     * quoted strings with a SINGLE-QUOTE-ONLY pattern, while `app/Models/Utility.php` writes
+     * `"Manage Products"` in DOUBLE quotes -- at `:2941` in `$arrPermissions` (rows created at
+     * `:3156-3163`) and at `:3271` in `$companyNewPermission` (granted to the global `admin` role
+     * every merchant holds, at `:3377-3378`). `"Create Product"` and `"Edit Products"` are there the same way. A single-quoted
+     * search finds `'Manage Customer'` and misses all three, which is exactly the reading that
+     * produced the false claim. `AdminApiPermissionExposureTest:566-577` already measured the truth
+     * by running `Utility::addNewData()` and asserting `hasPermission('Manage Products')`, and
+     * `DashboardPermissionNamesTest:162` says the seeded name is the plural in its own failure
+     * message. Caught by the independent review of this slice; the gap row was withdrawn.
+     *
+     * The gate's correctness never depended on that question -- `callerMayActInStore()` tries the
+     * STORE-OWNER limb first and then `MerchantPermissions::allowsAny()`, which answers `WILDCARD`
+     * for the platform operator, so the owner and the operator pass regardless. But the ARGUMENT
+     * was weaker than the truth: staff really can be granted this name, on the web and here, so
+     * this is a delegable right rather than one carried only by the owner and operator limbs.
+     */
+    if (! $this->callerMayActInStore(['Manage Products'], $store->id)) {
+        return $this->storePermissionDenied();
     }
 
     $rules = [
@@ -7377,6 +10328,18 @@ public function Top_orders(Request $request)
                     'created_by'       => $user->id,
                 ]);
 
+                /*
+                 * P4-F032 -- THE WALLET. This is the second of the two doors that created a store
+                 * without one; `Auth\RegisteredUserController::store` was the other, and
+                 * `StoreController` has always provisioned here.
+                 *
+                 * Without it `OrderFinancialService::createForOrder()` throws into
+                 * `OrderObserver::created()`'s catch for every order this store ever takes: the
+                 * order commits, no `store_order_financials` row is written, and the merchant's
+                 * credit is lost permanently with nothing to revisit it.
+                 */
+                app(\App\Services\StoreWalletProvisioning::class)->ensure((int) $store->id);
+
                 if (function_exists('defaultSetting')) {
                     defaultSetting($store->id, 'admin', $user);
                 }
@@ -7480,24 +10443,36 @@ public function indexAllPlan(Request $request)
                 'duration_text' => Plan::getDurationsArr()[$currentPlan->duration] ?? 'Month',
                 'price_display' => ($settings['CURRENCY'] ?? '$') . $currentPlan->price . ' / ' . (Plan::getDurationsArr()[$currentPlan->duration] ?? 'Month'),
 
+                /*
+                 * `> 0` AND NOT `== -1`, because -1 was not the only limit without a denominator.
+                 * `plans.max_products`, `max_stores` and `max_users` are each `->default(0)`, so a
+                 * plan whose limit was never filled in divided by zero here -- and
+                 * `DivisionByZeroError` is an `Error`, which the `catch (\Exception)` around this
+                 * whole handler cannot see, so it was an HTTP 500 on the app's current-plan screen
+                 * rather than a handled failure. `0` is the answer this expression already gave for
+                 * an unlimited plan, where a percentage is equally meaningless; `max` and `used` sit
+                 * beside it and say the real state.
+                 * AdminApiCurrentPlanZeroLimitTest holds it, and records which half of the report
+                 * that found it was refuted.
+                 */
                 'limits' => [
                     'products' => [
                         'max' => $maxProducts == -1 ? 'Unlimited' : $maxProducts,
                         'used' => $usedProducts,
                         'remaining' => $remainingProducts == -1 ? 'Unlimited' : $remainingProducts,
-                        'percentage' => $maxProducts == -1 ? 0 : round(($usedProducts / $maxProducts) * 100, 2),
+                        'percentage' => $maxProducts > 0 ? round(($usedProducts / $maxProducts) * 100, 2) : 0,
                     ],
                     'stores' => [
                         'max' => $maxStores == -1 ? 'Unlimited' : $maxStores,
                         'used' => $usedStores,
                         'remaining' => $remainingStores == -1 ? 'Unlimited' : $remainingStores,
-                        'percentage' => $maxStores == -1 ? 0 : round(($usedStores / $maxStores) * 100, 2),
+                        'percentage' => $maxStores > 0 ? round(($usedStores / $maxStores) * 100, 2) : 0,
                     ],
                     'users' => [
                         'max' => $maxUsers == -1 ? 'Unlimited' : $maxUsers,
                         'used' => $usedUsers,
                         'remaining' => $remainingUsers == -1 ? 'Unlimited' : $remainingUsers,
-                        'percentage' => $maxUsers == -1 ? 0 : round(($usedUsers / $maxUsers) * 100, 2),
+                        'percentage' => $maxUsers > 0 ? round(($usedUsers / $maxUsers) * 100, 2) : 0,
                     ],
                 ],
 
@@ -7599,7 +10574,40 @@ public function getCurrencyRatesApi(Request $request)
             ->orderBy('currency_code')
             ->get();
 
-        if ($currencyRates->isEmpty()) {
+        /*
+         * WITHIN-TENANT PERMISSION AXIS [2026-11-25] -- THE WRITE SIDE OF A GET, SAID OUT LOUD.
+         * =========================================================================================
+         *
+         * THIS IS A READ ENDPOINT THAT WRITES. The branch below SEEDS THIRTEEN ROWS into a money
+         * table -- USD, EUR, SYP, LBP, IQD, EGP, JOD, SAR, AED, KWD, QAR, BHD, OMR, each
+         * `rate_per_usd = 1` and `is_active = 1`, stamped `created_by` = the caller. `rate_per_usd`
+         * is the divisor every displayed price is converted through, so before this gate a GET by a
+         * principal holding nothing ESTABLISHED the store's FX table, with the Syrian pound at
+         * parity with the dollar. Measured by the behavioural route census with a real bearer token
+         * held by a staff member of the owning store holding no permission at all.
+         *
+         * THE SAME PREDICATE ITS OWN WRITE TWINS USE: `updateCurrencyRateApi` and
+         * `toggleCurrencyStatusApi` in this file, and the web `CurrencyRateController::update()`, are
+         * all `StoreSettingsAccess::permits()` (operator first, then the tenant owner, then
+         * `Manage Setting`). Establishing the table is the same kind of decision as changing a rate
+         * in it, so it asks the same question.
+         *
+         * `permits()` AS A BOOLEAN RATHER THAN `refuseUnlessMayAdministerStoreSettings()`, BECAUSE
+         * THE READ IS DELIBERATELY NOT REFUSED. The web twin of this read,
+         * `CurrencyRateController::index()` (`routes/web.php:201`), carries `auth` and NO permission
+         * at all, so a 403 here would make the API narrower than a screen the merchant's staff can
+         * already open -- on a path the shipped Flutter app calls uncommented. Withdrawing a live
+         * capability is a separate product decision that must not ride on a security fix, and the
+         * payload discloses nothing the storefront does not already show a shopper (rate, symbol,
+         * store name). So an unpermissioned caller reads the table exactly as it stands and
+         * establishes nothing; for every store created through the product the rows already exist
+         * (`StoreController:211` and `:367` seed the same thirteen at creation), which is the state a
+         * real caller meets. Both halves are pinned by
+         * `AdminApiCatalogueDeletePermissionTest::test_get_currency_rates_*`.
+         *
+         * BELOW the tenancy refusal above, so a foreign tenant keeps the answer it already gets.
+         */
+        if ($currencyRates->isEmpty() && \App\Services\StoreSettingsAccess::permits($user)) {
             $defaultCurrencies = [
                 ['USD', 'US Dollar', '$', 1],
                 ['EUR', 'Euro', '€', 1],
@@ -7882,6 +10890,33 @@ public function updateStoreLanguage(Request $request)
             ], 403);
         }
 
+        /*
+         * WITHIN-TENANT PERMISSION AXIS [2026-11-25] -- WHO INSIDE THE STORE MAY SWITCH THE
+         * STOREFRONT'S LANGUAGE.
+         *
+         * MEASURED: an unpermissioned staff member of the owning store wrote
+         * `stores.default_language`, which decides what every shopper reads -- while every OTHER
+         * settings door in this controller (`stripe-payment`, `testmail`, `updateCurrencyApi`,
+         * `toggle-currency-status`, `update-currency-rate`) goes through
+         * `refuseUnlessMayAdministerStoreSettings()`.
+         *
+         * `permitsStoreScreen()` AND NOT `permits()`, because that is the WIDER of the two web
+         * twins and a gate must not refuse somebody a web screen admits. Two web handlers write
+         * this same column: `SettingController::SystemSettings()` / `BusinessSettings()`, behind
+         * `StoreSettingsAccess::permits()` (operator, tenant owner, `Manage Setting`), and
+         * `AppSettingController::ThemeSettings()` -- the Store Setting screen -- behind
+         * `permitsStoreScreen()`, which is that same predicate OR `Manage Store Setting`. A staff
+         * member holding only `Manage Store Setting` may change the language on the web, so they
+         * keep it here.
+         *
+         * BELOW the tenancy refusal above, so a foreign tenant's answer is unchanged. 403 through
+         * `storePermissionDenied()`, the shape this controller uses for a permission refusal;
+         * never 401, which force-logs-out the shipped app.
+         */
+        if (! \App\Services\StoreSettingsAccess::permitsStoreScreen($user)) {
+            return $this->storePermissionDenied();
+        }
+
         $validator = \Validator::make($request->all(), [
             'default_language' => 'required|string',
         ]);
@@ -8060,8 +11095,34 @@ public function updateCurrencyApi(Request $request)
             ]);
 
 
-            $currencyName = strtoupper(trim($validated['defult_currancy']));
-        $currencySymbol = trim($validated['defult_currancy_symbol']);
+        /*
+         * FIN-CUR -- THE SAME RULES THE WEB CURRENCY SCREEN HAS CARRIED ALL ALONG.
+         *
+         * This handler used to write five `settings` rows from the request and answer 200. It did
+         * not refuse the platform operator (F206), did not require an active `currency_rates` row,
+         * did not check the rate was usable (P1-SEC-80 round 4), took the SYMBOL from the caller
+         * instead of from that row (also P1-SEC-80 round 4), and -- the defect this was opened for
+         * -- did not CONVERT anything. A store that switched currency through the app kept every
+         * product price and every wallet balance at the old currency while every label said the
+         * new one, and the wallet's own `currency_code` still named the old one.
+         *
+         * `defult_currancy_symbol` stays REQUIRED in the validator above so the shipped app's
+         * request shape still validates, and is then IGNORED: the symbol that is stored is the
+         * one on the store's own rate row. The response returns that symbol, so a client that
+         * echoes the response shows the authoritative value.
+         */
+        $decision = \App\Services\StoreCurrencyChange::prepare($adminUser, (int) $storeId, $validated['defult_currancy']);
+
+        if (! $decision['ok']) {
+            return response()->json([
+                'status' => 0,
+                'message' => 'fail',
+                'data' => ['message' => $decision['message']],
+            ], $decision['reason'] === \App\Services\StoreCurrencyChange::REFUSED_OPERATOR ? 403 : 422);
+        }
+
+        $currencyName = $decision['currency'];
+        $currencySymbol = $decision['symbol'];
         $position = $validated['site_currency_symbol_position'] ?? 'pre';
 
         $settingsToUpdate = [
@@ -8072,22 +11133,31 @@ public function updateCurrencyApi(Request $request)
             'site_currency_symbol_position' => $position,
         ];
 
+        /*
+         * ONE TRANSACTION over the conversion AND the label, so a failure cannot leave converted
+         * prices under the old currency's name or the new name over unconverted amounts. The
+         * conversion runs first, as it does on the web screen, and only when the currency really
+         * changes.
+         */
+        \Illuminate\Support\Facades\DB::transaction(function () use ($decision, $storeId, $settingsToUpdate, $adminUser) {
+            \App\Services\StoreCurrencyChange::apply((int) $storeId, $decision['from'], $decision['currency']);
 
-        $settingQuery = \App\Models\Setting::query();
-        foreach ($settingsToUpdate as $key => $data) {
-            (clone $settingQuery)->updateOrCreate(
-                [
-                    'name' => $key,
-                    'store_id' => $storeId
-                ],
-                [
-                    'value' => $data,
-                    'name' => $key,
-                    'store_id' => $storeId,
-                    'created_by' => $adminUser->id,
-                ]
-            );
-        }
+            $settingQuery = \App\Models\Setting::query();
+            foreach ($settingsToUpdate as $key => $data) {
+                (clone $settingQuery)->updateOrCreate(
+                    [
+                        'name' => $key,
+                        'store_id' => $storeId
+                    ],
+                    [
+                        'value' => $data,
+                        'name' => $key,
+                        'store_id' => $storeId,
+                        'created_by' => $adminUser->id,
+                    ]
+                );
+            }
+        });
 
 
         return response()->json([
@@ -8335,11 +11405,41 @@ public function getCustomerOrdersApi(Request $request)
             ], 401);
         }
 
-        $id = $request->query('id');
-        \Validator::make(['id' => $id], ['id' => 'required|integer|exists:customers,id'])->validate();
-
         $storeId = $request->query('store_id');
         \Validator::make(['store_id' => $storeId], ['store_id' => 'required|integer|exists:stores,id'])->validate();
+
+        /*
+         * GAP-249 — THE `exists` RULE IS SCOPED TO THE STORE, AND THE TWO VALIDATORS SWAPPED ORDER.
+         *
+         * This was `exists:customers,id` — unscoped, and ABOVE the store validator. So it answered a
+         * question about the WHOLE `customers` table before the caller had been shown to own
+         * anything, and the two answers were distinguishable: MEASURED, a foreign tenant's customer
+         * id came back **404** (it passed the validator, then the handler's own
+         * `where('store_id', $storeId)` found nothing) while an id existing nowhere came back
+         * **422** from the validator. Any admin-API token holder could walk the id space — an
+         * unpermissioned staff member of a one-customer store, or a merchant of an unrelated
+         * tenant. Only a boolean crossed, so this is hardening rather than a disclosure, and it was
+         * pre-existing: the permission limb below neither worsened nor closed it.
+         *
+         * THE ORDERING OF THE GATES IS UNCHANGED, deliberately. The tempting fix — hoisting the
+         * permission limb above the validators — would break the refusal a foreign-tenant caller
+         * must keep getting: three shipped suites assert the STORE status, and
+         * `AdminApiCustomerReadPermissionTest::test_another_tenants_staff_still_gets_the_tenancy_refusal`
+         * pins it on the body saying "this store" rather than "perform this action". Only the two
+         * validators swapped, so `$storeId` is known before the customer rule needs it.
+         *
+         * `$storeId` here is the caller's own request value and is NOT relied on as a tenant check —
+         * `resolveOwnedStore()` immediately below still decides ownership. All the scoping does is
+         * stop the validator speaking about rows outside the store named in the same request, which
+         * makes a foreign id and an absent id both 422. Pinned by
+         * `AdminApiCustomerExistenceOracleTest`, whose two defect cases drive BOTH legs in one
+         * assertion because the defect IS the difference between them.
+         */
+        $id = $request->query('id');
+        \Validator::make(
+            ['id' => $id],
+            ['id' => 'required|integer|exists:customers,id,store_id,' . (int) $storeId]
+        )->validate();
 
         $store = $this->resolveOwnedStore($storeId);
         if (!$store) {
@@ -8347,6 +11447,30 @@ public function getCustomerOrdersApi(Request $request)
                 'status' => 0, 'message' => 'fail',
                 'data' => ['message' => 'You do not have permission to access this store.']
             ], 403);
+        }
+
+
+        /*
+         * GAP-142 / P4-F113 (READ HALF) — THE PERMISSION LIMB, BELOW THE TENANCY GATE.
+         *
+         * `resolveOwnedStore()` above already refuses a store this caller does not own, so this is
+         * not a tenancy fix: it is that EVERY MEMBER OF THE STORE read one customer's orders and a FULL DELIVERY ADDRESS whatever they were
+         * granted. Both names are seeded (`Utility.php:3085-3086`, and `:3336-3337` grants them to
+         * the global `admin` role every merchant holds).
+         *
+         * THIS ONE KEEPS THE `Show Customer` PAIR while the two LIST routes were narrowed to
+         * `Manage Customer` alone, and the asymmetry is the web's: this handler's analogue is the
+         * customer DETAIL screen (`CustomerController::show():335`, gated `:339-341`, operator OR
+         * `Show Customer`), not the list (`index():312`, gated `:314`, `Manage Customer` only).
+         * Refusing `Show Customer` here would be stricter than the web, which is a product change
+         * rather than a port.
+         *
+         * BELOW the tenancy gate, not above it: a caller from another tenant must keep getting the
+         * STORE refusal they get today, which shipped suites assert. 403 through
+         * `storePermissionDenied()` -- never 401 (the shipped app force-clears its session on one).
+         */
+        if (! $this->callerMayActInStore(['Manage Customer', 'Show Customer'], $store->id)) {
+            return $this->storePermissionDenied();
         }
 
         $customer = \App\Models\Customer::where('id', $id)->where('store_id', $storeId)->first();
@@ -8508,8 +11632,14 @@ public function getCustomerOrdersApi(Request $request)
                     'default_address' => $addressData,
 
                     'orders' => (int) $ordersCount,
+                    /* GAP-156. Unchanged and still an ORDER-VALUE figure -- see CustomerList()
+                       for why this key is not repointed at the financial record. */
                     'total_spend' => currency_format_with_sym((float) $totalSpend, $storeId) ?? SetNumberFormat((float) $totalSpend),
                     'aov' => currency_format_with_sym((float) $aov, $storeId) ?? SetNumberFormat((float) $aov),
+                    'ledger' => self::customerLedgerPayload(
+                        \App\Support\Customers\CustomerMoneyFigures::forCustomer($customer),
+                        (int) ($customer->store_id ?? $storeId),
+                    ),
                 ],
                 'orders' => $ordersData->toArray(),
                 'pagination' => [
@@ -8629,7 +11759,7 @@ public function addCustomer(Request $request)
          * `:4804`, `:6442`, and this one) and there is NO `MerchantPermissions` call after this
          * point in the file at all. A comment that is wrong about where its own precedent lives
          * sends the next reader to the wrong code, which this project treats as a defect in its
-         * own right (`MerchantPermissions.php:138-141`).
+         * own right (`MerchantPermissions::allowsAny()`).
          *
          * THE CALL IS THE SAME AS `:2403`; THE RESPONSE DELIBERATELY IS NOT. That gate answers
          * `$this->error([...])`, and `ApiResponser::error()` is HTTP **200** with `{status: 0}`.
@@ -8854,10 +11984,73 @@ public function updateStoreOwnerInfo(Request $request)
             return response()->json(['status' => 'error', 'message' => 'Permission denied.', 'data' => null], 403);
         }
 
+        // P3-SEC. THE UNIQUENESS RULE BELOW GUARDED A STRING THAT NEVER REACHED THE COLUMN.
+        //
+        // It validated the RAW `store_slug` while the writer below stored
+        // `Str::slug($validated['store_slug'])`. MEASURED: `Str::slug()` maps 'My Shop', 'MY SHOP',
+        // 'my shop' and 'my-shop' all to 'my-shop'. So a merchant acting legitimately on their OWN
+        // store posted 'My Shop', `unique:stores,slug` compared 'My Shop' against the column, found
+        // nothing, passed -- and 'my-shop' was written beside another store's identical 'my-shop'.
+        //
+        // Every storefront resolver is `where('slug', ...)->first()` (`helper.php:3578` and `:3627`,
+        // `ActiveTheme:21`, and four raw lookups in `ViewServiceProvider` that choose the THEME VIEW
+        // ROOT), so LOWEST ID WINS and one merchant's public URL served the other's shop. Not a
+        // tenancy defect -- `resolveOwnedStore()` and the two permission limbs above all pass
+        // legitimately, nothing in the victim's row is written, and a storefront is public. The
+        // whole defect is validating one value and storing another.
+        //
+        // Normalising first makes the rule guard the value that lands. `Str::slug()` is idempotent
+        // ('my-shop' -> 'my-shop'), so the writer below is unchanged and a merchant resubmitting
+        // their own slug -- what a prefilled form does -- still passes.
+        //
+        // DELIBERATELY NOT CHANGED: an input that normalises to '' (e.g. '!!!') is still silently
+        // skipped by the `!empty()` at the writer. Refusing it would add a new 422 to a path the
+        // shipped admin app calls, which is a user-visible regression of exactly the kind
+        // CLAUDE.md warns about. Recorded instead.
+        //
+        // `stores.slug` has NO UNIQUE INDEX (`2023_12_14_090259_create_stores_table.php:19` is a
+        // bare `$table->string('slug')`), so the database does not backstop this and duplicates may
+        // ALREADY EXIST in production. Adding the index needs an audit first; that is recorded, not
+        // done here.
+        if ($request->filled('store_slug')) {
+            $request->merge([
+                'store_slug' => \Illuminate\Support\Str::slug((string) $request->input('store_slug')),
+            ]);
+        }
+
         $validated = $request->validate([
             'store_name' => 'nullable|string|max:255',
             'store_email' => 'nullable|email|max:255',
-            'store_slug' => 'nullable|string|max:255|unique:stores,slug,' . $store->id,
+            /* PHASE 03 M5/M6. The THIRD writer of `stores.slug`, and the one a merchant reaches
+               from the shipped Flutter app -- found by an independent review of M5 after a comment
+               in `User::slugs()` had claimed the mint path was the only one. See
+               `Store::RESERVED_SLUGS` for why `platform` cannot belong to a store.
+
+               THE VALUE THIS RULE SEES IS ALREADY NORMALISED. The `$request->merge()` immediately
+               above runs `Str::slug()` over the input for the P3-SEC reason documented there, so
+               `Platform` has already become `platform` by the time the rule runs. The `Str::slug()`
+               inside the closure is therefore idempotent, and it is kept so the rule stays correct
+               on its own if that merge is ever moved.
+
+               IT IS A VALIDATION RULE RATHER THAN A HAND-WRITTEN REFUSAL so that the response is
+               identical in shape to the `unique` failure beside it -- the 422 the shipped app
+               already handles for a slug it cannot have. A new response SHAPE on a path a client
+               calls is a contract change; a new reason for an existing shape is not.
+
+               THE TRADE, STATED. The note above deliberately did NOT refuse an input that
+               normalises to '' because that would be a new 422 on a path the app calls. This adds
+               one -- for exactly one word, which no merchant can legitimately want and which no
+               store can currently hold. A refusal that says why is better than a rename that
+               silently hands a merchant the platform's own namespace. */
+            'store_slug' => [
+                'nullable', 'string', 'max:255',
+                'unique:stores,slug,' . $store->id,
+                static function ($attribute, $value, $fail) {
+                    if (\App\Models\Store::slugIsReserved(\Illuminate\Support\Str::slug((string) $value))) {
+                        $fail(__('This store slug is reserved by the platform. Please choose another.'));
+                    }
+                },
+            ],
             'custom_store_url' => 'nullable|url|max:255',
 
             'owner_name' => 'nullable|string|max:255',
@@ -8871,7 +12064,7 @@ public function updateStoreOwnerInfo(Request $request)
             'store_country' => 'nullable|string|max:100',
             
             'currency_name' => 'nullable|string|max:50',
-            'currency_format' => 'nullable|string|max:50',
+            'currency_format' => ['nullable', 'string', \Illuminate\Validation\Rule::in(\App\Support\Money\CurrencyDecimals::ALLOWED)], // GAP-290: max:50 admitted '' and '99'
             'site_rtl' => 'nullable|in:on,off',
             'date_format' => 'nullable|string|max:50',
             'timezone' => 'nullable|string|max:50',
@@ -8951,7 +12144,8 @@ public function updateStoreOwnerInfo(Request $request)
 
             if ($request->hasFile('invoice_logo')) {
                 $file = $request->file('invoice_logo');
-                $fileName = time() . '_' . basename($file->getClientOriginalName()); 
+                // P1-SEC-73 (invoice_logo): the name is built by ownerImageName(), not the client's.
+                $fileName = $this->ownerImageName($file);
                 $file->move($uploadPath, $fileName);
                 
                 $relativePath = 'uploads/' . $storeId . '/' . $fileName;
@@ -8964,7 +12158,8 @@ public function updateStoreOwnerInfo(Request $request)
 
             if ($request->hasFile('store_image')) {
                 $file = $request->file('store_image');
-                $fileName = time() . '_' . basename($file->getClientOriginalName()); 
+                // P1-SEC-73 (store_image): the name is built by ownerImageName(), not the client's.
+                $fileName = $this->ownerImageName($file);
                 $file->move($uploadPath, $fileName);
 
                 $relativePath = 'uploads/' . $storeId . '/' . $fileName;
@@ -8995,15 +12190,44 @@ public function updateStoreOwnerInfo(Request $request)
                 }
 
                 if (!empty($socialData)) {
-                    \DB::table('theme_customizes')->updateOrInsert(
-                        [
-                            'store_id' => $storeId,
-                            'theme_id' => $store->theme_id,
-                            'name' => 'footer_repeater',
-                        ],
-                        ['value' => json_encode($socialData)]
-                    );
-                    $updatedFields[] = 'social_media';
+                    /*
+                     * PHASE 03 M3-C. This was a RAW `\DB::table('theme_customizes')->updateOrInsert()`
+                     * and it DID NOT REACH THE STOREFRONT. `App\Models\ThemeCustomize` is `Cachable`,
+                     * a raw write does not invalidate that cache, and the storefront reads through
+                     * `getThemeSetting()` which is Eloquent. MEASURED on MariaDB with
+                     * `CACHE_STORE=database` -- production's setting, not the suite's `array`:
+                     *
+                     *     BEFORE the save   storefront: old links   flutter: old links
+                     *     AFTER  the save   storefront: OLD LINKS   flutter: new links
+                     *     after flushCache  storefront: new links
+                     *
+                     * The merchant saw the app confirm the save, because the app's own read is also
+                     * raw, while the footer kept rendering the old links indefinitely.
+                     *
+                     * It now goes through the one controlled write path, which validates the value
+                     * against the theme's declared taxonomy (`footer_repeater` is declared `slider`
+                     * -- a repeater -- in all three shipped themes) and flushes the model cache
+                     * AFTER COMMIT. The request and response SHAPE are unchanged, so the shipped
+                     * Flutter app is unaffected -- but the CONDITION is not, and an earlier version
+                     * of this comment said it was. `social_media` is now appended only when the
+                     * service actually wrote something. A refusal (no permission, or a store with no
+                     * theme selected) returns null, the field is simply omitted from
+                     * `updated_fields`, and the status is the same 200: a new status code would
+                     * force a logout in that app. A store whose `theme_id` is empty therefore can
+                     * no longer save social links through this endpoint; that is Phase 03's rule
+                     * that a theme write needs a theme, recorded here rather than hidden.
+                     */
+                    $written = app(\App\Services\Theme\ThemeConfigurationService::class)
+                        ->writeSettings(
+                            $storeId,
+                            (string) $store->theme_id,
+                            ['footer_repeater' => json_encode($socialData)],
+                            $adminUser
+                        );
+
+                    if (!empty($written)) {
+                        $updatedFields[] = 'social_media';
+                    }
                 }
             }
 
@@ -9173,8 +12397,41 @@ public function getCitiesByState(Request $request)
 public function updateCustomerInfo(Request $request)
 {
     try {
+        /*
+         * P4-F114 / GAP-125. THIS BRANCH USED TO SIGN MERCHANT STAFF OUT OF THE WHOLE APP.
+         * =========================================================================================
+         *
+         * It read:
+         *
+         *     if (!$adminUser || !in_array($adminUser->type, ['admin', 'super admin'])) { ... 401 }
+         *
+         * `users.type` is `'staff'` for every staff member, so the condition was TRUE for all of
+         * them -- and the shipped Flutter admin app maps ANY 401 onto `_handleUnauthorized()`,
+         * which clears preferences and forces a re-login (`repo-B lib/network/network.dart:285-288`).
+         * So a staff member who tapped "save" on a customer was not told they lacked a right: they
+         * were logged out, with no explanation and their draft lost. Measured before the fix: 401
+         * for a staff member holding `Manage Customer` AND for one holding nothing.
+         *
+         * NOT MIDDLEWARE, established by reading rather than assumed. `custom.auth` resolves the
+         * Sanctum token and logs a `User` into the `web` guard, so `auth()->user()` returned the
+         * staff member perfectly well. The refusal was this string comparison, right here.
+         *
+         * **IT WAS A TYPE CHECK STANDING IN FOR A PERMISSION CHECK, AND WRONG IN BOTH DIRECTIONS.**
+         * It admitted every `type = 'admin'` row -- which public registration hands every
+         * self-registered merchant -- whatever they had been granted, and refused every staff member
+         * whatever they had been granted. The one thing it never consulted was the permission. So
+         * correcting only the status would have left half the defect in place; the type limb is
+         * replaced by the real gate below, after the store resolves, because the grant is per store.
+         *
+         * THE `!$adminUser` LIMB STAYS, AND STAYS 401, DELIBERATELY. It is the only branch where the
+         * caller is genuinely not a panel principal, and `custom.auth` makes it reachable: a
+         * `Customer` or `DeliveryBoy` token is logged into a DIFFERENT guard by tokenable class, so
+         * `auth()->user()` is null while the middleware passed. The shipped ADMIN app cannot produce
+         * it -- it only ever holds a `User` token -- and changing it would be a behaviour change on
+         * a path no client in either repository is known to take. Recorded rather than widened.
+         */
         $adminUser = auth()->user();
-        if (!$adminUser || !in_array($adminUser->type, ['admin', 'super admin'])) {
+        if (!$adminUser) {
             return response()->json([
                 'status' => 0,
                 'message' => 'Unauthorized. Valid admin token is required.',
@@ -9208,6 +12465,69 @@ public function updateCustomerInfo(Request $request)
         }
 
         $storeId = $store->id;
+
+        /*
+         * P4-F114 / GAP-125. THE PERMISSION GATE THAT REPLACES THE `users.type` LIMB ABOVE.
+         *
+         * `Manage Customer`, AND THERE IS NO WEB TWIN TO COPY -- measured, not assumed:
+         * `Route::resource('customer', ...)->except(['edit', 'update'])` (`routes/web.php:1420`)
+         * leaves the web update route unregistered because no handler exists for it. So the admin
+         * API is the ONLY customer-update surface on the platform, and the name has to come from
+         * this resource's own siblings, all three of which already say `Manage Customer`:
+         *
+         *   `addCustomer()` (CREATE) gates on `MerchantDashboardAbilities::PERMISSION_CUSTOMERS`
+         *   and admits staff who hold it.
+         *   `destroy()` (DELETE) gates on the same constant since GAP-142's write half.
+         *   `CustomerController::customerStatus()` on the web writes `customers.status` -- one of
+         *   the very columns this handler writes -- gated on `Manage Customer` (`:471`).
+         *
+         * THE SAME CONSTANT, not the literal, so the three halves of one resource cannot drift.
+         *
+         * WHAT MOVES, and the two halves are NOT the same kind of change -- an earlier version of
+         * this note blurred them, and the independent review was right to split them:
+         *
+         *   Staff WITHOUT the name: 401 -> 403, session intact. For them the ACCESS decision really
+         *   is unchanged and only the status moves, which was the user-visible defect.
+         *
+         *   Staff WITH `Manage Customer`: 401 -> 200, AND THE UPDATE NOW RUNS. That is a genuine
+         *   ACCESS WIDENING -- the only one in this slice; every other gate here admits a strict
+         *   subset of who could act before. It is deliberate (the old `in_array($adminUser->type,
+         *   ...)` refused them regardless of what their merchant granted, which is the defect) but
+         *   it must be stated as a widening rather than as a status change, BECAUSE OF WHAT THIS
+         *   HANDLER WRITES: `customers.email` (:10518, applied at :10523). Whoever holds that
+         *   address owns every storefront recovery flow that trusts it, so this is a takeover
+         *   primitive and not a privacy field.
+         *
+         *   WHY IT IS STILL RIGHT: the sibling CREATE already admits the same principal to set a
+         *   customer's `password` and `email_verified_at` (`addCustomer` :9746-9756, both writes
+         *   pinned by its own suite), and the web's `customerStatus()` admits the same name. It
+         *   stays inside the tenant. A merchant who does not want staff rewriting shopper addresses
+         *   withholds `Manage Customer`, which is the control the product already gives them.
+         *
+         * A member of another tenant now gets the ownership 403 above instead of a 401.
+         *
+         * THE OWNER LIMB IN `callerMayActInStore()` IS WHAT KEEPS A BARE MERCHANT WORKING. The old
+         * type check admitted every `type = 'admin'` row unconditionally, so replacing it with a
+         * permission-only gate would refuse a merchant holding no explicit grant --
+         * `AdminApiTenancyTest::test_update_customer_still_works_on_your_own_customer` drives
+         * exactly that principal and was green before this change. The operator keeps working
+         * through `MerchantPermissions` answering `WILDCARD`, which is how the old check's explicit
+         * `'super admin'` entry is preserved; `isAbleTo()` alone would refuse them.
+         *
+         * BELOW THE OWNERSHIP 403 AND ABOVE THE VALIDATOR AND THE CUSTOMER LOOKUP, so the two
+         * refusals are indistinguishable and an unpermitted caller cannot use the 404 branch or the
+         * email-uniqueness rule to probe which customers exist inside the store.
+         */
+        if (! $this->callerMayActInStore(
+            [\App\Support\MerchantDashboardAbilities::PERMISSION_CUSTOMERS],
+            $store->id
+        )) {
+            return response()->json([
+                'status' => 0,
+                'message' => 'Permission denied.',
+                'data' => null
+            ], 403);
+        }
 
         $request->validate([
             'customer_id' => 'required|integer|exists:customers,id',
@@ -9366,6 +12686,35 @@ public function searchCustomerByName(Request $request)
             ], 403);
         }
 
+
+        /*
+         * GAP-142 / P4-F113 (READ HALF) — THE PERMISSION LIMB, BELOW THE TENANCY GATE.
+         *
+         * `resolveOwnedStore()` above already refuses a store this caller does not own, so this is
+         * not a tenancy fix: it is that EVERY MEMBER OF THE STORE read the same customer book, with the same money, behind a
+         * search term -- whatever they were
+         * granted.
+         *
+         * `Manage Customer` ALONE, NOT the `Show Customer` pair, AND THAT IS A CORRECTION. The
+         * first version admitted either name on the argument that the web admits either "on a
+         * customer READ". Measured, that is true of the web's DETAIL screen (`CustomerController::
+         * show():335`, gated `:339-341`: operator OR `Show Customer`) and FALSE of its LIST, which
+         * requires `Manage Customer` only (`index():312`, gated `:314`). And the difference is not
+         * cosmetic: the web puts the MONEY COLUMNS on the list behind that name
+         * (`CustomerDataTable:296-297`, `Payments Collected` / `Net Retained`), while the
+         * `Show Customer` detail screen is handed `compact('orders')` and shows none. This payload
+         * carries `total_spend`, `aov`, the whole `ledger` block and the default postal address, so
+         * admitting `Show Customer` here would hand a deliberately-restricted staff member money
+         * the web withholds from them. Found by the independent review of this slice.
+         *
+         * BELOW the tenancy gate, not above it: a caller from another tenant must keep getting the
+         * STORE refusal they get today, which shipped suites assert. 403 through
+         * `storePermissionDenied()` -- never 401 (the shipped app force-clears its session on one).
+         */
+        if (! $this->callerMayActInStore(['Manage Customer'], $store->id)) {
+            return $this->storePermissionDenied();
+        }
+
         $validator = \Validator::make($request->all(), [
             'name' => 'required|string|min:3|max:100',
         ]);
@@ -9505,6 +12854,43 @@ public function searchCustomerByName(Request $request)
         // Use the resolved id from here on, so the scope cannot differ from the thing
         // that was authorised (string-vs-int included).
         $storeId = $store->id;
+
+        /*
+         * GAP-142 / P4-F108. THE PERMISSION AXIS, ON THE ONE ROUTE IN THIS SET THAT MOVES MONEY.
+         *
+         * `resolveOwnedStore()` above settles TENANCY, and the order and the driver are each looked
+         * up with a `store_id` predicate below. None of that asks WHO INSIDE THE STORE may act, and
+         * nothing else did either -- so any authenticated member of the tenant, holding no order
+         * permission of any kind, reached three writes:
+         *
+         *   1. `DeliveryEarning::where('order_id', ...)->delete()` -- the rider's accrued commission
+         *      for that order, destroyed. `delivery_earnings` has no soft delete and no audit row,
+         *      so there is nothing to roll back.
+         *   2. `orders.deliveryboy_id` -- the parcel handed to a different rider.
+         *   3. a fresh `delivery_earnings` insert crediting the NEW rider.
+         *
+         * So an unpermitted staff member could move a commission between riders, or delete one
+         * outright by assigning a rider with commission disabled. Measured before the fix: HTTP 200,
+         * `{"status":"success","message":"Order assigned successfully."}`, and the commission moved.
+         *
+         * `Manage Order` IS THE WEB TWIN'S OWN NAME, not an analogy. `OrderController::order_assign()`
+         * authorises through `$this->authorize('assign', $order)` and `OrderPolicy::assign()` is
+         * `allow($actor, $order, 'Manage Order')` -- the singular merchant family, which is what
+         * every order surface in `app/` reads. (The plural `Manage Orders` is seeded too and no gate
+         * anywhere reads it.) `Manage Deliveryboy` was considered and rejected: it governs the RIDER
+         * RECORD, so naming it would let a staff member who may edit a rider's phone number move
+         * that rider's commissions.
+         *
+         * AHEAD OF THE VALIDATOR AND OF EVERY LOOKUP, so an unpermitted caller cannot use this
+         * handler's 404s to probe which order ids and which rider ids exist inside the store.
+         *
+         * `callerMayActInStore()` carries the limb ordering and the reasoning for it; `$storeId` is
+         * the RESOLVED id, so the grant is evaluated against the store whose rows are about to
+         * change.
+         */
+        if (! $this->callerMayActInStore(['Manage Order'], $storeId)) {
+            return $this->orderPermissionDenied();
+        }
 
         $validator = Validator::make($request->all(), [
             'order_id'       => 'required|integer|exists:orders,id',

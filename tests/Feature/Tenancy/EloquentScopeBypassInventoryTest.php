@@ -7,6 +7,7 @@ use App\Scopes\StoreScope;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\Feature\Security\SecurityTestCase;
+use Tests\Support\ScansPhpMethods;
 
 /**
  * NEW-SCOPE-BYPASS-01 / NEW-SCOPE-BYPASS-02 -- THE TWO ELOQUENT BUILDER METHODS THAT ESCAPE
@@ -62,9 +63,10 @@ use Tests\Feature\Security\SecurityTestCase;
  *  WHY NEITHER IS FIXED HERE, AND WHY THAT IS THE RIGHT CALL RATHER THAN A SHRUG.
  * ============================================================================================
  *
- * The obvious fix is a custom Eloquent builder attached by the trait --
- * `BelongsToStore::newEloquentBuilder()` returning a subclass that overrides `forceDelete()`.
- * IT MUST NOT BE DONE THAT WAY, and the reason is a fatal, not a preference:
+ * The obvious fix is a custom Eloquent builder attached by the trait -- a `newEloquentBuilder()`
+ * ON `BelongsToStore`, returning a subclass that overrides `forceDelete()`. NO SUCH METHOD IS
+ * DECLARED ON THAT TRAIT, deliberately: IT MUST NOT BE DONE THAT WAY, and the reason is a fatal,
+ * not a preference:
  *
  *     vendor/genealabs/laravel-model-caching/src/Traits/ModelCaching.php:109 ALREADY declares
  *     `newEloquentBuilder()`, and `Cachable` composes `ModelCaching`. All ten allowlisted models
@@ -95,10 +97,18 @@ use Tests\Feature\Security\SecurityTestCase;
  * So both findings are REAL and both are currently UNREACHED. They are reported OPEN with this
  * evidence, pinned by the tests below so nobody can mistake them for protected, and ratcheted so
  * that the first first-party call site turns this suite red.
+ *
+     * ANCHOR DRIFT, 2026-11-16 (P4-F123): the three `City/State/Country::truncate()` sites moved
+     * +38 in app/Models/Utility.php when CustomerAuthCheck()'s docblock was written. VERIFIED site by
+     * site that each new line holds the IDENTICAL statement -- 3369->3407 `City::truncate();`,
+     * 3394->3432 `State::truncate();`, 3410->3448 `Country::truncate();` -- so this is a coordinate
+     * change and no truncate target moved. This ratchet is keyed on `file:line`, so it charges a toll
+     * on every comment edit above its sites; an anchor keyed on a stable token would not.
  */
 class EloquentScopeBypassInventoryTest extends SecurityTestCase
 {
     use RefreshDatabase;
+    use ScansPhpMethods;
 
     protected function tearDown(): void
     {
@@ -209,23 +219,32 @@ class EloquentScopeBypassInventoryTest extends SecurityTestCase
         // The three known-good sites: platform-global geographic reference data, no `store_id`,
         // no BelongsToStore trait, not allowlisted.
         $this->assertSame([
-            // LINE NUMBERS SHIFTED BY 58 on 2026-10-29 (F197): the docblock explaining why
-            // `addNewData()` no longer runs `cache:clear` on every login was added above these
-            // sites. THE SITES ARE UNCHANGED -- each entry below was verified to point at the same
-            // construct it named before (`City::truncate()`, `State::truncate()`,
-            // `Country::truncate()` and the `SET FOREIGN_KEY_CHECKS` statements around them) --
-            // and nothing was added to or removed from this inventory. This is the second such
-            // shift recorded here; the first was +56 on 2026-10-23.
-            // LINE NUMBERS SHIFTED BY 56 on 2026-10-23 (P1-ORD-01): a docblock was added to
-            // Utility::paymentWebhook() above these sites. The SITES ARE UNCHANGED -- each
-            // entry below was verified to point at the same construct it named before -- and
-            // nothing was added to or removed from this inventory. A census keyed on line
-            // numbers moves whenever a comment does, which is why the D13 store-less
-            // declaration in OwnedPathRawQueryInventoryTest keys on a statement fragment
-            // instead.
-            'app/Models/Utility.php:3369',   // City::truncate()
-            'app/Models/Utility.php:3394',   // State::truncate()
-            'app/Models/Utility.php:3410',   // Country::truncate()
+            // KEYED ON THE SYMBOL SINCE 2026-12-01, AND THE LINE NUMBERS ARE GONE ON PURPOSE.
+            //
+            // This assertion used to read `app/Models/Utility.php:3513` and two more like it, and
+            // it carried SIX re-pointing notes -- +56 (2026-10-23), +58 (2026-10-29), +2
+            // (2026-11-19), +22 (2026-11-24), +24 (2026-11-24) and +56 (2026-11-26) -- every one
+            // of them a human reading the previous revision out of git to confirm that a
+            // construct had MOVED and not CHANGED. Not one of the six was a finding. Five of the
+            // six causes were docblocks, and the sixth was a vendor add-on catalogue fetch 2,200
+            // lines above these sites. That is a ratchet charging a toll on unrelated work and
+            // paying nothing for it.
+            //
+            // THE CLAIM IS UNCHANGED, which is the only thing that matters here: the first-party
+            // tree contains EXACTLY three `truncate()` calls, they are the three geographic
+            // reference-data imports, and none of their models carries a tenant discriminator
+            // (asserted again below, through `StoreScope::isAllowlisted()`). The key names the
+            // method and the statement instead of a coordinate, so the statement is still part of
+            // what is asserted -- two truncates in one method would be two rows here, exactly as
+            // two lines were two rows -- while an insertion anywhere above them is invisible.
+            //
+            // The decisive case for this was not in this file. A `\Log::warning` cited at
+            // `AccountProfileController.php:2014` moved to `:2096` -- same file, same message,
+            // same call -- and its ratchet reported it as an UNDOCUMENTED site. The entry had not
+            // rotted; the KEY had.
+            'app/Models/Utility.php::city_insert() -> City::truncate();',
+            'app/Models/Utility.php::country_insert() -> Country::truncate();',
+            'app/Models/Utility.php::state_insert() -> State::truncate();',
         ], $hits, 'The truncate inventory changed. `truncate()` is forwarded straight to the base '
             . 'query builder (Builder.php:2123) and so empties the WHOLE TABLE for EVERY tenant. '
             . 'A new site is only acceptable on a model with no tenant discriminator -- verify '
@@ -241,6 +260,10 @@ class EloquentScopeBypassInventoryTest extends SecurityTestCase
     /**
      * Grep app/, packages/, routes/, database/ and themes/ for a pattern, skipping comment and
      * docblock lines so that this very file's documentation cannot satisfy its own ratchet.
+     *
+     * NAMES EACH HIT BY SYMBOL, NOT BY COORDINATE (2026-12-01): `path.php::method() -> statement`,
+     * via `ScansPhpMethods::siteName()`. The line is kept nowhere in the key and appears only in
+     * `test_the_cited_sites_can_still_be_found_by_a_reader`, which prints it fresh.
      *
      * @return array<int, string>
      */
@@ -276,7 +299,7 @@ class EloquentScopeBypassInventoryTest extends SecurityTestCase
                     }
 
                     if (preg_match($pattern, $line)) {
-                        $hits[] = $relative . ':' . ($index + 1);
+                        $hits[] = $this->siteName($relative, $index + 1, $line);
                     }
                 }
             }

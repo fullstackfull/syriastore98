@@ -1,0 +1,30 @@
+{
+  "capture": "finance-payment-status-inline__en_ltr_light.png",
+  "capturedAt": "2026-12-01T03:50:26.784Z",
+  "claimed": {
+    "surface": "finance-payment-status-inline",
+    "route": "/finance",
+    "container": "form[action*=\"order-financial\"]",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/finance",
+    "search": "",
+    "title": "Ecommercego saas - Finance",
+    "status": 200,
+    "landmarkSelector": "form[action*=\"order-financial\"]",
+    "landmarkFound": true,
+    "contentTextLen": 213,
+    "contentInnerTextLen": 28,
+    "contentHead": "Not Received Received Update",
+    "visibleControls": 2,
+    "dataSsTheme": null,
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(249, 250, 251)",
+    "debugbarRoots": 0,
+    "contentSha256": "8bcea8111f16509ab411b9a2c53f1a57"
+  }
+}

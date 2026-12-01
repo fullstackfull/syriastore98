@@ -13,7 +13,7 @@
                         <div class="card-header"><h6 class="mb-2 font-bold">{{ $ticket->UserData->name }} <small>({{$ticket->created_at->diffForHumans()}})</small></h6></div>
                         <div class="card-body w-100">
                             <div>
-                                <p>{!! $ticket->description !!}</p>
+                                <p>{!! \App\Support\Html\RichText::clean($ticket->description) !!}</p>
 
                             </div>
                             @php
@@ -51,7 +51,7 @@
                             </h6>
                         </div>  
                         <div class="card-body w-100">
-                            <div>{!! $conversion->description !!}</div>
+                            <div>{!! \App\Support\Html\RichText::clean($conversion->description) !!}</div>
                             @php
                                 $attachments=json_decode($conversion->attachments);
                             @endphp
@@ -88,10 +88,10 @@
                                 <label class="block mb-2 font-medium md:text-base text-sm">{{ __('Attachments') }}:<small>({{__('You can select multiple files')}})</small></label>
                                 <div class="input-group file-select-set mb-1">
                                     <input type="hidden" class="form-input p-2 rounded" readonly="" placeholder="Choose file" id="attachments">
-                                    <input type="file" class="form-input file-opc {{ $errors->has('reply_attachments') ? ' is-invalid' : '' }}" name="reply_attachments[]" id="file" aria-label="Upload" multiple=""  data-filename="multiple_file_selection" onchange="document.getElementById('blah').src = window.URL.createObjectURL(this.files[0])">
+                                    <input type="file" class="form-input file-opc {{ $errors->has('reply_attachments') ? ' is-invalid' : '' }}" name="reply_attachments[]" id="file" aria-label="{{ __('Upload') }}" multiple=""  data-filename="multiple_file_selection" onchange="document.getElementById('blah').src = window.URL.createObjectURL(this.files[0])">
                                     {{-- <label class="input-group-text file-opc bg-primary" for="attachments"><i
                                             class="ti ti-circle-plus"></i>{{__('Browse')}}</label> --}}
-                                    <img src="" id="blah" width="20%"/>
+                                    <img loading="lazy" decoding="async" src="" id="blah" width="20%"/>
                                     <div class="invalid-feedback">
                                         {{ $errors->first('reply_attachments.*') }}
                                     </div>

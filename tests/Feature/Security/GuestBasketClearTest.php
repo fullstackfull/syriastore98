@@ -58,6 +58,11 @@ class GuestBasketClearTest extends SecurityTestCase
         DB::table('states')->insertOrIgnore(['id' => 1, 'name' => 'Damascus', 'country_id' => 101, 'created_at' => now(), 'updated_at' => now()]);
         DB::table('cities')->insertOrIgnore(['id' => 1, 'name' => 'Damascus', 'country_id' => 101, 'state_id' => 1, 'created_at' => now(), 'updated_at' => now()]);
 
+        /* `GAP-389`: the relay order writer refuses a `payment_type` naming a channel the store
+           has not enabled, so a fixture that drives `POST {slug}/whatsapp` is a merchant who
+           offers it. The gate's own two directions are `RelayChannelOrderGateTest`'s. */
+        $this->enableRelayChannel($store);
+
         return [$merchant, $store];
     }
 

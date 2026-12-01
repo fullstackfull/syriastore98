@@ -216,10 +216,70 @@ class StoreAdministrationAuthorizationTest extends SecurityTestCase
     // The legitimate path -- a guard that breaks the feature gets reverted
     // ---------------------------------------------------------------------------------------
 
+    /**
+     * THE OPERATOR IS PROVISIONED THE WAY PRODUCTION PROVISIONS ONE, AND THAT IS THE FIX TO THIS
+     * CASE — not a loosening of the door.
+     * ---------------------------------------------------------------------------------------------
+     * THIS CASE WENT RED ON THE INTEGRATED TREE and its own failure message invites exactly the
+     * wrong response: *"someone will revert the whole change."* Measured instead of reverted.
+     *
+     * `P2.5-K-04` (owner, 2026-11-30) added a PERMISSION limb to this door:
+     * `StorePolicy::administerIdentity()` asks `isAbleTo('Edit User')` BEFORE operator status.
+     * In production that costs the operator nothing, because `Utility::addNewData()` grants
+     * `Edit User` to the role named `super admin` and RUNS ON EVERY SUCCESSFUL LOGIN —
+     * `P25K04StoreIdentityPolicyTest::test_the_grant_that_stays_is_untouched` drives that grant and
+     * reads it back, so it is executed rather than claimed.
+     *
+     * But `makePlatformAdmin()` creates a `User` with `type => 'super admin'` AND NO ROLE AT ALL,
+     * and `actingAs()` is not a login — so the grant never ran and this fixture's operator held no
+     * permissions. **The door was right and the fixture was eleven days out of date.** Reverting
+     * the guard on this evidence would have re-opened a door the owner deliberately narrowed.
+     *
+     * So the operator here is built the way the product builds one: the `super admin` role, held by
+     * the actor, then `Utility::addNewData()` under their own session. The shape is
+     * `P25K04StoreIdentityPolicyTest`'s.
+     *
+     * AND THE PREMISE IS ASSERTED, because a fixture that silently stopped granting would make this
+     * case fail for a reason that has nothing to do with the door — which is the state it was just
+     * in. If `isAbleTo('Edit User')` is false the failure says so, instead of blaming the guard.
+     */
+    private function operatorAsProductionProvisionsOne(): User
+    {
+        $operator = $this->makePlatformAdmin();
+
+        $role = \App\Models\Role::where('name', 'super admin')->whereNull('store_id')->first()
+            ?: \App\Models\Role::forceCreate([
+                'name' => 'super admin', 'display_name' => 'Super Admin',
+                'guard_name' => 'web', 'created_by' => 1, 'store_id' => null,
+            ]);
+
+        $operator->addRole($role->name);
+        $operator->flushCache();
+
+        $this->actingAs(User::find($operator->id));
+        \App\Models\Utility::addNewData();
+
+        $operator = User::find($operator->id);
+        $operator->flushCache();
+        $operator = User::find($operator->id);
+
+        $this->assertTrue(
+            $operator->isAbleTo(\App\Policies\StorePolicy::PERMISSION),
+            'PREMISE: this fixture\'s operator does not hold `' . \App\Policies\StorePolicy::PERMISSION
+            . '`, which `StorePolicy::administerIdentity()` asks for before operator status. '
+            . '`Utility::addNewData()` grants it to the `super admin` role on every login and this '
+            . 'fixture runs it — so if this premise fails, the per-login grant is gone and the '
+            . 'operator is locked out of this door in PRODUCTION too, which is `P2.5-K-04` part (2) '
+            . 'being broken rather than this test being wrong.'
+        );
+
+        return $operator;
+    }
+
     public function test_the_platform_operator_can_still_administer_a_store(): void
     {
         [$merchant, $store] = $this->victim();
-        $operator = $this->makePlatformAdmin();
+        $operator = $this->operatorAsProductionProvisionsOne();
 
         $this->actingAs(User::find($operator->id))->put('/stores/' . $store->id, [
             'name' => 'Renamed Owner',

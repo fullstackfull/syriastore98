@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\{ActivityLog, ProductAttributeOption, ProductVariant, Store};
 use App\Models\Utility;
+use App\Support\Commerce\GuestBasketIdentity;
 use App\Services\AbandonedMessageDispatch;
 use App\Models\Cart;
 use App\Models\{Customer, Product, User};
@@ -36,8 +37,21 @@ class CartController extends Controller
             return response()->json($return);
         }
         $slug  = $store->slug;
+        /*
+         * `$admin &&` -- a store whose owner row is gone read `->plan_id` on null, which PHP 8
+         * treats as a warning, so the sidebar silently showed no shipping row instead of saying
+         * anything. Found by independent review of P4-F014's family.
+         *
+         * THIS SITE STILL HAS NO `type == 'admin'` TEST, and that is left alone on purpose: all
+         * thirteen order writers DO test it, so for a store whose owner is not type `admin` the
+         * shopper's sidebar shows a shipping row that no writer will charge. That is the same
+         * quoted-versus-charged divergence class as P4-F014 through a different door, recorded as
+         * **P4-F122**. Narrowing this read to match the writers is the right direction -- widening
+         * the writers would start adding a delivery charge to live orders on stores that have none
+         * today -- but either way it moves money on live stores and is not a drive-by change.
+         */
         $admin = User::find($store->created_by);
-        $plan  = Plan::find($admin->plan_id);
+        $plan  = $admin ? Plan::find($admin->plan_id) : null;
         if (!$request->shipping_price) {
             /*
              * F263 (2 of 4). STORE-SCOPED, THE SAME WAY `get_shipping_method()` BELOW ALREADY IS.
@@ -117,6 +131,26 @@ class CartController extends Controller
     {
         $slug = !empty($request->route('storeSlug')) ? $request->route('storeSlug') : '';
         $store = getStore($slug);
+
+        /*
+         * P4-F009, 2026-12-01: THIS ANSWERED `{"status":1}` FOR A SLUG THAT NAMES NO STORE.
+         *
+         * The finding's point is the ANSWER, not a crash: a caller was told a basket line had been
+         * removed when no store was ever resolved, so it cannot tell "removed" from "there was
+         * nothing to remove here". Driven before this guard: `{"status":1}`.
+         *
+         * Refused rather than silently succeeding, in the same envelope shape as
+         * `cart_list_sidebar()`. The guest arm below deletes through the cart COOKIE and would
+         * otherwise run whatever the slug said, which is the half that made the success envelope
+         * look plausible.
+         */
+        if (empty($store)) {
+            return response()->json([
+                'status' => 0,
+                'message' => __('Something went wrong'),
+            ]);
+        }
+
         if (auth('customers')->guest()) {
             $Carts = Cookie::get('cart');
             $cart = Cart::forGuestCookie($Carts)->where('product_id',$request->product_id)->where('variant_id',$request->variant_id)->delete();
@@ -218,8 +252,90 @@ class CartController extends Controller
     {
         $slug = !empty($slug) ? $slug : '';
         $store = getStore($slug);
+
+        /*
+         * P4-F007, 2026-12-01: AN UNKNOWN SLUG REACHED THE REST OF THIS METHOD AND 500'd.
+         *
+         * `getStore()` answers null for a slug that names no store, and every statement below
+         * assumes it did not -- the store predicate on the product lookup, the `store_id` written
+         * onto the cart row, the activity log. Driven before this guard was added:
+         * `POST /{unknown}/product_cart` answered **HTTP 500**.
+         *
+         * Refused in the shape this file already uses for the same condition in
+         * `cart_list_sidebar()`: a JSON envelope the storefront's own script can read, never an
+         * exception. `CartHandlersOnAnUnknownSlugTest` asserts the status AND that no `carts` row
+         * is written -- an orphaned line for a store that does not exist would be worse than the
+         * crash, because nothing can read it back.
+         */
+        if (empty($store)) {
+            return Utility::error(['message' => __('Something went wrong')]);
+        }
+
         $customer = auth('customers')->user();
         $customer_id = $customer->id ?? 0;
+
+        /*
+         * P4-F003 -- A SIGNED-IN SHOPPER MAY ONLY FILL A BASKET IN THEIR OWN STORE.
+         *
+         * This handler takes its tenant from the URL SLUG (`getStore($slug)` above) and its
+         * principal from the `customers` session guard, and never compared the two. So a
+         * shopper signed in at store B could POST `{storeA-slug}/product_cart` and persist a
+         * `carts` row in store A carrying store B's `customer_id` -- plus an `activity_logs`
+         * row -- and `PaymentController::processOrder()` then carries that foreign customer id
+         * onto an order in store A. Cross-tenant ATTRIBUTION: an order in store A from a
+         * customer who does not exist in store A.
+         *
+         * THE GLOBAL SCOPE DOES NOT STOP IT, and relying on it is the mistake CLAUDE.md names
+         * outright. `Cart` and `Customer` are both allowlisted in `config/tenancy.php`, but a
+         * shopper authenticates on the `customers` guard, which leaves the DEFAULT guard empty
+         * -- `StoreScope::resolveTenant()` then resolves nothing and `null_tenant => 'open'`
+         * adds NO predicate. And the slug is CALLER INPUT, so comparing the row's `store_id` to
+         * it would compare the caller's own two values; what makes this a tenant check is that
+         * one side is the PRINCIPAL.
+         *
+         * THE SAME COMPARISON THE SIBLING AND THE API TWINS ALREADY MAKE.
+         * `WishlistController::product_wishlist()` carries it as a measured security fix, and
+         * all four API cart entry points gate on `ApiController::resolveStoreCustomer()`. This
+         * writer was the one surface nobody had posted as a customer of a different store --
+         * the sibling authorization test drives only the `callApi(...)` paths.
+         *
+         * A NULL `store_id` IS TOLERATED, deliberately and for the sibling's stated reason:
+         * `resolveStoreCustomer()`'s docblock records the legacy-row count as a measurement
+         * still owed rather than a closed question, so narrowing it here would be a different
+         * decision taken quietly.
+         *
+         * GUESTS ARE UNAFFECTED. `$customer` is null for a guest basket, which takes the
+         * cookie-identified branch below and has no `store_id` to compare; the condition fires
+         * only when somebody IS signed in.
+         *
+         * THE REFUSAL SHAPE IS `Utility::error()`, AND THE FIRST VERSION OF THIS FIX GOT IT WRONG
+         * IN A WAY THAT HURT AN ORDINARY SHOPPER. It returned a bare
+         * `response()->json(['status' => 0, 'message' => ...])`, copied from
+         * `cart_list_sidebar()` -- A DIFFERENT ENDPOINT WITH A DIFFERENT CONSUMER -- and the
+         * comment here claimed that envelope was what this route's client reads. It is not.
+         * `public/assets/js/front-theme.js` dereferences `response.data.count` on the FIRST line
+         * of its success handler, BEFORE it looks at `status`, so an envelope with no `data` key
+         * threw a TypeError and aborted the handler: no toast, no count update, a dead button and
+         * no explanation. The refused shopper is not a prober -- the `customers` cookie is
+         * per-host and storefronts are path-prefixed (see the session note later in this file),
+         * so somebody with an account at one store who browses another is signed in and now
+         * correctly refused, and the refusal has to be legible to them.
+         *
+         * Every other refusal in this handler returns `Utility::error(['message' => ...])`, which
+         * renders `{status, message, data: {message}}` -- the shape that JS reads, and the one
+         * `BilingualCartCheckoutHarnessTest` already pins as `data.message`. Still HTTP 200,
+         * still `status: 0`, no 401, nothing new for the Flutter client. Found by independent
+         * review, not by me; the lesson is that "the route's own shape" means the shape THIS
+         * route's consumer parses, not the shape of the nearest handler in the same file.
+         */
+        if (
+            $customer
+            && $customer->store_id !== null
+            && (int) $customer->store_id !== (int) $store->id
+        ) {
+            return Utility::error(['message' => __('Something went wrong')]);
+        }
+
 
         $product_id = $request->product_id;
         $variant_id = $request->variant_id ?? 0;
@@ -385,7 +501,24 @@ class CartController extends Controller
                 }
             }
 
-            $session_id = session()->getId();
+            /*
+             * P4-F004. THE BASKET THIS REQUEST IS ABOUT, NOT THE SESSION THIS REQUEST IS IN.
+             *
+             * This was `session()->getId()`. Every READER of a guest basket keys it on the `cart`
+             * cookie (`cart_remove`:135, `cartClear`:170, `change_cart`:189,
+             * `Cart::cart_list_cookie`:243, `PaymentService`, the gateway return handlers,
+             * `CustomerLoginController`'s sign-in migration) -- only this writer keyed it on the
+             * session id, and then overwrote the cookie with it where it is queued below.
+             *
+             * A session lives 120 minutes (`config/session.php`); the cookie below is queued for
+             * 1440. So for twenty-two hours of every day the cookie outlives the session that
+             * minted its value, and the first add after the id turned over created a row under an
+             * identifier no earlier row carried AND renamed the basket to it: every line already
+             * in that basket became unreadable, unbuyable and undeletable at once. To the shopper,
+             * adding an item emptied their basket; to the merchant it is an abandoned basket the
+             * shopper did not abandon.
+             */
+            $session_id = GuestBasketIdentity::forRequest();
             $cart = Cart::forGuestCookie($session_id)
                 ->where('product_id', $request->product_id)
                 ->where('variant_id', $variant_id)
@@ -543,7 +676,23 @@ class CartController extends Controller
         $cart->save();
 
         if (!$customer) {
-            $cart_count = Cart::forGuestCookie($session_id)->count();
+            /*
+             * THE BADGE COUNTS THIS STORE, which the lookup and the write above already do and
+             * this line did not. `Cart` is allowlisted in `config/tenancy.php`, but
+             * `null_tenant => 'open'` means the global scope adds NO predicate for an anonymous
+             * guest -- so an unscoped count here answered with the shopper's lines in EVERY store
+             * that shares the cookie (`config/session.php`'s path is `/`, and storefronts are
+             * path-prefixed on one host). A shopper who had visited store B saw B's lines in
+             * store A's basket badge.
+             *
+             * Pre-existing -- the session id spanned stores within a session too -- but the fix
+             * above makes the identifier last the cookie's 24 hours instead of the session's two,
+             * so the window grows and it is closed here. Found by the independent review of this
+             * change, which also noted the shape: for a signed-in MERCHANT browsing a storefront
+             * the scope DOES resolve and narrow this line, so the control worked for one
+             * principal and not for another.
+             */
+            $cart_count = Cart::forGuestCookie($session_id)->where('store_id', $store->id)->count();
             Cookie::queue('cart', $session_id, 1440);
         } else {
             $cart_count = Cart::where('customer_id', $customer_id)->where('store_id', $store->id)->count();
@@ -558,6 +707,34 @@ class CartController extends Controller
     public function get_shipping_method(Request $request, $slug)
     {
         $store = getStore($slug);
+
+        /*
+         * P4-F013(b), THE SIBLINGS. The census in `CartStoreResolutionClusterTest` enumerates
+         * every handler in this file that calls `getStore()`, and finds SEVEN. These two were
+         * the members nobody had posted an unknown slug to, which is the same way F-SEC-09
+         * survived F-SEC-08 in `WishlistController`: the fix goes to the method under review and
+         * the siblings that return no HTML are not looked at.
+         *
+         * IT SAID "FOUR" AND KEYED ON THE PARAMETER SPELLING UNTIL INDEPENDENT REVIEW. Filtering
+         * on a `$slug` parameter made it blind to `cart_list_sidebar($storeSlug)`,
+         * `change_cart($storeSlug)` and `cart_remove()`, which reads `route('storeSlug')` and
+         * has no slug parameter at all -- three handlers in this same file, outside a population
+         * whose entire purpose was to be exhaustive. None was an open hole, so the cost was
+         * ratchet quality rather than product, but a new handler in either spelling would have
+         * joined the family silently. Cite the census, not this figure.
+         *
+         * Same stack, same group in `routes/customer.php`, same shape: `getStore($slug)` is
+         * null for a slug no store carries, and the dereference follows with no guard. The
+         * census is a ratchet, so a fifth handler added without a guard fails rather than
+         * joining them silently.
+         */
+        if (empty($store)) {
+            return response()->json([
+                'status' => 0,
+                'message' => __('Something went wrong'),
+            ]);
+        }
+
         /*
          * P01-COMMERCE-SEC-01. STORE-SCOPED. This was `ShippingMethod::find($request->method_id)`
          * -- no store predicate, and ShippingMethod is NOT in config/tenancy.php's scoped_models,
@@ -590,7 +767,37 @@ class CartController extends Controller
             $response = Cart::cart_list_cookie($request->all(), $store->id);
             $response = json_decode(json_encode($response));
         } else {
-            $address = DeliveryAddress::find($request->billing_address_id);
+            /*
+             * GAP-243 / P3-F116 — THE ADDRESS MUST BE THE AUTHENTICATED SHOPPER'S OWN.
+             *
+             * This was `DeliveryAddress::find($request->billing_address_id)`: a liveness check on
+             * an id the caller chose, not an identity check. `DeliveryAddress` is NOT in
+             * `config/tenancy.php`'s `scoped_models` and carries no scope, so EVERY address row in
+             * the database answered -- another shopper's in this store, or another tenant's
+             * customer's. The three merged values then feed `cart_list()`, which selects the
+             * merchant's tax methods BY JURISDICTION, so the quote's tax block reads the foreign
+             * row's country/state/city back out.
+             *
+             * Found by the independent review of the API fix (GAP-235,
+             * `ApiController::apply_coupon:5447`), which went looking for the same statement
+             * elsewhere: this is it, byte-for-byte, on the web storefront.
+             *
+             * THE PREDICATE IS THE CUSTOMER, NOT THE STORE. This statement is inside the `else` arm
+             * of `auth('customers')->guest()`, so a Customer is on the guard by construction -- the
+             * next line already dereferences `auth('customers')->user()->id` to key `cart_list()`,
+             * which is the identity the quote is computed for. A `store_id` predicate would be
+             * weaker: `delivery_addresses.store_id` is nullable, and a NEIGHBOUR IN THE SAME STORE
+             * is this store's row, so a store predicate admits it. Same shape as
+             * `ApiController::update_address()`/`delete_address()`.
+             *
+             * Only the lookup changes: the merge, and everything after it, is untouched, so a
+             * client sending its own address id is unaffected. Pinned by
+             * `StorefrontShippingMethodAddressTenancyTest` (cross-tenant, same-store neighbour, and
+             * the shopper's own address as the control).
+             */
+            $address = DeliveryAddress::where('id', $request->billing_address_id)
+                ->where('customer_id', auth('customers')->user()->id)
+                ->first();
             if ($address) {
                 $parms['billing_info']['delivery_country'] = $address->country_id;
                 $parms['billing_info']['delivery_state'] = $address->state_id;
@@ -610,15 +817,46 @@ class CartController extends Controller
 if ($shipp_name == 'Delivery Syria') {
     $totalWeight = 0;
 foreach ($response->data->product_list as $item) {
-    $product = Product::find($item->product_id);
-    
+    /*
+     * P4-F077. STORE-SCOPED. This was a bare `Product::find($item->product_id)`.
+     *
+     * `Product` is absent from config/tenancy.php's scoped_models, so StoreScope adds no
+     * predicate for any principal, and a `carts` row CAN name another tenant's product --
+     * ForeignProductCartChainTest records that the poisoned row survives the refusal that
+     * stops it being ordered, and both cart readers keep it in the priced basket. So this
+     * sum weighed another merchant's catalogue and this method's own
+     * P01-COMMERCE-SEC-01 note explains why that is money: the figure becomes
+     * cartlist_final_price, the payable.
+     *
+     * MEASURED before this predicate: a store-A basket of one 1kg own line plus one
+     * 10kg foreign line quoted 55.00 where the store's own basket is 5.00.
+     *
+     * A foreign line is SKIPPED, not 500ed -- the remaining lines still get a quote, which
+     * is what a shopper with one bad row should see. The decision itself lives in
+     * CartLineProduct::ofStore() so this quote and Api\ApiController::delivery_charge
+     * cannot drift. Pinned by ShippingQuoteForeignProductTest, controls included.
+     */
+    $product = \App\Support\Commerce\CartLineProduct::ofStore($item->product_id, $store->id ?? null);
+    if ($product === null) {
+        continue;
+    }
+
     // التعديل هنا: استخدام 'product_weight' بدلاً من 'weight'
-    $itemWeight = ($product && $product->product_weight > 0) ? $product->product_weight : 1;
-    
+    $itemWeight = ($product->product_weight > 0) ? $product->product_weight : 1;
+
     // حساب الوزن الإجمالي
     $totalWeight += ($itemWeight * $item->qty);
 }
-\Log::info("DEBUG SHIPPING: Weight=$totalWeight, Cost={$shippingMethods->cost}");
+    /*
+     * P4-F081, 2026-12-01: a `\Log::info("DEBUG SHIPPING: …")` stood here and ran on EVERY
+     * shipping quote -- from the cart, from the checkout, and on every address change. Removed.
+     *
+     * It is a log-CONTENT question and not a noise one: `CLAUDE.md` records that
+     * `storage/logs/api-*.log` is known to hold plaintext credentials and that a reviewer is told
+     * not to read it, so commerce figures written beside them add to a pile a human may not open.
+     * `tests/Unit/Commerce/NoDebugLoggingOnCommercePathsTest` is why it does not come back -- a
+     * statement left behind by a debugging session is the one kind re-added by the next one.
+     */
     // حساب التكلفة النهائية وتسميتها لتطابق ما يستخدمه النظام
     $shipping_final_price = $totalWeight * $shippingMethods->cost;
     
@@ -667,9 +905,28 @@ foreach ($response->data->product_list as $item) {
                 }
             }
 
+            /*
+             * P4-F077, SECOND AND THIRD SITES. The classification below decides whether the
+             * carriage is zeroed -- it is only zeroed when EVERY line is digital -- so an
+             * unscoped `Product::find()` here let another tenant's product decide this store's
+             * shipping charge, in the direction the shopper notices.
+             *
+             * MEASURED before this predicate: a store-A basket holding nothing but this store's
+             * own download, plus one row naming store B's physical product, was charged 25.00
+             * where the store's own basket ships free. The foreign line was counted into
+             * `$product_digital_not_id` and defeated the test.
+             *
+             * `$products_datas->product_type` was also dereferenced with no null guard, while the
+             * weight branch above guarded it -- two readings of the same lookup in one method.
+             * `CartLineProduct::ofStore()` answers null for both a foreign and a missing row and
+             * the line is skipped, which is how the API twin already behaves.
+             */
             $product_digital_id = $product_digital_not_id = [];
             foreach ($response->data->product_list as $item) {
-                $products_datas = Product::find($item->product_id);
+                $products_datas = \App\Support\Commerce\CartLineProduct::ofStore($item->product_id, $store->id ?? null);
+                if ($products_datas === null) {
+                    continue;
+                }
                 if ($products_datas->product_type == 'digital') {
                     $product_digital_id[] = $products_datas->id;
                 } else {
@@ -727,9 +984,14 @@ foreach ($response->data->product_list as $item) {
             $return['message'] = 'Add Shipping success';
             return response()->json($return);
         } else {
+            /* P4-F077, the same classification on the no-method arm. See the note on the first
+               copy above; both arms are driven by `ShippingQuoteForeignProductTest`. */
             $product_digital_id = $product_digital_not_id = [];
             foreach ($response->data->product_list as $item) {
-                $products_datas = Product::find($item->product_id);
+                $products_datas = \App\Support\Commerce\CartLineProduct::ofStore($item->product_id, $store->id ?? null);
+                if ($products_datas === null) {
+                    continue;
+                }
                 if ($products_datas->product_type == 'digital') {
                     $product_digital_id[] = $products_datas->id;
                 } else {
@@ -767,11 +1029,56 @@ foreach ($response->data->product_list as $item) {
     public function get_shipping_data(Request $request, $slug)
     {
         $totalCouponAmount = $request['total_coupon_amount'];
-        $Products = $request['product_id'];
-        $Product = Product::find($Products);
+        /*
+         * P4-F013(c) -- A DEAD UNSCOPED `Product::find($Products)` WAS DELETED HERE, not scoped,
+         * AND SO WAS THE `$Products = $request['product_id']` THAT FED IT -- on a second pass,
+         * because the first deletion left its own input assigned and unread. A dead read's
+         * argument is part of the dead read: removing the call and keeping the variable leaves
+         * exactly the shape that was deleted, one line earlier, for the next person to copy.
+         * Measured before removing it: one occurrence of `$Products` in this handler, the
+         * assignment itself. Found by independent review of the deletion.
+         *
+         * The row it fetched was never read: `$Product` was assigned on this line and appears
+         * nowhere else in the handler. Scoping it would have left a store-predicated query whose
+         * result is still discarded; deleting it removes the hazard outright.
+         *
+         * AND THE HAZARD WAS NEVER THE READ. It is that the next person who needs a product in
+         * this handler copies the nearest line, and the nearest line had no predicate -- the
+         * reasoning already written against `get_shipping_method()`'s own scoped lookup a few
+         * hundred lines above. Found by independent review of the P4-F013 fix, which scoped the
+         * live sibling in `get_tax_data()` and left this one standing.
+         */
 
         $store = getStore($slug);
-        $CURRENCY = \App\Models\Utility::GetValueByName('defult_currancy_symbol', $store->id);
+
+        /*
+         * P4-F013(b), THE SIBLINGS. The census in `CartStoreResolutionClusterTest` enumerates
+         * every handler in this file that calls `getStore()`, and finds SEVEN. These two were
+         * the members nobody had posted an unknown slug to, which is the same way F-SEC-09
+         * survived F-SEC-08 in `WishlistController`: the fix goes to the method under review and
+         * the siblings that return no HTML are not looked at.
+         *
+         * IT SAID "FOUR" AND KEYED ON THE PARAMETER SPELLING UNTIL INDEPENDENT REVIEW. Filtering
+         * on a `$slug` parameter made it blind to `cart_list_sidebar($storeSlug)`,
+         * `change_cart($storeSlug)` and `cart_remove()`, which reads `route('storeSlug')` and
+         * has no slug parameter at all -- three handlers in this same file, outside a population
+         * whose entire purpose was to be exhaustive. None was an open hole, so the cost was
+         * ratchet quality rather than product, but a new handler in either spelling would have
+         * joined the family silently. Cite the census, not this figure.
+         *
+         * Same stack, same group in `routes/customer.php`, same shape: `getStore($slug)` is
+         * null for a slug no store carries, and the dereference follows with no guard. The
+         * census is a ratchet, so a fifth handler added without a guard fails rather than
+         * joining them silently.
+         */
+        if (empty($store)) {
+            return response()->json([
+                'status' => 0,
+                'message' => __('Something went wrong'),
+            ]);
+        }
+
+        $CURRENCY = \App\Support\Money\OrderCurrencyStamp::configuredSymbolFor((int) $store->id) ?? \App\Support\Money\OrderCurrencyStamp::DEFAULT_SYMBOL; // GAP-278: was symbolFor(), whose Utility::GetValueByName falls through on a miss to Utility::Setting, which IGNORES its store-id argument when Auth::check() is true -- so a store with no symbol row served the NEIGHBOUR's symbol to a merchant holding that neighbour's panel session. configuredSymbolFor() is the same scoped-raw-query remedy as configuredCodeFor() and DocumentDirection::ownRow(); symbolFor() is untouched because five ORDER writers stamp orders.currency_symbol from it. GAP-143: the name this read has no default in Utility::Setting, so the field was null for every store StoreController did not create. Kept to ONE line: P01-OBSERVABILITY-INVENTORY.md is line-keyed into this file, so reflowing it shifts rows -- run docs/development/phase-1/tools/resync-observability-inventory.py --write after any edit here. (The two line numbers this note used to quote were stale before P4-F013 touched the file and are replaced by the tool reference: cite the METHOD or the tool, never a line.) Full reasoning in Gap143ShippingTaxOrderTotalsTest and Gap278ConfiguredSymbolReaderTest.
         $code = trim($request->coupon_code);
         // P01-SEC-14 C4: portable exact-code match. See Coupon::findByExactCode.
         $coupon = Coupon::findByExactCode($code, fn ($query) => $query->where('store_id', $store->id));
@@ -800,7 +1107,15 @@ foreach ($response->data->product_list as $item) {
                     $country = !empty($Delivery_Address->country_id) ? $Delivery_Address->country_id : '';
                     $state_id = !empty($Delivery_Address->state_id) ? $Delivery_Address->state_id : '';
 
-                    $Address = DeliveryAddress::find($User_address);
+                    /*
+                     * GAP-144 / P4-F021 [2026-11-25]: `$Address = DeliveryAddress::find($User_address);`
+                     * stood here -- UNSCOPED, on the same id the scoped read two lines above had
+                     * already resolved, and assigned to a variable **nothing in this method ever
+                     * read**. It is the leftover of the GAP-243 fix: the scoped version was added
+                     * and the old statement was not deleted. Harmless as it stood, and removed
+                     * rather than scoped because the risk was never the read -- it is that the next
+                     * person to need an address here copies the line that has no predicate.
+                     */
                     $Shipping_zone = ShippingZone::where('store_id', $store->id)->where('country_id', $country)->where('state_id', $state_id)->first();
                 }
                 if(empty($Shipping_zone)){
@@ -982,13 +1297,90 @@ foreach ($response->data->product_list as $item) {
     }
 
 
+    /**
+     * The store-scoped product lookup `get_tax_data()` makes (P4-F013).
+     *
+     * Returns null when the id names no product OR names one belonging to another store,
+     * which is the branch the handler already had for a missing id. Deliberately NOT a
+     * `firstOrFail()`: a 404 here would be a new status on a surface the storefront script
+     * reads as JSON.
+     */
+    public static function productForTaxLookup($productId, int $storeId): ?Product
+    {
+        if (empty($productId) || $storeId <= 0) {
+            return null;
+        }
+
+        return Product::where('id', $productId)
+            ->where('store_id', $storeId)
+            ->first();
+    }
+
     public function get_tax_data(Request $request, $slug)
     {
 
+
         $Products = $request['product_id'];
-        $Product = Product::find($Products);
+
+        /*
+         * P4-F013(b) -- AN UNKNOWN SLUG IS A REFUSAL. `getStore($slug)` is
+         * `Store::where('slug', ...)->first()` and returns NULL for a slug no store carries;
+         * `$store->created_by` was read on the very next line. The route's stack is
+         * `[web, ActiveTheme, themelanguage]`, so this was an unauthenticated HTTP 500 on a POST
+         * anybody could make. Same condition, same refusal shape as `product_cartlist()` above --
+         * a JSON envelope the storefront's own script can read. Nothing legitimate reaches it: a
+         * quote is requested from a rendered storefront page, which an unknown slug cannot serve.
+         */
         $store = getStore($slug);
+
+        if (empty($store)) {
+            return response()->json([
+                'status' => 0,
+                'message' => __('Something went wrong'),
+            ]);
+        }
+
+        /*
+         * P4-F013(a) -- THE PRODUCT MUST BELONG TO THE SLUG'S STORE, and this one is NOT inert.
+         *
+         * This was a bare `Product::find($request['product_id'])`. `Product` is ABSENT from
+         * `config/tenancy.php`'s `scoped_models`, so `StoreScope::isActiveFor()` short-circuits
+         * and adds NO predicate for ANY principal -- and `getGlobalScopes()` answering
+         * `[StoreScope]` for this model is the wrong question to ask about it. No middleware,
+         * validator or policy on this route constrains the id either.
+         *
+         * WHAT WAS LIVE, AND IT IS NARROWER THAN IT FIRST LOOKS -- said precisely because the
+         * first reading of this finding claimed a `sale_price` disclosure and its reviewer
+         * refuted that half. Unconditionally live: the foreign product's `tax_id` came back as
+         * `tax_id_value` in both branches, so this was a cross-tenant read of one low-value
+         * column plus an existence oracle on any store's catalogue, for an anonymous caller.
+         *
+         * The `sale_price` echo is NOT reachable on data this application writes, RE-MEASURED
+         * here rather than inherited from the register. The branch that multiplies
+         * `$tax->tax_rate * $Product->sale_price / 100` needs `count($taxs) > 0`, and `$taxs` is
+         * keyed on `$Product->tax_id` AND `store_id = $store->id` -- so the slug store would need
+         * a `tax_methods` row pointing at the VICTIM store's `taxes` row.
+         * `TaxMethodController::store()` is the only `TaxMethod` writer in the tree and resolves
+         * the group as `Tax::where('store_id', getCurrentStore())->find($request->tax_id)`, and
+         * `update()` never writes `tax_id` at all, so that row cannot be created through the
+         * product. It needs legacy or imported data. The predicate below closes the live read and
+         * the latent one together; the distinction is recorded so nobody reports this as a price
+         * leak, and so nobody deletes the fix believing the whole finding was refuted.
+         *
+         * SAME-STORE QUOTES ARE BIT-FOR-BIT UNCHANGED -- the predicate only ever removes rows
+         * that are not this store's, and `CartStoreResolutionClusterTest` asserts that direction
+         * explicitly as well as the refusal, because a fix that quietly stopped resolving the
+         * store's OWN products would send every legitimate quote down the no-product branch and
+         * look like a pass.
+         *
+         * Extracted as a named static seam rather than inlined so the predicate is testable
+         * without driving the whole handler, whose shipping leg needs a plan, a cart and an
+         * address. Cite `CartController::productForTaxLookup()`, never a line.
+         */
+        $Product = self::productForTaxLookup($Products, (int) $store->id);
+
         $user = User::where('id', $store->created_by)->first();
+
         if ($user) {
             $plan = Plan::find($user->plan_id);
         }
@@ -996,7 +1388,7 @@ foreach ($response->data->product_list as $item) {
         $code = trim($request->coupon_code);
         // P01-SEC-14 C4: portable exact-code match. See Coupon::findByExactCode.
         $coupon = Coupon::findByExactCode($code, fn ($query) => $query->where('store_id', $store->id));
-        $CURRENCY = \App\Models\Utility::GetValueByName('defult_currancy_symbol', $store->id);
+        $CURRENCY = \App\Support\Money\OrderCurrencyStamp::configuredSymbolFor((int) $store->id) ?? \App\Support\Money\OrderCurrencyStamp::DEFAULT_SYMBOL; // GAP-278: was symbolFor(), whose Utility::GetValueByName falls through on a miss to Utility::Setting, which IGNORES its store-id argument when Auth::check() is true -- so a store with no symbol row served the NEIGHBOUR's symbol to a merchant holding that neighbour's panel session. configuredSymbolFor() is the same scoped-raw-query remedy as configuredCodeFor() and DocumentDirection::ownRow(); symbolFor() is untouched because five ORDER writers stamp orders.currency_symbol from it. GAP-143: the name this read has no default in Utility::Setting, so the field was null for every store StoreController did not create. Kept to ONE line: P01-OBSERVABILITY-INVENTORY.md is line-keyed into this file, so reflowing it shifts rows -- run docs/development/phase-1/tools/resync-observability-inventory.py --write after any edit here. (The two line numbers this note used to quote were stale before P4-F013 touched the file and are replaced by the tool reference: cite the METHOD or the tool, never a line.) Full reasoning in Gap143ShippingTaxOrderTotalsTest and Gap278ConfiguredSymbolReaderTest.
         $tax_option = TaxOption::where('store_id', $store->id)
             ->pluck('value', 'name')->toArray();
         if ($Product == null) {
@@ -1013,7 +1405,27 @@ foreach ($response->data->product_list as $item) {
             $other_info = $request['billing_info'];
 
             if ($address_id) {
-                $billing_address  = DeliveryAddress::find($address_id);
+                /*
+                 * GAP-144 / P4-F021 [2026-11-25] -- SCOPED TO THE AUTHENTICATED SHOPPER, and it is
+                 * worth saying why this one was NOT a live defect, because the finding's first
+                 * reading called it a second instance and its reviewer corrected that.
+                 *
+                 * `DeliveryAddress::find($address_id)` read any customer's address on a
+                 * caller-supplied id -- `DeliveryAddress` carries no `StoreScope` and is not in
+                 * `config/tenancy.php`'s `scoped_models`, so every row in the database answered.
+                 * But `$country`, `$state_id` and `$city_id` are **unconditionally reassigned**
+                 * below from `$request['countryId']` / `$other_info` before anything reads them,
+                 * and this method never merges the address into the request -- so the foreign
+                 * values could not survive. Measured, not assumed.
+                 *
+                 * Scoped regardless: an inert read becomes a live one the moment somebody deletes
+                 * a reassignment three lines down, and the predicate costs nothing. This is the
+                 * same statement that WAS live at `get_shipping_method` (GAP-243) and in
+                 * `ApiController::apply_coupon` (GAP-235); this is the last copy.
+                 */
+                $billing_address  = DeliveryAddress::where('id', $address_id)
+                    ->where('customer_id', auth('customers')->user()->id)
+                    ->first();
                 $country = !empty($billing_address->country_id) ? $billing_address->country_id : $other_info['delivery_country'];
                 $state_id = !empty($billing_address->state_id) ? $billing_address->state_id : $other_info['delivery_state'];
                 $city_id = !empty($billing_address->city_id) ? $billing_address->city_id : $other_info['delivery_city'];
@@ -1137,10 +1549,46 @@ foreach ($response->data->product_list as $item) {
 
     public function abandon_carts_handled(AbandonCartDataTable $dataTable, Request $request)
     {
-        if (auth()->user()->isAbleTo('Manage Cart')) {
+        // GAP-218. `isAbleTo()` alone refuses the platform operator -- Laratrust has no
+        // super-admin bypass and no role holds this name on a database built from source. The
+        // predicate is the one `couponReadRefusal()` has used since 2026-10-28; it deliberately
+        // does NOT admit a tenant owner without the permission (see the class docblock).
+        if ($refusal = \App\Services\MarketingScreenAccess::refusal(auth()->user(), 'Manage Cart')) {
+            return redirect()->back()->with('error', __($refusal));
+        }
+
+        {
+            /*
+             * MKT-002. The merchant's filter selection survives navigation and reload.
+             *
+             * INSIDE THE PERMISSION GATE, deliberately: a caller who may not see this list never
+             * reads or writes the memory, and never learns from a redirect that one exists.
+             *
+             * THE RESTORE IS A 302, NOT A CLIENT-SIDE FILL. yajra sets the table's `ajax.url` to
+             * `url()->full()` as evaluated when the page RENDERS, so filling the controls -- or
+             * rewriting the query with `history.replaceState` -- would leave the table's second leg
+             * requesting the UNFILTERED url: the page would look filtered and the rows would not be.
+             * A redirect makes a restored request byte-identical to a typed one. This is
+             * `ProductController::index`'s reasoning, which applies here for the same reason.
+             */
+            if ($request->has(\App\Services\TableFilterMemory::CLEAR)) {
+                \App\Services\TableFilterMemory::forget('abandon-cart');
+
+                return redirect()->route('abandon.carts.handled');
+            }
+
+            if (\App\Services\TableFilterMemory::shouldRestore($request)) {
+                $remembered = \App\Services\TableFilterMemory::recall('abandon-cart');
+
+                if ($remembered !== []) {
+                    return redirect()->route('abandon.carts.handled', $remembered)
+                        ->with('ss_filters_restored', true);
+                }
+            }
+
+            \App\Services\TableFilterMemory::remember($request, 'abandon-cart');
+
             return $dataTable->render('cart.index');
-        } else {
-            return redirect()->back()->with('error', __('Permission denied.'));
         }
     }
 
@@ -1178,6 +1626,27 @@ foreach ($response->data->product_list as $item) {
     public function abandon_carts_show($customerId)
     {
         if (auth()->user()->isAbleTo('Show Cart')) {
+            /*
+             * GAP-077 / GAP-223(b). `empty($storeId)` CANNOT FIRE FOR AN UNSELECTED OPERATOR, which
+             * is why this is a separate guard and not a tightening of the one below:
+             * `getCurrentStore()` hands that principal the hard-coded literal 1
+             * (`app/Helper/helper.php:888-889`), and 1 is not empty -- so this handler served store
+             * 1's cart lines to somebody who chose no store. Measured: HTTP 200 with the store-1
+             * product's name in the body.
+             *
+             * The owner's rule is already recorded (`OperatorStoreSelection:17-19`, 2026-11-21) and
+             * the LIST leg of this same screen has enforced it since GAP-218, through
+             * `MarketingScreenAccess`. This is the refusal half of that predicate and ONLY that
+             * half: `MarketingScreenAccess` also ADMITS an operator holding no permission, and
+             * whether the operator belongs on this leg is the owner's question, so the
+             * `isAbleTo()` check above is left exactly as it was. Every outcome here is narrower.
+             */
+            if (\App\Support\Tenancy\OperatorStoreSelection::unchosen()) {
+                \App\Support\Tenancy\OperatorStoreSelection::logRefusal('CartController::abandon_carts_show');
+
+                return redirect()->back()->with('error', __(\App\Services\MarketingScreenAccess::NO_STORE));
+            }
+
             $storeId = getCurrentStore();
 
             // No resolved store means no rows this caller may see -- not "every row with a NULL
@@ -1214,7 +1683,53 @@ foreach ($response->data->product_list as $item) {
     public function abandon_carts_destroy($customerId)
     {
         if (auth()->user()->isAbleTo('Delete Cart')) {
-            $store = Store::find(getCurrentStore());
+            /*
+             * GAP-077 / GAP-223(b), AND THIS IS THE LEG THAT MATTERED MOST: it had no store guard
+             * of ANY kind, and it deletes. `Store::find(getCurrentStore())` resolves the literal 1
+             * for an operator who chose no store, `$store->id` becomes the predicate, and a real
+             * merchant's abandoned carts were destroyed. Measured: store 1's cart rows 1 -> 0.
+             *
+             * Refusal only -- the `isAbleTo('Delete Cart')` check above is untouched, so this
+             * grants nobody anything. See `abandon_carts_show()` for why the operator's ADMISSION
+             * to this leg is a separate, owner-level question.
+             */
+            if (\App\Support\Tenancy\OperatorStoreSelection::unchosen()) {
+                \App\Support\Tenancy\OperatorStoreSelection::logRefusal('CartController::abandon_carts_destroy');
+
+                return redirect()->back()->with('error', __(\App\Services\MarketingScreenAccess::NO_STORE));
+            }
+
+            /*
+             * AND NO STORE AT ALL IS A REFUSAL, NOT A CRASH. This leg was the only one of the four
+             * with no store guard, so two principals reached `$store->id` on a null: a merchant who
+             * owns no store, and a staff member whose `current_store` is unset -- both resolve null
+             * from `getCurrentStore()`, `Store::find(null)` compiles to `stores.id is null`, and the
+             * read on null is an HTTP 500. `AbandonedCartSendStoreScopeTest:30` records the same
+             * shape on the sibling send leg. It failed CLOSED, so nothing was deleted; it is still a
+             * 500 where a refusal belongs, and a 500 is the shape that lets a regression test pass
+             * for the wrong reason.
+             *
+             * `$store?->id` IS THE TRAP AND IS NOT WHAT THIS DOES. `carts.store_id` is nullable, so
+             * `where('store_id', null)` compiles to `store_id IS NULL` and would DELETE EVERY
+             * ORPHANED NULL-STORE CART ROW IN THE TABLE, across every tenant, for a caller who
+             * resolves no store. There is a standing report script for those rows
+             * (`report-null-store-orders.php`), so they are not hypothetical, and the read side of
+             * this exact trap is already pinned at `AbandonedCartShowIdentifierTest:362-389`.
+             * Refusing explicitly does not depend on reading `where(null)` correctly. Raised by the
+             * tenant-authz review of this change.
+             */
+            $storeId = getCurrentStore();
+
+            if (empty($storeId)) {
+                return redirect()->back()->with('error', __('Data not found.'));
+            }
+
+            $store = Store::find($storeId);
+
+            if (! $store) {
+                return redirect()->back()->with('error', __('Data not found.'));
+            }
+
             $carts = Cart::where('customer_id', $customerId)->where('store_id',$store->id)->get();
             foreach ($carts as $cart) {
                 $cart->delete();
@@ -1242,6 +1757,24 @@ foreach ($response->data->product_list as $item) {
              * a configured store it would have texted another tenant's customer about another tenant's
              * products. Found by the tenant-authz review of the neighbouring identifier repair.
              */
+            /*
+             * GAP-077 / GAP-223(b). The guard below reads `empty($storeId)` and the literal 1 an
+             * unselected operator receives is not empty, so this leg accepted a cart id and would
+             * have EMAILED a real merchant's shopper about that merchant's products. Measured:
+             * HTTP 200. Refusal only; the `isAbleTo('Abandon Cart')` check above is untouched.
+             *
+             * The existing no-store shape is reused deliberately rather than inventing a status:
+             * the same JSON keys and the same 404, with the message naming the real reason.
+             */
+            if (\App\Support\Tenancy\OperatorStoreSelection::unchosen()) {
+                \App\Support\Tenancy\OperatorStoreSelection::logRefusal('CartController::abandon_carts_emailsend');
+
+                return response()->json([
+                    'is_success' => false,
+                    'message' => __(\App\Services\MarketingScreenAccess::NO_STORE),
+                ], 404);
+            }
+
             $storeId = getCurrentStore();
             if (empty($storeId)) {
                 return response()->json(['is_success' => false, 'message' => __('Cart not found.')], 404);
@@ -1275,12 +1808,48 @@ foreach ($response->data->product_list as $item) {
                 $dArr = Cart::where('customer_id', $user_id)->where('store_id', $storeId)->get();
 
                 $order_id = 1;
+
+                /*
+                 * GAP-219 — RESERVE THE NUDGE BEFORE HANDING IT OVER, so a double-click does not send
+                 * twice. This endpoint carries no `throttle` middleware and recorded no sent marker, so
+                 * two clicks were two e-mails. Every one is billable.
+                 *
+                 * The gate asks the cadence rule first (switched off until the owner sets an interval --
+                 * how often a shopper may be nudged is a marketing policy, not an engineering choice)
+                 * and then reserves the logical action by identity. The key has no clock in it, so
+                 * suppressing a double-click invents no frequency.
+                 *
+                 * A REFUSAL IS AN ANSWER, not a silent no-op: the merchant pressed a button and is told
+                 * what happened and when, because a button that does nothing gets clicked again.
+                 */
+                $nudge = app(\App\Services\Marketing\NudgeGate::class)->reserve(
+                    (int) $storeId,
+                    'email',
+                    'Abandon Cart',
+                    $email,
+                    'cart',
+                    (int) $cart->id
+                );
+
+                if (! $nudge->allowed()) {
+                    return response()->json(['is_success' => false, 'message' => $nudge->message()]);
+                }
+
                 $resp  = Utility::sendEmailTemplate('Abandon Cart', $email, $dArr, $owner, $store, $product_id, $user_id);
 
 
 
                 // $return = 'Mail send successfully';
                 if ($resp['is_success'] == false) {
+                /*
+                 * GAP-219 — THE CLAIM IS RELEASED, because nothing went out. `reserve()` writes the
+                 * row BEFORE the send so it can stop a second one; leaving it after a failure would
+                 * block this nudge for ever, since the key has no clock in it. Found by an
+                 * independent review: with SMTP misconfigured the first click claimed the nudge and
+                 * failed, and every later click was told it had already been sent.
+                 */
+                app(\App\Services\Marketing\NudgeGate::class)->release($nudge);
+
                     return response()->json(
                         [
                             'is_success' => false,
@@ -1296,6 +1865,30 @@ foreach ($response->data->product_list as $item) {
                     );
                 }
             } catch (\Exception $e) {
+                /*
+                 * GAP-219 — RELEASE THE CLAIM, and LOG WHAT ACTUALLY HAPPENED.
+                 *
+                 * Two things an independent review found here. First, the claim: `reserve()` wrote
+                 * the row before the send, so an exception after it would block this nudge for ever
+                 * unless it is released. `isset()` because the reserve is inside this `try` -- a
+                 * throw before it means there is nothing to release.
+                 *
+                 * Second, the diagnosis. `NudgeLedger` deliberately RETHROWS any query failure that
+                 * is not a unique-key violation, on the stated grounds that swallowing it would turn
+                 * a broken ledger into a silent "allow". That rethrow lands here, and this handler
+                 * reported it to the merchant as an SMTP problem while logging nothing at all -- so
+                 * a broken ledger would have produced a confident wrong diagnosis and no trace. The
+                 * message stays generic (it must not leak internals, and SMTP really is the usual
+                 * cause) but the exception is now recoverable, as it already was on the WhatsApp leg.
+                 */
+                if (isset($nudge)) {
+                    app(\App\Services\Marketing\NudgeGate::class)->release($nudge);
+                }
+
+                \Log::warning('abandoned-cart e-mail nudge failed', [
+                    'store_id' => $storeId ?? null,
+                    'exception' => $e->getMessage(),
+                ]);
 
                 $smtp_error = __('E-Mail has been not sent due to SMTP configuration');
                 return response()->json(
@@ -1337,6 +1930,22 @@ foreach ($response->data->product_list as $item) {
          */
         if (! auth()->user() || ! auth()->user()->isAbleTo('Abandon Cart')) {
             return response()->json(['is_success' => false, 'message' => __('Permission denied.')], 403);
+        }
+
+        /*
+         * GAP-077 / GAP-223(b). Same as the mail leg beside it: the `empty($storeId)` guard below
+         * cannot fire for an operator who chose no store, because the literal 1 they receive is not
+         * empty -- and this is the leg that reaches `Utility::SendMsgs()`, so on a configured store
+         * it would have TEXTED a real merchant's shopper. Refusal only; the permission check above
+         * is untouched.
+         */
+        if (\App\Support\Tenancy\OperatorStoreSelection::unchosen()) {
+            \App\Support\Tenancy\OperatorStoreSelection::logRefusal('CartController::abandon_carts_messsend');
+
+            return response()->json([
+                'is_success' => false,
+                'message' => __(\App\Services\MarketingScreenAccess::NO_STORE),
+            ], 404);
         }
 
         /*
@@ -1429,6 +2038,33 @@ foreach ($response->data->product_list as $item) {
                 return response()->json(['is_success' => false, 'message' => $blocked]);
             }
 
+
+            /*
+             * GAP-219 — RESERVE THE NUDGE BEFORE HANDING IT OVER, so a double-click does not send
+             * twice. This endpoint carries no `throttle` middleware and recorded no sent marker, so
+             * two clicks were two WhatsApp messages. Every one is billable.
+             *
+             * The gate asks the cadence rule first (switched off until the owner sets an interval --
+             * how often a shopper may be nudged is a marketing policy, not an engineering choice)
+             * and then reserves the logical action by identity. The key has no clock in it, so
+             * suppressing a double-click invents no frequency.
+             *
+             * A REFUSAL IS AN ANSWER, not a silent no-op: the merchant pressed a button and is told
+             * what happened and when, because a button that does nothing gets clicked again.
+             */
+            $nudge = app(\App\Services\Marketing\NudgeGate::class)->reserve(
+                (int) $storeId,
+                'whatsapp',
+                'Abandon Cart',
+                $mobile,
+                'cart',
+                (int) $cart->id
+            );
+
+            if (! $nudge->allowed()) {
+                return response()->json(['is_success' => false, 'message' => $nudge->message()]);
+            }
+
             $dispatch->handOver('Abandon Cart', (string) $mobile, $msg);
 
             return response()->json(
@@ -1444,6 +2080,14 @@ foreach ($response->data->product_list as $item) {
              * merchant as "Invalid Auth access token". The message is still generic enough not to
              * leak internals, and the exception is logged so the real cause is recoverable.
              */
+            /*
+             * GAP-219 — release the claim: `handOver()` threw, so nothing went out, and an
+             * unreleased reservation would block this nudge permanently.
+             */
+            if (isset($nudge)) {
+                app(\App\Services\Marketing\NudgeGate::class)->release($nudge);
+            }
+
             \Log::warning('abandoned-cart WhatsApp nudge failed', [
                 'store_id' => $storeId,
                 'cart_id' => $request->cart_id,

@@ -26,6 +26,17 @@ return Application::configure(basePath: dirname(__DIR__))
             'guest' => \App\Http\Middleware\RedirectIfAuthenticated::class,
             '2fa' => \PragmaRX\Google2FALaravel\Middleware::class,
             'demo_mode' => \App\Http\Middleware\DemoModeMiddleware::class,
+            // PHASE 03 M4-2. One authorization boundary for every theme-editing route, both verbs.
+            // Closes the measured inversion in which the four GETs required `Manage Themes` while
+            // the three POSTs required nothing, so zero-permission staff could not open the editor
+            // and could drive every write in it by direct POST.
+            'theme.editor' => \App\Http\Middleware\ThemeEditorAccess::class,
+            // PHASE 03 M4-5. Authorises a draft preview, injects it below the view composer, sets
+            // the theme BEFORE any view is resolved, and marks the response no-store.
+            'theme.draft.preview' => \App\Http\Middleware\ThemeDraftPreview::class,
+            // PHASE 03 M4-7. The WIDER draft boundary: tenant membership, so staff may prepare and
+            // preview drafts they cannot publish. See ThemeDraftAccess for why it is separate.
+            'theme.draft' => \App\Http\Middleware\ThemeDraftAccess::class,
             // Finance route guard. Routes through the `finance` gate, which has a
             // super-admin path that does not depend on a seeded permission row --
             // see App\Http\Middleware\FinancePermission for why neither
@@ -99,6 +110,26 @@ return Application::configure(basePath: dirname(__DIR__))
         // MATCHED route is one of seventeen named uris. See the class docblock for the rule, for
         // why a Policy is not the vehicle, and for the two disclosed behaviour changes.
         $middleware->appendToGroup('web', \App\Http\Middleware\OrderDocumentAccessGuard::class);
+        // P4-F101. Three of the eight vendored social sign-in modules resolve a returning shopper
+        // with NO store predicate -- GoogleLogin and Signinwithgithub on `social_id` alone,
+        // SignInWithSlack on `email` alone, the last adopting a password row with no social_type at
+        // all -- and then call `Auth::guard('customers')->login($row)`. Measured live on the real
+        // module routes: all three sign the shopper in as ANOTHER STORE'S customer.
+        //
+        // HERE FOR THE SAME REASON AS THE GUARD ABOVE: `packages/workdo/` is vendored and under a
+        // modification guard, a group registration survives `route:cache` because the cache stores
+        // declared middleware NAMES unexpanded, and a module's own route declaration cannot drop
+        // it. `S29` is the precedent for the mechanism; its LOCATION
+        // (`CustomerLoginController::login`) cannot be reused, because its own write-up records
+        // that the modules authenticate through the guard directly and never reach that controller.
+        // An auth EVENT listener cannot work either: `SessionGuard::login()` fires `Login` and THEN
+        // calls `setUser()`, so a `logout()` in a listener is half-undone in the same call. The
+        // class docblock carries all three.
+        //
+        // Inert unless THIS request performed the sign-in and the route resolves a store slug, so
+        // panel, operator and API paths are untouched -- and a pre-existing mismatched session is
+        // deliberately left to its own separate finding.
+        $middleware->appendToGroup('web', \App\Http\Middleware\RefuseCrossStoreCustomerSession::class);
         // P1-INV-14. Six ANONYMOUS admin mutations, declared in `['web']`-only groups in two
         // vendored module route files -- no `auth`, no `PlanModuleCheck`, no permission:
         //   LotteryPrizes/src/routes/web.php:56,59  (lottery-order-status-change/{id},
@@ -277,6 +308,16 @@ return Application::configure(basePath: dirname(__DIR__))
         // an anonymous caller; six had a real anonymous effect, EXECUTED in AnonymousAdministrativeModuleRoutesTest). The classification is
         // App\Support\ModuleRouteManifest; RouteCensusGateTest fails when a module route is in neither of its two tables.
         $middleware->appendToGroup('web', \App\Http\Middleware\ModuleAdministrativeRouteGuard::class);
+
+        /*
+         * P1-SEC-69 (c). The Campaigns gateway-return handler writes a campaign's store and product
+         * from a caller-supplied JSON blob with no ownership test. Those six route keys are
+         * `payment-callback` in ANONYMOUS_BY_DESIGN -- a gateway return must stay reachable in the
+         * shape the gateway sends it -- so the control is a guard of its own rather than a manifest
+         * rule requiring a signed-in user. It short-circuits on any other uri.
+         */
+        $middleware->appendToGroup('web', \App\Http\Middleware\CampaignIntentOwnershipGuard::class);
+        $middleware->appendToGroup('web', \App\Http\Middleware\CampaignsCostOwnershipGuard::class);
         // P1-SEC-04 review follow-up: the SpamPrevent and ProductReview storefront handlers wrote customer_id / store_id / status from the body
         // (anonymous comments as any customer with raw HTML, reviews planted into any store). Derived from the session or the slug instead.
         $middleware->appendToGroup('web', \App\Http\Middleware\ModuleStorefrontInputGuard::class);
@@ -307,6 +348,37 @@ return Application::configure(basePath: dirname(__DIR__))
         // the permission does pass isAbleTo. The operator is subject to the ownership rule like
         // anyone else; LotterySettingProductOwnershipTest asserts it twice.
         $middleware->appendToGroup('web', \App\Http\Middleware\LotterySettingProductOwnershipGuard::class);
+        /*
+         * MASTER PLAN `PRD-005` (GAP-184). THE SAME SHAPE AS THE LOTTERY GUARD ABOVE, on the
+         * BundleProduct module's two `Route::resource` declarations.
+         *
+         * `BundleProductController::store()` and `::update()` write
+         * `$bundle_product->product_id = $request->product_id` and
+         * `json_encode($request->bundle_products)` with no check that either names a product of the
+         * caller's store, and set `store_id = getCurrentStore()` -- so the row lands in the
+         * CALLER's own tenant and no store_id predicate anywhere notices. The module's own
+         * `ViewComposer::boot()` then reads the members with
+         * `Product::whereIn('id', $bundle_product_ids)->get()` -- no store predicate, and `Product`
+         * is absent from config/tenancy.php's `scoped_models`, so that call adds none for ANY
+         * principal -- and pushes them into the storefront product page through
+         * `<x-product-card>`, which prints the product's name, image and price. A forged member id
+         * therefore puts another tenant's catalogue entries on a PUBLIC page.
+         *
+         * NO OPERATOR PASS-THROUGH, for the reason stated at length above the lottery guard: both
+         * handlers gate on a module permission with no operator limb, Laratrust has no super-admin
+         * bypass, so a bare `super admin` is refused by the handler anyway -- while a pass-through
+         * would leave a hole for the moment upstream adds that limb, and for a super admin who has
+         * been GRANTED a role carrying the permission.
+         *
+         * THE WRITE SIDE ONLY, and that bound is deliberate rather than an oversight: rows written
+         * before this guard existed still render through the unscoped read above. The host-side
+         * vehicle for that half is the vendor view override
+         * (`resources/views/vendor/bundle-product/pages/bundle_product_slider.blade.php` resolves
+         * before the module's own view), with the verbatim-copy-plus-equality-pin discipline that
+         * goes with it. Recorded, not done. BundleProductMemberOwnershipTest pins the premise that
+         * the vendored read is still unscoped, so a fix upstream turns it red here.
+         */
+        $middleware->appendToGroup('web', \App\Http\Middleware\BundleProductMemberOwnershipGuard::class);
         // P1-INV-06 (#32). The two vendored "frequently bought together" add-to-cart writers --
         // BoostSalesController@product_cartlist and FrequentlyProductController@product_cartlist --
         // sit in `['web']`-only groups (anonymous, no PlanModuleCheck) and resolve every posted
@@ -381,6 +453,127 @@ return Application::configure(basePath: dirname(__DIR__))
         // counts toward max('bid_amount'), which has no store predicate in the vendored reads. A
         // reconciliation pass belongs with the P1-OWN-07 data-residue work, not here.
         $middleware->appendToGroup('web', \App\Http\Middleware\AuctionBidIdentityGuard::class);
+        // P1-SEC-70: the two vendored sign-in settings handlers (SignInWithFacebook, SignInWithLinkedIn) delete the file named by the
+        // OLDEST `<provider>_sign_in_image` row -- `Setting::where(['name' => ...])->first()`, no store predicate, `Setting` is not in
+        // config/tenancy.php's scoped_models -- so every later tenant's save deleted the first tenant's image, and a merchant who writes their
+        // own row (the Store Setting handlers take every posted name) could name any file under uploads/. The modules are vendored and are not
+        // edited, and a route re-declared in routes/web.php would lose the route (the addons register theirs from `booted()`), so the control is
+        // here: for a POST to those two routes the `File` facade's root is a StoreBoundFilesystem that carries out a delete under uploads/
+        // only for the signed-in user's own store. See the class for what it does not do.
+        $middleware->appendToGroup('web', \App\Http\Middleware\SignInImageDeleteGuard::class);
+
+        /*
+         * PHASE 06, item 2A. A SUSPENDED ACCOUNT'S EXISTING SESSION IS ENDED ON EVERY REQUEST.
+         *
+         * Measured: suspension was enforced at exactly two places in the application, and both are
+         * login FORMS -- `Auth\AuthenticatedSessionController:68` and `:72` for a `User`,
+         * `Customer\Auth\CustomerLoginController:862` for a `Customer`. Nothing read either flag
+         * again afterwards, so a principal who was already signed in when the flag was flipped kept
+         * working indefinitely: the operator's only account-suspension control had no effect after
+         * sign-in. The token half of the same defect is closed in `CustomAuth`.
+         *
+         * Appended to `web` so it runs after `StartSession` and can see the session at all, which is
+         * the same seam the 22 guards above it use. It logs the suspended principal out of THAT
+         * guard and lets the request continue -- Laravel's own `auth` middleware then redirects an
+         * unauthenticated visitor away from a protected route, so there is nothing to redirect or
+         * abort here and no loop to design.
+         */
+        $middleware->appendToGroup('web', \App\Http\Middleware\SuspendedAccountGuard::class);
+
+        /*
+         * AND IT MUST RUN BEFORE `Authenticate`, WHICH APPENDING ALONE DOES NOT ACHIEVE.
+         *
+         * MEASURED, AFTER THE FIRST VERSION OF THIS GUARD PRODUCED A 500. `Authenticate` is in
+         * Laravel's middleware PRIORITY list and this guard is not, so the sort put `Authenticate`
+         * at position 6 and the guard at 31 -- i.e. `auth` passed on a principal the guard then
+         * logged out, and the controller ran with `auth()->user()` null. On `/dashboard` that is a
+         * null dereference: HTTP 500 instead of a redirect, which is WORSE than the defect being
+         * fixed, and the probe that found it printed `auth('web')->check() === false` next to
+         * `status: 500`.
+         *
+         * THE ANCHOR IS THE INTERFACE, NOT `Authenticate`, and that is not a style choice. Laravel's
+         * priority list holds `Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests` -- the
+         * INTERFACE the concrete middleware implements -- so anchoring on
+         * `Illuminate\Auth\Middleware\Authenticate::class` matches nothing, and
+         * `addToMiddlewarePriorityBefore()` then falls back to appending at the END of the list. That
+         * is exactly what the first attempt did: the guard landed at position 12 of 13, after the
+         * auth entry it was meant to precede, and the 500 above persisted with no error to say the
+         * registration had not taken. Printed the live list to find it.
+         *
+         * `prependToPriorityList()` inserts the guard immediately before that entry, which is after
+         * `StartSession` in the same list -- so the session exists when the guard reads it, and
+         * `Authenticate` sees the logged-out state and issues its own redirect. That is what lets the
+         * guard stay a plain `logout()` with no redirect logic of its own: the framework already
+         * knows where to send an unauthenticated visitor, per guard, and reimplementing that was the
+         * alternative worth avoiding.
+         */
+        $middleware->prependToPriorityList(
+            \Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests::class,
+            \App\Http\Middleware\SuspendedAccountGuard::class
+        );
+
+        /*
+         * PHASE 06, item 2(B). A SWITCHED-OFF APPLICATION'S AUTHENTICATED ROUTES ARE REFUSED.
+         *
+         * Measured: `PackageServiceProvider:47` loads every module regardless of `is_enable`, so
+         * disabling an application removed nothing -- 1,464 of the 3,058 routes in the table are
+         * owned by a module, across 68 modules, and all of them stayed mounted. The guard's own
+         * docblock has the counts, why this is a request guard rather than a filter at the loader,
+         * and which part of the boundary is an owner decision rather than engineering's.
+         *
+         * BOTH GROUPS, and that was measured rather than assumed: 18 of the 1,464 module routes sit
+         * OUTSIDE `web` -- LynomiaChat's 8 commerce endpoints, CartQuantityControl's 8, and one each
+         * from LandingPage and ProductsPDF. A `web`-only registration would have missed them.
+         *
+         * No priority entry: unlike the suspension guard this one does not log anybody out, so it
+         * does not matter whether it runs before or after `Authenticate`.
+         *
+         * THE REST OF THIS NOTE USED TO SAY "It reads the ROUTE, not the session", AND THAT IS NO
+         * LONGER TRUE -- corrected after independent review rather than deleted, because the order
+         * now has two measurable consequences and a reader needs both:
+         *
+         *   1. ROUTE-LEVEL MIDDLEWARE RUNS AFTER THIS GROUP'S. Campaigns declares its payment writer
+         *      inside `PlanModuleCheck:Campaigns`, so for that module this guard decides first and
+         *      the module's own entitlement gate refuses afterwards --
+         *      `ModulePaymentFlows::completionIsEntitlementGated()` exists because of it, and
+         *      without it the boundary recorded a payment as honoured that was then refused.
+         *   2. IT RUNS AFTER `LotteryTicketWriteGuard` (:280) AND `CampaignIntentOwnershipGuard`
+         *      (:299), both of which redirect a session-less return before it is reached. So the
+         *      expired-session case this guard records is recorded for Donation only. Moving this
+         *      guard earlier would widen that, and would also move it ahead of two ownership checks
+         *      -- which is a decision, not a tidy-up, and is not taken here.
+         *
+         * It reads the session (the payer's own payment reference) and writes one key of its own,
+         * so it must stay after `StartSession`. Appending to the group puts it there.
+         */
+        $middleware->appendToGroup('web', \App\Http\Middleware\DisabledModuleRouteGuard::class);
+        $middleware->appendToGroup('api', \App\Http\Middleware\DisabledModuleRouteGuard::class);
+
+        /*
+         * `IAM-003` — TWO-PERSON APPROVAL FOR DANGEROUS OPERATOR ACTIONS.
+         *
+         * Recovered decision text (`docs/development/master-plan/DECISION-ID-REGISTER.md:239`):
+         * *"موافقات ثنائية للإجراءات الخطرة."*
+         *
+         * APPENDED TO THE GROUP AND NOT DECLARED ON THE ROUTE, which is CLAUDE.md's rule rather
+         * than convenience: "Later route declarations replace earlier ones for the same
+         * method+URI, silently dropping the earlier middleware." The governed handler is
+         * `PlanController@planDisable`, whose route this workstream does not own; a group
+         * registration survives a re-declaration of it, and survives `route:cache` too, because
+         * the cache stores declared middleware NAMES unexpanded.
+         *
+         * INERT ON EVERY OTHER REQUEST, and inert on ALL of them on a stock install:
+         * `config/operator_approvals.php`'s `enforced` is false by default (its header gives the
+         * measured reason — one seeded operator account makes enforcement a lockout), so this
+         * middleware's first test short-circuits. It keys on `$route->getActionName()` rather than
+         * on the URI, because the skill records four censuses in this repository that missed what
+         * they claimed to cover by keying on spelling.
+         *
+         * It reads nothing from the session and writes nothing to it, so its position after
+         * `StartSession` is incidental rather than required — but it DOES read `auth()->user()`,
+         * which needs the session, so it must not be moved ahead of it.
+         */
+        $middleware->appendToGroup('web', \App\Http\Middleware\RequiresTwoPersonApproval::class);
         // SEC-R1-02 / R2-07 / NEW-throttle-bypass: the RateLimiter named 'api'
         // is defined at app/Providers/RouteServiceProvider.php:27-29 but was
         // never applied to the 'api' middleware group, so it was dead code and

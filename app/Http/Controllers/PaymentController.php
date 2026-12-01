@@ -43,9 +43,13 @@ use App\Facades\ModuleFacade as Module;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Cache;
 use App\Http\Controllers\Concerns\GuardsGatewayReturn;
+use App\Support\Money\RewardPointDiscount;
 
 class PaymentController extends Controller
 {
+    /* P4-F026: the F276 storefront intake claim, now shared with this web door. */
+    use \App\Http\Controllers\Concerns\ClaimsCheckoutIntake;
+
     use ApiResponser;
 
     /*
@@ -391,7 +395,7 @@ public const PAYMERA_STATUS_UNAUTHENTICATED = '__paymera_status_unauthenticated'
  * which is what PaymentService::processPaymera() already uses to authorise the
  * CREATE-payment call (PaymentService.php:340, :428), what the settings screen
  * writes (PaymentSettingController.php:177-178 lists PAYMERA_TERMINAL_ID and
- * PAYMERA_USERNAME as Paymera's required_fields) and what Setting.php:1059-1074
+ * PAYMERA_USERNAME as Paymera's required_fields) and what Setting.php:1073-1088
  * reads back per store. A single global env var cannot express a per-store
  * credential on a shared-database multi-tenant platform, so the env key was
  * never going to be right.
@@ -1160,14 +1164,23 @@ private function paymeraOrderHighWaterMark(mixed $storeId): int
  * `$pending['processed']` still false, and **no in-process marker of either**: not a return
  * value, not a binding, not a flag. The only witness is the row.
  *
- * (Measured anchors: `DB::beginTransaction()` :3698, `DB::commit()` :3873, `$owner->email`
- * :3929, `OrderCompleteBinding::remember()` :4018. Re-measured twice on 2026-10-30: F210's
+ * (Measured anchors: `DB::beginTransaction()` :4529, `DB::commit()` :4704, `$owner->email`
+ * :4760, `OrderCompleteBinding::remember()` :4849. Re-measured twice on 2026-10-30: F210's
  * ownership gate moved them 71 lines, then F216's guard above this method moved them 49 more.
  * Re-measured TWICE MORE on 2026-10-31, and the second time is the lesson: F237's attribution
  * call inside this very transaction moved the last three by 4; correcting THIS COMMENT then added
  * four lines above the method and moved all four by 4 again, so the first correction was stale
  * the moment it was written -- the third time that has happened to this block, and the reason it
- * is ratcheted at all. Measure after editing the comment, not before.
+ * is ratcheted at all. P4-3's two notes above then moved all four by 7 and 11. P4-F026's intake
+ * claim and transaction boundary in this same method moved them 97 more. P4-F046's instanceof
+ * guard in processPayment -- which is ABOVE this method -- moved all four by 29, the eighth time
+ * this block has gone stale and the first time the full Feature suite caught it rather than a
+ * reviewer: the narrower filters miss it because "Paymera" does not contain "Payment". Measure
+ * AFTER. P5-9's loyalty slice then moved all four by 12 -- the NINTH time -- and the sentence
+ * immediately above CALLED IT: the targeted filter run before pushing was
+ * `Payment|Reward|Checkout|ClubPoint|Order`, and "Paymera" does not match "Payment", so once
+ * again only the full Feature suite caught it. The numbers above were re-measured AFTER this
+ * paragraph was added, because adding it moved them a further three.
  * THE MARKER IS DATE-FREE ON PURPOSE: dating it is what the ratchet's own needle matches on, and
  * writing "Re-measured 2026-10-30:" here emptied that needle. These are STRUCTURAL claims and the numbers
  * drift -- two earlier versions of this comment cited lines this very change had already moved,
@@ -1560,9 +1573,15 @@ public function handlePaymeraTrigger($orderId)
     }
 
     if (! \App\Policies\UserPolicy::isOperator($ssCaller)) {
+        // P1-SEC-66: the tenant root must be a MERCHANT. `creatorId()` alone is the operator's id for a user rooted at the platform (a demoted merchant,
+        // or staff the operator created), which made the operator's store "theirs" and let them trigger completion of its pending payments. A null root
+        // owns nothing. This narrows WHO may call; it changes nothing about the payment flow for a merchant, their staff or the operator.
+        $ssRoot = \App\Policies\UserPolicy::merchantTenantRoot($ssCaller);
+
         $ssOwns = $ssPendingStore !== null
+            && $ssRoot !== null
             && \App\Models\Store::where('id', $ssPendingStore)
-                ->where('created_by', $ssCaller->creatorId())
+                ->where('created_by', $ssRoot)
                 ->exists();
 
         if (! $ssOwns) {
@@ -1843,19 +1862,58 @@ public function handlePaymeraTrigger00($orderId)
  
         // Get store and admin info
         $store = getStore($slug);
-        $user = User::where('id', $store->created_by)->first();
-        $plan = ($user->type == 'admin') ? Plan::find($user->plan_id) : null;
+        /*
+         * THE THIRTEENTH SITE, through the same seam as the other twelve. P4-F014.
+         *
+         * This one already resolved the RIGHT user -- it is one of the two sites
+         * `App\Support\Commerce\StorePlan` cites as correct -- so routing it through the seam is
+         * behaviour-preserving. It is done anyway because a correct site sitting OUTSIDE the seam
+         * will not follow if the rule ever changes, which is how a family of twelve became a family
+         * of thirteen in the first place. The `$user &&` guard is new: a property read on null is a
+         * PHP 8 warning rather than a crash, so a store whose owner row is gone silently resolved
+         * no plan and quietly turned shipping off. Found by independent review.
+         */
+        $user = \App\Support\Commerce\StorePlan::ownerOf($store);
+        $plan = ($user && $user->type == 'admin') ? Plan::find($user->plan_id) : null;
 
         // Handle customer registration if needed
         $isGuest = !auth('customers')->check();
         $customer = $isGuest ? $this->handleCustomerRegistration($request, $store) : auth('customers')->user();
         
+        /*
+         * P4-F096 -- `handleCustomerRegistration()` DOES NOT ALWAYS RETURN A CUSTOMER.
+         * =========================================================================================
+         *
+         * It returns `redirect()->back()->with('error', ...)` from two validation failures, and
+         * `if (! $customer)` does not catch a `RedirectResponse` -- an object is truthy. The next
+         * statement then read `$customer->id` on it, which is "Attempt to read property id on
+         * Illuminate\Http\RedirectResponse": a 500 on an ordinary guest checkout with an
+         * incomplete billing form, where the shopper should have been handed back their own
+         * validation message.
+         *
+         * Reachable by an anonymous visitor with no special anything: leave a required billing
+         * field out and the storefront answers 500 instead of "Billing first name not found."
+         *
+         * RETURNED, NOT COERCED. The redirect IS the refusal `handleCustomerRegistration()`
+         * decided on, carrying the message it chose; handing it back is both the smaller change
+         * and the better answer than replacing it with a generic one.
+         */
+        if ($customer instanceof \Symfony\Component\HttpFoundation\Response) {
+            return $customer;
+        }
+
         if (!$customer) {
             return redirect()->back()->with('error', __('User not found.'));
         }
 
         // Process billing info
         $this->processBillingInfo($request, $customer->id, $store);
+
+        // D6 STAGE 1, found by the independent review: the merge above is a body value and `Request::all()` lets a multipart
+        // FILE part of the same name replace it. See customerIdTheIntakeCannotTrust().
+        if ($this->customerIdTheIntakeCannotTrust($request, $customer->id)) {
+            return redirect()->back()->with('error', __('Something went wrong.'));
+        }
         
         // Validate payment type
         $validPaymentTypes = $this->getValidPaymentTypes();
@@ -1921,7 +1979,7 @@ public function handlePaymeraTrigger00($orderId)
         /*
          * AND THE BASKET MUST BELONG TO THIS STORE, P01-COMMERCE-SEC-03 FOLLOW-UP.
          *
-         * This is the WEB checkout's single entry point: PaymentService::processPayment() below
+         * This is the WEB checkout's single entry point: PaymentService::process() below
          * dispatches every payment type from here, and two of them -- `cod` and `bank_transfer`
          * (PaymentService:316,318) -- write the order and decrement stock inline in
          * PaymentService::getProductStatus(), whose product lookup is
@@ -2011,8 +2069,209 @@ public function handlePaymeraTrigger00($orderId)
             return $refusal;
         }
 
-        // Process payment
-        return $this->processPayment($request, $slug, $cartlist);
+        /*
+         * P4-F026 -- ONE WEB CHECKOUT, ONE ORDER. The claim F276 built for the storefront API,
+         * applied to the door real shoppers use.
+         * =========================================================================================
+         *
+         * MEASURED at d227b7c0 through this exact route: a second POST to `{slug}/process-order`
+         * naming the SAME cart rows wrote a second order, took the stock a second time, cleared
+         * the cart again and flashed NO error. For `cod` that is a second amount for a driver to
+         * collect; for the merchant the shelf and the ledger disagree by one unit per line.
+         *
+         * THE CART IS NOT THE CONTROL, and this path is where that matters most. A completed
+         * checkout clears the cart, so the SEQUENTIAL replay is already refused -- by the empty
+         * basket, which is why the honest case name in the test is "stopped by the empty basket
+         * NOT by a control". Two requests in flight together each read the basket before either
+         * clears it, and neither sees the other. `Cache::add()` is a single atomic put-if-absent
+         * -- an INSERT against the `cache` primary key on the production `database` store -- and
+         * is the one idempotency primitive this codebase uses (F226, F269, F270, F276).
+         *
+         * PLACED AFTER EVERY PRE-FLIGHT REFUSAL ON PURPOSE. A basket refused for an unavailable
+         * line, a foreign product or a non-positive quantity must leave NO claim behind, or the
+         * shopper who fixes their cart and re-posts inside the window is refused for a checkout
+         * that never happened. The three guards above all `return` before this line.
+         *
+         * THE FINGERPRINT IS SERVER-DERIVED: the store comes from the route slug, the customer
+         * from `auth('customers')` or the registration just performed, and the lines from the
+         * server's own cart read -- never from request input.
+         */
+        $ssIntakeLines = (array) ($cartData['products'] ?? []);
+
+        /*
+         * THE CART ROW IDS COME FROM THE DATABASE, NOT FROM THE PAYLOAD.
+         *
+         * The first version of this read `$line['cart_id']` out of the cart payload, and an
+         * independent review of this change found that it is only a real `carts.id` on ONE of the
+         * two branches this handler serves:
+         *
+         *   `ApiController::cart_list`      (signed in)  `['cart_id'] = $value->id;`       <- the row
+         *   `Cart::cart_list_cookie`        (GUEST)      `['cart_id'] = $key;`             <- the LOOP INDEX
+         *
+         * `$Carts` there comes from `->get()`, so `$key` is 0, 1, 2 … for every guest basket. The
+         * consequences were both live and both on the storefront door real shoppers use: a
+         * one-line guest basket produced `[0]`, which `array_filter` dropped, so the claim was
+         * released even after a committed order and the protection simply did not exist for
+         * guests; and a two-line basket produced `[1, 2]`, which
+         * `Cart::withoutGlobalScopes()->whereIn('id', ...)` then asked about WHOEVER OWNS cart rows
+         * 1 and 2 — another tenant, or nobody — so on any database with history the probe answered
+         * "gone", the claim was kept, and a guest who abandoned at a gateway and retried was
+         * refused for two minutes over an order that was never written.
+         *
+         * Read here instead, with the store predicate and the principal's own scope, so the ids
+         * are this basket's real rows on both branches. `Cart::forCustomer()` and
+         * `::forGuestCookie()` both compile to `1 = 0` for an unusable identifier rather than
+         * matching everything, which is why they are used in preference to a bare `where`.
+         *
+         * NOT FIXED IN `cart_list_cookie` ITSELF, deliberately: `cart_id` is rendered into
+         * `data-id` by four storefront views and posted back to the cart remove and quantity
+         * endpoints, so changing what it means is a storefront contract change and belongs with
+         * those endpoints, not inside a checkout fix. Recorded as its own finding.
+         */
+        $ssBasketQuery = \App\Models\Cart::withoutGlobalScopes()->where('store_id', $store->id);
+
+        if ($isGuest) {
+            $ssBasketQuery->forGuestCookie(\Illuminate\Support\Facades\Cookie::get('cart'));
+        } else {
+            /*
+             * `auth('customers')->id()` AND NOT `$customer->id`, although on this branch they are
+             * the same object -- `$customer` IS `auth('customers')->user()` three screens up.
+             *
+             * `CartScopesTest::test_every_for_customer_call_names_the_authenticated_principal`
+             * is a TEXTUAL control: it scans every `forCustomer(` argument in the tree and
+             * requires it to be a spelling that is self-evidently the signed-in shopper.
+             * `$customer->id` is not one -- a variable of that name could hold anything, and the
+             * whole point of the ratchet is that a reader does not have to trace it. Widening the
+             * allowlist to admit it would weaken the control for every future call site; spelling
+             * the principal directly costs nothing and keeps it strong.
+             */
+            $ssBasketQuery->forCustomer(auth('customers')->id());
+        }
+
+        $ssIntakeCartIds = $ssBasketQuery->orderBy('id')->pluck('id')->map(
+            static fn ($id) => (int) $id
+        )->values()->all();
+
+        /*
+         * AND THE REAL ROW SET IS BOUND INTO THE KEY, which is what makes the trait's documented
+         * property — "a rebuilt cart has NEW `carts.id` values, so it is a different claim; two
+         * requests racing read the SAME rows, so they are still one claim" — true on the guest
+         * branch as well. Appended rather than threaded through `storefrontIntakeFingerprint()`
+         * so that the shared helper keeps answering exactly as it does for its two API callers.
+         */
+        $ssIntakeClaim = $this->storefrontIntakeFingerprint(
+            $ssIntakeLines,
+            (int) $store->id,
+            (int) $customer->id,
+            $request->payment_type
+        ) . ':rows:' . hash('sha256', json_encode($ssIntakeCartIds));
+
+        if (! \Illuminate\Support\Facades\Cache::add(
+            $ssIntakeClaim,
+            self::STOREFRONT_INTAKE_WRITING,
+            now()->addSeconds(self::STOREFRONT_INTAKE_CLAIM_SECONDS)
+        )) {
+            \Illuminate\Support\Facades\Log::warning('Web checkout intake refused as a duplicate submission', [
+                'store_id' => $store->id ?? null,
+                'customer_id' => $customer->id ?? null,
+                'path' => $request->path(),
+            ]);
+
+            return redirect()->back()->with('error', __('This checkout has already been submitted. Please wait a moment and check your orders before trying again.'));
+        }
+
+        /*
+         * AND THE RELEASE IS ALSO REGISTERED FOR SHUTDOWN, because two payment arms NEVER RETURN.
+         *
+         * `PaymentService::redirect_to_merchant()` prints an auto-submitting form and ends with a
+         * bare `exit;` (the AamarPay arm), and the PayTR arm answers a cURL failure with `die(...)`
+         * — which is not an exception, so the `try/catch` below never sees it and the release
+         * block after it never runs. Found by an independent review of this change, not by a test.
+         *
+         * The cost was asymmetric and worst on the innocent case: a TRANSIENT network error to
+         * PayTR locked that shopper out of checkout for the next two minutes, for an order that
+         * does not exist. Before this change the same error cost them one failed attempt.
+         *
+         * `register_shutdown_function` runs on `exit`, on `die` and on a fatal error, which is
+         * exactly the set the catch cannot reach. The released-unless-consumed test is the same
+         * one the normal path uses, so a request that already released its claim finds nothing to
+         * do, and one that legitimately produced an order keeps it.
+         */
+        /*
+         * THE REPOSITORY AND THE CONNECTION ARE RESOLVED **NOW**, NOT INSIDE THE CLOSURE.
+         *
+         * The first version of this called `Cache::get()` through the facade from inside the
+         * shutdown handler, and that is a different world: `register_shutdown_function` runs after
+         * PHP's normal shutdown, by which point Laravel's container can already be torn down. It
+         * threw `Target class does not exist` out of `Container.php` -- a FATAL raised by the very
+         * code written to make a failure recoverable. Measured in the full Feature suite, where
+         * each test rebuilds the application: the handler fired after that instance was gone.
+         *
+         * Holding the resolved cache store and DB connection closes it, because the closure then
+         * needs nothing from the container at all.
+         */
+        $ssClaimStore = \Illuminate\Support\Facades\Cache::store();
+        $ssClaimConnection = \Illuminate\Support\Facades\DB::connection();
+
+        $ssReleaseClaim = function () use ($ssIntakeClaim, $ssIntakeCartIds, $ssClaimStore, $ssClaimConnection): void {
+            /*
+             * TOTAL BY CONSTRUCTION. A shutdown handler that throws has nowhere to report and can
+             * mask the failure that brought the process down, so the whole body is wrapped rather
+             * than the probe alone. The cost of doing nothing is bounded: the claim expires on its
+             * own after STOREFRONT_INTAKE_CLAIM_SECONDS.
+             */
+            try {
+                if ($ssClaimStore->get($ssIntakeClaim) !== self::STOREFRONT_INTAKE_WRITING) {
+                    return;
+                }
+
+                /* Unanswerable means release, which is the direction F276 argued for: a checkout
+                   dead for two minutes with no order to show for it is the worse outcome. */
+                $ssBasketConsumed = $ssIntakeCartIds !== []
+                    && ! $ssClaimConnection->table('carts')->whereIn('id', $ssIntakeCartIds)->exists();
+
+                if (! $ssBasketConsumed) {
+                    $ssClaimStore->forget($ssIntakeClaim);
+                }
+            } catch (\Throwable $ssReleaseFailure) {
+                // Nothing to do and nowhere to say it. The claim's TTL is the backstop.
+            }
+        };
+
+        register_shutdown_function($ssReleaseClaim);
+
+        try {
+            // Process payment
+            $ssPaymentResponse = $this->processPayment($request, $slug, $cartlist);
+        } catch (\Throwable $ssCheckoutFailure) {
+            \Illuminate\Support\Facades\Cache::forget($ssIntakeClaim);
+
+            throw $ssCheckoutFailure;
+        }
+
+        /*
+         * RELEASED UNLESS THE CHECKOUT CONSUMED ITS BASKET, and the test is the CART ROWS rather
+         * than an order count.
+         *
+         * `PaymentService::clearCartLines()` deletes exactly these rows after the order has
+         * committed, so their absence is this claim's own evidence that it produced an order. An
+         * order COUNT would have been wrong under concurrency in the one direction that hurts: a
+         * different shopper's order placed in the same instant would inflate it, the claim would
+         * be kept, and THIS shopper would be refused for two minutes over somebody else's
+         * purchase.
+         *
+         * A checkout that refused -- a declined gateway, a priced-from-nothing basket, a
+         * validation failure further in -- leaves its rows in place and therefore releases the
+         * claim, so the shopper can correct it and complete. That is the behaviour
+         * `test_a_refused_checkout_can_be_corrected_and_completed` holds.
+         *
+         * FAILS OPEN WHEN IT CANNOT TELL, which is the direction F276 chose and argued for: a
+         * checkout dead for two minutes with no order to show for it is worse than a second
+         * chance at a duplicate the cart itself usually refuses.
+         */
+        $ssReleaseClaim();
+
+        return $ssPaymentResponse;
     }
 
     /**
@@ -2205,6 +2464,60 @@ public function handlePaymeraTrigger00($orderId)
     }
 
     /**
+     * DOES THE REQUEST BAG DISAGREE WITH THE INTAKE ABOUT WHO THE CUSTOMER IS?  D6 stage 1, found by independent review.
+     * =========================================================================================
+     *
+     * The intake resolves the customer itself -- the signed-in one, the one a guest's typed e-mail names, or the one the
+     * server stored -- and MERGES that id over whatever the caller posted. A merge writes the body, and
+     * `Request::all()` is `array_replace_recursive($this->input(), $this->allFiles())`: so a multipart FILE part named
+     * `customer_id` replaces the merged id for every reader of `$request->customer_id` and `$requests_data['customer_id']`.
+     *
+     * EXECUTED (RewardRedemptionCheckoutGateTest), before this guard, on both order writers that price a reward discount
+     * for a signed-in customer: the order was committed with the discount, the post-commit `OrderNote::order_note_data()`
+     * calls -- whose `customer_id` is a foreign key -- then failed on the file's temporary path (HTTP 500), and that is AFTER
+     * the order row and BEFORE the event whose vendored listener debits the points. Final price 50.00 on a 100.00 basket,
+     * balance still 500, no ledger row, repeatable at will. On the WhatsApp writer the leak pre-dates D6 (it priced from the
+     * principal already, and for any shopper, below every threshold); on COD / bank transfer the first version of this slice
+     * made it newly reachable by reading the principal's balance there.
+     *
+     * WHY THE TRIGGER AND NOT THE SYMPTOM. The same file also breaks whatever else reads the bag after the commit, so
+     * patching one consumer would leave the class open. A request that disagrees with the intake about the customer cannot be
+     * trusted to describe the order either, and today it writes an order and then answers HTTP 500 -- stock decremented,
+     * basket emptied, shopper told it failed. Refusing it before ANY ORDER is written is strictly better for the shopper too.
+     * (Not before ANYTHING: for a guest, `handleCustomerRegistration()` has already found or created the customer, and for
+     * `register=on` signed them in. Nothing a plain registration could not already do; the second review corrected the
+     * sentence that said otherwise.)
+     *
+     * ONLY A SCALAR CAN AGREE. The first version compared `(string)` casts, and two shapes got past that. A file ARRAY
+     * (`customer_id[]`) made the cast itself an `Array to string conversion` -- which this application's error handler throws,
+     * so the guard answered HTTP 500 -- and an ERRORED UPLOAD (an oversize file, whose temporary name is empty) casts to `''`,
+     * which is exactly the id of a guest with no customer. A file part is an object and an array is an array; neither is an
+     * id, so neither is compared. Both are refused. An EMPTY file input arrives as nothing at all and is `''`, as before.
+     *
+     * KNOWN LIMIT, recorded in `GAP-214`: a file part can replace ANY field the intake merges (`slug`, `store_id`,
+     * `payment_type`, ...). Only `customer_id` is closed here, because it is the one that decides whose balance moves.
+     *
+     * @param  mixed  $principalId  the id the intake resolved
+     */
+    private function customerIdTheIntakeCannotTrust(Request $request, $principalId): bool
+    {
+        $bag = $request->all()['customer_id'] ?? '';
+
+        if (is_scalar($bag) && (string) $bag === (string) $principalId) {
+            return false;
+        }
+
+        // The VALUE is not logged: it is an object (a file) or whatever a caller chose to send. Its type says what happened.
+        \Illuminate\Support\Facades\Log::warning('Checkout refused: the request named a customer the intake did not resolve', [
+            'path' => $request->path(),
+            'resolved_customer_id' => (string) $principalId,
+            'bag_type' => get_debug_type($bag),
+        ]);
+
+        return true;
+    }
+
+    /**
      * Process billing information
      */
     private function processBillingInfo(Request &$request, $customerId, $store)
@@ -2318,6 +2631,29 @@ public function handlePaymeraTrigger00($orderId)
     private function getCartData(Request $request, $store, $customer, $isGuest)
     {
         if ($isGuest) {
+            /*
+             * D6 STAGE 1. A GUEST HAS NO BALANCE OF THEIR OWN TO REDEEM, and the redemption flag must not survive
+             * this arm into the stored checkout state.
+             *
+             * The quote (`processRewardPoints()`) is only reached on the authenticated arm below, so a guest's
+             * posted `club_point_is_active=on` was never examined -- and it was carried, untouched, into the
+             * state every gateway arm saves. A guest checkout adopts whichever store customer owns the e-mail
+             * typed into the billing form (`handleCustomerRegistration()`, no proof of ownership), so that state
+             * names a customer the guest does not control, and a gateway return reads the flag and that customer's
+             * balance from it. The same shopper can sign in as someone else before the return arrives; the return
+             * handlers then price the discount from the stored customer and debit the signed-in one. Overwriting
+             * the flag here closes that at the source, without touching the return handlers.
+             *
+             * MERGED, NOT REMOVED, for the reason given at `processRewardPoints()`. Only when the caller sent the
+             * key at all, so an ordinary guest checkout's stored state keeps exactly the shape it has today -- and only
+             * when the module is active for this store, because every reader of the flag is behind the same test, so a
+             * store without it has nothing to protect and no line of this slice should run for it (this was
+             * unconditional until the independent review noticed the claim was false).
+             */
+            if ($request->has('club_point_is_active') && module_is_active('RewardClubPoint')) {
+                $request->merge(['club_point_is_active' => 'off']);
+            }
+
             // For guest users
             $response = Cart::cart_list_cookie($request->all(), $store->id);
             $response = json_decode(json_encode($response));
@@ -2408,17 +2744,64 @@ public function handlePaymeraTrigger00($orderId)
 
     /**
      * Process reward points
+     *
+     * D6 STAGE 1: THIS IS WHERE A REDEMPTION IS DECIDED, ONCE PER CHECKOUT.
+     * =========================================================================================
+     *
+     * The thresholds (`checkout_points`, `checkout_price`) and the programme switch used to be tested in two
+     * Blade partials and nowhere on the server, so a hand-built `club_point_is_active=on` redeemed below both,
+     * with the programme off. `RewardPointDiscount::forOrder()` is the server-side form of the Blade gate and
+     * this is the first place it runs: the quote below is what a gateway CHARGES, and it is decided once, at
+     * initiation, from the signed-in customer's own balance (`$customerId` is `$customer->id` of the
+     * `customers` session guard -- the only arm that reaches here is the authenticated one).
+     *
+     * THE DECISION IS WRITTEN BACK ONTO THE REQUEST, as `'on'` or `'off'`, and it OVERRIDES the caller's value.
+     * That is the whole mechanism by which a refusal reaches the places that act on it later:
+     *
+     *   - the stored checkout state (`$request->except(...)` is what every gateway arm saves),
+     *   - the COD / bank-transfer writer (`$request->all()` in the same request), and
+     *   - the event, whose vendored listener spends the customer's WHOLE balance whenever the flag is truthy.
+     *
+     * A refusal that only skipped the discount here would leave the flag `'on'` for all three: the shopper
+     * would be quoted full price, the stored state would still say redeem, and the listener would debit the
+     * balance for a discount nobody received. Hence a MERGE of `'off'`, not an unset: `Request::input()` is
+     * `getInputSource()->all() + query->all()`, so a removal from the body leaves a `?club_point_is_active=on`
+     * query-string copy to be read back (measured, PHP 8.3). `'off'` is the value the shipped checkout form
+     * already posts when the box is unticked, and `NormaliseRewardRedemptionFlag` strips it at dispatch.
+     *
+     * AN ACCEPTED REDEMPTION IS CANONICALISED TO `'on'` so nothing downstream repeats the loose comparison
+     * (`true == 'on'` is true in PHP 8, and an API client can post JSON `true`).
+     *
+     * THE BASE IS THE CART SUBTOTAL, `$cartlist['final_price']` -- exactly what the Blade gate compares
+     * (`$response->data->final_price`, measured equal), before coupon, tax and shipping. It is not the figure
+     * `applyTo()` is given at the order writers, which differs by coupon, tax and shipping.
+     *
+     * WHAT THIS DOES NOT DECIDE: how the order writers behave on a gateway RETURN. They re-read the stored
+     * state in a later request and are not changed here -- see docs/development/phase-5/PHASE-05-D6-WIRING-MEASUREMENT.md.
      */
     private function processRewardPoints(Request $request, $store, $cartlist, $customerId)
     {
+        $subtotal = !empty($cartlist['final_price']) ? $cartlist['final_price'] : 0;
+
         if (module_is_active('RewardClubPoint') && isset($request->club_point_is_active) && $request->club_point_is_active == 'on') {
             $customerDetail = Customer::find($customerId);
-            $settings = getAdminAllSetting($store->created_by, $store->id) ?? null;
-            $saveRewardPrice = ($customerDetail->total_club_point * $settings['reward_point_price'] ?? 0) / ($settings['reward_points'] ?? 0);
-            return (!empty($cartlist['final_price']) ? $cartlist['final_price'] : 0) - $saveRewardPrice;
+            $settings = (array) (getAdminAllSetting($store->created_by, $store->id) ?? []);
+            $saveRewardPrice = RewardPointDiscount::forOrder((float) ($customerDetail->total_club_point ?? 0), (float) $subtotal, $settings);
+
+            if ($saveRewardPrice <= 0.0) {
+                // Refused -- or eligible but worth nothing (no rate configured). Either way points must not
+                // be spent for it, so the flag the rest of the checkout reads is overwritten, not just ignored.
+                $request->merge(['club_point_is_active' => 'off']);
+
+                return $subtotal;
+            }
+
+            $request->merge(['club_point_is_active' => 'on']);
+
+            return RewardPointDiscount::applyTo((float) $subtotal, $saveRewardPrice);
         }
-        
-        return !empty($cartlist['final_price']) ? $cartlist['final_price'] : 0;
+
+        return $subtotal;
     }
 
     /**
@@ -2615,6 +2998,22 @@ public function handlePaymeraTrigger00($orderId)
                     ->toArray();
                 
                 if (isset($settings['enable_partial_payment']) && $settings['enable_partial_payment'] == 'on') {
+                    /*
+                     * D6 STAGE 1, found by the independent reviews. THIS CHECKOUT IS PRICED BY THE MODULE -- a deposit, or the
+                     * outstanding balance of an earlier order -- and never by the reward discount `processRewardPoints()` may
+                     * have quoted a moment ago. Every writer that takes the PartialPayments arm (COD / bank transfer here,
+                     * and the held generic gateway return) leaves the discount OUT of the total while the flag stays 'on', so
+                     * the vendored listener replaced an eligible shopper's balance for a discount nobody received (executed:
+                     * 500 -> 10 points on a 10.00 deposit). The decision is therefore withdrawn HERE, where it is stored,
+                     * rather than patched in each writer: the stored state, the COD writer and the event all read this one
+                     * value, and the held return handler is not touched. Only when the caller sent the flag, so an ordinary
+                     * checkout's stored state keeps its shape. Same signed-in-customer and module-active conditions as the
+                     * writers' PartialPayments arm.
+                     */
+                    if ($request->has('club_point_is_active')) {
+                        $new_array['club_point_is_active'] = 'off';
+                    }
+
                     $param = [
                         'tax_price' => $new_array['tax_price'] ?? 0,
                         'shipping_price' => $new_array['shipping_final_price'] ?? 0,
@@ -2812,6 +3211,39 @@ public function handlePaymeraTrigger00($orderId)
         } elseif (in_array($paymentMethod, ['payfast', 'CyberSource', 'NMI', 'payu', 'Braintree', 'PowerTranz', 'SSLCommerz'])) {
             return $response;
         } else {
+            /*
+             * P4-F046 -- A FAILURE REDIRECT MUST BE RETURNED, NOT STRINGIFIED.
+             *
+             * Found by independent review of the F046 catch-narrowing, and it undercut that
+             * commit's own claim. A payment service method hands back EITHER a URL string on
+             * success OR a RedirectResponse carrying a refusal message. This branch passed
+             * whatever it got to `new RedirectResponse(...)`, whose constructor is typed `string`
+             * -- and with no `declare(strict_types=1)` in this file, a RedirectResponse is
+             * COERCED by `Response::__toString()` into its ENTIRE HTTP message
+             * ("HTTP/1.0 302 Found\r\n...") and installed as the `Location` header. A header
+             * carrying CRLF is refused at send time, so the shopper gets a broken response and
+             * NEVER the reason their payment failed.
+             *
+             * THIS CODEBASE ALREADY KNEW. `paymera` carries the identical guard a few lines
+             * above, added after this exact shape was measured as "a 500 on an ordinary guest
+             * checkout". `benefit` -- which is in none of the lists above and so lands here --
+             * had none, so all five of its refusal paths were unreachable.
+             *
+             * THE GUARD IS ON THE TYPE, NOT THE PAYMENT METHOD, deliberately. Every gateway that
+             * falls through to this branch and returns a redirect has the same defect, so testing
+             * the type fixes them all at once; `$paymentMethod == 'benefit'` would fix one.
+             *
+             * THE SECOND REASON THIS PARAGRAPH USED TO GIVE IS NOW SPENT, and is corrected rather
+             * than left to mislead: it said such a string would also turn
+             * `GatewayCallbackDestinationTest` red, because that test asserted this file contains
+             * no `== 'benefit'` -- a tripwire holding the ABSENCE of capture verification. GAP-138
+             * / `P5-FIN-6` added the verification, so that case now REQUIRES the branch and the
+             * string is no longer a signal of anything. The type guard stands on its first reason.
+             */
+            if ($response instanceof \Illuminate\Http\RedirectResponse) {
+                return $response;
+            }
+
             return new RedirectResponse($response);
         }
     }
@@ -2843,6 +3275,122 @@ public function handlePaymeraTrigger00($orderId)
         }
     }
 
+    /**
+     * ASK TAP WHETHER A BENEFIT CHARGE WAS CAPTURED. GAP-138 / `P5-FIN-6`.
+     *
+     * THE ONLY REASON THIS IS A METHOD: `App\Package\Payment::getCharge()` is a raw `curl_init()`
+     * (`app/Package/Payment.php:154`), so `Http::fake()` cannot see the call and there is nothing
+     * to intercept -- the same seam gap `GatewayCallbackDestinationTest` records for the vendored
+     * `new Client()`. Pulling the lookup into one overridable method gives the branch above the
+     * seam the gateway client lacks, so `BenefitCaptureVerificationTest` can drive the REAL route
+     * and assert on what production would have asked, with no request to api.tap.company -- for
+     * which no credential exists here and which must not be probed.
+     *
+     * IT IS NOT A SWAPPABLE TRANSPORT, and that is the rule GAP-138's own
+     * `SendsBenefitCharge::sendBenefitCharge()` set for the POST half: no property, no setter and
+     * NO production container binding, so the only way to replace it is to subclass -- which is
+     * what a test double does and what nothing in production does. A mutable transport on a
+     * payment path would be a worse thing than the defect being fixed.
+     *
+     * THE BENEFIT KEY IN THE `tap_secret_key` SLOT IS CORRECT AND DELIBERATE, odd as it reads.
+     * Benefit IS Tap: `processBenefit()` sends the charge to `api.tap.company/v2/charges` bearing
+     * `benefit_secret_key`, and `BenefitPaymentController::call_back()` -- this repository's
+     * existing Benefit verification, on the plan rail -- reads the same charge back from
+     * `api.tap.company/v2/charges/{tap_id}` with the same key. `getCharge()` names its one
+     * credential `tap_secret_key`; the store's Benefit key is what belongs in it.
+     *
+     * NOT UNIFIED WITH THE PLAN RAIL, and the difference is recorded rather than resolved:
+     * `call_back()` gates on `$data->gateway->response->code == '00'` (the acquirer's code) while
+     * this gates on `status === 'CAPTURED'` (Tap's own charge status), which is what the `Tap` arm
+     * beside it on THIS handler uses. Keeping one handler internally consistent is the narrow
+     * choice; deciding which of the two predicates every Benefit rail should share is a money-path
+     * question for the owner, not a side effect of adding a missing check.
+     *
+     * @param  string  $chargeId  the `tap_id` the return carried, already proved a non-empty string
+     * @param  mixed  $storeId  the order's own store, from the SERVER-STORED checkout state
+     * @return object|false  the decoded charge, or false as `getCharge()` answers for a null id
+     */
+    /**
+     * ONE CAPTURED BENEFIT CHARGE PAYS FOR AT MOST ONE ORDER. GAP-138 / `P5-FIN-6`, round 2.
+     *
+     * WHAT THE FIRST FORM OF THIS BRANCH MISSED, found by an independent review and real:
+     * `status === 'CAPTURED'` asked whether a charge was captured and NOTHING asked which checkout
+     * it paid for. The charge is bound to nothing -- `PaymentService::processBenefit()` sends a
+     * CONSTANT reference (`"reference" => ["transaction" => "txn_01", "order" => "ord_01"]`), so
+     * the charge carries no tie to a basket -- and `claimGatewayReturn()` does not close it either:
+     * `gatewayTransactionReference()` yields a reference for `khalti` and `cinetpay` only, so on
+     * this rail the claim keys on the CHECKOUT NONCE alone, and a new checkout mints a fresh nonce.
+     * So one genuinely captured `tap_id`, kept from the shopper's own URL bar, authorised unlimited
+     * further Benefit orders of any size: pay 1.00, start a second checkout with an expensive
+     * basket, abandon the Tap page, and replay the return. Mitigated only by the order landing
+     * `Pending`, so the damage is stock, a phantom order and an emptied basket.
+     *
+     * THE SAME CONTRACT `claimGatewayReturn()` ALREADY USES, deliberately, rather than a second
+     * mechanism: `Cache::add()` is atomic, so the first caller to claim a key wins and every later
+     * one is refused, and the key shape and TTL are copied from
+     * `GuardsGatewayReturn::gatewayReturnClaimKeys()`'s own `payment` key.
+     *
+     * NOT FIXED BY TEACHING `gatewayTransactionReference()` ABOUT `tap_id`, which looks tidier and
+     * is wider than the finding: that method is keyed on the GATEWAY (`storefront-return`), not the
+     * payment type, so a `tap_id` reference there would start claiming `Tap`'s own returns too --
+     * a behaviour change to a second payment type this task did not examine.
+     *
+     * TAKEN AFTER THE STATUS CHECK AND BEFORE ANYTHING ELSE. A charge that is not CAPTURED must not
+     * burn its own id, or a shopper who completes the payment on a second attempt would be refused
+     * for a charge that never paid for anything.
+     *
+     * THE RESIDUAL, RECORDED: the claim is taken before the order is written, so a failure LATER in
+     * this handler leaves the id claimed until the TTL expires and a legitimate retry is refused.
+     * `releaseGatewayReturnClaim()` is the existing mechanism for exactly that ("Give the claim
+     * back, because this return did not take money after all") and wiring it in here is a second
+     * change on a money path; it is reported rather than taken.
+     *
+     * THE AMOUNT HALF IS DELIBERATELY NOT HERE, AND THIS IS THE REASON RATHER THAN AN OMISSION.
+     * The review's fix had two parts: claim the charge, and compare `$benefitCharge->amount`
+     * against `GuardsGatewayReturn::serverPayableAmount($requests_data)`. The claim is unambiguous
+     * and is taken. The comparison is not, and the blocker is a currency scale I cannot settle from
+     * the code:
+     *
+     *   - `serverPayableAmount()` returns `round((float) $state['cartlist_final_price'], 2)` -- TWO
+     *     decimal places.
+     *   - `OrderTotalReconciler::amountsMatch()`, this repository's own comparator and the right one
+     *     to use, compares at `SCALE = 4` and returns FALSE rather than rounding when a value is not
+     *     exactly representable at that scale. That is deliberate in it and correct.
+     *   - Benefit IS the Bahraini network, and BHD has THREE decimal places. `processBenefit()`
+     *     sends the UNROUNDED `cartlist_final_price` as the charge amount, so for a 3-decimal
+     *     currency the figure Tap captured and the figure `serverPayableAmount()` returns can
+     *     differ in the third decimal -- and the comparator would then refuse a genuine payment.
+     *
+     * Whether `cartlist_final_price` ever carries three decimals, and whether Tap echoes the amount
+     * at the currency's own scale, are facts about data and a provider's behaviour that are not in
+     * this repository. Guessing either way moves money: too loose and the binding is theatre, too
+     * tight and real Bahraini payments are refused. So it is reported, not implemented. Settling it
+     * needs one fact -- the stored `cartlist_final_price` for a BHD store -- and then it is a
+     * three-line addition here.
+     *
+     * The currency itself is likewise not compared, for the same reason: `processBenefit()` sends
+     * the store's `CURRENCY_NAME` setting, so a store that edited that setting between initiation
+     * and return would have a legitimate payment refused by a naive equality.
+     *
+     * @return bool true when this request now owns the charge, false when something already did
+     */
+    protected function claimBenefitCharge(string $chargeId, $storeId): bool
+    {
+        $key = 'gateway-return-claim:payment:benefit:'
+            . (empty($storeId) ? 'no-store' : $storeId)
+            . ':' . sha1($chargeId);
+
+        return \Illuminate\Support\Facades\Cache::add($key, 'storefront-return', 172800);
+    }
+
+    protected function benefitChargeStatus($chargeId, $storeId)
+    {
+        $benefit_secret_key = \App\Models\Utility::GetValueByName('benefit_secret_key', $storeId);
+        $BenefitPay = new \App\Package\Payment(['tap_secret_key' => $benefit_secret_key]);
+
+        return $BenefitPay->getCharge($chargeId);
+    }
+
     public function getProductStatus(Request $request, $slug)
     {
         /*
@@ -2861,6 +3409,51 @@ public function handlePaymeraTrigger00($orderId)
         if ($requests_data === null) {
             return $this->gatewayReturnRefusal();
         }
+
+        /*
+         * P4-F044 -- THE SHOPPER PRESSED CANCEL. THE MARKER IS FINALLY READ.
+         * =========================================================================================
+         *
+         * Stripe, Sofort and Paymera all send the shopper back to THIS url whether they paid or
+         * cancelled, and the cancel leg carries `&return_type=cancel&payment_processor=<x>`. That
+         * marker was written in ELEVEN places in this codebase and read in ZERO -- the only reader
+         * anywhere was in the vendored Campaigns module, on a different surface. So a shopper who
+         * pressed Back on the hosted gateway page arrived here with their stored checkout state
+         * intact and this handler wrote the order.
+         *
+         * THE MONEY HALF WAS ALREADY SAFE and is not what this closes: none of these providers is
+         * in `OFFLINE_PAYMENT_TYPES` and no verification record exists on a cancel, so
+         * `resolveOrderPaymentStatus()` returns Pending and no wallet is credited. What the
+         * shopper and the merchant actually lost was everything else -- a phantom Pending order, a
+         * stock decrement with nothing to claim it and no compensation on this path, an emptied
+         * cart, and a consumed 48-hour gateway-return claim that then refuses the genuine retry.
+         *
+         * REFUSED ON THE MARKER, NEVER ON ITS ABSENCE. A return carrying no marker at all is
+         * PayPal's success leg and several other providers'; refusing that would contradict the
+         * recorded decision that an unverified return still writes a Pending order so a shopper
+         * who may have been charged has a reconciliation path. That is why PayPal's and Sofort's
+         * `cancel_url` had to be given the marker in `PaymentService` rather than this reader
+         * being made stricter -- PayPal's two URLs were byte-identical, so there was nothing here
+         * to read.
+         *
+         * PLACED ABOVE EVERYTHING: above the claim, above the cart read, above the stock loop and
+         * above the order write. A cancellation must consume nothing, which is the whole of the
+         * finding -- the shopper has to be able to go straight back and pay.
+         *
+         * THE STATE IS LEFT IN THE SESSION on purpose, for the same reason: the shopper's next
+         * attempt reuses it rather than starting from nothing.
+         */
+        if (strtolower(trim((string) $request->query('return_type'))) === 'cancel') {
+            \Illuminate\Support\Facades\Log::info('Storefront gateway return: the shopper cancelled at the gateway; no order was written', [
+                'slug' => $slug,
+                'payment_type' => $requests_data['payment_type'] ?? null,
+                'payment_processor' => $request->query('payment_processor'),
+            ]);
+
+            return redirect()->route('checkout', $slug)
+                ->with('error', __('Your payment was cancelled. Your basket has been kept, so you can try again.'));
+        }
+
         $store = getStore($slug);
         $admin_payment_setting = getAdminAllSetting($store->created_by, $store->id);
         
@@ -2913,6 +3506,215 @@ public function handlePaymeraTrigger00($orderId)
             } catch (\Exception $th) {
                 return redirect()->route('checkout', $slug)->with('error', __('Your Transaction is fail please try again.'));
             }
+        }
+
+        /*
+         * GAP-138 / `P5-FIN-6` -- BENEFIT CAPTURE VERIFICATION ON THE RETURN URL.
+         * =========================================================================================
+         *
+         * WHAT THIS IS AND IS NOT, narrowed twice by independent review because both earlier
+         * headings claimed more than the code does:
+         *
+         *   NOT "the settlement half, now taken". Only REFUSAL is established. A PASSING check does
+         *   not make an order Paid -- see the disposition note below -- so this changes when an
+         *   order is REFUSED, not when a payment is ACCEPTED.
+         *
+         *   NOT "a Benefit checkout is verified". This guards ONE route: the Benefit return URL.
+         *   The same `request_data` state is read by two other anonymous routes that write the order
+         *   with no `payment_type` gate at all -- `PaiementProPaymentController::getProductStatus`,
+         *   whose own docblock says "The order is still always written", and `CinetPayController`,
+         *   whose only gate is `if ($request->responsecode == 0)` where `null == 0` is TRUE in
+         *   PHP 8. So a Benefit checkout can still be completed through a sibling return. That is
+         *   PRE-EXISTING in those controllers, is registered as its own row, and is deliberately
+         *   NOT widened into here.
+         *
+         * THE DISPOSITION QUESTION, ANSWERED FROM THE CODE because four documents still call this
+         * work "NOT started" and `docs/finance/P4-F046-...md:119` records "whether the storefront
+         * return should gain a benefit capture check at all" as an open owner decision.
+         *
+         * A passing check CANNOT produce a Paid order today -- but NOT for the reason one would
+         * reach for. `PaymentVerificationService::resolveOrderPaymentStatus()` branches in this
+         * order: COD -> Pending; in `OFFLINE_PAYMENT_TYPES` -> Paid (`benefit` is absent); the
+         * verification record is null -> Pending; nonce mismatch -> Pending; the record's type does
+         * not match -> Pending; **NOT in `ENFORCED_PAYMENT_TYPES` -> PAID, with no amount
+         * comparison**. `benefit` is absent from that list too, so that last branch would return
+         * **Paid**. "Absent from both constants" therefore argues the WRONG way.
+         *
+         * What actually forces Pending is that `benefit` can never reach that branch: it needs a
+         * verification record whose `payment_type` is exactly `'benefit'`, and the complete set of
+         * `recordVerification()` call sites in `app/` is FIVE, each with a hardcoded lowercase
+         * literal -- `authorizenet`, `khalti`, `nmi`, `paymera` twice -- and none takes a variable.
+         * So `consumeVerification()` answers null here and the order is Pending.
+         *
+         * AND THAT IS FRAGILE IN A NAMED WAY. Adding `recordVerification('benefit', ...)` -- the
+         * natural next step for this very feature -- would land `benefit` on the "not enforced ->
+         * Paid" branch and make the order PAID WITHOUT COMPARING THE AMOUNT. Anyone taking that
+         * step must add `'benefit'` to `ENFORCED_PAYMENT_TYPES` in the same change.
+         *
+         * MEASURED BEFORE THIS BLOCK EXISTED: the arm above was the ONLY charge lookup in this
+         * method, and it is gated on `'Tap'`. A storefront Benefit payment reaches this same handler
+         * -- `PaymentService::processBenefit()` sets `"redirect" => ["url" => route(
+         * 'store.payment.status', $slug)]` -- with `payment_type` `'benefit'`, matched nothing here,
+         * and fell straight through to `claimGatewayReturn()` and the order write. Settlement rested
+         * entirely on the shopper's browser reaching a URL the shopper controls, and the only
+         * evidence of payment it carries, `tap_id`, was read by nothing on this rail.
+         * `GatewayCallbackDestinationTest` held that absence as a deliberate tripwire; it now
+         * requires this branch instead.
+         *
+         * THIS CAN ONLY REFUSE. It adds no arm to `PaymentService`, enables no payment method and
+         * touches no amount, total or charge -- which matters because the three VENDORED Benefit
+         * rails post `'Benefit'`, match no `case` and fall to a 422, and GAP-138 refused to
+         * intercept them precisely because doing so would have CREATED a live charge where the
+         * product errors today. The storefront rail is different and was measured: `$paymentMethod`
+         * is `$request->payment_type` validated against `getValidPaymentTypes()`, whose entry is the
+         * lower-case `'benefit'` -- the spelling `PaymentService:418`'s `case 'benefit':` matches --
+         * so this rail is live, and a shopper who really paid still gets their order below.
+         *
+         * PLACED HERE, BESIDE THE `Tap` ARM AND ABOVE `claimGatewayReturn()`, for the reason that
+         * block's own comment gives: the finality checks must run before the single-use claim, so a
+         * payment that is not finished leaves the stored state intact and the shopper can come back.
+         *
+         * NO CHARGE ID IS A REFUSAL, AND THAT IS THE ONE PLACE THIS DIFFERS FROM THE ARM ABOVE.
+         * `Tap`'s reads `if (isset($request->tap_id))`: no id, no lookup, order written. Copying
+         * that would leave a verification any shopper defeats by deleting one query parameter from
+         * their own return URL -- which is not a weaker control, it is none. A Benefit return with
+         * no charge id did not come from Tap. `Tap`'s arm is deliberately NOT changed here: it is a
+         * second gateway on a different row, and altering settlement for payments this task did not
+         * examine is exactly the widening a money-path change must not do.
+         *
+         * `is_string()` AND NOT `isset()`, because `?tap_id[]=x` satisfies `isset` and is the shape
+         * `GuardsPlanActivation:309` records on the sibling Benefit rail -- an array reaching a
+         * string parameter is a TypeError, i.e. a 500 on a money path instead of a refusal.
+         *
+         * DEFAULT-DENY, read off a local that starts false: a throw from the lookup (a curl error,
+         * or Tap answering 200 with an `errors[]` body -- both raise from
+         * `App\Package\Payment::getCharge()`), a `false` return (its answer for a null id), and a
+         * body with no `status` all leave `$benefitCaptured` false. The shopper is told the same
+         * sentence the `Tap` arm tells them, which is already translated in both language files, and
+         * it is a 302 to checkout -- never a 401, which the shipped Flutter app force-logs-out on.
+         *
+         * THE `is_object`/`isset` PAIR IS DEFENCE AND NOT A DECISION, AND A SURVIVING MUTANT SAYS SO.
+         * Deleting both -- leaving a bare `$benefitCharge->status === 'CAPTURED'` -- was mutated and
+         * SURVIVED every case in `BenefitCaptureVerificationTest`. That is reported rather than
+         * papered over with a weaker mutation, because the reason is that the two forms cannot
+         * disagree: on a `false` or a status-less body the bare form reads a property on a non-object,
+         * which is a PHP 8 warning that `HandleExceptions` turns into an `ErrorException` and the
+         * `catch` below converts to the same refusal -- and where warnings are not converted it
+         * yields null, which is also not `'CAPTURED'`. Every input refuses either way, so no test can
+         * tell them apart. The pair is kept because depending on a warning-to-exception conversion
+         * for a money-path decision is a worse thing to rely on than two cheap predicates, not
+         * because it changes an answer.
+         */
+        if ($requests_data['payment_type'] == 'benefit') {
+            $benefitCaptured = false;
+            $benefitRefusal = 'the charge was not established';
+            $benefitChargeId = null;
+            $benefitStatus = null;
+
+            try {
+                $benefitChargeId = $request->tap_id;
+
+                if (! is_string($benefitChargeId) || $benefitChargeId === '') {
+                    $benefitRefusal = 'the return carried no usable charge id';
+                } else {
+                    $benefitCharge = $this->benefitChargeStatus(
+                        $benefitChargeId,
+                        $requests_data['store_id']
+                    );
+
+                    if (! is_object($benefitCharge) || ! isset($benefitCharge->status)) {
+                        $benefitRefusal = 'the provider returned no charge status';
+                    } else {
+                        $benefitStatus = (string) $benefitCharge->status;
+
+                        if ($benefitStatus !== 'CAPTURED') {
+                            $benefitRefusal = 'the charge is not CAPTURED';
+                        } elseif (! $this->claimBenefitCharge($benefitChargeId, $requests_data['store_id'] ?? null)) {
+                            $benefitRefusal = 'this charge has already paid for an order';
+                        } else {
+                            $benefitCaptured = true;
+                        }
+                    }
+                }
+            } catch (\Throwable $th) {
+                $benefitCaptured = false;
+                $benefitRefusal = 'the charge lookup failed: ' . $th->getMessage();
+            }
+
+            if (! $benefitCaptured) {
+                /*
+                 * THE REFUSAL IS RECORDED, which the first form of this branch did not do. An
+                 * independent review named it: a curl error and a declined charge were
+                 * indistinguishable, so a shopper whose charge really WAS captured could be
+                 * refused and nothing anywhere would say so. Every sibling refusal in this method
+                 * logs; this one now does too, with the one piece of evidence that lets a human
+                 * reconcile it against the provider.
+                 */
+                \Log::warning('Benefit return refused: the capture was not established', [
+                    'reason' => $benefitRefusal,
+                    'charge_id' => is_string($benefitChargeId) ? $benefitChargeId : null,
+                    'charge_status' => $benefitStatus,
+                    'store_id' => $requests_data['store_id'] ?? null,
+                ]);
+
+                return redirect()->route('checkout', $slug)->with('error', __('Your Transaction is fail please try again.'));
+            }
+        }
+
+        /*
+         * GAP-389, THE THIRD DOOR: THE STORE MUST OFFER THE RELAY CHANNEL ITS OWN CHECKOUT NAMED.
+         * =========================================================================================
+         * Owner-authorised 2026-11-30, as the narrow extension of the same flag check already on
+         * `whatsapp()` and on `Api\ApiController::ordersave()`. The reasoning, the refusal reason
+         * and why the stored state rather than the body supplies the `payment_type` are all in
+         * App\Support\Commerce\RelayChannel::flagRefusalFor().
+         *
+         * MEASURED HERE, on the tree that had already closed the other two doors: a store with ZERO
+         * channel-flag rows, no principal on any guard. The shopper initiates a real `whatsapp`
+         * checkout -- `PaymentService::processWhatsapp()` writes `request_data` itself -- and then
+         * fetches this url instead of posting the relay view's AJAX to `{slug}/whatsapp`. Result:
+         * 302 to order-complete, orders 0 -> 1 (`payment_type` whatsapp, `payment_status` Paid,
+         * `final_price` 100.0), stock 50 -> 49, one `store_order_financials` row,
+         * `store_wallets.available_balance` 100, one `order_paid` credit. The same end state door 1
+         * produced, through a handler that names no channel anywhere.
+         *
+         * NO CHANNEL LIMB, BECAUSE THERE IS NO MATCHED CHANNEL. This is the return for roughly forty
+         * rails on one route name, so there is nothing to resolve a channel FROM -- the flag limb is
+         * the whole of the owner's authorisation, and widening it into a general `payment_type`
+         * allowlist here was offered and NOT taken.
+         *
+         * PLACED ABOVE `claimGatewayReturn()` AND ABOVE `Session::forget('request_data')`, for the
+         * reason the block below it gives: the claim lasts 48 hours and nothing on this path
+         * releases it, so a refusal taken below it would refuse the order AND strand the checkout
+         * for two days. Above it, a shopper refused at 10:00 completes the same checkout the moment
+         * the merchant switches the channel on -- driven, not asserted in prose, by
+         * `RelayChannelOrderGateTest::test_a_refused_storefront_return_consumes_neither_the_state
+         * _nor_the_claim`.
+         *
+         * THE REFUSAL IS A 302 TO THE STORE'S CHECKOUT, which is this region's own envelope rather
+         * than the `$this->error()` the handler uses further down: the five refusals beside it (the
+         * cancel marker, PhonePe, toyyibpay, Tap, benefit) are all redirects, the caller is a
+         * browser mid-redirect from a hosted gateway page, and success here is itself a 302. Never
+         * a 401 -- the shipped admin Flutter app force-logs-out on any 401.
+         *
+         * THE STORE IS THE ONE THE ORDER LANDS ON: `$requests_data['slug']`, resolved exactly as
+         * the handler re-resolves it below the claim -- NOT the `$store` above, which is the ROUTE's
+         * slug and can name a different tenant on this very request.
+         */
+        $ssRelaySlug = $requests_data['slug'] ?? null;
+        $ssRelayStore = is_scalar($ssRelaySlug) && ! empty($ssRelaySlug) ? getStore((string) $ssRelaySlug) : null;
+
+        if ($ssRelayFlagRefusal = \App\Support\Commerce\RelayChannel::flagRefusalFor($ssRelayStore->id ?? null, $requests_data['payment_type'] ?? null)) {
+            \Illuminate\Support\Facades\Log::warning('Storefront gateway return refused: the store does not offer the relay payment channel its stored checkout names', [
+                'route_slug' => $slug,
+                'stored_slug' => is_scalar($ssRelaySlug) ? (string) $ssRelaySlug : null,
+                'store_id' => $ssRelayStore->id ?? null,
+                'payment_type' => $requests_data['payment_type'] ?? null,
+                'ip' => $request->ip(),
+                'authenticated_customer' => optional(auth('customers')->user())->id,
+            ]);
+
+            return redirect()->route('checkout', $slug)->with('error', __($ssRelayFlagRefusal));
         }
 
         /*
@@ -2974,10 +3776,28 @@ public function handlePaymeraTrigger00($orderId)
 
             $request['method_id'] = $requests_data['method_id'];
         }
-        $user = Cache::remember('admin_details', 3600, function () {
-            return User::where('type','admin')->first();
-        });
-        if ($user->type == 'admin') {
+        /*
+         * P4-F014 / P4-F024. THE STORE'S OWN OWNER, not `User::where('type','admin')->first()`
+         * -- which is the first merchant in the shared database, by lowest id, and was cached
+         * under one global key for an hour. One arbitrary tenant's plan decided whether every
+         * other tenant's orders carry a delivery charge, while the shopper was QUOTED from the
+         * right plan (CartController::cart_list_sidebar:38-40,
+         * PaymentController::processOrder:1845-1846) -- a divergence inside one request.
+         * The predicate's TEXT is unchanged but its MEANING is not. The query this replaced filtered
+         * `type = 'admin'`, so the `if` below could not fail and `$plan` was always assigned; `ownerOf()` applies
+         * no type filter, so for a store owned by the platform operator, a self-demoted merchant or a deleted
+         * user `$plan` is UNDEFINED further down and the shipping read throws. See App\Support\Commerce\StorePlan.
+         *
+         * THE `$plan` GUARD IS DELIBERATELY NOT LANDED IN THIS HANDLER. Owner ruling D-13 / D-18
+         * (docs/development/phase-2/PHASE-02-DECISION-REGISTER.md): the `$plan` fix stays suspended wherever
+         * stock is decremented before the payment is proven, because landing it would turn a pre-decrement crash
+         * into a working unverified decrement. That reasoning was written when the crash was true only of "a
+         * broken install"; P4-F014 made it true of every store whose owner is not a plan-holding admin, which is
+         * new information for the owner, recorded as GAP-210 with the condition for lifting the suspension.
+         * Pinned by Tests\Feature\Commerce\ReturnHandlerPlanInitialiserTest (HELD_BACK).
+         */
+        $user = \App\Support\Commerce\StorePlan::ownerOf($store);
+        if ($user && $user->type == 'admin') {
             $plan = Plan::find($user->plan_id);
         }
 
@@ -3285,12 +4105,23 @@ public function handlePaymeraTrigger00($orderId)
          * it. Everything between the first `decrementStockOrFail()` and that line was an
          * uncompensated window: stock down, no order, nothing given back.
          *
-         * IT IS NOT A THEORETICAL WINDOW. Two deterministic throws live in it, both measured:
-         * the reward-points division (`$rewardSetting['reward_points'] ?? 0` as a DIVISOR, which
-         * raises DivisionByZeroError when that setting is absent or zero, on a line that also
-         * dereferences a `$customerDetail` that is null for a guest), and `$plan->shipping_method`
-         * where `$plan` comes from a `Plan::find()` that returns null for a missing `plan_id` --
-         * a value the code itself guards with `if ($plan && ...)` a few hundred lines earlier.
+         * IT IS NOT A THEORETICAL WINDOW. `$plan->shipping_method` throws deterministically when
+         * `$plan` comes from a `Plan::find()` that returned null for a missing `plan_id` -- a value
+         * the code itself guards with `if ($plan && ...)` a few hundred lines earlier. Measured.
+         *
+         * A SECOND THROW USED TO LIVE HERE AND IS NOW CLOSED; THE WINDOW IS STILL NEEDED FOR THE
+         * ONE ABOVE. F192 originally named two, the other being the reward-points division:
+         * `$rewardSetting['reward_points'] ?? 0` was used AS A DIVISOR, raising DivisionByZeroError
+         * when that setting was absent or zero, on a line that also dereferenced a
+         * `$customerDetail` that can be null. F192 said "null for a guest" and that part was
+         * already wrong: this branch is the `else` of `if (! auth('customers')->user())`, so no
+         * guest reaches it. It is null when a stored-state `customer_id` no longer resolves --
+         * the Customer soft-deleted mid-checkout, or belonging to another tenant.
+         * Both limbs are gone as of the P5-9 loyalty
+         * slice (2026-11-17): the division moved to `App\Support\Money\RewardPointDiscount`,
+         * which returns no discount rather than dividing by zero, and the balance is now read as
+         * `($customerDetail->total_club_point ?? 0)`. Do not re-derive the window's justification
+         * from the reward path -- it no longer throws.
          *
          * ON A GATEWAY RETURN THAT MEANS THE BUYER HAS PAID, THE STOCK IS GONE AND NO ORDER
          * EXISTS. That is F186's root, and closing this window is what makes F186's own remedy
@@ -3579,11 +4410,11 @@ public function handlePaymeraTrigger00($orderId)
             if (module_is_active('RewardClubPoint') && isset($requests_data['club_point_is_active']) && $requests_data['club_point_is_active'] == 'on') {
                 $customerDetail = Customer::find($customer_id);
                 $rewardSetting = getAdminAllSetting($store->created_by, $store->id) ?? null;
-                $saveRewardPrice = ($customerDetail->total_club_point * $rewardSetting['reward_point_price'] ?? 0) / ($rewardSetting['reward_points'] ?? 0);
+                $saveRewardPrice = RewardPointDiscount::for((float) ($customerDetail->total_club_point ?? 0), $rewardSetting);
                 if ($plan->shipping_method == "on") {
-                    $order->final_price = $final_sub_total_price - $saveRewardPrice;
+                    $order->final_price = RewardPointDiscount::applyTo($final_sub_total_price, $saveRewardPrice);
                 } else {
-                    $order->final_price = $final_price + $tax_price - $saveRewardPrice;
+                    $order->final_price = RewardPointDiscount::applyTo($final_price + $tax_price, $saveRewardPrice);
                 }
             } else {
                 if ($plan->shipping_method == "on") {
@@ -4387,6 +5218,22 @@ $result = app(\App\Services\StoreNotificationService::class)
         }
 
         /*
+         * GAP-389. THE CHANNEL IS THE MATCHED ROUTE'S, AND THE STORE MUST OFFER IT.
+         *
+         * Both additions, before anything is priced, destroyed or locked -- and before
+         * `Session::forget('request_data')` below, so a shopper refused here can retry the moment
+         * the merchant switches the channel on. The reasoning, the two refusal reasons and why the
+         * route rather than the body decides the channel are all in the gate's own class,
+         * App\Support\Commerce\RelayChannel; the gate that already existed on the adjacent
+         * `get-massage` route is getWhatsappUrl(). Answered with the JSON envelope this method uses
+         * ($this->error() is HTTP 200 {status: 0}), because the only browser caller is the AJAX in
+         * payment/{whatsapp,telegram}.blade.php and it reads `status`.
+         */
+        if ($ssRelayRefusal = \App\Support\Commerce\RelayChannel::refusalFor($request, $store->id, $requests_data['payment_type'] ?? null)) {
+            return $this->error(['message' => __($ssRelayRefusal)]);
+        }
+
+        /*
          * And the state agrees with it from here on. `$requests_data['slug']` is read again lower
          * down -- it is merged into the request for the two apply_coupon() calls -- so leaving
          * the body's value in place would have the handler resolving one store for the order and
@@ -4438,6 +5285,14 @@ $result = app(\App\Services\StoreNotificationService::class)
             ?? ($hasStoredState ? ($storedState['customer_id'] ?? '') : '');
         $requests_data['customer_id'] = $customer_id;
         $request->merge(['customer_id' => $customer_id]);
+
+        // D6 STAGE 1, found by the independent review: a multipart FILE part named `customer_id` replaces the id merged just
+        // above in `Request::all()`, and every `$request->customer_id` below -- the three order notes, whose `customer_id` is a
+        // foreign key -- then reads the file. See customerIdTheIntakeCannotTrust(). Answered with the JSON envelope every other
+        // refusal in this method uses: its only browser caller is the AJAX in `payment/whatsapp.blade.php`, which reads `status`.
+        if ($this->customerIdTheIntakeCannotTrust($request, $customer_id)) {
+            return $this->error(['message' => __('Something went wrong.')]);
+        }
 
         /*
          * F95. ONE BASKET, ONE ORDER -- a mutex over the read-then-write, which this intake had
@@ -4501,9 +5356,18 @@ $result = app(\App\Services\StoreNotificationService::class)
 
             $request['method_id'] = $requests_data['method_id'];
         }
-        $user = Cache::remember('admin_details', 3600, function () {
-            return User::where('type','admin')->first();
-        });
+        /*
+         * P4-F014 / P4-F024. THE STORE'S OWN OWNER, not `User::where('type','admin')->first()`
+         * -- which is the first merchant in the shared database, by lowest id, and was cached
+         * under one global key for an hour. One arbitrary tenant's plan decided whether every
+         * other tenant's orders carry a delivery charge, while the shopper was QUOTED from the
+         * right plan (CartController::cart_list_sidebar:38-40,
+         * PaymentController::processOrder:1845-1846) -- a divergence inside one request.
+         * The predicate's TEXT is unchanged but its MEANING is not: the query this replaced filtered
+         * `type = 'admin'`, so the `if` below could not fail. `ownerOf()` applies no type filter, which is why
+         * this site initialises `$plan` itself. See App\Support\Commerce\StorePlan.
+         */
+        $user = \App\Support\Commerce\StorePlan::ownerOf($store);
         $plan = null;
         if ($user && $user->type == 'admin') {
             $plan = Plan::find($user->plan_id);
@@ -4744,12 +5608,23 @@ $result = app(\App\Services\StoreNotificationService::class)
          * it. Everything between the first `decrementStockOrFail()` and that line was an
          * uncompensated window: stock down, no order, nothing given back.
          *
-         * IT IS NOT A THEORETICAL WINDOW. Two deterministic throws live in it, both measured:
-         * the reward-points division (`$rewardSetting['reward_points'] ?? 0` as a DIVISOR, which
-         * raises DivisionByZeroError when that setting is absent or zero, on a line that also
-         * dereferences a `$customerDetail` that is null for a guest), and `$plan->shipping_method`
-         * where `$plan` comes from a `Plan::find()` that returns null for a missing `plan_id` --
-         * a value the code itself guards with `if ($plan && ...)` a few hundred lines earlier.
+         * IT IS NOT A THEORETICAL WINDOW. `$plan->shipping_method` throws deterministically when
+         * `$plan` comes from a `Plan::find()` that returned null for a missing `plan_id` -- a value
+         * the code itself guards with `if ($plan && ...)` a few hundred lines earlier. Measured.
+         *
+         * A SECOND THROW USED TO LIVE HERE AND IS NOW CLOSED; THE WINDOW IS STILL NEEDED FOR THE
+         * ONE ABOVE. F192 originally named two, the other being the reward-points division:
+         * `$rewardSetting['reward_points'] ?? 0` was used AS A DIVISOR, raising DivisionByZeroError
+         * when that setting was absent or zero, on a line that also dereferenced a
+         * `$customerDetail` that can be null. F192 said "null for a guest" and that part was
+         * already wrong: this branch is the `else` of `if (! auth('customers')->user())`, so no
+         * guest reaches it. It is null when a stored-state `customer_id` no longer resolves --
+         * the Customer soft-deleted mid-checkout, or belonging to another tenant.
+         * Both limbs are gone as of the P5-9 loyalty
+         * slice (2026-11-17): the division moved to `App\Support\Money\RewardPointDiscount`,
+         * which returns no discount rather than dividing by zero, and the balance is now read as
+         * `($customerDetail->total_club_point ?? 0)`. Do not re-derive the window's justification
+         * from the reward path -- it no longer throws.
          *
          * ON A GATEWAY RETURN THAT MEANS THE BUYER HAS PAID, THE STOCK IS GONE AND NO ORDER
          * EXISTS. That is F186's root, and closing this window is what makes F186's own remedy
@@ -5009,14 +5884,47 @@ $result = app(\App\Services\StoreNotificationService::class)
             }
 
         } else {
+            /*
+             * D6 STAGE 1. THIS WRITER RE-CHECKS, because unlike the COD / bank-transfer writer it is reachable
+             * WITHOUT the quote: `POST {slug}/whatsapp` falls back to `$request->all()` when the session holds no
+             * checkout state, and a posted `club_point_is_active=on` is then the caller's own word. (Telegram shares
+             * this method.) With stored state the flag is whatever `PaymentController::processRewardPoints()` wrote
+             * at initiation, and the gate below only has to agree with it.
+             *
+             *   BALANCE: `$customer_id`, which this method derives from the signed-in customer (`auth('customers')`)
+             *   and only falls back to the stored state when nobody is signed in -- and then this arm and the
+             *   dispatch are both unreachable. It is the id written on the order and debited by the listener.
+             *
+             *   VALUE TESTED: `$final_price`, the cart subtotal (`cart_list()['total_final_price']`, the same
+             *   number as the `final_price` the Blade gate compares), BEFORE coupon, tax and shipping. NOT the
+             *   `applyTo()` base below, which adds shipping when the plan has it: testing that would let the server
+             *   disagree with the control the shopper was shown. `applyTo()` keeps its own base (D5 untouched).
+             *
+             *   A REFUSAL REACHES THE EVENT. The flag is removed from `$requests_data`, the array
+             *   `AddRewardClubPoint` is built from at the dispatch below (written before this point, only read
+             *   after it), so the vendored listener takes its accrual branch rather than replacing the balance for
+             *   a discount that was never given.
+             */
+            $saveRewardPrice = 0.0;
             if (module_is_active('RewardClubPoint') && isset($requests_data['club_point_is_active']) && $requests_data['club_point_is_active'] == 'on') {
                 $customerDetail = Customer::find($customer_id);
-                $rewardSetting = getAdminAllSetting($store->created_by, $store->id) ?? null;
-                $saveRewardPrice = ($customerDetail->total_club_point * $rewardSetting['reward_point_price'] ?? 0) / ($rewardSetting['reward_points'] ?? 0);
+                $rewardSetting = (array) (getAdminAllSetting($store->created_by, $store->id) ?? []);
+                $saveRewardPrice = RewardPointDiscount::forOrder(
+                    (float) ($customerDetail->total_club_point ?? 0),
+                    (float) $final_price,
+                    $rewardSetting
+                );
+
+                if ($saveRewardPrice <= 0.0) {
+                    unset($requests_data['club_point_is_active']);
+                }
+            }
+
+            if ($saveRewardPrice > 0.0) {
                 if ($planShippingMethod == "on") {
-                    $order->final_price = $final_price + $delivery_price - $saveRewardPrice;
+                    $order->final_price = RewardPointDiscount::applyTo($final_price + $delivery_price, $saveRewardPrice);
                 } else {
-                    $order->final_price = $final_price - $saveRewardPrice;
+                    $order->final_price = RewardPointDiscount::applyTo($final_price, $saveRewardPrice);
                 }
             } else {
                 if ($planShippingMethod == "on") {

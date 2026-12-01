@@ -21,6 +21,7 @@ use App\Traits\ApiResponser;
 use Illuminate\Support\Facades\Cookie;
 use App\Http\Controllers\Concerns\GuardsPlanActivation;
 use App\Http\Controllers\Concerns\GuardsGatewayReturn;
+use App\Support\Money\RewardPointDiscount;
 
 class PayUPaymentController extends Controller
 {
@@ -232,6 +233,40 @@ class PayUPaymentController extends Controller
         {
             $requests_data = $request->all();
         }
+
+        /*
+         * P01-D2 -- THE EIGHTH GATEWAY-RETURN WRITER TAKES ITS REPLAY CLAIM.
+         *
+         * `OrderWriteCensus` measures 16 order write sites in this directory, of which 8 are
+         * gateway returns. The other seven call this; THIS FILE IMPORTED THE TRAIT AT :23 AND
+         * USED IT AT :29 AND NEVER CALLED IT, so the import protected nothing -- and the
+         * previous census credited it as guarded for exactly that reason
+         * (`str_contains($source, 'GuardsGatewayReturn')` reads an import, not a call).
+         *
+         * WHY IT IS ADDED WHILE THE HANDLER IS UNREACHABLE. No route on the current table
+         * resolves to this method; the PayU return redirects to `store.payment.status`, i.e.
+         * into `PaymentController::getProductStatus`, which already claims (F94). An
+         * unreachable unguarded writer becomes a reachable one the moment a route is added, and
+         * nothing would announce that -- so the claim goes in now, and
+         * `PayuReturnTakesItsReplayClaimTest` pins BOTH facts separately: the claim is taken,
+         * and no route resolves here. If a route appears, the second case fails and names it.
+         *
+         * REMOVAL WAS CONSIDERED AND IS THE OWNER'S, not engineering's: deleting a payment
+         * handler is not a conservative act, because an unrouted handler may be one somebody
+         * intends to route. The recorded decision is guard it, do not remove it.
+         *
+         * TAKEN HERE, ABOVE EVERY WRITE AND ABOVE THE `Session::forget()` -- the same position
+         * as the seven siblings', so a refusal costs nothing and the state stays available for
+         * a genuine retry. PayU supplies no transaction reference
+         * (`gatewayTransactionReference()` names only khalti, cinetpay and the multi-rail
+         * return), so the claim rests on the stored checkout nonce alone, as it does for
+         * authorizenet, easebuzz, nmi and paiementpro. A state carrying no nonce takes the
+         * documented fallback and is admitted, which is unchanged behaviour.
+         */
+        if (! $this->claimGatewayReturn($request, 'payu', $requests_data)) {
+            return $this->gatewayReturnReplayRefusal();
+        }
+
         $slug = !empty($requests_data['slug']) ? $requests_data['slug'] : '';
         $store = getStore($slug);
 
@@ -242,10 +277,30 @@ class PayUPaymentController extends Controller
 
             $request['method_id'] = $requests_data['method_id'];
         }
-        $user = Cache::remember('admin_details', 3600, function () {
-            return User::where('type','admin')->first();
-        });
-        if ($user->type == 'admin') {
+        /*
+         * P4-F014 / P4-F024. THE STORE'S OWN OWNER, not `User::where('type','admin')->first()`
+         * -- which is the first merchant in the shared database, by lowest id, and was cached
+         * under one global key for an hour. One arbitrary tenant's plan decided whether every
+         * other tenant's orders carry a delivery charge, while the shopper was QUOTED from the
+         * right plan (CartController::cart_list_sidebar:38-40,
+         * PaymentController::processOrder:1845-1846) -- a divergence inside one request.
+         * The predicate's TEXT is unchanged but its MEANING is not. The query this replaced filtered
+         * `type = 'admin'`, so the `if` below could not fail and `$plan` was always assigned; `ownerOf()` applies
+         * no type filter, so for a store owned by the platform operator, a self-demoted merchant or a deleted
+         * user `$plan` is UNDEFINED further down and the shipping read throws. See App\Support\Commerce\StorePlan.
+         *
+         * THE `$plan` GUARD IS DELIBERATELY NOT LANDED IN THIS HANDLER. Owner ruling D-13 / D-18
+         * (docs/development/phase-2/PHASE-02-DECISION-REGISTER.md): the `$plan` fix stays suspended wherever
+         * stock is decremented before the payment is proven, because landing it would turn a pre-decrement crash
+         * into a working unverified decrement. That reasoning was written when the crash was true only of "a
+         * broken install"; P4-F014 made it true of every store whose owner is not a plan-holding admin, which is
+         * new information for the owner, recorded as GAP-210 with the condition for lifting the suspension.
+         * Pinned by Tests\Feature\Commerce\ReturnHandlerPlanInitialiserTest (HELD_BACK).
+         *
+         * THIS METHOD HAS NO ROUTE AND NO CALLER (the PayU return redirects into PaymentController::getProductStatus), so the question is moot until it is routed.
+         */
+        $user = \App\Support\Commerce\StorePlan::ownerOf($store);
+        if ($user && $user->type == 'admin') {
             $plan = Plan::find($user->plan_id);
         }
         if (module_is_active('PartialPayments')) {
@@ -523,7 +578,7 @@ class PayUPaymentController extends Controller
 
                                 if($ProductStock->stock <= $ProductStock->low_stock_threshold)
                                 {
-                                    if (!empty(json_decode($settings['notification'])) && in_array("enable_low_stock",json_decode($settings['notification'])))
+                                    if (!empty(json_decode($settings['notification'] ?? '[]')) && in_array("enable_low_stock",json_decode($settings['notification'] ?? '[]')))
                                     {
                                         if(isset($settings['twilio_setting_enabled']) && $settings['twilio_setting_enabled'] =="on")
                                         {
@@ -532,9 +587,9 @@ class PayUPaymentController extends Controller
 
                                     }
                                 }
-                                if($ProductStock->stock <= $settings['out_of_stock_threshold'])
+                                if($ProductStock->stock <= $settings['out_of_stock_threshold'] ?? '0')
                                 {
-                                    if (!empty(json_decode($settings['notification'])) && in_array("enable_out_of_stock",json_decode($settings['notification'])))
+                                    if (!empty(json_decode($settings['notification'] ?? '[]')) && in_array("enable_out_of_stock",json_decode($settings['notification'] ?? '[]')))
                                     {
                                         if(isset($settings['twilio_setting_enabled']) && $settings['twilio_setting_enabled'] =="on")
                                         {
@@ -550,7 +605,7 @@ class PayUPaymentController extends Controller
                                 $this->decrementStockOrFail($appliedStockChanges, 'product', $datas, $qtyy, false);
                                 if($datas->product_stock <= $datas->low_stock_threshold)
                                 {
-                                    if (!empty(json_decode($settings['notification'])) && in_array("enable_low_stock",json_decode($settings['notification'])))
+                                    if (!empty(json_decode($settings['notification'] ?? '[]')) && in_array("enable_low_stock",json_decode($settings['notification'] ?? '[]')))
                                     {
                                         if(isset($settings['twilio_setting_enabled']) && $settings['twilio_setting_enabled'] =="on")
                                         {
@@ -559,9 +614,9 @@ class PayUPaymentController extends Controller
 
                                     }
                                 }
-                                if($datas->product_stock <= $settings['out_of_stock_threshold'])
+                                if($datas->product_stock <= $settings['out_of_stock_threshold'] ?? '0')
                                 {
-                                    if (!empty(json_decode($settings['notification'])) && in_array("enable_out_of_stock",json_decode($settings['notification'])))
+                                    if (!empty(json_decode($settings['notification'] ?? '[]')) && in_array("enable_out_of_stock",json_decode($settings['notification'] ?? '[]')))
                                     {
                                         if(isset($settings['twilio_setting_enabled']) && $settings['twilio_setting_enabled'] =="on")
                                         {
@@ -569,7 +624,7 @@ class PayUPaymentController extends Controller
                                         }
                                     }
                                 }
-                                if($datas->product_stock <= $settings['out_of_stock_threshold'] && $datas->stock_order_status == 'notify_customer')
+                                if($datas->product_stock <= $settings['out_of_stock_threshold'] ?? '0' && $datas->stock_order_status == 'notify_customer')
                                 {
                                     //Stock Mail
                                     $order_email = $billing['email'];
@@ -616,7 +671,7 @@ class PayUPaymentController extends Controller
                             $this->decrementStockOrFail($appliedStockChanges, 'product', $Product, $qtyy, false);
                             if($Product->product_stock <= $Product->low_stock_threshold)
                             {
-                                if (!empty(json_decode($settings['notification'])) && in_array("enable_low_stock",json_decode($settings['notification'])))
+                                if (!empty(json_decode($settings['notification'] ?? '[]')) && in_array("enable_low_stock",json_decode($settings['notification'] ?? '[]')))
                                 {
                                     if(isset($settings['twilio_setting_enabled']) && $settings['twilio_setting_enabled'] =="on")
                                     {
@@ -625,9 +680,9 @@ class PayUPaymentController extends Controller
                                 }
                             }
 
-                            if($Product->product_stock <= $settings['out_of_stock_threshold'])
+                            if($Product->product_stock <= $settings['out_of_stock_threshold'] ?? '0')
                             {
-                                if (!empty(json_decode($settings['notification'])) && in_array("enable_out_of_stock",json_decode($settings['notification'])))
+                                if (!empty(json_decode($settings['notification'] ?? '[]')) && in_array("enable_out_of_stock",json_decode($settings['notification'] ?? '[]')))
                                 {
                                     if(isset($settings['twilio_setting_enabled']) && $settings['twilio_setting_enabled'] =="on")
                                     {
@@ -636,7 +691,7 @@ class PayUPaymentController extends Controller
                                 }
                             }
 
-                            if($Product->product_stock <= $settings['out_of_stock_threshold'] && $Product->stock_order_status == 'notify_customer')
+                            if($Product->product_stock <= $settings['out_of_stock_threshold'] ?? '0' && $Product->stock_order_status == 'notify_customer')
                             {
                                 //Stock Mail
                                 $order_email = $billing['email'];
@@ -772,11 +827,11 @@ class PayUPaymentController extends Controller
             if (module_is_active('RewardClubPoint') && isset($requests_data['club_point_is_active']) && $requests_data['club_point_is_active'] == 'on') {
                 $customerDetail = Customer::find($customer_id);
                 $rewardSetting = getAdminAllSetting($store->created_by,$store->id) ?? null;
-                $saveRewardPrice = ($customerDetail->total_club_point * $rewardSetting['reward_point_price'] ?? 0) / ($rewardSetting['reward_points'] ?? 0);
+                $saveRewardPrice = RewardPointDiscount::for((float) ($customerDetail->total_club_point ?? 0), $rewardSetting);
                 if ($plan->shipping_method == "on") {
-                    $order->final_price = $final_sub_total_price - $saveRewardPrice;
+                    $order->final_price = RewardPointDiscount::applyTo($final_sub_total_price, $saveRewardPrice);
                 } else {
-                    $order->final_price = $final_price + $tax_price - $saveRewardPrice;
+                    $order->final_price = RewardPointDiscount::applyTo($final_price + $tax_price, $saveRewardPrice);
                 }
             } else {
                 if ($plan->shipping_method == "on") {
@@ -1080,13 +1135,18 @@ class PayUPaymentController extends Controller
              * which oversells the same units to the next shopper while this order stands -- the
              * mirror image of the defect D-13 was opened for, introduced by its own fix.
              *
-             * `$order->exists` is the authoritative answer and closes that window:
-             * `Model::performInsert()` sets it at line 1341 and fires `created` at 1345, so by
-             * the time any `created` listener can throw, `exists` is already true. Measured in
+             * P4-F026 REPLACED `$order->exists` WITH A QUERY. `exists` closed the original
+             * window -- `Model::performInsert()` sets it before firing `created` -- but it is set
+             * once and never unset, so it answers "yes" for a row a rollback has removed. That is
+             * harmless in THIS writer, which opens no transaction, and was a live undersell in the
+             * two storefront API writers the moment they gained one. One spelling across all seven
+             * guards, asking the table, rather than two that disagree under a boundary;
+             * `orderRowSurvived()`'s docblock in AppliesCartStockChanges carries the argument and
+             * says why it fails closed toward NOT restoring. Measured in
              * `ApiOrderWriterStockCompensationTest`, which fails on the flag alone.
              */
             $ssOrderClaimsIt = ($ssOrderWritten ?? false)
-                || (isset($order) && $order instanceof \App\Models\Order && $order->exists);
+                || $this->orderRowSurvived($order ?? null);
 
             if (! $ssOrderClaimsIt) {
                 $this->restoreStockDecrements($appliedStockChanges ?? []);

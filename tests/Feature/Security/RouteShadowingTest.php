@@ -18,7 +18,7 @@ use Tests\TestCase;
  * It has produced four distinct defects in this codebase:
  *   - `order-view/{id}` was declared inside the administrative `auth` group AND in a
  *     public block; the UNAUTHENTICATED copy survived
- *     (UnauthenticatedRouteBoundaryTest::test_order_view_is_registered_exactly_once...).
+ *     (UnauthenticatedRouteBoundaryTest::test_order_view_is_registered_exactly_once_and_is_the_authenticated_copy).
  *   - `profile.edit` was lost, so every successful merchant profile save wrote the record
  *     and then 500ed (NEW-ROUTE-SHADOW-01).
  *   - `contact.us` was lost latently (NEW-ROUTE-SHADOW-02).
@@ -171,23 +171,80 @@ class RouteShadowingTest extends TestCase
 
         foreach (glob(base_path('routes') . '/*.php') ?: [] as $path) {
             $stripped = '';
+            $depthAt  = [0 => 0];   // line index (0-based) => brace depth at the START of that line
+            $line     = 0;
+            $depth    = 0;
 
             foreach (token_get_all((string) file_get_contents($path)) as $token) {
                 if (is_array($token)) {
-                    $stripped .= ($token[0] === T_COMMENT || $token[0] === T_DOC_COMMENT)
+                    $text = ($token[0] === T_COMMENT || $token[0] === T_DOC_COMMENT)
                         ? str_repeat("\n", substr_count($token[1], "\n"))
                         : $token[1];
+                } else {
+                    $text = $token;
+                    if ($token === '{') {
+                        $depth++;
+                    } elseif ($token === '}') {
+                        $depth--;
+                    }
+                }
+
+                $stripped .= $text;
+
+                /* The depth is taken from the TOKEN stream, not from the text: a route URI such as
+                   '{storeSlug?}' carries braces inside a string, and PHP's tokenizer keeps those
+                   inside T_CONSTANT_ENCAPSED_STRING where they are correctly invisible here. A
+                   single-character `{` / `}` token never contains a newline, so recording the depth
+                   after applying it is right for every token shape. */
+                $newlines = substr_count($text, "\n");
+                for ($n = 0; $n < $newlines; $n++) {
+                    $line++;
+                    $depthAt[$line] = $depth;
+                }
+            }
+
+            /*
+             * GROUP NAME PREFIXES. Kept IDENTICAL to the copy in
+             * tests/Feature/Platform/RouteRegistrationIntegrityTest::declaredRouteNames(); the two
+             * guards are duplicated on purpose and one of them being updated alone is the precise
+             * failure this duplication exists to catch, so both were changed together.
+             *
+             * `Route::name('platform.')->group(function () { ... ->name('home') ... })` registers
+             * `platform.home`. A scan that took every `->name()` literal at face value would report
+             * `home` as a LOST NAME -- a false positive claiming a live route is missing. Measured
+             * when the Phase 03 M5 platform-site group was added: eight names reported lost, all
+             * eight registered under their prefixed names.
+             *
+             * This is not a weakening. A name that genuinely disappears inside a prefixed group is
+             * still reported, now under the name it was really given.
+             */
+            $prefixes = [];
+
+            foreach (explode("\n", $stripped) as $i => $text) {
+                $depthHere = $depthAt[$i] ?? 0;
+
+                while ($prefixes !== [] && $depthHere <= end($prefixes)['depth']) {
+                    array_pop($prefixes);
+                }
+
+                if (! preg_match_all('/->name\(\s*[\'"]([^\'"]+)[\'"]\s*\)/', $text, $m)) {
                     continue;
                 }
 
-                $stripped .= $token;
-            }
+                $opensGroup = str_contains($text, '->group(');
 
-            foreach (explode("\n", $stripped) as $i => $line) {
-                if (preg_match_all('/->name\(\s*[\'"]([^\'"]+)[\'"]\s*\)/', $line, $m)) {
-                    foreach ($m[1] as $name) {
-                        $declared[$name][] = basename($path) . ':' . ($i + 1);
+                foreach ($m[1] as $name) {
+                    if ($opensGroup) {
+                        $prefixes[] = ['prefix' => $name, 'depth' => $depthHere];
+                        continue;
                     }
+
+                    $full = '';
+                    foreach ($prefixes as $prefix) {
+                        $full .= $prefix['prefix'];
+                    }
+
+                    $declared[$full . $name][] = basename($path) . ':' . ($i + 1);
                 }
             }
         }
@@ -501,22 +558,65 @@ class RouteShadowingTest extends TestCase
 
         foreach (glob(base_path('routes') . '/*.php') ?: [] as $path) {
             $stripped = '';
+            $depthAt  = [0 => 0];
+            $line     = 0;
+            $depth    = 0;
 
             foreach (token_get_all((string) file_get_contents($path)) as $token) {
                 if (is_array($token)) {
-                    $stripped .= ($token[0] === T_COMMENT || $token[0] === T_DOC_COMMENT)
+                    $text = ($token[0] === T_COMMENT || $token[0] === T_DOC_COMMENT)
                         ? str_repeat("\n", substr_count($token[1], "\n"))
                         : $token[1];
+                } else {
+                    $text = $token;
+                    if ($token === '{') {
+                        $depth++;
+                    } elseif ($token === '}') {
+                        $depth--;
+                    }
+                }
+
+                $stripped .= $text;
+
+                $newlines = substr_count($text, "\n");
+                for ($n = 0; $n < $newlines; $n++) {
+                    $line++;
+                    $depthAt[$line] = $depth;
+                }
+            }
+
+            /*
+             * GROUP URI PREFIXES, the same mechanism this file already applies to group NAME
+             * prefixes above. A declaration inside `Route::prefix('platform')->group(...)` is
+             * registered at `platform/pricing`, not at `pricing`, so keying it on the bare literal
+             * made it collide with the unrelated `Route::get('pricing', ...)` at web.php:460 and
+             * reported a duplicate that does not exist. Measured when the Phase 03 M5 platform-site
+             * group was added.
+             *
+             * This STRENGTHENS the guard rather than relaxing it: before, two genuinely identical
+             * declarations in two DIFFERENT prefixed groups were reported as a collision they are
+             * not, and the exemption list below carries three hand-written entries of exactly that
+             * kind. Those three stay, because their prefix comes from `bootstrap/app.php`'s api
+             * routing and not from a `->prefix()` in the file, so this pass cannot see it.
+             */
+            $prefixes = [];
+
+            foreach (explode("\n", $stripped) as $i => $text) {
+                $depthHere = $depthAt[$i] ?? 0;
+
+                while ($prefixes !== [] && $depthHere <= end($prefixes)['depth']) {
+                    array_pop($prefixes);
+                }
+
+                if (str_contains($text, '->group(')
+                    && preg_match('/->prefix\(\s*[\x27"]([^\x27"]*)[\x27"]\s*\)/', $text, $pm) === 1) {
+                    $prefixes[] = ['prefix' => trim($pm[1], '/'), 'depth' => $depthHere];
                     continue;
                 }
 
-                $stripped .= $token;
-            }
-
-            foreach (explode("\n", $stripped) as $i => $line) {
                 $matched = preg_match(
                     '/Route::(get|post|put|patch|delete|any|match|options)\s*\(\s*(\[[^\]]*\]\s*,\s*)?[\x27"]([^\x27"]*)[\x27"]/',
-                    $line,
+                    $text,
                     $m
                 );
 
@@ -524,7 +624,12 @@ class RouteShadowingTest extends TestCase
                     continue;
                 }
 
-                $key = strtolower($m[1]) . ' ' . trim($m[3], '/');
+                $uri = trim($m[3], '/');
+                foreach (array_reverse($prefixes) as $prefix) {
+                    $uri = trim($prefix['prefix'] . '/' . $uri, '/');
+                }
+
+                $key = strtolower($m[1]) . ' ' . $uri;
                 $seen[$key][] = basename($path) . ':' . ($i + 1);
             }
         }
@@ -565,6 +670,39 @@ class RouteShadowingTest extends TestCase
         $expected = [
             // Laravel's own health endpoint, declared by the framework in
             // ApplicationBuilder, intentionally public.
+            /*
+             * THE FOUR MyFatoorah PACKAGE ROUTES, WITHDRAWN AS 404 CLOSURES.
+             *
+             * They are not declared in this directory. `vendor/myfatoorah/laravel-package`'s
+             * service provider registers them (auto-discovered -- `extra.laravel.dont-discover`
+             * is empty) and they named methods on a controller WorkDo overwrote, so each answered
+             * HTTP 500. They are now closures that answer 404 unconditionally.
+             *
+             * GATE: NONE, deliberately -- `->withoutMiddleware('web')` reproduces the package's
+             * own empty middleware exactly. That is not a hole: the closure takes no input, reads
+             * nothing and answers 404 to every caller, so there is nothing to gate. The
+             * alternative was worse: inside the `web` group, CSRF runs BEFORE the action and
+             * `myfatoorah/webhook` is not in `validateCsrfTokens(except:)`, so a provider's
+             * tokenless POST would answer 419 and the declared 404 would never be reached -- a
+             * route table that says one thing and does another. Driven, not assumed, by
+             * `MyFatoorahPackageRoutesWithdrawnTest::test_the_webhook_answers_404_to_a_tokenless_post`.
+             *
+             * WHY THE NAMES ARE KEPT: nothing references them (measured across app/, resources/,
+             * routes/, packages/, themes/, config/, database/, bootstrap/, .github/ AND tests/ --
+             * the suite was missing from the first pass of that census and cost five Feature
+             * assertions elsewhere), but `route()` on an undeclared name throws at RENDER time,
+             * which turns one dead click into a blank page.
+             *
+             * THEY ARE LISTED HERE BECAUSE THE CHANGE THAT WITHDREW THEM MOVED THEM BETWEEN TWO
+             * CENSUSES: a route rewritten from `Controller@action` to a closure LEAVES the
+             * controller-action sweep (which is how `DEAD_ROUTE_ACTIONS` reached 0) and JOINS this
+             * one. The first inventory was updated and this one was not, so the branch carried two
+             * undeclared Feature failures. That is this test working as designed.
+             */
+            'GET|HEAD myfatoorah' => [],
+            'GET|HEAD myfatoorah/callback' => [],
+            'GET|HEAD myfatoorah/checkout' => [],
+            'POST myfatoorah/webhook' => [],
             'GET|HEAD up' => [],
             // Settings -> Cache "Clear Cache" button. Any authenticated user can run it
             // and Artisan::call('optimize') is process-global on a shared-database SaaS,

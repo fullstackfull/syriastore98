@@ -43,9 +43,38 @@ class AccountProfileController extends Controller
 
     public function index(Request $request)
     {
-        if (auth('customers')->user()) {
-            $store = getStore($request->route('storeSlug'));            
-            $recent_orders = Order::where('customer_id', auth('customers')->user()->id)->take(10)->orderBy('created_at', 'desc')->get();
+        $store = getStore($request->route('storeSlug'));
+        $customer = $this->shopper($store);
+
+        if ($customer) {
+            /*
+             * THE SAME SHAPE THE TICKET LIST AND BOTH ORDER PICKERS WERE JUST REPAIRED FOR, one
+             * screen away and unrepaired. Raised by the independent review of that change.
+             *
+             * This read `Order::where('customer_id', …)` with NO store predicate and
+             * `auth('customers')->user()` as a bare presence test. `Order` is absent from
+             * `config/tenancy.php`'s `scoped_models` and the storefront resolves no tenant, so
+             * nothing narrowed it: the account dashboard printed the reference, date, status and
+             * total of this shopper's orders from EVERY store they had ever used, into whichever
+             * storefront they happened to open -- and `account.blade.php` links each one to
+             * `route('order.details', [$store->slug, …])`, i.e. the CURRENT store's order door for
+             * another store's order. The list and the door it links to disagreed, which is exactly
+             * the classification the ticket list carried.
+             *
+             * `shopper($store)` rather than a presence test, for the reason CLAUDE.md records: a
+             * merchant's or driver's Sanctum token passes `custom.auth` while `auth('customers')`
+             * stays null, and a presence test cannot refuse a customer bound to another store.
+             * The three neighbouring handlers already carry the store; this one was the odd one out.
+             *
+             * `is_guest` is deliberately NOT added here. That is the read-versus-write question
+             * `ownedOrder()`'s own docblock reasons about, and the store predicate is the hole.
+             */
+            $recent_orders = Order::where('customer_id', $customer->id)
+                ->where('store_id', $store->id)
+                ->take(10)
+                ->orderBy('created_at', 'desc')
+                ->get();
+
             return view('front_end.pages.account', compact('store', 'recent_orders'));
         } else {
             return redirect()->back()->with('error', __('kindly please login  and explore our website'));
@@ -158,6 +187,59 @@ class AccountProfileController extends Controller
         }
         $customer->save();
 
+        /*
+         * F1 ON THE DOOR THAT IS ACTUALLY CALLED -- AND THE FIRST ROUND OF THIS FIX MISSED IT.
+         * =========================================================================================
+         *
+         * `password_change()` below was given this revocation first, and an independent review
+         * found that NO VIEW POSTS TO IT: the shipped account page posts here
+         * (`front_end/pages/account.blade.php`, `route('my-account.store', $store->slug)`, with
+         * `old_password`, `new_password` and `new_password_confirmation`), and a repo-wide search
+         * for `customer_password_change` across `resources/views` and all four themes returns zero
+         * hits -- no theme carries a password form at all. So the finding was closed on a dead door
+         * and stayed live on the only one a shopper can reach.
+         *
+         * WHY ANY SESSION MUST GO AT ALL. `Customer` carries `HasApiTokens`, customer tokens are
+         * minted at three sites in `Api\AuthController`, and this project configures NO Sanctum
+         * expiry -- there is no `config/sanctum.php` and `config('sanctum.expiration')` is null --
+         * so a bearer token lives for ever unless a row is deleted. `remember_token` is the second
+         * credential, and Laravel's remember cookie defaults to five years. An attacker holding
+         * either one survived the password change made because of them.
+         *
+         * CREDENTIAL CHANGE, NOT PASSWORD CHANGE, and that distinction is the whole of it. This one
+         * form saves a display name, a phone number, an e-mail and a password:
+         *
+         *   - Revoking on EVERY submission would sign a shopper out of their phone for editing
+         *     their own surname. A control case asserts a profile-only save revokes nothing.
+         *   - Revoking on the PASSWORD alone would leave an attacker who has just moved the
+         *     recovery address holding every session. `email` is the address every recovery flow
+         *     trusts -- this handler's own docblock above calls it exactly that, which is why the
+         *     unique rule is scoped to the store.
+         *
+         * `Customer\Auth\CustomerLoginController::resetPasswordWithOtp()` revokes on any
+         * credential change, so this follows the established precedent rather than inventing a
+         * trigger.
+         *
+         * `wasChanged()` RATHER THAN COMPARING THE REQUEST, because the request is what the caller
+         * typed and this asks what was actually written: re-submitting the same e-mail is not a
+         * credential change, and `$request->filled('new_password')` would be true for a submission
+         * the old-password gate above has already refused. It is read AFTER `save()`, which is
+         * where Eloquent populates it.
+         *
+         * ALL OF THEM GO, as on the sibling door: the caller is a browser on a session cookie, so
+         * there is no in-flight API session to preserve, and a shopper who changes a credential in
+         * a browser SHOULD be signed out of the mobile app. The session making this request
+         * survives -- no `AuthenticateSession` middleware is registered anywhere in this
+         * application, so neither the rotated `remember_token` nor the new hash evicts it.
+         *
+         * Pinned in both directions, including the profile-only control, by
+         * `PasswordChangeRevokesOtherSessionsTest`.
+         */
+        if ($customer->wasChanged('password') || $customer->wasChanged('email')) {
+            $customer->forceFill(['remember_token' => \Illuminate\Support\Str::random(60)])->save();
+            $customer->tokens()->delete();
+        }
+
         return redirect()->back()->with('success', __('Account details saved successfully.'));
     }
 
@@ -216,28 +298,147 @@ class AccountProfileController extends Controller
             return redirect()->back()->with('error', $messages->first());
         }
 
-        if (!empty($request->type) && ($request->type != 'admin' || $request->type != 'superadmin')) {
-            #Match The Old Password
-            if (!Hash::check($request->old_password, auth('customers')->user()->password)) {
-                return redirect()->back()->with('error', __("Old Password Does not match!"));
-            }
+        /*
+         * P4-F102 -- THE BRANCH THAT CHOSE ITS PRINCIPAL FROM A REQUEST KEY IS GONE.
+         * =========================================================================================
+         *
+         * What stood here was:
+         *
+         *     if (!empty($request->type) && ($request->type != 'admin' || $request->type != 'superadmin')) {
+         *         ... auth('customers') ... Customer::whereId(...)->update(...)
+         *     } else {
+         *         ... auth() ...          User::whereId(...)->update(...)
+         *     }
+         *
+         * THREE DEFECTS IN FOUR LINES, and they interact, so the obvious repair was the wrong one.
+         *
+         *   1. THE CONDITION WAS A TAUTOLOGY. `$x != 'admin' || $x != 'superadmin'` is true for
+         *      every value -- no string is both -- so the whole test collapsed to
+         *      `!empty($request->type)`.
+         *
+         *   2. THE `else` ARM WAS THE REACHABLE HARM, and it was reached by sending NOTHING. This
+         *      route is routed inside the storefront's `EnsureCustomerAuthenticated` group and has
+         *      no first-party caller, so a direct post omits `type` -- landing in the arm that reads
+         *      `auth()->user()`, the DEFAULT guard, which is `web`. For a plain shopper that is
+         *      null, so the handler read `->password` off null and answered 500. For a visitor who
+         *      also holds a panel login -- registration is open and the two guards are separate
+         *      sessions, so one browser holds both -- it was the MERCHANT, and this storefront
+         *      endpoint rewrote `users.password` while answering "Password update succefully."
+         *      MEASURED, not reasoned: `CustomerPasswordChangeHandlerTest` drives it.
+         *
+         *   3. SO FIXING THE `||` TO `&&` WOULD HAVE MADE IT WORSE -- `type=admin` is caller-supplied
+         *      and would then have reached the `users` write. The branch was not wrong in its
+         *      condition; the branch should not have existed.
+         *
+         * The principal now comes from `shopper($store)`, the same P1-SEC-12 predicate the rest of
+         * this controller uses, so a shopper whose row belongs to another store is also refused --
+         * one session cookie is domain-wide here, and the old customer arm never asked. The route
+         * is kept rather than deleted: a working password change is a better answer than a 500.
+         *
+         * The write stays an Eloquent `update()` so the `Cachable` model's cache flushes; a
+         * `DB::table()` write would leave later Eloquent reads serving the pre-write row.
+         *
+         * AND `$store` REALLY IS THIS ROUTE'S STORE, which does not look true on a read and is
+         * therefore measured rather than assumed. The route parameter is `storeSlug` while this
+         * method's second argument is `$slug`, so the names do not match and `getStore('')` would
+         * resolve nothing -- but Laravel fills a non-matching controller argument POSITIONALLY from
+         * the route's parameter values, so `$slug` arrives as the slug. The cross-store case in
+         * `CustomerPasswordChangeHandlerTest` is what proves it: a store-A shopper posting to store
+         * B's slug is refused AND a shopper posting to their own store's slug succeeds, which
+         * cannot both hold if `$store` were null or wrong.
+         */
+        $customer = $this->shopper($store);
 
-            #Update the new Password
-            Customer::whereId(auth('customers')->user()->id)->update([
-                'password' => Hash::make($request->new_password)
-            ]);
-        } else {
-            #Match The Old Password
-            if (!Hash::check($request->old_password, auth()->user()->password)) {
-                return redirect()->back()->with('error', __("Old Password Does not match!"));
-            }
-
-            #Update the new Password
-            User::whereId(auth()->user()->id)->update([
-                'password' => Hash::make($request->new_password)
-            ]);
+        if (! $customer instanceof Customer) {
+            return redirect()->back()->with('error', __('Please login to continue.'));
         }
 
+        #Match The Old Password
+        if (!Hash::check($request->old_password, $customer->password)) {
+            return redirect()->back()->with('error', __("Old Password Does not match!"));
+        }
+
+        /*
+         * F2 -- `withoutGlobalScopes()`, AS DEFENCE IN DEPTH. THE HARM IT WOULD PREVENT IS NOT
+         * REACHABLE ON A REAL REQUEST, AND THE FIRST VERSION OF THIS COMMENT SAID OTHERWISE.
+         * =========================================================================================
+         *
+         * WHAT IS TRUE. `Customer` IS one of the eleven models `config/tenancy.php` really scopes.
+         * On a plain shopper request no tenant resolves and `null_tenant => 'open'` adds no
+         * predicate; in a DUAL SESSION (`web` holding a merchant, `customers` holding a shopper --
+         * one browser can hold both, because registration is open and the guards are separate
+         * sessions) `StoreScope` resolves the MERCHANT's store and adds `store_id IN (...)`.
+         *
+         * WHAT WAS OVERCLAIMED, and the independent review of this change measured it: that a
+         * NULL-`store_id` shopper could therefore be loaded and then fail to update, leaving the
+         * handler reporting success over a zero-row write. It cannot. `EloquentUserProvider::
+         * retrieveById()` goes through `$model->newQuery()`, which APPLIES global scopes, so in
+         * that same dual session the row cannot be RETRIEVED either: `shopper($store)` returns null
+         * and this handler answers "Please login to continue." Retrieval and write share one
+         * predicate set, so there is no principal that can be loaded and then missed.
+         *
+         * The test that covers this reaches the write only because `actingAs()` installs an
+         * in-memory principal with no provider read -- so its mutation shows the line is
+         * load-bearing for the TEST, not that a hole was live. Said plainly here because this
+         * project has corrected an overclaim of exactly this shape twice before.
+         *
+         * SO WHY KEEP IT. It is the convention `ownedAddress()` and `ownedTicket()` already follow
+         * in this controller: the row is identified by the signed-in principal, so a tenant scope
+         * can only ever subtract, and a write that depends on an unrelated guard's session for its
+         * predicate is a defect waiting on a change to the provider. It costs nothing and it makes
+         * the write's reach independent of who else is signed in.
+         */
+        #Update the new Password
+        Customer::withoutGlobalScopes()->whereId($customer->id)->update([
+            'password' => Hash::make($request->new_password)
+        ]);
+
+        /*
+         * F1 -- AND EVERY OTHER SESSION ON THE ACCOUNT ENDS HERE.
+         * =========================================================================================
+         *
+         * This handler wrote the hash and stopped. `Customer` carries `HasApiTokens`, customer
+         * tokens are minted at three sites in `Api\AuthController`, and this project configures NO
+         * Sanctum expiry -- there is no `config/sanctum.php` and `config('sanctum.expiration')` is
+         * null -- so a bearer token lives for ever unless a row is deleted. `remember_token` is the
+         * second credential: the storefront login calls `auth('customers')->login($customer, true)`
+         * when "remember me" is ticked and Laravel's remember cookie defaults to five years.
+         *
+         * SO AN ATTACKER HOLDING EITHER ONE KEPT FULL ACCESS AFTER THE VICTIM CHANGED THEIR
+         * PASSWORD FOR PRECISELY THAT REASON, and the product told them it had worked. Raised by
+         * the independent authorization review of the `P4-F102` fix as the larger finding behind it.
+         *
+         * MIRRORED FROM THE RESET PATHS RATHER THAN INVENTED. Both already do this:
+         * `Customer\Auth\CustomerLoginController::resetPasswordWithOtp()` rotates
+         * `remember_token` and calls `$customer->tokens()->delete()`, and
+         * `Api\AuthController::forgot_password_save()` deletes every token except the one the
+         * caller holds and rotates `remember_token`.
+         *
+         * ALL OF THEM GO ON THIS PATH, unlike the API one. The caller here is a browser on a
+         * session cookie, so there is no in-flight API session to preserve -- and a shopper who
+         * changes their password in a browser SHOULD be signed out of the mobile app. That is the
+         * intended security behaviour.
+         *
+         * THE SHOPPER'S OWN SESSION SURVIVES, and that is measured rather than hoped for: no
+         * `AuthenticateSession` middleware is registered anywhere in this application (zero
+         * occurrences in `app/`, `config/`, `routes/`, `bootstrap/`), so neither the rotated
+         * `remember_token` nor the new password hash evicts the session making the request.
+         * `PasswordChangeRevokesOtherSessionsTest` drives a follow-up request to prove it.
+         *
+         * AFTER THE WRITE, NEVER BESIDE THE ATTEMPT. A revocation placed before the
+         * `Hash::check()` above would let anyone who can reach this form sign a shopper out of
+         * every device by guessing. A control case asserts a refused change revokes nothing.
+         *
+         * NO OBSERVER, DELIBERATELY. The write above is a builder `update()`, which fires no model
+         * events at all -- CLAUDE.md's measurement is that `Model::query()->…` flushes the caching
+         * package's cache but dispatches nothing -- so an observer would never run and would read
+         * as covered.
+         *
+         * `forceFill` on the model, not a second builder write, so the caching package invalidates
+         * the row the same way the reset paths do.
+         */
+        $customer->forceFill(['remember_token' => \Illuminate\Support\Str::random(60)])->save();
+        $customer->tokens()->delete();
 
         return redirect()->back()->with('success', __('Password update succefully.'));
     }
@@ -398,6 +599,45 @@ public function city_list(Request $request, $slug)
             $data['store_id'] = $store->id;
             $data['default_address'] = $request->has('default_address') ? 1 : 0;
 
+            /*
+             * P4-F097 / P4-F098 -- THE TWO FIELDS THE FORM ASKS FOR AND THIS HANDLER THREW AWAY.
+             * =====================================================================================
+             *
+             * `resources/views/front_end/pages/address-form.blade.php` posts `address_type` (the
+             * label, and `'required'` in the validator above) and `instructions` (the shopper's
+             * delivery guidance). The columns are `type` and `delivery_instructions`, and
+             * `DeliveryAddress::$fillable` lists the COLUMNS -- so mass-assigning `$request->all()`
+             * dropped both in silence, on every create and every update. The label was required and
+             * discarded; the instructions were shipping guidance that never reached the merchant.
+             *
+             * AN EXPLICIT MAP, NOT A WIDER `$fillable`. Adding the posted spellings to `$fillable`
+             * would make the request key authoritative over the column name, and a second spelling
+             * of a column is how this bug exists at all. The merchant API already does it this way
+             * (`Api\DashboardController::addCustomer()` writes
+             * `'type' => $validated['address_type']`), so this is the established direction.
+             *
+             * GUARDED ON `has()` so a caller that sends neither key -- the branch above skips
+             * validation for one -- does not have a stored label or stored instructions wiped by an
+             * update that was never about them.
+             *
+             * THE FORM'S NAME WINS over a request that also carries the column spelling. Whichever
+             * way round it resolved it had to be ONE way: the form's name is the input the product
+             * actually has, and leaving both live would make the authoritative name depend on the
+             * caller. Nothing posted can still name the owner or the store -- those two are
+             * assigned above, after the post is read (P1-SEC-12).
+             *
+             * Pinned in both directions by `tests/Feature/Commerce/StorefrontAddressLabelTest`,
+             * which also asserts the two VIEW reads, because a write-only fix leaves the card
+             * heading blank and every address re-opening as "Home".
+             */
+            if ($request->has('address_type')) {
+                $data['type'] = (int) $request->input('address_type');
+            }
+
+            if ($request->has('instructions')) {
+                $data['delivery_instructions'] = $request->input('instructions');
+            }
+
             // If setting as default, update all other addresses to not default
             if ($data['default_address'] == 1) {
                 DeliveryAddress::where('customer_id', $data['customer_id'])
@@ -527,11 +767,52 @@ public function city_list(Request $request, $slug)
 
         $newsletter                 = new Newsletter();
         $newsletter->email         = $request->email;
-        if (auth()->user()) {
-            $newsletter->user_id         = auth('customers')->user()->id;
-        } else {
-            $newsletter->user_id         = '0';
-        }
+
+        /*
+         * F3 -- THE QUESTION WAS ASKED OF ONE GUARD AND ANSWERED FROM ANOTHER.
+         * =========================================================================================
+         *
+         * This read:
+         *
+         *     if (auth()->user()) {
+         *         $newsletter->user_id = auth('customers')->user()->id;
+         *     } else {
+         *         $newsletter->user_id = '0';
+         *     }
+         *
+         * `auth()` is the DEFAULT guard, which is `web`. So the condition asked "is a MERCHANT
+         * signed in?" and the body used "the SHOPPER's id". Two defects fall out of that, in
+         * opposite directions, and both are measured in `NewsletterSubscribeGuardTest`:
+         *
+         *   A CRASH ON AN UNGATED ROUTE. A browser holding only a panel session -- which one
+         *   browser legitimately holds, because registration is open and `web` and `customers` are
+         *   separate sessions -- took the TRUE branch and dereferenced null. `add-newsletter`
+         *   carries no gate at all, so that HTTP 500 was reachable by anyone who had ever signed
+         *   into the panel in the same browser.
+         *
+         *   AND THE ATTRIBUTION WAS BACKWARDS IN THE COMMON CASE. A signed-in SHOPPER on the
+         *   storefront has no `web` session, so the condition was false and their subscription was
+         *   recorded as a guest's (`'0'`). The ONLY case that attributed correctly was the dual
+         *   session -- the one nobody designs for.
+         *
+         * The mirror image of `P4-F102`'s `else` arm in this same controller: there the default
+         * guard produced the WRONG principal and the handler wrote to it; here it produces NO
+         * principal and the handler crashed on it. One guard, asked and answered.
+         *
+         * `user_id` NAMES A CUSTOMER, so a merchant is `'0'` and not their own id: `users` and
+         * `customers` are different tables with different id spaces, and a merchant id written here
+         * would silently name some other shopper.
+         *
+         * TWO THINGS ABOUT THIS WRITE ARE REPORTED AND NOT CHANGED, because both are schema
+         * decisions rather than a lane's: `newsletters.user_id` is declared by NO migration (one of
+         * the two GATE F skips, named in `2026_11_02_001400_create_zid_orders_table.php`), so in any
+         * fresh environment this insert names a column that is not there and 500s for every caller;
+         * and `newsletters.store_id` IS declared and is never written, so a subscription is
+         * attributed to no store.
+         */
+        $shopper = auth('customers')->user();
+        $newsletter->user_id = $shopper instanceof Customer ? (string) $shopper->id : '0';
+
         $newsletter->save();
 
         $return['status'] = 'success';
@@ -545,6 +826,16 @@ public function city_list(Request $request, $slug)
     {
         // if (auth('customers')->user()) {
             $store = getStore($slug);
+
+            // PHASE 03 M0 (independent review). A SIGNED-IN customer on an unknown slug got a 500
+            // here: the query below reads `$store->id`, which runs BEFORE any view, so the
+            // composer's not-found guard could never reach it. A guest took the `collect()` branch
+            // and was refused later by the composer -- so the same URL answered 404 or 500
+            // depending on who asked.
+            if (! $store) {
+                abort(404);
+            }
+
             $filter_order = $request->get('filter_order') !== 'undefined' ?  $request->get('filter_order') : 'all';
 			if (auth('customers')->user()) {
                 $orders = Order::with(['refund'])->where('customer_id', auth('customers')->user()->id)->orderBy('id', 'desc')->where('store_id', $store->id)->paginate(10);
@@ -724,13 +1015,78 @@ public function city_list(Request $request, $slug)
     // wishlist end
 
     //support-ticket start
+    /**
+     * THE ONE TICKET HANDLER THAT HAD NO OWNERSHIP PREDICATE, AND IT IS THE SCREEN ALL THE OTHERS
+     * ARE REACHED FROM.
+     *
+     * It read `SupportTicket::where('customer_id', auth('customers')->user()->id)` -- the customer
+     * and nothing else. `StoreScope` adds no predicate on a storefront request (`MODE_UNRESOLVED` ->
+     * `null_tenant => 'open'`), so the list had no store bound from any source, while every door it
+     * links to -- edit, reply, update, delete, attachment-delete -- resolves through `ownedTicket()`,
+     * which requires the ROUTE's store. The screen therefore printed Edit and Reply buttons for
+     * rows those handlers answer "Ticket not found" for. Two shapes of it, both structural and now
+     * driven in `ShopperTicketDeskStoreBoundaryTest`:
+     *
+     *   - the `customers` guard is ONE session across every storefront, so a store-A shopper opening
+     *     store B's support page was served their own store-A ticket titles in store B's chrome; and
+     *   - `customers.store_id` is NULLABLE and `shopper()` admits a NULL-store customer at every
+     *     store, so such a shopper's list genuinely spanned the stores they had used.
+     *
+     * The list now asks the same question `ownedTicket()` does, minus the id: this customer, and
+     * (this store OR a NULL store), with the store from the ROUTE. `withoutGlobalScopes()` for the
+     * same reason as there -- the isolation is THESE predicates, and leaving the scope attached would
+     * let it substitute for them under a test whose default guard is `customers`.
+     *
+     * NOT A PRESENCE TEST: the principal comes from `shopper($store)`, which is the `customers` guard
+     * only and refuses a customer bound to another store, so a merchant's or driver's token (which
+     * `CustomAuth` logs into `web`/`deliveryboy`) resolves no shopper here and gets the guest branch.
+     *
+     * A NULL customer `store_id` still passes `shopper()`, deliberately: P1-SEC-71 (f, 5) records
+     * that requiring a non-null one is a behaviour change for legacy rows, and this is a read.
+     *
+     * AND `$store` IS NEVER NULL ON A REACHABLE REQUEST -- measured rather than assumed, because the
+     * route parameter is optional (`{storeSlug?}/support-ticket`) and the obvious reading is that a
+     * slug-less or unknown-slug visit falls into the guest branch and silently stops listing a
+     * signed-in shopper's tickets. Both were driven: `GET /support-ticket` and
+     * `GET /no-such-store-slug/support-ticket` each raise `NotFoundHttpException` before this handler
+     * runs, so there is no request for which the narrowing takes a working page away.
+     */
     public function support_ticket(Request $request, $slug)
     {
         $store = getStore($slug);
-        if (auth('customers')->user()) {
-            $tickets = SupportTicket::where('customer_id', auth('customers')->user()->id)->orderBy('id', 'desc')->paginate(10);
+        $customer = $this->shopper($store);
+        if ($customer) {
+            $tickets = SupportTicket::withoutGlobalScopes()
+                ->where('customer_id', $customer->id)
+                ->where(fn ($q) => $q->where('store_id', $store->id)->orWhereNull('store_id'))
+                ->orderBy('id', 'desc')
+                ->paginate(10);
         } else {
-             $tickets = collect();
+            /*
+             * AN EMPTY PAGINATOR, NOT `collect()` -- THIS WAS AN HTTP 500 FOR EVERY ANONYMOUS
+             * VISITOR. This route is declared OUTSIDE the `EnsureCustomerAuthenticated` group in
+             * `routes/customer.php` (it opens on the next line), deliberately, so a guest reaches
+             * this handler. The branch above hands the view a `LengthAwarePaginator`; this one
+             * handed it a bare `Collection`, and `front_end/pages/support_ticket.blade.php` calls
+             * `->onFirstPage()`, `->currentPage()` and `->lastPage()` with no guard. `Collection`
+             * has none of them, so the view raised `BadMethodCallException`. Measured by driving
+             * the real route with no session: 500.
+             *
+             * ITS SIBLINGS WERE CHECKED AND ARE FINE -- `order_list()` and `address()` both answer
+             * 200 for a guest, because `address()` uses `->get()` on both branches so its view
+             * never sees a paginator. The extent is this one route.
+             *
+             * THE EMPTY PAGINATOR RATHER THAN THREE GUARDS IN THE VIEW: the view is written for a
+             * paginator, three separate call sites would each need one, and the next person to add
+             * a fourth would not know to. This also finally makes
+             * `CustomerAccountBoundaryTest`'s stated justification for leaving this route
+             * unauthenticated TRUE -- it says the page "renders an empty list for a guest", which
+             * it did not; it threw.
+             */
+            $tickets = new \Illuminate\Pagination\LengthAwarePaginator([], 0, 10, 1, [
+                'path' => $request->url(),
+                'pageName' => 'page',
+            ]);
         }
         return view('front_end.pages.support_ticket', compact('store', 'slug', 'tickets'));
         // $return['html'] = view('front_end.pages.support_ticket', compact('slug', 'tickets'))->render();
@@ -744,7 +1100,12 @@ public function city_list(Request $request, $slug)
         if(isset($request->order_id) && !empty($request->order_id)){
             $order_id = $request->order_id;
         }
-        $orders = Order::where('customer_id', auth('customers')->user()->id)->pluck('product_order_id', 'id');
+        // SEC-INTAKE #188: the two ticket WRITERS resolve through `ownedOrder()`, which now
+        // requires `is_guest = 0`, so without this the picker would offer an order the server
+        // then answers "Order not found." for -- a UI that disagrees with its own handler. This is
+        // the same rule, not a new one. The store half of that rule is `pickableOrders()` below --
+        // the "separate, pre-existing observation about this query" this comment used to defer.
+        $orders = $this->pickableOrders($store, $this->shopper($store));
 
         $return['html'] = view('front_end.pages.add_tickets', compact('orders', 'slug', 'order_id'))->render();
         return response()->json($return);
@@ -776,7 +1137,9 @@ public function city_list(Request $request, $slug)
         $tickets                 = new SupportTicket();
         $tickets->title          = $request->title;
         $tickets->order_id          = $request->order_id;
-        $tickets->ticket_id = time();
+        // `time()` alone gave two shoppers who submitted in the same second one number, and
+        // `support_tickets.ticket_id` has no unique index: see SupportTicket::newReference().
+        $tickets->ticket_id = SupportTicket::newReference();
         $tickets->description    = $request->description;
         $tickets->status        = 'open';
         $tickets->customer_id       = $customer->id;
@@ -785,17 +1148,21 @@ public function city_list(Request $request, $slug)
         $tickets->save();
 
         $data              = [];
+        // P1-SEC-71. The folder is THIS STORE'S, taken from the route's store like every other id in this handler. It was assigned inside the
+        // loop below, so the singular `attachment` branch read an undefined variable whenever the plural field was absent.
+        $dir               = $this->shopperAttachmentDir($store, 'tickets');
+        $refused           = $this->rejectedByPhp($request, 'attachments');
+        $planFull          = false;
         if($request->hasfile('attachments'))
         {
-            $errors=[];
                  foreach($request->file('attachments') as $filekey => $file)
                 {
                     $file_size = $file->getSize();
                     $result = Utility::updateStorageLimit(auth('customers')->user()->creatorId(), $file_size);
                     if($result==1)
                     {
-                        $imageName = $file->getClientOriginalName();
-                        $dir        = 'uploads/' . $store->id .'/tickets';
+                        // P1-SEC-71: a name the SERVER builds (a random part), never the client's own -- two shoppers who both attached `proof.png` were one file.
+                        $imageName = \App\Services\PlatformUploadPolicy::storedName($file, 'attachment');
                         $path = Utility::keyWiseUpload_file($request,'attachments',$imageName,$dir,$filekey,[]);
 
                         if($path['flag'] == 1){
@@ -803,33 +1170,37 @@ public function city_list(Request $request, $slug)
 
                         }
                         else{
-                            $errors = __($path['msg']);
+                            // P1-SEC-71: counted and SAID. The answer was assigned to a variable nobody read, so a dropped file looked like a saved one.
+                            $refused++;
                         }
                     }
                     else
                     {
-                        return redirect()->back()->with('error', $result);
+                        // The state of the merchant's PLAN is not a shopper's business (P1-SEC-72 answered the avatar door the same way): the file is
+                        // refused like any other, and the shopper is told to contact the store, not to upgrade a plan that is not theirs.
+                        $refused++;
+                        $planFull = true;
                     }
                 }
 
 
-                $file   = 'tickets/' . $imageName;
                 $tickets->attachment    =  json_encode($data);
                 $tickets->save();
 
         }
 
         if ($request->attachment) {
-            $fileName = rand(10, 100) . '_' . time() . "_" . $request->attachment->getClientOriginalName();
+            $fileName = \App\Services\PlatformUploadPolicy::storedName($request->attachment, 'attachment');
             $path = Utility::upload_file($request, 'attachment', $fileName, $dir, []);
             if ($path['flag'] == '0') {
-                return redirect()->back()->with('error', $path['msg']);
+                $refused++;
+            } else {
+                $tickets->attachment    = $path['url'];
+                $tickets->save();
             }
-            $tickets->attachment    = $path['url'];
-            $tickets->save();
         }
 
-        return redirect()->back()->with('success', __('Ticket successfully created.'));
+        return $this->withTheAttachmentRefusal(redirect()->back()->with('success', __('Ticket successfully created.')), $refused, ! $planFull);
     }
 
     public function edit_support_ticket(SupportTicket $tickets, $slug, $id)
@@ -839,7 +1210,9 @@ public function city_list(Request $request, $slug)
         if (! $tickets) {
             return $this->notFoundJson(__('Ticket not found'));
         }
-        $orders = Order::where('customer_id', auth('customers')->user()->id)->pluck('product_order_id', 'id');
+        // The same picker as `add_support_ticket()`, and it was the same unbounded query: see
+        // `pickableOrders()`.
+        $orders = $this->pickableOrders($store, $this->shopper($store));
         $return['html'] = view('front_end.pages.support_ticket_edit', compact('tickets', 'slug', 'orders'))->render();
         return response()->json($return);
     }
@@ -869,14 +1242,20 @@ public function city_list(Request $request, $slug)
         if (! empty($request->order_id) && ! $this->ownedOrder($store, $customer, $request->order_id)) {
             return redirect()->back()->with('error', __('Order not found.'));
         }
+        // P1-SEC-71. The folder is THIS STORE'S, from the route. These two sites asked `getCurrentStore()`, which reads the DEFAULT guard (`web`):
+        // for a shopper it is null, so the file went to `uploads/tickets` -- a folder no store's id is part of -- and for a shopper who also
+        // holds a panel login it is THAT merchant's own store, a folder of a tenant the shopper has nothing to do with.
+        $dir     = $this->shopperAttachmentDir($store, 'tickets');
+        $refused = $this->rejectedByPhp($request, 'attachments');
+        $planFull = false;
         if ($request->attachment) {
-            $dir        = 'uploads/' . getCurrentStore() . '/tickets';
-            $fileName = rand(10, 100) . '_' . time() . "_" . $request->attachment->getClientOriginalName();
+            $fileName = \App\Services\PlatformUploadPolicy::storedName($request->attachment, 'attachment');
             $path = Utility::upload_file($request, 'attachment', $fileName, $dir, []);
             if ($path['flag'] == '0') {
-                return redirect()->back()->with('error', $path['msg']);
+                $refused++;
+            } else {
+                $ticket->attachment      = $path['url'];
             }
-            $ticket->attachment      = $path['url'];
         }
 
         // the existing attachments are kept: `$data` started as [] and the save below wrote json_encode($data), so editing a ticket's title wiped them
@@ -888,18 +1267,17 @@ public function city_list(Request $request, $slug)
                 $file_size = $file->getSize();
                 $result = Utility::updateStorageLimit(auth('customers')->user()->creatorId(), $file_size);
                 if ($result == 1) {
-                    $imageName = $file->getClientOriginalName();
-                    $dir        = 'uploads/' . getCurrentStore() . '/tickets';
+                    $imageName = \App\Services\PlatformUploadPolicy::storedName($file, 'attachment');
                     $path = Utility::keyWiseUpload_file($request, 'attachments', $imageName, $dir, $filekey, []);
                     if ($path['flag'] == 1) {
                         $data[] = $path['url'];
                     } else {
-                        $errors = __($path['msg']);
+                        $refused++;
                     }
                 } else {
-                    return redirect()->back()->with('error', $result);
+                    $refused++;        // the merchant's plan is full: refused like any other file, and said so without naming the plan
+                    $planFull = true;
                 }
-                $file   = 'tickets/' . $imageName;
             }
         }
         $ticket->attachment      = json_encode($data);
@@ -909,7 +1287,7 @@ public function city_list(Request $request, $slug)
         // no `customer_id` write: the owner of a ticket is never taken from the post (it re-parented the ticket to any customer id)
         $ticket->save();
 
-        return redirect()->back()->with('success', __('Ticket successfully updated.'));
+        return $this->withTheAttachmentRefusal(redirect()->back()->with('success', __('Ticket successfully updated.')), $refused, ! $planFull);
     }
 
     public function destroy_support_ticket(Request $request, $slug, $id)
@@ -991,17 +1369,21 @@ public function city_list(Request $request, $slug)
             $post['ticket_id']   = $ticket->id;
             $post['description'] = $request->reply_description;
             $data                = [];
+            $refused             = $this->rejectedByPhp($request, 'reply_attachments');
             if ($request->hasfile('reply_attachments')) {
 
 
                 foreach ($request->file('reply_attachments') as $filekey => $file) {
-                    $imageName = $file->getClientOriginalName();
-                    $dir    = 'uploads/' . getCurrentStore() . '/reply_tickets';
+                    // P1-SEC-71: THIS store's folder (from the route) and a name the server builds. This asked `getCurrentStore()` -- null for a shopper --
+                    // and wrote the client's own name to `uploads/reply_tickets`, ONE folder for every store: two stores' replies named
+                    // `proof.png` replaced each other (executed on this route).
+                    $imageName = \App\Services\PlatformUploadPolicy::storedName($file, 'attachment');
+                    $dir    = $this->shopperAttachmentDir($store, 'reply_tickets');
                     $path = Utility::keyWiseUpload_file($request, 'reply_attachments', $imageName, $dir, $filekey, []);
                     if ($path['flag'] == 1) {
                         $data[] = $path['url'];
-                    } elseif ($path['flag'] == 0) {
-                        $errors = __($path['msg']);
+                    } else {
+                        $refused++;
                     }
                 }
             }
@@ -1012,7 +1394,7 @@ public function city_list(Request $request, $slug)
             $ticket->status = 'In Progress';
             $ticket->update();
 
-            return redirect()->back()->with('success', __('Reply added successfully') . ((isset($error_msg)) ? '<br> <span class="text-danger">' . $error_msg . '</span>' : '') . ((isset($result) && $result != 1) ? '<br> <span class="text-danger">' . $result . '</span>' : ''));
+            return $this->withTheAttachmentRefusal(redirect()->back()->with('success', __('Reply added successfully') . ((isset($error_msg)) ? '<br> <span class="text-danger">' . $error_msg . '</span>' : '') . ((isset($result) && $result != 1) ? '<br> <span class="text-danger">' . $result . '</span>' : '')), $refused);
         } else {
             return redirect()->back()->with('error', __('Something is wrong'));
         }
@@ -1237,12 +1619,94 @@ public function city_list(Request $request, $slug)
     }
 
     /**
-     * The order this shopper may act on: this id, in THIS store, owned by THIS customer -- the
-     * three-column predicate OrderController::status_cancel() already uses on this route group.
+     * The order this shopper may act on: this id, in THIS store, attached to THIS customer, and
+     * placed by somebody who was SIGNED IN -- the four-column predicate
+     * `OrderController::status_cancel()` uses on the sibling web door.
      *
      * P1-ORD-07. `EnsureCustomerAuthenticated` asks only whether SOME customer is signed in, and
      * registration is free, so on its own it is not an ownership check. `Order` is in no
      * `scoped_models` list, so `Order::find($id)` reaches every tenant for every principal.
+     *
+     * SEC-INTAKE #188 -- THE FOURTH COLUMN, AND WHY THIS DOCBLOCK'S OWN FIRST SENTENCE IS WHAT
+     * KEPT IT MISSING. That sentence said "the three-column predicate status_cancel() already
+     * uses", and it was TRUE WHEN WRITTEN -- checkable rather than asserted, because a reviewer
+     * rightly objected that a security docblock claiming an unverifiable chronology is itself the
+     * class of claim #188 is about: the sentence entered in `4e878b8d`, and `status_cancel` gained
+     * `->where('is_guest', 0)` in `25339527`, two commits before this one. So for that interval
+     * the one sentence a reader consults before copying the predicate went on asserting a parity
+     * that no longer held. A stale claim at a security check is not a documentation defect here;
+     * it is the mechanism by which the check stays wrong.
+     *
+     * THE TWO COLUMNS ANSWER DIFFERENT QUESTIONS. `orders.customer_id` records whose record an
+     * order is ATTACHED TO; `orders.is_guest` records whether anybody was SIGNED IN when it was
+     * placed. A guest checkout whose billing e-mail matches an existing customer OF THE SAME
+     * STORE is written with that customer's REAL id together with `is_guest = 1`, because nobody
+     * is signed in -- see `PaymentController::handleCustomerRegistration()`'s guest branch, whose
+     * `Customer::where('email', ...)->where('store_id', ...)` result becomes the order's customer,
+     * and `PaymentService`'s order writer, which takes the guest branch because
+     * `auth('customers')->check()` is false. So this predicate was satisfied by orders the caller
+     * may never have placed, and nobody ever asked them to prove they own that address.
+     *
+     * The e-mail match itself is CORRECT and is not what this refuses: it is the returning-guest
+     * flow, it follows from per-store e-mail uniqueness (an owner decision), and
+     * `UnscopedCustomerEmailLookupTest` pins it. Only what this handler group will act on changes.
+     *
+     * FIXED CENTRALLY RATHER THAN AT EACH DOOR, deliberately, and the alternative was considered.
+     * Five handlers share this helper and FOUR of them write or mint something -- the two support
+     * ticket writers, the refund request, and the downloadable-product route, which issues a
+     * `DownloadGrant` and so mints a capability rather than reading one. A per-door limb would be
+     * a second copy of the rule for the two to drift apart, which is exactly how the parity above
+     * was lost. One predicate, one place.
+     *
+     * AND THE API HALF OF THIS SAME INTAKE CHOSE THE OPPOSITE SHAPE, ON PURPOSE. There,
+     * `Api\ApiController::resolveViewableOrder` serves ONE pure read and TWO writes, so the limb
+     * went into a separate `resolveMutableOrder` and the shared read was left alone. Here four of
+     * five callers write and the fifth is covered twice over, so merging is the lower-risk shape.
+     * Both are recorded as considered choices, and they are named in each other's docblock
+     * BECAUSE the platform now carries two opposite shapes for one rule: without the
+     * cross-reference the next person to compare them reads one of the two as a bug. The
+     * forward-looking consequence of this file's choice is the thing to remember -- A NEW PURE
+     * READ ADDED TO THIS GROUP WILL INHERIT A WRITE-GRADE NARROWING by reaching for this helper.
+     * If one is added that should not be narrowed, split it the way the API side did; do not
+     * loosen this.
+     *
+     * THE PREDICATE IS SQL HERE AND A PHP TEST THERE, AND THAT TOO IS DELIBERATE. The four
+     * sibling fixes (`resolveMutableOrder`, `paid_download_url`, `PaidDownloadController` and
+     * `OrderDocumentAccessGuard`) read `(int) ($row->is_guest ?? 0) !== 0`, which is FAIL-OPEN: an
+     * absent column admits, which is what keeps suites that hand-build their own `orders` table
+     * working. A SQL `->where('is_guest', 0)` fails CLOSED -- a NULL matches nothing, and an
+     * absent column is MySQL error 1054. That is the right direction for a helper whose callers
+     * mostly write, and it matches `status_cancel`, the door this one is paired with. Not
+     * producible today: the column is `integer NOT NULL default 0` and no first-party code writes
+     * it after insert (every writer sets it at creation; `OrderReplacement` copies it onto a NEW
+     * row). The live hazard is a future test that hand-builds an `orders` table WITHOUT this
+     * column and drives one of these five routes -- today the two sets of files are disjoint, and
+     * two of the hand-built tables already declare it. Note the deliberate contrast with this
+     * file's own `ownedAddress()` and `ownedTicket()`, which DO tolerate a null `store_id`: that
+     * is a column legacy rows really can leave empty, and this is not.
+     *
+     * DISCLOSED CONSEQUENCES, all three of them, because one is a real refusal of a real person:
+     *   - a shopper who has an account and simply did NOT sign in before buying loses
+     *     self-service on that order -- refund request, download link, and attaching it to a
+     *     support ticket. They are indistinguishable from an impostor here, by construction, and
+     *     refusing both is still the right answer. The merchant remains the remedy, which is what
+     *     the sibling web door says in its own disclosure.
+     *   - the ONE read this also narrows is the refund VIEW's refund-id branch, AND OVER HTTP IT
+     *     NARROWS NOTHING NEW -- a first draft of this paragraph said it would, and then said two
+     *     lines later that the guard already refuses the case, which made the first claim a
+     *     no-op. `OrderDocumentAccessGuard` lists that route, resolves `{id}` through
+     *     `order_refunds.order_id` and refuses a guest order on its shopper limb with a 403
+     *     BEFORE this handler runs. The narrowing is observable only on a direct controller call,
+     *     which is what one test in `StorefrontOrderRefundOwnershipTest` does.
+     *   - WHAT DOES CHANGE FOR A PRE-EXISTING ROW is an inconsistency rather than a refusal, and
+     *     it is stated because it is visible to a real person: the return LIST is a different
+     *     handler with its own query, which this change does not touch, so a refund row created
+     *     on such an order before today stays in the shopper's return list while the detail view
+     *     declines to open it. The row is that shopper's own earlier request and the list grants
+     *     nothing the detail view would -- it is an inconsistency, not a door.
+     *     Narrowing the list too would be a change to a pure read on a different handler, which
+     *     is the shape this file's own reasoning says to keep out of a write-path fix; it is
+     *     recorded for the intake instead.
      */
     private function ownedOrder($store, $customer, $orderId): ?Order
     {
@@ -1253,7 +1717,39 @@ public function city_list(Request $request, $slug)
         return Order::where('id', $orderId)
             ->where('store_id', $store->id)
             ->where('customer_id', $customer->id)
+            // SEC-INTAKE #188: the fact the rule above actually depends on. A guest order carries
+            // `is_guest = 1` whatever its `customer_id` happens to be.
+            ->where('is_guest', 0)
             ->first();
+    }
+
+    /**
+     * THE ORDERS THE TICKET FORM MAY OFFER: exactly the set `ownedOrder()` will accept one from.
+     *
+     * Both pickers (`add_support_ticket()`, `edit_support_ticket()`) asked
+     * `Order::where('customer_id', auth('customers')->user()->id)->where('is_guest', 0)` -- the
+     * customer and the guest flag, no store. `Order` is NOT in `config/tenancy.php`'s
+     * `scoped_models`, so `StoreScope` adds nothing for ANY principal, and on a storefront request
+     * it would add nothing anyway. So a shopper's order references from every store they had used
+     * were printed into whichever storefront's form they opened, and picking one of them made the
+     * writer answer "Order not found." -- the UI disagreeing with its own handler, which is the
+     * reason the `is_guest` half of this rule was added to these pickers in the first place.
+     *
+     * An empty set when there is no shopper or no store, rather than an unbounded query: these are
+     * the two pickers, and a picker that cannot name the principal has nothing to offer.
+     *
+     * @return \Illuminate\Support\Collection<int, string>
+     */
+    private function pickableOrders($store, ?\App\Models\Customer $customer): \Illuminate\Support\Collection
+    {
+        if (! $store || ! $customer) {
+            return collect();
+        }
+
+        return Order::where('customer_id', $customer->id)
+            ->where('store_id', $store->id)
+            ->where('is_guest', 0)
+            ->pluck('product_order_id', 'id');
     }
 
     /**
@@ -1302,6 +1798,58 @@ public function city_list(Request $request, $slug)
             ->where('customer_id', $customer->id)
             ->where(fn ($q) => $q->where('store_id', $store->id)->orWhereNull('store_id'))
             ->first();
+    }
+
+    /**
+     * The folder a shopper's attachment is stored under: THIS store's, taken from the route's store (P1-SEC-71). `getCurrentStore()` reads the
+     * DEFAULT guard, which is `web`, so for a shopper it answers null and for a shopper who also holds a panel login it answers for that
+     * merchant -- neither is the store the shopper is writing to.
+     */
+    private function shopperAttachmentDir($store, string $kind): string
+    {
+        return 'uploads/' . $store->id . '/' . $kind;
+    }
+
+    /**
+     * An attachment the uploader refused used to be assigned to a variable nobody read, so the shopper was told the ticket, the reply or the
+     * refund had succeeded and never that a file was dropped (P1-SEC-71). ONE FIXED SENTENCE and nothing of the file's name or of the
+     * uploader's own message: the storefront prints a flash inside a script as raw HTML (`notifier.show('Error', '{!! $message !!}')`), so
+     * text that came from the client, or from an exception that quotes a path, is not a thing to put in one. The reason is in the log
+     * (`a platform upload was refused`).
+     */
+    private function withTheAttachmentRefusal($response, int $refused, bool $mayTryAgain = true)
+    {
+        if ($refused === 0) {
+            return $response;
+        }
+
+        return $response->with('error', $mayTryAgain
+            ? __('An attachment was not accepted. Check its type and size and try again.')
+            : __('Your request was sent, but an attachment was not accepted. Check its type and size, then contact the store to add it.'));
+    }
+
+    /**
+     * PHP ITSELF REJECTS A FILE BEFORE ANY OF THIS RUNS -- one larger than `upload_max_filesize`, a partial upload -- and hands the framework an
+     * UploadedFile with an EMPTY path and an error code. `hasFile()` asks for a non-empty path, so it answers false and the whole block under
+     * `if ($request->hasfile(...))` is skipped: the ticket, reply or refund was recorded, nothing counted the file, and the shopper was told it had
+     * succeeded -- the defect the sentence above exists for, for what is probably the commonest cause of a dropped photo (P1-SEC-71 review, BYP-1).
+     *
+     * A rejected file that sits NEXT TO a good one needs no special case in the loops: `getSize()` answers false for it (executed, PHP 8.3.6; the
+     * accounting then adds 0.00 MB), the uploader refuses it as not a valid upload, and it is counted a second time -- which does no harm, since
+     * the count only decides whether the sentence is said. (A first form skipped it, on the premise that `getSize()` raises; it does not, and the
+     * skip could not be told from its absence by any test.)
+     */
+    private function rejectedByPhp(Request $request, string $field): int
+    {
+        $count = 0;
+
+        foreach (\Illuminate\Support\Arr::wrap($request->file($field)) as $file) {
+            if ($file instanceof \Illuminate\Http\UploadedFile && ! $file->isValid()) {
+                $count++;
+            }
+        }
+
+        return $count;
     }
 
     private function notFoundJson(string $message)
@@ -1681,25 +2229,102 @@ public function city_list(Request $request, $slug)
             return redirect()->back()->with('error', __('This order was just updated. Please review it and try again.'));
         }
 
+        /*
+         * `P4-F093` — TELL THE MERCHANT. Nothing did.
+         *
+         * This handler wrote the `order_refunds` row and returned, so the merchant got no
+         * notification of any kind and found out by opening the refund list on their own
+         * initiative — while `StoreNotificationService::orderCreated()` notifies on the comparable
+         * shopper-initiated event. A refund request is the more urgent of the two: it is a claim on
+         * money the merchant already holds.
+         *
+         * PLACED HERE, AND THE POSITION IS THE WHOLE OF ITS CORRECTNESS:
+         *
+         *   - AFTER the transaction, so a rolled-back request notifies nobody. Inside it, a
+         *     notification would be written and then vanish with the rollback — or worse, survive a
+         *     rollback of the refund and announce a request that does not exist.
+         *   - AFTER the `null` guard, which is the concurrent-update refusal: no row was written,
+         *     so there is nothing to announce.
+         *   - BEFORE the attachment loop, which saves the refund again ONCE PER FILE. A call
+         *     inside that loop, or hung off a model event, would put one bell entry in the
+         *     merchant's feed per uploaded image.
+         *     `RefundRequestNotifiesMerchantTest::test_a_refund_request_with_attachments_still_notifies_once()`
+         *     drives that.
+         *
+         * IT CHANGES NO AMOUNT, NO REFUND STATE, NO ENTITLEMENT AND NO CAP, and the notification
+         * deliberately carries no money figure at all: what a refund request is worth is the open
+         * owner decision `GAP-398` / `J49`, and `RefundIntegrityService` is the only thing that may
+         * answer it. See the service method's own docblock.
+         *
+         * THE RETURN VALUE IS IGNORED ON PURPOSE. The service swallows and logs its own failure,
+         * and a shopper whose refund request was recorded must not be told it failed because a
+         * bell entry could not be written.
+         */
+        app(\App\Services\StoreNotificationService::class)->refundRequested($order_refund, $order);
+
+        /*
+         * THE STORE'S OWN ATTACHMENT POLICY, ENFORCED HERE AND NOT ONLY IN BLADE.
+         * GAP-140 / P4-F086.
+         *
+         * `resources/views/front_end/pages/refund_order.blade.php:156` renders the file input only
+         * when this store's `attachment` refund setting is on, and that was the WHOLE of the
+         * control: measured at HEAD, no writer anywhere consulted the setting, so a request
+         * carrying `attachments[]` was accepted and the files were stored in the store's own
+         * `order_refund` folder for a merchant who had switched attachments off -- and the
+         * merchant's refund screen then rendered them as "Refund Image". The input was hidden and
+         * the uploader was open.
+         *
+         * WHAT THIS CHANGES FOR A MERCHANT WHO HAD IT OFF: files posted to this door are no longer
+         * stored. It touches no money, no stock and no status -- the refund request itself is
+         * still recorded in full, because an intake policy is not a reason to lose a shopper's
+         * return.
+         *
+         * NO FLASH MESSAGE, AND THAT IS A DECISION WITH A MEASUREMENT BEHIND IT RATHER THAN AN
+         * OVERSIGHT. P1-SEC-71's rule is that a shopper must be told when their file was dropped,
+         * and `withTheAttachmentRefusal()` below exists for exactly that. It does not apply here:
+         * with the policy off the form renders NO file input, so no shopper using the product can
+         * attach anything, and a request that carries files did not come from the form. Its two
+         * sentences would also both be false here -- they name the file's type and size, and the
+         * reason is neither. The anomaly goes to the log instead. (The residual, recorded: a
+         * shopper whose page was rendered while the policy was still on loses the file silently.
+         * Telling them needs a new translated sentence in both language files.)
+         */
+        $attachmentsAllowed = \App\Services\RefundPolicy::allows(
+            \App\Services\RefundPolicy::ATTACHMENT,
+            $store->id
+        );
+
+        if (! $attachmentsAllowed
+            && ($request->hasfile('attachments') || $this->rejectedByPhp($request, 'attachments') > 0)) {
+            \Log::warning('A refund request carried attachments to a store that accepts none; nothing was stored', [
+                'store_id' => $store->id,
+                'order_id' => $order->id,
+                'customer_id' => $customer->id,
+            ]);
+        }
+
         $data              = [];
-        if ($request->hasfile('attachments')) {
+        $refused           = $attachmentsAllowed ? $this->rejectedByPhp($request, 'attachments') : 0;
+        if ($attachmentsAllowed && $request->hasfile('attachments')) {
             foreach ($request->file('attachments') as $filekey => $file) {
-                $imageName = $file->getClientOriginalName();
-                $dir        = 'uploads/' . $store->id . '/order_refund';
+                // P1-SEC-71: a name the server builds. The folder was already this store's, but the name was the client's own, so a second
+                // refund with `proof.png` -- anybody's, in the same store -- replaced the first one's evidence under its database row.
+                $imageName = \App\Services\PlatformUploadPolicy::storedName($file, 'attachment');
+                $dir        = $this->shopperAttachmentDir($store, 'order_refund');
                 $path = Utility::keyWiseUpload_file($request, 'attachments', $imageName, $dir, $filekey, []);
 
                 if ($path['flag'] == 1) {
                     $data[] = $path['url'];
                 } else {
-                    $errors = __($path['msg']);
+                    $refused++;
                 }
-                $file   = 'order_refund/' . $imageName;
                 $order_refund->attachments    =  json_encode($data);
                 $order_refund->save();
             }
         }
 
-        return redirect()->back()->with('success', __('Refund Request Send successfully!'));
+        // `false`: one refund is allowed per delivered order, so "try again" would send the shopper to a refusal -- this door says so differently
+        return $this->withTheAttachmentRefusal(redirect()->back()->with('success', __('Refund Request Send successfully!')), $refused, false);
     }
 
     public function change_refund_cart(Request $request, $slug)

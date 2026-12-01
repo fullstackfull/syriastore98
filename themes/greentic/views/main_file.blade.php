@@ -6,7 +6,42 @@
 
 @section('content')
 
-<main>
+{{-- GAP-099 / P03-B-06 — THE SAVED SECTION ORDER, WHICH NOTHING ON THE STOREFRONT READ.
+     The mechanism and the reasoning are the same in all three themes; the full note is in
+     themes/stylique/views/main_file.blade.php. What is theme-specific here:
+
+     GREENTIC DECLARES NO ORDERABLE PAGE TODAY. `themes/greentic/theme_json/pages.json` carries no
+     `is_order` on any entry, so `ThemeCustomizeController::updateOrder()` refuses every write for
+     this theme and a greentic merchant's reorder screen lists no page at all. The consumer is
+     wired up anyway for two measured reasons: a legacy `theme_id IS NULL` row — one saved before
+     M3-D added the column — applies to whichever theme has no row of its own, greentic included;
+     and when the declaration is added this page needs no further change. Whether to offer the
+     control on greentic is a product decision and is NOT taken here.
+
+     `$ssOrderable` IS EXACTLY THE NINE SECTIONS greentic/home.json DECLARES. Two blocks are not
+     sections of it and keep their slots: the `product_list` module hook anchor and the
+     `subscribe` strip, whose `newsletter_status` belongs to the newsletter page. --}}
+@php
+    $ssBlocks = [
+        'slider', 'category', 'bestseller_product', 'top_category', 'logos',
+        'featured_product', 'more_offer', 'product_list', 'testimonial', 'article', 'subscribe',
+    ];
+    $ssOrderable = [
+        'slider', 'category', 'bestseller_product', 'top_category', 'logos',
+        'featured_product', 'more_offer', 'testimonial', 'article',
+    ];
+    $ssSequence = \App\Support\Theme\StorefrontSectionOrder::sequence(
+        isset($store) ? (int) $store->id : null,
+        $currentTheme ?? '',
+        'home',
+        $ssBlocks,
+        $ssOrderable
+    );
+@endphp
+
+{{-- GAP-095: this element was a nested main landmark. A document may hold only one, and the one that exists on EVERY storefront page -- and that the skip link targets -- is the layout's, so this one is a div. Nothing in any theme stylesheet or script selects the element: measured zero `main` selectors across all three. --}}
+<div class="ss-page">
+    @push('ss-home:slider')
     @if (isset($themeSettings['slider_status']) && $themeSettings['slider_status'] == '1')
     <section class="pt-10 lg:pt-16 home-banner-sec bg-gray-50">
         <div class="md:container w-full mx-auto px-4">
@@ -45,7 +80,9 @@
         </div>
     </section>
     @endif
+    @endpush
 
+    @push('ss-home:category')
     @if (isset($themeSettings['category_status']) && $themeSettings['category_status'] == '1')
     <section class="lg:py-20 py-10 bg-gray-50">
         <div class="md:container w-full mx-auto px-4">
@@ -60,7 +97,8 @@
                             <div class="card text-center p-4 cursor-pointer flex flex-col items-center justify-center gap-3 transition-all duration-300 rounded-md hover:bg-gray-100 hover:scale-105">
                                 <a href="{{ url($store->slug . '/' . $category->slug) }}" class="flex items-center flex-col gap-2 w-full">
                                     <div class="category-img md:w-14 md:h-14 h-10 w-10">
-                                        <img src="{{ get_file($category->icon_path) }}" alt="Vegetables"
+                                        {{-- GAP-274: the alt named ONE category ("Vegetables") for every category in the loop. --}}
+                                        <img src="{{ storefront_image($category->icon_path) }}" alt="{{ $category->name }}"
                                             class="w-full h-full object-cover" loading="lazy">
                                     </div>
                                     <h3 class="font-semibold">{{ $category->name }}</h3>
@@ -75,7 +113,9 @@
         </div>
     </section>
     @endif
+    @endpush
 
+    @push('ss-home:bestseller_product')
     @if (isset($themeSettings['bestseller_product_status']) && $themeSettings['bestseller_product_status'] == '1')
     <section class="lg:pb-16 pb-5 bg-gray-50">
         <div class="md:container w-full mx-auto px-4">
@@ -99,7 +139,9 @@
         </div>
     </section>
     @endif
+    @endpush
 
+    @push('ss-home:top_category')
     @if (isset($themeSettings['top_category_status']) && $themeSettings['top_category_status'] == '1')
     <section class="lg:pb-20 pb-10 bg-gray-50">
         <div class="md:container w-full mx-auto px-4">
@@ -112,7 +154,8 @@
             <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
                 @foreach ($top_categories as $category)
                 <div class="collection-card group relative overflow-hidden rounded-lg p-4 md:pt-[20%] pt-[10%]">
-                    <img src="{{ get_file($category->image_path) }}" alt="Organic Pantry Staples"
+                    {{-- GAP-274: the alt named ONE collection for every collection in the loop. --}}
+                    <img src="{{ storefront_image($category->image_path) }}" alt="{{ $category->name }}"
                         class="absolute inset-0 w-full h-full object-cover z-0 transition-transform duration-500 rtl:scale-x-[-1]" loading="lazy">
                     <div class="relative flex flex-col justify-end gap-4 h-full max-w-[220px] w-full">
                         <h3 class="text-lg font-semibold text-white line-clamp-2 !leading-[1.4]">{{ $category->name }}</h3>
@@ -127,7 +170,9 @@
         </div>
     </section>
     @endif
+    @endpush
 
+    @push('ss-home:logos')
     @if (isset($themeSettings['logos_status']) && $themeSettings['logos_status'] == '1')
     <section class="lg:pb-20 pb-10 bg-gray-50">
         <div class="md:container w-full mx-auto px-4">
@@ -137,11 +182,16 @@
                     @foreach ($brands as $brand)
                     <div class="swiper-slide">
                         <a href="javascript:void(0)" class="block group transition-all duration-300"
-                            aria-label="Visit Apple website">
+                            {{-- M2-E: this said `Visit Apple website` for EVERY brand in the loop, so a
+                                 screen reader announced each partner logo as Apple. The brand rows carry no
+                                 name to use and the link has href="javascript:void(0)", so a generic,
+                                 translated label is the honest one. Making these real links, or not links
+                                 at all, belongs to the theme editor (M3/M4). --}}
+                            aria-label="{{ __('Brands') }}">
                             <div
                                 class="card bg-white rounded-lg p-4 md:h-28 h-20 flex items-center justify-center border transition-all duration-300 hover:border-primary">
                                 <div class="md:h-20 md:w-20 h-12 w-12 mx-auto">
-                                    <img src="{{ get_file($brand->logo) }}" alt="partner-logo"
+                                    <img src="{{ storefront_image($brand->logo) }}" alt="partner-logo"
                                         class="object-contain w-full h-full" loading="lazy">
                                 </div>
                             </div>
@@ -153,7 +203,9 @@
         </div>
     </section>
     @endif
+    @endpush
 
+    @push('ss-home:featured_product')
     @if (isset($themeSettings['featured_product_status']) && $themeSettings['featured_product_status'] == '1')
     <section id="product-tabs-sec" class="lg:pb-16 pb-5 bg-gray-50 product-tabs-sec">
         <div class="md:container w-full mx-auto px-4">
@@ -209,7 +261,9 @@
             @endforeach
     </section>
     @endif
+    @endpush
 
+    @push('ss-home:more_offer')
     @if (isset($themeSettings['more_offer_status']) && $themeSettings['more_offer_status'] == '1')
     <section class="pb-10 lg:pb-20 bg-gray-50">
         <div class="md:container w-full mx-auto px-4 relative rounded-xl overflow-hidden">
@@ -227,7 +281,11 @@
         </div>
     </section>
     @endif
+    @endpush
+    @push('ss-home:product_list')
     @include('front_end.hooks.product_list')
+    @endpush
+    @push('ss-home:testimonial')
     @if (isset($themeSettings['testimonial_status']) && $themeSettings['testimonial_status'] == '1')
     <section class="bg-gray-50 lg:pb-20 pb-10">
         <div class="md:container w-full mx-auto px-4">
@@ -239,7 +297,7 @@
                         <div class="card p-4 h-full">
                             <div class="flex items-center mb-4">
                                 <div class="w-12 h-12 rounded-full bg-gray-200 overflow-hidden ltr:mr-4 rtl:ml-4">
-                                    <img src="{{ get_file( $testimonial->avatar ?? 'themes/greentic/assets/images/testimonial-1.jpg') }}" alt="Customer"
+                                    <img src="{{ storefront_image($testimonial->avatar, 'images/avatar-placeholder.svg') }}" alt="Customer"
                                         class="w-full h-full object-cover" loading="lazy">
                                 </div>
                                 <div>
@@ -267,7 +325,9 @@
         </div>
     </section>
     @endif
+    @endpush
     
+    @push('ss-home:article')
     @if (isset($themeSettings['article_status']) && $themeSettings['article_status'] == '1')
     <section class="lg:pb-20 pb-10 bg-gray-50">
         <div class="md:container w-full mx-auto px-4">
@@ -293,8 +353,16 @@
         </div>
     </section>
     @endif
+    @endpush
 
+    @push('ss-home:subscribe')
     @include('front_end.common.subscribe')
-</main>
+    @endpush
+
+    {{-- Every block above is emitted here, once, in the merchant's saved order. --}}
+    @foreach ($ssSequence as $ssBlock)
+        @stack('ss-home:' . $ssBlock)
+    @endforeach
+</div>
 
 @endsection

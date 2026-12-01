@@ -45,9 +45,32 @@ Ask: *where did this store_id come from?* If the answer is the request, there is
 
 ### 3. Relying on the global scope for isolation
 
-`config/tenancy.php` allowlists models in `scoped_models`; **not all models are scoped**
-(`Customer` is; `Store`, `DeliveryBoy`, `Order` are not). And **`null_tenant => 'open'`** — when no
-tenant resolves the scope adds *no* predicate.
+`config/tenancy.php` allowlists models in `scoped_models`; **not all models are scoped**. **ELEVEN
+are** — `Customer`, `Cart`, `DeliveryBoy`, `Menu`, `SupportTicket`, `SupportConversion`,
+`FlashSaleCondition`, `ThemeCustomizeOrder`, `NotifyUser`, `OrderRefund`, `OrderNote` — and
+`Store`, `Order`, `Product`, `Category`, `Testimonial`, `ProductImage`, `Wishlist`,
+`DeliveryAddress` and `User` are **not**. This paragraph said `DeliveryBoy` was unscoped until
+2026-11-25; it is scoped and does filter, corrected against `tests/Unit/Tenancy/
+ClaudeMdScopedModelClaimTest`, which re-measures every row against the booted container in both
+directions. **Do not quote this list from memory — it has been wrong in both directions. Read
+`config/tenancy.php` or that test.**
+
+**Two different kinds of absence, and the first one is a trap**, because the model *looks* scoped:
+
+- **`Product` and `Category` each carry `StoreScope` (via `BelongsToStore`) and are NOT in the
+  allowlist**, so `StoreScope::isActiveFor()` short-circuits and they add **no predicate for any
+  principal** — not a customer, not a merchant, not the operator. `getGlobalScopes()` on either
+  returns `[StoreScope]`, so checking *that* answers the wrong question. `Product`'s inert scope
+  produced a live cross-tenant stock drain (S19); `Category`'s is why `sub_category` needed its own
+  predicate (GAP-234).
+- **`Testimonial`, `ProductImage`, `DeliveryAddress`, `Order`, `Store`, `Wishlist` and `User` carry
+  no scope at all** — which is what made a bare `find($id)` on each of the first three a real
+  defect (P4-F115 deleted any store's review, P3-F116 priced a quote from any customer's address,
+  GAP-233).
+
+All of the above measured against the booted container on 2026-11-25, not read off this file.
+
+And **`null_tenant => 'open'`** — when no tenant resolves the scope adds *no* predicate.
 
 So isolation that "works" may be the scope doing it by accident for one principal and not another.
 A control that works by accident is not a control. Flag any handler whose only tenant protection is
@@ -92,9 +115,14 @@ the global scope, and say which principals it protects and which it does not.
 
 - Later route declarations **replace** earlier ones for the same method+URI, silently dropping the
   earlier middleware. Check for a duplicate declaration before trusting a route's middleware.
-- `routes/api.php` 133–387 is inside `Route::prefix('admin')`. A path outside that group is the
-  **storefront** API. Getting this wrong makes a test hit a route that does not exist — it has
-  happened.
+- The admin API is what sits inside `routes/api.php`'s single
+  `Route::prefix('admin')->as('admin.')->group(...)` declaration — **cite the declaration, never a
+  line range.** A path outside that group is the **storefront** API. Getting this wrong makes a test
+  hit a route that does not exist — it has happened. This clause carried the range `169–423` until
+  2026-12-01 and **BOTH ENDS WERE STALE**; the real declaration is one line. Three separate lanes
+  read the stale number off this checklist in a single day and reported it, which is the cost of a
+  line citation in a file whose whole purpose is to be trusted by a reviewer. CLAUDE.md §1 records
+  the same range going stale twice inside five minutes.
 - A route that only **logs** (`APILog`, `AdminApiLog`) does not authenticate. Both are
   `return $next($request)` with all work in `terminate()`.
 - `ApiResponser::error()` returns **HTTP 200** with `{status: 0}`. A denial that returns 401

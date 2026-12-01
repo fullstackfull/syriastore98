@@ -1,0 +1,29 @@
+{
+  "capture": "finance_withdrawals__dark-en.png",
+  "capturedAt": "2026-12-01T10:09:15.078Z",
+  "claimed": {
+    "surface": "/finance/withdrawals",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/finance/withdrawals",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Withdrawal Requests",
+    "h1": "Withdrawal Requests",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 954,
+    "contentInnerTextLen": 603,
+    "contentHead": "Withdrawal Requests Back to Finance # Store Amount Payment Method Payment Details Requested At Status Action #3 Store #1 250.00 Bank Probe account Store Note: P",
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "9bce94d55e991d01eb29e256bf812730"
+  }
+}

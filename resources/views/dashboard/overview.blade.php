@@ -370,10 +370,44 @@
                  "excluding cancelled" is in the PERIOD line, not only the hint, because a hint is
                  hover-only: on a phone there is no hover, and an exclusion a merchant cannot see
                  is an exclusion they will not know about. --}}
-            <x-ss.stat :label="__('Order value')"
-                       :value="currency_format_with_sym($total_revenues ?? 0, getCurrentStore())"
-                       :period="__('all time, gross, excluding cancelled')"
-                       :hint="__('The total value of orders placed, in this store\'s currency, excluding orders that were cancelled. Returned orders are still included. This is not payments received, and not profit.')" />
+            {{-- P5-R7-C. THE FIGURE IS NO LONGER A SUM ACROSS CURRENCIES, AND THE HINT NO LONGER
+                 CLAIMS IT IS ONE.
+
+                 `$total_revenues` was `SUM(final_price)` over every uncancelled order whatever
+                 its `currency_code`, printed through `currency_format_with_sym()`, which stamps
+                 THIS store's symbol over it. A store that had taken 100 EUR and 50 USD saw 150
+                 behind the euro sign -- and the hint asserted the figure was "in this store's
+                 currency", which for that store is false.
+
+                 THE OWNER TEXT IS KEPT WORD FOR WORD. The cancellation exclusion and the F257
+                 returns clause are not a copy of any single-sourced sentence -- they state two
+                 things no designated sentence states -- so they are preserved and the currency
+                 sentences are APPENDED. The one clause that changed is "in this store's
+                 currency", which moves to naming the currency when there is one and saying so
+                 when there is not. Replacing the literal wholesale would have dropped the F257
+                 disclosure with the Feature gate green; `DashboardOrderValueCurrencyTest` now
+                 pins it, because nothing did before. --}}
+            {{-- GAP-152 / P05-04. THE THIRTY-LINE RAW-PHP BLOCK THAT COMPOSED THIS HINT IS GONE,
+                 and its sentences are unchanged -- owner-decision text included.
+
+                 THE DIRECTIVE THAT OPENED THAT BLOCK IS NOT NAMED IN THIS COMMENT, and that is
+                 CLAUDE.md's measured trap rather than fussiness: `compileString()` runs
+                 `storeUncompiledBlocks()` BEFORE `compileComments()`, both non-greedy over the
+                 whole file, so the directive's NAME inside a Blade comment opens a raw block that
+                 runs to the next closing directive. Writing it here took the whole dashboard down
+                 with "unexpected token endforeach, expecting endif" -- 17 tests, and nothing in the
+                 message mentioned a comment.
+
+                 It read the
+                 result's `currencies()` and `totalIn()` and never its `caveats()`, so
+                 `GrossMerchandiseValue`'s own `FLOAT_PRECISION` (GMV is the one money metric that
+                 cannot read `store_order_financials`' DECIMAL and must come off
+                 `orders.final_price`, which is FLOAT) reached the busiest money figure in the
+                 product on no screen at all. The composition is now
+                 `App\Support\Metrics\DashboardOrderValueFigure`, beside the metric, and
+                 `<x-ss.figure>` has NO `hint` prop to forget: the words are computed from the
+                 figure's caveat list. Pinned by DashboardOrderValueStatesItsPrecisionTest. --}}
+            <x-ss.figure :label="__('Order value')" :figure="$ssRevenueFigure" />
         @endif
 
         <x-ss.stat :label="__('Customers')"

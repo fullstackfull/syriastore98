@@ -149,10 +149,10 @@ abstract class SecurityTestCase extends TestCase
     protected function makeStore(User $owner, array $attributes = []): Store
     {
         $store = Store::create(array_merge([
-            'name' => 'Store ' . $owner->id . '-' . uniqid(),
-            'email' => 'store' . uniqid() . '@example.test',
+            'name' => 'Store ' . $owner->id . '-' . $this->uniqueFixtureRef(),
+            'email' => 'store' . $this->uniqueFixtureRef() . '@example.test',
             'theme_id' => 'stylique',
-            'slug' => 'store-' . $owner->id . '-' . uniqid(),
+            'slug' => 'store-' . $owner->id . '-' . $this->uniqueFixtureRef(),
             'created_by' => $owner->id,
             'is_active' => 1,
         ], $attributes));
@@ -176,6 +176,34 @@ abstract class SecurityTestCase extends TestCase
         return [$merchant->fresh(), $store];
     }
 
+    /**
+     * A UNIQUE FIXTURE REFERENCE THAT CANNOT SPELL THE EPOCH. `uniqid()` is eight hex digits of the clock followed by five of the microseconds,
+     * and about 1 value in 8,000 contains the four characters `1970` (simulated, 4,000,000 draws). Tests assert that a whole rendered PAGE
+     * contains no `1970` (the epoch printed for a missing date, F19: OrderGridCardRendersTheDateTest), and that page prints the order reference
+     * and the store name. One full-suite run failed that assertion. The failing page was not kept, so this is ONE SUFFICIENT CAUSE shown by
+     * mechanism, not the cause shown by capture: a reference shaped like `ORD-6a0c1970abcde` (an example, not the captured value) fails it
+     * every time. It was not the only way that page could say `1970` -- the layout prints `time()` in six stylesheet links, and a Unix time
+     * reads `...1970...` 3 seconds in 10,000 -- which is why OrderGridCardRendersTheDateTest now reads the card and not the page.
+     * A fixture must not be able to cause the defect the test hunts for.
+     *
+     * Every random-looking string that a fixture helper puts on a page goes through here: the order reference and the store's name, email and
+     * slug. The candidate source is a separate method so that a test can hand it a reference that spells the epoch and watch it be refused;
+     * `SecurityTestCaseFixtureTest` does, because a statistical test of `uniqid()` itself cannot fail on demand.
+     */
+    protected function uniqueFixtureRef(): string
+    {
+        do {
+            $ref = $this->nextFixtureRefCandidate();
+        } while (str_contains($ref, '1970'));
+
+        return $ref;
+    }
+
+    protected function nextFixtureRefCandidate(): string
+    {
+        return uniqid();
+    }
+
     protected function makeOrder(Store $store, array $attributes = []): Order
     {
         // CROSS-AGENT DEPENDENCY. App\Models\Order has a `creating` hook that
@@ -197,7 +225,7 @@ abstract class SecurityTestCase extends TestCase
         }
 
         return Order::create(array_merge([
-            'product_order_id' => 'ORD-' . uniqid(),
+            'product_order_id' => 'ORD-' . $this->uniqueFixtureRef(),
             'order_date' => now(),
             'customer_id' => 0,
             'is_guest' => 1,
@@ -369,5 +397,53 @@ abstract class SecurityTestCase extends TestCase
             'created_by' => null,
             'store_id' => null,
         ]);
+    }
+
+    /**
+     * SWITCH A RELAY PAYMENT CHANNEL ON FOR A STORE. `GAP-389`.
+     *
+     * A PREMISE, NOT A CONVENIENCE. Since `GAP-389` closed, FOUR order writers refuse a
+     * `payment_type` naming a channel the store has never enabled — `PaymentController::whatsapp()`
+     * (behind `POST {storeSlug?}/whatsapp` and `/telegram`), `PaymentController::getProductStatus()`
+     * (the generic storefront gateway return), `Api\ApiController::ordersave()` and
+     * `Api\ApiController::place_order()` (`POST api/{slug}/place-order` and `place-order-guest`) —
+     * the business rule the owner approved on 2026-11-30. So a fixture that drives ANY of those
+     * doors is a fixture for a merchant who OFFERS the channel, and it has to say so, exactly as a
+     * fixture that drives a stock path says `stock_management => on`.
+     *
+     * DELIBERATELY NOT IN `makeTenant()`. Over five hundred test files call that helper and almost
+     * none of them is about a relay checkout; seeding two payment-method rows into every one of
+     * them would make "this store offers WhatsApp" an invisible property of the whole suite, and
+     * `RelayChannelOrderGateTest`'s refusal cases need a store that offers neither. Each relay
+     * fixture calls this by name instead, so the premise is visible in the file that depends on it.
+     *
+     * NO EXISTING FIXTURE NEEDED THIS WHEN DOOR 4 CLOSED, AND THAT WAS CHECKED RATHER THAN HOPED:
+     * not one test in the suite posts a relay `payment_type` to `api/{slug}/place-order` — the relay
+     * spellings elsewhere in `tests/` reach the WEB writer or a stored `request_data` checkout
+     * state, which are doors 1 and 3. Had one existed it would have been made to say so here rather
+     * than left red.
+     *
+     * WRITTEN THROUGH `Setting::putForStore()`, the canonical store-scoped writer: it goes through
+     * the model, so the `Cachable` read the handler performs is flushed by the write (a raw
+     * `DB::table()->insert()` would leave `Utility::GetValueByName()` serving the pre-write set for
+     * the rest of the test under `CACHE_STORE=array`), and it lands on the row the readers serve.
+     *
+     * @param  \App\Models\Store  $store
+     * @param  string  $channel  'whatsapp' or 'telegram'
+     * @param  string  $value    the stored flag; only the literal 'on' enables the channel
+     */
+    protected function enableRelayChannel($store, string $channel = 'whatsapp', string $value = 'on'): void
+    {
+        /* A misspelled channel would write a setting named '' and the fixture would look enabled
+           while enabling nothing — the silently-wrong premise this helper exists to make visible. */
+        $this->assertContains($channel, \App\Support\Commerce\RelayChannel::CHANNELS,
+            'enableRelayChannel() was given "' . $channel . '", which names no relay channel');
+
+        \App\Models\Setting::putForStore(
+            \App\Support\Commerce\RelayChannel::flagName($channel),
+            $value,
+            $store->id,
+            $store->created_by
+        );
     }
 }

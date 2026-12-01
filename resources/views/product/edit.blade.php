@@ -261,7 +261,7 @@ $low_stock_threshold = \App\Models\Utility::GetValueByName('low_stock_threshold'
                         <div class="row row-gap">
                             <div class="col-12 stock_stats">
                                 <x-ss.choice-group name="stock_status" :legend="__('Stock Status:')"
-                                  :hint= + HINT1 + >
+                                  :hint="__('This is what customers see on the product page. It does not change the quantity you hold.')">
                                 <div class="col-mb-9 d-flex flex-wrap row-gap">
                                 <div class="form-check form-check-inline">
                                     <input class="form-check-input code" type="radio" id="in_stock" value="in_stock" name="stock_status" {{ $product->stock_status == 'in_stock' ? 'checked' : '' }}>
@@ -302,7 +302,7 @@ $low_stock_threshold = \App\Models\Utility::GetValueByName('low_stock_threshold'
                                     </div>
                                     <div class="col-12 mb-3">
                                         <x-ss.choice-group name="stock_order_status" :legend="__('Allow BackOrders:')"
-                                          :hint= + HINT2 + >
+                                          :hint="__('Decide what happens when this product runs out of stock.') . ' ' . __('Allowing backorders means customers can still order and pay for it.')">
                                         <div class="form-check m-1">
                                             <input type="radio" id="not_allow" value="not_allow" name="stock_order_status" class="form-check-input code" {{ $product->stock_order_status == 'not_allow' ? 'checked' : '' }}>
                                             <label class="form-check-label" for="not_allow">{{ __('Do Not Allow') }}</label>
@@ -1135,8 +1135,7 @@ $low_stock_threshold = \App\Models\Utility::GetValueByName('low_stock_threshold'
                         $('#loader').fadeOut();
                         $.each(data, function(key, value) {
                             $('.attribute_options_datas').empty();
-                            $(".attribute").append('<option value="' + value + '">' +
-                                value + '</option>');
+                            $(".attribute").append($('<option>').val(value).text(value)); // P1-SEC-80: an attribute option's name is text
 
                         });
 

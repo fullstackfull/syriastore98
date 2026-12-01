@@ -65,6 +65,19 @@
     if ($setting['currantLang'] == 'ar' || $setting['currantLang'] == 'he') {
         $setting['SITE_RTL'] = 'on';
     }
+
+    /* THE RAIL PREFERENCE IS RESOLVED HERE, NOT INSIDE THE `<body>` TAG, AND THE REASON IS A
+       MEASURED REGRESSION RATHER THAN A STYLE OPINION.
+       `->get(...)` CONTAINS A `>`. Written inline as
+       `data-ss-rail="{{ app(...::class)->get(...) }}"` it put that character inside the opening
+       tag, and every census of the form `/<body[^>]*\sdata-ss-…/` then stops at it -- the
+       `[^>]*` cannot reach any attribute declared after `data-ss-rail`. MEASURED 2026-12-01:
+       `ToastContrastTest` and `DataTableEmptyStateTest` both went red on a layout that still
+       carries all 14 attributes, each reporting that an attribute was "no longer on <body>".
+       Hoisting the call removes the whole hazard class instead of patching two regexes, and
+       `BodyTagCarriesNoBlockingAngleBracketTest` pins it. */
+    $ssRailPreference = app(\App\Services\WorkspacePreferences::class)
+        ->get(\App\Services\WorkspacePreferences::RAIL);
 @endphp
 
 <!DOCTYPE html>
@@ -335,8 +348,9 @@
         {!! isset($setting['storecss']) ? $setting['storecss'] :  '' !!}
 
         :root {
-            --color-customColor: <?= $color ?? 'linear-gradient(141.55deg, rgba(240, 244, 243, 0) 3.46%, #ffffff 99.86%)' ?>;
-            --bs-custom-color-border: <?= $color ?? '#ffff' ?>;
+            /* P1-SEC-80 round 3 (C-1): the store's colour is a stored value; StoreColour prints a colour and nothing else */
+            --color-customColor: {{ \App\Support\Branding\StoreColour::forCss($color ?? null, 'linear-gradient(141.55deg, rgba(240, 244, 243, 0) 3.46%, #ffffff 99.86%)') }};
+            --bs-custom-color-border: {{ \App\Support\Branding\StoreColour::forCss($color ?? null, '#ffff') }};
         }
 
         #storeList {
@@ -417,7 +431,17 @@
      Only this layout carries it. `layouts/guest.blade.php`, `theme_layout.blade.php`, the
      storefront and the vendored LandingPage do not, which is what keeps `store-syria-ds.css` off
      checkout and the public website. Pinned by ToastContrastTest. --}}
-<body class="{{ $themeColor ?? 'theme-3'}}" data-ss-admin
+{{-- P02-G5: `data-ss-rail` carries the EMPLOYEE's stored choice to the inline bootstrap below.
+
+     An ATTRIBUTE and not an inline `{!! !!}` on purpose. The first version printed the value raw
+     into the script, which is a correct thing to do with `json_encode` output and still the wrong
+     choice here: it adds a raw-print site to `UnescapedOutputCensusTest`'s inventory, which then
+     has to carry a disposition for a value that never needed one. An escaped attribute is a
+     cheaper way to say the same thing, and `WorkspacePreferences::get()` already answers only
+     from a closed vocabulary. Empty means "this employee has expressed no preference". --}}
+<body class="{{ $themeColor ?? 'theme-3'}}"
+      data-ss-rail="{{ $ssRailPreference }}"
+      data-ss-admin
       data-ss-label-table-options="{{ __('Table options') }}"
       data-ss-dt-no-rows="{{ __('Nothing here yet') }}"
       data-ss-dt-no-rows-body="{{ __('Records will appear in this table as they are created.') }}"
@@ -448,17 +472,58 @@
 
          It only ever ADDS a class the host stylesheets already define
          (38 `.minimenu` rules in each of style.css, style-dark.css and
-         style-rtl.css). localStorage is the right store for this and not a
-         users column: it is a per-DEVICE layout preference, and a merchant who
-         collapses the rail on a laptop has said nothing about their phone.
+         style-rtl.css).
+
+         TWO SOURCES, IN THIS ORDER: the EMPLOYEE's own session first, the
+         DEVICE's localStorage second. P02-G5, 2026-12-01.
+
+         The second was the only source until now, and localStorage is a
+         browser-GLOBAL slot: two employees sharing a terminal shared one rail
+         state, so whoever collapsed it decided for whoever signed in next.
+         `WorkspacePreferences` holds the same value in the employee's own
+         session, keyed by store, so that no longer happens.
+
+         THE PREVIOUS COMMENT HERE ARGUED THE OPPOSITE AND ITS REASON WAS
+         REFUTED BY MEASUREMENT. It read: "localStorage is the right store for
+         this and not a users column: it is a per-DEVICE layout preference, and
+         a merchant who collapses the rail on a laptop has said nothing about
+         their phone." Measured in the shipped stylesheets: of the 38
+         `.minimenu` rules, the only ones inside a `@media` block are three at
+         `max-width: 1024px` that NEUTRALISE the collapsed layout
+         (`margin-left: 0`, `left: 0`, `left: 0`) and one at `min-width: 1024px`.
+         So below 1024px the class changes nothing a merchant can see, and the
+         phone that argument was protecting is unaffected by the choice.
+
+         `null` IS NOT `'expanded'`, and the distinction is the whole reason
+         there are two sources: it means this employee has expressed no
+         preference in this session, which is what lets the device answer
+         instead. An employee who deliberately expands the rail stores
+         `'expanded'` and the device's older `'collapsed'` is correctly ignored.
+
+         WHAT IS STILL OPEN, said here rather than left to be rediscovered: a
+         session dies at logout, so the preference does not follow an employee
+         to another device. Closing that needs a durable per-employee store, and
+         the only owner decision in this area (2026-10-27) authorises a small
+         migration FOR FAVOURITES in isolated dev and test environments.
+         Extending it to a second table is the owner's call -- escalated, with
+         this measurement attached.
+
          Wrapped in try/catch because localStorage throws, not returns null, in
          a private window with site data blocked. --}}
     <script>
-        try {
-            if (localStorage.getItem('ss-nav-rail') === 'collapsed') {
+        (function () {
+            /* The employee's own choice, rendered into `<body data-ss-rail>` above. An empty
+               attribute means they have expressed none, which is NOT the same as 'expanded'. */
+            var rail = document.body.getAttribute('data-ss-rail') || null;
+
+            if (rail === null) {
+                try { rail = localStorage.getItem('ss-nav-rail'); } catch (e) {}
+            }
+
+            if (rail === 'collapsed') {
                 document.body.classList.add('minimenu');
             }
-        } catch (e) {}
+        })();
     </script>
 
     {{-- P2-A-03 / ledger F9. A READABLE LABEL ON THE MERCHANT'S OWN BRAND COLOUR.
@@ -705,6 +770,24 @@
                 </div>
             </div>
             <!-- [ breadcrumb ] end -->
+            {{-- PHASE 06 CTRL-003 — what the platform is telling its merchants, above the content
+                 of whatever screen they are on.
+
+                 ONE LINE, AND IT RENDERS NOTHING WHEN THERE IS NOTHING LIVE. The component is
+                 wrapped entirely in `@if ($announcements !== [])`, so with no live announcement
+                 this layout emits exactly the markup it emitted before — no wrapper, no margin,
+                 nothing to re-measure on 334 screens in two themes and two directions.
+                 `MaintenanceAnnouncementTest` asserts that absence by its marker, in both
+                 directions, because "the banner is not there" and "the banner is there and empty"
+                 look identical to a status assertion.
+
+                 HERE AND NOT IN THE SIDEBAR OR THE HEADER: a maintenance window is time-critical
+                 and belongs where the merchant's eye already is, above the page they opened. And
+                 HERE AND NOT ON THE STOREFRONT: `CTRL-003`'s announcements are the platform
+                 talking to its tenants, not to their shoppers — and CLAUDE.md records that a
+                 storefront layout change must be made in FOUR places, which is a different
+                 decision with a different audience. --}}
+            <x-ss.maintenance-notice />
             @yield('content')
         </div>
     </div>
@@ -887,7 +970,7 @@
 
             '<div class="row">' +
             '<div class="form-group col-lg-6 col-12">' +
-            '<label for="choice_attributes" class="col-6">' + name + ':</label></div>' +
+            '<label for="choice_attributes" class="col-6">' + $('<div>').text(name).html() + ':</label></div>' + // P1-SEC-80: `name` is the attribute's text() read back from the DOM; escape it before it becomes markup again
 
             '<div class="form-group col-lg-6 col-12 d-flex justify-content-end all-button-box">' +
             '<a href="#" class="btn btn-sm btn-primary add_attribute btn-badge" data-ajax-popup="true" data-title="{{ __('Add Attribute Option') }}" data-size="md" ' +

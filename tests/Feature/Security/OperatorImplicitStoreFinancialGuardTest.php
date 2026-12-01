@@ -610,6 +610,10 @@ class OperatorImplicitStoreFinancialGuardTest extends SecurityTestCase
         $response = $this->actingAs($this->operator)
             ->post(route('finance.order-financial.status', $financialId), [
                 'payment_status' => 'paid',
+                // P4-F128 requires a reason on this surface. This case is about
+                // AUTHORIZATION, not the reason field, so it supplies one rather
+                // than having the rule relaxed for it.
+                'reason' => 'Fixture: cash received outside the gateway',
             ]);
 
         $this->assertRefusedAsUnselectedOperator($response, 'updateFinancialPaymentStatus');
@@ -800,6 +804,10 @@ class OperatorImplicitStoreFinancialGuardTest extends SecurityTestCase
         $status = $this->actingAs($chose)
             ->post(route('finance.order-financial.status', $financialId), [
                 'payment_status' => 'paid',
+                // P4-F128 requires a reason on this surface. This case is about
+                // AUTHORIZATION, not the reason field, so it supplies one rather
+                // than having the rule relaxed for it.
+                'reason' => 'Fixture: cash received outside the gateway',
             ]);
 
         $this->assertNotSame(__('No store is selected.'), session('error'),
@@ -827,10 +835,33 @@ class OperatorImplicitStoreFinancialGuardTest extends SecurityTestCase
      *       `getCurrentStore()` answers 1 for this operator the shared chrome resolves a real store
      *       and the page renders. MEASURED, AND THAT IS FALSE:
      *
-     *         /dashboard  operator, no selection   -> 500
+     *         /dashboard  operator, no selection   -> 500   (REPAIRED 2026-11-22: now 200)
      *         /dashboard  operator, store selected -> 200
      *         /dashboard  merchant, store resolved -> 200
-     *         /dashboard  merchant, no store       -> 500
+     *         /dashboard  merchant, no store       -> 500   (REPAIRED 2026-11-26: now 302 -> /login)
+     *
+     *       REPAIRED FOR THE OPERATOR ON 2026-11-22, AS THIS NOTE ASKED WHOEVER DID IT TO RECORD.
+     *       The row above and everything below it describe the state this case was written
+     *       against; it is kept because it is the diagnosis the repair was built from.
+     *       `HomeController::handleSuperAdmin()` no longer writes the three undeclared attributes
+     *       onto the authenticated `User` -- they are a plain `$platformTotals` array -- and
+     *       `getOrderChart()` no longer signs an operator out for lacking a store its operator
+     *       branch never reads. So the refusal below now lands on a page that renders, and THE
+     *       REFUSAL REACHES THE EYE, which is the thing this paragraph said it could not do.
+     *
+     *       THE STORELESS MERCHANT'S 500 WAS NEVER "THE SAME 500", AND IT IS NOW REPAIRED TOO
+     *       (2026-11-26, GAP-013). With the operator's cause removed, what was left was a second
+     *       one: a merchant with no resolvable store is signed out by `APP_THEME()` /
+     *       `getOrderChart()`, the redirect those return is assigned and never sent, and
+     *       `handleRegularUser()` carried on to dereference the store it does not have.
+     *       `handleRegularUser()` now refuses that principal at the `getStoreById()` line: it signs
+     *       them out (idempotently -- `/login` bounces an authenticated visitor back to
+     *       `/dashboard`, so leaving the session alive would make the refusal a ring) and returns
+     *       the sign-in redirect, which is the answer `getOrderChart()` had already chosen for
+     *       them. The case below asserts that, as the paragraph after it asked whoever repaired it
+     *       to do. The ROOT CAUSE is untouched and still on the gap register: store deletion
+     *       re-points only the DELETING user's `current_store` (`GAP-162`), so a merchant can
+     *       still arrive here storeless -- they now get sign-in instead of an error page.
      *
      *       AND THE CAUSE IS NOT THE ONE THE NULL-STORE SLICE RECORDED. That slice attributes the
      *       storeless `/dashboard` 500 to `partision/header.blade.php` handing a null store to
@@ -854,10 +885,13 @@ class OperatorImplicitStoreFinancialGuardTest extends SecurityTestCase
      *       documented loop for a GET on this handler), so a landing page that works for this
      *       principal does not exist inside the decision's scope. It is REPORTED.
      *
-     *       The 500 is asserted here as a MEASUREMENT, in the shape this repository already uses
+     *       The 500 WAS asserted here as a MEASUREMENT, in the shape this repository already uses
      *       for a recorded open finding (`EloquentScopeBypassInventoryTest`'s "and that is an open
-     *       finding" cases). WHOEVER FIXES THE CHROME OR DECLARES `users.total_user` SHOULD CHANGE
-     *       THIS CASE rather than delete it.
+     *       finding" cases), with an instruction to CHANGE the case rather than delete it when the
+     *       cause was repaired. Both legs of it have been: the operator's on 2026-11-22 (200), the
+     *       storeless merchant's on 2026-11-26 (302 -> /login). Both are now asserted as
+     *       requirements below, and the end-to-end coverage for the merchant leg is
+     *       `StorelessMerchantDashboardTest`.
      *
      *   (b) THE OPERATOR CAN FIX IT THEMSELVES AND THEN PROCEED, which is what makes this a gate
      *       and not a lockout. `POST /change-store/{id}` (`StoreController::changeStore`, route
@@ -876,48 +910,83 @@ class OperatorImplicitStoreFinancialGuardTest extends SecurityTestCase
             'the refusal no longer terminates at the dashboard, so the measurement below is about '
             . 'a page this guard no longer sends anybody to');
 
-        $landing = $this->actingAs($this->operator)->get(route('dashboard'));
-        $this->assertSame(500, $landing->getStatusCode(),
-            'RECORDED OPEN FINDING, NOT A REQUIREMENT. /dashboard was measured as a 500 for a '
-            . 'principal who resolves no store, because HomeController:224 sets users.total_user / '
-            . 'total_orders / total_plan, which NO migration declares. If this now passes, the '
-            . 'chrome or the schema has been repaired -- that is good news: change this assertion '
-            . 'to assertNotSame(500, ...) and delete this note.');
+        /*
+         * THE REFUSAL NOW LANDS ON A PAGE THAT RENDERS. This was `assertSame(500, ...)`, a recorded
+         * open finding with an instruction to change it rather than delete it when the cause was
+         * repaired. It was repaired on 2026-11-22 (see the note in the docblock above), so it is
+         * asserted as the requirement it always should have been -- and the flashed message is
+         * followed through to the page, because a refusal nobody can read was the whole complaint.
+         */
+        $landing = $this->actingAs($this->operator)
+            ->withSession(['error' => $refused->getSession()->get('error')])
+            ->get(route('dashboard'));
+        $this->assertSame(200, $landing->getStatusCode(),
+            '/dashboard no longer renders for an operator who has selected no store, so the '
+            . 'refusal at /finance sends them to an error page again and the message is never seen.');
+        $this->assertStringContainsString(__('No store is selected.'), (string) $landing->getContent(),
+            'the refusal was redirected to a dashboard that renders, and the reason for it is '
+            . 'still not on the page -- so it reaches the screen and not the eye.');
 
-        // THE SAME 500 FOR A STORELESS MERCHANT, so it is a shared-chrome / schema defect and not
-        // something this operator guard introduced. Without this the case above would read as a
-        // defect created here.
+        // THE CONTROL: the same page with nothing flashed does not carry the sentence. Without
+        // this the assertion above would be satisfied by a translation table or any other copy of
+        // the words that the layout happens to embed.
+        $this->assertStringNotContainsString(
+            __('No store is selected.'),
+            (string) $this->actingAs(User::find($this->operator->id))->get(route('dashboard'))->getContent(),
+            'the dashboard carries the refusal sentence even when nothing was refused, so the '
+            . 'assertion above proves nothing about the message being delivered.'
+        );
+
+        /*
+         * A STORELESS MERCHANT IS NOW SENT TO SIGN-IN, AND THAT IS THE REPAIR THIS CASE ASKED FOR.
+         *
+         * This was `assertSame(500, ...)` with the recorded instruction: "If this now answers a
+         * redirect to sign-in, that is the repair: change this assertion and close the gap-register
+         * lead that records it." Done 2026-11-26 under GAP-013.
+         * `HomeController::handleRegularUser()` was discarding the redirect `getOrderChart()`
+         * returns for this principal and then dereferencing the null store at :637
+         * (`ErrorException: Attempt to read property "slug" on null`); it now signs them out and
+         * sends them to sign-in, which is the answer `getOrderChart()` had already chosen.
+         *
+         * THE SIGN-OUT IS ASSERTED TOO, because the redirect alone is not the repair: `/login`
+         * answers an authenticated visitor with a redirect back to `/dashboard`, so a redirect
+         * that left the session alive would be a ring rather than a terminus
+         * (`FinanceNullStoreGuardTest` walks exactly that chain).
+         *
+         * IT IS STILL EVIDENCE FOR THIS CASE'S OWN POINT: the operator's 200 above and this
+         * merchant's redirect have different causes, so neither was created by this guard.
+         */
         $storelessMerchant = User::find($this->makeMerchant(['current_store' => null])->id);
         $this->assertSame(0, DB::table('stores')->where('created_by', $storelessMerchant->id)->count(),
             'premise: this merchant owns a store, so they are not storeless');
-        $this->assertSame(500,
-            $this->actingAs($storelessMerchant)->get(route('dashboard'))->getStatusCode(),
-            'a storeless MERCHANT now renders /dashboard while the unselected OPERATOR does not. '
-            . 'That would make the 500 above specific to this guard, which it is not supposed to '
-            . 'be -- re-measure before trusting either case.');
+        $storelessLanding = $this->actingAs($storelessMerchant)->get(route('dashboard'));
+        $storelessLanding->assertRedirect(route('login'));
+        $this->assertFalse(
+            auth('web')->check(),
+            'the storeless merchant was redirected to sign-in but left signed in, so /login will '
+            . 'bounce them back to /dashboard and the refusal is an infinite redirect.'
+        );
+
+        // Re-authenticate: the storeless merchant's request above ended that session.
 
         /*
-         * (b) THE OPERATOR SWITCHES STORE THEMSELVES -- from a FRESHLY READ instance, and that is
-         * not tidiness. Driving `/dashboard` above left `total_user`, `total_orders` and
-         * `total_plan` SET ON THE IN-MEMORY `User`, because `HomeController:224` assigns them and
-         * the failed save does not unset them. Reusing that instance makes
-         * `StoreController::changeStore`'s `$user->update()` fail against the test schema, so
-         * `current_store` silently stays null and this case reports a LOCKOUT THAT DOES NOT EXIST.
-         * MEASURED both ways: same instance -> current_store NULL; fresh instance -> 1.
+         * (b) THE OPERATOR SWITCHES STORE THEMSELVES.
          *
-         * Over HTTP every request rebuilds the principal from the session, so this is an artefact
-         * of a test driving two requests through one object -- but it is worth naming, because any
-         * test that opens /dashboard for a storeless principal and then saves that same User will
-         * silently write nothing.
+         * This used to need a FRESHLY READ instance, with a long note explaining why: driving
+         * `/dashboard` left `total_user`, `total_orders` and `total_plan` set on the in-memory
+         * `User`, and reusing it made `changeStore`'s `$user->update()` fail silently, reporting a
+         * lockout that did not exist. That pollution is gone with its cause, and the note asked
+         * for exactly this simplification when it was. The premise is now asserted the other way
+         * round, so the decoration cannot come back unnoticed.
          */
         $polluted = array_intersect_key(
             $this->operator->getAttributes(),
             array_flip(['total_user', 'total_orders', 'total_plan'])
         );
-        $this->assertNotSame([], $polluted,
-            'premise: the /dashboard request no longer leaves undeclared attributes on the User '
-            . 'instance, so the re-read below is no longer necessary -- simplify this case and '
-            . 'delete the note above');
+        $this->assertSame([], $polluted,
+            'the /dashboard request is writing undeclared attributes onto the authenticated User '
+            . 'again. Any save of that user later in the same request -- a remember-token cycle is '
+            . 'enough -- fails with an unknown-column error.');
 
         $switch = $this->actingAs(User::find($this->operator->id))
             ->post(route('change.store', $this->storeOne->id));

@@ -1,0 +1,30 @@
+{
+  "capture": "finance-deduct-balance-modal__ar_rtl_dark.png",
+  "capturedAt": "2026-12-01T02:50:58.616Z",
+  "claimed": {
+    "surface": "finance-deduct-balance-modal",
+    "route": "/finance",
+    "container": "#deductBalanceModal .modal-dialog",
+    "theme": "dark",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/finance",
+    "search": "",
+    "title": "Ecommercego saas - المالية",
+    "status": 200,
+    "landmarkSelector": "#deductBalanceModal .modal-dialog",
+    "landmarkFound": true,
+    "contentTextLen": 477,
+    "contentInnerTextLen": 75,
+    "contentHead": "سحب رصيد الرصيد المتاح: ⁦18,450.00 USD⁩ المبلغ السبب / الوصف إلغاء سحب رصيد",
+    "visibleControls": 5,
+    "dataSsTheme": "dark",
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(34, 36, 44)",
+    "debugbarRoots": 0,
+    "contentSha256": "e2b40e93ad9407fe0d5bebd88ded8fe1"
+  }
+}

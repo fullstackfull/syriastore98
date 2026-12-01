@@ -3,7 +3,9 @@
 
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1" />
+  {{-- M2-E a11y: `maximum-scale=1` blocked pinch-zoom (WCAG 1.4.4, axe meta-viewport,
+       critical, every storefront page). Removed; nothing in the themes depends on it. --}}
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="author" content="{{ config('app.name') ?? Stylique }}">
   <meta name="base-url" content="{{ URL::to('/') }}">
   <meta name="csrf-token" content="{{ csrf_token() }}">
@@ -15,7 +17,18 @@
   <link rel="stylesheet" href="{{ asset('themes/' . $currentTheme . '/assets/css/all.min.css') }}">
   <link rel="stylesheet" href="{{ asset('themes/' . $currentTheme . '/assets/css/swiper-bundle.min.css') }}" />
 
+  {{-- M2-A. The design system + the pre-paint appearance script. Deliberately BEFORE the theme
+       sheet: the DS declares `--ss-*` on `:root`, so a theme that wants to override a token can,
+       and the inline script sets `data-ss-theme` before anything paints. --}}
+  @include('front_end.partials.appearance')
+
     <link rel="stylesheet" href="{{ asset('themes/' . $currentTheme . '/assets/css/main-style.css') }}">
+
+  {{-- GAP-095. The keyboard layer: the skip link's styling and a visible focus indicator.
+       AFTER `main-style.css` ON PURPOSE -- the theme sheets set `outline: none` with no
+       replacement and Tailwind's runtime CDN injects `outline-none` later still, so an earlier
+       sheet of equal specificity loses on source order. See the file's own header. --}}
+  <link rel="stylesheet" href="{{ asset('css/storefront-keyboard.css') }}">
 
   <script src="{{ asset('themes/' . $currentTheme . '/assets/js/tailwind.js') }}"></script>
 
@@ -64,17 +77,20 @@
         {!! $storecss !!}
     </style>
 @endif
-@php
-    $admin_css = \App\Models\Utility::GetValueByName('storecss', getCurrentStore());
-@endphp
-@if(!empty($admin_css))
-    <style>
-        {!! $admin_css !!}
-    </style>
-@endif
+{{-- P01-OWN-12 / owner decision D10: "prevent crossing into another merchant's or the operator's
+     origin". A SECOND `storecss` BLOCK USED TO SIT HERE, reading
+     `GetValueByName('storecss', getCurrentStore())`. `getCurrentStore()` answers for the VIEWER --
+     it reads `current_store` off the default (`web`) guard, and storefront routes are in the `web`
+     group with the session cookie path `/` -- so a merchant or the operator with a panel session
+     had THEIR OWN store's CSS injected into whatever storefront they were looking at, measured on
+     all three themes, alongside this store's. The block above already reads `$store->id`, the store
+     the controller resolved from the route slug, so the duplicate is removed rather than repaired:
+     repairing it would have rendered the same CSS twice. --}}
 </head>
 
 <body>
+    {{-- GAP-095. FIRST IN THE BODY, so Tab reaches it before the header. WCAG 2.4.1. --}}
+    @include('front_end.partials.skip-link')
     <div class="overlay" id="filter-overlay"></div>
    @include('front_end.partison.header')
     @if(isset($pixelScript))
@@ -83,7 +99,13 @@
         @endforeach
     @endif
 
+    {{-- GAP-095. THE MAIN LANDMARK. `@yield('content')` sat directly in <body> in all four
+         layout copies, so the skip link had no target and a screen reader's landmark list was
+         empty. `tabindex="-1"` is what makes the skip link move the KEYBOARD POSITION and not
+         only the viewport. --}}
+    <main id="ss-main" tabindex="-1">
     @yield('content')
+    </main>
     @include('front_end.partison.footer')
 
     @include('front_end.jQueryRoute')
@@ -128,8 +150,11 @@
             }
         }
     </script>
+    {{-- P01-OWN-12 / D10: the store is the PAGE's, not the viewer's -- see the note at the end of
+         the <head> block for the measurement. `$store` is the route-resolved store this layout
+         already dereferences for the PWA manifest. --}}
     @php
-    $admin_js = \App\Models\Utility::GetValueByName('storejs', getCurrentStore());
+    $admin_js = \App\Models\Utility::GetValueByName('storejs', $store->id);
 @endphp
 @if(!empty($admin_js))
     <script>

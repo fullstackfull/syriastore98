@@ -1,0 +1,30 @@
+{
+  "capture": "variant-delete-dialog__en_ltr_light.png",
+  "capturedAt": "2026-12-01T02:47:24.943Z",
+  "claimed": {
+    "surface": "variant-delete-dialog",
+    "route": "/product/1/edit",
+    "container": "#ss-variant-delete-dialog",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/product/1/edit",
+    "search": "",
+    "title": "Ecommercego saas - Product",
+    "status": 200,
+    "landmarkSelector": "#ss-variant-delete-dialog",
+    "landmarkFound": true,
+    "contentTextLen": 232,
+    "contentInnerTextLen": 162,
+    "contentHead": "Delete this variant permanently? Variant: S-Natural This cannot be undone. The price, stock and SKU this variant carries will be lost. Cance",
+    "visibleControls": 3,
+    "dataSsTheme": null,
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(249, 250, 251)",
+    "debugbarRoots": 0,
+    "contentSha256": "700bcfa45b7de80f114444a9d3ac15c7"
+  }
+}

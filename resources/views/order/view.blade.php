@@ -33,6 +33,31 @@
             data-bs-placement="top" title="{{ __('Receipt') }}"><i class="ti ti-receipt" aria-hidden="true"></i>
         </a>
         {{--
+            ORD-008 (GAP-185) -- THE PACKING DOCUMENT WAS BUILT AND NOTHING LINKED IT.
+
+            `order-packing-list/{id}` has a route, a handler (`OrderController::order_packing_list`),
+            a view, an `OrderDocumentAccessGuard` entry of its own and `OrderPackingListScreenTest`
+            driving all three of its answers -- and no screen in the application named it, so the
+            only way to open the picking and packing list was to type the uri. Measured by
+            `Tests\Feature\Ui\DeliveredScreenReachabilityTest`, whose census reads route names
+            out of comment-stripped sources precisely so that a sentence like this one cannot
+            satisfy it.
+
+            It goes HERE, beside its two siblings: the shipping label and the invoice are the other
+            two documents 04-C names (`Picking وPacking والباركود والملصقات والفواتير`), both are
+            already on this screen, and all three take the same `Crypt::encrypt($order['id'])`
+            segment and are guarded by the same middleware entry keyed on the uri.
+
+            `target="_blank"` and `rel="noopener noreferrer"` match the shipping label above rather
+            than the receipt: a picking list is printed while the order screen stays open.
+        --}}
+        <a href="{{ route('order.packing_list', \Illuminate\Support\Facades\Crypt::encrypt($order['id'])) }}"
+            target="_blank" rel="noopener noreferrer"
+            class="ss-btn ss-btn--sm ss-btn--icon ss-btn--secondary" data-bs-toggle="tooltip"
+            aria-label="{{ __('Picking and packing list') }}" data-bs-placement="top"
+            title="{{ __('Picking and packing list') }}"><i class="ti ti-package" aria-hidden="true"></i>
+        </a>
+        {{--
             P2-04-6. THREE THINGS, one of which only breaks in production.
 
             `config('app.url')`, NOT `env('APP_URL')`. `env()` reads `$_ENV`, which
@@ -79,12 +104,137 @@
 @endsection
 
 @section('content')
+    @php
+        /*
+         * P4-F033 — WHICH STATUS MOVES THIS PAGE MAY OFFER. ASKED OF THE WRITER'S OWN MACHINE.
+         * =========================================================================================
+         *
+         * WHAT WAS WRONG. The "Set order status" menu below was five hand-written lists of
+         * `delivered_status` integers, one per control, and the `cancel` list read
+         * `0, 4, 5, 7, 8`. `FulfilmentStateMachine` — which `Order::order_status_change()` now asks
+         * before any arm writes — permits `cancel` out of PENDING ALONE: the rule is literally
+         * `$rawFrom != 0 ? MESSAGE_CANCEL_REFUSED : null`. So on a Confirmed, a Picked Up, a
+         * Partially Paid and a Pre Order order this page drew "Cancel Order", and the only answer
+         * it could ever get back was "The order has been delivered. So you cannot cancel the
+         * order." FOUR offered-and-refused controls, measured on the rendered page.
+         *
+         * The server half was already right and is not touched. What follows is the UI half.
+         *
+         * THE MACHINE IS THE GATE, AND IT IS ASKED IN EXACTLY ONE PLACE — the `permits()` call in
+         * the loop. Nothing below may be offered unless it answers yes, so this menu cannot drift
+         * past the server again: narrow the matrix and the controls narrow with it.
+         *
+         * THE `from` LISTS ARE A NARROWING, AND THEY ARE NOT THE MACHINE'S JOB.
+         * =========================================================================================
+         *
+         * `FulfilmentStateMachine`'s own docblock is explicit that it is NOT a full workflow
+         * restriction: "Backwards moves AMONG the in-flight states -- Shipped back to Confirmed,
+         * say -- stay permitted, because a merchant correcting a mis-click is a business-rule
+         * question". Its matrix is therefore BROADER than this screen's affordances on purpose,
+         * and three of them matter:
+         *
+         *   - it permits `return` out of Confirmed, Picked Up and Shipped. This page has only ever
+         *     offered Return Order out of Delivered, and widening that would put undelivered goods
+         *     into the return and refund workflow (`return_status = 1`, and `product_return()`
+         *     reduces `final_price`) — a material business-rule change, which CLAUDE.md section 2
+         *     puts in the escalate-to-owner set.
+         *   - it permits `confirmed` out of Picked Up and Shipped, and `pickedup` out of Shipped.
+         *     This page offers no backwards step and adding one is a product decision.
+         *   - it permits `delivered` out of Delivered (a re-stamp). Not a move, so not offered.
+         *
+         * So each row keeps the states this screen has ALWAYS drawn it for, written out with the
+         * machine's own state constants so a reader can lay them beside `matrix()` — and the
+         * machine then has the last word on every one of them. The intersection can only ever
+         * remove a control, never add one. Widening any `from` list is a product change and needs
+         * an owner decision; it is not a tidy-up.
+         *
+         * `stateOf()` RATHER THAN THE RAW VALUE for the `from` test, because `delivered_status`
+         * really does hold values outside 0..8 — one shipped handler writes the literal `'-'`
+         * (`Api\ApiController:10471`). It answers `null` for those, which matches no `from` list,
+         * so such an order draws no status menu. That is what it does today: the enclosing
+         * condition was `in_array($order['order_status'], [0, 1, 4, 5, 6, 7, 8])`, and 2, 3 and
+         * anything unrecognised have never had one. Measured, not assumed.
+         */
+        $ssFsm = \App\Support\Orders\FulfilmentStateMachine::class;
+
+        $ssRawStatus = $order['order_status'];
+        $ssState = $ssFsm::stateOf($ssRawStatus);
+
+        /* Short handles, so the markup below names no status word of its own. */
+        $ssConfirmed = $ssFsm::CONFIRMED;
+        $ssPickedUp  = $ssFsm::PICKED_UP;
+        $ssShipped   = $ssFsm::SHIPPED;
+        $ssDelivered = $ssFsm::DELIVERED;
+        $ssCancel    = $ssFsm::CANCEL;
+        $ssReturn    = $ssFsm::RETURNED;
+
+        $ssScreenOffers = [
+            $ssConfirmed => [$ssFsm::PENDING, $ssFsm::STATE_PRE_ORDER],
+            $ssPickedUp  => [$ssFsm::PENDING, $ssFsm::STATE_CONFIRMED, $ssFsm::STATE_PARTIALLY_PAID, $ssFsm::STATE_PRE_ORDER],
+            $ssShipped   => [$ssFsm::PENDING, $ssFsm::STATE_CONFIRMED, $ssFsm::STATE_PICKED_UP, $ssFsm::STATE_PARTIALLY_PAID, $ssFsm::STATE_PRE_ORDER],
+            $ssDelivered => [$ssFsm::PENDING, $ssFsm::STATE_CONFIRMED, $ssFsm::STATE_PICKED_UP, $ssFsm::STATE_SHIPPED, $ssFsm::STATE_PARTIALLY_PAID, $ssFsm::STATE_PRE_ORDER],
+            $ssCancel    => [$ssFsm::PENDING, $ssFsm::STATE_CONFIRMED, $ssFsm::STATE_PICKED_UP, $ssFsm::STATE_PARTIALLY_PAID, $ssFsm::STATE_PRE_ORDER],
+            $ssReturn    => [$ssFsm::STATE_DELIVERED],
+        ];
+
+        $ssStatusMenu = [];
+
+        foreach ($ssScreenOffers as $ssWord => $ssFromStates) {
+            if ($ssState === null || ! in_array($ssState, $ssFromStates, true)) {
+                continue;
+            }
+
+            if (! $ssFsm::permits($ssRawStatus, $ssWord)) {
+                continue;
+            }
+
+            $ssStatusMenu[$ssWord] = true;
+        }
+
+        /*
+         * THE GUEST RULE IS THIS SCREEN'S AND SURVIVES THE REWRITE. Return Order has always been
+         * gated on `is_guest == 0` as well as on delivery, and the machine knows nothing about it.
+         */
+        if ($order['is_guest'] != 0) {
+            unset($ssStatusMenu[$ssReturn]);
+        }
+    @endphp
     <div class="row">
     <div class="col-md-12">
             <div class="mt-2 " id="multiCollapseExample1">
                 <div class="ss-card">
                     <div class="ss-card__body">
                         <div class="row row-gap  justify-content-end">
+                            {{-- GAP-060 / P02-I4. ONE INSTRUCTION FOR BOTH TOOLBAR SELECTS, and the
+                                 shape is measured rather than preferred.
+
+                                 WHY NOT ONE HINT PER CONTROL, which is the pattern everywhere else
+                                 in this round: each of these columns is `d-flex align-items-center`
+                                 and measures **188x40 at 1440px, 340x40 at 390px**, with the select
+                                 as its only child. A `<p>` added as a second flex ROW child sits
+                                 BESIDE the select and halves it; stacked with `flex-column`, a
+                                 ~150-character sentence in a 172px box wraps to seven or eight
+                                 lines and takes this toolbar from 40px to roughly 190px. That is a
+                                 redesign of the order screen's header, not an instruction.
+
+                                 AND THE FACT IS SHARED, which is what makes one sentence correct
+                                 rather than merely convenient. `:1012` and `:1033` below bind
+                                 `change` on `#payment_status` and `#delivery_boy` straight to
+                                 `order.payment.status` and `order.assign`: both POST IMMEDIATELY,
+                                 there is no Save button in this toolbar and no confirmation step,
+                                 and both only raise a success toast afterwards. Neither control
+                                 says so. `aria-describedby` may name the same id from more than one
+                                 control, so describing both from here is exact, not approximate.
+
+                                 It takes its own full-width column FIRST, so the row's gap and its
+                                 `justify-content-end` are untouched and the toolbar keeps its shape.
+
+                                 A DESCRIPTION IS NOT A NAME: both selects keep the `aria-label`
+                                 they already had, because they have no visible label to fall back
+                                 on. --}}
+                            <div class="col-12 px-2">
+                                <x-ss.field-help for="order-controls">{{ __('The payment status and delivery assignment below save immediately when you change them. There is no Save button for these two and no confirmation step.') }}</x-ss.field-help>
+                            </div>
                             <div class="col-xxl-2 col-lg-3 col-sm-4 col-12 px-2 d-flex align-items-center">
                                 <div class="btn-group w-100" id="deliver_btn">
                                     <button
@@ -102,48 +252,37 @@
                                         data-bs-toggle="dropdown" aria-haspopup="true" aria-expanded="true">
                                         {{ __('Status') }} : {{ $order['order_status_text'] }}
                                     </button>
-                                    @if (in_array($order['order_status'], [0, 1, 4, 5, 6, 7, 8]))
+                                    {{-- P4-F033. `$ssStatusMenu` is built at the top of this
+                                         section, and the menu is drawn when it holds something:
+                                         the shell is no longer rendered for an order with nothing
+                                         to offer, which is what a delivered GUEST order used to
+                                         get -- a dropdown containing a heading and no controls. --}}
+                                    @if (! empty($ssStatusMenu))
                                         <div class="dropdown-menu ss-menu" data-popper-placement="bottom-start">
                                             <h5 class="dropdown-header text-wrap ss-menu__group" style="font-size: 14px;">{{ __('Set order status') }}</h5>
-                                            @if ($order['order_status'] == 0 || $order['order_status'] == 8)
-                                                <a class="dropdown-item order_status ss-menu__item" href="#" data-value="confirmed">
+                                            @if (isset($ssStatusMenu[$ssConfirmed]))
+                                                <a class="dropdown-item order_status ss-menu__item" href="#" data-value="{{ $ssConfirmed }}">
                                                     <i class="ti ti-circle-check text-success me-1"></i> {{ __(' Confirmed') }}
                                                 </a>
                                                 @stack('AddOrderStatus')
                                             @endif
-                                            @if ($order['order_status'] == 0 || $order['order_status'] == 4 || $order['order_status'] == 7 || $order['order_status'] == 8)
-                                                <a class="dropdown-item order_status ss-menu__item" href="#" data-value="pickedup">
+                                            @if (isset($ssStatusMenu[$ssPickedUp]))
+                                                <a class="dropdown-item order_status ss-menu__item" href="#" data-value="{{ $ssPickedUp }}">
                                                     <i class="ti ti-package text-success me-1"></i> {{ __(' Picked Up') }}
                                                 </a>
                                             @endif
-                                            @if (
-                                                $order['order_status'] == 0 ||
-                                                    $order['order_status'] == 5 ||
-                                                    $order['order_status'] == 4 ||
-                                                    $order['order_status'] == 7 ||
-                                                    $order['order_status'] == 8)
-                                                <a class="dropdown-item order_status ss-menu__item" href="#" data-value="shipped">
+                                            @if (isset($ssStatusMenu[$ssShipped]))
+                                                <a class="dropdown-item order_status ss-menu__item" href="#" data-value="{{ $ssShipped }}">
                                                     <i class="ti ti-truck-delivery text-success me-1"></i> {{ __(' Shipped') }}
                                                 </a>
                                             @endif
-                                            @if (
-                                                $order['order_status'] == 0 ||
-                                                    $order['order_status'] == 4 ||
-                                                    $order['order_status'] == 5 ||
-                                                    $order['order_status'] == 6 ||
-                                                    $order['order_status'] == 7 ||
-                                                    $order['order_status'] == 8)
-                                                <a class="dropdown-item order_status ss-menu__item" href="#" data-value="delivered">
+                                            @if (isset($ssStatusMenu[$ssDelivered]))
+                                                <a class="dropdown-item order_status ss-menu__item" href="#" data-value="{{ $ssDelivered }}">
                                                     <i class="ti ti-check text-success me-1"></i> {{ __(' Delivered') }}
                                                 </a>
                                             @endif
-                                            @if (
-                                                $order['order_status'] == 0 ||
-                                                    $order['order_status'] == 4 ||
-                                                    $order['order_status'] == 5 ||
-                                                    $order['order_status'] == 7 ||
-                                                    $order['order_status'] == 8)
-                                                <a class="dropdown-item order_status ss-menu__item ss-menu__item--danger" href="#" data-value="cancel">
+                                            @if (isset($ssStatusMenu[$ssCancel]))
+                                                <a class="dropdown-item order_status ss-menu__item ss-menu__item--danger" href="#" data-value="{{ $ssCancel }}">
                                                     <i class="ti ti-ban text-danger me-1"></i> {{ __(' Cancel Order') }}
                                                 </a>
                                             @endif
@@ -176,8 +315,14 @@
                                                     <i class="ti ti-refresh text-danger me-1" aria-hidden="true"></i> {{ __('Cancel and Replace') }}
                                                 </a>
                                             @endif
-                                            @if ($order['order_status'] == 1 && $order['is_guest'] == 0)
-                                                <a class="dropdown-item order_status ss-menu__item ss-menu__item--danger" href="#" data-value="return">
+                                            {{-- The `is_guest == 0` half of this gate now lives
+                                                 beside the rest of the menu's rules, at the top of
+                                                 the section: it is this screen's own rule and the
+                                                 state machine knows nothing about it, so it is
+                                                 written where a reader can see it is not the
+                                                 machine's. --}}
+                                            @if (isset($ssStatusMenu[$ssReturn]))
+                                                <a class="dropdown-item order_status ss-menu__item ss-menu__item--danger" href="#" data-value="{{ $ssReturn }}">
                                                     <i class="ti ti-arrow-back-up text-danger me-1"></i> {{ __(' Return Order') }}
                                                 </a>
                                             @endif
@@ -205,6 +350,7 @@
                                     'class' => 'form-control select category h-100 ss-select',
                                     'style' => 'padding-right: 35px !important;',
                                     'id' => 'delivery_boy',
+                                    'aria-describedby' => 'order-controls-help',
                                     'aria-label' => __('Delivery Boy'),
                                     'disabled' => $disableSelectBox,
                                 ]) !!}
@@ -228,6 +374,7 @@
                                 {!! Form::select('payment_status', $ssPaymentOptions, $order['payment_status'], [
                                     'class' => 'form-control select category btn-badge h-100 ss-select',
                                     'id' => 'payment_status',
+                                    'aria-describedby' => 'order-controls-help',
                                     'aria-label' => __('Payment Status'),
                                 ]) !!}
                             </div>
@@ -600,6 +747,27 @@ class="text-start ps-3"><b>{{ order_currency_format_with_sym($order['coupon_pric
                     @stack('OrderPartialPaymentView')
                 </div>
                 <div class="col-xxl-5">
+                    {{--
+                        ORD-008 (GAP-185) — THE PICKING AND PACKING STAGE, ABOVE THE ORDER NOTES.
+
+                        THIS IS THE NAVIGATION, and there is deliberately no screen of its own: the
+                        parcel, the picking list, the shipping label, the invoice and the status
+                        menu are all already on this page, so a merchant picking and packing is
+                        standing here. The project's own standard is that *"an unreachable screen
+                        ... is not complete product delivery"*, and the packing DOCUMENT was exactly
+                        that until a link was added a few lines above — built, guarded, tested, and
+                        named by nothing.
+
+                        NOT behind `@permission`, unlike the Order Notes card below it. The CARD is
+                        readable by anyone who may open this screen, because a packer holding `Show
+                        Order` needs to see where the parcel is; the CONTROLS are drawn only from
+                        `$ssFulfilmentTargets`, which `OrderController::order_view()` leaves empty
+                        for a caller the `updateStatus` policy refuses. A Laratrust `@permission`
+                        here would also be the wrong gate: it answers nothing about WHICH store's
+                        order this is, and `Order` is not in `config/tenancy.php`'s `scoped_models`.
+                    --}}
+                    @include('order.partials.fulfilment-stage')
+
                     @permission('Manage Order Note')
                     <div class="ss-card p-0">
                         <div class="ss-card__header d-flex justify-content-between pb-0">
@@ -701,7 +869,18 @@ class="text-start ps-3"><b>{{ order_currency_format_with_sym($order['coupon_pric
                                         // swapping the two columns would silently drop the id and re-break
                                         // the `for` with no visible change.
                                         'id' => 'note_type',
+                                        // GAP-060 / WS I4. The instruction is bound here; the
+                                        // `x-ss.field-help` below owns only the id.
+                                        'aria-describedby' => 'note_type-help',
                                     ]) !!}
+                                    {{-- GAP-060 / WS I4. MEASURED, not guessed: a `to_customer`
+                                         note is read back by `AccountProfileController::customerorder()`
+                                         and by the storefront order-detail handler, both filtering
+                                         `note_type = 'to_customer'`, and rendered on the shopper's
+                                         own order page. A `private_note` is read by neither. So the
+                                         two options differ in who can see the note, which is the
+                                         one thing this control did not say. --}}
+                                    <x-ss.field-help for="note_type">{{ __('A private note is for your team only. To customer shows the note to the customer on their order page.') }}</x-ss.field-help>
                                 </div>
                                 <div class="form-group col-md-4">
                                     <input type="submit" value="Create" class="btn btn-primary btn-badge">
@@ -712,6 +891,10 @@ class="text-start ps-3"><b>{{ order_currency_format_with_sym($order['coupon_pric
                         </div>
                     </div>
                     @endpermission
+                    {{-- ORD-008 (GAP-185). The picking and packing half of
+                         "Picking وPacking والباركود والملصقات والفواتير"; the label and invoice
+                         halves are the two buttons at the top of this page. --}}
+                    @include('order.partials.packing-slip')
                     @stack('showdigitalproductattachment')
                     @stack('CheckoutAttachment')
                     @stack('ViewAdditionalFields')
@@ -888,6 +1071,25 @@ class="text-start ps-3"><b>{{ order_currency_format_with_sym($order['coupon_pric
                 method: 'POST',
                 data: data,
                 context: this,
+                /*
+                 * P4-F040 -- THE SUCCESS TOAST USED TO FIRE ON EVERY OUTCOME, THE REFUSAL INCLUDED.
+                 *
+                 * `show_toastr('Success', 'Order status changed.', 'success')` sat in `complete:`,
+                 * which jQuery runs after `success:` AND after `error:`, unconditionally. The
+                 * branch below was already right -- `data.status == false` is the server's refusal
+                 * -- so a merchant whose move `FulfilmentStateMachine` had REFUSED saw the refusal
+                 * and "Order status changed." side by side, and a merchant whose request failed at
+                 * the network saw an error and a success. The literal was also not translated, so
+                 * it reached an Arabic merchant in English on an otherwise Arabic page.
+                 *
+                 * THIS IS P4-F038 ON THE OTHER SIDE OF THE WIRE: there the admin API wrapped a
+                 * refusal in a success ENVELOPE; here the server was right and the SCREEN overrode
+                 * it. The toast is MOVED, not deleted -- a merchant who sees nothing cannot tell a
+                 * success from a dropped click, and a test asserts it is still shown.
+                 *
+                 * `complete:` keeps the loader hide, which must happen on every outcome.
+                 * Pinned in both directions by OrderStatusToastTellsTheTruthTest.
+                 */
                 success: function(data) {
                     $('#loader').fadeOut();
                     if (data.status == false) {
@@ -895,6 +1097,7 @@ class="text-start ps-3"><b>{{ order_currency_format_with_sym($order['coupon_pric
                     } else {
                         var newStatusText = data.order_status;
                         $('.order_status_btn').text('{{ __('Status') }} : ' + newStatusText);
+                        show_toastr('{{ __('Success') }}', '{{ __('Order status changed.') }}', 'success');
                     }
                 },
                 error: function(xhr, status, error) {
@@ -903,7 +1106,6 @@ class="text-start ps-3"><b>{{ order_currency_format_with_sym($order['coupon_pric
                 },
                 complete: function() {
                     $('#loader').fadeOut();
-                   show_toastr('{{ __('Success') }}', 'Order status changed.', 'success');
                 }
             });
         });

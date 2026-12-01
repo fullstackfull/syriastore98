@@ -95,15 +95,24 @@ class ApiStoreOwnershipPredicateTest extends SecurityTestCase
      * `AdminApiPermissionExposureTest::test_the_merchant_role_really_holds_every_permission_the_dashboard_gates_on`
      * pins that premise.
      */
-    private function grantGatedPermissions(\App\Models\User $merchant): void
+    private function grantGatedPermissions(\App\Models\User $user): void
     {
         foreach ([
             'Manage Order',
             'Manage Products',
             'Manage Coupon',
             'Manage Store Analytics',
+            /*
+             * ADDED 2026-11-25 with GAP-142's last two families. `customerlist` and
+             * `searchCustomerByName` now require `Manage Customer` below their tenancy gate, so a
+             * fixture granting nothing measures the PERMISSION refusal rather than the ownership
+             * predicate these cases are about. Both names are seeded
+             * (`Utility.php:3085-3086`, granted to the global `admin` role at `:3336-3337`).
+             */
+            'Manage Customer',
+            'Show Customer',
         ] as $permission) {
-            $this->grantPermission(\App\Models\User::find($merchant->id), $permission);
+            $this->grantPermission(\App\Models\User::find($user->id), $permission);
         }
     }
 
@@ -252,6 +261,27 @@ class ApiStoreOwnershipPredicateTest extends SecurityTestCase
 
         [$merchant, $store] = $this->makeTenant();
         $staff = $this->makeStaff($merchant, ['current_store' => $store->id]);
+
+        /*
+         * THE GRANT IS NEW (2026-11-25) AND IT IS NOT A WEAKENING OF THIS CASE.
+         *
+         * This test is about the OWNERSHIP predicate: `creatorId()` must resolve a staff user to
+         * its owning merchant, or staff are locked out of their own merchant's store
+         * (NEW-OWNERSHIP-STAFF-LOCKOUT-01). When it was written, reaching the handler needed
+         * nothing else. `searchProductsByName` and `customerlist` have since gained a PERMISSION
+         * limb BELOW that tenancy gate (GAP-142 / P4-F111 and F113), so an ungranted staff fixture
+         * now gets a 403 from the permission limb and this case would measure that instead --
+         * passing or failing for a reason that has nothing to do with ownership.
+         *
+         * Granting the names restores what the case measures. The permission axis is pinned
+         * separately and in the opposite direction by
+         * `AdminApiCustomerReadPermissionTest::test_an_unpermissioned_staff_member_is_refused_on_every_read`,
+         * which asserts 403 for exactly this principal WITHOUT a grant -- so the two files together
+         * cover both limbs, and neither one's claim is diluted. Do not drop the gate for this test.
+         */
+        $this->grantGatedPermissions($staff);
+        $staff = \App\Models\User::find($staff->id);
+
         $staffToken = $staff->createToken('auth_token')->plainTextToken;
 
         // Fixture sanity, kept from the pinned version: the staff row must really belong to the
@@ -281,6 +311,14 @@ class ApiStoreOwnershipPredicateTest extends SecurityTestCase
 
         [$merchant, $store] = $this->makeTenant();
         $staff = $this->makeStaff($merchant, ['current_store' => $store->id]);
+
+        /* The same grant, for the same reason as the catalogue case above: `customerlist` gained a
+         * `Manage Customer` limb below its tenancy gate on 2026-11-25, and this case is about the
+         * ownership predicate. The permission axis is pinned without a grant, asserting 403, in
+         * `AdminApiCustomerReadPermissionTest`. */
+        $this->grantGatedPermissions($staff);
+        $staff = \App\Models\User::find($staff->id);
+
         $staffToken = $staff->createToken('auth_token')->plainTextToken;
 
         $this->withHeader('Authorization', 'Bearer ' . $staffToken)
@@ -852,8 +890,17 @@ class ApiStoreOwnershipPredicateTest extends SecurityTestCase
         // The predicate itself, pinned: tenant-scoped via creatorId(), and the platform-operator
         // limb normalised the way PlatformOperatorOnly and PlanOrderPolicy normalise it rather
         // than compared case-sensitively.
-        $this->assertStringContainsString("where('created_by', \$user->creatorId())", $code,
-            'resolveOwnedStore() must narrow by the TENANT, not by the actor row.');
+        //
+        // P1-SEC-66: the TENANT is now spelled `UserPolicy::merchantTenantRoot($user)` -- `creatorId()` only when it names a MERCHANT -- because
+        // `where('created_by', $user->creatorId())` alone is the operator's id for a user rooted at the platform (a demoted merchant, or staff the
+        // operator created). The intent of this pin is unchanged and now stricter: narrow by the tenant, never by the actor row, and never by the raw
+        // `creatorId()` again (the two helpers below it in this class carry the same shape).
+        $this->assertStringContainsString('$root = \\App\\Policies\\UserPolicy::merchantTenantRoot($user);', $code,
+            'resolveOwnedStore() must resolve the tenant through UserPolicy::merchantTenantRoot().');
+        $this->assertStringContainsString("where('created_by', \$root)", $code,
+            'resolveOwnedStore() must narrow by the TENANT ROOT, not by the actor row.');
+        $this->assertStringNotContainsString("where('created_by', \$user->creatorId())", $code,
+            'resolveOwnedStore() or ownedStoreIds() went back to the raw creatorId() predicate: for a user rooted at the platform that is the OPERATOR\'s id (P1-SEC-66).');
         $this->assertStringContainsString(
             "strtolower(trim((string) \$user->type)) !== 'super admin'",
             $code,
@@ -876,7 +923,10 @@ class ApiStoreOwnershipPredicateTest extends SecurityTestCase
 
         $body = substr($source, $start, 2000);
 
-        $this->assertStringContainsString("where('created_by', \$user->creatorId())", $body);
+        // P1-SEC-66: same spelling as the admin-API helper (see the sibling test), and the raw collapsed predicate must not come back.
+        $this->assertStringContainsString('UserPolicy::merchantTenantRoot($user)', $body);
+        $this->assertStringContainsString("where('created_by', \$root)", $body);
+        $this->assertStringNotContainsString("where('created_by', \$user->creatorId())", $body);
         $this->assertStringContainsString(
             "strtolower(trim((string) \$user->type)) !== 'super admin'",
             $body,

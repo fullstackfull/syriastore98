@@ -118,6 +118,106 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
             . 'Read-only, called by no request path, and it decides nothing (requirement 9 forbids '
             . 'acting on it).',
 
+        "DB::table(self::TABLE) ->where('status', self::PENDING)" =>
+            'The two reconciliation reads (#204): the `pending` intents an operator-run '
+            . 'reconciliation may ask a provider about, and a count of the ones older than the '
+            . 'window it examined. Platform-wide for the same reason as the unreconciled query '
+            . 'above -- a plan purchase has no tenant, and the operator reconciling the platform\'s '
+            . 'own receipts must see all of them. Read-only, reached only from the '
+            . '`payments:reconcile` console command and never from a request, and what the '
+            . 'reconciliation then does with a row is bound to that row\'s own purchaser.',
+
+        /* ---- #204: the MODULE payment initiation record. An initiation belongs to a payer's
+           SESSION, not to a store. `module_payment_initiations` does carry `store_id`, and both of
+           its INSERTs write it -- but as a fact about the route a person will read later, never as
+           the thing a row is found by. The reason is in what the record is for: a payer returning
+           from a gateway to a switched-off application must show that THIS BROWSER started the
+           payment, and the only thing a browser holds is the 128-bit reference the server minted
+           into its session. A store id is in the URL and anybody can type one. And a Campaigns
+           initiation has no store at all: a merchant pays the platform.
+           `DisabledModulePaymentBoundaryTest` drives the isolation that matters -- another session
+           cannot spend a payer's initiation, and one module's reference cannot open another's
+           writer. */
+        "DB::table(self::TABLE) ->where('reference', \$" =>
+            'Finding or spending one module payment initiation by the reference held in the '
+            . 'payer\'s own session (supersede, abandon, the open-initiation check and the one '
+            . 'conditional UPDATE that completes it). The reference is 128 bits of server-minted '
+            . 'random and is the isolation boundary; every statement also names the module, so a '
+            . 'reference for one module cannot be spent on another. A store_id predicate would add '
+            . 'a value the caller supplies in the URL to a check that must not depend on one.',
+
+        "DB::table(self::TABLE) ->where('module', \$module)" =>
+            'Refusal bookkeeping for a switched-off module: has this exact refused request been '
+            . 'seen before, and how many distinct refusals has the module gained this hour. A '
+            . 'module is switched off for the WHOLE platform (`add_on_managers.is_enable` is one '
+            . 'row per module), so both the dedupe and the bound are per module by design -- a '
+            . 'per-store bound would let one caller multiply it by the number of stores. Neither '
+            . 'returns a row to any request.',
+
+        "DB::table(self::TABLE)->where('id', \$repeat->id)" =>
+            'Counting a repeated refusal on the row the dedupe read above just resolved. Keyed on '
+            . 'that row\'s primary key and nothing a caller supplied.',
+
+        "DB::table(self::TABLE) ->where('status', self::REFUSED)" =>
+            'The unacknowledged-refusals list. Platform-wide for the operator, like the '
+            . 'unreconciled plan intents: it is about applications switched off for the whole '
+            . 'platform. Read-only and reached only from the `payments:reconcile` console command.',
+
+        "DB::table(self::TABLE) ->whereIn('module', \$modules)" =>
+            'A COUNT of initiations still open for the modules that are currently switched off. '
+            . 'Console-only, discloses no row, and is keyed on module names this application '
+            . 'chooses.',
+
+        /*
+         * `->where('status', self::REFUSED)` IS PART OF THIS FRAGMENT ON PURPOSE, and leaving it out
+         * let two statements about a DIFFERENT table satisfy this ratchet by accident.
+         *
+         * Matching is `str_contains(normalise($statement), normalise($fragment))`, so the shorter
+         * `DB::table(self::TABLE) ->where('id', $id)` also matched `PlanPurchaseIntent`'s new
+         * acknowledgement statements -- which meant the declaration ratchet, whose whole purpose is
+         * to make an author write down why a store-less statement is store-less, passed without
+         * anybody writing anything. Worse, the reason it lent them was FALSE: it says "both
+         * statements require the row to be a refusal", and the plan acknowledgement does not.
+         *
+         * Both module statements really do carry that clause (`ModulePaymentLedger:458`, `:481`), so
+         * narrowing the fragment to the thing the reason actually claims costs nothing and stops it
+         * being lent out. Found by the independent review of the acknowledgement change; it also
+         * strengthens `test_no_declaration_outlives_the_statement_it_describes`, which would have
+         * kept this row "live" on the strength of statements it does not describe.
+         */
+        "DB::table(self::TABLE) ->where('id', \$id) ->where('status', self::REFUSED)" =>
+            'Reading or acknowledging ONE refusal by its id, from the console. The id is typed by '
+            . 'the operator who has a shell on the server, both statements require the row to be '
+            . 'a refusal, and the acknowledgement is a conditional UPDATE that can happen once.',
+
+        "DB::table(self::TABLE) ->where('id', \$id) ->whereNull('acknowledged_at')" =>
+            'The one predicate for "this plan intent is answerable by a person" -- read by '
+            . 'needingAPerson() and carried INSIDE acknowledge()\'s conditional UPDATE, which is why '
+            . 'it is one builder and not two. plan_purchase_intents has no store_id and could not: a '
+            . 'plan is bought by a User from the platform, so the isolation that applies is the '
+            . 'purchaser\'s and it travels on the row as user_id. The row is addressed by primary '
+            . 'key from the console plus server-written state, never by anything a caller supplied.',
+
+        "DB::table(self::TABLE) ->where('id', \$id) ->first()" =>
+            'ONE plan intent by its id, whatever state it is in, so the console\'s audit row can '
+            . 'describe the row as it is at the moment the acknowledgement won rather than as the '
+            . 'caller last saw it -- the financial review found the record naming a status a '
+            . 'concurrent settlement had already changed. Read inside the same transaction as the '
+            . 'write. Same table with no store_id, addressed by primary key from the console.',
+
+        "DB::table(self::TABLE) ->where('id', \$id) ->whereNotNull('acknowledged_at')" =>
+            'Reading or REOPENING one acknowledged plan intent, from the console. Same table with no '
+            . 'store_id, same primary-key-plus-server-state addressing. The reopen only clears the '
+            . 'three acknowledgement columns, so the worst it can do is put the row back in front of '
+            . 'a person -- the reconciliation command must still obtain an authoritative capture '
+            . 'from the provider before anything is settled.',
+
+        "DB::table(self::TABLE)->distinct()->pluck('provider')" =>
+            'The providers any plan intent has ever been recorded for, so the reconciliation command '
+            . 'can refuse a mistyped `--provider` instead of examining nothing and reporting success. '
+            . 'A `DISTINCT` over one column of a table with no `store_id`; it discloses no row, and '
+            . 'the only caller is the console command.',
+
         // ---- the tenant RESOLVER. It cannot be tenant-scoped; it is what produces the tenant.
         "DB::table('users')->whereNotNull('deliverysyria_secret')" =>
             'This IS the tenant resolution step for the DeliverySyria integration: given a bearer '
@@ -163,6 +263,185 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
         "->update([ 'payment_status' => 'unpaid'," =>
             'The unpaid write inside markFinancialAsUnpaid\'s transaction, on the row the '
             . 'lockForUpdate above returned and the status check accepted.',
+
+        /* -------------------------------------------------------------------------------------
+           OPS-001 (2026-11-26): `App\Services\SaasOperationsProbe`, THIRTEEN STATEMENTS, AND THEY
+           ARE STORE-LESS FOR A REASON THIS LIST HAS NOT SEEN BEFORE — the subject is the SHARED
+           INFRASTRUCTURE, so one tenant's figure would be the wrong answer rather than a narrower
+           one.
+
+           The recovered requirement is "مراقبة الخوادم وقواعد البيانات والطوابير والتكاملات" —
+           monitor servers, databases, queues and integrations. A queue depth of one store's jobs
+           is not a queue depth; the queue is one queue, shared, and an operator asking how deep
+           it is is asking about the machine every tenant is waiting on. A `store_id` predicate
+           here would not narrow an exposure, it would produce a figure that is wrong by however
+           many jobs belong to everybody else.
+
+           THE DISCLOSURE SURFACE IS A COUNT AND THE DOOR IS IDENTITY. Every one of these thirteen
+           is a `count()`, a `min()`, a `max()` or a `distinct()->pluck()` of queue NAMES; none
+           returns a row of anybody's data. Their one caller is `SaasPlatformOperations`, whose one
+           caller is `SuperAdminOperationsController`, gated by `PlatformOperatorOnly` on the route
+           AND by the same test again inside the handler — `PlatformOperationsScreenTest` drives a
+           merchant, a staff member, a staff member holding `Manage Reports`, and the handler
+           directly with the route gate removed. Nothing takes an id from request input; the handler
+           reads nothing from the request at all, which `test_a_query_string_changes_nothing`
+           asserts rather than leaves to be read off the code.
+
+           FOUR OF THESE TABLES HAVE NO `store_id` COLUMN AT ALL. `jobs`, `failed_jobs`, `cache`
+           and `sessions` are the framework's own, created by `0001_01_01_000002` and
+           `2019_08_19_000000`; there is no predicate available to omit. `otp_integrations` and
+           `settings` DO carry one, which is why their rows in the by-table map are the ones to
+           read carefully — see the note there.
+
+           WHY RAW AND NOT ELOQUENT, per table. `jobs`, `failed_jobs`, `cache` and `sessions` have
+           no model in `app/Models/`. `OtpIntegration` has one and casts `api_secret` to
+           `encrypted`, so an Eloquent read would decrypt every merchant's provider secret into the
+           request's memory to answer "how many are active". `Setting` is `Cachable`, and a cached
+           figure on an operations screen is read as the current one — which is the exact failure
+           these figures exist to catch.
+           ------------------------------------------------------------------------------------- */
+
+        "DB::table('jobs')->whereNull('reserved_at')->count()" =>
+            'The queue depth: jobs handed over and not yet taken by a worker. The queue is one '
+            . 'shared queue and `jobs` has no store_id column, so there is no predicate to omit. '
+            . 'A count, behind the operator-only gate.',
+
+        "DB::table('jobs')->whereNotNull('reserved_at')->count()" =>
+            'Jobs a worker has taken and not finished — counted apart from the waiting ones '
+            . 'because held-and-not-shrinking is a dead worker rather than a backlog. Same table, '
+            . 'same absence of a store_id column, same gate.',
+
+        "DB::table('jobs')->whereNull('reserved_at')->min('created_at')" =>
+            'When the oldest job still waiting was dispatched. `created_at` and not '
+            . '`available_at`, because a delayed job has a due time in the future and has not been '
+            . 'waiting at all. One timestamp, no row data, same gate.',
+
+        "DB::table('failed_jobs')->count()" =>
+            'Every failure still in the table. `failed_jobs` has no store_id column; it is the '
+            . 'framework\'s own table and the only durable failure record this product keeps '
+            . 'anywhere, which is why the screen says in words that the figure covers queued work '
+            . 'only.',
+
+        "DB::table('failed_jobs') ->where('failed_at', '>=', now()->subHours(\$sinceHours))" =>
+            'The same count inside a stated window. The window is a constant on the controller and '
+            . 'is never read from the request: a failure count with no window is the commonest way '
+            . 'an operations page misleads, and a caller-chosen one would be the one input on a '
+            . 'screen that has none.',
+
+        "DB::table('failed_jobs')->max('failed_at')" =>
+            'When the newest recorded failure happened. One timestamp.',
+
+        "DB::table('failed_jobs')->distinct()->pluck('queue')" =>
+            'The distinct QUEUE NAMES that hold failures — configuration-level strings such as '
+            . '`default` or `mail`, not data. Asked for so the per-queue counts below can be taken '
+            . 'without a `GROUP BY`: an aggregate would have to be `selectRaw`, which '
+            . 'BuilderRawQueryVisibilityTest records as invisible to this very census.',
+
+        "DB::table('failed_jobs') ->where('queue', \$queue)" =>
+            'The failure count for one queue, keyed on a name that came from the distinct list '
+            . 'immediately above and never from a caller. A handful of queries on any deployment, '
+            . 'and each one a count.',
+
+        "DB::table('cache')->count()" =>
+            'Rows in the database-backed cache table. It has no store_id column, and the figure is '
+            . 'on this screen because those rows share the disk and the connections with the '
+            . 'orders. The table NAME is compared against a literal rather than taken from '
+            . 'configuration, so a renamed table is a stated refusal instead of a count from '
+            . 'somewhere else.',
+
+        "DB::table('sessions')->count()" =>
+            'Rows in the database-backed session table — not a count of people signed in. It is '
+            . 'worth a row because a sessions table that stops growing is a session store that '
+            . 'stopped accepting writes, which signs every principal on the platform out. Same '
+            . 'literal-name comparison as the cache table.',
+
+        "DB::table('settings') ->whereIn('name', array_keys(\$enableNames)) ->whereNotNull('value') ->whereNotIn('value', ['on', 'off'])" =>
+            'THE ONLY ONE OF THE THIRTEEN ON A TABLE THAT REALLY HAS A `store_id`, and it is '
+            . 'platform-wide on purpose: it counts gateway on/off rows holding a value that is '
+            . 'neither `on` nor `off`, which is a disagreement between the settings WRITER (which '
+            . 'stores only those two literals) and most of the product\'s READERS (which test the '
+            . 'row for emptiness and therefore read anything else as switched ON). The figure is '
+            . 'that disagreement existing in the data across the platform; per-store it would say '
+            . 'nothing. It selects NO value column — `on`, `off` and the emptiness test are '
+            . 'literals in the predicate — so no credential is read, which '
+            . 'PlatformOperationsMeasurementTest asserts against the SQL actually issued rather '
+            . 'than against the source.',
+
+        "DB::table('otp_integrations')->count()" =>
+            'How many stores have configured an SMS or WhatsApp provider, platform-wide. The table '
+            . 'has a store_id and this count deliberately spans every one of them: the screen\'s '
+            . 'subject is what the platform\'s integrations are, not one merchant\'s. Raw rather '
+            . 'than Eloquent because `OtpIntegration::$casts` makes `api_secret` `encrypted`, so a '
+            . 'model read would decrypt every merchant\'s provider secret to answer a count.',
+
+        "DB::table('otp_integrations')->where('is_active', true)->count()" =>
+            'The same population, narrowed to the ones switched on. The difference between the two '
+            . 'figures is a provider a merchant set up and then turned off. Same reason for raw, '
+            . 'same gate, and still no secret read.',
+
+        /* ---- OPS-001 / `GAP-368` (2026-12-01): THE INTEGRATION-FAILURE RECORD. Six statements,
+           one writer and five readers, and all six are store-less for the same reason the two
+           `platform_incidents` tables are: the subject is a third-party integration, which has no
+           tenant. `platform_integration_failures` declares no `store_id` column at all — see
+           `database/migrations/2026_12_01_000100_create_platform_integration_failures_table.php`,
+           whose docblock argues the absence rather than omitting it — so there is no predicate to
+           leave off, and it is deliberately not in `config/tenancy.php`'s `scoped_models`.
+
+           WHAT A ROW CAN DISCLOSE, stated because that is the real question for a store-less
+           statement: a provider label, an exception CLASS, a rail and a time. No message, no
+           payload, no amount, no order, no customer — the message is deliberately not stored
+           because a provider's message can carry a merchant's key (P1-SEC-17 printed fifteen
+           characters of one out of an exception) and these rows are rendered on a screen that spans
+           every tenant. `user_id` is written for the PLAN rail only, where the merchant paying the
+           platform is the authenticated principal of a panel route, decided through
+           `PlatformUploadPolicy::panelSession()` and never from a guard check or request input.
+
+           WHY RAW AND NOT ELOQUENT: no model, deliberately. A new file in `app/Models/` fails
+           `ClaudeMdCachableModelClaimTest`, and a `Cachable` model would serve a cached failure
+           count to the one screen whose purpose is to show the current one. The write is
+           append-only and wants no model events; the reads are cross-tenant by design and want no
+           scope.
+
+           THE WRITER RUNS ON A PAYMENT PATH, inside the `catch` that is already handling a failed
+           checkout, so `PlatformIntegrationFailureLog::record()` catches `\Throwable` around
+           everything including its own table check: an observability write that threw there would
+           turn a recoverable gateway failure into a 500.
+           ------------------------------------------------------------------------------------- */
+
+        "DB::table(self::TABLE)->insert([ 'integration' => mb_substr(\$integration, 0, 60)," =>
+            'The only writer of an integration failure, reached from `PaymentFailure::'
+            . 'redirectBack()` — the single answer to a payment that could not be started, EIGHT '
+            . 'call sites in five classes (this reason said NINE until finding D of the independent '
+            . 'review caught it: the figure is asserted in IntegrationFailureRecordTest, but that '
+            . 'case keys on the five places it enumerates and not on this free-text reason, so the '
+            . 'change that quotes "a duplicated figure is only safe if something checks it" '
+            . 're-introduced the stale figure in the one place no ratchet reads). No store_id column exists on the table; the row carries '
+            . 'the provider label, the exception class, the rail and the time, and nothing else.',
+
+        "DB::table('platform_integration_failures')->count()" =>
+            'Every failure ever recorded, platform-wide. The screen shows it beside the windowed '
+            . 'count for the reason the queue rows give: a figure with no window is the commonest '
+            . 'way an operations page misleads, and the all-time total is the context that stops '
+            . 'the windowed one being read as the whole history.',
+
+        "DB::table('platform_integration_failures') ->where('occurred_at', '>=', \$cutoff) ->count()" =>
+            'The same count inside a stated window. The window is a parameter the controller '
+            . 'supplies and is never read from the request — the same rule the failed-job window '
+            . 'already follows on this screen.',
+
+        "DB::table('platform_integration_failures')->max('occurred_at')" =>
+            'When the newest recorded failure happened. One timestamp, no row data.',
+
+        "DB::table('platform_integration_failures') ->where('occurred_at', '>=', \$cutoff) ->distinct() ->pluck('integration')" =>
+            'The distinct PROVIDER LABELS inside the window — strings the failing code chose, such '
+            . 'as `aamarpay` or `processAamarPay`, not data. Asked for so the per-provider counts '
+            . 'below need no `GROUP BY`: an aggregate would have to be `selectRaw`, which '
+            . 'BuilderRawQueryVisibilityTest records as invisible to this very census.',
+
+        "DB::table('platform_integration_failures') ->where('integration', \$integration) ->where('occurred_at', '>=', \$cutoff)" =>
+            'The failure count for one provider, keyed on a label that came from the distinct list '
+            . 'immediately above and never from a caller. A handful of queries on any deployment, '
+            . 'and each one a count.',
     ];
 
     /**
@@ -252,8 +531,314 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
          * refusal naming a number, and `UserPolicy::delete()` has already refused a cross-tenant
          * target before either runs. See their entries in STORE_LESS_BY_DESIGN.
          */
+        /*
+         * 44 -> 46 on 2026-11-16 [P4-F124]: `App\Services\OrderEntitlementReversal` adds the
+         * locked read of an order's `store_order_financials` row and the update that records the
+         * reversal of entitlement.
+         *
+         * BOTH NAME `store_id`, so the store-less list this assertion prints on failure is
+         * UNCHANGED -- that list, not this count, is the part that matters.
+         *
+         * They are raw rather than Eloquent for the reason every statement against this table is:
+         * the row is read, decided on and written inside one `DB::transaction` under
+         * `lockForUpdate()`, and a `Cachable` model would serve a pre-write row to the next read
+         * in the same request.
+         */
+        /*
+         * 46 -> 48 on 2026-11-25 [#204, the payment reconciliation surface]: `PlanPurchaseIntent`
+         * adds TWO -- `awaitingReconciliation()` and `outsideReconciliationWindow()`.
+         *
+         * BOTH ARE STORE-LESS (18 -> 20), like every other statement against that table and for
+         * the same reason: it has no `store_id` column. They are declared in STORE_LESS_BY_DESIGN
+         * under their own fragment rather than riding on an existing one, because they are the
+         * first statements in that file that select MANY purchasers' rows for something that then
+         * ACTS -- the unreconciled query is also platform-wide but nothing acts on it. What makes
+         * that safe is not the query: it is that the only caller is a console command, and that
+         * `PlanPaymentReconciler` settles each row for that row's own purchaser and plan and
+         * takes nothing from any caller.
+         */
+        /*
+         * 48 -> 61 on 2026-11-25 [#204, the disabled-application payment boundary]:
+         * `App\Services\ModulePaymentLedger` adds THIRTEEN.
+         *
+         * TWO NAME `store_id` (28 -> 30) AND ELEVEN DO NOT (20 -> 31), and this is the one delta in
+         * this file where the split is NOT the evidence of anything, so it is said rather than
+         * left to be read the usual way. The two that name it are INSERTs that record the store a
+         * route belonged to; the eleven that do not are every statement that FINDS a row -- by the
+         * session-held reference, by module, or by primary key from the console. The isolation is
+         * per payer session, and STORE_LESS_BY_DESIGN has the argument for each fragment.
+         *
+         * AND THE CLASS WAS MOVED HERE SO THAT THIS CENSUS WOULD SEE IT. It was first written at
+         * `app/Services/Payments/ModulePaymentLedger.php`, and this file's scan is
+         * `glob('app/Services/*.php')` -- not recursive -- so thirteen new raw statements against a
+         * payment record sat outside the ratchet and it stayed green. They belong beside
+         * `GatewayReference`, `PlanPurchaseIntent` and `StockMovement`, which is where they now
+         * are. The blind spot itself is real and pre-existing (`Marketing/NudgeLedger`,
+         * `Theme/ThemeConfigurationService` and `Theme/ThemePublishingService` hold raw statements
+         * this census has never counted) and is recorded as a gap rather than widened here, because
+         * widening it means reading and declaring statements this change did not write.
+         */
+        /*
+         * 61 -> 65 on 2026-11-25 [the independent financial review of #204]: FOUR more, all in
+         * `PlanPurchaseIntent` and all added in response to a measured finding.
+         *
+         *   `findForUpdate()`    a LOCKING re-read. Under REPEATABLE READ a plain `find()` inside the
+         *                        settlement's transaction answered from that transaction's own
+         *                        snapshot, so the loser of a real race read the intent as still
+         *                        `pending` and a lost race was reported AND AUDITED as a mismatching
+         *                        AMOUNT. Measured on MariaDB; invisible to SQLite, where
+         *                        `lockForUpdate()` compiles to nothing.
+         *   `reopenInitiation()` / `initiationStore()`   the module ledger's two halves of
+         *                        put-the-claim-back and complete-in-the-store-it-started-in.
+         *   `recordedProviders()`  a DISTINCT so a mistyped `--provider` is refused rather than
+         *                        reported as a clean run.
+         *
+         * Three name no `store_id` (31 -> 34) for the reason every statement against these two
+         * tables does: neither has the column. `recordedProviders()` is declared in
+         * STORE_LESS_BY_DESIGN; the other three are covered by the reference-keyed and
+         * `(reference, module)` declarations already there.
+         */
+        /*
+         * 65 -> 67 on 2026-11-25 [the acknowledgement for plan intents, the same review's finding 9]:
+         * TWO more, both in `PlanPurchaseIntent`, both about the row a person has answered.
+         *
+         *   `needingAPerson()`  the one intent an acknowledgement may name. Deliberately NARROWER
+         *                       than `unreconciled()`: a `pending` intent qualifies only once
+         *                       something has been RECORDED against it, because acknowledging a
+         *                       clean pending payment would make a capture permanently unsettleable
+         *                       with one console command.
+         *   `acknowledge()`     the conditional `UPDATE ... WHERE acknowledged_at IS NULL`, so two
+         *                       people racing produce one record and the first reason survives.
+         *
+         * Both name no `store_id` (34 -> 36), for the reason every statement against this table
+         * does: `plan_purchase_intents` has no such column, and it could not -- a plan purchase is
+         * between the platform and a merchant's ACCOUNT, not inside one of their stores. The
+         * isolation that matters here is the purchaser's, and it is `user_id`, which both carry
+         * through the row they read rather than from any caller's input.
+         *
+         * 67 -> 68 THE SAME DAY [the two independent reviews of that change]: ONE more, net, and the
+         * arithmetic is worth writing out because it is three changes rather than one addition.
+         *
+         *   -2 +1  `needingAPerson()`'s builder and `acknowledge()`'s UPDATE became ONE shared
+         *          statement, `answerableById()`. The financial review measured why they must not be
+         *          two: the state was tested by a separate NON-locking read, so a settlement that
+         *          committed while the acknowledgement waited for the row lock left the payment
+         *          granted AND recorded as "will never be settled" -- and once `plan_order_id` is
+         *          set the row matches no `unreconciled()` clause, so the contradiction never
+         *          surfaces again. The predicate now lives inside the conditional UPDATE, which is
+         *          the shape `ModulePaymentLedger::acknowledge()` already had.
+         *   +2     `reopen()` and `acknowledged()`, so a mistyped id is correctable ON THE RECORD.
+         *          Both reviews raised the irreversibility: the ids are small sequential integers
+         *          printed beside other purchasers' findings, and before this the only way back was
+         *          a hand-written UPDATE -- same shell access, no audit row.
+         *
+         * Store-less goes 36 -> 37 and `$scoped` stays at 31, which is the evidence that none of it
+         * widened a tenant's reach.
+         *
+         * AND ALL THREE NOW CARRY THEIR OWN DECLARED REASONS, which they did not before. The same
+         * review found them satisfying the declaration ratchet by INHERITING a fragment written for
+         * `ModulePaymentLedger`, whose stated reason ("both statements require the row to be a
+         * refusal") is false for them. That fragment is narrowed above so it can no longer be lent
+         * out -- which is this file's own failure mode, not theirs.
+         */
+        /* 68 -> 69, same day: `byId()`. The console had a `DB::table('plan_purchase_intents')` of
+           its own for the audit re-read, which broke the invariant the entry-point census records
+           for this table -- every statement against it belongs to the service that owns it, so the
+           table has exactly ONE class that queries it -- and put the table into the per-table
+           exposure map as a literal for the first time. Moved here instead of declared there. */
+        /* 69 -> 70, AND THE WHOLE OF THE +1 IS SCOPED -- `app/Services/RefundPolicy.php:164`,
+           added by GAP-140 (`cb2282588`/`68153d34b`) and NOT noticed then, because that package's
+           blast radius was chosen by subject and this census is keyed on a DIRECTORY. The same root
+           cause as GAP-334 one commit earlier in this branch, which is why it is worth saying twice:
+           a census over `app/Services` is reached by any change to any file in it, whatever the
+           change was about.
+
+           The statement is
+               DB::table('order_refund_settings')->where('store_id', $storeId)->where('name', $name)
+           so it lands in `$scoped` (31 -> 32) and `$storeLess` is UNCHANGED at 38. That split is the
+           evidence this added no cross-tenant exposure: the totals would have moved either way, and
+           the store-less count is the one that would have risen if the predicate were missing. */
+        /* 70 -> 85 on 2026-11-26 [OPS-001]: `app/Services/SaasOperationsProbe.php` adds FIFTEEN,
+           and -- unlike most deltas in this file -- THIRTEEN of them land in `$storeLess`
+           (38 -> 51). That is the design and not an oversight, and the full argument is beside the
+           thirteen declarations in STORE_LESS_BY_DESIGN above: the subject of that class is the
+           SHARED INFRASTRUCTURE, so a `store_id` predicate would not narrow an exposure, it would
+           produce a figure that is wrong by however much belongs to everybody else. A queue depth
+           of one store's jobs is not a queue depth.
+
+           THE OTHER TWO LAND IN `$scoped` (32 -> 34) AND THAT NEEDS SAYING PLAINLY, because the
+           census's rule and the statements' behaviour differ here. Both are
+           `DB::table('settings')->select('name', 'store_id')...`, and they are counted as scoped
+           because the string `store_id` appears in them -- but they SELECT the column, they do not
+           PREDICATE on it. They are as platform-wide as the other thirteen. Nothing is being
+           smuggled through: the column is selected precisely so the figures can be computed PER
+           STORE in PHP ("how many stores have this gateway switched on, and how many of those have
+           every required credential"), which is what the screen shows. Recorded here so that
+           nobody later reads a `$scoped` count as a tenant guarantee it is not. */
+        /* 85 -> 88 on 2026-11-26 [RET-002, THE INTEGRATION RECONCILIATION]: the three statements of
+           `app/Services/ReturnInspection.php`, and THE WHOLE OF THE +3 LANDS IN `$scoped`
+           (34 -> 37) while `$storeLess` IS UNCHANGED AT 51. That split is the evidence the change
+           added no cross-tenant exposure: the total would have moved either way, and the store-less
+           count is the one that would have risen had a predicate been omitted.
+
+           AND HERE THE SPLIT IS A REAL PREDICATE, not the `settings` shape recorded immediately
+           above -- which is why it is said rather than counted. `ReturnInspection::record()`'s
+           `upsert()` writes `store_id` as one of the four KEY columns and names it again in the
+           conflict target, so a re-inspection can only ever match a row of the same store;
+           `ReturnInspection::blocksRestock()` and `ReturnInspection::forOrder()` each open with
+           `->where('store_id', ...)`. Every caller derives that value from the authenticated
+           principal or from a row a policy has already authorised:
+           `OrderController::order_return_inspection()` passes `$order->store_id` after
+           `OrderPolicy::updateStatus`; `OrderRefundController::show()` passes `getCurrentStore()`;
+           and of the three `returnedGoodsAreNotSellable()` helpers,
+           `Order::returnedGoodsAreNotSellable()` and
+           `OrderController::returnedGoodsAreNotSellable()` are passed the ORDER's own `store_id`
+           while `OrderRefundController::returnedGoodsAreNotSellable()` is passed the
+           `getCurrentStore()` the same handler already scoped the refund row lookup with. Not one
+           of them reads it from request input, which is the distinction four separate defects in
+           this codebase were made of -- and each origin was traced to its assignment rather than
+           assumed from the parameter name.
+
+           WHY THIS FIGURE WAS SHORT BY THREE FIRST. Two branches declared it from the same base of
+           70 -- `ws/p4-ret` asserted 73/35/38 and `ws/p6-ops` asserted 85/34/51 -- and the
+           integration merge took one side of this file, which discarded the other's declarations
+           rather than composing them. Note that neither branch's figures are the union, which is
+           why this one is MEASURED by running the test rather than added up from the two diffs:
+           arithmetic over two deltas was wrong twice in the session that produced this
+           reconciliation.
+
+           A BLIND SPOT THIS DELTA MADE VISIBLE, recorded rather than silently widened: `census()`
+           globs `app/Services/*.php`, which is NOT recursive, so `app/Services/Commerce/` is
+           outside this file entirely. `app/Services/Commerce/PriceExplanation.php` holds one raw
+           statement that this census therefore never sees. It is not unclassified --
+           `RawQueryTenancyInventoryTest` is recursive and carries it, per-table and in its
+           entry-point total -- but whether this census should reach subdirectories is a change to
+           its own definition and belongs to whoever owns it, not to a merge reconciliation. */
+        /*
+         * 88 -> 107 on 2026-11-27 [`P04-P4-02` / `INV-001` / `INV-007`]: all NINETEEN of
+         * `app/Services/WarehouseInventory.php`'s statements, and **EVERY ONE OF THEM NAMES
+         * `store_id`, so `$scoped` moves 37 -> 56 and `$storeLess` is UNCHANGED at 51.** That
+         * split is the evidence the warehouse dimension added no cross-tenant exposure; the total
+         * above would have moved either way.
+         *
+         * Neither `warehouses` nor `product_warehouse_stock` is in `config/tenancy.php`'s
+         * `scoped_models` — there is no model for either, deliberately (a new file in `app/Models/`
+         * fails `ClaudeMdCachableModelClaimTest`, and a `Cachable` model would serve a pre-write
+         * stock row on the checkout path) — so nothing supplies a predicate for free and every read
+         * and write carries one at the call site.
+         *
+         * ONE of the nineteen has its tenancy as an ARGUMENT rather than a predicate on the match,
+         * and it is called out here rather than left for a reader to find: `allocate()`'s
+         * `updateOrInsert()` matches the unique key `(warehouse_id, product_id, variant_id)` and
+         * writes `store_id` from a verified value. `ownsWarehouse()` and `totalFor()` have both
+         * already refused a foreign warehouse and a foreign product by then, and a warehouse row
+         * has exactly one store, so the key can only name a row of that store. The argument is
+         * written out at the statement itself, and
+         * `WarehouseDimensionTest::test_one_stores_dimension_is_invisible_to_another` drives both
+         * refusals rather than reading them.
+         */
+        /*
+         * 110 -> 111 on 2026-11-30 [`P04-P4-02` hardening]: ONE new statement, the
+         * `store_id`-predicated `lockForUpdate()` in `WarehouseInventory::updateWarehouse()`.
+         * It lands in `$scoped` and `$storeLess` stays 51. The exact figures are asserted below
+         * and were MEASURED on the integrated tree, not added up from the branches -- three
+         * branches moved this census and no two of them could see each other.
+         *
+         * 107 -> 110 on 2026-11-29 [`ORD-008`]: all THREE of `app/Services/OrderFulfilment.php`'s
+         * statements, and **EVERY ONE OF THEM NAMES `store_id`, so `$scoped` moves 56 -> 59 and
+         * `$storeLess` is UNCHANGED at 51.** That split is the evidence that the picked/packed
+         * fulfilment stage added no cross-tenant exposure; the total above would have moved either
+         * way.
+         *
+         * `order_fulfilment_stages` is not in `config/tenancy.php`'s `scoped_models` and there is
+         * no model for it, deliberately — a new file in `app/Models/` fails
+         * `ClaudeMdCachableModelClaimTest`, and a `Cachable` model would serve the pre-write row to
+         * the very screen the writing door redirects to. So nothing supplies a predicate for free.
+         * Every store id arrives as an argument taken from the ORDER row, never from request input:
+         * `OrderController::order_fulfilment_stage()` reads `$order->store_id` after the policy has
+         * authorised that order, and `Ord008FulfilmentStageRecordTest::
+         * test_the_stage_is_filed_under_the_store_it_is_given_and_is_invisible_to_another` drives
+         * the refusal rather than reading it.
+         */
         $this->assertSame(
-            44,
+                        /* 113 -> 120 on 2026-12-01 [OPS-001 / `GAP-368`, `wk/saas6`]: SEVEN more raw
+             * statements, and **ONLY SIX OF THEM ARE MINE** -- which is the half worth reading,
+             * because this census was ALREADY RED on the dev tip `ecc2e8498` before this slice
+             * touched it.
+             *
+             * MEASURED, NOT ADDED UP: `c1f89f459` (the commit that declared 113) reads **114** in
+             * `app/Services` at `ecc2e8498`, so one statement arrived without its declaration.
+             * Located by diffing the per-file counts between those two trees rather than by
+             * reading diffs: `GatewayReference.php` 4 -> 5, the fifth statement arriving with the
+             * money lane's merge `0fbb04754`. It NAMES `store_id` as a predicate, like the other
+             * four in that class, so it lands in `$scoped` (62 -> 63) and needs no
+             * STORE_LESS_BY_DESIGN entry -- but the TOTAL moved either way and nothing said so.
+             * That is CLAUDE.md's "a merge can undo a sweep" in its exact form, and the lesson it
+             * adds is that an undeclared-but-SCOPED statement is the quietest version: no reviewer
+             * of the merging branch had a reason to look at this file.
+             *
+             * The six that are mine are the OPS-001 integration-failure record, declared as a
+             * block in STORE_LESS_BY_DESIGN above, and **every one of them is store-less**, so
+             * `$storeLess` moves 51 -> 57. `platform_integration_failures` has no `store_id`
+             * column at all: the subject is a third-party integration, which has no tenant.
+             *
+             * 112 -> 113 on 2026-12-01 [`J39`-b / `F2` / `F4`, `wk/money`]: ONE more raw
+             * statement, `amountActuallyPaid()`'s read of `store_order_financials` in
+             * `app/Services/RefundIntegrityService.php`. It names `store_id` AS A PREDICATE, and
+             * that store id is `$order->store_id` -- the ORDER the refund belongs to, which
+             * `findOrderInCurrentStore()` has already resolved under
+             * `where('store_id', getCurrentStore())` -- never `$request->store_id`, which is not a
+             * tenant check at all. So it lands in `$scoped` (61 -> 62) and `$storeLess` is
+             * UNCHANGED at 51: 62 + 51 = 113, and the split is the evidence that the refund
+             * entitlement bound added no cross-tenant reach. The statement also returns early when
+             * either id is null, so a caller that supplies neither reads nothing rather than
+             * reading everything.
+             *
+             * RAW AND NOT ELOQUENT, DELIBERATELY: `store_order_financials` has no model, and adding
+             * one would need an edit to CLAUDE.md's model-caching census (asserted against
+             * `glob('app/Models/*.php')`) and would serve a cached pre-write row to a refund
+             * ceiling -- the one figure on this path that must be read fresh.
+             */
+                        /* 111 -> 112 on 2026-11-30 [`J39`/`J20`]: one more raw statement, which names
+             * `store_id` TAKEN FROM THE FINANCIAL ROW and never from a caller, so it joins
+             * `$scoped` (60 -> 61) and `$storeLess` is UNCHANGED at 51 -- 61 + 51 = 112. The
+             * store-less set staying put is the evidence that the refund-cap and settled-credit
+             * rulings added no cross-tenant reach; the total would have moved either way.
+             */
+            /* 114 -> 120 on 2026-12-01 [OPS-001 / `GAP-368`, `wk/saas6`], MEASURED ON THE MERGED
+             * TREE AND NOT ADDED UP: the SIX statements of the integration-failure record -- one
+             * writer in `PlatformIntegrationFailureLog::record()` and five readers in
+             * `SaasOperationsProbe::integrationFailures()` -- and **every one of them is
+             * store-less**, so `$storeLess` moves 51 -> 57 while `$scoped` stays at 63.
+             * `platform_integration_failures` has no `store_id` column at all: the subject is a
+             * third-party integration, which has no tenant. Each of the six is declared with its
+             * reason in STORE_LESS_BY_DESIGN above.
+             *
+             * AND THE NOTE BELOW ARRIVED INDEPENDENTLY FROM THE OTHER DIRECTION, WHICH IS WORTH
+             * KEEPING BOTH OF. This lane found the 113 -> 114 drift by diffing per-file counts
+             * between `c1f89f459` and the dev tip and reported it as "GatewayReference.php 4 -> 5,
+             * undeclared"; the money lane found the same statement and could say WHAT it was and
+             * where its store id comes from. Two censuses of the same delta, agreeing -- which is
+             * the only reason a merge of two figure-moving branches can be trusted at all.
+             */
+            /* 113 -> 114 on 2026-12-01 [`wk/money`, MEASURED ON THE MERGED TREE]: ONE more raw
+             * statement, `GatewayReference::recorded()`'s read of `order_gateway_references`. It
+             * names `store_id` AS A PREDICATE (`->where('store_id', (int) $storeId)`, with
+             * `gateway` and `reference`), and that store id reaches it from
+             * `GuardsGatewayReturn::claimGatewayReturnDurably()`'s `$state['store_id']`, where
+             * `$state` is `Session::get(...)` -- the server-side checkout state, never
+             * `$request->store_id`, which is not a tenant check at all. So it lands in `$scoped`
+             * (62 -> 63) and `$storeLess` is UNCHANGED at 51: 63 + 51 = 114, and the split is the
+             * evidence that the durable-reference read added no cross-tenant reach.
+             *
+             * RAW AND NOT ELOQUENT, DELIBERATELY: `order_gateway_references` has no model, and the
+             * table's whole purpose is the `UNIQUE (store_id, gateway, reference)` key that decides
+             * a replay -- a value that must be read fresh, where a cached pre-write row would let a
+             * replayed gateway return write a second order. `recorded()` also returns false when
+             * the reference is empty, so a caller with nothing to look up reads nothing rather than
+             * reading everything.
+             */
+            120,
             $total,
             "The number of raw query-builder statements in app/Services moved. Every one is "
             . "invisible to every Eloquent global scope, so a new one needs a `store_id` "
@@ -261,8 +846,46 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
             . implode("\n  ", array_keys($storeLess))
         );
 
-        $this->assertSame(26, $scoped, 'statements naming store_id');
-        $this->assertCount(18, $storeLess, 'statements naming store_id nowhere');
+        /* 26 -> 28 [P4-F124]: both of OrderEntitlementReversal's statements, and BOTH name
+           `store_id` -- so the whole of the +2 lands here and the store-less count below is
+           unchanged at 18. That split is the evidence that the change added no cross-tenant
+           exposure; the totals above would move either way. */
+        /* 34 -> 36 -> 37 on 2026-11-25: `needingAPerson()` and `acknowledge()`, then the reviews'
+           net +1 (`answerableById()` replacing those two, plus `reopen()` and `acknowledged()`).
+           `$scoped` is UNCHANGED at 31 through all of it, which is the evidence that none of this
+           added cross-tenant exposure -- every one of these statements reads or writes
+           `plan_purchase_intents`, which has no `store_id` and could not have one, and every one
+           addresses its row by primary key or the server-minted reference rather than by anything a
+           caller supplied. */
+        /* 34 -> 37 on 2026-11-26 [RET-002]: all three of `ReturnInspection`'s statements, and
+           `$storeLess` is UNCHANGED at 51 -- the argument for why these three really do predicate
+           on `store_id`, rather than merely containing the string the way the two `settings`
+           statements above do, is written beside the total. */
+        /* 37 -> 56 on 2026-11-27 [`P04-P4-02`]: the whole of `WarehouseInventory`'s +19 lands
+           here, and `$storeLess` is UNCHANGED at 51. The argument for why these nineteen really do
+           predicate on `store_id`, rather than merely containing the string the way the two
+           `settings` statements above do, is written beside the total. */
+/* 56 -> 59 on 2026-11-29 [`ORD-008`]: the whole of `OrderFulfilment`'s +3 lands here, and
+           `$storeLess` is UNCHANGED at 51. The argument for why these three really do predicate on
+           `store_id`, rather than merely containing the string the way the two `settings`
+           statements above do, is written beside the total. */
+/* 59 -> 60 on 2026-11-30 [`P04-P4-02` hardening, the integrator's own change]: ONE new
+           statement, `DB::table(WAREHOUSES)->where('store_id', $storeId)->lockForUpdate()->get()`
+           in `WarehouseInventory::updateWarehouse()`, and it lands HERE because it genuinely
+           predicates on `store_id` -- the lock exists precisely to serialise two promotions WITHIN
+           ONE STORE, so a wider lock would be both wrong and a cross-tenant stall. `$storeLess` is
+           UNCHANGED at 51. `createWarehouse()`'s own existence read MOVED inside its transaction
+           in the same change and is net zero here.
+
+           WORTH KNOWING FOR THE NEXT INTEGRATOR, because it cost a diagnosis: this census moved on
+           a MERGE, and neither branch's own arithmetic could have predicted it. `ORD-008` measured
+           281 in the per-directory count on a tree without `J48`, `J48` measured 278 on a tree
+           without `ORD-008`, and the integrated tree reads 282 -- CLAUDE.md's "arithmetic over two
+           diffs cannot see a third branch" in its exact form. Run the census and read its number. */
+/* 56 -> 57 on 2026-11-29 [`J20`]: the whole of that +1 lands here, which is the argument
+           written beside the total above. */
+                        $this->assertSame(63, $scoped, 'statements naming store_id');
+        $this->assertCount(57, $storeLess, 'statements naming store_id nowhere');
     }
 
     public function test_every_store_less_service_statement_is_declared_with_its_reason(): void
@@ -330,10 +953,111 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
     }
 
     /**
+     * A file's PHP source with every comment, docblock AND STRING LITERAL removed.
+     *
+     * Same shape as `DeliveryBoyScopeTest`'s and `OrderWriteCensus`'s for the comment half, so the
+     * three agree about what "the code says" means.
+     *
+     * THE STRING HALF WAS ADDED 2026-12-01 for the same reason the comment half exists, and after
+     * the same false positive: a method name in a `Log::warning` payload's `reason` is prose, and
+     * a string cannot call a method any more than a comment can. Pinned in both directions by
+     * {@see test_the_caller_detector_reads_code_and_not_prose()} -- including that a real call
+     * still survives the strip, because a name immediately followed by `(` cannot be inside a
+     * string literal.
+     */
+    private function sourceWithoutComments(string $file): string
+    {
+        $out = '';
+
+        foreach (token_get_all((string) file_get_contents($file)) as $token) {
+            if (is_array($token)) {
+                if (in_array($token[0], [T_COMMENT, T_DOC_COMMENT, T_CONSTANT_ENCAPSED_STRING, T_ENCAPSED_AND_WHITESPACE], true)) {
+                    continue;
+                }
+                $out .= $token[1];
+                continue;
+            }
+            $out .= $token;
+        }
+
+        return $out;
+    }
+
+    /**
      * THE CONTAINMENT. `markFinancialAsPaid`/`markFinancialAsUnpaid` move
      * `store_wallets.total_income`, and they take a bare `int`. They are safe only because their
      * single caller verifies the row's ownership first.
      */
+    /**
+     * THE CALLER DETECTOR IGNORES A METHOD NAME THAT IS ONLY PROSE — AND A STRING IS PROSE TOO.
+     *
+     * This test's own docblock below records being bitten once already: the detector read
+     * `file_get_contents()` and reported `OrderEntitlementReversal` as a new caller of
+     * `markFinancialAsUnpaid()` because its DOCBLOCK explained why it deliberately does not call
+     * it. Comments were stripped for that, with the argument that *a comment cannot call a method*.
+     *
+     * **THE SAME ARGUMENT COVERS A STRING LITERAL, AND THE SAME FALSE POSITIVE ARRIVED THROUGH ONE
+     * ON 2026-12-01.** `RefundIntegrityService::amountActuallyPaid()` names
+     * `markFinancialAsPaid()` in the `reason` field of a `Log::warning` payload — prose about the
+     * recording gap that is the whole reason the bound reads `orders.payment_status` as well
+     * (`F4`). Comment-stripping leaves a string untouched, so the ratchet fired on a file that
+     * calls neither method, and its failure message asks the reader to prove the ownership of a
+     * call site that does not exist.
+     *
+     * NOTHING IS LOST BY STRIPPING STRINGS, and that is the test below rather than an assurance.
+     * The detector looks for the name IMMEDIATELY FOLLOWED BY `(`. In every spelling where a
+     * method name legitimately lives in a string -- `call_user_func([$x, 'markFinancialAsPaid'])`,
+     * `$this->{'markFinancialAsPaid'}()` -- the quote sits between the name and the parenthesis, so
+     * the pattern never matched it in the first place. A real call is bare code and survives.
+     *
+     * A FALSE POSITIVE HERE IS NOT HARMLESS, in this test's own words: it trains a reader to
+     * resync the expected list without looking, which is how a REAL new caller would later slip
+     * through. So both directions are driven on a fixture.
+     */
+    public function test_the_caller_detector_reads_code_and_not_prose(): void
+    {
+        $fixture = tempnam(sys_get_temp_dir(), 'sl') . '.php';
+
+        file_put_contents($fixture, <<<'PHP'
+<?php
+class ProseOnly
+{
+    /** This docblock names markFinancialAsPaid() and calls nothing. */
+    public function explain(): array
+    {
+        // A line comment naming markFinancialAsUnpaid() as well.
+        return ['reason' => 'markFinancialAsPaid() returns before writing when settled'];
+    }
+}
+PHP);
+
+        $prose = $this->sourceWithoutComments($fixture);
+
+        foreach (['markFinancialAsPaid', 'markFinancialAsUnpaid'] as $method) {
+            $this->assertStringNotContainsString($method . '(', $prose,
+                'the detector must not see ' . $method . '() in a docblock, a line comment or a '
+                . 'STRING LITERAL. A file that only writes about the method is not a caller, and '
+                . 'reporting it as one asks the reader to verify a call site that does not exist.');
+        }
+
+        file_put_contents($fixture, <<<'PHP'
+<?php
+class RealCaller
+{
+    public function go(App\Services\OrderFinancialService $s, int $id): void
+    {
+        $s->markFinancialAsPaid($id);
+    }
+}
+PHP);
+
+        $this->assertStringContainsString('markFinancialAsPaid(', $this->sourceWithoutComments($fixture),
+            'THE OTHER DIRECTION, and without it the strip above could be satisfied by removing '
+            . 'everything: a real call is bare code and must still be seen.');
+
+        @unlink($fixture);
+    }
+
     public function test_each_wallet_moving_method_has_exactly_one_ownership_verified_caller(): void
     {
         foreach (self::WALLET_MOVING_METHODS as $method) {
@@ -344,7 +1068,32 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
                     continue; // its own declaration and internal call
                 }
 
-                $source = (string) file_get_contents($file);
+                /*
+                 * COMMENTS STRIPPED BEFORE MATCHING, because a comment cannot call a method.
+                 *
+                 * This read `str_contains(file_get_contents($file), $method . '(')` and therefore
+                 * counted any file that so much as NAMED one of these methods in prose. That is
+                 * not a hypothetical: `App\Services\OrderEntitlementReversal` was reported as a new
+                 * caller of `markFinancialAsUnpaid()` purely because its docblock explains why it
+                 * deliberately does NOT use that method — i.e. the ratchet fired on documentation
+                 * of the very containment it exists to protect.
+                 *
+                 * A false positive here is not harmless. It trains a reader to resync the expected
+                 * list without looking, which is exactly how a REAL new caller would later slip
+                 * through. Narrowing the detector to code makes the assertion mean what its own
+                 * message says.
+                 *
+                 * THE SAME TECHNIQUE IS ALREADY USED IN THIS REPOSITORY for the same reason --
+                 * `DeliveryBoyScopeTest.php:508` and `tests/Support/Commerce/OrderWriteCensus.php:504`
+                 * both drop `T_COMMENT` / `T_DOC_COMMENT` before matching, and the CI scripts strip
+                 * XML comments before grepping `phpunit.xml` because "a commented-out override
+                 * satisfies a naive grep while doing nothing".
+                 *
+                 * THIS DOES NOT WEAKEN THE RATCHET. A real call site is code and survives the
+                 * strip; only prose is removed. A caller that tried to hide inside a comment would
+                 * not execute.
+                 */
+                $source = $this->sourceWithoutComments($file);
 
                 if (str_contains($source, $method . '(')) {
                     $callers[] = str_replace(base_path() . '/', '', $file);

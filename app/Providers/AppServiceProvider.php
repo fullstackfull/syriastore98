@@ -7,8 +7,15 @@ use App\Classes\Module;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\File;
 use App\Listeners\EnforceLotteryTicketPrice;
+use App\Listeners\NormaliseRewardRedemptionFlag;
+use App\Listeners\RecordLoyaltyPointAttribution;
+use App\Models\Customer;
 use App\Models\Order;
+use App\Models\Product;
+use App\Models\ProductImage;
+use App\Observers\CustomerLoyaltyPointObserver;
 use App\Observers\OrderObserver;
+use App\Observers\ProductImageVariantObserver;
 
 
 class AppServiceProvider extends ServiceProvider
@@ -18,6 +25,87 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        /*
+         * PHASE 03 M4-5. `scoped`, NOT `singleton`: this holds an unpublished draft, and a
+         * singleton survives between requests in a worker that keeps the application alive
+         * (Octane, queue workers). A draft leaking into an anonymous shopper's request is the one
+         * failure the preview slice exists to prevent, and shared state is how it would happen.
+         */
+        $this->app->scoped(\App\Support\Theme\ThemePreviewContext::class);
+
+        /*
+         * `P01-D2`. `scoped` FOR THE SAME REASON AS THE LINE ABOVE, and here it is a money control.
+         *
+         * This carries the durable gateway-return claim from `GuardsGatewayReturn` (which must take
+         * it BEFORE the order exists) to `OrderObserver::created()` (which can only bind it AFTER).
+         * A `singleton` survives between requests in a worker that keeps the application alive, so
+         * one shopper's capture could be bound to the NEXT shopper's order -- a cross-customer
+         * financial record, which is worse than the replay the claim exists to refuse. `scoped` is
+         * discarded per request, and `PendingGatewayClaim::take()` is single-use on top of that.
+         */
+        $this->app->scoped(\App\Support\Commerce\PendingGatewayClaim::class);
+
+        // P1-SEC-77. `decrypt()` is `unserialize()` with no class restriction, APP_KEY is in git history, and over a hundred call sites hand it a value from the
+        // request: an object-injection door at every one. The framework registers its encrypter before any app provider, so this EXTENDS that singleton (the key,
+        // the cipher and the previous keys come from it) with one whose `decrypt()` hands PHP nothing but plain data and refuses the rest as a tampered payload.
+        // See ObjectFreeEncrypter for what the application encrypts (ids and arrays of scalars) and why nothing legitimate can notice.
+        $this->app->extend('encrypter', function (\Illuminate\Encryption\Encrypter $encrypter, $app) {
+            return (new \App\Support\Security\ObjectFreeEncrypter($encrypter->getKey(), $app['config']['app.cipher']))
+                ->previousKeys($encrypter->getPreviousKeys());
+        });
+
+        // P1-SEC-75. The Helpdesk module's ticket list builds the name, subject, creator, category and status cells as raw markup (`rawColumns`) from text a merchant typed. The
+        // controller injects the module's class, so binding the subclass that escapes those cells over it is what changes what the operator's browser is handed. Bound by NAME:
+        // nothing here loads either class, so this costs nothing while the module is off.
+        $this->app->bind(\Workdo\Helpdesk\DataTables\HelpdeskData::class, \App\DataTables\SafeHelpdeskData::class);
+        // ... and the module's category and status lists, whose colour swatch writes a stored value into a `style` attribute of a raw column (the operator's pages)
+        $this->app->bind(\Workdo\Helpdesk\DataTables\HelpdeskCategoryData::class, \App\DataTables\SafeHelpdeskCategoryData::class);
+        $this->app->bind(\Workdo\Helpdesk\DataTables\HelpdeskStatusData::class, \App\DataTables\SafeHelpdeskStatusData::class);
+
+        // P1-SEC-69. The Campaigns module's list applies its tenant predicate only when `users.type` is the literal 'admin' -- a merchant OWNER's type -- so a merchant's STAFF were served
+        // every tenant's campaigns, and the expiry loop at the end of that same query wrote to every row it returned. Measured by driving the route with the module loaded. Bound by NAME for
+        // the same reason as the three above: nothing here loads either class, so this costs nothing while the module is off.
+        $this->app->bind(\Workdo\Campaigns\DataTables\AllCampaignsData::class, \App\DataTables\TenantScopedCampaignsData::class);
+
+        /*
+         * GAP-138 / P04-P5-04. Three VENDORED payment services ask Tap to POST the Benefit charge --
+         * amount, currency, the payer's name and email, and the charge id the return paths treat as
+         * proof of payment -- to `https://webhook.site/fd8b0712-...`, a public bin whose URL is
+         * committed in this repository and in its git history. The two first-party copies were
+         * removed under P4-F046; these are the remainder, and `packages/workdo/` must not be edited.
+         *
+         * All three controllers take their payment service by CONSTRUCTOR INJECTION, so binding a
+         * host subclass over the vendored name is what the controller is handed. Each subclass
+         * overrides the public `process()`, takes the `Benefit` branch itself with `post.url` set to
+         * `''`, and delegates every other gateway to `parent::process()`. `processBenefit()` is
+         * private in all three, so it cannot be overridden directly.
+         *
+         * `''` removes the bin WITHOUT choosing a destination -- that is the OPEN owner escalation
+         * P1-SEC-55 and `ModuleBenefitCallback` deliberately does not pre-empt it.
+         *
+         * Bound BY NAME from one list, for the same reason as the four above: `::class` on an
+         * imported name is a compile-time string, so nothing here loads either class and this costs
+         * nothing while the modules are switched off.
+         */
+        foreach (\App\Support\Modules\ModuleBenefitCallback::OVERRIDES as $vendored => $hostOverride) {
+            $this->app->bind($vendored, $hostOverride);
+        }
+
+        /*
+         * J43. `Milon\Barcode\DNS1D::getBarcodeHTML()` interpolates its `$color` argument into
+         * `style="background-color:…"` with no escaping, and `ProductBarCode` hands it the stored
+         * `barcode_color` setting at two sites: the STOREFRONT CART (via
+         * `front_end/hooks/cart_table_body.blade.php`, read by anonymous shoppers) and the
+         * merchant's own barcode list (a `rawColumns` cell). Neither is editable -- the view and the
+         * DataTable are both vendored and the markup is built in the package -- so this replaces the
+         * package's own `'DNS1D'` singleton with the subclass that judges the colour where the
+         * markup is built. Package providers register before app providers, which is what makes this
+         * the binding that wins (the same mechanism as `larabug` and `shetabit-visitor` below).
+         */
+        $this->app->singleton('DNS1D', function () {
+            return new \App\Support\Html\SanitisedBarcode();
+        });
+
         $this->app->singleton('module', function ($app) {
             return new Module();
         });
@@ -36,6 +124,20 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton('shetabit-visitor', function () {
             return new \App\Services\SanitisedVisitor(app(\Illuminate\Http\Request::class), config('visitor'));
         });
+
+        /*
+         | MKT-005 -- the note that tells the loyalty ledger WHY a balance moved.
+         |
+         | A SINGLETON, which is the whole point: `RecordLoyaltyPointAttribution` writes the note and
+         | `CustomerLoyaltyPointObserver` claims it a moment later in the same request, so they must
+         | be handed the same instance. Resolved without a binding, the container builds a fresh one
+         | per `app()` call and every note would be lost -- a failure that shows up as ledger rows
+         | correctly recording the movement and silently never naming its order.
+         |
+         | Bound rather than made static so it does not outlive the request: a static would persist
+         | across tests in one process and across queued jobs in one worker.
+         */
+        $this->app->singleton(\App\Support\Loyalty\LoyaltyAttribution::class);
        
     }
 
@@ -45,6 +147,73 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Order::observe(OrderObserver::class);
+
+        /*
+         | GAP-274 -- RESPONSIVE/WEBP VARIANTS ARE GENERATED WHERE THE PATH IS PERSISTED.
+         |
+         | Registered here rather than in the models' own `booted()` for two reasons. The generation
+         | point is one decision and it reads as one decision in one place; and `app/Models/Product.php`
+         | is named by `ResidualTenancyExposureTest`'s raw-query inventory at a FILE:LINE (CLAUDE.md
+         | §6b), so adding lines inside its `booted()` would move an unrelated inventory row for a
+         | change that has nothing to do with it.
+         |
+         | NOT in `app/Listeners`: event discovery is on and registers everything there with a typed
+         | `handle()` automatically, under a `Class@handle` key, which CLAUDE.md records as a source of
+         | double registration and of tests that cannot see what is registered.
+         |
+         | See App\Observers\ProductImageVariantObserver for what was rejected (on-demand resizing,
+         | and hooking the four uploader functions) and why the model is the right hook.
+         */
+        Product::observe(ProductImageVariantObserver::class);
+        ProductImage::observe(ProductImageVariantObserver::class);
+
+        /*
+         | CUST-003 / GAP-190 / J38 -- THE ARABIC FOLD OF A PRODUCT NAME IS STORED WHERE THE NAME IS.
+         |
+         | `products.name` is assigned at fifteen sites in seven files and SIX of those sites are
+         | inside `packages/workdo/`, which must not be edited -- the auction module, the digital
+         | product module and the ImportExport CSV importer, which mass-assigns the name straight
+         | from a spreadsheet cell. So "hook every writer" is not available as stated, and keying on
+         | the DATA covers all fifteen plus the next writer somebody adds.
+         |
+         | Here rather than in `Product::booted()` for the reason the block above gives:
+         | `app/Models/Product.php` is named by `ResidualTenancyExposureTest`'s raw-query inventory
+         | at a FILE:LINE (CLAUDE.md §6b).
+         |
+         | See App\Observers\ProductNameIndexObserver for the census, and for why a `saving` hook
+         | that fills a NULL fold must not turn a no-op save into an `updated_at` bump.
+         */
+        Product::observe(\App\Observers\ProductNameIndexObserver::class);
+
+        /*
+         | ANA — A STOREFRONT VISIT NOW SAYS WHICH STORE IT WAS. Measured 2026-11-20: it said nobody's.
+         |
+         | `ActiveTheme` logs every themed page view with `visitor()->visit($store)`, but the vendored
+         | package records the subject only when the model it is handed has a `visitLogs()` method
+         | (`Shetabit\Visitor\Visitor::visit()`, the `method_exists` branch). `App\Models\Store` has
+         | neither that method nor the package's `Visitable` trait, so the call fell through to
+         | `Visit::create($data)` and the `$store` argument was DISCARDED — the row carried no
+         | `visitable_*` and no `store_id`.
+         |
+         | Nine first-party queries filter those rows by `store_id`: `Api\DashboardController`'s visitor
+         | and unique-visitor counts (twice each), `ThemeAnalyticController`'s urls, device, browser,
+         | platform, count and unique IPs, and `HomeController`'s `whereNotNull('store_id')`. Each read
+         | nothing for every store and reported **0 visitors** instead of failing — the "fallback that
+         | never fires" shape P5-10 recorded.
+         |
+         | Filling the column as the row is created is ONE write, needs no vendored edit and no migration
+         | (the column has existed since 2024-01-26). `SanitisedVisitor` supplies the attribution: the
+         | store the caller named, else `getRouteStoreId()`. `store_id` is absent from the package model's
+         | `$fillable`, which is why this is a direct assignment and not mass assignment. A console run, a
+         | queue job or an unknown slug resolves null and the row honestly names no store. Attribution is
+         | by this COLUMN, not by the package's morph, because the column is what every reader filters on.
+         | Pinned by tests/Feature/Analytics/StorefrontVisitAttributionTest.
+         */
+        \Shetabit\Visitor\Models\Visit::creating(static function (\Shetabit\Visitor\Models\Visit $visit): void {
+            if ($visit->store_id === null) {
+                $visit->store_id = \App\Services\SanitisedVisitor::attributedStoreId();
+            }
+        });
 
         /*
          * P1-INV-21 / #68 item 1 -- the lottery ticket's recorded price comes from a client-posted
@@ -59,6 +228,72 @@ class AppServiceProvider extends ServiceProvider
          * suppress the `creating` event, and why it rewrites the amount and nothing else.
          */
         Event::listen(EnforceLotteryTicketPrice::EVENT, EnforceLotteryTicketPrice::class);
+
+        /*
+         * D7 -- the vendored `AddRewardClubPointLis:38` mis-binds `??` against `==`/`&&`, so its
+         * guard collapses to the TRUTHINESS of the posted `club_point_is_active`. `'off'` is
+         * truthy, and `'off'` is exactly what the shipped checkout form posts on every order, so
+         * the redemption branch runs and REPLACES `customers.total_club_point` with just that
+         * order's earned points. This listener reduces the flag to `'on'`-or-absent and touches
+         * nothing else.
+         *
+         * THE ORDERING IS THE POINT: this runs during the host's own `boot()`, while module
+         * providers are brought in from `app->booted()` — strictly later. The event object is
+         * passed by handle, so the array rewritten here is the array the vendored listener then
+         * reads. MEASURED, not assumed: a probe listener registered from `app->booted()`, exactly
+         * as a module provider arrives, observed the flag as ABSENT.
+         *
+         * THIS LINE IS BELT-AND-BRACES, NOT THE ONLY REGISTRATION, and saying so here matters
+         * because a mutation that deletes it does NOT break the behaviour. Laravel 11's
+         * `Application::configure()` calls `->withEvents()` unconditionally, and the framework
+         * EventServiceProvider it registers has discovery ON over `app/Listeners` — so the class
+         * is auto-registered by its `handle()` signature as well. It is kept explicit anyway,
+         * because `App\Providers\EventServiceProvider::shouldDiscoverEvents()` returns FALSE and
+         * would lead a reader to conclude discovery is off. The handler is idempotent and a test
+         * pins that, so running twice is harmless. Full mechanism in the listener's docblock.
+         */
+        Event::listen(NormaliseRewardRedemptionFlag::EVENT, NormaliseRewardRedemptionFlag::class);
+
+        /*
+         | MKT-005 / P05-11 -- «سجل حركات», THE LOYALTY POINT TRANSACTION LOG.
+         |
+         | THE OBSERVER IS THE CHOKEPOINT. The vendored `AddRewardClubPointLis` moves
+         | `customers.total_club_point` with an assignment and `$customer->save()` -- an ordinary
+         | Eloquent save, measured by reading the module -- and it is the only writer of that column
+         | anywhere in this tree. So an observer sees the REAL before and after and re-derives none of
+         | the module's arithmetic, which is what keeps this from becoming the "second copy of a
+         | decision the host already makes elsewhere" that the project skill forbids. A listener on
+         | `AddRewardClubPoint` could not do it: module providers are brought in from `app->booted()`,
+         | so every first-party listener runs strictly EARLIER than the write (the ordering measured
+         | in `NormaliseRewardRedemptionFlag`'s docblock).
+         |
+         | IT CHANGES NO BALANCE. The only write in this slice is an INSERT into
+         | `loyalty_point_transactions`; a store without the vendored module has no such column, so
+         | `LoyaltyBalance::available()` is false and the observer returns on its first line, leaving
+         | today's behaviour exactly as it is.
+         |
+         | THE LISTENER ONLY ANNOTATES. It names the order about to cause the movement and touches
+         | `$event` not at all, so unlike the normaliser above it changes nothing any later listener
+         | reads. Registered explicitly here AND discovered out of `app/Listeners` -- discovery is on
+         | whatever `EventServiceProvider::shouldDiscoverEvents()` returns -- so
+         | `LoyaltyAttribution::attribute()` is idempotent and a test pins that.
+         */
+        Customer::observe(CustomerLoyaltyPointObserver::class);
+        Event::listen(RecordLoyaltyPointAttribution::EVENT, RecordLoyaltyPointAttribution::class);
+
+        /*
+         * P06-EVENT-DUP -- every provider extending Laravel's base `EventServiceProvider` registers
+         * `Registered -> SendEmailVerificationNotification` AGAIN, because that base's guard
+         * inspects its OWN `$listen` rather than the application's listener list. MEASURED at four
+         * identical listeners here and four `VerifyEmail` notifications per event; the figure is
+         * `1 + (booted base-extending providers)`, and all 70 module providers under
+         * `packages/workdo/` qualify.
+         *
+         * Queued rather than run, and nested rather than plain, because `PackageServiceProvider`
+         * loads database-enabled modules from its own `$app->booted()` callback -- which is queued
+         * AFTER this provider's. The measurement and the mechanism are in the class docblock.
+         */
+        \App\Support\Events\NormaliseDuplicateEventListeners::queue($this->app);
 
         $cachePath = storage_path('framework/cache/data');
 

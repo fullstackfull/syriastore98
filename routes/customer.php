@@ -45,8 +45,40 @@ use App\Http\Controllers\CartController;
 use App\Http\Controllers\BlogController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\SettingController;
+use App\Http\Controllers\Marketing\UnsubscribeController;
+use App\Http\Controllers\Marketing\CommunicationPreferencesController;
 
 Route::middleware([ActiveTheme::class, 'themelanguage'])->group(function () {
+
+    /*
+     * D8-3a — THE UNSUBSCRIBE LINK. GAP-200 / MKT-008.
+     *
+     * THE GET ONLY CONFIRMS; THE POST WITHDRAWS. A token is reusable by design -- an unsubscribe link
+     * that stops working is a failure to honour an unsubscribe -- so a mail scanner or link prefetcher
+     * following an OLD link's GET would otherwise withdraw an opt-in the person has since given again.
+     * UnsubscribeTokens' own docblock requires this split, and UnsubscribePageTest asserts it.
+     *
+     * `{storeSlug}` IS REQUIRED HERE, unlike its optional neighbours below: the token is scoped to one
+     * store and the service takes that store as a REQUIRED argument, so this page must be served under a
+     * named store rather than whichever one `getStore(null)` would happen to resolve.
+     *
+     * THROTTLED, because every recipient holds a working link and every redemption appends a row to a
+     * table nothing may prune. Declared first in this group so no later pattern can shadow them; both
+     * carry the literal `unsubscribe` segment, so they shadow nothing themselves.
+     *
+     * THE TWO HALVES USE DIFFERENT LIMITERS, and that is a fix rather than tidiness (review finding
+     * F5c). They shared one `throttle:30,1`, which keys on the IP -- so a mail scanner prefetching GETs
+     * from a provider's egress address could exhaust the budget and the recipient's own POST would come
+     * back 429, meaning the withdrawal WAS NEVER RECORDED. The GET is a cheap read and stays per-IP,
+     * which is what bounds enumeration; the POST is keyed on the token (`unsubscribe-redeem` in
+     * RouteServiceProvider), so nobody else's traffic can spend a recipient's budget.
+     */
+    Route::get('{storeSlug}/unsubscribe/{token}', [UnsubscribeController::class, 'show'])
+        ->middleware('throttle:30,1')
+        ->name('marketing.unsubscribe.show');
+    Route::post('{storeSlug}/unsubscribe/{token}', [UnsubscribeController::class, 'redeem'])
+        ->middleware('throttle:unsubscribe-redeem')
+        ->name('marketing.unsubscribe.redeem');
 
     Route::get('{storeSlug?}/product-list', [HomeController::class, 'product_page'])->name('page.product-list');
     Route::get('{storeSlug?}/product-filter', [HomeController::class, 'product_page_filter'])->name('product.page.filter');
@@ -158,7 +190,38 @@ Route::post(
 
     Route::post('{storeSlug?}/product_cart', [CartController::class, 'product_cartlist'])->name('product.cart');
     Route::post('{storeSlug?}/change-cart', [CartController::class, 'change_cart'])->name('change.cart');
-    Route::post('{storeSlug?}/place-order', [OrderController::class, 'place_order'])->name('place.order');
+    // GAP-267. `Route::post('{storeSlug?}/place-order', [OrderController::class, 'place_order'])
+    //            ->name('place.order');` WAS HERE AND IS DELETED.
+    //
+    // `OrderController` has no `place_order` -- the only one under app/Http/Controllers is
+    // `Api\ApiController::place_order` -- so every POST reaching this was an HTTP 500 rather than
+    // a checkout. `route:cache` does not catch that: Laravel resolves the METHOD lazily at
+    // dispatch, so only a missing CLASS fails at cache time.
+    //
+    // DELETED RATHER THAN REPOINTED, which was the open half of the register's row:
+    //
+    //   1. Nothing calls it. `place.order` is referenced nowhere outside this declaration --
+    //      measured across app/, resources/, routes/, packages/, themes/, config/, database/,
+    //      bootstrap/, .github/ AND tests/; the suite was missing from the first pass of that
+    //      census and three pre-existing test files did still name this route. And the
+    //      shipped checkout posts to `payment.process`
+    //      (resources/views/front_end/common/checkout/checkout_form.blade.php).
+    //   2. `Api\ApiController::place_order` answers through `ApiResponser` -- its first branch is
+    //      `return $this->error([...])`, JSON with HTTP 200 -- which a browser form POST cannot use.
+    //   3. It would lose the authentication that handler has always had. MEASURED:
+    //          POST api/{slug}/place-order    [api, custom.auth, APILog]
+    //          POST {storeSlug?}/place-order  [web, web, ActiveTheme, themelanguage]
+    //      The handler resolves its subject with `resolveStoreCustomer($store)` and refuses on
+    //      null, so it depends on a principal `custom.auth` logs into the `customers` guard --
+    //      which nothing on this route establishes. This is the `auth('customers')`-fallback
+    //      family that produced 31 measured defects; it is the last one to extend to a new
+    //      unauthenticated surface for no caller.
+    //   4. A second order-creation path is a second place for stock, pricing and payment to
+    //      diverge from the one that works.
+    //
+    // The API endpoints `api/{slug}/place-order` and `...-guest` are UNTOUCHED -- both point at the
+    // method that exists and both are in the Flutter contract.
+    // Pinned in all directions by tests/Unit/Routing/WebPlaceOrderRouteWithdrawnTest.
     Route::post('{storeSlug?}/get-shipping-data', [CartController::class, 'get_shipping_data'])->name('get.shipping.data');
     Route::post('{storeSlug?}/shipping-method', [CartController::class, 'get_shipping_method'])->name('shipping.method');
     Route::any('{storeSlug?}/cart-list-sidebar', [CartController::class, 'cart_list_sidebar'])->name('cart.list.sidebar');
@@ -179,7 +242,19 @@ Route::post(
     Route::post('{storeSlug?}/wish-list-count', [WishlistController::class, 'wishlistCount'])->name('wish.list.count');
     Route::post('{storeSlug?}/wish-list', [WishlistController::class, 'wishlist'])->name('wish.list');
 
-    Route::any('{storeSlug?}/process-order', [PaymentController::class, 'processOrder'])->name('payment.process');
+    /*
+     * SAAS-004. THE SHIPPED CHECKOUT'S ONLY SUBMISSION, so this is where "no new selling after the
+     * grace period" belongs. `front_end/common/checkout/checkout_form.blade.php` builds
+     * `['payment.process', $store->slug]`; `GAP-267` records the old `{storeSlug?}/place-order` web
+     * route pointing at a method that does not exist and being withdrawn, so there is no second
+     * web door. The guard is INERT until `config('saas.grace_period_days')` is set -- see
+     * `config/saas.php` for the owner's one-line question -- and the preserved surfaces
+     * (`track-order`, `support-ticket`, the cart) carry it on none of their declarations, asserted
+     * in both directions by `tests/Feature/Saas/LapsedSubscriptionSellingGuardTest.php`.
+     */
+    Route::any('{storeSlug?}/process-order', [PaymentController::class, 'processOrder'])
+        ->middleware(\App\Http\Middleware\LapsedSubscriptionSellingGuard::class)
+        ->name('payment.process');
     Route::post('{storeSlug?}/get-massage', [PaymentController::class, 'getWhatsappUrl'])->middleware('throttle:storefront-relay')->name('get.whatsappurl');
     Route::post('{storeSlug?}/telegram', [PaymentController::class, 'whatsapp'])->name('user.telegram');
     Route::post('{storeSlug?}/whatsapp', [PaymentController::class, 'whatsapp'])->name('user.whatsapp');
@@ -205,7 +280,11 @@ Route::post(
     Route::post('{storeSlug?}/product-question', [ProductQuestionController::class, 'product_question'])->name('product_question');
 
     Route::middleware(['auth:customers'])->group(function () {
-        Route::resource('{storeSlug?}/my-account', AccountProfileController::class);
+        // GAP-268. MEASURED: AccountProfileController defines index, create and store, plus the
+        // 48 named account handlers declared in the group below. show / edit / update / destroy
+        // were each an HTTP 500 for a signed-in shopper.
+        Route::resource('{storeSlug?}/my-account', AccountProfileController::class)
+            ->only(['index', 'create', 'store']);
     });
 
     // ====================================================================
@@ -328,6 +407,30 @@ Route::post(
     Route::get('{storeSlug?}/support-ticket', [AccountProfileController::class, 'support_ticket'])->name('support.ticket');
 
     Route::middleware([\App\Http\Middleware\EnsureCustomerAuthenticated::class])->group(function () {
+        /*
+         * D8-3b — THE OPT-IN. GAP-200 / MKT-008.
+         *
+         * BEHIND THE CUSTOMER SESSION, because this is the only surface allowed to record a GRANT and a
+         * grant needs the person to prove who they are. The unsubscribe token cannot be reused for it:
+         * that token can only WITHDRAW the one contact it was issued for, and cannot grant.
+         *
+         * The store and the addresses come from the signed-in customer's own row, never from the request
+         * or from the slug. The slug decides nothing server-side; it is on the URL so the shopper stays
+         * inside the store they were browsing.
+         *
+         * IT IS REQUIRED, NOT OPTIONAL, and that is a fix rather than a preference. With `{storeSlug?}`
+         * the bare `/communication-preferences` was a valid URL -- and the one `route()` generated with no
+         * arguments. For that shape `EnsureCustomerAuthenticated` has no slug to build a customer-login
+         * URL from, so it sent a signed-out shopper to `route('customer.login')` without a slug, i.e.
+         * `/login` -- which `routes/auth.php` claims first and is the MERCHANT login. That is precisely the
+         * mistake that middleware's docblock says it exists to prevent. Found by the D8-3 tenant-authz
+         * review (F3) and pinned by CommunicationPreferencesTest.
+         */
+        Route::get('{storeSlug}/communication-preferences', [CommunicationPreferencesController::class, 'show'])
+            ->name('marketing.preferences.show');
+        Route::post('{storeSlug}/communication-preferences', [CommunicationPreferencesController::class, 'update'])
+            ->name('marketing.preferences.update');
+
         Route::get('{storeSlug?}/adress-form/{id?}', [AccountProfileController::class, 'addressForm'])->name('address-form');
         Route::post('{storeSlug?}/save-address', [AccountProfileController::class, 'saveAddress'])->name('save-address');
         Route::post('{storeSlug?}/add-address', [AccountProfileController::class, 'add_address'])->name('add.address');

@@ -140,24 +140,122 @@ class TranslationFileIntegrityTest extends TestCase
         $orphans = array_diff(array_keys($ar), array_keys($en));
 
         /*
-         * A COUNT, NOT ZERO. This file inherits 31 such keys from the vendored platform and from
-         * before Phase 02 -- they are not this phase's to delete, and asserting zero would mean
-         * either a sweep nobody authorised or an immediately-skipped test. The number is pinned
-         * so a NEW one fails: adding an Arabic key without its English sibling raises it.
+         * NOW ZERO, AND THE CLEANUP WAS AN ADDITION RATHER THAN A SWEEP. This read 31 and said
+         * those keys were "not this phase's to delete", because asserting zero would have meant
+         * "either a sweep nobody authorised or an immediately-skipped test". That reasoning was
+         * right about DELETING and wrong about the only other option: en.json's value for these
+         * keys is the key itself, so adding the English sibling is non-destructive, changes what
+         * `__()` returns for nobody, and discharges the orphan rather than hiding it.
          *
-         * 31 IS MEASURED, not chosen. (A first draft of this file asserted 97, which was a
-         * number nobody had counted -- it passed, and would have gone on passing while 66 new
-         * orphans accumulated underneath it. A ratchet set above the real value is not a
-         * ratchet.) If a legitimate cleanup lowers it, lower the expectation in the commit that
-         * does the cleanup.
+         * 2026-11-26: the count had risen 31 -> 76 when ten workstream branches merged, and all
+         * 76 were MEASURED LIVE before any of them was touched -- every one is reached from a
+         * view, a config array, a class constant or a metric map. The integrator's first two
+         * censuses both said otherwise and both were too narrow: a literal `__('x')` grep called
+         * 18 of them dead (they are reached through variables, e.g. `config/operator_approvals.php`
+         * and `WalletEntitlementFigure`), and a whole-string grep still called 3 dead (those are
+         * LINE-WRAPPED in their Blade and PHP sources). CLAUDE.md's census rule, twice, on one
+         * question.
+         *
+         * So the expectation is 0 and the previous 31 are discharged too, following this file's
+         * own standing instruction: "If a legitimate cleanup lowers it, lower the expectation in
+         * the commit that does the cleanup." An earlier draft asserted 97 -- a number nobody had
+         * counted, which would have passed while 66 orphans accumulated. A ratchet above the real
+         * value is not a ratchet, and 0 is now the real value.
          */
-        $this->assertLessThanOrEqual(31, count($orphans), sprintf(
-            "ar.json now declares %d key(s) that en.json does not (was 31).\n"
+        $this->assertLessThanOrEqual(0, count($orphans), sprintf(
+            "ar.json now declares %d key(s) that en.json does not (expected 0).\n"
             . "New ones: a string was translated into Arabic without an English entry, or was "
             . 'renamed on the English side and left behind here. First few: %s',
             count($orphans),
             implode(' | ', array_slice($orphans, 0, 10))
         ));
+    }
+
+    /**
+     * P4-1 — AN ARABIC VALUE MUST CARRY EVERY PLACEHOLDER ITS ENGLISH KEY DECLARES.
+     *
+     * Laravel substitutes placeholders in the TRANSLATED line, not in the key. So a translation
+     * that drops `:product` is not "the same sentence without a name" -- the name is never
+     * substituted at all, and whatever the caller passed is lost.
+     *
+     * MEASURED, not reasoned. Rendering `__(':product added successfully.', ['product' => 'X'])`
+     * under each locale gave:
+     *
+     *     en   X added successfully.
+     *     ar   :تم إضافة المنتج بنجاح
+     *
+     * -- so every Arabic shopper who added anything to a basket was told that "the product" had
+     * been added, with a stray leading colon where the name should have been, on the single most
+     * frequent confirmation in the storefront. Two pagination strings had the same shape
+     * (`Change :page Page Order`, `Go to page :page`, both rendering the word "page" in place of
+     * the number). All three are fixed; this test is what stops a fourth.
+     *
+     * ONE DECLARED EXCEPTION, by name and with its reason -- a count would hide which. The footer
+     * key `© 2025, eCommerce Theme Powered by:workdo.io` has no space after `by`, so `:workdo`
+     * READS as a placeholder to this scan and to Laravel, but no caller ever passes a `workdo`
+     * replacement: English renders the literal text and the Arabic value spells `by: workdo.io`
+     * with the space. Both are correct as they stand; it is vendored boilerplate, not a defect.
+     */
+    public function test_every_arabic_value_carries_the_placeholders_its_key_declares(): void
+    {
+        $ar = json_decode((string) file_get_contents($this->path('resources/lang/ar.json')), true);
+
+        $this->assertIsArray($ar);
+
+        $allowed = ['© 2025, eCommerce Theme Powered by:workdo.io'];
+        $dropped = [];
+
+        foreach ($ar as $key => $value) {
+            if (in_array($key, $allowed, true)) {
+                continue;
+            }
+
+            preg_match_all('/:([a-zA-Z_][a-zA-Z0-9_]*)/', (string) $key, $inKey);
+
+            if ($inKey[1] === []) {
+                continue;
+            }
+
+            preg_match_all('/:([a-zA-Z_][a-zA-Z0-9_]*)/', (string) $value, $inValue);
+
+            $missing = array_diff(array_unique($inKey[1]), array_unique($inValue[1]));
+
+            if ($missing !== []) {
+                $dropped[] = ':' . implode(', :', $missing) . '  in  "' . $key . '"  ->  "' . $value . '"';
+            }
+        }
+
+        $this->assertSame([], $dropped, sprintf(
+            "%d Arabic value(s) drop a placeholder their English key declares, so the value the "
+            . "caller passes is never substituted and the Arabic reader loses it:\n%s",
+            count($dropped),
+            implode("\n", $dropped)
+        ));
+    }
+
+    /**
+     * The scan above must actually be looking at the Arabic file and at placeholders.
+     *
+     * Its assertion is `assertSame([], ...)`, which an empty read satisfies just as well as a
+     * clean file -- the same way the double-dot scan below needed its own premise test.
+     */
+    public function test_the_placeholder_scan_reads_the_arabic_file(): void
+    {
+        $ar = json_decode((string) file_get_contents($this->path('resources/lang/ar.json')), true);
+
+        $this->assertIsArray($ar);
+        $this->assertGreaterThan(4000, count($ar), 'The Arabic file read far smaller than it is.');
+
+        $withPlaceholders = 0;
+
+        foreach (array_keys($ar) as $key) {
+            if (preg_match('/:[a-zA-Z_]/', (string) $key) === 1) {
+                $withPlaceholders++;
+            }
+        }
+
+        $this->assertGreaterThan(50, $withPlaceholders,
+            'Almost no key was seen to declare a placeholder, so the scan above had nothing to check.');
     }
 
     /**

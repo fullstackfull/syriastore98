@@ -1,0 +1,29 @@
+{
+  "capture": "product_attributes__light-en.png",
+  "capturedAt": "2026-12-01T01:44:53.922Z",
+  "claimed": {
+    "surface": "/product-attributes",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/product-attributes",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Attributes",
+    "h1": "Attributes",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 168,
+    "contentInnerTextLen": 171,
+    "contentHead": "10 25 50 100 Entries Per Page Name Slug Terms Action Colour colour NaturalIndigoConfigure terms Size size SMLM/LConfigure terms Showing 1 to 2 of 2 entries Prev",
+    "dataSsTheme": null,
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style.css",
+    "debugbarRoots": 0,
+    "contentSha256": "a699f34c7ce89a390a4e36e2a14e2f84"
+  }
+}

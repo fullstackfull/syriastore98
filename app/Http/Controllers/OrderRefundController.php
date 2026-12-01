@@ -45,7 +45,30 @@ class OrderRefundController extends Controller
             return false;
         }
 
-        if ($user->type === \App\Policies\UserPolicy::PLATFORM_ADMIN) {
+        /*
+         * THE AUTHORIZATION REVIEW OF `wk/money`, FIX 2 (2026-11-30) -- A RAW `===` ON
+         * `users.type` LOCKED THE OPERATOR OUT OF ALL SIX REFUND DOORS.
+         *
+         * This read `$user->type === UserPolicy::PLATFORM_ADMIN`. `UserPolicy::isOperator()`
+         * normalises with `strtolower(rtrim($type, ' '))` -- rtrim of SPACE only, matching MySQL's
+         * PAD SPACE -- and `StoreScope::isSuperAdmin()` with `strtolower(trim())`. `UserPolicy`'s
+         * own note records the trap and three sibling methods corrected for it: MySQL's
+         * `utf8mb4_unicode_ci` treats `'Super Admin'` and `'super admin '` as EQUAL to that
+         * literal while PHP's `===` does not.
+         *
+         * THE FAILURE DIRECTION IS REFUSAL, NOT ADMISSION, and that is the whole finding. An
+         * operator row spelled `'Super Admin'` failed this literal, then failed
+         * `isAbleTo('Manage Order Refund Request')` -- Laratrust's `permissions_as_gates` is false
+         * and there is NO super-admin bypass -- and was refused `index()`, `show()` and all five
+         * mutators. Meanwhile `StoreScope` DOES recognise that row and gives it unscoped reads. So
+         * the operator could see every store's refunds and action none of them: exactly P4-F089,
+         * which this method was written to fix, surviving in the spelling.
+         *
+         * A LOOSENING, AND ONLY FOR THE OPERATOR. It admits a row the database already treats as
+         * the platform admin and nobody else; the permission limb is untouched. THE ORDERING IS
+         * UNCHANGED and must stay operator-first, because `isAbleTo()` alone refuses the operator.
+         */
+        if (\App\Policies\UserPolicy::isOperator($user)) {
             return true;
         }
 
@@ -97,6 +120,103 @@ class OrderRefundController extends Controller
     protected function refundDenied(string $message, int $status)
     {
         return response()->json(['message' => __($message)], $status);
+    }
+
+    /**
+     * WHO DID THIS. GAP-140 / P4-F086's sibling, P4-F087.
+     *
+     * WHAT WAS MISSING. Measured at HEAD: the only actor identifier anywhere in this controller
+     * was `user_id` on the SETTINGS row written by `updateStatus()`. None of the mutators recorded
+     * who accepted a return, who rejected one (which rewrites the order's `final_price`,
+     * `product_price` and `product_json`), who put the goods back on the shelf, or who marked the
+     * money paid out. A merchant with several staff could not answer "who approved this refund",
+     * and neither could the platform operator after the fact.
+     *
+     * `AuditLog::record()` IS THE MECHANISM THIS APPLICATION ALREADY USES for exactly this -- 18
+     * call sites before this change, across the finance, plan, store, user and theme writers -- so
+     * no column, no table and no migration is added. It reads the `web` guard EXPLICITLY (a
+     * `Customer` or a `DeliveryBoy` on the default guard writes `null` rather than a foreign id),
+     * and `AuditAttribution::storeFor()` files the row under the SUBJECT's own `store_id`, which
+     * is what keeps an operator's action out of the fabricated store 1 that `getCurrentStore()`
+     * hands them.
+     *
+     * CALLED AFTER THE WRITE HAS COMMITTED, NEVER BEFORE, AND NEVER ON A REFUSAL. A row claiming
+     * an action that did not happen is worse than no row -- the same reasoning
+     * `markRefundedLinesRestored()` records for the stock marker -- and it is asserted from both
+     * sides by `RefundPolicyEnforcementTest::test_a_refused_mutation_records_no_actor_row`.
+     *
+     * OUTSIDE the mutation's own transaction, also deliberately: an audit insert that failed would
+     * otherwise roll back the refund it describes, which would turn a recording gap into a
+     * financial one. The trade is the opposite residual -- a committed refund whose audit row
+     * failed to write -- and that is the safe direction for this pair.
+     *
+     * AND THEREFORE GUARDED, WHICH IS THE ONE PLACE THIS DIFFERS FROM THE 18 EXISTING CALL SITES.
+     * Each of those records a write it is PART of: a throw there refuses the write, which is
+     * correct. This one runs after the commit, so an unguarded throw would answer HTTP 500 with the
+     * refund, the stock movement or the payout ALREADY STANDING -- the half-written state
+     * CLAUDE.md records as the shape of a real defect (a 500 after a commit is not a refusal).
+     * That is not hypothetical for this table: `audit_logs` was applied to production out of band
+     * and its migration is a documented no-op there, so the schema it depends on is not something
+     * this code can assert.
+     *
+     * The failure is LOUD in the log and silent to the caller, at `error` rather than `warning` or
+     * `critical`, which keeps it out of `docs/security/P01-OBSERVABILITY-INVENTORY.md`'s declared
+     * set -- it is a recording fault, not a control firing. The rows themselves are pinned by
+     * `RefundPolicyEnforcementTest`, so a regression that stops them being written is caught there
+     * rather than by this catch going quiet.
+     *
+     * THE PREVIOUS STATUS IS PASSED IN, AND THAT IS A CORRECTION TO THIS METHOD'S FIRST FORM
+     * RATHER THAN A STYLE CHOICE. It read `$refund->getOriginal('refund_status')`, which is the
+     * NEW value by the time this runs: `Model::save()` calls `finishSave()` and that calls
+     * `syncOriginal()`, so after `$refund->update(['refund_status' => 'Accept'])` the original and
+     * the attribute are both `Accept`. Every row would therefore have claimed the refund was
+     * already in the state the action had just moved it to -- `Processing -> Accept` recorded as
+     * `Accept -> Accept`, which is a FALSE old value in an audit table whose whole purpose is to
+     * say what changed. A null means "this action does not move the status" (the restock door),
+     * which is a different claim from "it was already there"; both are pinned by
+     * `RefundPolicyEnforcementTest::test_an_audit_row_records_the_status_the_refund_came_from`.
+     *
+     * @param  array<string, mixed>  $details  what changed, as the audit row's new values
+     * @param  string|null  $previousStatus  the status read BEFORE the write, or null when this
+     *                                       action does not move the status
+     */
+    protected function recordRefundAction(
+        string $action,
+        OrderRefund $refund,
+        array $details = [],
+        ?string $previousStatus = null
+    ): void {
+        try {
+            \App\Models\AuditLog::record(
+                $action,
+                $refund,
+                ['refund_status' => $previousStatus],
+                array_merge([
+                    'refund_id' => (int) $refund->id,
+                    'order_id' => (int) $refund->order_id,
+                ], $previousStatus === null
+                    /*
+                     * THE KEY CHANGES WITH THE CLAIM, which is a correction an independent review
+                     * forced. Every row used to carry `refund_status => <current>` in its NEW
+                     * values, so the restock row read `old {refund_status: null} -> new
+                     * {refund_status: "Accept"}` -- which a reader takes for a transition INTO
+                     * Accept. The null old value is honest (`RefundStock()` writes no status, and
+                     * `test_an_audit_row_records_the_status_the_refund_came_from` drives it); it
+                     * was the NEW value that lied, i.e. exactly the false reading this method
+                     * exists to remove, reintroduced one key along.
+                     */
+                    ? ['refund_status_unchanged' => $refund->refund_status]
+                    : ['refund_status' => $refund->refund_status]
+                , $details)
+            );
+        } catch (\Throwable $e) {
+            \Log::error('A refund action could not be attributed; the action itself stands', [
+                'action' => $action,
+                'refund_id' => $refund->id ?? null,
+                'order_id' => $refund->order_id ?? null,
+                'error' => $e->getMessage(),
+            ]);
+        }
     }
 
     /**
@@ -221,6 +341,46 @@ class OrderRefundController extends Controller
     }
 
     /**
+     * RET-002 — has a merchant inspected these goods and recorded that they cannot be sold again?
+     *
+     * The plan's 04-F clause is *"فحص حالة المنتج قبل إعادته للبيع"* — inspect the product's
+     * condition before returning it to sale. Every control already on this door is about HOW MANY
+     * units (`unitsLostByProduct()`'s clamp) or WHETHER TWICE (`stockAlreadyRestored()`, the cache
+     * lock, the note marker). None of them asked what state the goods came back in, so a damaged
+     * return became sellable inventory on the same evidence as a pristine one.
+     *
+     * TRUE ONLY WHEN A VERDICT EXISTS AND SAYS NOT RESELLABLE, so a store that has recorded none
+     * — every store on the platform today — sees no change at all. The gate can only ever credit
+     * LESS stock, never more.
+     *
+     * THE CALLER SKIPS WITHOUT TOUCHING `$creditedProducts`, which is what
+     * `markRefundedLinesRestored()` stamps `Order::LINE_STOCK_RESTORED` from. Stamping a line whose
+     * stock was withheld would be the false "the goods are back" claim this door's own
+     * `unitsLostByProduct()` then reads as evidence — it would suppress the legitimate restock once
+     * the item is re-inspected as resellable. The units the clamp already took off `$lostLeft` are
+     * not lost either: `$lostLeft` is rebuilt from the order's lines on every call, and the line
+     * stays unstamped, so the bound is whole again next time.
+     */
+    protected function returnedGoodsAreNotSellable(OrderRefund $refund, $storeId, $productId, $variantId): bool
+    {
+        if (! app(\App\Services\ReturnInspection::class)
+            ->blocksRestock($storeId, $refund->order_id, $productId, $variantId)) {
+            return false;
+        }
+
+        \Log::warning('Refund restock withheld a line from sale: its recorded condition is not resellable', [
+            'refund_id' => $refund->id,
+            'order_id' => $refund->order_id,
+            'store_id' => $storeId,
+            'product_id' => $productId,
+            'variant_id' => $variantId,
+            'decision' => 'RET-002',
+        ]);
+
+        return true;
+    }
+
+    /**
      * Display a listing of the resource.
      *
      * @return \Illuminate\Http\Response
@@ -228,15 +388,28 @@ class OrderRefundController extends Controller
 
     public function index(OrderRefundDataTable $dataTable)
     {
-        if(auth()->user() && auth()->user()->isAbleTo('Manage Order Refund Request'))
-        {
-            $refund_requests = OrderRefund::where('store_id', getCurrentStore())->get();
-            return  $dataTable->render('order.refund_request', compact('refund_requests'));
-        }
-        else
-        {
+        /*
+         * P4-F089 -- THE PLATFORM OPERATOR WAS LOCKED OUT OF THE LIST OF REFUNDS THEY COULD
+         * OTHERWISE ACCEPT, REJECT, RESTOCK AND PAY OUT.
+         *
+         * This read `auth()->user()->isAbleTo('Manage Order Refund Request')` with NO operator
+         * limb, while the five mutators below all share `canManageRefunds()`, which tests the
+         * operator FIRST. There is no super-admin bypass in this application -- operator status is
+         * a string comparison on `users.type` and Laratrust's `permissions_as_gates` is false --
+         * so `isAbleTo()` ALONE REFUSES THE OPERATOR. Measured before the fix: the operator was
+         * redirected with "Permission denied." while `updateRefundStatus` answered them 200.
+         *
+         * Reusing the shared predicate rather than copying its two limbs is the point: a second
+         * copy is a second thing to drift, and this family has already produced a gate that
+         * refused the store's own owner.
+         */
+        if (! $this->canManageRefunds()) {
             return redirect()->back()->with('error', __('Permission denied.'));
         }
+
+        $refund_requests = OrderRefund::where('store_id', getCurrentStore())->get();
+
+        return $dataTable->render('order.refund_request', compact('refund_requests'));
     }
 
     /**
@@ -247,6 +420,45 @@ class OrderRefundController extends Controller
      */
     public function show($id)
     {
+        /*
+         * THE AUTHORIZATION REVIEW OF `wk/money`, FIX 1 (2026-11-30) -- THIS METHOD HAD NO
+         * PERMISSION CHECK, AND `J39` PUT THE PAYOUT FIGURES INTO IT.
+         *
+         * `canManageRefunds()` guards `index()` and all five mutators -- `updateRefundStatus()`,
+         * `CancelRefundStatus()`, `RefundStock()`, `updateFinalPrice()`, `RefundAmonut()` -- and
+         * did not guard this one. The asymmetry is PRE-EXISTING (the review confirmed it on the
+         * integration base too) and the docblock above `index()` describes it, so this is not a
+         * defect `J39` introduced. What `J39` DID introduce is what the gap discloses: the
+         * refund-entitlement breakdown below -- returned goods, shipping charged, tax paid, the
+         * most that can be refunded, and the nil-cause flags -- is the merchant's payout, and it
+         * was readable by a principal refused every door that could act on it.
+         *
+         * THE EXPOSURE IS WITHIN-TENANT, which is why it is LOW and not a blocker: the ownership
+         * predicate lives in `OrderDocumentAccessGuard::TARGETS` and already refuses another
+         * store's order with `abort(403)`. The principal this admits and this check now refuses is
+         * staff of THIS store holding `Manage Order` but not `Manage Order Refund Request`.
+         *
+         * THE SHARED PREDICATE, NOT A COPY OF ITS LIMBS -- the same reason `index()`'s own note
+         * gives: a second copy is a second thing to drift, and this family has already produced a
+         * gate that refused the store's own owner (P4-F089). It is therefore operator-first by
+         * construction, which matters because there is no super-admin bypass in this application.
+         *
+         * BEFORE THE `try`, DELIBERATELY. Inside it, a future edit that raised rather than
+         * returned would be swallowed by the catch-all below and the refusal would reach the
+         * merchant as *"Something Went wrong."* -- a refusal that cannot be told from a bug.
+         *
+         * NOTHING WIDER THAN `index()`. This grants nobody anything; it refuses a reader. The
+         * ownership and tenancy of the route are untouched, and the method's own cross-tenant
+         * posture is unchanged (see the note on `Order::order_detail()` below).
+         * `RefundSettlementCarriesTheTaxTest::test_the_refund_screen_refuses_a_principal_without_the_refund_permission`
+         * drives it over the REAL route -- a direct handler call cannot see this check, and the
+         * case's positive control is what makes the refusal attributable to the permission rather
+         * than to the guard.
+         */
+        if (! $this->canManageRefunds()) {
+            return redirect()->back()->with('error', __('Permission denied.'));
+        }
+
         try {
             $id = Crypt::decrypt($id);
             $order = Order::order_detail($id);
@@ -284,11 +496,130 @@ class OrderRefundController extends Controller
                 }
             }
 
+            /*
+             * RET-002 — THE CONDITION COLUMN'S DATA, and the one thing about it that matters.
+             *
+             * THE VARIANT IS RESOLVED THE SAME WAY THE GATE RESOLVES IT. `App\Services\
+             * ReturnInspection` keys a verdict on (store, order, product, variant), and
+             * `RefundStock()` asks it with the variant it took from
+             * `resolveVariantIdsFromOrder()` — the ORDER's own `product_json`, because the refund
+             * payload records no variant id. A screen that posted `variant_id = 0` for a variant
+             * line would file the verdict under a key the gate never reads: the merchant would see
+             * "damaged" recorded and the goods would still go back on sale. So the same resolver is
+             * called here, and the control posts what it returns.
+             *
+             * (The display name above has the OPPOSITE bug and it is NOT fixed here, because it is
+             * pre-existing, cosmetic, and outside this slice:
+             * `ProductVariant::where('id', $product->id)` looks a variant up by a PRODUCT id —
+             * different key spaces, the same wrong-row read `RefundStock()` was corrected for. It
+             * mislabels a variant line or throws on a missing row; it decides nothing. Reported.)
+             *
+             * Both reads are store-scoped and both fail SOFT: a cross-tenant or missing order
+             * yields no variants and no verdicts, so the column renders as "not recorded" rather
+             * than taking the screen down.
+             *
+             * ONE EDGE WHERE A VERDICT RECORDED FROM THIS SCREEN IS INERT, said rather than left to
+             * be found: `resolveVariantIdsFromOrder()` answers `null` for a product whose lines
+             * carry DIFFERENT variant ids, because the choice is undecidable and must not be
+             * guessed. The control then posts `variant_id = 0` and the verdict is filed under a key
+             * the gate will not read for that line. It costs nothing, because `RefundStock()`
+             * SKIPS exactly those lines anyway — *"Refund restock could not resolve which variant
+             * was returned; line skipped"* — so no stock is credited for them with or without a
+             * verdict. The day that skip is replaced by a real per-line choice, this control needs
+             * the same choice.
+             */
+            $orderModel = $this->findOrderInCurrentStore($order['id']);
+            $returnVariantIds = $orderModel === null ? [] : $this->resolveVariantIdsFromOrder($orderModel);
+            $returnInspections = app(\App\Services\ReturnInspection::class)
+                ->forOrder(getCurrentStore(), $order['id']);
+
+            foreach ($productRefundData as $pid => $row) {
+                $variantId = (int) ($returnVariantIds[(string) $pid] ?? 0);
+                $productRefundData[$pid]['variant_id'] = $variantId;
+                $productRefundData[$pid]['inspection'] =
+                    $returnInspections[(int) $pid . ':' . $variantId] ?? null;
+            }
+
+            $returnVerdicts = \App\Services\ReturnInspection::VERDICTS;
+
             $plan = Plan::find(Auth::user()->plan_id);
             $store = Store::find(getCurrentStore());
             $RefundStatus = OrderRefundSetting::where('store_id',$store->id)
                     ->pluck('is_active', 'name')->toArray();
-            return view('order.refund_details', compact('order', 'refund_requests', 'RefundStatus', 'plan', 'productRefundData'));
+
+            /*
+             * J39-a -- WHAT THE MERCHANT IS ABOUT TO PAY OUT, AND WHERE EACH PART OF IT COMES FROM.
+             *
+             * The owner's ruling of 2026-11-30 requires a full refund to INCLUDE the recorded tax,
+             * server-side. The server does that in `RefundAmonut()`; this is the other half of the
+             * requirement -- *"the merchant must be able to see what they are paying out"* -- and
+             * before it this screen named the tax nowhere at all.
+             *
+             * THE SAME METHOD THAT BOUNDS THE PAYOUT, so the screen cannot disagree with the
+             * settlement: one source of truth, read twice. Nothing computed here is posted back;
+             * the refund button still posts the cell it always posted, and the server completes it.
+             *
+             * `$orderModel` is the store-scoped lookup already made above for the inspection
+             * column, so this adds no second order read. It can be null (a cross-tenant or missing
+             * id, which that lookup fails SOFT on), and the view simply omits the block then --
+             * the same posture as the inspection column beside it.
+             */
+            $refundEntitlement = null;
+
+            if ($orderModel !== null) {
+                $entitlement = app(\App\Services\RefundIntegrityService::class)
+                    ->refundEntitlementLimit($orderModel, __METHOD__);
+
+                /*
+                 * `$store->id` AND NOT `$store`, which the first form of this block got wrong and
+                 * which no assertion could have caught. `currency_format_with_sym()`'s second
+                 * parameter is a store ID: it reaches `Setting::where('store_id', $x)`, and an
+                 * Eloquent model binds there as its own JSON through `Model::__toString()` -- so
+                 * the lookup matched no row, threw nothing, and the breakdown rendered with the
+                 * DEFAULT symbol and separators instead of the store's. A test asserting that
+                 * "540.00" appears passes either way.
+                 */
+                $refundEntitlement = [
+                    'goods' => currency_format_with_sym($entitlement['goods'], $store->id),
+                    'shipping' => currency_format_with_sym($entitlement['shipping'], $store->id),
+                    'tax' => currency_format_with_sym($entitlement['tax'], $store->id),
+                    'limit' => currency_format_with_sym($entitlement['limit'], $store->id),
+                    /*
+                     * THE SENTENCE THE SCREEN SHOWS ASKS THE SAME QUESTION THE PAYOUT ASKS, and
+                     * `F1` of the second independent financial review is that the question was the
+                     * wrong one in BOTH places. `includes_tax` read
+                     * `! $entitlement['paid_ceiling_applied']`, so on every couponed order the
+                     * screen also told the merchant no tax would be added -- which was true, and
+                     * was the defect. The flags below are the shape the payout now reads, so the
+                     * two still cannot disagree.
+                     */
+                    'includes_tax' => $entitlement['tax'] > 0
+                        && $entitlement['whole_order_returned']
+                        && $entitlement['charge_shape'] === \App\Services\RefundIntegrityService::CHARGE_TAX_ON_TOP,
+                    'tax_inside_the_lines' => $entitlement['tax'] > 0
+                        && $entitlement['whole_order_returned']
+                        && $entitlement['charge_shape'] === \App\Services\RefundIntegrityService::CHARGE_TAX_INSIDE_THE_LINES,
+                    'tax_not_decomposable' => $entitlement['tax'] > 0
+                        && $entitlement['whole_order_returned']
+                        && $entitlement['charge_shape'] === \App\Services\RefundIntegrityService::CHARGE_NOT_DECOMPOSABLE,
+                    'bounded_by_what_was_paid' => (bool) $entitlement['paid_ceiling_applied'],
+                    'nothing_paid' => $entitlement['basis'] === \App\Services\RefundIntegrityService::BASIS_NOTHING_PAID,
+                    /* `F3`: a DIFFERENT nil cause with a different remedy -- record the order's
+                       total, not its payment -- so it gets its own sentence rather than the one
+                       above, which would send the merchant to fix the wrong thing. */
+                    'no_recorded_amount' => $entitlement['basis'] === \App\Services\RefundIntegrityService::BASIS_NO_RECORDED_AMOUNT,
+                ];
+            }
+
+            return view('order.refund_details', compact(
+                'order',
+                'refund_requests',
+                'RefundStatus',
+                'plan',
+                'productRefundData',
+                'returnVerdicts',
+                'refundEntitlement'
+            ));
         } catch (\Throwable $th) {
             return redirect()->back()->with('error', __('Something Went wrong.'));
         }
@@ -356,7 +687,14 @@ class OrderRefundController extends Controller
             return $this->refundDenied($illegal['message'], $illegal['status']);
         }
 
+        // Read BEFORE the write: `update()` syncs the model's original, so a read after it
+        // answers with the new value. See recordRefundAction().
+        $cameFrom = (string) $order->refund_status;
+
         $order->update(['refund_status' => self::STATE_ACCEPT]);
+
+        // P4-F087: who agreed to the return.
+        $this->recordRefundAction('refund.accepted', $order, [], $cameFrom);
 
         return response()->json([
             'status' => $order->refund_status,
@@ -424,6 +762,9 @@ class OrderRefundController extends Controller
         // already restored while the refund still read 'Processing' or
         // 'Accept' -- so the next POST restored them a second time. Making the
         // pair atomic is what lets the state guard above actually hold.
+        // Read BEFORE the write, for the same reason as at the accept door.
+        $cameFrom = (string) $order_refund->refund_status;
+
         try {
             \DB::transaction(function () use ($order, $order_refund, $productJson, $plan, $request) {
                 $total_product_price = 0.0;
@@ -479,6 +820,13 @@ class OrderRefundController extends Controller
 
             return $this->refundDenied('The refund could not be cancelled. Nothing was changed.', 500);
         }
+
+        // P4-F087: who rejected the return -- and this door rewrites the order's totals, so the
+        // figures it left behind are recorded with the actor rather than only the status.
+        $this->recordRefundAction('refund.rejected', $order_refund, [
+            'order_final_price' => $order->final_price,
+            'order_product_price' => $order->product_price,
+        ], $cameFrom);
 
         return response()->json([
             'status' => $order_refund->refund_status,
@@ -577,9 +925,63 @@ class OrderRefundController extends Controller
      * variants were partly returned. Measured: a record claiming 500 units restocked 500 against a counter of 1.
      *
      * A counter that EXISTS is now authoritative -- the sum over the counted lines bounds the product, and the
-     * legacy lines contribute nothing rather than erasing the bound. Only a product whose lines are ALL legacy
-     * is unknown, which is the residual criterion 5 permits ("they may be wrong; they must not be able to
-     * inflate"). Same rule as `restorationPlan()`, so the cancel path and the restock path agree.
+     * legacy lines contribute nothing rather than erasing the bound.
+     *
+     * TWO SENTENCES STOOD HERE AND GAP-140 MADE BOTH FALSE; they are corrected rather than left to
+     * mislead. (1) "Only a product whose lines are ALL legacy is unknown" -- no longer true: a
+     * product with a MARKED line is bounded at 0 even when every line is legacy, which is the whole
+     * of the GAP-140 read half below. (2) "Same rule as `restorationPlan()`, so the cancel path and
+     * the restock path agree" -- no longer true either: `restorationPlan()` reads neither marker.
+     * That is deliberate and not an oversight to fix here, because the cancel path restores `qty`
+     * (the units still on the line) while this path credits the units a refund took OFF it, so the
+     * two ask different questions; making them agree is a separate decision. The residual criterion
+     * 5 permits is unchanged ("they may be wrong; they must not be able to inflate").
+     *
+     * GAP-140 / P4-F083 -- A LINE WHOSE GOODS ARE ALREADY BACK ON THE SHELF LENDS THIS PRODUCT NOTHING.
+     *
+     * This is the whole of the refund door's entry into the cross-door stock protocol, and it is deliberately
+     * made HERE rather than as a second guard in the restock loop: the allowance is already the one place that
+     * decides how many units a record may honestly give back, and the two markers are evidence about exactly
+     * that. Before this, `OrderRefundController` referenced neither of them -- measured at HEAD: zero
+     * occurrences of `LINE_STOCK_RESTORED`, `lineStockAlreadyRestored` or `LINE_STOCK_CARRIED` in this file --
+     * although the constant's own docblock (app/Models/Order.php) asserts "a refund or return reads it as
+     * evidence". A merchant marking a delivered line returned (+3) and then restocking the shopper's refund of
+     * that same line credited the three units TWICE: 16 where 13 was due, measured through the real doors by
+     * `RefundStockCrossDoorTest`.
+     *
+     *   LINE_STOCK_RESTORED  these goods have already been credited, by this line's return, by a whole-order
+     *                        return approval, by any of the six cancel doors, or by an earlier refund restock.
+     *   LINE_STOCK_CARRIED   these goods never left and never will: the line was reissued by
+     *                        `OrderReplacement::cancelAndReplace()`, whose cancel-and-reissue pair must net -N.
+     *                        Crediting it invents stock. Read here for the same reason the cancel loop reads it.
+     *
+     * A MARKED LINE IS EVIDENCE, SO IT ALSO MAKES THE PRODUCT **BOUNDED** rather than leaving it unknown. That
+     * closes the null-permissive hole for exactly the shape this gap is about: a marked line carrying no
+     * `refunded_qty` would otherwise leave the product unknown, the clamp would be skipped, and the recorded
+     * quantity would restock unbounded onto goods that are already in.
+     *
+     * THE RESIDUAL, STATED RATHER THAN HIDDEN, because it is the one case the stored line cannot answer. The
+     * other doors credit `qty` -- the units still ON the line -- while this door credits the units the refund
+     * took OFF it, so the two are normally disjoint. They overlap only when a return door credited the line
+     * BEFORE the refund request reclassified some of those units into `refunded_qty`, and the stored line
+     * cannot distinguish that from a return door crediting the remainder AFTER a partial refund: both end as
+     * `{qty: 1, refunded_qty: 2, stock_restored: 1}`. This reads a marked line as fully accounted for, which
+     * is the conservative direction -- it can leave refunded units uncredited (visible, and recoverable by
+     * hand) rather than inventing stock that was never on the shelf (an oversell).
+     *
+     * "THE STORED LINE CANNOT ANSWER IT" IS TRUE; "NOTHING RECORDS THE ORDERING" WAS NOT, AND AN
+     * EARLIER DRAFT SAID SO. The ORDER ROW differs between the two sequences: `product_return()`
+     * sums the flagged line's `final_price` AT THE TIME IT RUNS and writes `orders.return_price`,
+     * while a refund request reduces the line's `final_price` and writes no order totals -- so on a
+     * single-line order the two orderings leave different `return_price` values and are
+     * distinguishable. The residual stands anyway, for a better reason: that column is **not a
+     * reliable trace**. `order_return_request` overwrites it unconditionally on BOTH approve and
+     * reject, `RefundAmonut` recomputes `final_price` from the lines on settlement, and it
+     * aggregates across lines with any coupon folded in -- so it is ambiguous for any multi-line
+     * order and deciding a stock credit from it is exactly the inference this project forbids.
+     * `StockMovement::movedOutFor()` would answer it exactly, but its migration is
+     * development-and-test-only, so production reads UNKNOWN. Resolving it properly means recording
+     * the ordering where it is known, in the storefront request writer.
      *
      * @return array<string, int|null>
      */
@@ -596,6 +998,13 @@ class OrderRefundController extends Controller
 
             $key = (string) $line['product_id'];
             $seen[$key] = true;
+
+            if (Order::lineStockAlreadyRestored($line) || Order::lineStockCarriedFromOriginal($line)) {
+                // Known, and nothing: whatever this line lost is already accounted for elsewhere.
+                $counted[$key] = $counted[$key] ?? 0;
+
+                continue;
+            }
 
             if (array_key_exists('refunded_qty', $line)) {
                 $counted[$key] = ($counted[$key] ?? 0) + max(0, (int) $line['refunded_qty']);
@@ -668,6 +1077,53 @@ class OrderRefundController extends Controller
         $storeId = getCurrentStore();
 
         /*
+         * THE STORE'S OWN REFUND POLICY, ENFORCED HERE AND NOT ONLY IN BLADE. GAP-140 / P4-F086.
+         *
+         * `resources/views/order/refund_details.blade.php:224` renders the "Manage Stock" button
+         * only when this store's refund setting is on, and that was the WHOLE of the control:
+         * measured at HEAD, no mutator anywhere consulted the setting, so this endpoint credited
+         * the goods back for a merchant who had switched restocking off. The button was hidden and
+         * the door was open.
+         *
+         * PLACED AFTER THE PERMISSION, *BOTH* TENANT LOOKUPS AND THE STATE GUARD. A policy refusal
+         * in front of an ownership lookup would answer differently for an id that exists in another
+         * store than for one that exists nowhere, which is the existence oracle the uniform 404
+         * exists to close.
+         *
+         * "BOTH" IS A CORRECTION THIS DOCBLOCK EARNED BY BEING WRONG. Its first form said "the
+         * tenant lookup", singular, and the gate sat between the two: `findRefundInCurrentStore()`
+         * above and the `Order::where('store_id', $storeId)` below. So a refund row inside the
+         * caller's tenant whose ORDER belongs to another store answered 403 where every other
+         * ownership failure answers 404 -- and, worse, the policy then refused before the ORDER and
+         * PRODUCT store predicates ran at all, which made the two cases
+         * `RefundStockCrossDoorTest::test_negative_ownership_another_stores_refund_cannot_credit_this_stores_stock`
+         * exists for pass for the wrong reason: "no stock moved" holds when a policy refusal came
+         * first. That test found it; the reasoning above was right and its placement did not match it.
+         *
+         * 403 rather than 422: this is "your store does not permit this action", and the screen's
+         * `refundAjaxRefusal()` trusts the body of a 403 (as of the four statuses this controller
+         * authors), so the merchant reads the reason rather than "Something went wrong".
+         *
+         * WHAT THIS CHANGES FOR A MERCHANT WHO HAD IT OFF -- stated rather than left to be found:
+         * the restock action is now refused instead of silently succeeding. It is a STOCK movement
+         * and never a money one; nothing about the refund's amount, the order's totals or the
+         * refund's status is touched by this refusal, and the per-refund idempotency marker is NOT
+         * written, so switching the setting on later leaves a legitimate credit still available.
+         * The three other stock doors -- `Order::product_return()`, the whole-order return
+         * approval and the six cancel doors -- are untouched, so a merchant with this toggle off
+         * can still put returned goods back through them.
+         *
+         * AND IT CHANGES THE SAME THING FOR THE PLATFORM OPERATOR, which the paragraph above did
+         * not say until a review asked. The gate is on the STORE, not the principal: it reads
+         * `getCurrentStore()`, so an operator working in a store whose merchant has the toggle off
+         * is refused too, and a support action they previously had is gone. That is held to be
+         * correct -- it is the store's policy about the store's stock, and an operator quietly
+         * crediting inventory a merchant has switched off would be the stranger behaviour -- but it
+         * is a capability REMOVED from the operator, so it is written down rather than discovered.
+         * The route back is the Refund tab, not a code change. Every test here that restocks drives
+         * `makePlatformAdmin()` with the row present, so the operator's own path is exercised.
+         */
+        /*
          * The order is needed for TWO reasons, and it is resolved inside the
          * caller's tenant like everything else here.
          *
@@ -681,6 +1137,14 @@ class OrderRefundController extends Controller
 
         if (!$order) {
             return $this->refundDenied('The order this refund belongs to was not found.', 404);
+        }
+
+        if (! \App\Services\RefundPolicy::allows(\App\Services\RefundPolicy::MANAGE_STOCK, $storeId)) {
+            return $this->refundDenied(
+                'This store does not restore stock from refund requests. Switch Manage Stock on in '
+                . 'the refund settings first.',
+                403
+            );
         }
 
         $product_refund_id_array = json_decode($order_refund->product_refund_id, true);
@@ -723,6 +1187,14 @@ class OrderRefundController extends Controller
             $lostLeft = $this->unitsLostByProduct($order);
 
             $restored = 0;
+            // GAP-140: the products this call really did credit units for, so the marker below is
+            // stamped only where a credit happened. See markRefundedLinesRestored().
+            $creditedProducts = [];
+            /* RET-002: how many lines a RECORDED CONDITION kept off the shelf. Counted separately
+               from every other skip because it is the one reason that is meant to change — see the
+               marker's own note below for why that distinction decides whether the refund stays
+               retryable. */
+            $withheldByCondition = 0;
 
             \DB::transaction(function () use (
                 $product_refund_id_array,
@@ -731,7 +1203,9 @@ class OrderRefundController extends Controller
                 $storeId,
                 $variantIds,
                 &$restored,
-                &$lostLeft
+                &$lostLeft,
+                &$creditedProducts,
+                &$withheldByCondition
             ) {
                 foreach ($product_refund_id_array as $product_refund) {
                     $product_id = $product_refund['product_refund_id'] ?? null;
@@ -802,12 +1276,19 @@ class OrderRefundController extends Controller
                         // returned goods vanished from inventory.
                         /* E13-C residual: recorded, so the refund's give-back nets against
                            the placement instead of being invisible to `movedOutFor()`. */
+                        if ($this->returnedGoodsAreNotSellable($order_refund, $storeId, $product->id, 0)) {
+                            $withheldByCondition++;
+
+                            continue;
+                        }
+
                         $this->stockService()->restoreProductStock($product->id, $quantity, [
                             'store_id' => $storeId,
                             'order_id' => $order->id ?? null,
                             'reason' => \App\Services\StockMovement::REASON_REFUND,
                         ]);
                         $restored++;
+                        $creditedProducts[(string) $product->id] = true;
 
                         continue;
                     }
@@ -872,13 +1353,29 @@ class OrderRefundController extends Controller
                         continue;
                     }
 
+                    if ($this->returnedGoodsAreNotSellable($order_refund, $storeId, $product->id, $variantProduct->id)) {
+                        $withheldByCondition++;
+
+                        continue;
+                    }
+
                     $this->stockService()->restoreVariantStock($variantProduct->id, $quantity, [
                         'store_id' => $storeId,
                         'order_id' => $order->id ?? null,
                         'reason' => \App\Services\StockMovement::REASON_REFUND,
                     ]);
                     $restored++;
+                    $creditedProducts[(string) $product->id] = true;
                 }
+
+                /*
+                 * THE PROTOCOL MARKER, THE WRITE HALF. GAP-140 / P4-F083.
+                 *
+                 * Inside the same transaction as the credits it describes, exactly like
+                 * `markCancelledLinesRestored()`: a marker that survived a rolled-back restore
+                 * would block a legitimate return credit for ever.
+                 */
+                $this->markRefundedLinesRestored($order, $creditedProducts);
 
                 /*
                  * THE MARKER, written LAST and inside the same transaction as the
@@ -887,7 +1384,45 @@ class OrderRefundController extends Controller
                  * even when every line was skipped, because a replay of a refund
                  * whose lines are all unresolvable must still not be retried into
                  * a partial double-restore later.
+                 *
+                 * RET-002 — ONE EXCEPTION, AND THE ONLY ONE: a call that credited NOTHING and was
+                 * stopped ONLY by a recorded condition stays retryable.
+                 *
+                 * ══════════════════════════════════════════════════════════════════════════════
+                 * FOUND BY A TEST, NOT BY READING. `ReturnConditionInspectionTest::
+                 * test_a_block_then_a_re_inspection_credits_the_line_exactly_once_across_both_doors`
+                 * went red: the fully-withheld call wrote this marker, `stockAlreadyRestored()`
+                 * then read it, and the goods could NEVER be credited after the merchant
+                 * re-inspected them and passed them. Stock the merchant physically holds,
+                 * permanently invisible — the exact failure direction that test's docblock warns
+                 * about one layer down, at the per-line marker.
+                 *
+                 * THE RULE ABOVE IS KEPT INTACT FOR EVERY OTHER SKIP. An unusable quantity, an
+                 * unresolvable variant, a product that is not this store's, a clamp to zero — all
+                 * still write the marker, because those are DATA problems that will read the same
+                 * way on every retry, and the paragraph above is the previous author's reason for
+                 * refusing a retry on them. A recorded condition is the opposite kind of fact: it
+                 * exists precisely to be changed by a person looking at the goods again.
+                 *
+                 * AND IT CANNOT CAUSE A DOUBLE RESTORE, which is what the rule protects. The
+                 * exception requires `$restored === 0` — nothing was credited, so a retry has
+                 * nothing to duplicate. A retry after re-inspection credits that line for the
+                 * FIRST time.
+                 *
+                 * THE MIXED CASE IS DELIBERATELY NOT COVERED, and the residual is real: when one
+                 * line is credited and another withheld, the marker IS written and the withheld
+                 * line cannot be credited after a re-inspection. Relaxing that would be unsafe,
+                 * because `markRefundedLinesRestored()` stamps `LINE_STOCK_RESTORED` only on a line
+                 * whose `qty` has reached 0 — a PARTIALLY refunded line is never stamped, so this
+                 * marker is the only replay guard it has, and dropping it could credit that line
+                 * twice. Pinned by
+                 * `test_a_mixed_order_keeps_the_marker_so_a_withheld_line_cannot_be_credited_later`,
+                 * which states the trade rather than leaving it to be discovered.
                  */
+                if ($restored === 0 && $withheldByCondition > 0) {
+                    return;
+                }
+
                 \App\Models\OrderNote::create([
                     'order_id' => $order->id,
                     'customer_id' => $order->customer_id,
@@ -913,9 +1448,142 @@ class OrderRefundController extends Controller
             $lock->release();
         }
 
+        // P4-F087: who put the goods back, and how many lines were credited -- the figure beside
+        // the marker, for the same reason `MerchantCancelRestockTest` pins it there.
+        // No `$previousStatus`: this door credits stock and leaves `refund_status` where it was,
+        // so there is no transition to record. A null is that claim; repeating the current status
+        // as the "old" one would be the false reading recordRefundAction() exists to avoid.
+        $this->recordRefundAction('refund.stock_restored', $order_refund, [
+            'lines_credited' => $restored,
+            'product_ids_credited' => array_keys($creditedProducts),
+        ]);
+
         return response()->json([
             'message' => 'Manage Stock updated successfully!'
         ]);
+    }
+
+    /**
+     * Stamp `Order::LINE_STOCK_RESTORED` on the lines this restock has left with nothing outstanding.
+     *
+     * GAP-140 / P4-F083 -- THE WRITE HALF OF JOINING THE PROTOCOL, AND WHY IT IS NEEDED AT ALL.
+     *
+     * Reading the marker (see `unitsLostByProduct()`) closes the direction where another door ran
+     * first. The other direction looks closed without a write, because every return and cancel door
+     * credits `qty` -- the units still ON the line -- and a refund request has already taken the
+     * refunded units OFF it. But `CancelRefundStatus()` puts them BACK onto `qty`, so a withdrawn
+     * refund makes units this door has already credited creditable a second time by a later return.
+     * The stamp is what stops that, and nothing else does: the per-refund note marker is keyed on
+     * the refund id and is invisible to the other doors.
+     *
+     * THREE CONDITIONS, ALL REQUIRED, because an unconditional stamp is worse than no stamp -- it
+     * is a false claim that goods came back, and every return, cancel and refund surface reads it
+     * as evidence (`markCancelledLinesRestored()`'s docblock; `MerchantCancelRestockTest` pins the
+     * figure beside the marker for exactly that reason):
+     *
+     *   1. the line's product is one this call really credited units for;
+     *   2. the line has NOTHING LEFT OUT with the customer (`qty` 0), so the claim is true. A
+     *      partially refunded line still holds returnable units and must stay unstamped --
+     *      `RefundStockCrossDoorTest::test_the_refund_door_does_not_stamp_a_line_that_still_holds_units`;
+     *   3. the line actually lost units to a refund (`refunded_qty` > 0), so a legacy `qty: 0` line
+     *      that merely shares a product with the refund is not swept up.
+     *
+     * Inert on every path except the one it exists for: all three other doors already skip a line
+     * whose `qty` is 0, so stamping such a line changes nothing until `CancelRefundStatus()` has
+     * put the units back.
+     *
+     * THE LINES ARE RE-READ RAW, INSIDE THE TRANSACTION, AND NOT TAKEN FROM `$order`. That instance
+     * was loaded before the stock writes, so re-encoding it would persist a snapshot and silently
+     * discard anything another door committed to `product_json` in between -- a clobber this door
+     * could not cause before, because it wrote nothing to `orders` at all. Raw because `Order` is
+     * `Cachable` and an Eloquent read can serve the pre-write row; the WRITE then goes back through
+     * the model for the opposite reason, so the cache is flushed.
+     *
+     * TWO CLAIMS ABOUT THIS READ WERE OVERSTATED AND ARE CORRECTED HERE, both found by the
+     * independent review of this change rather than by the tests, which cannot see either.
+     *
+     * FIRST, WHAT THE RE-READ ACTUALLY CLOSES. Under MySQL's default REPEATABLE READ, InnoDB fixes
+     * the consistent-read snapshot at the transaction's FIRST read -- which here is the
+     * `Product::where(...)` above, not this statement -- and `config/database.php` sets no
+     * `isolation_level`. So this `SELECT` returns that snapshot, NOT the latest committed row. It
+     * therefore closes the window between the `$order` load and the transaction's first read, which
+     * is the common case and a real improvement over re-encoding the instance; it does NOT see
+     * "anything another door committed in between", which an earlier draft of this paragraph
+     * claimed. `RefundStockCrossDoorTest` cannot detect the difference: it stages its interleave on
+     * the same connection inside the same transaction, so the read trivially sees it.
+     *
+     * SECOND, THE RESIDUAL WAS STATED BACKWARDS. An earlier draft said a writer committing between
+     * this read and the save "still wins". Under MySQL the `UPDATE orders` below blocks on that
+     * session's row lock and lands LAST, so WE win and THEIR `product_json` change is discarded --
+     * the outcome the re-read exists to prevent. The save writes only `product_json` (nothing else
+     * on the instance is dirty), so no money column can be clobbered this way; a concurrent
+     * `product_json` write can.
+     *
+     * A `lockForUpdate` on this read would close both -- it takes the same `orders` row lock the
+     * `UPDATE` takes microseconds later, at the same point in the `products` -> `orders` ordering,
+     * so the deadlock graph does not change, and a locking read sees the latest committed row
+     * rather than the snapshot. It is NOT added here: it is a lock-behaviour change on a financial
+     * path and this suite runs on SQLite, where it is a no-op, so nothing in this repository can
+     * demonstrate it works. Registered with its reasoning instead -- see GAP-140's row.
+     *
+     * @param  array<string, true>  $creditedProducts  product ids this call credited, as keys
+     */
+    private function markRefundedLinesRestored(Order $order, array $creditedProducts): void
+    {
+        if ($creditedProducts === []) {
+            return;
+        }
+
+        $stored = \DB::table('orders')
+            ->where('id', $order->id)
+            ->where('store_id', $order->store_id)
+            ->value('product_json');
+
+        $lines = json_decode((string) $stored, true);
+
+        if (! is_array($lines)) {
+            return;
+        }
+
+        $keys = [];
+
+        foreach ($lines as $key => $line) {
+            // `is_scalar` as well as `isset`: a line whose `product_id` decoded to an array makes
+            // `(string)` an "Array to string conversion" warning, and this block runs INSIDE the
+            // restock transaction -- where an ErrorException would roll back a credit that had
+            // already succeeded and answer 500. Such shapes exist (`StoreCurrencyConversionService`
+            // carries a branch for a non-canonical `product_json`), so the stamp skips the line
+            // rather than risking the credit.
+            if (! is_array($line) || ! isset($line['product_id']) || ! is_scalar($line['product_id'])) {
+                continue;
+            }
+
+            if (! isset($creditedProducts[(string) $line['product_id']])) {
+                continue;
+            }
+
+            if (Order::creditableReturnQty($line) > 0) {
+                continue;
+            }
+
+            if (max(0, (int) ($line['refunded_qty'] ?? 0)) <= 0) {
+                continue;
+            }
+
+            $keys[] = $key;
+        }
+
+        $stamped = Order::linesWithStockRestoredStamp($lines, $keys);
+
+        if ($stamped === null) {
+            return;
+        }
+
+        /* Through the model, so the `Cachable` read path is flushed; only `product_json` is dirty,
+           so no money column is rewritten, and `OrderObserver::updated` returns early because
+           `payment_status` did not change. */
+        $order->product_json = json_encode($stamped);
+        $order->save();
     }
 
     /**
@@ -1030,6 +1698,33 @@ class OrderRefundController extends Controller
             return $this->refundDenied('Refund request not found.', 404);
         }
 
+        /*
+         * `GAP-390` -- THE REFUND MUST BELONG TO THE ORDER WHOSE CEILING IS ABOUT TO BE COMPUTED.
+         *
+         * The two rows above come from two INDEPENDENT caller-supplied values -- the order from the
+         * route segment, the refund from the request body -- and nothing compared them. So
+         * `refundEntitlementLimit($order)` was handed whichever order the caller named, and the
+         * ceiling `J39` exists to impose was computed from an order that need not be the refund's.
+         * The consequence was a false financial record inside one tenant: a settled refund whose own
+         * order keeps its entitlement, and an order marked refunded against which no refund exists.
+         *
+         * THE CORRECT SHAPE WAS ALREADY IN THIS FILE, TWICE, which is why this is three lines and
+         * not a redesign: `CancelRefundStatus()` derives its order as
+         * `findOrderInCurrentStore($order_refund->order_id)` and `RefundStock()` as
+         * `Order::where('id', $order_refund->order_id)`. Both take the order FROM the refund. This
+         * one took it from the caller. A COMPARISON is used rather than re-deriving, so that a
+         * caller who posts a mismatch is REFUSED rather than silently served the refund's own order
+         * -- an observable refusal beats a quiet correction on a money path.
+         *
+         * 404 AND NOT 403, DELIBERATELY, and the same message as a missing row: a distinct status or
+         * sentence here would tell the caller that a refund id they cannot otherwise see EXISTS, in
+         * another of their own store's orders. `RefundBelongsToTheOrderTest` asserts the two answers
+         * are byte-identical, so that cannot drift back.
+         */
+        if ((int) $order_refund->order_id !== (int) $order->id) {
+            return $this->refundDenied('Refund request not found.', 404);
+        }
+
         $currentStatus = (string) $order_refund->refund_status;
 
         // TERMINAL STATES. A 'Refunded' request paid out already; a 'Cancel'led
@@ -1062,17 +1757,218 @@ class OrderRefundController extends Controller
         // refuses a signed request, which the controller's own
         // preg_replace('/[^0-9.]/', '') would have turned from '-500' into a
         // positive 500.
-        $capped = $refundIntegrity->cappedRefundAmount(
+        /*
+         * J39 / `RET-005` -- THE CEILING IS WHAT CAME BACK, NOT WHAT THE ORDER WAS FOR.
+         * =========================================================================================
+         *
+         * OWNER DECISION, 2026-11-29, verbatim: **"Goods plus shipping."**
+         *
+         * EXTENDED BY THE OWNER ON 2026-11-30, verbatim: **"A full refund must include the
+         * applicable tax actually paid by the customer, in addition to the refundable goods and
+         * shipping amounts. Use the original recorded order amounts, not current tax settings. …
+         * Never refund more than the eligible amount actually paid."** So a whole-order return's
+         * ceiling is now goods + shipping + `orders.tax_price`, bounded by the total the order
+         * records as charged. MEASURED on the 540.00 fixture: a full return went from **520.00** to
+         * **540.00**, and the 20.00 of tax the customer handed over can come back.
+         *
+         * NOTHING IN THIS METHOD COMPUTES A TAX. The arm is `refundEntitlementLimit()`'s, it reads
+         * one column the return workflow does not write, and the only change HERE is one more arm
+         * in the capped-message `match` below -- because "reduced to the value of the returned
+         * goods plus the shipping charged" became a FALSE sentence for a taxed order, which is the
+         * GAP-316 failure mode one branch down.
+         *
+         * WHAT STOOD HERE PASSED `$order->final_price` AS THE LIMIT, so the ceiling on a refund was
+         * the ORDER'S OWN TOTAL however little had come back. MEASURED: a one-unit return worth
+         * 100.00 on a 540.00 order admitted a **540.00** refund -- and because 540.00 WAS the
+         * ceiling, `capped` came back `false`, so the merchant was not even told the amount was at
+         * the limit. The cap could not report, because it never bit.
+         *
+         * {@see \App\Services\RefundIntegrityService::refundEntitlementLimit()} computes the
+         * ceiling from the ORDER'S OWN LINES -- the per-line `refunded_value` counters the
+         * storefront request writes server-side -- plus `delivery_price` when every line and every
+         * unit has come back. Nothing is read from the request, and nothing about the ORDER is
+         * recomputed or rewritten: this is a ceiling, not a calculation.
+         *
+         * `cappedRefundAmount()` IS UNCHANGED AND STILL DOES THE CAPPING. It remains the one place
+         * that coerces the merchant's typed figure, refuses a signed one and reports whether the
+         * limit bit; only the LIMIT it is handed is different. So its own tests, its two MySQL
+         * harnesses and the sign-refusal behaviour all still describe the live primitive.
+         */
+        $entitlement = $refundIntegrity->refundEntitlementLimit($order, __METHOD__);
+
+        /*
+         * J39-a -- THE FIGURE CARRIES THE TAX, AND THE SERVER IS WHAT PUTS IT THERE.
+         * =========================================================================================
+         *
+         * OWNER DECISION, 2026-11-30 (batch five), verbatim: **"Complete it: the figure must carry
+         * the tax"**, server-side, *"rather than relying on a client to send it."*
+         *
+         * WHAT THIS REPLACES, AND WHY IT HAD TO BE REPLACED. This method took the posted figure,
+         * capped it at the ceiling and stored it. The tax ruling of the same day had raised the
+         * CEILING from 520.00 to 540.00 -- and changed nothing about what any client sends, so the
+         * requirement (a full refund MUST INCLUDE the tax actually paid) was not met. Measured end
+         * to end on the canonical 540.00 order with the shipping box ticked: the screen posts
+         * **$520.00**, this handler stored **520.00**, `capped` came back false, and the 20.00 of
+         * tax did not come back. `refund_details.blade.php` HAD ZERO occurrences of `tax` (it now
+         * renders the breakdown this change added, which is the other half of the ruling) and has
+         * ZERO editable `refund_amount` inputs to this day -- it posts the TEXT of a rendered cell
+         * -- so no merchant could have caused the tax to be refunded, deliberately or otherwise.
+         *
+         * NOTHING IN THIS METHOD COMPUTES A TAX, exactly as before. The arithmetic is
+         * {@see \App\Services\RefundIntegrityService::settlementAmount()}, which still calls
+         * `cappedRefundAmount()` for the capping, the sign refusal and the `capped` flag, and adds
+         * the ceiling's own tax term to a POSITIVE request for a WHOLE-order return. A refused
+         * request stays refused, a partial return acquires nothing, and the sum is bounded by the
+         * ceiling -- which is bounded by what was actually paid.
+         */
+        $capped = $refundIntegrity->settlementAmount(
             $request->refund_amount,
-            $order->final_price,
+            $entitlement,
             __METHOD__
         );
 
         $amount = $capped['amount'];
 
         if ($amount <= 0) {
+            /*
+             * GAP-316 -- NAME THE CAUSE, NOT THE MERCHANT'S NUMBER.
+             *
+             * The ceiling here is the ORDER'S OWN TOTAL, and when that is absent the ceiling is 0
+             * (`RefundIntegrityService::toAmount()` ends `return $amount > 0 ? $amount : 0.0`). Every
+             * positive request is then capped to 0 and lands in this branch -- so the single message
+             * that used to live here told the merchant their amount was too large when the amount was
+             * never the problem. They try a smaller number and are refused identically. MEASURED over
+             * 500, 50 and 1: byte-identical refusals. There is no number that works, and the sentence
+             * named the only thing they could change while withholding the only thing they could not.
+             *
+             * Found while measuring GAP-294, which is the reachability: orders really do carry a NULL
+             * `final_price`.
+             *
+             * THE CAUSE WAS ALREADY IN HAND. `cappedRefundAmount()` returns `limit` beside `amount`;
+             * this method read `amount` and discarded the rest. No new query and no recomputation --
+             * the limit is simply consulted before the sentence is chosen.
+             *
+             * A ZERO TOTAL IS NOT AN ABSENT TOTAL. An order that genuinely came to zero has nothing
+             * to refund; an order with no recorded total has a data problem upstream that the
+             * merchant cannot fix from this screen. Telling the first that its total is missing would
+             * be a second wrong answer, so they are separated -- `RefundRefusalNamesTheCauseTest`
+             * asserts which sentence each one gets.
+             *
+             * "NOT A POSITIVE AMOUNT" RATHER THAN "ZERO", so the recorded branch stays true without a
+             * third one. `limit <= 0` also covers a NEGATIVE total, which a coupon exceeding the
+             * subtotal could produce, and telling that merchant their total "is zero" would be the
+             * same kind of confidently wrong sentence this change exists to remove.
+             *
+             * NOTHING ELSE CHANGES: same refusal, same 422, no money moves, and the cap itself is
+             * untouched (`RefundIntegrityTest` owns that). Only the sentence differs.
+             *
+             * TRANSLATION -- AND IT IS NOW DONE, WHICH THIS PARAGRAPH USED TO ARGUE AGAINST.
+             * It said both sentences go through `refundDenied()` (which wraps in `__()`), that
+             * neither had an `ar.json` entry, and that *"Arabic copy for a merchant-facing
+             * financial refusal is a content decision and is not invented here."* That posture
+             * stopped being the project's: the `J39`-b refusal beside them and all SIX cap-basis
+             * hints below were translated, leaving exactly three sentences on this branch
+             * rendering ENGLISH on an Arabic merchant's screen -- and no ratchet could see it,
+             * because the Arabic ratchet compares `en.json` with `ar.json` and these three were in
+             * NEITHER. Translating an existing English sentence is not inventing a financial
+             * statement; it is making one an Arabic merchant can read, which CLAUDE.md requires in
+             * both directions. All three are now in both files.
+             * ('Refund request not found.' is untouched: it is a generic not-found message shared
+             * with three other doors, not a financial sentence, and changing it is that shape's
+             * decision rather than this branch's.)
+             */
+            if ($capped['limit'] <= 0) {
+                /*
+                 * J39 ADDS A THIRD CAUSE HERE, AND GAP-316'S WHOLE POINT IS THAT THE SENTENCE MUST
+                 * NAME THE REAL ONE. The ceiling is no longer always the order total, so a zero
+                 * ceiling now has two quite different meanings: the order has no usable total (the
+                 * two sentences below, unchanged), or the lines say nothing of value came back. A
+                 * merchant told "this order's total is not a positive amount" about a 540.00 order
+                 * would be given the same confidently wrong answer GAP-316 was raised to remove.
+                 */
+                /*
+                 * J39-b ADDS A FOURTH CAUSE, AND IT IS FIRST BECAUSE IT IS THE ONE THE OTHER THREE
+                 * SENTENCES ARE MOST CONFIDENTLY WRONG ABOUT. The ceiling is now bounded by
+                 * `store_order_financials.paid_amount`, so a 540.00 order whose goods ALL came back
+                 * can have a nil ceiling for a reason that has nothing to do with the goods or with
+                 * the order's total: nothing was ever collected on it (a delivered, Unpaid, cod
+                 * order -- the measured gap this bound closes). Telling that merchant "this refund
+                 * request records no returned goods with any value" is GAP-316 exactly: they try a
+                 * smaller figure and are refused identically, and the sentence names the only thing
+                 * they cannot change while withholding the only thing they can.
+                 */
+                if ($entitlement['basis'] === \App\Services\RefundIntegrityService::BASIS_NOTHING_PAID) {
+                    return $this->refundDenied(
+                        'Nothing has been recorded as paid on this order, so there is nothing to refund. Record the payment against the order first.',
+                        422
+                    );
+                }
+
+                /*
+                 * `F3` ADDS A FIFTH CAUSE AND DELIBERATELY DOES NOT ADD A FIFTH SENTENCE.
+                 *
+                 * `BASIS_NO_RECORDED_AMOUNT` means the platform holds no figure to bound the
+                 * refund by: the ledger states a payment and records no amount, and the order
+                 * records no total either. The cause the merchant can act on is the ORDER'S
+                 * TOTAL -- and the two sentences below already say exactly that, correctly, and
+                 * already separate "recorded as zero" from "not recorded at all". So this basis
+                 * joins the arm whose sentences are true for it rather than growing a sixth
+                 * string: one more way to say the same thing is one more thing to translate and
+                 * one more thing to drift. Telling this merchant "this refund request records no
+                 * returned goods with any value" would be GAP-316 exactly -- every unit came back.
+                 */
+                if (! in_array($entitlement['basis'], [
+                    \App\Services\RefundIntegrityService::BASIS_ORDER_TOTAL,
+                    \App\Services\RefundIntegrityService::BASIS_NO_RECORDED_AMOUNT,
+                ], true)) {
+                    return $this->refundDenied(
+                        'This refund request records no returned goods with any value, so there is nothing to refund against it.',
+                        422
+                    );
+                }
+
+                $totalIsRecorded = $order->final_price !== null && trim((string) $order->final_price) !== '';
+
+                return $this->refundDenied(
+                    $totalIsRecorded
+                        ? 'This order\'s total is not a positive amount, so there is nothing to refund against it.'
+                        : 'This order has no recorded total, so a refund cannot be checked against it. The order total has to be recorded before a refund amount can be entered.',
+                    422
+                );
+            }
+
+            /*
+             * `F7` OF THE SECOND INDEPENDENT FINANCIAL REVIEW, 2026-11-30 -- THE CLAUSE NAMED THE
+             * ORDER TOTAL AS THE BOUND, AND `J39` STOPPED THE ORDER TOTAL BEING THE BOUND.
+             *
+             * This read *"... no greater than the order total."* That was accurate when it was
+             * written: `RefundAmonut()` passed `$order->final_price` as the ceiling. `J39`
+             * replaced it with the value of the returned LINES, plus shipping and tax when the
+             * whole order comes back, bounded by what `store_order_financials` records as paid --
+             * so on every PARTIAL return the sentence quoted a figure that is not the limit.
+             * MEASURED: one unit of three back, worth 100.00, on an order recorded at 320.00; the
+             * ceiling is 100.00 and the merchant was told their amount had to be no greater than
+             * 320.00. That is GAP-316 -- the defect this whole branch was rewritten for -- one
+             * sentence further down, and the review listed it as the "stale, wrong, untranslated
+             * refusal on a live path".
+             *
+             * THE CAUSE IT NAMES IS UNCHANGED, which is the point: the amount really was not a
+             * positive number (`toAmount()` collapses a signed, empty or non-numeric request to
+             * 0.00 and this branch is where that lands), and `RefundRefusalNamesTheCauseTest`'s
+             * two existing controls still assert exactly that wording. Only the clause describing
+             * the BOUND moves, and it now points at the figure the screen already renders from
+             * `$refundEntitlement['limit']` rather than at a column that is no longer the limit.
+             *
+             * NO FIGURE IS INTERPOLATED, deliberately. Printing the ceiling here would put a money
+             * amount in a refusal string, which needs `currency_format_with_sym()` and a store id
+             * on a path that has neither in hand, and would make the sentence untranslatable as
+             * one key. The screen shows the figure; this says which figure it is.
+             *
+             * AND IT IS TRANSLATED. The old string had no entry in either language file -- the
+             * other half of the review's "untranslated" -- and the replacement has one in both.
+             */
             return $this->refundDenied(
-                'A refund amount must be a positive number no greater than the order total.',
+                'A refund amount must be a positive number, and no greater than the refundable amount shown for this order.',
                 422
             );
         }
@@ -1103,7 +1999,7 @@ class OrderRefundController extends Controller
         // separate saves: a failure between them left shipping zeroed on the
         // order with no refund recorded against it.
         try {
-            \DB::transaction(function () use ($order, $order_refund, $request, $amount, $targetStatus) {
+            \DB::transaction(function () use ($order, $order_refund, $request, $amount, $targetStatus, $entitlement) {
                 if ($request->isTrendingChecked == 'true') {
                     // Behaviour PRESERVED, and reported: this zeroes the order's
                     // delivery_price on a client-supplied flag and does NOT
@@ -1163,7 +2059,53 @@ class OrderRefundController extends Controller
                             }
                         }
 
-                        $grandTotal = ($lineTotal + (float) $order->delivery_price + (float) $order->tax_price)
+                        /*
+                         * J39-c -- A FULLY REFUNDED ORDER NO LONGER KEEPS ITS TAX IN ITS TOTAL.
+                         * =============================================================================
+                         *
+                         * OWNER DECISION, 2026-11-30 (batch five), verbatim: **"Drop tax from the
+                         * recomputation on a full refund."**
+                         *
+                         * MEASURED BEFORE THIS LINE: the platform paid out 540.00 and left
+                         * `orders.final_price` at **40.00** -- exactly delivery + tax -- because
+                         * this sum added `tax_price` back after every line had been emptied. The
+                         * tax half of that residual DOUBLED with the tax ruling, because the
+                         * platform now pays the tax out and still recorded it as revenue.
+                         *
+                         * `orders.final_price` IS READ AS REVENUE, which is why this is not
+                         * cosmetic. Found by reading the tree rather than assumed:
+                         * `Support\Metrics\GrossMerchandiseValue` (`SUM(orders.final_price)`),
+                         * `Support\Metrics\PlatformAnalyticsFigures` (the same sum across every
+                         * store), `Support\Metrics\Metric`'s money-column map,
+                         * `Support\Metrics\CustomerLedgerMoney`, `Support\TopSellersByRevenue`,
+                         * `Customer::total_spend()`, `ActivityLog::totalspend()`,
+                         * `CustomerDataTable`, `OrderDataTable`, `OrderExport`,
+                         * `CodCollectionService` (the cash a driver is owed) and `ReportController`.
+                         * Every one of them was counting the tax of an order the platform had
+                         * refunded in full.
+                         *
+                         * THE SHIPPING HALF OF THE SAME RESIDUAL STAYS, by the decision's own
+                         * wording, so a fully refunded order's total is its delivery charge minus
+                         * its coupon. Widening this to the shipping would be engineering writing a
+                         * money rule, which is the boundary J39 exists on;
+                         * `RefundSettlementCarriesTheTaxTest::test_the_shipping_half_of_the_residual_is_left_exactly_as_it_was`
+                         * asserts it stays rather than leaving it to be noticed.
+                         *
+                         * SCOPED BY THE CEILING'S OWN PREDICATE. `whole_order_returned` is read
+                         * from `$entitlement` -- the same fact the shipping and tax arms of the
+                         * ceiling ride on -- so a PARTIAL refund still recomputes WITH the tax,
+                         * which is correct: the customer keeps taxed goods.
+                         *
+                         * THE RECORDED TAX COLUMN IS NOT TOUCHED. P1-INV-15 (C) stopped
+                         * `product_return()` zeroing `orders.tax_price`, and the refund ceiling
+                         * READS that column as the original recorded amount. Dropping the tax from
+                         * the TOTAL must never become zeroing the tax itself.
+                         */
+                        $taxInTheTotal = ($entitlement['whole_order_returned'] ?? false)
+                            ? 0.0
+                            : (float) $order->tax_price;
+
+                        $grandTotal = ($lineTotal + (float) $order->delivery_price + $taxInTheTotal)
                             - (float) $order->coupon_price;
 
                         $order->product_price = $lineTotal;
@@ -1185,6 +2127,62 @@ class OrderRefundController extends Controller
                     'refund_status' => $targetStatus,
                     'refund_amount' => $amount
                 ]);
+
+                /*
+                 * P4-F127 -- A COMPLETED REFUND MOVES THE MERCHANT'S ENTITLEMENT. A REQUEST DOES NOT.
+                 * =====================================================================================
+                 *
+                 * MEASURED BEFORE THIS LINE: this controller is 1218 lines and contained ZERO
+                 * functional references to `payment_status`, `StoreWallet` or
+                 * `OrderFinancialService`. A fully refunded order kept `orders.payment_status =
+                 * 'Paid'`, kept its `store_order_financials` row at `paid`, and kept the merchant's
+                 * wallet credit. `order_refunds.refund_status` was the only record that money had
+                 * come back, and nothing financial read it.
+                 *
+                 * `store_order_financials.payment_status` has carried 'refunded' in its production
+                 * enum the whole time and nothing in the codebase could reach it. Now one thing can.
+                 *
+                 * THE GATE IS `$targetStatus === STATE_REFUNDED`, AND THAT IS THE WHOLE POLICY.
+                 * `resolveRefundStatus()` is the only producer of that value and returns it ONLY for
+                 * an OFFLINE payment type. Every online gateway resolves to 'Accept' -- approved, not
+                 * settled -- and the Accept -> Refunded edge is unreachable by construction, because
+                 * `hasGatewayRefundDriver()` is a hardcoded `return false` for every type and the two
+                 * gateway refund HTTP clients in this tree have zero callers. No refund request has
+                 * ever left this server.
+                 *
+                 * So the owner's "do not call a gateway refund complete without provider confirmation
+                 * or independently evidenced manual settlement" holds here for a blunt reason, and
+                 * this change does not pretend otherwise: it hangs the reversal on the one transition
+                 * that already asserts completion, and inherits that transition's own evidence.
+                 *
+                 * INSIDE THIS TRANSACTION ON PURPOSE. If the refund row's write rolls back, the
+                 * entitlement must roll back with it -- a reversal recorded against a refund that did
+                 * not persist is worse than neither.
+                 *
+                 * IDEMPOTENT, so a duplicate refund notification cannot debit twice: the reversal
+                 * re-reads the financial row under `lockForUpdate()` and returns without moving
+                 * anything once that row is already `cancelled` or `refunded`. Cancel-then-refund and
+                 * refund-then-cancel therefore both net to ONE reversal, and both orders are tested.
+                 *
+                 * `reverse()` and NOT `reverseOrLog()`: this call is already inside a transaction the
+                 * caller rolls back on any throw, and that is the correct direction here. A
+                 * cancellation must survive a ledger fault because the goods and the customer depend
+                 * on it; a REFUND payout record that cannot move the entitlement should not be
+                 * recorded as a completed refund at all.
+                 *
+                 * PARTIAL REFUNDS ARE NOT TOUCHED. `$amount` can be smaller than the order total, and
+                 * the reversal still takes back the whole credited amount -- which is correct ONLY
+                 * because `docs/finance/P4-F127-PARTIAL-REFUND-CAPABILITY.md` determines the ledger
+                 * cannot represent a partial refund safely and that mutation stays BLOCKED. If that
+                 * ever changes, this line is one of the places that has to change with it.
+                 */
+                if ($targetStatus === self::STATE_REFUNDED) {
+                    app(\App\Services\OrderEntitlementReversal::class)->reverse(
+                        $order,
+                        \App\Services\OrderEntitlementReversal::REASON_REFUNDED,
+                        'refund settled'
+                    );
+                }
             });
         } catch (\Throwable $e) {
             \Log::error('Refund payout record rolled back', [
@@ -1196,6 +2194,55 @@ class OrderRefundController extends Controller
             return $this->refundDenied('The refund could not be recorded. Nothing was changed.', 500);
         }
 
+        /*
+         * P4-F087: who paid it out, with the figure.
+         *
+         * `settled` is the action name whatever `$targetStatus` came back as, and the row carries
+         * the status, so an operator reading the log can tell the OFFLINE payout (`Refunded`,
+         * money handed back out of band) from the online approval (`Accept`, no gateway driver
+         * exists so nothing left this server). Recording the figure matters more here than
+         * anywhere else in this controller: `$amount` is what the merchant typed, capped
+         * server-side against the order total, and `capped` says whether the cap bit.
+         */
+        $this->recordRefundAction('refund.settled', $order_refund, [
+            'refund_amount' => $amount,
+            'requested_amount' => $request->refund_amount,
+            'capped' => (bool) $capped['capped'],
+            /* J39: WHICH ceiling applied, so a capped payout is reconstructible from the audit row
+               alone. `limit` without `basis` cannot be told apart from an order total. */
+            'cap_basis' => (string) $entitlement['basis'],
+            'cap_limit' => (float) $entitlement['limit'],
+            /* J39-a: the SERVER moved the figure, so the row has to say by how much -- otherwise a
+               payout 20.00 larger than the request cannot be told from a merchant who typed the
+               larger number. J39-b: and WHICH bound applied, because `paid_amount` and the
+               historical `final_price` fallback are different amounts of evidence that any money
+               arrived at all. */
+            'tax_added' => (float) ($capped['tax_added'] ?? 0),
+            /*
+             * CONDITION 2 OF THE THIRD INDEPENDENT FINANCIAL REVIEW -- `tax_added = 0` MEANT TWO
+             * OPPOSITE THINGS AND THE ROW COULD NOT SAY WHICH.
+             *
+             * A whole-order return whose tax is WITHHELD (`tax_already_inside_the_lines`, or
+             * `charge_does_not_decompose`) records `tax_added = 0`. So does an order with no tax
+             * at all. From `audit_logs` alone -- the durable financial record -- a deliberate
+             * withholding and a zero-rated order were byte-identical, and the only statement of
+             * which was an `info`/`warning` line that `F12` establishes the observability census
+             * cannot see (`SecurityLogInventoryTest::LEVELS` is `['critical', 'warning']`).
+             *
+             * One existing key, no behaviour and no figure changed:
+             * `RefundIntegrityService::refundEntitlementLimit()` always populates `charge_shape`
+             * (`RefundTaxEntitlementTest::test_every_entitlement_says_how_the_tax_was_charged`), so
+             * this records a fact already established rather than deriving a new one here. Pinned
+             * in BOTH directions, and on the two shapes DISAGREEING, by
+             * `RefundSettlementCarriesTheTaxTest::test_the_settled_audit_row_says_how_the_tax_was_charged`
+             * -- a constant in this slot would satisfy either half alone.
+             */
+            'charge_shape' => (string) ($entitlement['charge_shape'] ?? ''),
+            'cap_bound' => (string) ($entitlement['bound'] ?? ''),
+            'bound_amount' => (float) ($entitlement['bound_amount'] ?? 0),
+            'shipping_zeroed' => $request->isTrendingChecked == 'true',
+        ], $currentStatus);
+
         // The message now reports what was actually stored. Silently storing a
         // capped figure, or reporting a settlement that did not occur, is the
         // defect -- so both are surfaced to the merchant rather than logged and
@@ -1204,8 +2251,65 @@ class OrderRefundController extends Controller
             ? __('Refund Amount successfully!')
             : __('Refund approved. No gateway refund was issued, so the money has not been returned yet.');
 
+        /*
+         * J39-a -- A PAYOUT THAT GREW SERVER-SIDE MUST SAY SO.
+         *
+         * The merchant posted one figure and a larger one left the business. Silently storing a
+         * CAPPED figure was the defect J39 fixed; silently storing a COMPLETED one is the same
+         * defect with the sign reversed, and this is the merchant's only report of it on this
+         * screen besides the breakdown the screen now renders.
+         */
+        if (($capped['tax_added'] ?? 0) > 0) {
+            $message .= ' ' . __('The tax recorded on this order was added, so a full refund returns the tax the customer paid.');
+        }
+
+        /*
+         * J39 -- THE CAP REPORTS WHAT IT WAS REDUCED **TO**.
+         *
+         * One sentence said "reduced to the order total" whatever the ceiling was. Under the
+         * owner's ruling that sentence is false for every refund whose ceiling is the goods, which
+         * is now the ordinary case -- and a merchant who is told the wrong ceiling tries a figure
+         * that is refused again, which is exactly the GAP-316 failure mode one branch above.
+         *
+         * TRANSLATION -- AND THIS CLAIM WAS STALE, WHICH IS WHY IT NOW NAMES WHAT HOLDS IT.
+         * It said *"all FIVE arms go through `__()` and NONE has an `ar.json` entry -- measured by
+         * grep over `resources/lang/ar.json` on 2026-11-30"*, and by then it was FALSE: the tax
+         * ruling's own commit had added Arabic for these sentences. Re-measured: all five arms go
+         * through `__()`, they produce SIX sentences (the paid-bound arm branches in two), and
+         * **every one of the six has an entry in both `ar.json` and `en.json`.** A comment is not
+         * a measurement -- the symmetry is held by
+         * `TranslationFileIntegrityTest::test_arabic_declares_no_key_english_has_dropped` and
+         * `ArabicInventoryRatchetTest`, and the count of ARMS is the one a reader can see below.
+         * (This also said "all three" before the tax ruling added two arms. Twice wrong in the
+         * same comment is the argument for naming the ratchet instead of the grep.)
+         */
         if ($capped['capped']) {
-            $message .= ' ' . __('The amount was reduced to the order total.');
+            $message .= ' ' . __(match ($entitlement['basis']) {
+                /* The owner's tax ruling of 2026-11-30 adds the first two arms. Both are new
+                   FACTS about the ceiling, not decorations on the old sentence: "the returned
+                   goods plus the shipping charged" is now false for a whole-order return of a
+                   taxed order, and "the order total" is false for one the recorded charge bound. */
+                \App\Services\RefundIntegrityService::BASIS_GOODS_SHIPPING_AND_TAX
+                    => 'The amount was reduced to the value of the returned goods, the shipping charged and the tax paid.',
+                /*
+                 * J39-b SPLITS THIS ARM IN TWO, because the bound is no longer always the order's
+                 * total: it is `store_order_financials.paid_amount` when a ledger row exists, and
+                 * the order's recorded total only for the historical shapes with no such row. One
+                 * sentence covering both would be false for whichever the merchant actually hit,
+                 * which is the GAP-316 failure mode this `match` exists to avoid. The original
+                 * sentence is KEPT for the fallback it is still true for rather than replaced.
+                 */
+                \App\Services\RefundIntegrityService::BASIS_AMOUNT_PAID
+                    => ($entitlement['bound'] ?? '') === \App\Services\RefundIntegrityService::BOUND_PAID_AMOUNT
+                        ? 'The amount was reduced to what this order records as paid, which is the most that can be refunded.'
+                        : 'The amount was reduced to the total recorded for this order, which is the most that can be refunded.',
+                \App\Services\RefundIntegrityService::BASIS_GOODS_AND_SHIPPING
+                    => 'The amount was reduced to the value of the returned goods plus the shipping charged.',
+                \App\Services\RefundIntegrityService::BASIS_GOODS
+                    => 'The amount was reduced to the value of the returned goods.',
+                default
+                    => 'The amount was reduced to the order total.',
+            });
         }
 
         return response()->json([

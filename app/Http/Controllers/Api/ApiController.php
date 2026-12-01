@@ -54,6 +54,12 @@ use App\Models\StoreDevice;
 
 class ApiController extends Controller
 {
+    use \App\Http\Controllers\Concerns\RestoresCancelledOrderStock;
+
+    /* P4-F026: the F276 intake claim, lifted out of this class unchanged so the WEB checkout uses
+       the same one. See the trait's own header for the measurement that made it shared. */
+    use \App\Http\Controllers\Concerns\ClaimsCheckoutIntake;
+
     use ApiResponser;
 
     /*
@@ -363,6 +369,9 @@ public function saveStoreFcmToken(Request $request)
         $cart_array = [];
         $final_price = $original_price = 0;
         $discount_price = $coupon_price = $tax_price = 0;
+        // One entry per cart line, filled by the loop below and consumed by the coupon/tax pass
+        // after it. See the note at the `$coupon_lines[]` push (P4-F001 / P4-F062).
+        $coupon_lines = [];
         $after_discount_final_price = 0;
         $cart_total_qty = 0;
         $cart_final_price = 0;
@@ -390,8 +399,119 @@ public function saveStoreFcmToken(Request $request)
             $state_id = isset($request['stateId']) ? $request['stateId'] : null;
             $city_id = isset($request['cityId']) ? $request['cityId'] : null;
         }
+        /*
+         * GAP-241 + GAP-245. A BASKET LINE WHOSE PRODUCT OR VARIANT HAS BEEN DELETED IS DROPPED
+         * HERE AND NAMED BACK TO THE SHOPPER -- it is not priced, and it no longer answers 500.
+         *
+         * WHAT WAS MEASURED. `carts` carries no foreign key onto `products` or `product_variants`
+         * (2024_01_18_103138_create_carts_table.php), and neither model uses `SoftDeletes`, so a
+         * merchant's ordinary delete leaves a live basket pointing at a row that is gone for good.
+         * This loop then dereferenced it twice -- `$value->product_data->id` for a deleted product
+         * and `$ProductVariant->discount_price` for a deleted variant -- PHP 8 promoted the
+         * undefined-property warning to an `ErrorException`, and the shopper got HTTP 500 on their
+         * own cart screen (`cart-list`, routes/api.php:107) AND at checkout, because `place_order`,
+         * `ordersave` and `payment_list` all build their basket from this method.
+         *
+         * WHY THE EARLIER SLICE LEFT THIS ALONE, and what changed. GAP-235 closed `cart-check` with
+         * a pre-flight in FRONT of its forward precisely so this method was untouched: there the
+         * crash REFUSED an order, and making the pricing pass merely tolerate a dead line would
+         * have turned that refusal into an order carrying a zero-priced phantom. That is a commerce
+         * decision, so it was recorded rather than guessed. The decision recorded in GAP-241 is
+         * engineering's recommendation and is what this implements: DROP the line, tell the shopper
+         * which product went, and recompute -- rather than refuse the whole basket, which loses a
+         * sale that is otherwise fine. The alternative was NOT taken.
+         *
+         * "DROP" MEANS EXCLUDED FROM THE PRICED BASKET, NOT DELETED FROM THE TABLE. The cart row is
+         * left where it is: deleting rows inside a read that ~15 call sites reach -- gateway
+         * callbacks among them -- is a destructive live-data operation, and `Product` is `Cachable`,
+         * so a lookup that ever answered null for a live row would destroy a real basket line
+         * irreversibly. The shopper keeps `cart-qty remove`, and now receives the `product_id` and
+         * `variant_id` that call needs.
+         *
+         * THE `continue` IS BEFORE `$cart_product_data` IS ASSIGNED, deliberately. The tax block
+         * after this loop reads `isset($cart_product_data)` -- the LAST iteration's product -- so
+         * assigning a null for a dropped line would silently disable that block whenever the stale
+         * line happened to be last. Leaving the variable untouched makes a dropped line behave
+         * exactly as if it were not in the basket, which is the whole point.
+         *
+         * The variant test is `find($variant_id)` rather than a `product_id`-qualified lookup
+         * because that is EXACTLY the condition that crashed -- a variant id with no row at all.
+         * Widening it to "or belongs to another product" would invent a new refusal class and could
+         * move the total of a basket that prices today, which GAP-241 does not authorise.
+         */
+        $unavailable_lines = [];
+
         foreach ( $Carts as $key => $value ) {
-            $cart_product_data = Product::find( $value->product_id);
+            $ssLineProduct = Product::find($value->product_id);
+            $ssLineVariantId = (int) ($value->variant_id ?? 0);
+            $ssLineVariant = $ssLineVariantId > 0 ? ProductVariant::find($ssLineVariantId) : null;
+
+            if (empty($ssLineProduct) || ($ssLineVariantId > 0 && empty($ssLineVariant))) {
+                /*
+                 * THE NAME IS CARRIED WHEN IT CAN BE, AND ONLY WHEN IT IS THIS STORE'S TO GIVE.
+                 *
+                 * `carts` holds no product name, so a deleted PRODUCT cannot be named at all; a
+                 * deleted VARIANT of a live product can. But `Product::find()` above is unscoped
+                 * -- `Product` is not in `config/tenancy.php`'s `scoped_models`, so its
+                 * `StoreScope` is inert for every principal -- and a `carts` row CAN hold a
+                 * foreign `product_id`: the API writer refuses one, but the vendored module
+                 * writers that `ForeignProductCartChainTest` covers do not. Such a line used to
+                 * answer 500, so printing the name unguarded would have traded a crash for a
+                 * disclosure of another merchant's product name. Found by reviewing this change
+                 * rather than the original handler.
+                 *
+                 * WHAT THIS GATE PROTECTS, AND -- JUST AS IMPORTANT -- WHAT IT DOES NOT.
+                 * It covers the NAME on a DROPPED line, which is the field this change added. The
+                 * SURVIVING-line arm of this same loop still hands a foreign product's `image`
+                 * (`:917`), `name` (`:919`) and price over with no gate at all, because
+                 * `$value->product_data` is an unscoped `hasOne(Product::class)` and
+                 * `Product::ProductPrice()` does its own unscoped `Product::find()` (`Product.php:320`).
+                 * So for the SAME foreign cart row: variant alive -> the full record is disclosed;
+                 * variant deleted -> this gate withholds only the name. That is PRE-EXISTING and
+                 * wider than what is fixed here, it is reported for its own register row, and this
+                 * comment must not be read as claiming it. Such a line cannot be ORDERED --
+                 * the guard runs in `place_order()`, `payment_sheet()` and `ordersave()` -- only
+                 * read. CITED BY METHOD AND NOT BY LINE, deliberately: these three citations went
+                 * stale FOUR times in this task alone, every time because of an edit I made myself
+                 * higher in the same file. A method name cannot drift.
+                 *
+                 * THE TEST IS A PROVABLE MISMATCH, NOT EQUALITY, which is this file's existing
+                 * policy and not a new reading of the column: `products.store_id` is NULLABLE
+                 * (2023_12_26_092822_create_products_table.php:49) and
+                 * `productOfCartLineStore()` already accepts a NULL and refuses only a provable
+                 * mismatch (GAP-237).
+                 *
+                 * AND THAT LEAVES ONE VALUE DISCLOSED, DELIBERATELY. Enumerated: `NULL` ->
+                 * disclosed; `0`, `''` and any non-zero foreign id -> withheld; this store's own id
+                 * -> disclosed, correctly. So a `store_id IS NULL` product named by a store-A cart
+                 * row whose variant has been deleted still yields its name, and such products are
+                 * producible (`ProductController:912` is `$Product->store_id = getCurrentStore();`,
+                 * which answers null for a storeless user). This is an ACCEPTED RESIDUAL rather
+                 * than a hole: it is the same NULL allowance `productOfCartLineStore()` already
+                 * makes, and reaching it needs a vendored module cart writer.
+                 *
+                 * AN EARLIER VERSION OF THIS COMMENT OVERSTATED THE COST OF EQUALITY -- it said
+                 * equality would have dropped the name "for no gain", implying breakage. Corrected:
+                 * equality would withhold only the NAME, the shopper would still get the generic
+                 * "Some items are no longer available" message, and no pricing and no flow would
+                 * change. The choice between them is a message-quality trade, not a safety one.
+                 */
+                $ssNameIsOurs = ! empty($ssLineProduct)
+                    && ($ssLineProduct->store_id === null
+                        || (int) $ssLineProduct->store_id === (int) $store->id);
+
+                $unavailable_lines[] = [
+                    'cart_id' => (int) $value->id,
+                    'product_id' => (int) $value->product_id,
+                    'variant_id' => $ssLineVariantId,
+                    'name' => $ssNameIsOurs ? (string) ($ssLineProduct->name ?? '') : '',
+                    'reason' => empty($ssLineProduct) ? 'product_unavailable' : 'variant_unavailable',
+                ];
+
+                continue;
+            }
+
+            $cart_product_data = $ssLineProduct;
             if (module_is_active('WholesaleProduct')) {
                 if (!module_is_active('SizeGuideline')) {
                     if (module_is_active('WholesaleProduct')) {
@@ -401,7 +521,7 @@ public function saveStoreFcmToken(Request $request)
                             'varint' => $ProductVariant->variant ?? '',
                             'product_id' => $value->product_id,
                         ];
-                        $whole_sale_pricing = \Workdo\WholesaleProduct\app\Models\WholesaleProduct::Wholesale_Product_price($cart_product_data, $request_value,$store);
+                        $whole_sale_pricing = \App\Support\Commerce\WholesaleLinePrice::line($cart_product_data, $request_value,$store);
                         if ( !empty( $cart_product_data->variant_product ) || $cart_product_data->variant_product == 0 ) {
                             $ProductVariant = ProductVariant::where( 'id', $value->variant_id )
                             ->where( 'product_id', $value->product_id )
@@ -510,7 +630,7 @@ public function saveStoreFcmToken(Request $request)
                             'varint' => $ProductVariant->variant ?? '',
                             'product_id' => $value->product_id,
                         ];
-                        $whole_sale_pricing = \Workdo\WholesaleProduct\app\Models\WholesaleProduct::Wholesale_Product_price($cart_product_data, $request_value,$store);
+                        $whole_sale_pricing = \App\Support\Commerce\WholesaleLinePrice::line($cart_product_data, $request_value,$store);
                         if ( !empty( $cart_product_data->variant_product ) || $cart_product_data->variant_product == 0 ) {
                             $ProductVariant = ProductVariant::where( 'id', $value->variant_id )
                             ->where( 'product_id', $value->product_id )
@@ -869,37 +989,116 @@ public function saveStoreFcmToken(Request $request)
             $cart_final_price += $final_price;
             $original_price += $total_product_orignal_price;
             $shipping_original_price += $shipping_price;
-            if (isset($request['coupon_code'])) {
-                // P01-SEC-14 C4: portable exact-code match. See Coupon::findByExactCode -- the
-                // previous `BINARY` form was MySQL-only and made this whole path 500 on SQLite.
-                //
-                // P01-SEC-14 D2: and store-scoped. `Coupon` has no StoreScope and is not in
-                // config/tenancy.php's scoped_models, so nothing underneath adds the predicate and
-                // this lookup matched a code in ANY store. Measured through api/{slug}/cart-list
-                // before the predicate: store B's 90% coupon on a store A cart returned
-                // total_coupon_price = 90 and total_sub_price = 10.00. The predicate was absent
-                // before P01-SEC-14 and C4 preserved it exactly, so this is a pre-existing
-                // cross-tenant read rather than a regression -- see
-                // docs/security/P01-SECURITY-WORK-QUEUE.md S23.
-                $coupon = Coupon::findByExactCode(
-                    $request['coupon_code'],
-                    fn ($query) => $query->where('store_id', $store->id)
-                        ->whereDate('coupon_expiry_date', '>=', date('Y-m-d'))
-                );
-                if ($coupon) {
-                    $coupon_apply_price = Cart::getCouponTotalAmount($coupon, $final_price, $cart_product_data->id, $cart_product_data->category_id);
+            /*
+             * THE COUPON AND THE TAX ARE DECIDED AFTER THIS LOOP, NOT INSIDE IT.  P4-F001 /
+             * P4-F062, and the twin of the change in `Cart::cart_list_cookie()`. A `flat` coupon
+             * was subtracted once PER LINE here, and `total_sub_price` is what
+             * `PaymentService::getProductStatus()` writes into `orders.final_price` -- so a
+             * three-line 120.00 basket with a flat 50.00 coupon wrote a COD order of 0.00.
+             * App\Services\Commerce\CouponBasketAllocator carries the full measurement.
+             *
+             * A basket-wide bound cannot be computed from one line, and neither can the
+             * `minimum_spend` / `maximum_spend` gate, so the line is recorded and both are applied
+             * below once `$cart_final_price` holds the whole pre-coupon subtotal. Tax moves with
+             * it deliberately: it was, and still is, computed on the line price AFTER its share of
+             * the coupon.
+             */
+            $coupon_lines[] = [
+                'final_price' => $final_price,
+                'product_id' => $cart_product_data->id,
+                'category_id' => $cart_product_data->category_id,
+                'tax_id' => $cart_product_data->tax_id,
+            ];
+        }
 
-                    $coupon_price += $final_price - $coupon_apply_price;
-                    $final_price = $coupon_apply_price;
-                }
-            }
-            if ($cart_product_data->tax_id) {
-                $tax_id = $cart_product_data->tax_id;
-                $tax_price += Cart::getProductTaxAmount($cart_product_data->tax_id, $final_price, $store->id, $city_id, $state_id, $country, true);
+        /*
+         * GAP-241 + GAP-245, SECOND HALF: THE RESPONSE KEEPS THE SHAPE ITS CLIENTS READ.
+         *
+         * `product_list` is keyed by the cart collection's own index, so the `continue` above
+         * leaves a GAP in those keys and `json_encode` then emits a JSON **object** instead of an
+         * array. Nothing about the HTTP status or the money would show that, and the shipped
+         * Flutter client decodes this key as a list -- so re-indexing is part of the fix and not
+         * tidying. The basket is read `orderBy('id','desc')`, which means the newest line sits at
+         * index 0 and a dropped newest line is exactly the case that produces `{"1": ...}`.
+         *
+         * `cart_total_product` moves with it. It was `count($Carts)` -- the RAW cart rows -- so a
+         * dropped line would have left the client printing a count that disagreed with the lines it
+         * was handed. For a basket with nothing stale in it the two counts are identical, so this
+         * changes no response that works today. `cart_total_qty` needs no equivalent: it is
+         * accumulated inside the loop, which a dropped line never reaches.
+         *
+         * The two new keys are ADDITIVE and always present -- an empty array and an empty string
+         * when nothing was dropped -- so a client that ignores them is unaffected and one that
+         * reads them never has to branch on their absence.
+         */
+        $cart_array['product_list'] = array_values($cart_array['product_list']);
+
+        $cart_array['unavailable_products'] = $unavailable_lines;
+        $cart_array['unavailable_message'] = '';
+
+        if (! empty($unavailable_lines)) {
+            $ssGoneNames = array_values(array_filter(array_map(
+                static fn ($ssLine) => $ssLine['name'],
+                $unavailable_lines
+            ), static fn ($ssName) => $ssName !== ''));
+
+            $cart_array['unavailable_message'] = empty($ssGoneNames)
+                ? __('Some items are no longer available and have been removed from your cart.')
+                : __('Some items are no longer available and have been removed from your cart: :products', [
+                    'products' => implode(', ', $ssGoneNames),
+                ]);
+        }
+
+        /*
+         * SECOND PASS: ONE COUPON ACROSS THE BASKET, THEN TAX ON WHAT IS LEFT.
+         *
+         * The lookup is the same store-scoped predicate as before, hoisted out of the loop it used
+         * to be re-run in, and its history is worth keeping:
+         *
+         *   P01-SEC-14 C4: portable exact-code match. See Coupon::findByExactCode -- the previous
+         *   `BINARY` form was MySQL-only and made this whole path 500 on SQLite.
+         *
+         *   P01-SEC-14 D2: and store-scoped. `Coupon` has no StoreScope and is not in
+         *   config/tenancy.php's scoped_models, so nothing underneath adds the predicate and this
+         *   lookup matched a code in ANY store. Measured through api/{slug}/cart-list before the
+         *   predicate: store B's 90% coupon on a store A cart returned total_coupon_price = 90 and
+         *   total_sub_price = 10.00. The predicate was absent before P01-SEC-14 and C4 preserved it
+         *   exactly, so that was a pre-existing cross-tenant read rather than a regression -- see
+         *   docs/security/P01-SECURITY-WORK-QUEUE.md S23.
+         *
+         * `$final_price` is left holding the LAST line's post-coupon price, because the tail of this
+         * method publishes it as `coupon_info.coupon_final_amount` and the shipped Flutter app reads
+         * that key. Changing what it means is a contract change, not a fix.
+         */
+        $coupon = null;
+
+        if (isset($request['coupon_code'])) {
+            $coupon = Coupon::findByExactCode(
+                $request['coupon_code'],
+                fn ($query) => $query->where('store_id', $store->id)
+                    ->whereDate('coupon_expiry_date', '>=', date('Y-m-d'))
+            );
+        }
+
+        $allocator = \App\Services\Commerce\CouponBasketAllocator::forBasket(
+            $coupon,
+            (float) $cart_final_price
+        );
+
+        foreach ($coupon_lines as $line) {
+            $linePrice = (float) $line['final_price'];
+            $discount = $allocator->discountForLine($linePrice, $line['product_id'], $line['category_id']);
+            $coupon_price += $discount;
+            $final_price = max(0.0, $linePrice - $discount);
+
+            if ($line['tax_id']) {
+                $tax_id = $line['tax_id'];
+                $tax_price += Cart::getProductTaxAmount($line['tax_id'], $final_price, $store->id, $city_id, $state_id, $country, true);
             } else {
                 $tax_price += 0;
             }
         }
+
         $after_discount_final_price = $cart_final_price;
 
         $product_discount_price = (float)number_format((float)$discount_price, 2);
@@ -933,7 +1132,21 @@ public function saveStoreFcmToken(Request $request)
             $final_total = $cart_final_price - $coupon_price + $shipping_price + $tax_price;
         }
 
-        if (isset($request['coupon_code'])) {
+        /*
+         * `! $allocator->isInert()` -- P4-F062, second half, found by independent review of the
+         * first version of that fix.
+         *
+         * This block re-resolves the coupon and re-applies expiry, `coupon_limit` and
+         * `coupon_limit_user`, but NOT the spend gate. So a coupon whose `minimum_spend` the basket
+         * does not meet was echoed with its REAL id, name and headline discount beside an amount of
+         * 0.00, and a client that reads `coupon_info.coupon_id != 0` concluded it was active.
+         * `coupon_info.coupon_final_amount` is read as money by `PaymentService.php:2460` on the
+         * path where no top-level `coupon_code` was posted, so the echo is not purely cosmetic.
+         *
+         * The allocator already holds the verdict, so the gate is one definition, not a second
+         * copy of the spend reading.
+         */
+        if (isset($request['coupon_code']) && ! $allocator->isInert()) {
             // P01-SEC-14 C4: portable exact-code match. See Coupon::findByExactCode.
             // P01-SEC-14 D2: store-scoped, same reason as the per-item lookup above. This one
             // decides the limit and expiry checks and fills `coupon_info` in the response, so an
@@ -971,6 +1184,12 @@ public function saveStoreFcmToken(Request $request)
             }
         }
 
+        if (isset($allocator) && $allocator->isInert()) {
+            // A coupon this basket does not qualify for is not reported as applied. Without this,
+            // `$coupon` still holds the row the per-line lookup found above.
+            $coupon = null;
+        }
+
         $cart_array['coupon_info'] = [];
         $cart_array['coupon_info']['coupon_id'] = $coupon->id ?? 0;
         $cart_array['coupon_info']['coupon_name'] = $coupon->coupon_name ?? '-';
@@ -986,7 +1205,9 @@ public function saveStoreFcmToken(Request $request)
         $cart_array['tax_rate'] = $tax_rate ?? 0;
         $cart_array['tax_type'] = 'Percentage';
         $cart_array['tax_name'] = $tax_name ?? 'Tax';
-        $cart_array['cart_total_product'] = count($Carts);
+        // GAP-241/GAP-245: the lines actually handed back, not the raw cart rows. See the note
+        // above the re-index.
+        $cart_array['cart_total_product'] = count($cart_array['product_list']);
         $cart_array['cart_total_qty'] = $cart_total_qty;
         $cart_array['original_price'] = SetNumber($original_price);
         $cart_array['total_final_price'] = SetNumber($cart_final_price);
@@ -1177,7 +1398,7 @@ public function saveStoreFcmToken(Request $request)
                         'varint' => $ProductVariant->variant ?? '',
                         'product_id' => $request->product_id,
                     ];
-                    $whole_sale_pricing = \Workdo\WholesaleProduct\app\Models\WholesaleProduct::Wholesale_Product_price($product, $request_value,$store);
+                    $whole_sale_pricing = \App\Support\Commerce\WholesaleLinePrice::line($product, $request_value,$store);
                     if ( !empty( $request->attribute_id ) || $request->attribute_id != 0 ) {
                         $ProductVariant = ProductVariant::where( 'id', $request->attribute_id )
                         ->where( 'product_id', $request->product_id )
@@ -1329,7 +1550,7 @@ public function saveStoreFcmToken(Request $request)
                         'varint' => $ProductVariant->variant ?? '',
                         'product_id' => $request->product_id,
                     ];
-                    $whole_sale_pricing = \Workdo\WholesaleProduct\app\Models\WholesaleProduct::Wholesale_Product_price($product, $request_value,$store);
+                    $whole_sale_pricing = \App\Support\Commerce\WholesaleLinePrice::line($product, $request_value,$store);
                     if ( !empty( $request->attribute_id ) || $request->attribute_id != 0 ) {
                         $ProductVariant = ProductVariant::where( 'id', $request->attribute_id )
                         ->where( 'product_id', $request->product_id )
@@ -1898,9 +2119,20 @@ public function saveStoreFcmToken(Request $request)
             return $this->error(['message' => __('Unauthenticated.')], __('Unauthenticated.'), 401);
         }
         $final_price = 0;
+        /*
+         * GAP-235(b). `$ProductVariant->final_price` ON A LOOKUP THAT CAN RETURN NULL, before the
+         * method had looked at anything else -- so a shopper whose basket holds a variant the
+         * merchant has since deleted got HTTP 500 from the quantity control, measured, and could
+         * neither change nor clear the line. `carts` carries no foreign key onto
+         * `product_variants`, so the stale row is ordinary rather than exotic.
+         *
+         * Initialised to null so the guard further down can ask whether it resolved; the
+         * null-safe read keeps `$final_price` at 0 for a `remove`, which never uses it.
+         */
+        $ProductVariant = null;
         if (!empty($request->variant_id) || $request->variant_id != 0) {
             $ProductVariant = ProductVariant::find($request->variant_id);
-            $final_price = $ProductVariant->final_price;
+            $final_price = $ProductVariant?->final_price ?? 0;
         } else {
             $product = Product::find($request->product_id);
             if (!empty($product)) {
@@ -1926,6 +2158,29 @@ public function saveStoreFcmToken(Request $request)
         if (empty($cart)) {
             return $this->error(['message' => __('Your cart is empty.')], __('Your cart is empty.'), 200, 0, $cart_count);
         } else {
+            /*
+             * GAP-235(b). A LINE WHOSE PRODUCT OR VARIANT IS GONE CANNOT BE RE-PRICED, SO
+             * `increase` AND `decrease` ARE REFUSED -- AND `remove` IS DELIBERATELY NOT.
+             *
+             * The guard covers every dereference below, not just the one the finding named: the
+             * increase arm reads `$ProductVariant->variation_option` (before its own
+             * `!empty($ProductVariant)` test, which is therefore dead) and `$product->product_stock`
+             * a few branches further on. Measured: a deleted PRODUCT on a plain line crashed at
+             * `$cart->qty >= $product->product_stock`, not at the variant read, so guarding only
+             * the variant would have moved the 500 rather than removed it.
+             *
+             * `remove` MUST STILL WORK, and that is the requirement a blanket refusal fails. A
+             * shopper holding a stale line has to be able to clear it; refusing the whole method
+             * would leave the line in the basket for ever and `cart_check()` would then refuse the
+             * whole basket -- a different bug with the same cause. The remove path touches neither
+             * `$product` nor `$ProductVariant`, so it is safe to let through: `$cart` is already
+             * this customer's row in this store, which is how it was found.
+             */
+            if ($request->quantity_type != 'remove'
+                && (empty($product)
+                    || ((!empty($request->variant_id) || $request->variant_id != 0) && empty($ProductVariant)))) {
+                return $this->error(['message' => __('Product not found.')], __('Product not found.'), 200, 0, $cart_count);
+            }
             if ($request->quantity_type == 'increase') {
                 if (!empty($request->variant_id) || $request->variant_id != 0) {
 
@@ -3295,103 +3550,6 @@ public function saveStoreFcmToken(Request $request)
         }
     }
 
-    /** The value a storefront checkout claim holds while the order is being written. */
-    private const STOREFRONT_INTAKE_WRITING = 'writing';
-
-    /**
-     * How long one storefront checkout's claim survives.
-     *
-     * Long enough to cover a phone that timed out and retried, and a shopper tapping Pay again
-     * because nothing visibly happened. Short enough that a shopper genuinely buying the same
-     * basket again minutes later is not refused -- and that case is not hypothetical for a
-     * consumable.
-     */
-    private const STOREFRONT_INTAKE_CLAIM_SECONDS = 120;
-
-    /**
-     * F276 — E14's payment half, on the two storefront writers that had no control at all.
-     *
-     * The master prompt's Workstream E rule 14 is "no duplication of payments or inventory
-     * movements". `GatewayReplayGuardCensusTest` — which PARSES the tree, after the previous
-     * census was found wrong in every number it asserted — classified exactly three customer-order
-     * writers as `client-api/no-idempotency-control`. F226 closed `createOrderViaApi`. These two
-     * were left, with the census's own note reading "nothing makes a repeated post idempotent".
-     *
-     * MEASURED BEFORE IT WAS FIXED, on both writers: a second post of one checkout wrote a SECOND
-     * order and decremented stock a SECOND time
-     * (`StorefrontOrderIntakeIdempotencyTest::test_a_repeated_checkout_post_does_not_write_a_second_order`).
-     *
-     * AND THE RETRY IS THE ORDINARY CASE HERE, not the attack. These are the storefront API's
-     * checkout endpoints; the client is a phone on a mobile network, where a request that timed
-     * out client-side has still arrived. `ApiResponser::error()` answering HTTP 200 makes it
-     * worse, because a client cannot tell a refusal from a success by status code alone.
-     *
-     * THE CART IS NOT THE CONTROL, which is the same lesson F269 recorded at the till. A completed
-     * order clears the cart, so a bare second post usually finds nothing to sell — but two
-     * requests in flight together each hold their own view of the basket, and neither sees the
-     * other's clear. The claim therefore lives in the cache: `Cache::add()` is a single atomic
-     * put-if-absent, an INSERT against the `cache` primary key on the production `database` store.
-     * Same primitive as F226, F269 and F270: one idempotency mechanism in this codebase, not four.
-     *
-     * THE FINGERPRINT IS SERVER-DERIVED. The store comes from the route's slug and the customer
-     * from `resolveStoreCustomer()` — the shared predicate CLAUDE.md names — never from
-     * `$request->customer_id`, which is caller input and which THIS HANDLER was once exploitable
-     * through. Two shoppers with identical baskets are separate claims because the customer
-     * differs; the same shopper posting the same basket twice inside the window is the duplicate
-     * this exists to stop.
-     */
-    private function storefrontIntakeFingerprint(array $products, int $storeId, int $customerId, $paymentType): string
-    {
-        $lines = [];
-
-        foreach ($products as $line) {
-            $line = is_object($line) ? (array) $line : (array) $line;
-
-            $lines[] = [
-                /* THE CART ROW ID IS IN THE KEY, and leaving it out was the same hole F269 left
-                   at the till before the press id went in. Keyed on content alone, a shopper who
-                   buys two widgets and then rebuilds the SAME basket and buys again inside the
-                   window hashes identically -- so their second purchase is answered as a replay:
-                   money taken by the gateway that follows, nothing recorded. A rebuilt cart has
-                   NEW `carts.id` values, so it is a different claim; two requests racing read the
-                   SAME rows, so they are still one claim. `cart_list` emits it per line
-                   (ApiController:809), which is why no new plumbing is needed.
-
-                   AND THE COST IT BUYS, because this note used to state only the benefit: a retry
-                   that REBUILDS the basket before re-posting is no longer caught -- new row ids,
-                   new claim, second order, second stock decrement. That is the original F276
-                   shape, re-admitted for one specific client behaviour: a client that holds the
-                   basket in local state, re-syncs it after a timeout and re-posts.
-
-                   NOT LIVE TODAY, and the reason is worth stating exactly rather than
-                   comfortably: CLAUDE.md records that no client in either repository calls the
-                   storefront API, and the realistic sequential retry never reaches this claim at
-                   all -- the first post deletes the cart rows, so the retry is refused by the
-                   empty-basket check that PRECEDES the claim. If a storefront client ever
-                   appears, the fix is a client-supplied submission nonce and NOT removing the
-                   cart id: a caller-supplied value can only SPLIT the caller's own key space,
-                   because the key still binds the route-resolved store and
-                   `resolveStoreCustomer()`'s customer. That is safe in a way a caller-supplied
-                   TENANT predicate never is, and it is a contract change. */
-                'cart' => (string) ($line['cart_id'] ?? ''),
-                'id' => (string) ($line['product_id'] ?? $line['id'] ?? ''),
-                'variant' => (string) ($line['variant_id'] ?? ''),
-                'qty' => (string) ($line['qty'] ?? $line['quantity'] ?? ''),
-                'price' => (string) ($line['price'] ?? $line['final_price'] ?? ''),
-            ];
-        }
-
-        /* Sorted, so one basket assembled in a different order is one basket. */
-        usort($lines, fn ($a, $b) => [$a['cart'], $a['id'], $a['variant']] <=> [$b['cart'], $b['id'], $b['variant']]);
-
-        return 'storefront_intake:' . hash('sha256', json_encode([
-            'store' => $storeId,
-            'customer' => $customerId,
-            'payment' => is_scalar($paymentType) ? (string) $paymentType : '',
-            'lines' => $lines,
-        ]));
-    }
-
     public function place_order(Request $request, $slug = '')
     {
         $ssOrderWritten = false;
@@ -3407,21 +3565,34 @@ public function saveStoreFcmToken(Request $request)
     $storeId = $store->id;
 
     // ✅ 2. الآن سيعمل الكود بشكل صحيح لأن $storeId يحتوي على قيمة
-$currentCurrencyCode = \App\Models\Utility::GetValueByName('CURRENCY', $storeId) ?: 'USD';
-$currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', $storeId) ?: '$';
+$currentCurrencyCode = \App\Support\Money\OrderCurrencyStamp::codeFor($storeId);     // P5-R14: this read the `CURRENCY` setting, which is the SYMBOL (shipped as `$`), so a pound store's orders were recorded as `$`
+$currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($storeId); // P5-R14: and this read a `currency_symbol` setting that nothing writes. Both are now the model hook's own answer.
     $settings = Utility::Setting($storeId); // ✅ يفضل استخدام $storeId هنا أيضاً للاتساق
     
     
-        $user = Cache::remember('admin_details', 3600, function () {
-            return User::where('type','admin')->first();
-        });
-        if ($user->type == 'admin') {
+        /*
+         * P4-F014 / P4-F024. THE STORE'S OWN OWNER, not `User::where('type','admin')->first()`
+         * -- which is the first merchant in the shared database, by lowest id, and was cached
+         * under one global key for an hour. One arbitrary tenant's plan decided whether every
+         * other tenant's orders carry a delivery charge, while the shopper was QUOTED from the
+         * right plan (CartController::cart_list_sidebar:38-40,
+         * PaymentController::processOrder:1845-1846) -- a divergence inside one request.
+         * The predicate's TEXT is unchanged but its MEANING is not -- see the plan note below. See App\Support\Commerce\StorePlan.
+         */
+        $user = \App\Support\Commerce\StorePlan::ownerOf($store);
+        // `$plan` is assigned only inside the owner's `type == 'admin'` test, so it must start null and
+        // shipping is read through `$planShippingMethod` (no plan => 'off', the rule `processOrder` and
+        // `processShipping` already apply). Without this a store whose owner has no resolvable plan dies
+        // here. Held by Tests\Feature\Commerce\ReturnHandlerPlanInitialiserTest (LANDED).
+        $plan = null;
+        if ($user && $user->type == 'admin') {
             $plan = Plan::find($user->plan_id);
         }
+        $planShippingMethod = $plan->shipping_method ?? 'off';
         $rules = [
             'customer_id' => 'required',
             'billing_info' => 'required',
-            'payment_type' => 'required',
+            'payment_type' => ['required', new \App\Rules\StoreOffersRelayChannel($store->id)], // GAP-389 door 4: a relay channel this store never enabled is not a payable checkout here either. ONE expression on the EXISTING line, so this change adds no line to a file two of the four `file:line` inventories name. The store is the ROUTE's, never the body's -- and on this writer it is also the store the order lands on, `$order->store_id = $store->id` below. S3, NOT S1: the status written below is the literal Unpaid and this method consults no payment-status resolver, so no money moves here -- the STOCK does, and that is the finding. Judges only the two relay spellings; `cod` and the gateways are untouched.
         ];
 
         $validator = \Validator::make($request->all(), $rules);
@@ -3469,7 +3640,7 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
             // P01-SEC-14 F5. THE CALLER'S `shipping_final_price` IS NOT ALLOWED INTO THE CART
             // READ THIS ORDER IS BUILT FROM.
             //
-            // cart_list reads `$shipping_price = (int)$request['shipping_final_price']` (:203) with
+            // cart_list reads `$shipping_price = (int)$request['shipping_final_price']` (:365) with
             // no floor and adds it to `sub_total` and `total_sub_price`. MEASURED through
             // api/{slug}/place-order on a 100.00 basket: posting `shipping_final_price = -900`
             // wrote `orders.product_price = -800.0`, and `500` wrote `600.0`, against `100.0` when
@@ -3545,6 +3716,13 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
 
 
         $coupon_price = 0;
+        /*
+         * P4-F135. The SERVER's post-discount basket total, captured at the point the server
+         * computes it rather than read 600 lines later out of `$apply_coupon` -- a name this method
+         * reassigns twice, and whose later value is only defined when a coupon was posted. The
+         * coupon child rows are written from this and from `$coupon_price`, never from the request.
+         */
+        $ssServerCouponFinalPrice = 0.0;
         // coupon api call
         if (!empty($request->coupon_info)) {
             $coupon_data = $request->coupon_info;
@@ -3603,12 +3781,13 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
                 // change, not an authorization one, so it is S21/S24 in
                 // docs/security/P01-SECURITY-WORK-QUEUE.md and not made here.
                 $coupon_price = $apply_coupon['amount'];
+                $ssServerCouponFinalPrice = (float) $apply_coupon['final_price'];
                 $order_array['coupon']['status'] = true;
             }
         }
 
         $delivery_price = 0;
-        if ($plan->shipping_method == 'on') {
+        if ($planShippingMethod == 'on') {
             if (!empty($request->method_id)) {
                 $del_charge = new CartController();
                 $delivery_charge = $del_charge->get_shipping_method($request, $slug);
@@ -3647,8 +3826,30 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
          * `$products ?? null` because the assignment above is inside a conditional and the loop
          * below guards with `empty()`; the helper treats a null basket as nothing to refuse.
          */
-        if ($this->basketHasForeignProduct($products ?? null, $store)) {
-            return $this->error(['message' => __('Product not found .')]);
+        /*
+         * GAP-280 (B). THE REFUSAL NAMES THE LINE. The guard and what it refuses are UNCHANGED --
+         * `foreignBasketLines()` is the same rule the boolean `basketHasForeignProduct()` now
+         * delegates to -- and only the message and an additive `unavailable_products` key are new.
+         * This site said `__(\'Product not found .\')`, which is what this codebase says when a product
+         * does NOT EXIST -- actively misleading about a product that does, and it named no line, so
+         * the shopper had no way to find the one at fault. It also kept no log, unlike
+         * `payment_sheet`.
+         */
+        $ssForeignLines = $this->foreignBasketLines($products ?? null, $store);
+
+        if ($ssForeignLines !== []) {
+            \Illuminate\Support\Facades\Log::warning('place_order refused: basket names a product this store does not sell', [
+                'store_id' => $store->id,
+                'customer_id' => $customer->id ?? null,
+                'lines' => count($ssForeignLines),
+            ]);
+
+            $ssForeignRefusal = $this->foreignBasketRefusal($ssForeignLines);
+
+            return $this->error(
+                ['message' => $ssForeignRefusal, 'unavailable_products' => $ssForeignLines],
+                $ssForeignRefusal
+            );
         }
 
         /*
@@ -4006,13 +4207,13 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
          * refusal because apply_coupon has already accepted the coupon by this point.
          */
         if (!\Auth::guard('customers')->user()) {
-            if ($plan->shipping_method == 'on') {
+            if ($planShippingMethod == 'on') {
                 $order->final_price = max(0, $data['shipping_total_price'] - $coupon_price);
             } else {
                 $order->final_price = max(0, $final_price + $tax_price - $coupon_price);
             }
         } else {
-            if ($plan->shipping_method == 'on') {
+            if ($planShippingMethod == 'on') {
                 $order->final_price = max(0, $data['shipping_total_price'] + $tax_price - $coupon_price);
             } else {
                 $order->final_price = max(0, $final_price + $tax_price - $coupon_price);
@@ -4028,6 +4229,35 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
         $order->reward_points = SetNumber($product_reward_point);
         $order->additional_note = $request->additional_note;
         $order->store_id = $store->id;
+
+        /*
+         * P4-F026 -- THE ORDER AND ITS FOUR CHILD ROWS ARE ONE TRANSACTION. The twin of the
+         * boundary in `ordersave()`; the full reasoning is written out there and is identical
+         * here, down to the caller-reachable null dereference on `$Coupon->id`.
+         *
+         * ONE DIFFERENCE WORTH NAMING: this writer also calls `Utility::paymentWebhook($order)`,
+         * which POSTs to the MERCHANT'S OWN configured URL through `Utility::WebhookCall()` and
+         * `curl_init()`. That call has moved below the commit. Holding a transaction open across
+         * it would hold row locks for a response time chosen by whoever configured that webhook,
+         * which is the lock-holding problem `OrderWriteTransactionTest` exists to prevent -- and
+         * that case could not see it, because the needle list looked for `Http::` and this call
+         * site spells neither. The needle was added in the same change.
+         */
+        /*
+         * THE DEPTH IS CAPTURED BEFORE THE BOUNDARY OPENS, and the catch below rolls back only
+         * down to it. A bare `DB::rollBack()` in that catch is a no-op in production after a
+         * successful commit -- `Connection::rollBack()` returns early at level 0 -- but it is NOT
+         * a no-op when this handler is already inside somebody else's transaction: at level 1 it
+         * computes `$toLevel = 0` and ROLLS BACK THE CALLER'S WORK, for a failure that happened
+         * after our own commit succeeded. Found while building a post-commit probe for
+         * `ApiOrderWriterStockCompensationTest`, where the harness's own `RefreshDatabase`
+         * transaction is exactly such a caller and the fixture vanished.
+         */
+        $ssTransactionDepth = DB::transactionLevel();
+
+        DB::beginTransaction();
+
+        try {
 
         /*
          * RECONCILE THE STORED TOTAL AGAINST ITS OWN COMPONENTS.  P1-ORD-02 criterion 3.
@@ -4067,32 +4297,10 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
         $order->save();
         /* F237: phase two of the two-phase attribution -- point this request's
            movements at the order that now exists.
-           NO TRANSACTION ON THIS PATH, stated because the first version of this comment
-           claimed one and independent review found it false: this handler opens none, so
-           the order is already committed when this runs. A crash in between therefore
-           leaves the row unattributed, which reads UNKNOWN and makes the cancellation
-           restore -- the safe direction, and the behaviour that held before F237. Adding
-           a transaction here is a separate change, not part of F237. */
+           INSIDE THE BOUNDARY as of P4-F026, which corrects this comment's previous claim that
+           there was no transaction on this path. There is one now, so the attribution rolls back
+           with the order it attributes. */
         $this->attributeStockEvidenceTo($order);
-        /* THE ORDER NOW EXISTS. From here a failure must NOT give the stock back: an order
-           that exists claims its goods, and returning them puts the shopper's items on the
-           shelf for someone else while their order stands. */
-        $ssOrderWritten = true;
-
-        /*
-         * F276. THE CLAIM NOW CARRIES THE ANSWER, written the instant "an order exists" becomes
-         * true and before the webhook, the mails and the rest. If any of those dies, the retry
-         * that follows must be told the order exists rather than allowed to place it again.
-         */
-        if (isset($ssIntakeClaim)) {
-            \Illuminate\Support\Facades\Cache::put(
-                $ssIntakeClaim,
-                ['order_id' => $order->id],
-                now()->addSeconds(self::STOREFRONT_INTAKE_CLAIM_SECONDS)
-            );
-        }
-
-        Utility::paymentWebhook( $order );
         // add in  Order table end
 
         // add in  Order Billing Detail table start
@@ -4150,49 +4358,80 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
         $OrderBillingDetail->save();
         // add in Order Billing Detail table end
 
-        // add in Order Coupon Detail table start
-        if (!empty($request->coupon_info)) {
-            $coupon_data = $request->coupon_info;
-            $Coupon = Coupon::find($coupon_data['coupon_id']);
+        /*
+         * add in Order Coupon Detail table start
+         *
+         * P4-F135 -- THIS BLOCK RECORDED A REFUSED COUPON, AND RECORDED IT FROM THE REQUEST.
+         * =========================================================================================
+         *
+         * It was gated on `!empty($request->coupon_info)` -- the REQUEST -- rather than on whether
+         * this handler's own `apply_coupon()` call accepted anything, and every column came from
+         * that request array including `coupon_discount_amount`. So a coupon the server REFUSED
+         * still wrote `order_coupon_details` AND `user_coupons`: the shopper got no discount and
+         * lost an allowance they never spent, because every coupon cap in the application is a
+         * count on `user_coupons`.
+         *
+         * IT ALSO ANSWERED HTTP 500 WITH NO ORDER AT ALL for an honest client. Measured, not read:
+         * `Coupon::find($coupon_data['coupon_id'])` on an array carrying only the code the shopper
+         * typed raised `Undefined array key "coupon_id"` at this line, which Laravel turns into an
+         * ErrorException -- so posting `coupon_info[coupon_code]` and nothing else lost the whole
+         * checkout. And where a `coupon_id` WAS posted it was resolved with no store predicate, so
+         * it could name another merchant's coupon.
+         *
+         * THE GATE IS NOW THE SERVER'S OWN VERDICT (`$coupon_price > 0`) and the writer is
+         * App\Services\CouponRedemptionRecorder, which resolves the coupon by CODE within this
+         * store and takes every other value from the coupon row or from this handler's arithmetic.
+         * The caller's `coupon_info` is used for exactly one thing: the code to look up.
+         */
+        if ($coupon_price > 0) {
+            $ssCouponCode = is_array($request->coupon_info)
+                ? ($request->coupon_info['coupon_code'] ?? null)
+                : null;
 
-            // Order Coupon history
-            $OrderCouponDetail = new OrderCouponDetail();
-            $OrderCouponDetail->order_id = $order->id;
-            $OrderCouponDetail->product_order_id = $order->product_order_id;
-            $OrderCouponDetail->coupon_id = $coupon_data['coupon_id'];
-            $OrderCouponDetail->coupon_name = $coupon_data['coupon_name'];
-            $OrderCouponDetail->coupon_code = $coupon_data['coupon_code'];
-            $OrderCouponDetail->coupon_discount_type = $coupon_data['coupon_discount_type'];
-            $OrderCouponDetail->coupon_discount_number = $coupon_data['coupon_discount_number'];
-            $OrderCouponDetail->coupon_discount_amount = $coupon_data['coupon_discount_amount'];
-            $OrderCouponDetail->coupon_final_amount = $coupon_data['coupon_final_amount'];
-            $OrderCouponDetail->save();
+            /*
+             * COERCED THE SAME WAY `apply_coupon` COERCES IT, and that is a fix rather than a
+             * nicety. That method resolves the coupon from `trim($request->coupon_code)` (:4531),
+             * and `trim()` casts: `trim(2024) === "2024"` is TRUE. So a JSON client posting an
+             * UNQUOTED all-digit code -- `"coupon_info": {"coupon_code": 2024}` against a coupon
+             * whose code is "2024" -- is ACCEPTED upstream, the discount is computed and subtracted
+             * from `orders.final_price`. The first version of this block then asked `is_string()`,
+             * which is FALSE for an int, handed the recorder null, and recorded nothing: discount
+             * given, no `user_coupons` row, every cap blind to it. That is P4-F134's defect
+             * re-opened on the handler P4-F135 was fixed on.
+             *
+             * `is_scalar` rather than a cast on anything: an array or object code must still resolve
+             * to null rather than be stringified into a lookup. Found by independent review.
+             */
+            $ssRecorded = app(\App\Services\CouponRedemptionRecorder::class)->record(
+                $order,
+                $store,
+                is_scalar($ssCouponCode) ? trim((string) $ssCouponCode) : null,
+                (float) $coupon_price,
+                $ssServerCouponFinalPrice,
+                $customerId,
+            );
 
-            // Coupon history
-            $UserCoupon = new UserCoupon();
-            // Was `$request->user_id` -- caller-supplied attribution, and the sibling ordersave
-            // already derives it. Not coupon-limit evasion: Coupon::PerUsesCouponCount() resolves
-            // the user through OrderBillingDetail.email, not through this column. Audit integrity.
-            $UserCoupon->user_id = $customerId;
-            $UserCoupon->coupon_id = $Coupon->id;
-            $UserCoupon->amount = $coupon_data['coupon_discount_amount'];
-            $UserCoupon->order_id = $order->id;
-            $UserCoupon->date_used = now();
-            $UserCoupon->save();
+            /*
+             * The response fields clients read, built from what was RECORDED rather than from what
+             * was posted. `null` means the code resolved to no coupon of this store, in which case
+             * there is nothing truthful to echo and the keys are left unset -- the shopper's total
+             * is unaffected either way, because `$coupon_price` was already applied above.
+             */
+            if ($ssRecorded !== null) {
+                $discount_string = '-' . $ssRecorded->coupon_discount_amount;
+                $CURRENCY = Utility::GetValueByName('CURRENCY');
+                $CURRENCY_NAME = Utility::GetValueByName('CURRENCY_NAME');
+                if ($ssRecorded->coupon_discount_type == 'flat') {
+                    $discount_string .= $CURRENCY;
+                } else {
+                    $discount_string .= '%';
+                }
 
-            $discount_string = '-' . $coupon_data['coupon_discount_amount'];
-            $CURRENCY = Utility::GetValueByName('CURRENCY');
-            $CURRENCY_NAME = Utility::GetValueByName('CURRENCY_NAME');
-            if ($coupon_data['coupon_discount_type'] == 'flat') {
-                $discount_string .= $CURRENCY;
-            } else {
-                $discount_string .= '%';
+                $discount_string .= ' ' . __('for all products');
+                $order_array['coupon']['code'] = $ssRecorded->coupon_code;
+                $order_array['coupon']['discount_string'] = $discount_string;
+                $order_array['coupon']['price'] = SetNumber($ssRecorded->coupon_final_amount);
             }
-
-            $discount_string .= ' ' . __('for all products');
-            $order_array['coupon']['code'] = $coupon_data['coupon_code'];
-            $order_array['coupon']['discount_string'] = $discount_string;
-            $order_array['coupon']['price'] = SetNumber($coupon_data['coupon_final_amount']);
         }
         // add in Order Coupon Detail table end
 
@@ -4216,6 +4455,61 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
 
         //activity log
         ActivityLog::order_entry(['customer_id' => $order->customer_id, 'order_id' => $order->product_order_id, 'order_date' => $order->order_date, 'products' => $order->product_id, 'final_price' => $order->final_price, 'payment_type' => $order->payment_type, 'store_id' => $order->store_id]);
+
+        DB::commit();
+
+        /*
+         * THE FLAG MEANS COMMITTED. See `ordersave()` for why its old position -- immediately
+         * after `$order->save()` -- stopped being the right question once a boundary existed.
+         */
+        $ssOrderWritten = true;
+        } catch (\Throwable $e) {
+            /* OURS ONLY. See the depth capture above: unconditional, this unwinds a caller's
+               transaction for a failure that happened after our own commit returned. */
+            if (DB::transactionLevel() > $ssTransactionDepth) {
+                DB::rollBack();
+            }
+
+            /* The stock is given back once, by the F276/D-13 guard below, which asks the
+               database rather than a flag. Restoring here as well would double it. */
+            throw $e;
+        }
+
+        /*
+         * F276. THE CLAIM CARRIES THE ANSWER ONLY ONCE THE ORDER IS DURABLE -- below the commit,
+         * so a rolled-back write leaves the writing sentinel for the guard to release instead of
+         * handing every retry for the next 120 seconds an order id that is not there.
+         */
+        if (isset($ssIntakeClaim)) {
+            /*
+             * WRAPPED TOO, and for the opposite reason to the one in the catch below: here the
+             * order is already COMMITTED. A cache store that is unavailable would otherwise throw
+             * out of a handler whose order exists -- answering the shopper 500, and, in
+             * `place_order`, skipping the merchant's configured webhook on the next line, which is
+             * silent and permanent for that order. The claim going unwritten costs at most a
+             * refused retry for 120 seconds, and the retry is refused rather than duplicated.
+             */
+            try {
+                \Illuminate\Support\Facades\Cache::put(
+                    $ssIntakeClaim,
+                    ['order_id' => $order->id],
+                    now()->addSeconds(self::STOREFRONT_INTAKE_CLAIM_SECONDS)
+                );
+            } catch (\Throwable $ssClaimWriteFailure) {
+                \Illuminate\Support\Facades\Log::warning('Storefront intake claim could not record the order id; a retry inside the window will be refused rather than answered.', [
+                    'order_id' => $order->id,
+                    'error' => $ssClaimWriteFailure->getMessage(),
+                ]);
+            }
+        }
+
+        /*
+         * THE WEBHOOK IS AN OUTBOUND POST TO A MERCHANT-SUPPLIED URL, so it runs with no
+         * transaction open and after the order is durable. It used to run between the order save
+         * and the child rows, which -- once those became one transaction -- would have held
+         * every one of their row locks for a third party's response time.
+         */
+        Utility::paymentWebhook( $order );
 
         //Order Mail
         $order_email = $OrderBillingDetail->email;
@@ -4321,9 +4615,28 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
              * permits a retry that decrements again -- the pre-change behaviour, and better than
              * a checkout dead for two minutes with no order to show for it.
              */
-            if (isset($ssIntakeClaim)
-                && \Illuminate\Support\Facades\Cache::get($ssIntakeClaim) === self::STOREFRONT_INTAKE_WRITING) {
-                \Illuminate\Support\Facades\Cache::forget($ssIntakeClaim);
+            /*
+             * WRAPPED, because this read runs BEFORE the D-13 block and would otherwise be able
+             * to cancel it. Production is `CACHE_STORE=database`, so on the lost connection that
+             * `orderRowSurvived()`'s fail-closed argument is written for, this `Cache::get()`
+             * throws, replaces the original exception and the whole compensation below -- the
+             * part that decides whether the shopper's goods go back on the shelf -- never runs.
+             * The ordering is F276's; what made it matter is that P4-F026 moved the question that
+             * needs the database underneath it. Found by independent review.
+             *
+             * A claim that cannot be released is a checkout refused for up to 120 seconds. A
+             * compensation that does not run is inventory lost or oversold. The first is the one
+             * to swallow.
+             */
+            try {
+                if (isset($ssIntakeClaim)
+                    && \Illuminate\Support\Facades\Cache::get($ssIntakeClaim) === self::STOREFRONT_INTAKE_WRITING) {
+                    \Illuminate\Support\Facades\Cache::forget($ssIntakeClaim);
+                }
+            } catch (\Throwable $ssClaimReleaseFailure) {
+                \Illuminate\Support\Facades\Log::warning('Storefront intake claim could not be released; it will expire on its own.', [
+                    'error' => $ssClaimReleaseFailure->getMessage(),
+                ]);
             }
 
             /*
@@ -4338,13 +4651,18 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
              * which oversells the same units to the next shopper while this order stands -- the
              * mirror image of the defect D-13 was opened for, introduced by its own fix.
              *
-             * `$order->exists` is the authoritative answer and closes that window:
-             * `Model::performInsert()` sets it at line 1341 and fires `created` at 1345, so by
-             * the time any `created` listener can throw, `exists` is already true. Measured in
+             * P4-F026 REPLACED `$order->exists` WITH A QUERY, and the replacement is not a
+             * refinement -- `exists` became WRONG the moment this writer gained a transaction.
+             * `Model::performInsert()` sets it and nothing ever unsets it, so after a rollback it
+             * still says "yes" for a row that is gone, and the guard would have skipped the
+             * give-back for every failure inside the boundary. `orderRowSurvived()` asks the
+             * table, which is right both after a rollback and after a post-commit throw; its
+             * docblock in AppliesCartStockChanges carries the full argument, including why it
+             * fails closed toward NOT restoring. Measured in
              * `ApiOrderWriterStockCompensationTest`, which fails on the flag alone.
              */
             $ssOrderClaimsIt = ($ssOrderWritten ?? false)
-                || (isset($order) && $order instanceof \App\Models\Order && $order->exists);
+                || $this->orderRowSurvived($order ?? null);
 
             if (! $ssOrderClaimsIt) {
                 $this->restoreStockDecrements($appliedStockChanges ?? []);
@@ -5260,7 +5578,48 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
                         $response = Cart::cart_list_cookie($request->all(), $store->id);
                         $response = json_decode(json_encode($response));
                     } else {
-                        $address = DeliveryAddress::find($request->billing_address_id);
+                        /*
+                         * THE ADDRESS MUST BE THE AUTHENTICATED SHOPPER'S OWN.
+                         *
+                         * `DeliveryAddress::find($request->billing_address_id)` was a liveness
+                         * check on an id the caller chose, not an identity check, and
+                         * `DeliveryAddress` is NOT in `config/tenancy.php`'s `scoped_models` and
+                         * carries no scope -- so ANY address row in the database answered: another
+                         * customer's in this store, or another tenant's customer's.
+                         *
+                         * WHAT IT GOT THEM. The three merged values feed `cart_list()`, which
+                         * selects the merchant's tax methods BY JURISDICTION
+                         * (`Cart::getProductTaxAmount(..., $city_id, $state_id, $country, true)`
+                         * matches country/state/city), so the quote's tax block is a read-back
+                         * channel for the jurisdiction fields of an arbitrary address id. Measured
+                         * on a 100.00 basket against a merchant tax method restricted to one
+                         * country: with another TENANT's customer's address id the quote came back
+                         * `tax_price 31.00`; with an id belonging to nobody, `0.00` with
+                         * `tax_rate 25`. Same result for another shopper's address inside the same
+                         * store -- which is why the predicate is the CUSTOMER and not `store_id`:
+                         * that row is this store's, so a store predicate would not refuse it.
+                         *
+                         * WHAT IT DID NOT GET THEM, stated so this is not overread: only
+                         * `country_id`, `state_id` and `city_id` are read -- not the street
+                         * address, name, phone or postcode -- this handler writes nothing, and the
+                         * same three values are ALREADY postable directly as
+                         * `billing_info[delivery_*]`, which `cart_list()` reads with no address
+                         * involved. So closing this closes the READ of someone else's row, not the
+                         * caller's ability to price their own quote in a jurisdiction of their
+                         * choosing. That is a separate finding and is reported as one.
+                         *
+                         * `resolveStoreCustomer()` is this file's shared predicate rather than a
+                         * copy of the check, and the lookup then keys on that customer -- the same
+                         * shape `update_address()` and `delete_address()` already use. Only the
+                         * lookup moves: the branch condition, the merge and everything after it are
+                         * untouched, so a client sending its own address id is unaffected.
+                         */
+                        $coupon_customer = $this->resolveStoreCustomer($store);
+                        $address = $coupon_customer === null
+                            ? null
+                            : DeliveryAddress::where('id', $request->billing_address_id)
+                                ->where('customer_id', $coupon_customer->id)
+                                ->first();
 
                         if ($address) {
                             $parms['billing_info']['delivery_country'] = $address->country_id;
@@ -5483,18 +5842,43 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
             return $this->error(['message' => __('Store not found.')], __("Store not found."));
         }
         
+        /*
+         * CUST-003 — «بحث ذكي ومرادفات وفلاتر ديناميكية». BOTH BRANCHES NOW CARRY
+         * `where('status', 1)`, so a storefront search does not offer a product the merchant has
+         * unpublished.
+         *
+         * THE PRECEDENT IS FIRST-PARTY AND IN THIS REQUIREMENT'S OWN SURFACE:
+         * `HomeController::product_page_filter`, the web twin of the `product_filter` branch below,
+         * is already `Product::where('product_type', null)->where('store_id', …)->where('status', 1)`.
+         * So this applies an existing rule to the doors that skipped it rather than inventing one.
+         *
+         * IT IS NOT A PLATFORM-WIDE CHANGE AND MUST NOT BE READ AS ONE. A comment-stripped,
+         * brace-matched-per-method census of this controller and `HomeController` found 26 methods
+         * reading `products` with no `status` predicate, `place_order`, `apply_coupon`,
+         * `confirm_order`, `ordersave`, `product_detail` and `wishlist` among them. Several of those
+         * MUST NOT filter it — whether a product deactivated mid-checkout can still be paid for,
+         * whether it vanishes from a cart that already holds it, and whether a direct link to it
+         * 404s are three different product rules — so they are an owner question, carried by
+         * `SearchDoesNotOfferUnpublishedProductsTest::test_the_census_of_unfiltered_storefront_readers_is_recorded`.
+         *
+         * NO CLIENT COMPATIBILITY RISK: `routes/api.php`'s storefront group (`api/{slug}/…`) is
+         * called by no client in either repository (`CLAUDE.md` §1); the shipped Flutter app is the
+         * ADMIN app on `api/admin/…`. And no response field changes shape — only which rows are in
+         * the page.
+         */
+
         // Category Search
         if ($request->type == 'product_search' && !empty($request->name)) {
-            $product_query = Product::where('store_id', $store->id)->Where('name', 'like',  '%' . $request->name . '%');
+            $product_query = \App\Support\Search\ProductNameIndex::applyNameFilter(Product::where('store_id', $store->id)->where('status', 1), $request->name); // CUST-003: folded name, grouped OR
             $Data = $product_query->paginate(10);
         }
 
         // Product Search
         if ($request->type == 'product_filter') {
-            $product_query = Product::where('store_id', $store->id);
+            $product_query = Product::where('store_id', $store->id)->where('status', 1);
 
             if (!empty($request->name)) {
-                $product_query->Where('name', 'like',  '%' . $request->name . '%');
+                \App\Support\Search\ProductNameIndex::applyNameFilter($product_query, $request->name); // CUST-003: folded name, grouped OR
             }
 
             if (!empty($request->tag)) {
@@ -5502,20 +5886,59 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
             }
 
             if (!empty($request->rating)) {
-                $product_query->whereRaw('ROUND(average_rating) =' . $request->rating);
+                /*
+                 * BOUND, NOT CONCATENATED -- AND THE OLD LINE WAS A CROSS-TENANT DISCLOSURE, NOT
+                 * JUST AN INJECTION.
+                 *
+                 * It read `whereRaw('ROUND(average_rating) =' . $request->rating)`, so the request
+                 * value became part of the statement. MEASURED, with `rating=4 OR 1=1`:
+                 *
+                 *     select * from products where store_id = ? and ROUND(average_rating) =4 OR 1=1
+                 *
+                 * AND binds tighter than OR, so that is `(store_id = ? AND rating = 4) OR (1=1)` --
+                 * true for every row. The `store_id` predicate is still written and simply bypassed,
+                 * and `Product` carries no effective global scope (it is absent from
+                 * `config/tenancy.php`'s `scoped_models`, so `StoreScope` short-circuits for every
+                 * principal), so nothing else narrows it. A search of one store returned another
+                 * store's products; `SearchRatingRawSqlTest` drives that.
+                 *
+                 * REACHABLE BY ANYONE HOLDING ANY TOKEN. `POST api/{slug}/search` and
+                 * `search-guest` carry `custom.auth`, which resolves ANY Sanctum token; tokens here
+                 * never expire and all carry `['*']`.
+                 *
+                 * THE CAST IS DELIBERATE AND NOT REDUNDANT. A binding alone already closes the
+                 * injection, but production runs MySQL with `strict => false`, which would coerce a
+                 * bound `'4 OR 1=1'` to 4 silently -- the right answer by accident. Casting here
+                 * makes the intent explicit and gives the same result on sqlite, where that
+                 * coercion does not apply. Every neighbouring filter in this branch was already
+                 * safe: `name` is a bound `like`, `tag` goes through `whereIn`.
+                 */
+                $product_query->whereRaw('ROUND(average_rating) = ?', [(float) $request->rating]);
             }
 
             if ($request->min_price != '' && $request->max_price != '') {
-                $products_variant_id = Product::where('variant_product', 1)->pluck('id')->toArray();
+                /* GAP-339. Both halves of this are load-bearing; see SearchPriceBandFailsOpenTest.
+                 *
+                 * The store predicate: `Product` carries no effective global scope (it is in
+                 * `StoreScope`'s registry but NOT in `config/tenancy.php`'s `scoped_models`, so the
+                 * scope short-circuits for every principal), so without `store_id` these reads
+                 * pluck EVERY product id on the platform into PHP memory on every search request --
+                 * unbounded in the number of tenants -- and make the emptiness test below a
+                 * question about other people's catalogues. `product_variants` has no `store_id` of
+                 * its own, so it is confined transitively through `product_id`.
+                 *
+                 * The unconditional `whereIn`: this was guarded by `count($products_no_variant) > 0`
+                 * and so the filter was DROPPED whenever the list came back empty, returning the
+                 * whole catalogue as a price-filtered result. Laravel compiles an empty `whereIn` to
+                 * `0 = 1`; for a band nothing matches, no rows is the answer. */
+                $products_variant_id = Product::where('store_id', $store->id)->where('variant_product', 1)->pluck('id')->toArray();
                 $ProductStock = [];
                 if (count($products_variant_id) > 0) {
                     $ProductStock = ProductVariant::whereIn('product_id', $products_variant_id)->whereBetween('price', [$request->min_price, $request->max_price])->pluck('product_id')->toArray();
                 }
-                $products_no_variant = Product::where('variant_product', 0)->whereBetween('price', [$request->min_price, $request->max_price])->pluck('id')->merge($ProductStock)->toArray();
+                $products_no_variant = Product::where('store_id', $store->id)->where('variant_product', 0)->whereBetween('price', [$request->min_price, $request->max_price])->pluck('id')->merge($ProductStock)->toArray();
 
-                if (count($products_no_variant) > 0) {
-                    $product_query->whereIn('id', $products_no_variant);
-                }
+                $product_query->whereIn('id', $products_no_variant);
             }
             $Data = $product_query->paginate(10);
         }
@@ -5597,7 +6020,40 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
         $id = $request->id;
         $data = [];
         if (!empty($id)) {
-            $product = Product::where('id', $id)->first();
+            /*
+             * GAP-233. THIS HANDLER SERVED ANOTHER TENANT'S WHOLE PRODUCT ROW, ITS IMAGE GALLERY
+             * AND ITS REVIEWERS' NAMES AND E-MAIL ADDRESSES.
+             *
+             * Three unscoped reads, and NOTHING underneath contained any of them: `Product`
+             * carries `StoreScope` through `BelongsToStore` but is NOT in `config/tenancy.php`'s
+             * `scoped_models`, so `isActiveFor()` short-circuits and the scope is inert for ANY
+             * principal; `ProductImage` and `Testimonial` have no scope at all. `$store` was
+             * resolved from the slug and used only for the cart count and the related-products
+             * list.
+             *
+             * MEASURED against the unchanged handler, identically for a customer, a merchant and a
+             * driver token of store A: `status 1` with store B's entire row serialised by
+             * `->toArray()` (`store_id`, `cost_price`, `created_by`, `detail`, ...), its gallery
+             * paths including the absolute `image_path_full_url`, and `product_Review` carrying
+             * `user_name` and `user_email`.
+             *
+             * WHOSE E-MAIL: `Testimonial::UserData()` is `hasOne(User::class, 'id', 'user_id')`
+             * and `testimonials` has no customer column, so the address printed below comes out of
+             * `users` -- another MERCHANT's or their staff's account address, which is directly
+             * useful against a panel login whose registration is open. The column itself holds ids
+             * from two tables depending on who wrote the row, a conflation recorded at the
+             * `product_rating()` writer and deliberately unchanged here.
+             *
+             * ONE PREDICATE CLOSES ALL THREE, and that is the point of putting it here rather than
+             * on each read. The gallery and the review loop are inside `if (!empty($product))`, so
+             * once the product must be this store's they are dependent lookups on a store-verified
+             * parent. A second `store_id` predicate on `product_images` or `testimonials` would be
+             * strictly worse: both columns are NULLABLE, and this project has MEASURED the same
+             * class of column drifting on `product_variants` (`ProductController:2873-2895`: an
+             * operator's no-op save stamped store 1 on a store-7 product's variants), so a second
+             * predicate would silently refuse a store its own gallery and its own reviews.
+             */
+            $product = Product::where('id', $id)->where('store_id', $store->id)->first();
             if (!empty($product)) {
                 $product = $product->toArray();
                 $data['product_info'] =  $product;
@@ -5641,10 +6097,53 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
                         $review_array[$key]['user_image'] = !empty($Review->UserData->profile_image) ? $Review->UserData->profile_image : 'public/assets/img/user_profile.webp';
                         $review_array[$key]['user_name'] = !empty($Review->UserData->name) ? $Review->UserData->name : '';
                         $review_array[$key]['user_email'] = !empty($Review->UserData->email) ? $Review->UserData->email : '';
+                        /*
+                         * `CUST-005` — THE BADGE'S DATA. «التقييمات الموثقة» / *verified reviews*.
+                         *
+                         * A STRICT BOOLEAN, and never null, because the three states of the column
+                         * are not three states of the badge: `1` earns a badge, and both `0`
+                         * (assessed, bought nothing) and NULL (never assessed — every review
+                         * written before this column existed, and every merchant-panel row, whose
+                         * `user_id` is a `users` id and for whom the question is not expressible)
+                         * earn none. Collapsing them here keeps a client from having to decide what
+                         * a null means, and `App\Support\Commerce\VerifiedPurchase`'s docblock
+                         * records why no backfill asserts a verification nobody performed.
+                         *
+                         * ADDITIVE: no existing field changes value or type, which is the standing
+                         * rule for this API (`OrderStatusContract`'s docblock is the worked example
+                         * of why — five Flutter sites compare `payment_status` to an English
+                         * literal). Nothing in either repository reads this yet; it is the contract
+                         * a storefront badge needs in order to exist.
+                         */
+                        $review_array[$key]['verified_purchase'] = ((int) $Review->verified_purchase) === 1;
                     }
                     $data['product_Review'] = $review_array;
                 }
                 if ($product['variant_product'] == 1) {
+                    /*
+                     * GAP-247 / P3-F118 — INITIALISED HERE, BECAUSE `$option` IS READ UNCONDITIONALLY
+                     * AT THE END OF THIS BLOCK AND ASSIGNED ONLY INSIDE THE BRANCH BELOW.
+                     *
+                     * A product flagged `variant_product = 1` whose `product_attribute` is empty or
+                     * null skipped the branch, left `$option` undefined, and the unconditional
+                     * `$data['variant'] = $option;` raised an ErrorException -- HTTP 500 on an
+                     * ordinary product page. MEASURED, for both `null` and `''`.
+                     *
+                     * `[]` is the guest twin's own answer (`product_detail_guest` initialises
+                     * `$data['variant'] = []`), so the two now agree rather than one of them
+                     * crashing. Chosen over moving the assignment inside the branch, which would
+                     * drop the `variant` KEY for such a product and change the payload shape a
+                     * shipped client reads.
+                     *
+                     * Reachability, stated because it is why this was a row and not an emergency:
+                     * the panel always writes `product_attribute` alongside `variant_product = 1`
+                     * (`ProductController:848`, `:1100`, `:1168`, `:2363`), so this state comes from
+                     * the importer, the API, or a partial write. No fixture in the suite set
+                     * `variant_product => 1` on this path before `StorefrontProductDetailVariantCrashTest`,
+                     * which is why 12,040 Feature tests never drove it.
+                     */
+                    $option = [];
+
                     if (!empty($product['product_attribute'])) {
                         $variant_data = [];
                         $variant = json_decode($product['product_attribute']);
@@ -5705,13 +6204,32 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
     public function product_detail_guest(Request $request, $slug = '')
     {
         $store = getStore($slug);
-        
+        /*
+         * THE STORE GUARD EVERY SIBLING IN THIS CONTROLLER HAS AND THIS ONE DID NOT.
+         *
+         * `$store` was read and never checked, and `Product::instruction_array($store->id)` at the
+         * foot of the method dereferences it -- so an unknown slug answered HTTP 500. Measured.
+         * Not a disclosure, but a 500 is the shape that lets a regression test pass for the wrong
+         * reason ("no foreign data came back" holds when the handler never ran), which is why it is
+         * closed in the same change as the disclosure below rather than filed separately.
+         */
+        if (empty($store)) {
+            return $this->error(['message' => __('Store not found.')], __("Store not found."));
+        }
 
         $cart = 0;
         $id = $request->id;
         $data = [];
         if (!empty($id)) {
-            $product = Product::where('id', $id)->first();
+            /*
+             * GAP-233. THE SAME THREE READS AS THE AUTHENTICATED TWIN -- see `product_detail()`
+             * above for the full reasoning. Only the product lookup needs a predicate: the gallery
+             * and the reviews are read INSIDE `if (!empty($product))`, so gating on the
+             * store-verified product is what contains them, and a second `store_id` predicate on
+             * `product_images` or `testimonials` would be a new store-scoped reader of two
+             * NULLABLE columns.
+             */
+            $product = Product::where('id', $id)->where('store_id', $store->id)->first();
             if (!empty($product)) {
                 $product = $product->toArray();
                 $data['product_info'] =  $product;
@@ -5755,6 +6273,25 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
                         $review_array[$key]['user_image'] = 'public/assets/img/user_profile.webp';
                         $review_array[$key]['user_name'] = !empty($Review->UserData->name) ? $Review->UserData->name : '';
                         $review_array[$key]['user_email'] = !empty($Review->UserData->email) ? $Review->UserData->email : '';
+                        /*
+                         * `CUST-005` — THE BADGE'S DATA. «التقييمات الموثقة» / *verified reviews*.
+                         *
+                         * A STRICT BOOLEAN, and never null, because the three states of the column
+                         * are not three states of the badge: `1` earns a badge, and both `0`
+                         * (assessed, bought nothing) and NULL (never assessed — every review
+                         * written before this column existed, and every merchant-panel row, whose
+                         * `user_id` is a `users` id and for whom the question is not expressible)
+                         * earn none. Collapsing them here keeps a client from having to decide what
+                         * a null means, and `App\Support\Commerce\VerifiedPurchase`'s docblock
+                         * records why no backfill asserts a verification nobody performed.
+                         *
+                         * ADDITIVE: no existing field changes value or type, which is the standing
+                         * rule for this API (`OrderStatusContract`'s docblock is the worked example
+                         * of why — five Flutter sites compare `payment_status` to an English
+                         * literal). Nothing in either repository reads this yet; it is the contract
+                         * a storefront badge needs in order to exist.
+                         */
+                        $review_array[$key]['verified_purchase'] = ((int) $Review->verified_purchase) === 1;
                     }
                     $data['product_Review'] = $review_array;
                 }
@@ -5853,6 +6390,24 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
         }
 
 
+        /*
+         * `CUST-005` — RECORD WHETHER THIS REVIEWER ACTUALLY BOUGHT IT. NOT A GATE.
+         *
+         * The requirement is «التقييمات الموثقة» / *verified reviews*, which the register records as
+         * the half the traceability matrix never carried, and `GAP-312` measured as unrecordable:
+         * there was no column for the fact.
+         *
+         * The review is accepted exactly as before, verified or not. Whether a purchase should be
+         * REQUIRED is owner decision `J19` on an engineering-complete phase, and
+         * `Gap193ReviewPurchaseGateAndTenancyTest` pins its deliberate absence. All three inputs
+         * come from the PRINCIPAL and the already-store-verified product, never from request input.
+         */
+        $verifiedOrderId = \App\Support\Commerce\VerifiedPurchase::orderIdFor(
+            $customer->id,
+            $Product->id,
+            $store->id
+        );
+
         $review = new Testimonial();
         $review->user_id        = $customer->id;
         $review->category_id    = $Product->category_id;
@@ -5862,6 +6417,8 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
         $review->description    = $request->description;
         $review->status         = 1;
         $review->store_id       = $store->id;
+        $review->verified_purchase = $verifiedOrderId !== null;
+        $review->verified_order_id = $verifiedOrderId;
         $review->save();
 
         Testimonial::AvregeRating($request->id);
@@ -5880,7 +6437,35 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
         
 
         $limit = !empty($request->limit) ? $request->limit : 10;
-        $review = Testimonial::limit($limit)->get();
+        /*
+         * THE STORE PREDICATE. `Testimonial::limit($limit)->get()` had none, and `Testimonial` is
+         * NOT in `config/tenancy.php`'s `scoped_models` and carries no scope of its own -- so this
+         * returned the `testimonials` table as it stands, whole rows: `title`, `description`,
+         * `username`, `rating_no`, `product_id`, `user_id` and the `store_id` saying whose they
+         * are. `$limit` is caller-controlled and uncapped, so it was a dump rather than a sample:
+         * measured, `limit = 100000` returned all 13 rows of two stores to a store-A token, and
+         * the leak reproduced identically for a customer, a merchant and a driver token.
+         *
+         * `landingpage()` forty lines below reads the same table for the same purpose and already
+         * writes exactly this predicate, so this introduces no new behaviour class -- it makes the
+         * two agree. There is no store-verified parent to gate on here (the handler reads reviews
+         * with no product context), which is precisely when the row's own `store_id` is the right
+         * predicate.
+         *
+         * NO `status` PREDICATE IS ADDED, and that is a decision rather than an omission: the
+         * storefront's own writer hard-codes `status = 1` (`product_rating()`), `landingpage()`
+         * has none either, and whether a store's own deactivated review disappears from its own
+         * storefront is a moderation question that changes behaviour for legitimate same-store
+         * traffic. **One sibling DOES filter it and this comment used to imply none did** --
+         * `HomeController:1106` is `Testimonial::where('store_id', $store->id)->where('status', 1)`,
+         * the web storefront's own read. Corrected by the independent review. It does not change
+         * the deferral (the question is still "should a deactivated review vanish from the API
+         * too", a same-store behaviour change) but the evidence for it was overstated: the two
+         * surfaces DISAGREE today, which is itself the thing to decide. Folding it into a tenancy
+         * fix would make the fix and a regression indistinguishable. Likewise the missing cap on `$limit`: left as it is, and reported,
+         * because capping it is a contract change for a parameter clients already send.
+         */
+        $review = Testimonial::where('store_id', $store->id)->limit($limit)->get();
 
         if (!empty($review)) {
             return $this->success($review, __("Review get successfully."));
@@ -6700,6 +7285,61 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
         if ($customer === null) {
             return $this->error(['message' => __('Unauthenticated.')], __('Unauthenticated.'), 401);
         }
+        /*
+         * GAP-241 RETIRED THE PRE-FLIGHT THAT USED TO STAND HERE. The history matters, so it is
+         * kept rather than deleted:
+         *
+         * GAP-235(b) closed this handler's 500 with a loop in FRONT of the forward below that
+         * REFUSED any basket holding a deleted product or variant, deliberately leaving
+         * `cart_list()` untouched -- because there the crash refused an ORDER, and tolerating a
+         * dead line would have written a zero-priced phantom into it. Its own comment named that
+         * as a commerce question it would not answer.
+         *
+         * GAP-241 answered it: `cart_list()` now DROPS a stale line, names it back to the shopper
+         * and recomputes without it. Keeping the refusal here as well would be the disagreement
+         * GAP-245 warns about, and in the worst direction -- the cart screen would show a basket
+         * that looks fine while this gate said "Product not found." about a line the screen no
+         * longer lists, leaving the shopper with no affordance to clear it. So the verdict is made
+         * in ONE place, the one all ~15 callers go through.
+         *
+         * NOTHING IS WEAKENED by removing it. A basket with nothing orderable left in it comes back
+         * from the forward with an empty `product_list` and is still refused as "Cart is empty." by
+         * the branch below; a basket whose healthy lines survive is now priced and checked out,
+         * which is what GAP-241 asked for. The two `empty()` guards inside the stock loop STAY: a
+         * caller that reached that loop by some other route must not answer 500 again.
+         *
+         * The removed loop read `Cart::where('customer_id', $customer->id)->where('store_id',
+         * $store->id)` -- the same predicate as the forward, so no caller input ever reached it,
+         * and nothing about tenancy depended on it.
+         */
+        /*
+         * GAP-235(b), FOR THE RECORD -- the reasoning the removed pre-flight carried.
+         *
+         * WHAT WAS MEASURED, because the registered finding named this method's OWN dereferences
+         * (`$productStock_data->stock`, `$product_data->name`) and they turn out NOT to be the
+         * reachable crash. A merchant deleting a variant or a product is ordinary, and a shopper's
+         * cart row survives it (`carts` carries no foreign key onto `products` or
+         * `product_variants`). Driven against the unchanged handler, `cart-check` answered HTTP
+         * 500 -- but from inside `cart_list()`, at `$value->product_data->id` for a deleted
+         * product and at `$ProductVariant->discount_price * $value->qty` for a deleted variant,
+         * both of which run BEFORE this method's own loop. Guarding only the two lines the finding
+         * named would have left the 500 exactly where it was, which is the "a correction can be
+         * wrong in the way the thing it corrects was" error.
+         *
+         * SO THE GATE IS HERE, AND `cart_list()` IS LEFT ALONE ON PURPOSE. It is also called by
+         * `ordersave()`, `place_order()` and `payment_list()`, where its crash currently REFUSES
+         * an order rather than writing one: making it tolerate a line whose product is gone would
+         * turn a refusal into an order containing a zero-priced phantom line, and deciding what
+         * such an order should contain is a commerce question, not this slice's. Recorded as a
+         * lead rather than fixed silently.
+         *
+         * The cart rows are read with the same `customer_id` + `store_id` predicate the forward
+         * uses, so no caller input reaches this loop. `productOfCartLineStore()` -- the shared
+         * predicate a few hundred lines below -- is deliberately NOT reused: it logs
+         * "shipping quote refused a cart line naming another store's product", which would be a
+         * false statement from the checkout gate, and the store containment it adds is not this
+         * finding (the lines are already this store's by the query).
+         */
         // cart list api call. cart_list() now derives its own target from the session, so what is
         // forwarded here cannot steer it.
         if (!empty($customer->id)) {
@@ -6711,11 +7351,24 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
                     if ($product->variant_id > 0) {
                         $productStock_data = ProductVariant::where('product_id', $product->product_id)->where('id', $product->variant_id)->first();
                         $product_data = Product::find($product->product_id);
+                        /* GAP-235(b), second layer -- now the only layer in this method, and still
+                           defence in depth rather than the fix: `cart_list()` has already dropped
+                           any line whose product or variant is gone, so these cannot fire from the
+                           forward above. They stay because the finding named these two
+                           dereferences, and because
+                           a future caller that reached this loop by another route would otherwise
+                           answer 500 again. */
+                        if (empty($productStock_data) || empty($product_data)) {
+                            return $this->error(['message' => __('Product not found.')], __('Product not found.'));
+                        }
                         if ($productStock_data->stock  < $product->qty) {
                             return $this->error(['message' => $product_data->name . ' insufficient stock.']);
                         }
                     } else {
                         $product_data = Product::find($product->product_id);
+                        if (empty($product_data)) {
+                            return $this->error(['message' => __('Product not found.')], __('Product not found.'));
+                        }
                         if ($product_data->product_stock < $product->qty) {
                             return $this->error(['message' => $product_data->name . ' insufficient stock.']);
                         }
@@ -6748,11 +7401,76 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
                 if (!is_array($value)) {
                     continue;
                 }
-                $product = Product::find($value['product_id']);
+                /*
+                 * GAP-131. THE STORE PREDICATE, on BOTH lookups, because neither model has one of
+                 * its own and this handler had none either.
+                 *
+                 * `$store` is resolved from the ROUTE at the top of this method and was used for
+                 * nothing but the "Store not found." early return. Measured before this change:
+                 * `POST /api/{storeA-slug}/cart-check-guest` carrying a store-B product id answered
+                 * HTTP 200 with that product's stock figure, identically for a customer, a merchant
+                 * and a driver token of store A.
+                 *
+                 * NOTHING UNDERNEATH CONTAINED IT, for two different reasons. `Product` carries
+                 * `StoreScope` (`BelongsToStore`) but is not in `config/tenancy.php`'s
+                 * `scoped_models`, so `isActiveFor()` short-circuits and the scope adds nothing for
+                 * ANY principal; `ProductVariant` has no scope at all (`use HasFactory, Cachable`
+                 * only). The conclusion is the same for both and the REASON is not -- an earlier
+                 * version of this comment said both carried the scope, which is the distinction
+                 * CLAUDE.md records as having been mis-stated in both directions. The predicate
+                 * below is the only control either way, which is why it is written here rather
+                 * than relied on from the model.
+                 *
+                 * BOTH ARMS ARE CLOSED, BUT NOT BY THE SAME MEANS, and the difference is the point.
+                 * The variant branch OVERWRITES `$product` before the stock is read, so leaving it
+                 * alone would disclose the per-variant figure however well the plain arm were
+                 * scoped.
+                 *
+                 * THE VARIANT ARM IS GATED ON THE ALREADY-VERIFIED PRODUCT, NOT ON A SECOND
+                 * `store_id` PREDICATE, and the independent review of this change is why. A variant
+                 * predicate would have been a FOURTH store-scoped reader of a column this project
+                 * has MEASURED as drifting: `ProductController:2873-2895` records an operator's
+                 * ordinary save stamping `store_id = 1` on a store-7 product's variants while
+                 * `products.store_id` stayed 7, and names the readers that then "stop seeing them".
+                 * `product_variants.store_id` is nullable besides, and both writers go through
+                 * `getCurrentStore()`, which answers null for a storeless user. On a PRE-CHECKOUT
+                 * STOCK GATE the cost of that is a shopper told "Product no found." about a product
+                 * their own merchant really sells.
+                 *
+                 * Gating on `$product` is exactly as safe: a foreign product does not resolve on the
+                 * plain arm, so a variant under it is unreachable, and a variant under a product
+                 * that DID resolve belongs to this store by construction whatever its own column
+                 * says (`product_id` is a cascading foreign key). It also stops this handler
+                 * disagreeing with `productOfCartLineStore()` a few hundred lines above, which
+                 * deliberately accepts a NULL `store_id` and refuses "only a provable mismatch".
+                 *
+                 * AND THE KEYS ARE READ DEFENSIVELY. `$value['product_id']` and
+                 * `$value['varient_id']` had no `isset`, and PHP 8 promotes the undefined-key
+                 * warning to an `ErrorException` -- so a single malformed item answered HTTP 500 for
+                 * the whole basket. Measured. A 500 is also the shape that lets a regression test
+                 * pass for the wrong reason, which this family has produced before.
+                 *
+                 * `varient_id` keeps its misspelling: it is the request key clients already send,
+                 * and it appears nowhere else in app/, so renaming it would break the contract and
+                 * a census grepping `variant_id` still misses this surface.
+                 */
+                $productId = $value['product_id'] ?? null;
+                $variantId = $value['varient_id'] ?? 0;
+
+                $product = $productId === null
+                    ? null
+                    : Product::where('id', $productId)->where('store_id', $store->id)->first();
+
                 $qty = !empty($value['qty']) ? $value['qty'] : 0;
                 $stock = 0;
-                if ($value['varient_id'] != 0) {
-                    $product = ProductVariant::where('product_id', $value['product_id'])->where('id', $value['varient_id'])->first();
+                if ($variantId != 0) {
+                    /* `$product === null` means the plain arm already refused this product for this
+                       store, so there is nothing of ours to look a variant up under. */
+                    $product = $product === null
+                        ? null
+                        : ProductVariant::where('product_id', $productId)
+                            ->where('id', $variantId)
+                            ->first();
                     $stock = !empty($product) ? $product->stock : 0;
                 } else {
                     $stock = !empty($product) ? $product->product_stock : 0;
@@ -6934,11 +7652,64 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
         $data['product'] = [];
         $data['subcategory'] = [];
 
-        $maincategory = Category::find($request->category_id);
+        /*
+         * GAP-234. THIS HANDLER RETURNED EVERY STORE'S UNCATEGORISED PRODUCTS TO ANY TOKEN HOLDER.
+         *
+         * The statement in the `else` below was
+         *
+         *     Product::where('category_id', $request->category_id)->where('product_type', null)->paginate(10)
+         *
+         * with no store predicate, and `Product` is NOT in `config/tenancy.php`'s `scoped_models`
+         * -- the `StoreScope` it carries through `BelongsToStore` is INERT because of that, so no
+         * predicate is added for ANY principal. The handler's own was the only control and there
+         * was none.
+         *
+         * AND THE DOOR WAS "POST NOTHING". `Category::find(null)` is null, so the else ran, and
+         * Illuminate turns `where('category_id', null)` into `whereNull('category_id')` --
+         * `products.category_id` being nullable, that selected every tenant's uncategorised rows.
+         * Measured against the unchanged handler: a request with an EMPTY BODY, from a customer, a
+         * merchant and a driver token of store A alike, answered `status 1` with the whole product
+         * row of store B (`store_id`, `cost_price`, `created_by` and the rest), in both twins.
+         *
+         * TWO CHANGES, and the second is a deliberate behaviour change:
+         *
+         *   1. `->where('store_id', $store->id)` on the product query. This is the case where the
+         *      row's own column IS the right predicate: the category id is caller-supplied, so
+         *      there is no store-verified parent to gate the lookup on.
+         *
+         *   2. A MISSING OR NON-INTEGER `category_id` IS REFUSED rather than silently becoming
+         *      `whereNull`. "No category" is not a category, and a query the caller did not ask
+         *      for is not the query the parameter names. Nothing legitimate is lost: the else
+         *      branch is reachable only by a `category_id` that is not a category, and the two
+         *      tiles this handler prepends for that purpose (`id => 0` "All Products" and
+         *      `id => 'trending'`) match no `products.category_id` value before or after this
+         *      change. `filter_var(..., FILTER_VALIDATE_INT)` rather than `is_numeric`, which
+         *      accepts `'5.9'` and rejects `'5abc'` while MySQL coerces `'5abc'` to row 5; it also
+         *      refuses an ARRAY, which `Model::find()` answers with a truthy empty Collection and
+         *      which then read `->category_id` off that Collection.
+         *
+         * The category lookup is scoped too. `main_category()` and the subcategory query three
+         * lines below already read categories as store-owned, so a category with another store's
+         * `store_id` is one no caller of this API can legitimately have an id for; scoping it also
+         * removes a presence-and-`trending` oracle over another tenant's categories.
+         *
+         * NOT CHANGED, and named so it is not mistaken for part of this fix: `$maincategory->
+         * category_id` on the next line reads an attribute `categories` does not have (the column
+         * is aliased into existence by `main_category()`'s own select, not by the model), so this
+         * is `whereNull('parent_id')` against a column that defaults to 0. A pre-existing bug in
+         * this twin only -- the `-guest` twin uses the posted id -- and fixing it would change
+         * which subcategories a store sees, which is a product question and not a tenancy one.
+         */
+        $categoryId = filter_var($request->category_id, FILTER_VALIDATE_INT);
+        if ($categoryId === false) {
+            return $this->error(['message' => __('Category not found.')], __('Category not found.'));
+        }
+
+        $maincategory = Category::where('id', $categoryId)->where('store_id', $store->id)->first();
 
         if ($maincategory) {
             $SubCategory_query = Category::query()->where('store_id', $store->id);
-            if (!empty($request->category_id)) {
+            if (!empty($categoryId)) {
                 $SubCategory_query->where('parent_id', $maincategory->category_id);
             }
             $SubCategory = $SubCategory_query->get();
@@ -6975,7 +7746,10 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
 
             $data['subcategory'] = $SubCategory;
         } else {
-            $Product = Product::where('category_id', $request->category_id)->where('product_type', null)->paginate(10);
+            $Product = Product::where('category_id', $categoryId)
+                ->where('store_id', $store->id)
+                ->where('product_type', null)
+                ->paginate(10);
             $data['product'] = $Product;
         }
         if (!empty($data)) {
@@ -6996,12 +7770,24 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
         $data['product'] = [];
         $data['subcategory'] = [];
 
-        $maincategory = Category::find($request->category_id);
+        /*
+         * GAP-234. SEE THE TWIN `sub_category()` ABOVE FOR THE FULL REASONING: identical defect,
+         * identical fix, and both had to move or the `-guest` route alone kept serving the leak.
+         *
+         * A MISSING OR NON-INTEGER `category_id` IS REFUSED instead of becoming `whereNull`, and
+         * the category and product lookups are both this store's.
+         */
+        $categoryId = filter_var($request->category_id, FILTER_VALIDATE_INT);
+        if ($categoryId === false) {
+            return $this->error(['message' => __('Category not found.')], __('Category not found.'));
+        }
+
+        $maincategory = Category::where('id', $categoryId)->where('store_id', $store->id)->first();
 
         if ($maincategory) {
             $SubCategory_query = Category::query()->where('store_id', $store->id);
-            if (!empty($request->category_id)) {
-                $SubCategory_query->where('parent_id', $request->category_id);
+            if (!empty($categoryId)) {
+                $SubCategory_query->where('parent_id', $categoryId);
             }
 
             $SubCategory = $SubCategory_query->get();
@@ -7037,7 +7823,10 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
             }
             $data['subcategory'] = $SubCategory;
         } else {
-            $Product = Product::where('category_id', $request->category_id)->where('product_type', null)->paginate(10);
+            $Product = Product::where('category_id', $categoryId)
+                ->where('store_id', $store->id)
+                ->where('product_type', null)
+                ->paginate(10);
             $data['product'] = $Product;
         }
         if (!empty($data)) {
@@ -7180,6 +7969,90 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
         // can change is the one the presented token belongs to.
         $customer->password = bcrypt($request->password);
         $customer->save();
+
+        /*
+         * F1 -- EVERY OTHER SESSION ON THE ACCOUNT ENDS HERE, AND THE CALLER'S DOES NOT.
+         * =========================================================================================
+         *
+         * This handler wrote the hash and stopped, and so did the web door
+         * (`AccountProfileController::password_change()`). `Customer` carries `HasApiTokens`,
+         * customer tokens are minted at three sites in `Api\AuthController`, and this project
+         * configures NO Sanctum expiry -- there is no `config/sanctum.php` and
+         * `config('sanctum.expiration')` is null -- so a bearer token lives for ever unless a row
+         * is deleted. `remember_token` is the second credential, and Laravel's remember cookie
+         * defaults to five years.
+         *
+         * SO AN ATTACKER HOLDING EITHER ONE KEPT FULL ACCESS AFTER THE VICTIM CHANGED THEIR
+         * PASSWORD FOR PRECISELY THAT REASON. Raised by the independent authorization review of the
+         * `P4-F102` fix. Mirrored from `Api\AuthController::forgot_password_save()`, which already
+         * deletes every token except the one the caller holds and rotates `remember_token`.
+         *
+         * THE PRESENTED TOKEN IS KEPT. Delete it and the caller is logged out by their own
+         * successful request -- and the shipped Flutter app forces a logout on ANY 401, so this is
+         * the kind of mistake that ships as "the app signs me out when I change my password".
+         * `CustomerPasswordResetAdversarialTest` is the existing canary: it drives this endpoint
+         * TWICE with the same bearer and asserts `status: 1` both times.
+         *
+         * WHY NOT `currentAccessToken()`, WHICH IS THE OBVIOUS ANSWER AND IS NULL HERE. MEASURED:
+         * `CustomAuth` authenticates the bearer with `PersonalAccessToken::findToken()` and then
+         * calls `auth('customers')->login($tokenable)` -- a SESSION-guard login. It never calls
+         * `withAccessToken()`, so `HasApiTokens::$accessToken` is null and `currentAccessToken()`
+         * returns null inside every one of the 189 routes that middleware guards. A keep-id taken
+         * from it would be `null` and the `when()` below would delete EVERY token, including the
+         * caller's -- the precise regression this limb exists to avoid.
+         *
+         * SO THE TOKEN IS RE-FOUND FROM THE REQUEST, AND THE MIDDLEWARE IS LEFT ALONE. Teaching
+         * `CustomAuth` to call `withAccessToken()` would be the tidier fix and is deliberately not
+         * taken here: it would hand 189 shipped routes a capability no code reads -- nothing in
+         * `app/` or `packages/workdo/` calls `currentAccessToken()`, `tokenCan()` or
+         * `withAccessToken()` -- and it would make `tokenCan()` start answering true where it has
+         * always answered false. That is a change to an authentication middleware, which belongs in
+         * its own reviewed package, not inside a password handler.
+         *
+         * `findToken()` IS THE SAME CALL THE MIDDLEWARE ALREADY MADE, so it cannot admit a token
+         * the middleware refused: this request only got here because that lookup succeeded. The
+         * null guard is for the shape, not for a reachable case -- and if it ever were null, the
+         * `when()` falls through to deleting every token, which fails closed.
+         *
+         * NO OBSERVER: `$customer->save()` above is a model save, but the sibling web door's write
+         * is a builder `update()` that fires no events at all, so one observer could not cover both
+         * doors and would read as if it did.
+         *
+         * -----------------------------------------------------------------------------------------
+         * RECORDED, NOT FIXED: THIS DOOR HAS NO PROOF-OF-KNOWLEDGE REQUIREMENT, AND REVOCATION
+         * SHARPENS THAT.
+         * -----------------------------------------------------------------------------------------
+         *
+         * The validator above is `password => required|string|min:8` and nothing else. There is no
+         * `old_password`, so a caller holding a token can set a new password without proving they
+         * know the current one -- while the WEB doors (`AccountProfileController::store()` and
+         * `::password_change()`) both gate on `Hash::check($request->old_password, …)`.
+         *
+         * THE ASYMMETRY IS PRE-EXISTING and the revocation above does not create it, but it does
+         * change its character: with every other session now evicted, a single stolen token is a
+         * complete account takeover that ALSO locks the owner out of the account they are trying to
+         * recover. That is still better than the alternative -- leaving a captured token alive
+         * through a password change is what F1 is about -- but it is the direction the asymmetry
+         * now points.
+         *
+         * WHY IT IS NOT FIXED HERE. Adding a required `old_password` to a published API endpoint is
+         * a compatibility change and therefore the owner's. MEASURED FIRST, so the decision has a
+         * fact under it: `change-password` appears in NONE of the four Flutter contract manifests
+         * (`flutter-endpoints.json`, `flutter-response-keys-read.json`,
+         * `flutter-order-status-handling.json`, `admin-auth-coverage-baseline.json`) and only in
+         * `server-api-routes.json`, which is the server's own route inventory; the shipped app's
+         * password endpoints are `/updatepassword` and `/deliveryboysReset-password`. No Blade, no
+         * theme and no first-party JS posts here either. So no known client would break -- which is
+         * an argument for the owner to say yes, not a licence for a lane to decide it.
+         */
+        $presented = \Laravel\Sanctum\PersonalAccessToken::findToken((string) $request->bearerToken());
+        $keep = $presented?->getKey();
+
+        $customer->tokens()
+            ->when($keep !== null, fn ($query) => $query->where('id', '!=', $keep))
+            ->delete();
+
+        $customer->forceFill(['remember_token' => \Illuminate\Support\Str::random(60)])->save();
 
         return $this->success(['message' => __('Password updated.')], __('Password updated.'));
     }
@@ -7324,10 +8197,49 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
             // Was Store::findOrFail($user->store_id), which 404s when the customer's store_id is
             // null -- and that column is nullable. The slug's store is already confirmed to be
             // this customer's by the check above, so it is the right one to bill.
-            $cover_image = upload_theme_image( $theme_image, 0, $store->created_by);
-            \App\Services\StoredUpload::delete($user->profile_image, $store->created_by);
+            // P1-SEC-72: a customer's upload -- raster images only, stored in THIS store's folder (the slug's store: the check
+            // above confirmed it is this customer's, or that the customer has no store at all -- resolveStoreCustomer() lets a
+            // NULL store_id through for any slug), under an extension the server chose. See App\Services\ThemeImageUpload.
+            $cover_image = upload_theme_image($theme_image, 0, $store->created_by, $store->id, true);
+
+            // A REFUSED UPLOAD CHANGES NOTHING. The result used to be taken on trust: the previous avatar was unlinked and
+            // `image_path` stored whatever it held, so an upload refused for the plan's storage erased the avatar it was meant to
+            // replace and wrote '' in its place. HTTP 200 with status 0, never 401: a client signs out on a 401.
+            if (empty($cover_image['status'])) {
+                // The state of the merchant's plan is not a shopper's business: a stranger who registers must not be able to
+                // read from this answer whether the store's storage is full. Every other refusal says what was wrong.
+                $message = ($cover_image['reason'] ?? '') === 'plan' ? __('The image could not be saved.') : $cover_image['message'];
+
+                return $this->error(['message' => $message], $message);
+            }
+
+            // THE NEW PATH IS SAVED FIRST, THEN THE PREVIOUS AVATAR IS UNLINKED AND ITS SIZE HANDED BACK. In that order, so that a
+            // save that fails cannot leave the column naming a file that is already gone.
+            //
+            // The credit: every avatar is charged to the store owner's plan storage (above), and this used to unlink the old
+            // file without crediting it. MEASURED: one registered visitor replacing a 300 KB picture moved the merchant's
+            // used-storage figure 0.29, 0.58, 0.87... with one file on disk, until the plan refused the next upload. (By
+            // reading, not driven: Utility::updateStorageLimit() is the check most of the merchant's own uploads go through
+            // too, so they would have been refused with it.) Utility::changeStorageLimit() is what the panel's replace-an-image
+            // handlers call, and the same StoredUpload rule decides the file.
+            //
+            // WHAT IT DOES NOT HOLD. It credits the file's size on disk, which is what was charged only for an avatar THIS
+            // handler stored (an importer may have charged a remote-reported size, or nothing). And it is not atomic: two
+            // replacements of one avatar at the same moment each store and charge a file and only one is kept by the column.
+            // Both are recorded in P01-SECURITY-WORK-QUEUE (P1-SEC-72); neither gives a customer anything a second
+            // registration does not.
+            $previous = $user->profile_image;
             $user->profile_image = $cover_image['image_path'];
-            $user->save();
+
+            try {
+                $user->save();
+            } catch (\Throwable $e) {
+                Utility::changeStorageLimit($store->created_by, $cover_image['image_path']);   // not kept: unlink it, hand its charge back
+
+                throw $e;
+            }
+
+            Utility::changeStorageLimit($store->created_by, $previous);
         }
 
         if (!empty($user)) {
@@ -7369,7 +8281,7 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
             // P01-SEC-14 F5. THE CALLER'S `shipping_final_price` IS NOT ALLOWED INTO THE CART
             // READ THIS ORDER IS BUILT FROM.
             //
-            // cart_list reads `$shipping_price = (int)$request['shipping_final_price']` (:203) with
+            // cart_list reads `$shipping_price = (int)$request['shipping_final_price']` (:365) with
             // no floor and adds it to `sub_total` and `total_sub_price`. MEASURED through
             // api/{slug}/place-order on a 100.00 basket: posting `shipping_final_price = -900`
             // wrote `orders.product_price = -800.0`, and `500` wrote `600.0`, against `100.0` when
@@ -7660,9 +8572,12 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
             $delivery_image = Storage::url('uploads/delivery.png');
         }
         $order_array['delivery'] = $delivery_image;
-        $order_array['delivery_charge'] = SetNumber($delivery_price);
-        $order_array['subtotal'] = SetNumber($final_price);
-        $order_array['final_price'] = SetNumber($cartlist_final_price);
+        // `(float)` for the same reason as `ordersave`'s copy of this block -- see P4-F121 there.
+        // This one only builds a RESPONSE, so it truncated what the client was shown rather than
+        // what was stored; the shipped Flutter app reads these keys.
+        $order_array['delivery_charge'] = SetNumber((float) $delivery_price);
+        $order_array['subtotal'] = SetNumber((float) $final_price);
+        $order_array['final_price'] = SetNumber((float) $cartlist_final_price);
         return $this->success($order_array, __('Order has been confirmed successfully.'));
     }
 
@@ -7841,12 +8756,30 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
      * into whichever of the three guards matches its tokenable class, so all three principals can
      * legitimately arrive here and each needs its own relationship to the order:
      *
-     *   Customer      -> they placed it. orders.customer_id must equal their id and be non-zero;
-     *                    a guest order carries customer_id = 0, so 0 can never match.
+     *   Customer      -> orders.customer_id equals their id and is non-zero. READ THAT
+     *                    PRECISELY: it says the order is ATTACHED TO THEIR RECORD, which is not
+     *                    the same claim as "they placed it". An earlier version of this line said
+     *                    "a guest order carries customer_id = 0, so 0 can never match" -- true of
+     *                    the ORDINARY guest shape and false as a test for a guest order. A guest
+     *                    checkout whose billing e-mail matches an existing customer OF THE SAME
+     *                    STORE is written with that customer's REAL id and `is_guest = 1`, because
+     *                    nobody is signed in (App\Services\PaymentService, and the same three
+     *                    lines in each gateway controller). So `customer_id` answers "whose record
+     *                    is this attached to" and `is_guest` answers "was anybody signed in when
+     *                    it was placed"; the non-zero test answers only the first. THIS HELPER
+     *                    DOES NOT NARROW THE SECOND, deliberately -- it serves a pure read as well
+     *                    as the two writes, and the read is not being changed. The two MUTATING
+     *                    callers narrow it, through resolveMutableOrder() below. The e-mail match
+     *                    itself is correct and is not in question: it is the returning-guest flow,
+     *                    it follows from per-store e-mail uniqueness, and
+     *                    UnscopedCustomerEmailLookupTest pins it.
      *   DeliveryBoy   -> it is assigned to them. orders.deliveryboy_id, NOT orders.delivery_id --
-     *                    the latter is a Shipping id (app/Models/Order.php:122-123) and both
-     *                    columns exist, so confusing them would silently admit nobody or
-     *                    everybody.
+     *                    the latter is a Shipping id (see `Order::delivery()`; `deliveryboy_id`
+     *                    is the one in `Order::$fillable`) and both columns exist, so confusing
+     *                    them would silently admit nobody or everybody. Cited by member rather
+     *                    than by line: the `:122-123` this used to name is now inside the
+     *                    `$casts` docblock, which is what a line citation in a 10,000-line file
+     *                    is worth after a few edits.
      *   User          -> the platform operator, or an actor whose own tenant owns the order's
      *                    store. `created_by = creatorId()` is the predicate used by
      *                    DashboardController::resolveOwnedStore() and StoreController, so staff
@@ -7899,12 +8832,116 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
                 return $order;
             }
 
-            $ownedStoreIds = Store::where('created_by', $actor->creatorId())->pluck('id')->all();
+            // P1-SEC-66: the tenant root must be a MERCHANT. `creatorId()` alone is the operator's id for a user rooted at the platform (a demoted
+            // merchant, or staff the operator created), which made the operator's stores -- and so their orders -- "owned". A null root owns nothing.
+            $root = \App\Policies\UserPolicy::merchantTenantRoot($actor);
+
+            if ($root === null) {
+                return null;
+            }
+
+            $ownedStoreIds = Store::where('created_by', $root)->pluck('id')->all();
 
             return in_array((int) $order->store_id, array_map('intval', $ownedStoreIds), true) ? $order : null;
         }
 
         return null;
+    }
+
+    /**
+     * The order a storefront-API caller is entitled to MUTATE, or null.
+     *
+     * SEC-INTAKE #188, the storefront twin of the web door OrderController::status_cancel.
+     * resolveViewableOrder() plus the one limb only the WRITING doors need: a customer may not act
+     * on an order that nobody was signed in to place, even when that order carries their own id.
+     * `orders.customer_id` records whose record an order is attached to; `orders.is_guest` records
+     * whether anybody was signed in. A self-service write wants the second, and both doors tested
+     * the first.
+     *
+     * WHY THE LIMB IS HERE AND NOT IN resolveViewableOrder(). That helper also answers a pure READ
+     * (order_detail), and narrowing a read is a behaviour change nobody has asked for, so the
+     * shared definition of "yours" is left exactly as it was. The extra condition sits on the two
+     * doors that WRITE, and -- MEASURED on this revision rather than assumed -- both of them write
+     * something that matters:
+     *
+     *   - order_status_change: the engine stamps `cancel_date` and `delivered_status = 2`, then
+     *     asks OrderEntitlementReversal for a reversal with a recorded reason, and THIS
+     *     CONTROLLER then restores the cancelled order's stock (P4-F034). Call names are written
+     *     WITHOUT parens on purpose: several tests read this file as raw source and count call
+     *     sites by needle, and CLAUDE.md records four occasions on which a comment satisfied or
+     *     broke such a census. Probed on an adopted guest order before the limb existed: HTTP 200
+     *     "Order status changed.", `delivered_status` 0 -> 2, `cancel_date` stamped, and
+     *     `products.product_stock` 5 -> 7. So this door moves stock as well as entitlement.
+     *   - product_return: HTTP 200 "Product return successfully.", `products.product_stock`
+     *     5 -> 7, and the order line stamped `return` and `stock_restored`.
+     *
+     * `payment_status` is NOT part of either effect, and saying so matters because the docblocks
+     * below said it was. P4-F124 (owner decision Option A) removed the
+     * `payment_status = 'Unpaid'` write from the cancel arm precisely so that a cancellation stops
+     * rewriting what the customer actually paid; the reversal is now asked for explicitly instead
+     * of being provoked through that column. Measured: `payment_status` reads `Paid` before and
+     * after a SUCCESSFUL cancel through this door. Those paragraphs are corrected in this change.
+     *
+     * WHY IT IS SCOPED TO THE CUSTOMER BRANCH, which is a judgement and not an oversight. Only
+     * that branch derives ownership from `orders.customer_id` -- the one column the adoption shape
+     * corrupts. A merchant's claim comes from owning the order's store, a driver's from
+     * `orders.deliveryboy_id`, the operator's from `users.type`; none of the three is affected by
+     * whom a billing e-mail happened to match, so narrowing them would close nothing. It would
+     * also take away the only way a guest order can be cancelled or returned AT ALL: a guest has
+     * no account to sign in to, so the merchant is the whole remedy -- which is what the sibling
+     * web door states in its own disclosure. Both directions are pinned by
+     * tests/Feature/Security/StorefrontOrderMutationAuthorizationTest.php.
+     *
+     * DISCLOSED BEHAVIOUR CHANGE, stated plainly rather than left to be discovered. A returning
+     * shopper who checked out AS A GUEST can no longer cancel or return that order from the
+     * storefront API, even though the order carries their customer id and even though they may
+     * genuinely be the person who placed it. That is the point: nobody proved they own the e-mail
+     * address the checkout matched, so the id is a convenience and not a credential. The merchant
+     * can still do both, and the sibling web door made the same disclosure for the same reason.
+     * The order is still VISIBLE to them -- order_detail is unchanged -- so this narrows
+     * self-service writes only.
+     *
+     * COMPATIBILITY. A refusal returns null and each caller answers with the 'Order not found.'
+     * envelope it already returned for an unknown id -- HTTP 200 with `status: 0`, this API's
+     * denial shape. NOT a 401 (the shipped Flutter client forces a logout on any 401) and not a
+     * 404. No path, method or request body changes. No client in either repository calls the
+     * storefront API, so no shipped screen changes.
+     */
+    private function resolveMutableOrder($orderId, $store = null)
+    {
+        $order = $this->resolveViewableOrder($orderId, $store);
+
+        if (!$order) {
+            return null;
+        }
+
+        /*
+         * Anything other than 0 counts as placed-by-guest. The only non-zero value any writer
+         * stores is the literal 1 -- verified across every writer in the repository, host and
+         * vendored -- so the comparison is the same test either way.
+         *
+         * `?? 0` IS FAIL-OPEN, AND AN EARLIER DRAFT OF THIS COMMENT CALLED IT "fail-closed" IN
+         * THE SENTENCE BEFORE DESCRIBING THE OPPOSITE. An absent or NULL value reads as 0, the
+         * limb does not fire, and the caller is ADMITTED. That is the behaviour this change
+         * wants, and it is chosen rather than inherited: a suite that hand-builds its own
+         * `orders` table has no such column (SecondReturnTotalTest is one), and those orders keep
+         * the behaviour they have today instead of every cancel in that file turning into a
+         * refusal. The production column cannot be absent or NULL -- `integer NOT NULL default 0`
+         * in create_orders_table -- so fail-open costs nothing THERE, which is the true version
+         * of what that sentence was trying to say. Mis-describing which way a security check
+         * fails is the same class of error as #188 itself, found by review and recorded because
+         * of it.
+         *
+         * `auth('customers')->user()` is the same expression resolveViewableOrder() evaluates to
+         * pick its customer branch, and it is checked there before the driver and User branches --
+         * so a truthy answer here means the order was admitted ON the customer_id comparison,
+         * which is exactly the decision this limb narrows.
+         */
+        if ((int) ($order->is_guest ?? 0) !== 0 && auth('customers')->user()) {
+            return null;
+        }
+
+        return $order;
     }
 
     /**
@@ -7923,10 +8960,14 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
      * DeliveryBoy token -- so ANY holder of ANY valid token could set the status of ANY order on
      * the platform by iterating integers.
      *
-     * AND IT MOVES MONEY. The cancel branch at app/Models/Order.php:539-554 sets
-     * `delivered_status = 2` AND `payment_status = 'Unpaid'`, then saves -- and the comment beside
-     * it says plainly that the observer then calls the wallet service. So the hole was not a
-     * status field: it was an attacker-triggered refund against any order in any store.
+     * AND IT MOVES MONEY. The cancel branch stamps `delivered_status = 2` and then reverses the
+     * merchant's entitlement, so the hole was not a status field: it was an attacker-triggered
+     * refund against any order in any store. (HOW it reverses was rewritten after this paragraph
+     * was first written, and the old wording -- "sets `payment_status = 'Unpaid'`, then saves, and
+     * the observer calls the wallet service" -- is no longer true. P4-F124, owner decision
+     * Option A, removed that write so a cancellation stops rewriting what the customer actually
+     * paid; `Order::order_status_change()` now calls OrderEntitlementReversal::reverseOrLog()
+     * explicitly. The defect and the fix are unchanged; only the mechanism behind the money is.)
      *
      * THE FIX REUSES THE HELPER THAT ALREADY EXISTS. resolveViewableOrder() was written for S12
      * and already encodes what it means for an order to be yours, separately for each of the three
@@ -7937,6 +8978,15 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
      *
      * The resolved order's id is what goes to the model, not the request's -- so the value that
      * passed the check is the value that is acted on.
+     *
+     * AND IT NOW RESOLVES THROUGH resolveMutableOrder(), which is that same helper plus the one
+     * limb a WRITE needs: a customer is refused on an order nobody was signed in to place, even
+     * when the order carries their own id. A guest checkout whose billing e-mail matched an
+     * existing customer of the store records that customer's REAL `customer_id` together with
+     * `is_guest = 1`, so `customer_id` alone cannot say whether this customer placed the order --
+     * and this door cancels it, reverses the merchant's entitlement and restores the stock. The
+     * READ side is deliberately left as it was; resolveMutableOrder() records why the limb is not
+     * in the shared helper, and why it narrows the customer branch only.
      *
      * WHAT IS STILL OPEN, and is reported rather than guessed at: ownership is now required, but
      * WHICH status each principal may set is not constrained. A customer can still mark their own
@@ -7954,16 +9004,84 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
     {
         $store = getStore($slug);
 
-        $order = $this->resolveViewableOrder($request->order_id, $store);
+        $order = $this->resolveMutableOrder($request->order_id, $store);
 
         if (!$order) {
             return $this->error(['message' => __('Order not found.')], __('Order not found.'));
         }
 
+        /* GAP-135 / P4-F036. A SHOPPER MAY ONLY CANCEL -- the whole account, the precedent it
+           follows and the one narrowing it makes are on FulfilmentStateMachine::refusalForShopper().
+           The principal is DERIVED: resolveStoreCustomer() is the storefront's shared predicate and
+           answers null for a merchant's or a driver's token, and also for a null store, which is
+           what getStore() answers for a slug naming no store -- so auth('customers')->user(), the
+           expression that helper itself evaluates, is the fallback and this fails CLOSED. A
+           signed-in Customer is also exactly the branch resolveViewableOrder() admitted this order
+           on -- it tests auth('customers')->user() before the driver and User branches -- so the
+           guard and the ownership decision cannot disagree about who the caller is, even for a
+           visitor holding both a shopper and a panel session. The value judged is `$request->
+           order_status`, character for character the expression the line below hands the writer, so
+           this cannot authorise one word while another is written. Asked AFTER ownership so a
+           foreign caller still gets the identical 'Order not found.' and cannot enumerate ids. */
+        $ssShopper = $this->resolveStoreCustomer($store) ?? auth('customers')->user();
+
+        if ($ssShopper instanceof Customer) {
+            $ssRefusal = \App\Support\Orders\FulfilmentStateMachine::refusalForShopper($request->order_status);
+
+            if ($ssRefusal !== null) {
+                return $this->error(['message' => $ssRefusal], $ssRefusal);
+            }
+        }
+
+        /* GAP-277. See panelUserMayNotChangeOrderState() below the two doors. */
+        if ($this->panelUserMayNotChangeOrderState($order) || \App\Support\Orders\OrderStateChangeAuthorization::courierMayNotSay($order, $request->order_status)) { // `J21` (owner, 2026-11-30): "No -- the courier may not declare a return." The SHOPPER is narrowed eight lines above by GAP-135 and the COURIER was not: a driver's token enters the `deliveryboy` guard through `custom.auth`, `resolveViewableOrder()` admits them on `orders.deliveryboy_id`, and `panelUserMayNotChangeOrderState()` returns false the moment that guard is populated -- so `order_status=return` answered 200 {"status":1} "Order status changed." and took the row 6 -> 3 with `return_status = 1`. Account, figures and the ordering: OrderStateChangeAuthorization::courierMayNotSay(). The word judged is the expression the line below hands the writer. Folded into this condition so NO LINE NUMBER IN THIS FILE MOVES -- 104 `ApiController:<n>` citations across 40+ files were measured against the block version. Pinned by J21CourierReturnRefusedTest.
+            return $this->orderStateChangePermissionDenied();
+        }
+
         $data['order_id'] = $order->id;
-        $data['order_status'] = $request->order_status;
+
+        /* GAP-277, the second half: A STRING, OR NOTHING THE WRITER MATCHES.
+           `Order::order_status_change()` branches on `$order_status == 'cancel'` -- LOOSE -- while
+           this handler's restock gate below compares `(string) $x === 'cancel'`. Under PHP 8
+           `true == 'cancel'` is TRUE and `(string) true` is `'1'`, so `{"order_status": true}`
+           cancelled the order, stamped `cancel_date` and reversed the merchant's entitlement while
+           the goods stayed OFF the shelf -- measured, HTTP 200 `{"status":1}`, stock 5 -> 5. The
+           web sibling (`OrderController::status_cancel`) is immune because it hands the writer the
+           literal `'cancel'`; this door passes six words through, so the equivalent is to hand the
+           writer a STRING and let its own "that order status is not recognised" arm (F81) answer a
+           value that is not one. The two comparisons can no longer disagree, because only a string
+           reaches either. */
+        $data['order_status'] = is_string($request->order_status) ? $request->order_status : '';
 
         $date = Order::order_status_change($data);
+
+        /*
+         * THE GOODS.  P4-F034, the doors P4-4 did not reach -- found by the P4-F124 ledger
+         * inventory, which noticed the exact inverse of that finding: this door routes through
+         * `Order::order_status_change()`, which reverses the merchant's entitlement, and then
+         * loses the stock. P4-F124 restores the stock and loses the money; this one restored the
+         * money and lost the goods.
+         *
+         * (As first written this paragraph said the engine "writes `payment_status = 'Unpaid'` and
+         * `OrderObserver` reverses the merchant's wallet credit". P4-F124 then removed that write
+         * -- owner decision Option A, so that a cancellation stops rewriting what the customer
+         * actually paid -- and the reversal became an explicit
+         * OrderEntitlementReversal::reverseOrLog() call. Measured on this revision:
+         * `payment_status` reads `Paid` before and after a successful cancel. Corrected with
+         * SEC-INTAKE #188, which is itself a check whose stated premise had gone false.)
+         *
+         * `=== 'success'` is the replay guard: the engine answers `error` for a cancel from any
+         * non-pending state (app/Models/Order.php:702), so a second attempt never reaches here.
+         * The trait's per-line markers bound it again.
+         */
+        if (($date['status'] ?? null) === 'success'
+            && strtolower(trim((string) ($data['order_status'] ?? ''))) === 'cancel') {
+            $this->restoreCancelledOrderStock(
+                $order,
+                is_array($cancelLines = json_decode((string) $order->product_json, true)) ? $cancelLines : []
+            );
+        }
+
         if ($date['status'] == 'success') {
             return $this->success(['message' => $date['message']], $date['message']);
         } else {
@@ -7978,23 +9096,41 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
      * never read, and `$request->order_id` went straight to Order::product_return(), which does a
      * bare Order::find(). Any token holder could mark lines returned on any order in any store.
      *
-     * This one also writes INVENTORY: app/Models/Order.php:657-669 increments
-     * `products.product_stock` or `product_variants.stock` by the returned quantity, so the hole
-     * was a cross-tenant stock write as well as an order write.
+     * This one also writes INVENTORY: `Order::product_return()` increments
+     * `products.product_stock` or `product_variants.stock` by the returned quantity through
+     * ProductStockService, so the hole was a cross-tenant stock write as well as an order write.
+     * (The `:657-669` this used to cite is inside `order_detail()` -- the line numbers moved and
+     * the claim did not, which is why it now names the method.)
      *
-     * Note that Order::product_return() dereferences its find() with no null guard
-     * (app/Models/Order.php:643-644), so a nonexistent id was a 500 rather than a refusal. That
-     * no longer reaches the model from here, because ownership is resolved first -- which also
-     * means a regression test for "an unknown order is refused" measures a denial and not a crash.
+     * Note that Order::product_return() dereferences its find() with no null guard, so a
+     * nonexistent id was a 500 rather than a refusal. That no longer reaches the model from here,
+     * because ownership is resolved first -- which also means a regression test for "an unknown
+     * order is refused" measures a denial and not a crash.
+     *
+     * AND, LIKE ITS SIBLING, IT RESOLVES THROUGH resolveMutableOrder(): a customer is refused on
+     * an order nobody was signed in to place, even when the order carries their own id, because a
+     * guest checkout that matched an existing customer's billing e-mail records that customer's
+     * real `customer_id` with `is_guest = 1`. Probed here before the limb existed: the matched
+     * customer's own token returned HTTP 200 "Product return successfully.", took
+     * `products.product_stock` from 5 to 7 and stamped `return` and `stock_restored` on the line.
+     * See resolveMutableOrder() for why the limb is not in the shared helper.
      */
     public function product_return(Request $request, $slug = '')
     {
         $store = getStore($slug);
 
-        $order = $this->resolveViewableOrder($request->order_id, $store);
+        $order = $this->resolveMutableOrder($request->order_id, $store);
 
         if (!$order) {
             return $this->error(['message' => __('Order not found.')], __('Order not found.'));
+        }
+
+        /* GAP-277. The twin door, and the more expensive one: `Order::product_return()` CREDITS
+           `products.product_stock` and SUBTRACTS the returned line from `orders.final_price`.
+           Measured before this gate: a staff member holding NO ROLE took stock 5 -> 7 and
+           `final_price` 100 -> 50 on their tenant's order. See the predicate below. */
+        if ($this->panelUserMayNotChangeOrderState($order) || \App\Support\Orders\OrderStateChangeAuthorization::courierMayNotSay($order, \App\Support\Orders\FulfilmentStateMachine::RETURNED)) { // `J21` (owner, 2026-11-30), the twin gate and the EXPENSIVE one: `Order::product_return()` CREDITS `products.product_stock` and SUBTRACTS the returned line from `orders.final_price` -- measured, the assigned driver's own token took stock 5 -> 7, final_price 100.00 -> 50.00 and return_price 0.00 -> 50.00 in one request, which is exactly the two effects the ruling names as its reason. The word is the CONSTANT because this handler IS the return. THE ONE PLACE THE RULING IS READ WIDER THAN ITS AUTHORISING SENTENCE (which names `PERMITTED[STATE_SHIPPED]`): the reading is its own headline, and the narrower one would leave a courier refused at the two word doors reaching a LARGER effect here -- disclosed, not taken silently. The SHOPPER is deliberately not narrowed: this door gated on `delivered_status == 1` is the buyer's own return journey, which GAP-135 left open; a courier is not the buyer. Account: OrderStateChangeAuthorization::courierMayNotSay().
+            return $this->orderStateChangePermissionDenied();
         }
 
         $data['product_id'] = $request->product_id;
@@ -8007,6 +9143,98 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
         } else {
             return $this->error(['message' => $responce['message']], $responce['message']);
         }
+    }
+
+    /**
+     * GAP-277 — A `User` REACHING EITHER STOREFRONT ORDER DOOR NEEDS A PERMISSION, AND HAD NONE.
+     * =============================================================================================
+     *
+     * `resolveMutableOrder()` answers WHOSE order it is, and since GAP-135 `refusalForShopper()`
+     * answers WHICH word a shopper may say. Neither asks whether a `User` may change an order at
+     * all — and the resolver's User branch resolves a `type='staff'` row to its owning admin
+     * through `UserPolicy::merchantTenantRoot()`, so every user in the tenant was admitted whatever
+     * they held. Measured through the real routes with a token the shipped
+     * `POST /api/admin/adminlogin` hands a roleless staff member: `cancel` answered HTTP 200
+     * `{"status":1}`, took `delivered_status` 0 → 2, stamped `cancel_date`, moved
+     * `store_order_financials.payment_status` paid → cancelled (the merchant's entitlement reversed)
+     * and put `products.product_stock` 5 → 7; `product-return` took stock 5 → 7 AND `final_price`
+     * 100 → 50.
+     *
+     * THE PREDICATE IS NOT NEW CODE. `App\Support\Orders\OrderStateChangeAuthorization` is the pair
+     * the two ADMIN order doors have asked since `P4-F037` (`Api\DashboardController`'s
+     * `callerMayChangeOrderState()`, which now delegates to it) — driver, then store owner, then
+     * `MerchantPermissions::allowsAny(…, ['Manage Order'], $order->store_id)`, which answers the
+     * wildcard for the platform operator because `isAbleTo()` REFUSES them. Sharing it rather than
+     * copying it is the point: four doors, one answer.
+     *
+     * WHY THE `User` BRANCH ONLY, AND HOW THAT IS SPELLED. This mirrors `resolveViewableOrder()`'s
+     * OWN branch order — customer, then driver, then User — so the gate cannot disagree with the
+     * limb that admitted the order. A shopper is authorised by owning the order and is constrained
+     * by GAP-135; a `DeliveryBoy` is not a Laratrust subject at all (`MerchantPermissions::names()`
+     * answers `[]` for anything that is not a `User`, and `isAbleTo()` on one is a fatal), and
+     * carrying the parcel IS the authorization. Gating either would end self-service cancellation
+     * for every shopper and refuse every driver on the platform.
+     *
+     * ONE JUSTIFICATION IN AN EARLIER VERSION OF THIS DOCBLOCK WAS WRONG AND IS WITHDRAWN. It said
+     * the customer limb covers "a visitor holding BOTH a shopper and a panel session". On THESE
+     * routes that cannot arise: `routes/api.php` is outside the `web` group and its own header says
+     * so, and `bootstrap/app.php` appends only `DisabledModuleRouteGuard` and `throttleApi` to the
+     * `api` group -- no `StartSession`, no `EncryptCookies` -- while `custom.auth` logs exactly one
+     * guard per tokenable class. So for a single-guard request this limb is REDUNDANT, and the
+     * `instanceof User` test below would refuse a shopper or a driver on its own. Found by the
+     * independent review of this change, which also measured that no test in the repository fails
+     * if the limb is deleted.
+     *
+     * ASKED AFTER OWNERSHIP, in both doors, so a caller with no claim on the order still gets the
+     * identical `Order not found.` and cannot learn that the order exists and only a permission was
+     * missing. `Gap277StorefrontOrderStatePermissionTest` pins that ordering with a foreign
+     * merchant.
+     *
+     * @param  \App\Models\Order|object|null  $order
+     */
+    private function panelUserMayNotChangeOrderState($order): bool
+    {
+        /*
+         * THE INVARIANT THIS LIMB DEPENDS ON, NAMED BECAUSE NOTHING TESTS IT. It is kept, and it is
+         * correct, but not for the reason the docblock first gave: it is correct because
+         * `resolveViewableOrder()` RETURNS FROM INSIDE each branch -- customer at :8418-8424,
+         * driver at :8426-8432 -- so whenever either guard is populated the `User` branch at
+         * :8436-8452 is unreachable and the order must have been admitted on `orders.customer_id`
+         * or `orders.deliveryboy_id`. If that helper's branch ORDER is ever changed, for instance by
+         * hoisting the operator limb above the customer limb, this gate stops firing and NOTHING
+         * GOES RED. Keep this comment with the code, or pin the pair with a case that populates two
+         * guards at once.
+         */
+        if (auth('customers')->user() || auth('deliveryboy')->user()) {
+            return false;
+        }
+
+        return auth()->user() instanceof User
+            && ! \App\Support\Orders\OrderStateChangeAuthorization::allows($order);
+    }
+
+    /**
+     * The refusal, in THIS door's envelope with the ADMIN doors' sentence.
+     *
+     * HTTP 200 WITH `status: 0`, NOT 403, and that is owner decision H3 applied rather than
+     * guessed: every refusal these two storefront doors give is `ApiResponser::error()`'s default
+     * shape — `Order not found.`, `This action is not available.` — and H3 decided to *"preserve
+     * the current caller-specific response contracts"* rather than introduce a status code on a
+     * door whose client would have to learn it. **Never 401**: the shipped Flutter app force-clears
+     * its session on any 401, so a 401 on an order door logs a merchant out of the whole app.
+     *
+     * THE SENTENCE IS THE SIBLING DOORS' OWN, and it is already in `resources/lang/en.json:4405`
+     * and `ar.json:4401` — `DashboardController::orderPermissionDenied()` answers it for
+     * `api/admin/status-change` and `api/{slug}/order-cancel`. A new string here would have gone
+     * out untranslated to every Arabic merchant, and the four order doors would have answered the
+     * same refusal in two different wordings. Moving this door to 403 is a one-line change if the
+     * owner prefers the admin doors' transport too.
+     */
+    private function orderStateChangePermissionDenied()
+    {
+        $ssMessage = __('You do not have permission to perform this action.');
+
+        return $this->error(['message' => $ssMessage], $ssMessage);
     }
 
     public function navigation(Request $request, $slug = '')
@@ -8062,6 +9290,52 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
         $data['slug'] = $request->slug;
         $data['store_id'] = $store->id;
         $data['sub_total'] = $request->sub_total;
+
+        /*
+         * P4-F079 -- THIS ENDPOINT QUOTED ZERO TAX FOR EVERY STORE, PRODUCT AND BASKET.
+         * =========================================================================================
+         *
+         * `$data` was exactly `['slug', 'store_id', 'sub_total']`. `Tax::TaxCount()` opens with
+         * `$product_tax_id = !empty($data['product_tax_id']) ? ... : 0;` and then `Tax::find(0)`,
+         * which is null -- so its whole computation was gated off and the answer was always
+         * `total_tax_price` 0.00 with `final_price` equal to the subtotal.
+         *
+         * AND A CLIENT COULD NOT WORK AROUND IT: this handler read no product or tax identifier
+         * from the request at all, so there was nothing to send.
+         *
+         * WHY A PRODUCT AND NOT A TAX GROUP. Tax here is PER PRODUCT -- `products.tax_id` names the
+         * group -- and `taxes` carries no default-group flag, so there is no "the store's tax" to
+         * look up from a subtotal alone and inventing one would be a new business rule. Both
+         * siblings already derive it from a store-owned product: `variant_list()` in this file
+         * resolves `Product::where('id', ...)->where('store_id', $store->id)` and passes
+         * `$product->tax_id`, and the web twin `CartController::get_tax_data()` takes `product_id`,
+         * resolves it against the slug's store and reads `$Product->tax_id`. This endpoint was the
+         * only one of the three with no way to say which product it was quoting for.
+         *
+         * NO CALLER INPUT REACHES `Tax::find()`, which is the reason the group is derived here
+         * rather than forwarded. `Tax` is absent from `config/tenancy.php`'s `scoped_models` and
+         * registers no `StoreScope`, so passing a posted `product_tax_id` straight through would
+         * feed an unscoped lookup -- inert today, because `Tax::tax_methods()` scopes its methods to
+         * the group's own store and a foreign group yields an empty set, but wrong. Taking the id
+         * off a STORE-SCOPED product row means the shared `TaxCount()` is untouched and its other
+         * call sites are unaffected.
+         *
+         * A SUBTOTAL-ONLY CALL STILL ANSWERS ZERO, deliberately, and so does an unknown or foreign
+         * product id -- there is no group to apply and borrowing one would be the cross-tenant read
+         * the predicate exists to stop. All three are pinned in `GuestTaxEndpointTest`, along with
+         * the merchant-token and driver-token legs, because `custom.auth` admits both and a
+         * customer-only probe could not show the answer is the same for all three.
+         */
+        if (! empty($request->product_id)) {
+            $taxedProduct = Product::where('id', $request->product_id)
+                ->where('store_id', $store->id)
+                ->first();
+
+            if ($taxedProduct) {
+                $data['product_tax_id'] = $taxedProduct->tax_id;
+            }
+        }
+
         $cart_array  = Tax::TaxCount($data);
 
         return $this->success($cart_array, __('Tax data get successfully.'));
@@ -8103,32 +9377,56 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
                 }
             }
         }
-        $orderQuery = Order::query();
-        if (auth('customers')->user()) {
-
-            $Order = (clone $orderQuery)->select(
-                \DB::raw('CAST(SUM(reward_points) AS DECIMAL(10,2))'),
-                \DB::raw('FORMAT((product_price),1,2)')
-            )->where('customer_id', auth('customers')->user()->id)->first();
-            $loyality_program['point'] = $Order ? number_format($Order->reward_points, 2) : number_format(0, 2);
-
-            $loyality_program['reward_history'] = (clone $orderQuery)
-                ->select('*', \DB::raw('CAST(SUM(reward_points) AS DECIMAL(10,2)) AS total_reward_points'))
-                ->selectRaw('FORMAT(product_price, 2) AS product_price')
-                ->selectRaw('FORMAT(coupon_price, 2) AS coupon_price')
-                ->selectRaw('FORMAT(delivery_price, 2) AS delivery_price')
-                ->selectRaw('FORMAT(tax_price, 2) AS tax_price')
-                ->selectRaw('CAST(FORMAT(final_price, 2) AS CHAR) AS final_price')
-                ->selectRaw('FORMAT(return_price, 2) AS return_price')
-                ->where('customer_id', auth('customers')->user()->id)
-                ->where('store_id', $store->id)
-                
-                ->orderBy('id', 'desc')
-                ->paginate(10);
-        } else {
-            $loyality_program['point'] = number_format(0, 2);
-            $loyality_program['reward_history'] = (clone $orderQuery)->where('customer_id', 0)->where('store_id', $store->id)->orderBy('id', 'desc')->paginate(10);
+        // ==================================================================================
+        // P1-SEC-63a. FAILS CLOSED, LIKE ITS SIBLING loyality_reward() ALREADY DOES.
+        //
+        // THE DEFECT, demonstrated by execution and not by reading: the `else` limb below had no
+        // 401, and `$store` comes from `getStore($slug)` -- `Store::where('slug',…)->first()`,
+        // with NO check that the caller belongs to that store. A merchant's or a driver's Sanctum
+        // token passes `custom.auth` while `auth('customers')` stays null, so such a caller took
+        // the else limb and was handed THAT store's `customer_id = 0` orders with no `select()`,
+        // i.e. all 40 columns -- product_json, every money column, payment_type, payment_status,
+        // payment_receipt, the delivery dates -- paginated ten at a time. Two tests in
+        // StorefrontCustomerReadAuthorizationTest drove it with a merchant token and a driver
+        // token against a second tenant's slug and both read `STORE-B-GUEST-REF`.
+        //
+        // A CUSTOMER-TOKEN PROBE CANNOT FIND THIS: a Customer makes auth('customers') non-null and
+        // takes the safe limb. That is why both negative tests use non-customer principals.
+        //
+        // resolveStoreCustomer() is the storefront's shared predicate and also refuses a customer
+        // of ANOTHER store naming this slug, which the old `auth('customers')->user()` did not.
+        // The new 401 is safe on this path for the same reason recorded on the sibling: no client
+        // in either repository calls the storefront API.
+        $customer = $this->resolveStoreCustomer($store);
+        if ($customer === null) {
+            return $this->error(['message' => __('Unauthenticated.')], __('Unauthenticated.'), 401);
         }
+
+        $orderQuery = Order::query();
+        // P1-SEC-63b, ISOLATION HALF ONLY. `->where('store_id', …)` is NEW. `Order` is not in
+        // config/tenancy.php's `scoped_models`, so nothing supplied a predicate and this
+        // summed the customer's reward points across EVERY store -- exactly what the sibling
+        // was fixed for. It changes no figure today, because the `select()` below has no `AS`
+        // alias so `$Order->reward_points` is NULL and the result is discarded; that masking
+        // is why it survived. The alias is deliberately NOT added: see the tripwire test.
+        $Order = (clone $orderQuery)->select(
+            \DB::raw('CAST(SUM(reward_points) AS DECIMAL(10,2))'),
+            \DB::raw('FORMAT((product_price),1,2)')
+        )->where('customer_id', $customer->id)->where('store_id', $store->id)->first();
+        $loyality_program['point'] = $Order ? number_format($Order->reward_points, 2) : number_format(0, 2);
+
+        $loyality_program['reward_history'] = (clone $orderQuery)
+            ->select('*', \DB::raw('CAST(SUM(reward_points) AS DECIMAL(10,2)) AS total_reward_points'))
+            ->selectRaw('FORMAT(product_price, 2) AS product_price')
+            ->selectRaw('FORMAT(coupon_price, 2) AS coupon_price')
+            ->selectRaw('FORMAT(delivery_price, 2) AS delivery_price')
+            ->selectRaw('FORMAT(tax_price, 2) AS tax_price')
+            ->selectRaw('CAST(FORMAT(final_price, 2) AS CHAR) AS final_price')
+            ->selectRaw('FORMAT(return_price, 2) AS return_price')
+            ->where('customer_id', $customer->id)
+            ->where('store_id', $store->id)
+            ->orderBy('id', 'desc')
+            ->paginate(10);
 
         return $this->success($loyality_program,  __('Loyality program get succssfully.'));
     }
@@ -8297,15 +9595,27 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
          * Placed before `StripeMoney::toMinorUnits()` and before any Stripe call, so a refused
          * basket never reaches the gateway at all.
          */
-        if ($this->basketHasForeignProduct($cartData['product_list'], $store)) {
-            \Illuminate\Support\Facades\Log::warning('payment_sheet refused: basket names a product from another store', [
+        /*
+         * GAP-280 (B). THE REFUSAL NAMES THE LINE. The guard and what it refuses are UNCHANGED --
+         * `foreignBasketLines()` is the same rule the boolean `basketHasForeignProduct()` now
+         * delegates to -- and only the message and an additive `unavailable_products` key are new.
+         * This site's wording was already honest and is the one the other two now share; what it lacked
+         * was WHICH line.
+         */
+        $ssForeignLines = $this->foreignBasketLines($cartData['product_list'], $store);
+
+        if ($ssForeignLines !== []) {
+            \Illuminate\Support\Facades\Log::warning('payment_sheet refused: basket names a product this store does not sell', [
                 'store_id' => $store->id,
                 'customer_id' => $customer->id ?? null,
+                'lines' => count($ssForeignLines),
             ]);
 
+            $ssForeignRefusal = $this->foreignBasketRefusal($ssForeignLines);
+
             return $this->error(
-                ['message' => __('Your cart contains an item this store does not sell.')],
-                __('Your cart contains an item this store does not sell.')
+                ['message' => $ssForeignRefusal, 'unavailable_products' => $ssForeignLines],
+                $ssForeignRefusal
             );
         }
 
@@ -8560,7 +9870,30 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
         }
 
         $product_id = $request->product_id;
-        $product = Product::find($product_id);
+        /*
+         * GAP-235(a). THE PRODUCT THE LIST IS BUILT AROUND MUST BE THIS STORE'S.
+         *
+         * `Product::find($product_id)` had no predicate, and nothing underneath supplies one:
+         * `Product` carries `StoreScope` through `BelongsToStore` but is NOT in
+         * `config/tenancy.php`'s `scoped_models`, so `isActiveFor()` short-circuits and the scope
+         * adds nothing for ANY principal -- not a customer, not a merchant, not the operator. The
+         * `null_tenant => 'open'` rule does not even come into it.
+         *
+         * WHAT THAT LEAKED, stated precisely. The list below was already store-scoped, so no
+         * foreign row came back. What came back was an EXISTENCE ORACLE over every tenant's
+         * product ids -- a foreign id answered "Related products get successfully." and an id
+         * belonging to nobody answered "Related products not found.", so the endpoint enumerated
+         * which product ids exist on the platform. Measured, both routes, all three token
+         * classes. And the foreign row's own `category_id` then steered the caller's list: when it
+         * was NULL, Illuminate turned `where('category_id', null)` into `whereNull` and store A's
+         * uncategorised catalogue came back for a product store A does not sell.
+         *
+         * The predicate is on `products.store_id` because this is the lookup whose own column is
+         * the only evidence available -- there is no store-verified parent to gate on, since the
+         * id is caller-supplied. The two refusals are now indistinguishable, which is the
+         * precedent `order_detail` and `delete_address` set in this controller.
+         */
+        $product = Product::where('id', $product_id)->where('store_id', $store->id)->first();
         if (!empty($product)) {
             $releted_product_query = Product::where('store_id', $store->id)->where('product_type', null)->where('id', '!=', $product_id);
             
@@ -8808,8 +10141,24 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
             return $this->error(['message' => __('Product not found.')], __('Product not found.'));
         }
 
+        /*
+         * `CUST-005`, the same record as `product_rating()` writes — ONE behaviour, two doors, and
+         * this table's writer family has already drifted once for want of that (see
+         * `App\Support\Commerce\ReviewTargetOwnership`'s docblock, where five writers spelled the
+         * same store predicate five times and a sixth did not spell it at all).
+         *
+         * Not a gate: `J19` owns that rule. `$Product` is already store-verified above.
+         */
+        $verifiedOrderId = \App\Support\Commerce\VerifiedPurchase::orderIdFor(
+            $customer->id,
+            $Product->id,
+            $store->id
+        );
+
         $Testimonial = new Testimonial();
         $Testimonial->user_id = $customer->id;
+        $Testimonial->verified_purchase = $verifiedOrderId !== null;
+        $Testimonial->verified_order_id = $verifiedOrderId;
         // Was `$request->category_id`. That is a fourth caller-supplied identifier -- it carries a
         // real foreign key to `categories` (2023_12_26_095726_create_testimonials_table.php:27),
         // so a caller could file a review under ANOTHER tenant's category, and a category id that
@@ -8839,8 +10188,8 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
         }
             $storeId = $store->id;
 
-$currentCurrencyCode = \App\Models\Utility::GetValueByName('CURRENCY', $storeId) ?: 'USD';
-$currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', $storeId) ?: '$';
+$currentCurrencyCode = \App\Support\Money\OrderCurrencyStamp::codeFor($storeId);     // P5-R14: this read the `CURRENCY` setting, which is the SYMBOL (shipped as `$`), so a pound store's orders were recorded as `$`
+$currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($storeId); // P5-R14: and this read a `currency_symbol` setting that nothing writes. Both are now the model hook's own answer.
         $settings = Setting::where('store_id', $store->id)->pluck('value', 'name')->toArray();
 
         // AUTHZ: the guard-class trap, inverted. The else branch took
@@ -8857,7 +10206,7 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
         // product_order_id, the order's customer_id and the UserCoupon attribution -- now use
         // `$customer_id` directly, so they do not depend on the mutation at all.
         $rules = [
-            'payment_type' => 'required',
+            'payment_type' => ['required', new \App\Rules\StoreOffersRelayChannel($store->id)], // GAP-389: a relay channel the store never enabled is not a payable checkout. ONE LINE on purpose -- see the rule's docblock and the `:10743`/`:10792` note below. Judges only the two relay spellings; `cod` and the gateways are untouched.
             'delivery_id' => 'required',
         ];
         $customer = $this->resolveStoreCustomer($store);
@@ -8875,7 +10224,7 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
             // P01-SEC-14 F5. THE CALLER'S `shipping_final_price` IS NOT ALLOWED INTO THE CART
             // READ THIS ORDER IS BUILT FROM.
             //
-            // cart_list reads `$shipping_price = (int)$request['shipping_final_price']` (:203) with
+            // cart_list reads `$shipping_price = (int)$request['shipping_final_price']` (:365) with
             // no floor and adds it to `sub_total` and `total_sub_price`. MEASURED through
             // api/{slug}/place-order on a 100.00 basket: posting `shipping_final_price = -900`
             // wrote `orders.product_price = -800.0`, and `500` wrote `600.0`, against `100.0` when
@@ -9005,6 +10354,23 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
         // coupon api call
         $order_array['coupon_info'] = null;
 
+        /*
+         * P4-F134 REVIEW FOLLOW-UP. THE DISCOUNT THIS HANDLER ACTUALLY APPLIED, and the total it left
+         * to pay. Both are captured as the DIFFERENCE this method makes to the basket, inside the one
+         * arm that makes it -- not read out of `apply_coupon`'s answer, for two measured reasons:
+         *
+         *   1. `$verified_coupon` is set on BOTH arms of the plausibility guard below, so "a coupon was
+         *      accepted" and "the guard REFUSED this discounted total" are indistinguishable from it.
+         *   2. `apply_coupon`'s `coupon_discount_amount` is, for every type but `fixed product
+         *      discount`, the coupon's CONFIGURED number -- the PERCENT for a percentage coupon
+         *      (:4970). A 10% coupon on a 300.00 basket reports 10, having taken off 30.
+         *
+         * A figure recorded as "what was taken off" must be what was taken off, so it is subtracted
+         * here where both sides of the subtraction are in scope. Found by independent review.
+         */
+        $ssCouponChargedDiscount = 0.0;
+        $ssCouponChargedFinal = 0.0;
+
         // P01-SEC-14 D1. `$verified_coupon` is this method's OWN verdict on the coupon, taken from
         // the apply_coupon() call just below, and it is what the money column is written from ~200
         // lines further down. Empty means "no coupon was accepted" -- the state an order with no
@@ -9061,7 +10427,27 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
                 $couponedTotal = (float) $apply_coupon['final_price'];
 
                 if ($couponedTotal > 0 && $couponedTotal <= (float) $cartlist_final_price) {
+                    // Both sides of the subtraction are in scope here and nowhere else: this is the
+                    // discount the basket really loses, and the total really left to pay.
+                    $ssCouponChargedDiscount = (float) $cartlist_final_price - $couponedTotal;
+                    $ssCouponChargedFinal = $couponedTotal;
+
                     $cartlist_final_price = $apply_coupon['final_price'];
+
+                    /*
+                     * `$verified_coupon` IS SET ONLY ON THIS ARM, and moving it here is a fix rather
+                     * than tidying. It used to be assigned below the if/else, so the guard's REFUSAL
+                     * still left a verdict behind -- and the coupon-recording gate reads that verdict.
+                     *
+                     * MEASURED: a flat coupon worth the whole basket (discount_amount 100 on a 100.00
+                     * basket) makes `apply_coupon`'s final_price "0.00", which `!empty()` admits, so
+                     * the guard fires, `$couponedTotal > 0` is false, the discount is REFUSED and the
+                     * shopper is charged in full -- and the redemption was recorded anyway, because
+                     * `$order->coupon_price` carries the coupon's configured 100. Full price paid AND
+                     * the allowance burned, which is P4-F135's harm arriving in this handler by the
+                     * back door. Found by independent review of the P4-F134 fix.
+                     */
+                    $verified_coupon = $apply_coupon;
                 } else {
                     \Illuminate\Support\Facades\Log::warning('coupon: refused an implausible discounted total', [
                         'handler' => __FUNCTION__,
@@ -9071,17 +10457,22 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
                     ]);
                 }
                 $order_array['coupon_info']['status'] = true;
-                $verified_coupon = $apply_coupon;
             }
         }
 
         $delivery_price = 0;
         $tax_price = $cartlist['tax_price'];
         $user = User::where('id', $store->created_by)->first();
-        if ($user->type == 'admin') {
+        // `$plan` is assigned only inside the owner's `type == 'admin'` test, so it must start null and
+        // shipping is read through `$planShippingMethod` (no plan => 'off', the rule `processOrder` and
+        // `processShipping` already apply). Without this a store whose owner has no resolvable plan dies
+        // here. Held by Tests\Feature\Commerce\ReturnHandlerPlanInitialiserTest (LANDED).
+        $plan = null;
+        if ($user && $user->type == 'admin') {
             $plan = Plan::find($user->plan_id);
         }
-        if ($plan->shipping_method == 'on') {
+        $planShippingMethod = $plan->shipping_method ?? 'off';
+        if ($planShippingMethod == 'on') {
             if (!empty($request->method_id)) {
                 $del_charge = new CartController();
                 $delivery_charge = $del_charge->get_shipping_method($request, $slug);
@@ -9119,8 +10510,29 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
          * `$products ?? null` because the assignment above is inside a conditional and the loop
          * below guards with `empty()`; the helper treats a null basket as nothing to refuse.
          */
-        if ($this->basketHasForeignProduct($products ?? null, $store)) {
-            return $this->error(['message' => 'Product not found .']);
+        /*
+         * GAP-280 (B). THE REFUSAL NAMES THE LINE. The guard and what it refuses are UNCHANGED --
+         * `foreignBasketLines()` is the same rule the boolean `basketHasForeignProduct()` now
+         * delegates to -- and only the message and an additive `unavailable_products` key are new.
+         * This site was the worst of the three: the misleading wording AND a BARE ENGLISH LITERAL with no
+         * `__()` around it at all, on a bilingual storefront, so an Arabic shopper read English. Both
+         * fixed by going through the shared builder.
+         */
+        $ssForeignLines = $this->foreignBasketLines($products ?? null, $store);
+
+        if ($ssForeignLines !== []) {
+            \Illuminate\Support\Facades\Log::warning('ordersave refused: basket names a product this store does not sell', [
+                'store_id' => $store->id,
+                'customer_id' => $customer->id ?? null,
+                'lines' => count($ssForeignLines),
+            ]);
+
+            $ssForeignRefusal = $this->foreignBasketRefusal($ssForeignLines);
+
+            return $this->error(
+                ['message' => $ssForeignRefusal, 'unavailable_products' => $ssForeignLines],
+                $ssForeignRefusal
+            );
         }
 
         /*
@@ -9540,19 +10952,52 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
             $delivery_image = Storage::url('uploads/delivery.png');
         }
         $order_array['delivery'] = $delivery_image;
-        $order_array['delivery_charge'] = SetNumber($delivery_price);
-        $order_array['subtotal'] = SetNumber($final_price);
-        $order_array['final_price'] = SetNumber($cartlist_final_price);
+        /*
+         * `(float)` BEFORE `SetNumber()`, AND IT IS WORTH 0.99 AN ORDER.  P4-F121.
+         *
+         * `SetNumber()` has a STRING BRANCH that keeps only the first run of digits
+         * (`helper.php:292-295`: `preg_match('/\d+/', $number, $matches)`), and every value below
+         * is already a `SetNumber()` STRING by the time it arrives here:
+         *
+         *     $cartlist_final_price   :8981 from $cartlist['final_price'], published by SetNumber() at :1037
+         *                             :9135 from $apply_coupon['final_price'],   "        "      at :4922
+         *     $delivery_price         :9163 from get_shipping_method's total_final_price, likewise
+         *     $final_price            :8978 is arithmetic on that same string, so numeric -- cast
+         *                                   anyway, because the next person to touch :8978 will not
+         *                                   know which of these three is which
+         *
+         * EXECUTED: `SetNumber(99.99)` is 99.99; `SetNumber("99.99")` is **99.00**. MEASURED through
+         * `POST api/{slug}/order-save` on a 99.99 basket before this cast: `orders.product_price`
+         * and `orders.final_price` both 99.00. Shopper-favourable, and `product_price` is the
+         * merchant's ledger.
+         *
+         * The cast goes here rather than in `SetNumber()`, which has on the order of 200 callers and
+         * whose string branch some of them may rely on. Found by independent review of the total
+         * expression below; invisible to every existing test because they all price in whole units.
+         */
+        $order_array['delivery_charge'] = SetNumber((float) $delivery_price);
+        $order_array['subtotal'] = SetNumber((float) $final_price);
+        $order_array['final_price'] = SetNumber((float) $cartlist_final_price);
         $slug = !empty($slug) ? $slug : '';
         $store = getStore($slug);
         
 
-        $user = Cache::remember('admin_details', 3600, function () {
-            return User::where('type','admin')->first();
-        });
-        if ($user->type == 'admin') {
+        /*
+         * P4-F014 / P4-F024. THE STORE'S OWN OWNER, not `User::where('type','admin')->first()`
+         * -- which is the first merchant in the shared database, by lowest id, and was cached
+         * under one global key for an hour. One arbitrary tenant's plan decided whether every
+         * other tenant's orders carry a delivery charge, while the shopper was QUOTED from the
+         * right plan (CartController::cart_list_sidebar:38-40,
+         * PaymentController::processOrder:1845-1846) -- a divergence inside one request.
+         * The predicate's TEXT is unchanged but its MEANING is not -- see the plan note below. See App\Support\Commerce\StorePlan.
+         */
+        $user = \App\Support\Commerce\StorePlan::ownerOf($store);
+        // Re-resolved the same way; see the note on the first resolution in this method.
+        $plan = null;
+        if ($user && $user->type == 'admin') {
             $plan = Plan::find($user->plan_id);
         }
+        $planShippingMethod = $plan->shipping_method ?? 'off';
         $is_guest = 1;
         if (auth('customers')->check()) {
             $product_order_id  = $customer_id . date('YmdHis');
@@ -9614,19 +11059,47 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
         $order->currency_symbol = $currentCurrencySymbol;
 
 
-        if (!auth('customers')->user()) {
-            if ($plan->shipping_method == "on") {
-                $order->final_price = (float)$order_array['delivery_charge'];
-            } else {
-                $order->final_price =  (float)$order_array['final_price'] + $order_array['tax']['tax_price'];
-            }
-        } else {
-            if ($plan->shipping_method == "on") {
-                $order->final_price = (float)$order_array['delivery_charge'] + $order_array['tax']['tax_price'];
-            } else {
-                $order->final_price = (float) $order_array['final_price'] + $order_array['tax']['tax_price'];
-            }
-        }
+        /*
+         * THE PRODUCT SUBTOTAL IS IN THE TOTAL ON BOTH BRANCHES NOW.  P4-F023.
+         *
+         * This used to be four branches, and the two shipping-ON arms left `$order_array['final_price']`
+         * -- the basket -- out of the expression entirely:
+         *
+         *     if ($plan->shipping_method == "on") {
+         *         $order->final_price = (float) $order_array['delivery_charge'] + $order_array['tax']['tax_price'];
+         *     }
+         *
+         * So a store whose plan has shipping on wrote an order total of delivery + tax, and the
+         * goods were given away. MEASURED through `POST api/{slug}/order-save` on a 100.00 basket
+         * with no delivery charge: `orders.final_price` = 0.00.
+         *
+         * It was reachable without the merchant doing anything wrong, because the plan being read
+         * was not even theirs -- see `App\Support\Commerce\StorePlan`, resolved above. The two
+         * defects compounded: the wrong tenant's plan chose the branch, and the branch dropped the
+         * basket.
+         *
+         * THE GUEST/CUSTOMER SPLIT IS GONE, and that is a simplification rather than a change: the
+         * guest arm is unreachable. `ordersave` 401s at `:8934-8937` through `resolveStoreCustomer()`,
+         * which requires `auth('customers')` to hold a Customer. Its only difference from the
+         * customer arm was that the shipping-on branch omitted tax as well -- the same oversight
+         * twice.
+         *
+         * (The citation above said `:8863-8866` until review checked it: those lines are the
+         * add-review handler's authz comment, above `ordersave`'s opening line entirely. The claim
+         * was right and the evidence pointed somewhere else, which is how a wrong conclusion gets
+         * re-derived later. `$is_guest` at `:9634-9638` rests on the same 401 -- it is initialised
+         * to 1 and only ever set to 0 -- so if that guard ever moves, the collapsed total and
+         * `orders.is_guest` go wrong together.)
+         *
+         * `$plan` may legitimately be null (no owner, or an owner who is not type `admin`), which
+         * every reader on this codebase treats as shipping off. It used to be dereferenced without
+         * a guard.
+         */
+        $ssShippingOn = $plan && $plan->shipping_method == 'on';
+
+        $order->final_price = (float) $order_array['final_price']
+            + ($ssShippingOn ? (float) $order_array['delivery_charge'] : 0.0)
+            + (float) $order_array['tax']['tax_price'];
         event(new AddAdditionalFields($order, $request->all(), $store));
         $order->payment_comment = !empty($request->payment_comment) ? $request->payment_comment : '-';
         $order->payment_type = $request->payment_type;
@@ -9648,37 +11121,60 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
         );
         $order->delivery_id = $request['method_id'] ?? 0;
         $order->delivery_comment = !empty($request->shipping_comment) ? $request->shipping_comment : '-';
-        $order->delivered_status = !empty($request->delivered_status) ? $request->delivered_status : '-';
+        $order->delivered_status = '-';   // GAP-258: NOT `$request->delivered_status`. This read the fulfilment state from unvalidated request input -- the rule array above has `payment_type` and `delivery_id` and neither is this -- so a store's own shopper POSTed `delivered_status=1` and their order was born DELIVERED, the state `Order::product_return()` requires before it REDUCES `final_price`; `3` landed `(delivered_status='3', return_status=0)`, which neither web control can act on (both gate on `return_status == 1`); and any string at all reached an integer column. No legitimate shopper flow names a fulfilment state: the field is in no client (the Flutter admin app sends `delivered_status` only to `/orders/update-status` and as an `&delivered_status=` filter, and does not call this route) and in no contract (`packages/workdo/Api/src/documentation/theme.json:8360-8384`), so the request is not read at all rather than validated -- which also refuses the vocabulary values a constants check would admit. THE DEFAULT IS UNCHANGED ON PURPOSE: `'-'` is what every request that posts nothing already got, so this is a no-op for legitimate traffic, and four citations elsewhere name this line as the one shipped writer of that literal (`Support\Orders\FulfilmentStateMachine:68`/`:273`, `Api\DeliverySyriaOrderController:276`, `DeliverySyriaOrderTransitionTest:603`) with GAP-254 settling that such a row keeps its own board bucket. Moving it to 0 is a product decision, reported and not taken here. Kept to ONE line so no line number in this file moves: the observability inventory keys two rows on `:10743` and `:10792`. Pinned by `StorefrontOrderFulfilmentStateNotCallerChosenTest`.
         $order->reward_points = (float)$product_reward_point;
         $order->additional_note = !empty($request->additional_note) ? $request->additional_note : '-';
         $order->store_id = $store->id;
+
+        /*
+         * P4-F026 -- THE ORDER AND ITS FOUR CHILD ROWS ARE ONE TRANSACTION.
+         * =========================================================================================
+         *
+         * This writer saved five rows -- the Order, OrderBillingDetail, OrderCouponDetail,
+         * UserCoupon and OrderTaxDetail -- each with its own `save()` and no boundary of any kind.
+         * Measured on d227b7c0: `DB::beginTransaction|DB::commit|DB::rollBack|DB::transaction`
+         * matched NOTHING anywhere in this method or in `place_order`.
+         *
+         * THE REACHABLE HALF-WRITE IS A MONEY DEFECT, not an audit gap. The write order below is
+         * OrderCouponDetail and THEN UserCoupon, and `user_coupons` is the ONLY table either
+         * coupon cap counts -- `Coupon::usesByCustomer()`, `PerUsesCouponCount()`,
+         * `coupon_uses()` and `UsesCouponCount()` are all counts on that one table. So a throw
+         * between those two saves leaves "the discount is recorded, the redemption is not": the
+         * order keeps its money off and the coupon's limit never sees it.
+         *
+         * AND THE THROW IS CALLER-REACHABLE. `Coupon::find($coupon_data['coupon_id'])` two
+         * screens down takes the coupon id from the REQUEST, and `$UserCoupon->coupon_id =
+         * $Coupon->id;` dereferences it unchecked. Post a real coupon code with a `coupon_id`
+         * that does not exist and the server grants the discount, writes the order and the
+         * coupon-detail row, and then dies on null -- a `coupon_limit = 1` coupon paid out twice.
+         *
+         * THE BODY IS NOT RE-INDENTED, following this method's own outer F276 guard, which wraps
+         * the same way. Re-indenting ~130 lines would bury the change and move every line the
+         * file:line ratchets in tests/ point at, for no behavioural gain.
+         */
+        /*
+         * THE DEPTH IS CAPTURED BEFORE THE BOUNDARY OPENS, and the catch below rolls back only
+         * down to it. A bare `DB::rollBack()` in that catch is a no-op in production after a
+         * successful commit -- `Connection::rollBack()` returns early at level 0 -- but it is NOT
+         * a no-op when this handler is already inside somebody else's transaction: at level 1 it
+         * computes `$toLevel = 0` and ROLLS BACK THE CALLER'S WORK, for a failure that happened
+         * after our own commit succeeded. Found while building a post-commit probe for
+         * `ApiOrderWriterStockCompensationTest`, where the harness's own `RefreshDatabase`
+         * transaction is exactly such a caller and the fixture vanished.
+         */
+        $ssTransactionDepth = DB::transactionLevel();
+
+        DB::beginTransaction();
+
+        try {
         $order->save();
         /* F237: phase two of the two-phase attribution -- point this request's
            movements at the order that now exists.
-           NO TRANSACTION ON THIS PATH, stated because the first version of this comment
-           claimed one and independent review found it false: this handler opens none, so
-           the order is already committed when this runs. A crash in between therefore
-           leaves the row unattributed, which reads UNKNOWN and makes the cancellation
-           restore -- the safe direction, and the behaviour that held before F237. Adding
-           a transaction here is a separate change, not part of F237. */
+           INSIDE THE BOUNDARY as of P4-F026, which is a correction to this comment's previous
+           claim rather than a change of intent: it used to say "NO TRANSACTION ON THIS PATH"
+           and describe the unattributed row a crash would leave. There is a transaction now, so
+           the attribution rolls back with the order it attributes and the window is closed. */
         $this->attributeStockEvidenceTo($order);
-        /* THE ORDER NOW EXISTS. From here a failure must NOT give the stock back: an order
-           that exists claims its goods, and returning them puts the shopper's items on the
-           shelf for someone else while their order stands. */
-        $ssOrderWritten = true;
-
-        /*
-         * F276. THE CLAIM NOW CARRIES THE ANSWER, written the instant "an order exists" becomes
-         * true and before the webhook, the mails and the rest. If any of those dies, the retry
-         * that follows must be told the order exists rather than allowed to place it again.
-         */
-        if (isset($ssIntakeClaim)) {
-            \Illuminate\Support\Facades\Cache::put(
-                $ssIntakeClaim,
-                ['order_id' => $order->id],
-                now()->addSeconds(self::STOREFRONT_INTAKE_CLAIM_SECONDS)
-            );
-        }
         // P1-ORD-15: the posted values are IDS and this looked the city up by NAME, so every
         // order inserted a city named after an id. The state and country ids are kept too: the
         // order_billing_details columns below are joined to cities.id / states.id / countries.id
@@ -9724,50 +11220,82 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
         $OrderBillingDetail->delivery_state = $deliveryGeography['state_id'];
         $OrderBillingDetail->save();
 
-        // add in Order Coupon Detail table start
-        if (!empty($order_array['coupon_info'])) {
-            $coupon_data = $order_array['coupon_info'];
-            if (isset($coupon_data['coupon_id'])) {
-                $Coupon = Coupon::find($coupon_data['coupon_id']);
-                // coupon stock decrease end
+        /*
+         * add in Order Coupon Detail table start
+         *
+         * P4-F134 -- THIS BLOCK NEVER RAN, FOR ANY ORDER, AND THE COUPON CAPS WERE BLIND TO THIS ROUTE.
+         * =========================================================================================
+         *
+         * It was gated on `isset($coupon_data['coupon_id'])`. The COMPLETE set of keys this handler
+         * ever puts in `$order_array['coupon_info']` is message / status (where apply_coupon's
+         * verdict is recorded) and code / discount / discount_string / discount_string2 / price /
+         * discount_amount (where the display strings are rebuilt from the coupon row). There is no
+         * `coupon_id` and never was, so the guard was ALWAYS FALSE: `POST /api/{slug}/order-save`
+         * granted discounts and wrote neither `order_coupon_details` nor `user_coupons`.
+         *
+         * THAT IS A MONEY DEFECT, NOT AN AUDIT GAP, because every coupon cap in the application is
+         * a count on `user_coupons` -- `Coupon::usesByCustomer()`, `PerUsesCouponCount()`,
+         * `coupon_uses()`, `UsesCouponCount()`. MEASURED end to end before this was changed: a
+         * coupon configured `coupon_limit_user = 1` discounted TWO orders for the same shopper
+         * through this route. The merchant's own limit could not fire however it was set.
+         *
+         * THE REST OF THE BLOCK WAS DEAD CODE OF THE SAME SHAPE AS P4-F135 NEXT DOOR: had the guard
+         * ever been true it would have written every column from `$coupon_data` and dereferenced
+         * `$Coupon->id` on a `Coupon::find()` of a caller-reachable id with no store predicate.
+         *
+         * THE GATE IS NOW THE SERVER'S VERDICT -- `$verified_coupon`, which is apply_coupon()'s own
+         * answer and empty unless THIS store's coupon was accepted -- and the writer is
+         * App\Services\CouponRedemptionRecorder, shared with place_order. The code it resolves by is
+         * the one the server itself verified (`$order_array['coupon_info']['code']`, set from
+         * `$verified_info['coupon_code']` above), not a request field.
+         */
+        /*
+         * THE GATE IS THE DISCOUNT THAT WAS CHARGED, not the verdict and not the coupon's configured
+         * number. Both of the alternatives were measured wrong by the review of the first version of
+         * this fix:
+         *
+         *   * `!empty($verified_coupon)` alone admitted a coupon the plausibility guard above had
+         *     REFUSED, because that variable used to be assigned on both of its arms;
+         *   * `(float) $order->coupon_price > 0` is the coupon's configured number, so a 10% coupon
+         *     reads 10 whatever the basket was, and a flat coupon worth the whole basket reads its
+         *     face value on the very path where the guard refused to apply it.
+         *
+         * `$ssCouponChargedDiscount` is positive only when the basket really lost that much, so gate
+         * and amount are now the same fact. `orders.coupon_price` KEEPS the configured number: that
+         * column's meaning is pre-existing (P01-SEC-14 D1 shaped it), other readers depend on it, and
+         * changing a stored financial column is not this fix's to make -- it is recorded as a finding
+         * instead.
+         */
+        if (!empty($verified_coupon) && $ssCouponChargedDiscount > 0) {
+            $ssRecorded = app(\App\Services\CouponRedemptionRecorder::class)->record(
+                $order,
+                $store,
+                // The same coercion as the sibling writer, so the two cannot drift. Here the value
+                // always IS a string (it comes from the `coupon_code` varchar via apply_coupon's
+                // re-resolved row), so this changes nothing today; one shape for one rule.
+                is_scalar($order_array['coupon_info']['code'] ?? null)
+                    ? trim((string) $order_array['coupon_info']['code'])
+                    : null,
+                $ssCouponChargedDiscount,
+                $ssCouponChargedFinal,
+                !empty($customer_id) ? (int) $customer_id : null,
+            );
 
-                // Order Coupon history
-                $OrderCouponDetail = new OrderCouponDetail();
-                $OrderCouponDetail->order_id = $order->id;
-                $OrderCouponDetail->product_order_id = $order->product_order_id;
-                $OrderCouponDetail->coupon_id = $coupon_data['coupon_id'] ?? 0;
-                $OrderCouponDetail->coupon_name = $coupon_data['coupon_name'] ?? '-';
-                $OrderCouponDetail->coupon_code = $coupon_data['coupon_code'] ?? '-';
-                $OrderCouponDetail->coupon_discount_type = $coupon_data['coupon_discount_type'] ?? '-';
-                $OrderCouponDetail->coupon_discount_number = $coupon_data['coupon_discount_number'] ?? 0;
-                $OrderCouponDetail->coupon_discount_amount = $coupon_data['coupon_discount_amount'] ?? 0;
-                $OrderCouponDetail->coupon_final_amount = $coupon_data['coupon_final_amount'] ?? 0;
-                
-                $OrderCouponDetail->save();
-
-                // Coupon history
-                $UserCoupon = new UserCoupon();
-                $UserCoupon->user_id = !empty($customer_id) ? $customer_id : null;
-                $UserCoupon->coupon_id = $Coupon->id;
-                $UserCoupon->amount = $coupon_data['coupon_discount_amount'];
-                $UserCoupon->order_id = $order->id;
-                $UserCoupon->date_used = now();
-                
-                $UserCoupon->save();
-
-                $discount_string = '-' . $coupon_data['coupon_discount_amount'];
-                $CURRENCY = Utility::GetValueByName('CURRENCY');
-                $CURRENCY_NAME = Utility::GetValueByName('CURRENCY_NAME');
-                if ($coupon_data['coupon_discount_type'] == 'flat') {
+            if ($ssRecorded !== null) {
+                $discount_string = '-' . $ssRecorded->coupon_discount_amount;
+                // `$store->id` is passed for the same reason the display block above passes it: with
+                // no web session the helper otherwise resolves whatever store it happens to find.
+                $CURRENCY = Utility::GetValueByName('CURRENCY', $store->id);
+                if ($ssRecorded->coupon_discount_type == 'flat') {
                     $discount_string .= $CURRENCY;
                 } else {
                     $discount_string .= '%';
                 }
 
                 $discount_string .= ' ' . __('for all products');
-                $order_array['coupon']['code'] = $coupon_data['coupon_code'];
+                $order_array['coupon']['code'] = $ssRecorded->coupon_code;
                 $order_array['coupon']['discount_string'] = $discount_string;
-                $order_array['coupon']['price'] = SetNumber($coupon_data['coupon_final_amount']);
+                $order_array['coupon']['price'] = SetNumber($ssRecorded->coupon_final_amount);
             }
         }
         // add in Order Coupon Detail table end
@@ -9783,6 +11311,70 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
             $OrderTaxDetail->save();
         }
         $order_array['order_id'] = $order->product_order_id ?? 0;
+
+        DB::commit();
+
+        /*
+         * THE FLAG MEANS COMMITTED, AND THAT IS A CHANGE OF MEANING, NOT OF PLACE.
+         *
+         * It used to be set by the statement after `$order->save()`, where it meant "the insert
+         * returned". With a boundary that is no longer the same question: an insert inside a
+         * transaction that then rolls back returns perfectly well and leaves no row. Setting the
+         * flag there would tell the guard below that an order claims the stock when none does,
+         * and the shopper would lose both the order AND the goods.
+         */
+        $ssOrderWritten = true;
+        } catch (\Throwable $e) {
+            /* OURS ONLY. See the depth capture above: unconditional, this unwinds a caller's
+               transaction for a failure that happened after our own commit returned. */
+            if (DB::transactionLevel() > $ssTransactionDepth) {
+                DB::rollBack();
+            }
+
+            /*
+             * THE STOCK IS NOT GIVEN BACK HERE. It is given back once, by the F276/D-13 guard
+             * below, which asks the DATABASE whether a row survived rather than trusting a flag
+             * -- the one question that is still true after a rollback. Restoring in both places
+             * would double the give-back for every failure inside the boundary.
+             */
+            throw $e;
+        }
+
+        /*
+         * F276. THE CLAIM CARRIES THE ANSWER ONLY ONCE THE ORDER IS DURABLE.
+         *
+         * This block used to sit immediately after `$order->save()`, which was correct while
+         * there was no transaction and WRONG the moment one existed: a failure between the save
+         * and the commit rolls the order away while the claim still names its id, and every
+         * retry for the next 120 seconds is handed `success({order_id: <a row that is not
+         * there>})`. Found by an adversarial read of the fix plan before it landed.
+         *
+         * Below the commit, the two outcomes are exactly the two the claim must distinguish:
+         * committed, so retries are told the order id; rolled back, so the claim is still the
+         * writing sentinel and the guard's release lets an honest retry through.
+         */
+        if (isset($ssIntakeClaim)) {
+            /*
+             * WRAPPED TOO, and for the opposite reason to the one in the catch below: here the
+             * order is already COMMITTED. A cache store that is unavailable would otherwise throw
+             * out of a handler whose order exists -- answering the shopper 500, and, in
+             * `place_order`, skipping the merchant's configured webhook on the next line, which is
+             * silent and permanent for that order. The claim going unwritten costs at most a
+             * refused retry for 120 seconds, and the retry is refused rather than duplicated.
+             */
+            try {
+                \Illuminate\Support\Facades\Cache::put(
+                    $ssIntakeClaim,
+                    ['order_id' => $order->id],
+                    now()->addSeconds(self::STOREFRONT_INTAKE_CLAIM_SECONDS)
+                );
+            } catch (\Throwable $ssClaimWriteFailure) {
+                \Illuminate\Support\Facades\Log::warning('Storefront intake claim could not record the order id; a retry inside the window will be refused rather than answered.', [
+                    'order_id' => $order->id,
+                    'error' => $ssClaimWriteFailure->getMessage(),
+                ]);
+            }
+        }
 
         return $this->success($order_array,  __('Order added successfully.'));
             } catch (\Throwable $ssStockGuardError) {
@@ -9807,9 +11399,28 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
              * permits a retry that decrements again -- the pre-change behaviour, and better than
              * a checkout dead for two minutes with no order to show for it.
              */
-            if (isset($ssIntakeClaim)
-                && \Illuminate\Support\Facades\Cache::get($ssIntakeClaim) === self::STOREFRONT_INTAKE_WRITING) {
-                \Illuminate\Support\Facades\Cache::forget($ssIntakeClaim);
+            /*
+             * WRAPPED, because this read runs BEFORE the D-13 block and would otherwise be able
+             * to cancel it. Production is `CACHE_STORE=database`, so on the lost connection that
+             * `orderRowSurvived()`'s fail-closed argument is written for, this `Cache::get()`
+             * throws, replaces the original exception and the whole compensation below -- the
+             * part that decides whether the shopper's goods go back on the shelf -- never runs.
+             * The ordering is F276's; what made it matter is that P4-F026 moved the question that
+             * needs the database underneath it. Found by independent review.
+             *
+             * A claim that cannot be released is a checkout refused for up to 120 seconds. A
+             * compensation that does not run is inventory lost or oversold. The first is the one
+             * to swallow.
+             */
+            try {
+                if (isset($ssIntakeClaim)
+                    && \Illuminate\Support\Facades\Cache::get($ssIntakeClaim) === self::STOREFRONT_INTAKE_WRITING) {
+                    \Illuminate\Support\Facades\Cache::forget($ssIntakeClaim);
+                }
+            } catch (\Throwable $ssClaimReleaseFailure) {
+                \Illuminate\Support\Facades\Log::warning('Storefront intake claim could not be released; it will expire on its own.', [
+                    'error' => $ssClaimReleaseFailure->getMessage(),
+                ]);
             }
 
             /*
@@ -9824,13 +11435,18 @@ $currentCurrencySymbol = \App\Models\Utility::GetValueByName('currency_symbol', 
              * which oversells the same units to the next shopper while this order stands -- the
              * mirror image of the defect D-13 was opened for, introduced by its own fix.
              *
-             * `$order->exists` is the authoritative answer and closes that window:
-             * `Model::performInsert()` sets it at line 1341 and fires `created` at 1345, so by
-             * the time any `created` listener can throw, `exists` is already true. Measured in
+             * P4-F026 REPLACED `$order->exists` WITH A QUERY, and the replacement is not a
+             * refinement -- `exists` became WRONG the moment this writer gained a transaction.
+             * `Model::performInsert()` sets it and nothing ever unsets it, so after a rollback it
+             * still says "yes" for a row that is gone, and the guard would have skipped the
+             * give-back for every failure inside the boundary. `orderRowSurvived()` asks the
+             * table, which is right both after a rollback and after a post-commit throw; its
+             * docblock in AppliesCartStockChanges carries the full argument, including why it
+             * fails closed toward NOT restoring. Measured in
              * `ApiOrderWriterStockCompensationTest`, which fails on the flag alone.
              */
             $ssOrderClaimsIt = ($ssOrderWritten ?? false)
-                || (isset($order) && $order instanceof \App\Models\Order && $order->exists);
+                || $this->orderRowSurvived($order ?? null);
 
             if (! $ssOrderClaimsIt) {
                 $this->restoreStockDecrements($appliedStockChanges ?? []);

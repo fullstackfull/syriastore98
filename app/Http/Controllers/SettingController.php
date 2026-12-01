@@ -321,7 +321,7 @@ $u->save();
             return redirect()->back()->with('error', __('Permission denied.'));
         }
 
-        session()->put(['setting_tab' => 'brand_setting']);
+        if (($colourRefusal = \App\Support\Branding\StoreColour::refusalFor($request)) !== null) { return $colourRefusal; } session()->put(['setting_tab' => 'brand_setting']); // P1-SEC-80 round 3 (C-1): see StoreColour; ONE line so the line-keyed inventories below do not move
         // Get the authenticated user
         $user = auth()->user();
 
@@ -510,6 +510,21 @@ $u->save();
 
         $display_landing = $request->has('display_landing') ? $request->display_landing : 'off';
         $post['display_landing'] = $display_landing;
+
+        /*
+         * P03-C-02 — WHAT `/` SERVES. `platform` means the official Store Syria site; anything
+         * else, including the absent case, means the existing behaviour (the vendored landing page
+         * when `display_landing` is on, otherwise the login form).
+         *
+         * THE DEFAULT IS WRITTEN EXPLICITLY FOR THE SAME REASON THE THREE SWITCHES ABOVE DO IT: an
+         * unchecked `<x-ss.switch>` posts NOTHING, so a handler that writes only what it receives
+         * can never turn a flag back off -- the row keeps its last value and the operator's second
+         * decision is silently discarded. Without this line the owner could make the official site
+         * the front door and then be unable to undo it through the product.
+         */
+        $post['platform_front_door'] = $request->has('platform_front_door')
+            ? 'platform'
+            : 'landing';
 
 
         $email_verification = $request->has('email_verification') ? $request->email_verification : 'off';
@@ -796,7 +811,7 @@ $u->save();
             $device_type = Utility::get_device_type($_SERVER['HTTP_USER_AGENT']);
 
             $ip = $_SERVER['REMOTE_ADDR'];
-            $query = @unserialize(file_get_contents('http://ip-api.com/php/'.$ip));
+            $query = @unserialize(file_get_contents('http://ip-api.com/php/'.$ip), ['allowed_classes' => false]);
             $date = (new \DateTime())->format('Y-m-d');
             $time = (new \DateTime())->format('H:i:s') . ' UTC';
 
@@ -1765,6 +1780,13 @@ $u->save();
 
     unset($post['_token']);
     unset($post['_method']);
+    // GAP-290: this handler writes EVERY posted key by name with no validation, so the web door
+    // stored '' or a 400-character string into the value three formatters hand to number_format().
+    // Dropping an unusable one leaves the stored setting untouched rather than inventing a format.
+    if (array_key_exists('currency_format', $post)
+        && ! \App\Support\Money\CurrencyDecimals::isAllowed($post['currency_format'])) {
+        unset($post['currency_format']);
+    }
 
     /*
      * العملة الجديدة المختارة
@@ -1778,47 +1800,64 @@ $u->save();
 
         $post['defult_currancy'] = $data[1];
         $post['CURRENCY_NAME'] = $data[1];
+        $ssCurrencyNamed = true; // GAP-291
 
     } else {
 
-        $post['defult_currancy'] = 'USD';
-        $post['defult_currancy_symbol'] = '$';
-        $post['CURRENCY_NAME'] = 'USD';
-        $post['CURRENCY'] = '$';
+        /*
+         * GAP-291 -- A REQUEST THAT NAMES NO CURRENCY MUST NOT CHANGE THE CURRENCY.
+         *
+         * This limb used to set `'USD'` and fall through into `StoreCurrencyChange::apply()`, so a
+         * POST carrying only the separator fields CONVERTED THE WHOLE CATALOGUE to USD. MEASURED
+         * on a store on SYP with one product at 100.00: a save naming no currency rewrote
+         * `products.price` to 10.00. This panel is ONE form holding the currency select beside the
+         * decimal format and both separators, so "a save intended for the separator" is the
+         * ordinary way to arrive here.
+         *
+         * Skipping the currency machinery entirely -- rather than substituting the STORED currency
+         * -- is deliberate: `prepare()` requires an ACTIVE rate row for its target, so feeding it
+         * the stored code would REFUSE the save for any store whose rate row has been deactivated,
+         * and the merchant came to change a separator. Nothing is converted, nothing is refused,
+         * and the keys they did send are saved.
+         */
+        $ssCurrencyNamed = false;
     }
 
-    $newCurrency = $post['defult_currancy'];
-$currencyRate = CurrencyRate::where('store_id', $storeId)
-    ->where('currency_code', $newCurrency)
-    ->where('is_active', 1)
-    ->first();
+    $newCurrency = $post['defult_currancy'] ?? null;
 
-if (!$currencyRate) {
-    return redirect()->back()->with(
-        'error',
-        __('Selected currency is not available for this store.')
-    );
+    if ($ssCurrencyNamed ?? true) {
+/*
+ * FIN-CUR: the rate lookup, the "is it available" refusal, the P1-SEC-80 round 4 rate check and
+ * the P1-SEC-80 round 4 symbol now live in `StoreCurrencyChange::prepare()`, so that the admin
+ * API writer asks the same four questions instead of none of them. The messages and the redirect
+ * are unchanged -- the service returns those same translated strings -- and this screen's own
+ * operator refusal above is kept where it is.
+ */
+$decision = \App\Services\StoreCurrencyChange::prepare(auth()->user(), (int) $storeId, $newCurrency);
+
+if (! $decision['ok']) {
+    return redirect()->back()->with('error', $decision['message']);
 }
 
-if ($newCurrency !== 'USD' && (float) $currencyRate->rate_per_usd <= 1) {
-    return redirect()->back()->with(
-        'error',
-        __('Please set a valid exchange rate before changing the store currency.')
-    );
-}
+/*
+ * THE DECISION'S CODE, NOT THE REQUEST'S. `prepare()` normalises the requested code --
+ * `strtoupper(trim(...))` -- and `apply()`/`convertStoreCurrentValues()` write THAT value onto
+ * `store_wallets.currency_code` and onto every converted order. Taking only the symbol back and
+ * saving `explode('-', ...)[1]` verbatim left a lower-case or space-padded selection stored as
+ * `settings.defult_currancy = 'syp'` beside a wallet reading `'SYP'`: the very divergence this
+ * slice exists to close. `$newCurrency` is reassigned too, so the `apply()` call below is given
+ * the same spelling the row will carry.
+ */
+$post['defult_currancy'] = $post['CURRENCY_NAME'] = $newCurrency = $decision['currency'];
+$post['defult_currancy_symbol'] = $post['CURRENCY'] = $decision['symbol'];
     /*
      * إذا العملة تغيرت فعلاً
      * نحول القيم الحالية قبل حفظ العملة الجديدة.
      */
-    if ($oldCurrency !== $newCurrency) {
-
-        app(StoreCurrencyConversionService::class)
-            ->convertStoreCurrentValues(
-                $storeId,
-                $oldCurrency,
-                $newCurrency
-            );
-    }
+    // FIN-CUR: the same one-line call the admin API makes; `apply()` holds the
+    // "only when it really changes" test both writers need.
+    \App\Services\StoreCurrencyChange::apply((int) $storeId, $oldCurrency, $newCurrency);
+    } // GAP-291: end of "only when the request actually named a currency"
 
     if (isset($post['site_currency_symbol_position'])) {
 
@@ -1885,9 +1924,9 @@ if ($newCurrency !== 'USD' && (float) $currencyRate->rate_per_usd <= 1) {
             $symbol = $request->defult_currancy;
         }
 
-        if (isset($request->currency_format)) {
-            $format = $request->currency_format;
-        }
+        // GAP-290: the preview defaulted to '1' while the three formatters default to 2, so a
+        // store with no row was shown 1.0 and printed 1.00. One basis now, as for the separators.
+        $format = \App\Support\Money\CurrencyDecimals::of($request->currency_format);
         if (isset($request->currency_space)) {
             $currency_space = isset($request->currency_space) ? $request->currency_space : '';
         }

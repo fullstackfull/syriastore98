@@ -1,0 +1,30 @@
+{
+  "capture": "finance-withdrawal-request-modal__en_ltr_dark.png",
+  "capturedAt": "2026-12-01T02:48:07.696Z",
+  "claimed": {
+    "surface": "finance-withdrawal-request-modal",
+    "route": "/finance",
+    "container": "#withdrawalModal .modal-dialog",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/finance",
+    "search": "",
+    "title": "Ecommercego saas - Finance",
+    "status": 200,
+    "landmarkSelector": "#withdrawalModal .modal-dialog",
+    "landmarkFound": true,
+    "contentTextLen": 886,
+    "contentInnerTextLen": 165,
+    "contentHead": "Request Withdrawal Available to withdraw: ⁦18,450.00 USD⁩ Amount Payment Method Select Bank Transfer Cash Other Payment Details Note Cancel ",
+    "visibleControls": 7,
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "debugbarRoots": 0,
+    "contentSha256": "7d12a3bb30ae785c5be0cda66a10f7b6"
+  }
+}

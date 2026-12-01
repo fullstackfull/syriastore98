@@ -137,8 +137,16 @@ Route::post('{slug}/delete-address', [ApiController::class, 'delete_address'])->
 Route::post('{slug}/update-address', [ApiController::class, 'update_address'])->middleware(['custom.auth', 'APILog']);
 Route::post('{slug}/update-user-image', [ApiController::class, 'update_user_image'])->middleware(['custom.auth', 'APILog']);
 Route::post('{slug}/confirm-order', [ApiController::class, 'confirm_order'])->middleware(['custom.auth', 'APILog']);
-Route::post('{slug}/place-order', [ApiController::class, 'place_order'])->middleware(['custom.auth', 'APILog']);
-Route::post('{slug}/place-order-guest', [ApiController::class, 'place_order'])->middleware(['custom.auth','APILog']);
+/*
+ * SAAS-004. THE OTHER TWO DOORS THAT OPEN A NEW ORDER. No client in either repository calls the
+ * storefront API, but these create orders, so they carry the same guard as the web checkout. The
+ * guard reads the store from the ROUTE -- and these spell the parameter `{slug}` where
+ * `routes/customer.php` spells it `{storeSlug?}`, which is why
+ * `LapsedSubscriptionSellingGuard::resolveStore()` reads both rather than calling `getStore()`.
+ * INERT until `config('saas.grace_period_days')` is set.
+ */
+Route::post('{slug}/place-order', [ApiController::class, 'place_order'])->middleware(['custom.auth', 'APILog', \App\Http\Middleware\LapsedSubscriptionSellingGuard::class]);
+Route::post('{slug}/place-order-guest', [ApiController::class, 'place_order'])->middleware(['custom.auth','APILog', \App\Http\Middleware\LapsedSubscriptionSellingGuard::class]);
 Route::post('{slug}/order-list', [ApiController::class, 'order_list'])->middleware([ 'custom.auth','APILog']);
 Route::post('{slug}/return-order-list', [ApiController::class, 'return_order_list'])->middleware(['custom.auth', 'APILog']);
 Route::post('{slug}/order-detail', [ApiController::class, 'order_detail'])->middleware([ 'custom.auth','APILog']);
@@ -155,7 +163,36 @@ Route::post('{slug}/recent-product-guest', [ApiController::class, 'recent_produc
 Route::post('{slug}/releted-product', [ApiController::class, 'releted_product'])->middleware(['custom.auth','APILog']);
 Route::post('{slug}/releted-product-guest', [ApiController::class, 'releted_product'])->middleware(['custom.auth','APILog']);
 
-Route::post('{slug}/random-product', [ApiController::class, 'random_product'])->middleware(['custom.auth','APILog']);
+// GAP-268. `Route::post('{slug}/random-product', [ApiController::class, 'random_product'])`
+// WAS HERE and is deleted. `Api\ApiController` has no `random_product` (82 methods, measured),
+// so every request was an HTTP 500 -- there is no compatible behaviour to preserve and therefore
+// no API-compatibility question to escalate. MEASURED before deleting, four ways: the route was
+// UNNAMED and referenced nowhere; it is absent from the committed Flutter manifest
+// (tests/Support/ApiContract/manifests/flutter-endpoints.json, zero hits), which is what
+// .github's check-contract.php gates on -- and that gate only requires every FLUTTER endpoint to
+// resolve to a server route, never the reverse, so removing a server route no client names
+// cannot redden it; it sits BEFORE the `Route::prefix('admin')->as('admin.')->group(...)` below,
+// so it is a storefront route, which no client in either repository calls; and the one way the
+// admin app could have
+// touched it -- `{slug}` matching the literal `admin`, i.e. POST api/admin/random-product -- is
+// not an endpoint the app has. Deleted rather than implemented: a storefront-API handler is the
+// `auth('customers')`-fallback family that produced 31 measured defects, and `random_product`'s
+// intent is not determinable from its siblings.
+//
+// THE LINE NUMBERS THIS COMMENT USED TO CARRY ARE GONE ON PURPOSE, 2026-11-26 (SAAS-004).
+// It read "line 182, closing at 436". Measured at that commit the real values were **184 and
+// 438** -- it was ALREADY TWO STALE and nothing noticed, because no test asserts them. The
+// SAAS-004 guard added to the two `place-order` declarations above then moved them a further
+// eight -- and then the first two drafts of THIS COMMENT moved them eight and seven more, each
+// draft invalidating the number it had just measured. CLAUDE.md records a workstream's own
+// citations going stale four times inside one task, "twice by the change that was citing them";
+// this paragraph managed it twice by itself in five minutes. SO NO NUMBER IS RECORDED HERE. The
+// citation is the declaration below, which a grep finds and which cannot drift.
+//
+// NOTE FOR THE COORDINATOR: `CLAUDE.md` §1 (Routing) still carries a line RANGE for that group.
+// It was already stale before this workstream touched the file, no test asserts it, and any
+// insertion above it restales it -- including the correction. The recommendation is to name the
+// declaration instead of a range. `CLAUDE.md` is not this workstream's to edit.
 
 Route::post('{slug}/payment-sheet', [ApiController::class, 'payment_sheet'])->middleware(['custom.auth','APILog']);
 Route::post('{slug}/user-delete', [ApiController::class, 'user_delete'])->middleware(['custom.auth', 'APILog']);
@@ -208,6 +245,27 @@ Route::post(
 Route::post(
     '/orders/update-status',
     [DashboardController::class, 'updateStatus']
+)->middleware(['custom.auth', 'AdminApiLog']);
+
+/*
+ * ORD-008 -- THE FULFILMENT STAGE WRITE, ADDITIVELY AND BESIDE `update-status` RATHER THAN INSIDE
+ * IT. Owner decision 2026-11-30: *"an additive, backward-compatible admin API endpoint for updating
+ * picked and packed fulfilment stages"*.
+ *
+ * A SEPARATE ROUTE AND NOT A NEW FIELD ON `update-status`, because the two write different things:
+ * that handler writes `orders.delivered_status` and its switch stamps dates, restocks a
+ * cancellation and reverses a wallet entitlement, while this one writes `order_fulfilment_stages`
+ * and NEVER touches `orders` at all -- which is the whole compatibility argument
+ * (`App\Support\Orders\FulfilmentStage`'s docblock carries it). Adding a `stage` key to the shipped
+ * endpoint would have put the two axes behind one request shape the installed app already sends.
+ *
+ * `custom.auth` and `AdminApiLog`, like every sibling here. The authorization is
+ * `OrderPolicy::updateStatus` INSIDE the handler -- see `DashboardController::updateFulfilmentStage`
+ * for why it is the same ability as the status door and not a new permission name.
+ */
+Route::post(
+    '/orders/fulfilment-stage',
+    [DashboardController::class, 'updateFulfilmentStage']
 )->middleware(['custom.auth', 'AdminApiLog']);
 
 
@@ -418,8 +476,33 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
     
     Route::post('/wallet/deduct-balance', [\App\Http\Controllers\StoreFinanceController::class, 'deductBalanceApi'])
     ->middleware(['custom.auth','AdminApiLog']);
-    
-    
+
+    /*
+     * PHASE 06 SUPPORT-002 -- «مساعدة سياقية وإعلانات للويب وFlutter»: THE FLUTTER HALF.
+     *
+     * CTRL-003 shipped maintenance announcements to the WEB panel and deliberately left api/admin
+     * untouched, so a merchant who only uses the Flutter admin app was told nothing at all when the
+     * platform announced an outage. These two GETs close that, and they serve the SAME reader the
+     * panel's list page uses (App\Support\Help\MerchantAnnouncements) so the two clients cannot
+     * disagree about what was announced.
+     *
+     * `custom.auth` AND `AdminApiLog`, the same pair every other route in this group carries.
+     * `custom.auth` is NOT an audience check -- it logs a token's owner into the guard matching the
+     * TOKENABLE CLASS, so a shopper's and a driver's token both pass it -- so each handler derives
+     * its principal with `auth('web')->user()` and an `instanceof User` test, and refuses with
+     * ApiResponser::error()'s HTTP 200 + `status: 0` rather than a 401 the shipped app would log a
+     * merchant out over. MerchantHelpApiTest drives all three token kinds.
+     *
+     * READS ONLY. Nothing here writes, so neither route needs `xss` dropped and neither carries a
+     * prose parameter: `surface` is a key lookup in a constant and `lang` picks one of two
+     * repository locales.
+     */
+    Route::get('announcements', [\App\Http\Controllers\Api\MerchantHelpController::class, 'announcements'])
+    ->middleware(['custom.auth','AdminApiLog']);
+
+    Route::get('help-topics', [\App\Http\Controllers\Api\MerchantHelpController::class, 'helpTopics'])
+    ->middleware(['custom.auth','AdminApiLog']);
+
 });
 
 

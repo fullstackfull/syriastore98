@@ -7,6 +7,12 @@ $is_checkout_login_required = \App\Models\Utility::GetValueByName('is_checkout_l
     <div class="flex flex-col lg:flex-row gap-8">
         <!-- Left Side - Cart Items -->
         <div class="lg:w-2/3">
+            {{-- A line whose product or variant the merchant has deleted is DROPPED from the
+                 basket by `ApiController::cart_list()` / `Cart::cart_list_cookie()` rather than
+                 answering 500 (GAP-241 / GAP-245 and their guest twin). It is announced ABOVE the
+                 table, because below it the shopper has already read a basket they think is
+                 complete. One shared partial with the checkout summary. --}}
+            @include('front_end.partials.cart-unavailable-notice')
             <!-- Cart Header (Desktop Only) -->
             <div class="overflow-x-auto border border-gray-200 rounded-md">
                 <table class="md:w-full min-w-[650px] border-collapse">
@@ -26,7 +32,7 @@ $is_checkout_login_required = \App\Models\Utility::GetValueByName('is_checkout_l
                             <td class="py-4 px-4">
                                 <div class="flex items-center gap-4">
                                     <button class="text-gray-500 hover:text-red-500 transition-all duration-300 remove_item_from_cart text-red-600"
-                                        title="Remove item" data-id="{{ $product->cart_id }}" data-product-id = "{{ $product->product_id }}"  data-variant-id = "{{ $product->variant_id }}">
+                                        title="{{ __('Remove item') }}" data-id="{{ $product->cart_id }}" data-product-id = "{{ $product->product_id }}"  data-variant-id = "{{ $product->variant_id }}">
                                         <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"
                                             viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                                             stroke-linecap="round" stroke-linejoin="round" class="h-5 w-5">
@@ -38,7 +44,7 @@ $is_checkout_login_required = \App\Models\Utility::GetValueByName('is_checkout_l
                                         </svg>
                                     </button>
                                     <div class="h-20 w-20 flex-shrink-0 border bg-gray-100 rounded-lg">
-                                        <img src="{{ get_file($product->image) }}" alt="cart-image"
+                                        <img loading="lazy" decoding="async" src="{{ get_file($product->image) }}" alt="cart-image"
                                             class="h-full w-full object-contain rounded-lg" />
                                     </div>
                                     <div>

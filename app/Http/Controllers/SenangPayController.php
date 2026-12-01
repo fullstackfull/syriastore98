@@ -70,7 +70,24 @@ class SenangPayController extends Controller
                     return redirect($senangPay->processPayment());
 
                 } catch (\Exception $e) {
-                    \Log::debug($e->getMessage());
+                    /*
+                     * RAISED FROM `debug`. Same defect and same reasoning as the two arms in
+                     * `PaymentService`: `debug` is below the observability inventory's floor
+                     * (`SecurityLogInventoryTest::LEVELS` is `['critical', 'warning']`), so a
+                     * failed SenangPay PLAN purchase left no record anything reads while the
+                     * merchant was redirected with the gateway's message.
+                     *
+                     * THIS ONE IS A PLAN PURCHASE, not a shopper's order -- the payer is the
+                     * MERCHANT buying a subscription -- so the context names the plan rather than
+                     * a store slug. `warning`, because nothing was captured and no plan was
+                     * activated. The swallow and the redirect are unchanged.
+                     */
+                    \Log::warning('SenangPay plan checkout could not be started; the merchant was returned to the plan list.', [
+                        'plan_id' => $plan->id ?? null,
+                        'order_id' => $orderID ?? null,
+                        'error' => $e->getMessage(),
+                    ]);
+
                     return redirect()->route('plan.index')->with('error', $e->getMessage());
                 }
 

@@ -1,12 +1,26 @@
 # P01 — security and financial observability: what is logged, where it goes, and who sees it
 
-> **The `file:line` pointers below move whenever code above them does.**
-> `tests/Feature/Security/SecurityLogInventoryTest` fails when they drift, which is the
-> intended behaviour rather than a false positive. To repair them:
+> **Each row below is keyed on its FILE and its MESSAGE — not on a line number (2026-12-01).**
+> The old `file:line` keys drifted whenever anything above a logged line was edited, and
+> `(file, message)` is what the repair tool already used to identify a row in order to re-point
+> it: the message was always the stable half. So an edit above a logged line now changes nothing
+> here, and the message column is part of what
+> `tests/Feature/Security/SecurityLogInventoryTest` compares — under the old key a message could
+> be rewritten in the code or in this table and neither direction noticed.
+>
+> A file holding several identical messages disambiguates them by order, `(n of m)`.
+>
+> What still needs a person is a log line being **added or deleted**, because a new row needs a
+> stated destination and reader. To regenerate the key cells:
 > `python3 docs/development/phase-1/tools/resync-observability-inventory.py --write`.
-> It re-points rows by (file, message) and refuses to write when a log line was added or
-> deleted rather than moved -- that is a real inventory change, and a row needs a stated
-> destination and reader, which only a person can give it.
+> It refuses to write when a line was added or deleted rather than moved.
+>
+> **To find a row's code**, open the file and search the message. There is deliberately no line
+> number: a pointer that is wrong is worse than a pointer that is absent, because it sends a
+> reader to the wrong place to verify a correct statement and they conclude the statement is
+> wrong. Measured across this repository on 2026-12-01: 1,364 hard-stale line citations in
+> `docs/`, and in the worst single census 12 of 13 citations were stale while every claim they
+> carried was still true.
 
 **P1-PLT-05.** Phase 01 added a large number of refusal and anomaly log lines across the order,
 payment, refund, stock and tenancy paths. Each was added with its own package and justified there.
@@ -25,9 +39,13 @@ fails if this document and the source disagree in **either** direction — a lin
 not listed here, or a line listed here that no longer exists. So this is a ratchet, not a snapshot
 that silently rots.
 
-The two headings below carry their own row counts. They are **not** asserted by the ratchet, which
-compares the table against `app/` row by row -- so the `warning` count had drifted to 111 against 116
-actual rows before this was noticed at closure. Corrected to 117; if you add a row, fix the heading.
+The two headings below carry their own row counts, and they **are** asserted --
+`SecurityLogInventoryTest::test_each_level_heading_states_the_number_of_rows_beneath_it` counts the
+rows under each heading and fails on a disagreement. This paragraph said they were not, which was
+true when it was written and stopped being true when that test was added; both figures had drifted
+by then (the headings said 37 and 263 against 36 and 270 actual rows), which is what prompted it.
+Re-derive a heading from the rows rather than adjusting it by the difference: adjusting is how it
+drifted.
 
 **THE CENSUS READS `app/` AND NOTHING ELSE, and one load-bearing warning therefore lives outside
 it.** `routes/web.php`'s `zid/events` closure logs a warning when `application.uninstall` appears in
@@ -45,8 +63,7 @@ entirely pre-existing third-party-integration failure reporting, `info` (22) and
 diagnostics; none of them is a security signal and enumerating them would bury the ones that are.
 
 
-### `critical` — 27 lines
-
+### `critical` — 36 lines
 > **[2026-11-01] THIS COUNT WAS STALE, AND NOT BY THIS CHANGE'S DOING.** It read **21** against a
 > table of **28** rows before F241 and F263 added two more; the `warning` heading read **166**
 > against **174**. The rows themselves were right — `SecurityLogInventoryTest` asserts the table
@@ -58,39 +75,88 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 
 | line | message |
 |---|---|
-| `app/Http/Controllers/PaymentCallbackController.php:188` | Paytm plan callback: the payment is verified and the intent consumed, but the purchaser no longer exists. The plan was NOT activated and this needs a human. |
-| `app/Http/Controllers/PaymentCallbackController.php:203` | Paytm plan callback: the payment is verified and the intent consumed, but assignPlan refused. This needs a human. |
-| `app/Http/Controllers/Concerns/AppliesCartStockChanges.php:346` | Insufficient stock on an order path that cannot refuse; order kept, stock oversold |
-| `app/Http/Controllers/Concerns/AppliesCartStockChanges.php:420` | Stock compensation failed: inventory was consumed and could not be returned. |
-| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php:954` | Gateway return gave up after the capture was classified: |
-| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php:1004` | Gateway return refused: the basket names a product or variant row that no longer exists. |
-| `app/Http/Controllers/KhaltiPaymnetController.php:1358` | Khalti order written for RECONCILIATION: the gateway could not be asked whether money moved |
-| `app/Http/Controllers/PaymentController.php:3689` | Order write failed before the transaction opened; stock decrements were given back |
-| `app/Http/Controllers/PaymentController.php:5129` | Order write failed before the transaction opened; stock decrements were given back |
-| `app/Http/Controllers/PaymentController.php:1753` | Paymera write threw and a committed order cannot be ruled out; the claim is kept so no replay can write a second order |
-| `app/Http/Controllers/PaymentController.php:469` | Paymera status poll ABANDONED: no API credential is configured |
-| `app/Http/Controllers/PaymentController.php:580` | Paymera callback REJECTED: the payment status could not be established |
-| `app/Http/Controllers/PaymentController.php:791` | Paymera payment verified but no order was written; the capture is unreconciled |
-| `app/Http/Controllers/PaymentController.php:825` | Paymera write threw and a committed order cannot be ruled out; the claim is kept so no replay can write a second order |
-| `app/Http/Controllers/PaymentController.php:1738` | Paymera trigger verified the payment but wrote no order; the capture is unreconciled |
-| `app/Http/Controllers/PaymentController.php:939` | Paymera callback REJECTED: inbound signature not verified |
-| `app/Http/Controllers/PaymentController.php:968` | Paymera callback REJECTED: captured amount not verified |
-| `app/Http/Controllers/PaymentController.php:3888` | Order write failed and was rolled back; stock decrements were given back |
-| `app/Http/Controllers/PaymentController.php:5319` | Order write failed and was rolled back; stock decrements were given back |
-| `app/Services/OrderFinancialService.php:271` | OrderFinancialService: an order line names a product that is not |
-| `app/Services/PaymentService.php:231` | Insufficient stock on an order path that cannot refuse; order kept, stock oversold |
-| `app/Services/PaymentService.php:3099` | Order write failed and was rolled back; stock decrements were given back |
-| `app/Services/ProductStockService.php:139` | Stock decremented below zero on an order path that cannot refuse |
-| `app/Services/ProductStockService.php:250` | Stock decremented below zero on an order path that cannot refuse |
-| `app/Helper/helper.php:429` | paid download url not issued |
-| `app/Http/Controllers/PaidDownloadController.php:329` | paid download refused: resolved path escapes the uploads root |
-| `app/Http/Controllers/PaidDownloadController.php:349` | paid download refused |
-| `app/Services/GatewayReference.php:156` | gateway reference not recorded: the table is absent |
-| `app/Services/GatewayReference.php:174` | gateway reference not recorded: the store id or reference is unusable |
-| `app/Services/GatewayReference.php:198` | gateway capture replayed: the reference is already recorded |
-| `app/Services/GatewayReference.php:213` | gateway capture replayed (23000): the reference is already recorded |
+| `app/Http/Controllers/Concerns/AppliesCartStockChanges.php` | Insufficient stock on an order path that cannot refuse; order kept, stock oversold |
+| `app/Http/Controllers/Concerns/AppliesCartStockChanges.php` | Stock compensation could not determine whether the order row survived; assuming it did and leaving the stock consumed. |
+| `app/Http/Controllers/Concerns/AppliesCartStockChanges.php` | Stock compensation failed: inventory was consumed and could not be returned. |
+| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` | Gateway return gave up after the capture was classified: |
+| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` | Gateway return refused: the basket names a product or variant row that no longer exists. |
+| `app/Http/Controllers/KhaltiPaymnetController.php` | Khalti order written for RECONCILIATION: the gateway could not be asked whether money moved |
+| `app/Http/Controllers/PaymentCallbackController.php` | Paytm plan callback: the payment is verified but could not be settled. Nothing was activated and this needs a human. |
+| `app/Http/Controllers/PaymentController.php` | Paymera trigger verified the payment but wrote no order; the capture is unreconciled |
+| `app/Http/Controllers/PaymentController.php` (1 of 2) | Paymera write threw and a committed order cannot be ruled out; the claim is kept so no replay can write a second order |
+| `app/Http/Controllers/PaymentController.php` (1 of 2) | Order write failed before the transaction opened; stock decrements were given back |
+| `app/Http/Controllers/PaymentController.php` (1 of 2) | Order write failed and was rolled back; stock decrements were given back |
+| `app/Http/Controllers/PaymentController.php` | Paymera status poll ABANDONED: no API credential is configured |
+| `app/Http/Controllers/PaymentController.php` | Paymera callback REJECTED: the payment status could not be established |
+| `app/Http/Controllers/PaymentController.php` (2 of 2) | Order write failed before the transaction opened; stock decrements were given back |
+| `app/Http/Controllers/PaymentController.php` (2 of 2) | Order write failed and was rolled back; stock decrements were given back |
+| `app/Http/Controllers/PaymentController.php` | Paymera payment verified but no order was written; the capture is unreconciled |
+| `app/Http/Controllers/PaymentController.php` (2 of 2) | Paymera write threw and a committed order cannot be ruled out; the claim is kept so no replay can write a second order |
+| `app/Http/Controllers/PaymentController.php` | Paymera callback REJECTED: inbound signature not verified |
+| `app/Http/Controllers/PaymentController.php` | Paymera callback REJECTED: captured amount not verified |
+| `app/Http/Controllers/PosController.php` | POS sale failed after stock may have moved; the claim was released so the till can retry |
+| `app/Observers/OrderObserver.php` | Order financial record was not written; the wallet credit for this order is lost. |
+| `app/Providers/PackageServiceProvider.php` | addon loader: the dynamic add-on pass failed, so some modules are not loaded |
+| `app/Providers/PackageServiceProvider.php` | addon loader: a module failed to load and its features are absent |
+| `app/Services/CodCollectionService.php` | COD collection cannot be recorded: cod_collection_events has no table |
+| `app/Services/OrderEntitlementReversal.php` | Entitlement reversal failed; the order was still cancelled or refunded. |
+| `app/Services/OrderEntitlementReversal.php` | Entitlement reversal could not find the wallet named by the financial record. |
+| `app/Services/RefundIntegrityService.php` | Refund entitlement could not read what was paid; the order total stood in |
+| `app/Services/RefundIntegrityService.php` | Refund entitlement read the first of several financial records for one order |
+| `app/Services/RefundIntegrityService.php` | Refund entitlement ignored the recorded payment: it is in another currency |
+| `app/Services/PaymentService.php` | Insufficient stock on an order path that cannot refuse; order kept, stock oversold |
+| `app/Services/PaymentService.php` | Order write failed and was rolled back; stock decrements were given back |
+| `app/Services/ProductStockService.php` (1 of 2) | Stock decremented below zero on an order path that cannot refuse |
+| `app/Services/ProductStockService.php` (2 of 2) | Stock decremented below zero on an order path that cannot refuse |
+| `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
+| `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
+| `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
+### `warning` — 329 lines
+> **[2026-11-26] 238 -> 259. TWENTY-ONE LINES THIS DOCUMENT'S OWN RATCHET COULD NOT SEE.** Not
+> twenty-one new log calls: twenty-one that have been in `app/` all along, invisible because their
+> message sits on the line *after* the call while the census matched one line at a time. The ratchet
+> is what changed; the section below says why that is the finding.
+>
+> **[2026-11-25, third pass] 237 -> 238.** One `warning` line on the admin order-status door, for a
+> payment status moved on an order that is already cancelled or returned. Its destination and reader
+> are in their own section below.
+>
+> **[2026-11-25, second pass] 235 -> 236.** The independent financial review of #204 found that a
+> refunded Paytm capture still reported `TXN_SUCCESS` and would have been settled days later; the
+> verifier now refuses any refund-shaped field it cannot read as zero, and says so. Its destination
+> and reader are in the same section as the other eighteen.
+>
+> **[2026-11-25] 218 -> 235, and `critical` 36 -> 37 (#204).** Seventeen `warning` lines and one
+> `critical` added by the disabled-application payment boundary and the payment reconciliation
+> surface; six existing rows moved and two were deleted because the lines they named are gone. The
+> moves were re-pointed by (file, message), and the deletions are real: the callback's
+> "the purchaser no longer exists" and "assignPlan refused" lines were replaced by one line that
+> covers every way a verified payment fails to settle, because the settlement is now one
+> transaction and the two cases are no longer distinguishable from outside it. Destination and
+> reader for all eighteen are in their own section below.
+>
+> **[2026-11-24] 217 -> 218.** One line added by the P06-2B review follow-up
+> (`ModuleAvailability could not read the enable flag`, with its destination and reader in its own
+> section below). `resync-observability-inventory.py` REFUSED to write it, correctly and for the
+> third time: the line is NEW, not moved.
 
-### `warning` — 192 lines
+> **[2026-11-21] 216 -> 217.** One line added by ANA-009 (`Metric threshold alert could not be recorded`, with its destination
+> and reader in its own section below). `resync-observability-inventory.py` REFUSED to write it, correctly: the line is NEW, not
+> moved, and a new row needs a stated destination and reader that only a person can give it.
+
+> **[2026-11-21] 215 -> 216.** One line added by GAP-223(b) (`Report refused: operator has selected no merchant store`, with
+> its destination and reader in its own section below). `resync-observability-inventory.py` REFUSED to write it, which is the
+> tool working as designed: it re-points rows that MOVED and will not invent a destination for a row that is NEW.
+
+> **[2026-11-19] 212 -> 213.** One line added by P1-SEC-73 (the second row below, `a platform upload was refused`, with its
+> destination and reader in its own section, after the P1-SEC-72 one). The tables now hold **36 `critical` and 212 `warning`** --
+> 248 -- plus this one.
+
+> **[2026-11-18] 211 -> 212, AND BOTH HEADINGS HAD DRIFTED AGAIN.** One line added by P1-SEC-72 (the first row below, with its
+> destination and reader in its own section). Counting the rows for that edit: the tables held **36 `critical` and 211
+> `warning`** -- 247, the figure `resync-observability-inventory.py` reports as `source lines` -- while the headings read 31 and
+> 204. Both are corrected here. Nothing was wrong with the rows, which the ratchet compares against `app/` one by one; what
+> drifted is, once more, the number in prose that nothing asserts.
 
 > **[2026-11-02, second edit] 186 -> 190, and BOTH HEADINGS WERE STALE BEFORE IT.** Measured
 > against `app/` with the test's own regex: **27 `critical`, 190 `warning`, 217 total** — which is
@@ -113,202 +179,925 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 > rows that MOVED and will not invent a destination for a row that is NEW. That is the right
 > division: the tool can follow code, only a person can say who reads a line.
 
+> **[2026-11-26] 278 -> 282. MARKET-004, the module trust boundary.** Four lines in
+> `App\Support\Modules\ModuleTrust`, which is the gate that stops an uploaded package's
+> providers being registered before anybody has reviewed it (`GAP-348`). They are the only
+> record that a package was refused, or that the register could not be read and the package
+> was therefore trusted — so they are the trail for the one failure direction that fails
+> OPEN by design. **Re-pointing note:** the same resync moved **21** existing rows whose
+> `file:line` keys had drifted when thirteen workstream branches merged. That is the
+> instrument working as intended, and it is also the standing argument against a `file:line`
+> key: `SecurityLogInventoryTest` diffs by key, so a drifted row reads as an undocumented
+> line, while `resync-observability-inventory.py` matches by MESSAGE and can repair it. The
+> two disagree about what a row is, which is why the tool refuses to write while any row is
+> genuinely missing — it will not paper over a new line by re-pointing an old one.
+>
+> **[2026-11-26] 272 -> 278. RET-002, the condition of a returned item.** Six lines, and the three
+> that say *"withheld a line from sale"* are the ones a reader will want: one per restock door
+> (`OrderRefundController::RefundStock()`, `Order::performProductReturn()`,
+> `OrderController::restoreReturnedStock()`), each written when a merchant's recorded inspection
+> keeps goods off the shelf. They are the only trace of a stock credit that did NOT happen, so
+> without them an inventory figure a merchant queries has no explanation.
+>
+> The other three are `App\Services\ReturnInspection`'s own refusals: a verdict outside the
+> vocabulary (REFUSED rather than stored, because the `resellable` column defaults to 0 and a typo
+> would otherwise block a line), and the two reads that fail OPEN — the gate blocks nothing when it
+> cannot read, which is the opposite direction from `RefundPolicy::allows()` and is why the reason
+> has to be readable rather than silent. `ReturnInspection`'s two `error` lines (a verdict that
+> could not be written, an attribution that could not be recorded) are not enumerated here: only
+> `critical` and `warning` are.
+
 | line | message |
 |---|---|
-| `app/Http/Controllers/Api/ApiController.php:6252` | shipping quote refused a cart line naming another store |
-| `app/Models/Cart.php:1200` | flat-rate shipping refused a cart line naming another store |
-| `app/Http/Controllers/PaymentCallbackController.php:106` | Paytm plan callback refused: no usable order reference. |
-| `app/Http/Controllers/PaymentCallbackController.php:131` | Paytm plan callback refused: the provider did not confirm the payment. |
-| `app/Http/Controllers/PaymentCallbackController.php:163` | Paytm plan callback refused at the intent. |
-| `app/Http/Controllers/ShippingController.php:148` | shipping class write refused: the platform operator has read rights only |
-| `app/Http/Controllers/TaxMethodController.php:129` | tax method write refused: the platform operator has read rights only |
-| `app/Http/Controllers/PaytmPaymentController.php:270` | Paytm plan purchase refused: the purchase intent could not be recorded. |
-| `app/Http/Controllers/CashfreeController.php:170` | Cashfree plan purchase refused: the purchase intent could not be recorded. |
-| `app/Http/Controllers/CashfreeController.php:307` | Cashfree plan activation refused: the payment does not match a recorded purchase intent. |
-| `app/Http/Controllers/CashfreeController.php:322` | Cashfree plan activation refused: the intent names a plan that no longer exists. |
-| `app/Http/Controllers/MolliePaymentController.php:187` | Mollie plan purchase refused: the purchase intent could not be recorded. |
-| `app/Http/Controllers/MolliePaymentController.php:285` | Mollie plan activation refused: the payment does not match a recorded purchase intent. |
-| `app/Http/Controllers/MolliePaymentController.php:298` | Mollie plan activation refused: the intent names a plan that no longer exists. |
-| `app/Http/Controllers/PaytmPaymentController.php:479` | Paytm plan activation refused: the provider did not confirm the payment. |
-| `app/Http/Controllers/PaytmPaymentController.php:535` | Paytm plan activation refused: the payment does not match the recorded purchase intent. |
-| `app/Http/Controllers/PaytmPaymentController.php:563` | Paytm plan activation refused: the intent names a plan that no longer exists. |
-| `app/Http/Controllers/PaytmPaymentController.php:825` | Paytm plan return refused: the route names a plan that no longer exists. |
-| `app/Services/PaytmTransactionVerifier.php:198` | Paytm transaction status could not be verified. |
-| `app/Services/PaytmTransactionVerifier.php:217` | Paytm transaction status carried a checksum that did not verify. |
-| `app/Services/PlanPurchaseIntent.php:243` | Plan purchase intent not recorded: provider or currency missing. |
-| `app/Services/PlanPurchaseIntent.php:252` | Plan purchase intent not recorded: no usable purchaser or plan. |
-| `app/Services/PlanPurchaseIntent.php:263` | Plan purchase intent not recorded: the expected amount is not numeric. |
-| `app/Services/PlanPurchaseIntent.php:309` | Plan purchase intent not recorded. |
-| `app/Services/PlanPurchaseIntent.php:702` | Plan purchase intent refusal not recorded. |
-| `app/Services/PlanPurchaseIntent.php:741` | Plan purchase intent recoverable refusal not recorded. |
-| `app/Services/PlanPurchaseIntent.php:762` | Plan purchase intent order not attached. |
-| `app/Http/Controllers/CyberSourceController.php:122` | CyberSource plan purchase refused: the posted plan id matches no plan. |
-| `app/Http/Controllers/Concerns/GuardsPlanActivation.php:159` | Plan purchase refused before any write: the provider has no usable credentials. |
-| `app/Http/Controllers/Concerns/AppliesCartStockChanges.php:179` | stock evidence not attributed: the order carries no usable id or store |
-| `app/Http/Controllers/Concerns/AppliesCartStockChanges.php:208` | stock evidence incomplete: fewer movements recorded than stock decrements applied |
-| `app/Http/Controllers/Concerns/AppliesCartStockChanges.php:230` | stock evidence not attributed: stock moved for this request and no row now owns the order |
-| `app/Http/Controllers/Concerns/AppliesCartStockChanges.php:240` | stock evidence not attributed: the attempt threw |
-| `app/Http/Controllers/Api/ApiController.php:3718` | Storefront order intake refused as a duplicate submission |
-| `app/Http/Controllers/Api/ApiController.php:9213` | Storefront order intake refused as a duplicate submission |
-| `app/Http/Controllers/Api/ApiController.php:129` | Coupon refused: the basket could not be priced |
-| `app/Http/Controllers/Api/ApiController.php:3533` | order: refused, basket holds a non-positive quantity |
-| `app/Http/Controllers/Api/ApiController.php:7434` | order: refused, basket holds a non-positive quantity |
-| `app/Http/Controllers/Api/ApiController.php:7525` | coupon: refused an implausible discounted total |
-| `app/Http/Controllers/Api/ApiController.php:8301` | payment_sheet refused: basket names a product from another store |
-| `app/Http/Controllers/Api/ApiController.php:8327` | payment_sheet: refused, basket holds a non-positive quantity |
-| `app/Http/Controllers/Api/ApiController.php:8941` | order: refused, basket holds a non-positive quantity |
-| `app/Http/Controllers/Api/ApiController.php:9066` | coupon: refused an implausible discounted total |
-| `app/Http/Controllers/Api/AuthController.php:186` | register: social identity verification refused |
-| `app/Http/Controllers/Api/DeliverySyriaOrderController.php:82` | Delivery Syria invalid credentials |
-| `app/Http/Controllers/AuthorizeNetPaymnetController.php:342` | Pending partial payment refused: the balance named does not belong to this customer. |
-| `app/Http/Controllers/AuthorizeNetPaymnetController.php:384` | AuthorizeNet capture refused: no server-computed payable in the stored state. |
-| `app/Http/Controllers/CartController.php:248` | product_cart: refused a non-positive or non-integer quantity |
-| `app/Http/Controllers/CartController.php:301` | product_cart: refused a product belonging to another store |
-| `app/Http/Controllers/CartController.php:1447` | abandoned-cart WhatsApp nudge failed |
-| `app/Http/Controllers/WishlistController.php:603` | abandoned-wishlist WhatsApp nudge failed |
-| `app/Http/Controllers/CinetPayController.php:516` | Pending partial payment refused: the balance named does not belong to this customer. |
-| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php:133` | Gateway return refused: no server-stored checkout state. |
-| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php:282` | Gateway return carries no claimable identity; falling back to the session control alone. |
-| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php:296` | Gateway return refused: already claimed. |
-| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php:1055` | Gateway return refused: basket names a product from another store. |
-| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php:1091` | Gateway return refused: the gateway request could not be built. |
-| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php:1108` | Gateway return refused: basket holds a non-positive quantity. |
-| `app/Http/Controllers/Concerns/GuardsPlanActivation.php:85` | Plan activation refused: provider is disabled pending verification. |
-| `app/Http/Controllers/Concerns/GuardsPlanActivation.php:576` | Plan activation refused: this provider reference has already activated a plan. |
-| `app/Http/Controllers/ShippingMethodController.php:120` | shipping method write refused: the platform operator has read rights only |
-| `app/Http/Controllers/Concerns/RefusesDeferredGateway.php:130` | Paid plan checkout refused before any charge: this gateway is deferred from Phase 02. |
-| `app/Http/Controllers/Concerns/RefusesDeferredGateway.php:180` | Paid plan activation refused: this gateway is deferred from Phase 02 and its payment evidence cannot be verified. |
-| `app/Http/Controllers/Concerns/ResolvesPendingPartialPayment.php:135` | Pending partial payment lookup failed; the payment is refused. |
-| `app/Http/Controllers/Customer/Auth/CustomerLoginController.php:770` | customer login: refused a social row still holding its module-assigned password |
-| `app/Http/Controllers/Customer/Auth/CustomerLoginController.php:995` | Newsletter subscription failed during customer registration |
-| `app/Http/Controllers/DeliverySyriaStatusController.php:95` | Delivery Syria status webhook: invalid credentials. |
-| `app/Http/Controllers/DeliverySyriaStatusController.php:179` | Zid store not found for order status sync. |
-| `app/Http/Controllers/ESewaPaymentController.php:196` | Plan payment return rejected: claimed amount does not match the plan price. |
-| `app/Http/Controllers/EasebuzzController.php:386` | Pending partial payment refused: the balance named does not belong to this customer. |
-| `app/Http/Controllers/KhaltiPaymnetController.php:255` | Khalti plan purchase NOT activated: the capture was not confirmed for the server price |
-| `app/Http/Controllers/KhaltiPaymnetController.php:452` | Khalti verification refused: no server-computed payable in the stored state. |
-| `app/Http/Controllers/KhaltiPaymnetController.php:497` | Khalti order refused before any stock moved: the gateway rejected the capture |
-| `app/Http/Controllers/NMIPayController.php:428` | Pending partial payment refused: the balance named does not belong to this customer. |
-| `app/Http/Controllers/OrderController.php:343` | Manual order total did not match its components; the computed total was stored |
-| `app/Http/Controllers/OrderController.php:1312` | order receipt could not be rendered |
-| `app/Http/Controllers/OrderController.php:1474` | Return approval restored no stock: order carries no readable product_json |
-| `app/Http/Controllers/OrderController.php:1520` | Return approval skipped a line whose stock was already credited |
-| `app/Http/Controllers/OrderController.php:1540` | Return approval skipped a line with an unusable product id or quantity |
-| `app/Http/Controllers/OrderController.php:1561` | Return approval skipped a line whose product is not in the order |
-| `app/Http/Controllers/OrderController.php:1595` | Return approval skipped a line whose variant does not belong to its product |
-| `app/Http/Controllers/OrderController.php:1710` | Order replacement refused. |
-| `app/Http/Controllers/OrderController.php:2153` | Customer cancellation endpoint refused a status it does not serve |
-| `app/Http/Controllers/OrderController.php:2223` | Order cancellation skipped a line with an unusable product id or quantity |
-| `app/Http/Controllers/OrderController.php:2238` | Order cancellation skipped a line whose product is not in the order |
-| `app/Http/Controllers/OrderController.php:2295` | Order cancellation skipped a line the stock record says never took stock out |
-| `app/Http/Controllers/OrderController.php:2339` | Order cancellation skipped a line whose variant does not belong to its product |
-| `app/Http/Controllers/OrderController.php:2581` | Order assignment refused: the delivery boy is not in a store this caller owns |
-| `app/Http/Controllers/OrderRefundController.php:180` | Refund transition refused: unrecognised current state |
-| `app/Http/Controllers/OrderRefundController.php:202` | Refund transition refused: illegal transition |
-| `app/Http/Controllers/OrderRefundController.php:416` | Refund cancellation refused: the record does not match the order |
-| `app/Http/Controllers/OrderRefundController.php:749` | Refund restock skipped a line with an unusable quantity |
-| `app/Http/Controllers/OrderRefundController.php:765` | Refund restock clamped to the units the order lines lost |
-| `app/Http/Controllers/OrderRefundController.php:1177` | Refund settled but the order totals were left unchanged: product_json is unparseable |
-| `app/Http/Controllers/OzowController.php:217` | Ozow plan return refused: no TransactionId to key on. |
-| `app/Http/Controllers/PaiementProPaymentController.php:356` | PaiementPro return recorded PENDING: this gateway is not provider-verified |
-| `app/Http/Controllers/PaiementProPaymentController.php:469` | Pending partial payment refused: the balance named does not belong to this customer. |
-| `app/Http/Controllers/PayHerePaymnetController.php:64` | PayHere plan checkout refused: the integration is retired (owner decision). |
-| `app/Http/Controllers/PayHerePaymnetController.php:76` | PayHere plan checkout refused: the PayHere SDK is not installed. |
-| `app/Http/Controllers/PayUPaymentController.php:290` | Pending partial payment refused: the balance named does not belong to this customer. |
-| `app/Http/Controllers/PaymentController.php:550` | Paymera replay refused: the session presenting the reference did not place the order |
-| `app/Http/Controllers/PaymentController.php:693` | Paymera callback refused: this payment is already being written. |
-| `app/Http/Controllers/PaymentController.php:783` | Paymera callback could not identify the order it created; the pending record names none |
-| `app/Http/Controllers/PaymentController.php:884` | Paymera pending record vanished before the order was created |
-| `app/Http/Controllers/PaymentController.php:954` | Paymera callback signature NOT verified and not enforced |
-| `app/Http/Controllers/PaymentController.php:1445` | Paymera trigger replay refused the order number: the session presenting the reference did not place the order |
-| `app/Http/Controllers/PaymentController.php:1571` | Paymera trigger refused: the caller does not own the store the pending payment belongs to |
-| `app/Http/Controllers/PaymentController.php:1650` | Paymera trigger refused: this payment is already being written. |
-| `app/Http/Controllers/PaymentController.php:1732` | Paymera trigger could not identify the order it created; the pending record names none |
-| `app/Http/Controllers/PaymentController.php:1947` | checkout: refused, basket names a product from another store |
-| `app/Http/Controllers/PaymentController.php:1987` | checkout: refused, basket holds a non-positive quantity |
-| `app/Http/Controllers/PaymentController.php:2668` | Checkout refused: this payment method cannot settle an outstanding balance. |
-| `app/Http/Controllers/PaymentController.php:2685` | Checkout refused: no recorded balance matches this pending payment. |
-| `app/Http/Controllers/PaymentController.php:2703` | Checkout refused: the posted pending-payment amount disagrees with the record. |
-| `app/Http/Controllers/PaymentController.php:3019` | Pending partial payment refused: the balance named does not belong to this customer. |
-| `app/Http/Controllers/PaymentController.php:4282` | Telegram order message not sent: the store has no bot token or chat id |
-| `app/Http/Controllers/PaymentController.php:4298` | Telegram refused an order message |
-| `app/Http/Controllers/PaymentController.php:4304` | Telegram order message could not be sent |
-| `app/Http/Controllers/PaymentController.php:4372` | Whatsapp order writer: posted slug does not match the route slug; the route wins. |
-| `app/Http/Controllers/PaymentController.php:4488` | Order intake refused: this basket is already being written. |
-| `app/Http/Controllers/PaystackPaymentController.php:290` | Paystack plan activation refused: the transaction is not a matching success. |
-| `app/Http/Controllers/PaystackPaymentController.php:377` | Paystack plan activation refused: this reference is already recorded against a different buyer or plan. |
-| `app/Http/Controllers/PaystackPaymentController.php:444` | Paystack plan activation refused: the captured payment does not match the plan being activated. |
-| `app/Http/Controllers/PaytmPaymentController.php:332` | Paytm plan return refused: no merchant key is configured, so the checksum proves nothing. |
-| `app/Http/Controllers/PosController.php:405` | POS sale refused as a duplicate submission |
-| `app/Http/Controllers/PosController.php:664` | POS sale failed after stock may have moved; the claim was released so the till can retry |
-| `app/Http/Controllers/PosController.php:487` | POS sale skipped a line whose product is not this store |
-| `app/Http/Controllers/StoreFinanceController.php:81` | Manual wallet change refused as a duplicate submission |
-| `app/Http/Controllers/StoreFinanceController.php:367` | Financial action refused: operator has selected no merchant store |
-| `app/Http/Controllers/StoreFinanceController.php:2165` | Manual wallet change refused as a duplicate submission |
-| `app/Http/Controllers/StoreFinanceController.php:2366` | Manual wallet change refused as a duplicate submission |
-| `app/Http/Controllers/SavedViewController.php:117` | Saved view apply refused: not the owner or no such view |
-| `app/Http/Controllers/SavedViewController.php:136` | Saved view delete refused: not the owner or no such view |
-| `app/Http/Controllers/SenangPayController.php:140` | SenangPay plan return refused: the return hash could not be verified. |
-| `app/Http/Controllers/SenangPayController.php:150` | SenangPay plan return refused: return hash mismatch. |
-| `app/Http/Controllers/SofortController.php:106` | Sofort return rejected: plaintext plan parameter disagrees with the signed token. |
-| `app/Http/Controllers/SofortController.php:233` | Plan payment return rejected: claimed amount does not match the plan price. |
-| `app/Http/Controllers/ZidOAuthController.php:31` | DS exchange failed |
-| `app/Http/Middleware/ActiveTheme.php:35` | Storefront visit log failed |
-| `app/Http/Middleware/AuctionBidIdentityGuard.php:410` | P1-SEC-61 auction bid refused: products.slug collision across stores. |
-| `app/Http/Middleware/AuctionBidIdentityGuard.php:424` | P1-SEC-61 auction bid refused: bid target does not belong to this storefront. |
-| `app/Http/Middleware/FlashedMessageSafety.php:74` | an exception object was flashed to a session and was replaced before it could be rendered |
-| `app/Http/Middleware/LotteryDrawOwnershipGuard.php:260` | lottery draw refused |
-| `app/Http/Middleware/ModuleOrderMutationGuard.php:378` | module order mutation refused |
-| `app/Http/Middleware/ModuleResourceOwnershipGuard.php:559` | module resource mutation refused |
-| `app/Models/Order.php:998` | Order return refused: the order carries no readable product_json |
-| `app/Models/Order.php:1009` | Order return refused: the order lines are not in a shape this workflow can return |
-| `app/Models/Utility.php:2230` | New Order webhook skipped: no store could be resolved for the order |
-| `app/Models/Utility.php:2240` | New Order webhook skipped: the resolved store does not exist |
-| `app/Providers/PackageServiceProvider.php:80` | addon loader: the dynamic add-on pass failed, so some modules are not loaded |
-| `app/Providers/PackageServiceProvider.php:144` | addon loader: a module failed to load and its features are absent |
-| `app/Services/CodCollectionService.php:161` | COD collection refused: the event is not verifiable |
-| `app/Services/CodCollectionService.php:176` | COD collection refused: the amount collected does not settle the order |
-| `app/Services/CodCollectionService.php:187` | COD collection cannot be recorded: cod_collection_events has no table |
-| `app/Services/DeliveryBoyNotificationService.php:65` | No active Delivery Firebase devices found for delivery boy. |
-| `app/Services/OrderTaxResolver.php:88` | Checkout: non-numeric client tax_price discarded |
-| `app/Services/OrderTaxResolver.php:101` | Checkout: client-supplied tax_price discarded (server value used) |
-| `app/Services/OrderTotalReconciler.php:173` | Order total reconciliation mismatch (warn-only) |
-| `app/Services/PaymentFailure.php:22` | Payment could not be started |
-| `app/Services/PaymentService.php:2301` | Pending partial payment refused: the balance named does not belong to this customer. |
-| `app/Services/PaymentService.php:2404` | cod/bank_transfer order writer refused: basket names a product from another store |
-| `app/Services/PaymentService.php:2423` | cod/bank_transfer order writer refused: basket holds an unusable quantity |
-| `app/Services/PaymentService.php:2516` | Checkout: client-supplied shipping_final_price discarded (server value used) |
-| `app/Services/PaymentService.php:3741` | PayHere storefront checkout refused: the integration is retired (owner decision). |
-| `app/Services/PaymentVerificationService.php:340` | Order recorded as PENDING: no gateway verification for this payment |
-| `app/Services/PaymentVerificationService.php:365` | Order recorded as PENDING: the verification belongs to a different checkout |
-| `app/Services/PaymentVerificationService.php:378` | Order recorded as PENDING: the verification record is for another payment type |
-| `app/Services/PaymentVerificationService.php:802` | COD_SETTLEMENT=order is NO LONGER HONOURED and is ignored |
-| `app/Services/PaymentVerificationService.php:810` | Unrecognised COD settlement policy; settle-on-delivery is in force regardless |
-| `app/Services/ProductStockService.php:111` | Stock decrement rejected: insufficient stock |
-| `app/Services/ProductStockService.php:221` | Variant stock decrement rejected: insufficient stock |
-| `app/Services/ProductStockService.php:452` | Could not flush the model cache after a stock change |
-| `app/Services/RefundIntegrityService.php:147` | Refund recorded as approved but NOT settled: no gateway refund was made |
-| `app/Services/RefundIntegrityService.php:234` | Refunds awaiting settlement could not be listed. |
-| `app/Services/ShopifyAdminApi.php:137` | a Shopify Admin API address was refused before the request was made |
-| `app/Services/ShopifyAdminApi.php:173` | a Shopify Admin API call answered with a redirect, which was not followed |
-| `app/Services/SocialIdentity/JwksProvider.php:74` | social-identity: provider key fetch failed |
-| `app/Services/SocialIdentity/SocialIdentityVerifier.php:239` | social-identity: facebook debug_token call failed |
-| `app/Services/StockMovement.php:102` | stock movement not recorded: no store |
-| `app/Services/StockMovement.php:127` | stock movement not recorded |
-| `app/Services/StockMovement.php:214` | stock movement not readable |
-| `app/Services/StockMovement.php:257` | stock movement not attributed |
-| `app/Services/StoreNotificationService.php:311` | No active Firebase devices found for store. |
-| `app/Services/StoredUpload.php:81` | a stored upload path points outside the uploads directory and was not touched |
-| `app/Services/StoredUpload.php:90` | a stored upload path names a platform default and was not touched |
-| `app/Services/StoredUpload.php:108` | a stored upload path names another tenant |
-| `app/Services/WebuzoDomainService.php:170` | New Webuzo domain added but old domain could not be deleted |
-| `app/Http/Controllers/OtpIntegrationController.php:536` | OTP test refused: the provider address is not a permitted outbound host. |
-| `app/Http/Controllers/OtpIntegrationController.php:632` | OTP test refused: the provider address is not a permitted outbound host. |
-| `app/Http/Controllers/OtpIntegrationController.php:685` | OTP test failed with an exception. |
-| `app/Http/Controllers/Customer/Auth/CustomerLoginController.php:361` | Customer OTP send did not succeed. |
-| `app/Http/Controllers/Customer/Auth/CustomerLoginController.php:404` | Customer OTP send threw. |
-
+| `app/Helper/helper.php` | paid download url not issued |
+| `app/Helper/helper.php` | an image upload was refused |
+| `app/Http/Controllers/AccountProfileController.php` | A refund request carried attachments to a store that accepts none; nothing was stored |
+| `app/Http/Controllers/Api/ApiController.php` (1 of 3) | order: refused, basket holds a non-positive quantity |
+| `app/Http/Controllers/Api/ApiController.php` (1 of 2) | coupon: refused an implausible discounted total |
+| `app/Http/Controllers/Api/ApiController.php` | ordersave refused: basket names a product this store does not sell |
+| `app/Http/Controllers/Api/ApiController.php` (1 of 2) | Storefront order intake refused as a duplicate submission |
+| `app/Http/Controllers/Api/ApiController.php` (1 of 2) | Storefront intake claim could not record the order id; a retry inside the window will be refused rather than answered. |
+| `app/Http/Controllers/Api/ApiController.php` (1 of 2) | Storefront intake claim could not be released; it will expire on its own. |
+| `app/Http/Controllers/Api/ApiController.php` | Coupon refused: the basket could not be priced |
+| `app/Http/Controllers/Api/ApiController.php` (2 of 3) | order: refused, basket holds a non-positive quantity |
+| `app/Http/Controllers/Api/ApiController.php` | place_order refused: basket names a product this store does not sell |
+| `app/Http/Controllers/Api/ApiController.php` (2 of 2) | Storefront order intake refused as a duplicate submission |
+| `app/Http/Controllers/Api/ApiController.php` (2 of 2) | Storefront intake claim could not record the order id; a retry inside the window will be refused rather than answered. |
+| `app/Http/Controllers/Api/ApiController.php` (2 of 2) | Storefront intake claim could not be released; it will expire on its own. |
+| `app/Http/Controllers/Api/ApiController.php` | shipping quote refused a cart line naming another store |
+| `app/Http/Controllers/Api/ApiController.php` (3 of 3) | order: refused, basket holds a non-positive quantity |
+| `app/Http/Controllers/Api/ApiController.php` (2 of 2) | coupon: refused an implausible discounted total |
+| `app/Http/Controllers/Api/ApiController.php` | payment_sheet refused: basket names a product this store does not sell |
+| `app/Http/Controllers/Api/ApiController.php` | payment_sheet: refused, basket holds a non-positive quantity |
+| `app/Http/Controllers/Api/AuthController.php` | register: social identity verification refused |
+| `app/Http/Controllers/Api/DashboardController.php` | Payment status changed on a settled order |
+| `app/Http/Controllers/Api/DashboardController.php` | api category delete refused: products would be cascade-deleted with it |
+| `app/Http/Controllers/Api/DashboardController.php` | api variant delete refused: the variant is still referenced |
+| `app/Http/Controllers/Api/DeliverySyriaOrderController.php` | Delivery Syria invalid credentials |
+| `app/Http/Controllers/Api/DeliverySyriaOrderController.php` | Delivery Syria order status transition refused |
+| `app/Http/Controllers/Auth/RegisteredUserController.php` | Registration refused: no Role named |
+| `app/Http/Controllers/AuthorizeNetPaymnetController.php` | Pending partial payment refused: the balance named does not belong to this customer. |
+| `app/Http/Controllers/AuthorizeNetPaymnetController.php` | AuthorizeNet capture refused: no server-computed payable in the stored state. |
+| `app/Http/Controllers/CartController.php` | abandoned-cart e-mail nudge failed |
+| `app/Http/Controllers/CartController.php` | abandoned-cart WhatsApp nudge failed |
+| `app/Http/Controllers/CartController.php` | product_cart: refused a non-positive or non-integer quantity |
+| `app/Http/Controllers/CartController.php` | product_cart: refused a product belonging to another store |
+| `app/Http/Controllers/CashfreeController.php` | Cashfree plan purchase refused: the purchase intent could not be recorded. |
+| `app/Http/Controllers/CashfreeController.php` | Cashfree plan activation refused: the payment does not match a recorded purchase intent. |
+| `app/Http/Controllers/CashfreeController.php` | Cashfree plan activation refused: the intent names a plan that no longer exists. |
+| `app/Http/Controllers/CategoryController.php` | category update refused: the category belongs to another store |
+| `app/Http/Controllers/CategoryController.php` | category delete refused: the category belongs to another store |
+| `app/Http/Controllers/CategoryController.php` | category delete refused: products would be cascade-deleted with it |
+| `app/Http/Controllers/CinetPayController.php` | Pending partial payment refused: the balance named does not belong to this customer. |
+| `app/Http/Controllers/Concerns/AppliesCartStockChanges.php` | stock evidence not attributed: the order carries no usable id or store |
+| `app/Http/Controllers/Concerns/AppliesCartStockChanges.php` | stock evidence incomplete: fewer movements recorded than stock decrements applied |
+| `app/Http/Controllers/Concerns/AppliesCartStockChanges.php` | stock evidence not attributed: stock moved for this request and no row now owns the order |
+| `app/Http/Controllers/Concerns/AppliesCartStockChanges.php` | stock evidence not attributed: the attempt threw |
+| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` | Gateway return refused: basket names a product from another store. |
+| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` | Gateway return refused: the gateway request could not be built. |
+| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` | Gateway return refused: basket holds a non-positive quantity. |
+| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` | Gateway return refused: the stored checkout belongs to another rail. |
+| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` | Gateway return refused: no server-stored checkout state. |
+| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` | Gateway return carries no claimable identity; falling back to the session control alone. |
+| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` | Gateway return refused: already claimed. |
+| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` | Gateway reference exceeded the column and was recorded as a digest. |
+| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` | Gateway return refused: a durable reference for this capture is already recorded. |
+| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` | Gateway return refused: the durable reference is already recorded. |
+| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` | Gateway return refused: the payment identity is absent or unusable. |
+| `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | Plan purchase refused before any write: the provider has no usable credentials. |
+| `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | Plan activation refused: this provider reference has already activated a plan. |
+| `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | Plan activation refused: provider is disabled pending verification. |
+| `app/Http/Controllers/Concerns/RefusesDeferredGateway.php` | Paid plan checkout refused before any charge: this gateway is deferred from Phase 02. |
+| `app/Http/Controllers/Concerns/RefusesDeferredGateway.php` | Paid plan activation refused: this gateway is deferred from Phase 02 and its payment evidence cannot be verified. |
+| `app/Http/Controllers/Concerns/ResolvesPendingPartialPayment.php` | Pending partial payment lookup failed; the payment is refused. |
+| `app/Http/Controllers/Concerns/RestoresCancelledOrderStock.php` | Order cancellation skipped a line whose product is not in the order |
+| `app/Http/Controllers/Concerns/RestoresCancelledOrderStock.php` | Order cancellation skipped a line the stock record says never took stock out |
+| `app/Http/Controllers/Concerns/RestoresCancelledOrderStock.php` | Order cancellation skipped a line whose variant does not belong to its product |
+| `app/Http/Controllers/Concerns/RestoresCancelledOrderStock.php` | Order cancellation skipped a line with an unusable product id or quantity |
+| `app/Http/Controllers/Customer/Auth/CustomerLoginController.php` | Newsletter subscription failed during customer registration |
+| `app/Http/Controllers/Customer/Auth/CustomerLoginController.php` | Customer OTP send did not succeed. |
+| `app/Http/Controllers/Customer/Auth/CustomerLoginController.php` | Customer OTP send threw. |
+| `app/Http/Controllers/Customer/Auth/CustomerLoginController.php` | customer login: refused a social row still holding its module-assigned password |
+| `app/Http/Controllers/CyberSourceController.php` | CyberSource plan purchase refused: the posted plan id matches no plan. |
+| `app/Http/Controllers/DeliverySyriaStatusController.php` | Zid store not found for order status sync. |
+| `app/Http/Controllers/DeliverySyriaStatusController.php` | Delivery Syria status webhook: invalid credentials. |
+| `app/Http/Controllers/ESewaPaymentController.php` | Plan payment return rejected: claimed amount does not match the plan price. |
+| `app/Http/Controllers/EasebuzzController.php` | Pending partial payment refused: the balance named does not belong to this customer. |
+| `app/Http/Controllers/KhaltiPaymnetController.php` | Khalti plan purchase NOT activated: the capture was not confirmed for the server price |
+| `app/Http/Controllers/KhaltiPaymnetController.php` | Khalti verification refused: no server-computed payable in the stored state. |
+| `app/Http/Controllers/KhaltiPaymnetController.php` | Khalti order refused before any stock moved: the gateway rejected the capture |
+| `app/Http/Controllers/MolliePaymentController.php` | Mollie plan purchase refused: the purchase intent could not be recorded. |
+| `app/Http/Controllers/MolliePaymentController.php` | Mollie plan activation refused: the payment does not match a recorded purchase intent. |
+| `app/Http/Controllers/MolliePaymentController.php` | Mollie plan activation refused: the intent names a plan that no longer exists. |
+| `app/Http/Controllers/NMIPayController.php` | Pending partial payment refused: the balance named does not belong to this customer. |
+| `app/Http/Controllers/OrderController.php` | order receipt could not be rendered |
+| `app/Http/Controllers/OrderController.php` | order packing list could not be rendered |
+| `app/Http/Controllers/OrderController.php` | Return approval withheld a line from sale: its recorded condition is not resellable |
+| `app/Http/Controllers/OrderController.php` | Return approval restored no stock: order carries no readable product_json |
+| `app/Http/Controllers/OrderController.php` | Return approval skipped a line whose stock was already credited |
+| `app/Http/Controllers/OrderController.php` | Return approval skipped a line with an unusable product id or quantity |
+| `app/Http/Controllers/OrderController.php` | Return approval skipped a line whose product is not in the order |
+| `app/Http/Controllers/OrderController.php` | Return approval skipped a line whose variant does not belong to its product |
+| `app/Http/Controllers/OrderController.php` | Order replacement refused. |
+| `app/Http/Controllers/OrderController.php` | Payment status changed on a settled order |
+| `app/Http/Controllers/OrderController.php` | Customer cancellation endpoint refused a status it does not serve |
+| `app/Http/Controllers/OrderController.php` | Order assignment refused: the delivery boy is not in a store this caller owns |
+| `app/Http/Controllers/OrderController.php` | Manual order total did not match its components; the computed total was stored |
+| `app/Http/Controllers/OrderController.php` | Status Change webhook skipped: no store could be resolved for the order |
+| `app/Http/Controllers/OrderRefundController.php` | Refund transition refused: illegal transition |
+| `app/Http/Controllers/OrderRefundController.php` | Refund transition refused: unrecognised current state |
+| `app/Http/Controllers/OrderRefundController.php` | Refund settled but the order totals were left unchanged: product_json is unparseable |
+| `app/Http/Controllers/OrderRefundController.php` | Refund restock withheld a line from sale: its recorded condition is not resellable |
+| `app/Http/Controllers/OrderRefundController.php` | Refund cancellation refused: the record does not match the order |
+| `app/Http/Controllers/OrderRefundController.php` | Refund restock skipped a line with an unusable quantity |
+| `app/Http/Controllers/OrderRefundController.php` | Refund restock clamped to the units the order lines lost |
+| `app/Http/Controllers/OtpIntegrationController.php` (1 of 2) | OTP test refused: the provider address is not a permitted outbound host. |
+| `app/Http/Controllers/OtpIntegrationController.php` (2 of 2) | OTP test refused: the provider address is not a permitted outbound host. |
+| `app/Http/Controllers/OtpIntegrationController.php` | OTP test failed with an exception. |
+| `app/Http/Controllers/OzowController.php` | Ozow plan return refused: no TransactionId to key on. |
+| `app/Http/Controllers/PaidDownloadController.php` | paid download refused: resolved path escapes the uploads root |
+| `app/Http/Controllers/PaidDownloadController.php` | paid download refused |
+| `app/Http/Controllers/PaiementProPaymentController.php` | PaiementPro return recorded PENDING: this gateway is not provider-verified |
+| `app/Http/Controllers/PaiementProPaymentController.php` | Pending partial payment refused: the balance named does not belong to this customer. |
+| `app/Http/Controllers/PayHerePaymnetController.php` | PayHere plan checkout refused: the integration is retired (owner decision). |
+| `app/Http/Controllers/PayHerePaymnetController.php` | PayHere plan checkout refused: the PayHere SDK is not installed. |
+| `app/Http/Controllers/PayUPaymentController.php` | Pending partial payment refused: the balance named does not belong to this customer. |
+| `app/Http/Controllers/PaymentCallbackController.php` | Paytm plan callback refused: no usable order reference. |
+| `app/Http/Controllers/PaymentCallbackController.php` | Paytm plan callback refused: the provider did not confirm the payment. |
+| `app/Http/Controllers/PaymentCallbackController.php` (1 of 4) | Paytm plan callback refused at the intent. |
+| `app/Http/Controllers/PaymentCallbackController.php` (2 of 4) | Paytm plan callback refused at the intent. |
+| `app/Http/Controllers/PaymentCallbackController.php` (3 of 4) | Paytm plan callback refused at the intent. |
+| `app/Http/Controllers/PaymentCallbackController.php` (4 of 4) | Paytm plan callback refused at the intent. |
+| `app/Http/Controllers/PaymentController.php` | Paymera trigger replay refused the order number: the session presenting the reference did not place the order |
+| `app/Http/Controllers/PaymentController.php` | Paymera trigger refused: the caller does not own the store the pending payment belongs to |
+| `app/Http/Controllers/PaymentController.php` | Paymera trigger refused: this payment is already being written. |
+| `app/Http/Controllers/PaymentController.php` | Paymera trigger could not identify the order it created; the pending record names none |
+| `app/Http/Controllers/PaymentController.php` | checkout: refused, basket names a product from another store |
+| `app/Http/Controllers/PaymentController.php` | checkout: refused, basket holds a non-positive quantity |
+| `app/Http/Controllers/PaymentController.php` | Web checkout intake refused as a duplicate submission |
+| `app/Http/Controllers/PaymentController.php` | Checkout refused: the request named a customer the intake did not resolve |
+| `app/Http/Controllers/PaymentController.php` | Checkout refused: this payment method cannot settle an outstanding balance. |
+| `app/Http/Controllers/PaymentController.php` | Checkout refused: no recorded balance matches this pending payment. |
+| `app/Http/Controllers/PaymentController.php` | Checkout refused: the posted pending-payment amount disagrees with the record. |
+| `app/Http/Controllers/PaymentController.php` | Benefit return refused: the capture was not established |
+| `app/Http/Controllers/PaymentController.php` | Storefront gateway return refused: the store does not offer the relay payment channel its stored checkout names |
+| `app/Http/Controllers/PaymentController.php` | Pending partial payment refused: the balance named does not belong to this customer. |
+| `app/Http/Controllers/PaymentController.php` (1 of 2) | WhatsApp URL built for a cart line that is short on stock |
+| `app/Http/Controllers/PaymentController.php` (2 of 2) | WhatsApp URL built for a cart line that is short on stock |
+| `app/Http/Controllers/PaymentController.php` | Telegram order message not sent: the store has no bot token or chat id |
+| `app/Http/Controllers/PaymentController.php` | Telegram refused an order message |
+| `app/Http/Controllers/PaymentController.php` | Telegram order message could not be sent |
+| `app/Http/Controllers/PaymentController.php` | Whatsapp order writer: posted slug does not match the route slug; the route wins. |
+| `app/Http/Controllers/PaymentController.php` | Order intake refused: this basket is already being written. |
+| `app/Http/Controllers/PaymentController.php` | Paymera replay refused: the session presenting the reference did not place the order |
+| `app/Http/Controllers/PaymentController.php` | Paymera callback refused: this payment is already being written. |
+| `app/Http/Controllers/PaymentController.php` | Paymera callback could not identify the order it created; the pending record names none |
+| `app/Http/Controllers/PaymentController.php` | Paymera pending record vanished before the order was created |
+| `app/Http/Controllers/PaymentController.php` | Paymera callback signature NOT verified and not enforced |
+| `app/Http/Controllers/PaystackPaymentController.php` | Paystack plan activation refused: the transaction is not a matching success. |
+| `app/Http/Controllers/PaystackPaymentController.php` | Paystack plan activation refused: this reference is already recorded against a different buyer or plan. |
+| `app/Http/Controllers/PaystackPaymentController.php` | Paystack plan activation refused: the captured payment does not match the plan being activated. |
+| `app/Http/Controllers/PaytmPaymentController.php` | Paytm plan purchase refused: the purchase intent could not be recorded. |
+| `app/Http/Controllers/PaytmPaymentController.php` | Paytm plan return refused: no merchant key is configured, so the checksum proves nothing. |
+| `app/Http/Controllers/PaytmPaymentController.php` | Paytm plan activation refused: the provider did not confirm the payment. |
+| `app/Http/Controllers/PaytmPaymentController.php` | Paytm plan activation refused: the payment does not match the recorded purchase intent. |
+| `app/Http/Controllers/PaytmPaymentController.php` | Paytm plan activation refused: the intent names a plan that no longer exists. |
+| `app/Http/Controllers/PaytmPaymentController.php` | Paytm plan return refused: the route names a plan that no longer exists. |
+| `app/Http/Controllers/PosController.php` | POS sale refused as a duplicate submission |
+| `app/Http/Controllers/PosController.php` | POS sale skipped a line whose product is not this store |
+| `app/Http/Controllers/ProductController.php` | variant panel refused: the product is missing or belongs to another store |
+| `app/Http/Controllers/ProductController.php` | product image delete refused: the image belongs to another store |
+| `app/Http/Controllers/ProductController.php` | product image row deleted but the file was not unlinked: StoredUpload refused |
+| `app/Http/Controllers/ProductController.php` | variant image upload refused: the variant is missing or belongs to another store |
+| `app/Http/Controllers/ProductController.php` | variant image row replaced but the old file was not unlinked: StoredUpload |
+| `app/Http/Controllers/ProductController.php` | variant image delete refused: the variant is missing or belongs to another store |
+| `app/Http/Controllers/ProductController.php` | variant image row deleted but the file was not unlinked: StoredUpload refused |
+| `app/Http/Controllers/ProductController.php` | attribute combination edit refused: the product belongs to another store |
+| `app/Http/Controllers/ProductController.php` | product variant delete refused: the variant belongs to another store |
+| `app/Http/Controllers/ProductController.php` | product variant delete refused: the variant is still referenced |
+| `app/Http/Controllers/SavedViewController.php` | Saved view apply refused: not the owner or no such view |
+| `app/Http/Controllers/SavedViewController.php` | Saved view delete refused: not the owner or no such view |
+| `app/Http/Controllers/SenangPayController.php` | SenangPay plan return refused: the return hash could not be verified. |
+| `app/Http/Controllers/SenangPayController.php` | SenangPay plan return refused: return hash mismatch. |
+| `app/Http/Controllers/SenangPayController.php` | SenangPay plan checkout could not be started; the merchant was returned to the plan list. |
+| `app/Http/Controllers/ShippingController.php` | shipping class write refused: the platform operator has read rights only |
+| `app/Http/Controllers/ShippingMethodController.php` | shipping method write refused: the platform operator has read rights only |
+| `app/Http/Controllers/SofortController.php` | Sofort return rejected: plaintext plan parameter disagrees with the signed token. |
+| `app/Http/Controllers/SofortController.php` | Plan payment return rejected: claimed amount does not match the plan price. |
+| `app/Http/Controllers/StoreFinanceController.php` (1 of 3) | Manual wallet change refused as a duplicate submission |
+| `app/Http/Controllers/StoreFinanceController.php` (2 of 3) | Manual wallet change refused as a duplicate submission |
+| `app/Http/Controllers/StoreFinanceController.php` | Financial action refused: operator has selected no merchant store |
+| `app/Http/Controllers/StoreFinanceController.php` (3 of 3) | Manual wallet change refused as a duplicate submission |
+| `app/Http/Controllers/TaxMethodController.php` | tax method write refused: the platform operator has read rights only |
+| `app/Http/Controllers/ThemeCustomizeController.php` | Theme editor read refused. |
+| `app/Http/Controllers/ThemeCustomizeController.php` | theme settings write refused |
+| `app/Http/Controllers/ThemeVersionController.php` | Theme publication refused. |
+| `app/Http/Controllers/WishlistController.php` | abandoned-wishlist e-mail nudge failed |
+| `app/Http/Controllers/WishlistController.php` | abandoned-wishlist WhatsApp nudge failed |
+| `app/Http/Controllers/WoocomProductController.php` | woocommerce product edit refused: the mapped product is not in this store |
+| `app/Http/Controllers/ZidOAuthController.php` | DS exchange failed |
+| `app/Http/Middleware/ActiveTheme.php` | Storefront visit log failed |
+| `app/Http/Middleware/AuctionBidIdentityGuard.php` | P1-SEC-61 auction bid refused: products.slug collision across stores. |
+| `app/Http/Middleware/AuctionBidIdentityGuard.php` | P1-SEC-61 auction bid refused: bid target does not belong to this storefront. |
+| `app/Http/Middleware/BulkDeleteTenantGuard.php` | bulk category delete refused: products would be cascade-deleted with the categories |
+| `app/Http/Middleware/BundleProductMemberOwnershipGuard.php` | bundle product member write refused |
+| `app/Http/Middleware/DisabledModuleRouteGuard.php` | Disabled-module payment return refused: no initiation record is installed and the session holds none of the vendored payment state. |
+| `app/Http/Middleware/DisabledModuleRouteGuard.php` | Disabled-module payment return passed through on the vendored session state: the initiation record is not installed. |
+| `app/Http/Middleware/DisabledModuleRouteGuard.php` | Disabled-module payment return was allowed and then refused downstream; the initiation was put back. |
+| `app/Http/Middleware/DisabledModuleRouteGuard.php` | Disabled-module payment return refused. |
+| `app/Http/Middleware/FlashedMessageSafety.php` | an exception object was flashed to a session and was replaced before it could be rendered |
+| `app/Http/Middleware/LotteryDrawOwnershipGuard.php` | lottery draw refused |
+| `app/Http/Middleware/ModuleOrderMutationGuard.php` | module order mutation refused |
+| `app/Http/Middleware/ModuleResourceOwnershipGuard.php` | module resource mutation refused |
+| `app/Http/Middleware/RefuseCrossStoreCustomerSession.php` | refused a storefront sign-in that resolved a customer of another store |
+| `app/Http/Middleware/ThemeDraftAccess.php` | Theme draft access refused. |
+| `app/Http/Middleware/ThemeEditorAccess.php` | Theme editor access refused. |
+| `app/Models/Cart.php` | flat-rate shipping refused a cart line naming another store |
+| `app/Models/Order.php` | Order return withheld a line from sale: its recorded condition is not resellable |
+| `app/Models/Order.php` | Order return refused: the order carries no readable product_json |
+| `app/Models/Order.php` | Order return refused: the order lines are not in a shape this workflow can return |
+| `app/Models/Order.php` | order return refused: the order carries no store_id |
+| `app/Models/Utility.php` | New Order webhook skipped: no store could be resolved for the order |
+| `app/Models/Utility.php` | New Order webhook skipped: the resolved store does not exist |
+| `app/Observers/OrderObserver.php` | Gateway capture not bound: the order belongs to another store. |
+| `app/Observers/OrderObserver.php` | Gateway capture was not bound to the order it produced. |
+| `app/Services/CodCollectionService.php` | COD collection refused: the event is not verifiable |
+| `app/Services/CodCollectionService.php` | COD collection refused: the amount collected does not settle the order |
+| `app/Services/DeliveryBoyNotificationService.php` | No active Delivery Firebase devices found for delivery boy. |
+| `app/Services/GatewayReference.php` | gateway reference not recorded: the table is absent |
+| `app/Services/GatewayReference.php` | gateway reference not recorded: the store id or reference is unusable |
+| `app/Services/GatewayReference.php` | gateway capture replayed: the reference is already recorded |
+| `app/Services/GatewayReference.php` | gateway capture replayed (23000): the reference is already recorded |
+| `app/Services/ImageVariants.php` | an image variant could not be generated |
+| `app/Services/ImageVariants.php` | an image variant directory does not resolve to the folder beside its original and was not used |
+| `app/Services/Marketing/EnforceMarketingConsentOnMail.php` | Marketing email held by consent enforcement |
+| `app/Services/Marketing/EnforceMarketingConsentOnMail.php` | Marketing email would be held by consent enforcement (report mode; it was sent) |
+| `app/Services/Marketing/EnforceMarketingConsentOnMail.php` | Email sender is not classified for marketing consent |
+| `app/Services/Marketing/EnforceMarketingConsentOnMail.php` | Marketing consent listener failed |
+| `app/Services/Marketing/MarketingSendGate.php` | Marketing consent store could not be read |
+| `app/Services/Marketing/MarketingSendGate.php` | Marketing message held by consent enforcement |
+| `app/Services/Marketing/MarketingSendGate.php` | Marketing message would be held by consent enforcement (report mode; it was sent) |
+| `app/Services/ModulePaymentLedger.php` | Module payment initiation not recorded. |
+| `app/Services/ModulePaymentLedger.php` | Module payment initiation could not be marked abandoned. |
+| `app/Services/ModulePaymentLedger.php` | Module payment initiation could not be completed. |
+| `app/Services/ModulePaymentLedger.php` | Module payment initiation could not be reopened after a refused request. |
+| `app/Services/ModulePaymentLedger.php` | Module payment refusal not stored: the hourly bound for this module is reached. |
+| `app/Services/ModulePaymentLedger.php` | Module payment refusal not recorded. |
+| `app/Services/OrderEntitlementReversal.php` | Entitlement reversal found no financial record for the order. |
+| `app/Services/OrderFinancialService.php` | OrderFinancialService: an order line names a product that is not |
+| `app/Services/OrderFinancialService.php` | Refused to credit a financial record whose entitlement was reversed. |
+| `app/Services/OrderFinancialService.php` | Crediting a financial record whose order row could not be read; the historical total was used. |
+| `app/Services/OrderFinancialService.php` | Refused to credit a settled order; its goods were cancelled or returned. |
+| `app/Services/OrderFulfilment.php` | An order fulfilment stage could not be read; it reads as not started |
+| `app/Services/OrderFulfilment.php` | An order fulfilment stage was refused: it is not one this platform records |
+| `app/Services/OrderTaxResolver.php` | Checkout: client-supplied tax_price discarded (server value used) |
+| `app/Services/OrderTaxResolver.php` | Checkout: non-numeric client tax_price discarded |
+| `app/Services/OrderTotalReconciler.php` | Order total reconciliation mismatch (warn-only) |
+| `app/Services/PaymentFailure.php` | Payment could not be started |
+| `app/Services/PaymentService.php` | Benefit charge returned no redirect url |
+| `app/Services/PaymentService.php` | Pending partial payment refused: the balance named does not belong to this customer. |
+| `app/Services/PaymentService.php` | cod/bank_transfer order writer refused: basket names a product from another store |
+| `app/Services/PaymentService.php` | cod/bank_transfer order writer refused: basket holds an unusable quantity |
+| `app/Services/PaymentService.php` | Checkout: client-supplied shipping_final_price discarded (server value used) |
+| `app/Services/PaymentService.php` | PayHere storefront checkout refused: the integration is retired (owner decision). |
+| `app/Services/PaymentService.php` | PayHere checkout could not be started; the payer was returned to the checkout. |
+| `app/Services/PaymentService.php` | SenangPay checkout could not be started; the payer was returned to the checkout. |
+| `app/Services/PaymentVerificationService.php` | Order recorded as PENDING: no gateway verification for this payment |
+| `app/Services/PaymentVerificationService.php` | Order recorded as PENDING: the verification belongs to a different checkout |
+| `app/Services/PaymentVerificationService.php` | Order recorded as PENDING: the verification record is for another payment type |
+| `app/Services/PaymentVerificationService.php` | COD_SETTLEMENT=order is NO LONGER HONOURED and is ignored |
+| `app/Services/PaymentVerificationService.php` | Unrecognised COD settlement policy; settle-on-delivery is in force regardless |
+| `app/Services/PaytmTransactionVerifier.php` | Paytm transaction status could not be verified. |
+| `app/Services/PaytmTransactionVerifier.php` | Paytm transaction status carried a checksum that did not verify. |
+| `app/Services/PaytmTransactionVerifier.php` | Paytm transaction status answered for a different order than the one asked about. |
+| `app/Services/PaytmTransactionVerifier.php` | Paytm transaction status answered for a different merchant than the one asked about. |
+| `app/Services/PaytmTransactionVerifier.php` | Paytm reported a successful transaction that also mentions a refund; not verifying it. |
+| `app/Services/PlanPurchaseIntent.php` | Plan purchase intent not recorded: provider or currency missing. |
+| `app/Services/PlanPurchaseIntent.php` | Plan purchase intent not recorded: no usable purchaser or plan. |
+| `app/Services/PlanPurchaseIntent.php` | Plan purchase intent not recorded: the expected amount is not numeric. |
+| `app/Services/PlanPurchaseIntent.php` | Plan purchase intent not recorded. |
+| `app/Services/PlanPurchaseIntent.php` | Plan purchase intent refusal not recorded. |
+| `app/Services/PlanPurchaseIntent.php` | Plan purchase intent recoverable refusal not recorded. |
+| `app/Services/PlanPurchaseIntent.php` | Plan purchase intent order not attached. |
+| `app/Services/PlatformContentWriteGuard.php` | Refused a non-operator write to the official website content |
+| `app/Services/PlatformUploadPolicy.php` | a platform upload was refused |
+| `app/Services/ProductStockService.php` | Stock decrement rejected: insufficient stock |
+| `app/Services/ProductStockService.php` | Variant stock decrement rejected: insufficient stock |
+| `app/Services/ProductStockService.php` | Warehouse sourcing was not recorded for a stock decrement |
+| `app/Services/ProductStockService.php` | Could not flush the model cache after a stock change |
+| `app/Services/RefundIntegrityService.php` | Refund recorded as approved but NOT settled: no gateway refund was made |
+| `app/Services/RefundIntegrityService.php` | Refunds awaiting settlement could not be listed. |
+| `app/Services/RefundIntegrityService.php` | Refund entitlement fell back to the order total: the order carries no readable lines |
+| `app/Services/RefundIntegrityService.php` | Refund entitlement fell back to the order total: a line is not an array |
+| `app/Services/RefundIntegrityService.php` | Refund entitlement fell back to the order total: no line records what it lost |
+| `app/Services/RefundIntegrityService.php` | Refund entitlement is nil: the order records no payment to refund |
+| `app/Services/RefundIntegrityService.php` | Refund entitlement was bounded by the amount recorded as paid |
+| `app/Services/RefundIntegrityService.php` | Refund entitlement bounded by the order total: the order has no financial record |
+| `app/Services/RefundIntegrityService.php` | Refund entitlement bounded by the order total: the financial record states a payment but no amount |
+| `app/Services/RefundIntegrityService.php` | Refund entitlement withheld the tax: the recorded tax is not a number |
+| `app/Services/RefundIntegrityService.php` | Refund entitlement withheld the tax: the order records no total to bound it by |
+| `app/Services/RefundIntegrityService.php` | Refund entitlement is nil: no recorded amount bounds this refund |
+| `app/Services/RefundIntegrityService.php` | Refund entitlement bounded by the order total: the order records a payment the ledger does not |
+| `app/Services/RefundIntegrityService.php` | Refund tax withheld: the order charge does not decompose into its own components |
+| `app/Services/RefundPolicy.php` | A store refund policy could not be read; the action was refused |
+| `app/Services/Reports/ScheduledReportRunner.php` | scheduled analytics report: stored recipient differs from the owner address; using the owner |
+| `app/Services/Reports/ScheduledReportRunner.php` | scheduled analytics report failed |
+| `app/Services/ReturnInspection.php` | A return inspection was refused: the condition verdict is not one this platform knows |
+| `app/Services/ReturnInspection.php` | The condition of a returned line could not be read; the restock was not blocked |
+| `app/Services/ReturnInspection.php` | The return inspections for an order could not be listed |
+| `app/Services/ShopifyAdminApi.php` | a Shopify Admin API address was refused before the request was made |
+| `app/Services/ShopifyAdminApi.php` | a Shopify Admin API call answered with a redirect, which was not followed |
+| `app/Services/SocialIdentity/JwksProvider.php` | social-identity: provider key fetch failed |
+| `app/Services/SocialIdentity/SocialIdentityVerifier.php` | social-identity: facebook debug_token call failed |
+| `app/Services/StockMovement.php` | stock movement not recorded: no store |
+| `app/Services/StockMovement.php` | stock movement not recorded |
+| `app/Services/StockMovement.php` | stock movement not readable |
+| `app/Services/StockMovement.php` | stock movement not attributed |
+| `app/Services/StoreNotificationService.php` | No active Firebase devices found for store. |
+| `app/Services/StoreNotificationService.php` | Metric threshold alert could not be recorded |
+| `app/Services/StoredUpload.php` | a stored upload path points outside the uploads directory and was not touched |
+| `app/Services/StoredUpload.php` | a stored upload path resolved outside the folder its caller confined it to and was not touched |
+| `app/Services/StoredUpload.php` | a stored upload path names a platform default and was not touched |
+| `app/Services/StoredUpload.php` | a stored upload path names another tenant |
+| `app/Services/WarehouseInventory.php` | Warehouse sourcing could not be recorded |
+| `app/Services/WebuzoDomainService.php` | New Webuzo domain added but old domain could not be deleted |
+| `app/Support/Commerce/CartLineProduct.php` | shipping quote refused a basket line naming another store |
+| `app/Support/Control/FeatureControl.php` | FeatureControl refused a target with an unknown type or an empty key. |
+| `app/Support/Control/FeatureControl.php` | FeatureControl could not resolve a subject; plan and pilot targeting will not match. |
+| `app/Support/Control/FeatureControl.php` | FeatureControl could not read a feature flag; treating it as not controlled. |
+| `app/Support/Control/FeatureControl.php` | FeatureControl could not read the targets of a feature flag. |
+| `app/Support/Control/MaintenanceAnnouncements.php` | MaintenanceAnnouncements could not read the live announcements. |
+| `app/Support/Control/PlatformChangeLog.php` | PlatformChangeLog recorded an unknown subject type. |
+| `app/Support/Control/PlatformChangeLog.php` | PlatformChangeLog recorded an unknown action. |
+| `app/Support/Control/PlatformChangeLog.php` | PlatformChangeLog could not record a platform control change. |
+| `app/Support/Help/MerchantAnnouncements.php` | MerchantAnnouncements could not read the announcement feed. |
+| `app/Support/Modules/ModuleAvailability.php` | ModuleAvailability could not read the enable flag; treating the module as available. |
+| `app/Support/Modules/ModuleSeedGuard.php` | Refused to seed a package whose name is not a plain module name |
+| `app/Support/Modules/ModuleSeedGuard.php` | Refused to seed a package whose seeders require a role that does not exist |
+| `app/Support/Modules/ModuleTrust.php` | module trust: an uploaded package was not loaded because no approved review decision exists for it |
+| `app/Support/Security/ObjectFreeEncrypter.php` | a decrypted payload was not plain data and was refused |
+| `app/Support/StoreBoundFilesystem.php` | a delete outside the current store was refused |
+| `app/Support/Tenancy/OperatorStoreSelection.php` | Report refused: operator has selected no merchant store |
 <!-- counts: error=95 info=22 debug=1 -->
+
+---
+
+### The twenty-one rows added 2026-11-26 — and the ratchet hole that hid them
+
+**These are not new log lines. They are old ones this document never knew about**, and that is the
+finding rather than the rows. `SecurityLogInventoryTest` claims to census every `critical` and
+`warning` in `app/`, in both directions. It matched its pattern against **one line at a time**, so
+every call written as `Log::warning(` with the message on the following line matched the level, found
+no opening quote, and was **silently skipped**. Twenty-one call sites across nine files were
+accountable to nothing — including one added on 2026-11-25, which is the only reason this came to
+light. Formatting decided whether a log line had a stated destination.
+
+**A wider match was the wrong fix and was tried first:** joining every line with the two after it and
+making the pattern dot-all reported **591** undeclared lines, because each call then matched from
+three overlapping windows and absorbed its neighbours' messages. The fix is an *opener-only*
+lookahead — the next line is consulted only when the current one ends in `Log::level(` with nothing
+after the parenthesis. Unambiguous, keeps the **call's** position (which is what decides a row's
+`(n of m)` ordinal; the table stopped keying on the line itself on 2026-12-01), and cannot
+double-count.
+
+**Destination.** The default channel, as every other row here.
+
+**Reader, and why these twenty-one share one section rather than having twenty-one.** Nineteen are
+*refusals by a tenant or integrity guard* — "belongs to another store", "products would be
+cascade-deleted with it", "the variant is still referenced" — written where a door declines to act on
+another store's row, or on a row something else still points at. Their reader is the merchant's own
+operator asking **why an action was refused**, and the platform operator asking **whether a refusal
+is a misconfiguration or an attempt**. `warning` and not `critical` because each is a control
+working: the refusal is correct behaviour and the line is its audit trail.
+
+Two groups are different and worth reading first:
+
+- **`ProductController.php:3611`, `:3814`, `:3906` — the row was deleted and the FILE WAS NOT.** The
+  database no longer references an image still on disk. Nobody is harmed and nothing is exposed, but
+  storage grows silently and a later integrity sweep finds orphans it cannot attribute. The reader is
+  whoever runs that sweep.
+- **`PaymentController.php:4625` and `:4660` — a WhatsApp checkout URL built for a line short on
+  stock.** The one pair here that is **not** a refusal: the URL is still built and the shopper still
+  sends it, so a merchant may receive an order they cannot fulfil. The reader is the merchant, and it
+  is the only entry with money behind it.
+
+**Not changed, and said because the next reader will wonder:** none of the twenty-one was reworded or
+re-levelled to suit this table. They are recorded as they stand.
+
+### The eighteen rows added 2026-11-25 (#204), with their destination and reader
+
+**One `critical`** — `app/Http/Controllers/PaymentCallbackController.php:280`, *Paytm plan callback:
+the payment is verified but could not be settled. Nothing was activated and this needs a human.*
+
+**Seventeen `warning`** — three more refusal lines in the same controller, four in
+`DisabledModuleRouteGuard`, six in `ModulePaymentLedger`, and two in `PaytmTransactionVerifier`.
+
+**Where they land:** the application log, via `Log::warning` / `Log::critical`.
+
+**WHAT NONE OF THEM CONTAINS, and it is the reason to read this section rather than skim it:** no
+payment reference, no card data, no provider credential and no driver message. The ledger's catch
+blocks log the exception CLASS and not `getMessage()`, because a `QueryException` renders the SQL
+with its bindings — and one of those bindings is the 128-bit reference that authenticates a payer's
+return, so the message would have put a live credential in the log. Independent review found that;
+the context keys are the module, the route PATTERN and a boolean.
+
+**Who reads them, and what they do:**
+
+| line | what it means | the action |
+|---|---|---|
+| `PaymentCallbackController:280` (`critical`) | a Paytm plan payment is **verified by the provider** and could not be settled — a purchaser or plan that no longer exists, a transaction already recorded as somebody's order, or a settlement that raised. Nothing was activated and the intent was left open | the platform operator, and it is **never expected**. `payments:reconcile` lists the same purchase with its reason; the money is real and the entitlement is not |
+| `PaymentCallbackController:107`, `:159`, `:173`, `:221`, `:238`, `:252` | the callback refused: no reference, a provider that did not confirm, or an intent that does not match. Routine for an unopened gate and for probes | nobody, in volume. Read when a buyer reports a Paytm purchase that did not activate — the reason says which of the six it was |
+| `DisabledModuleRouteGuard:322` | a payment return to a **switched-off** application was refused for want of an initiation. **May be a payer whose money was taken and whose session expired** | the operator, through `payments:reconcile`, which lists these with their repeat counts. Caller-driven volume, so the row is what to read, not the log |
+| `DisabledModuleRouteGuard:297` | a return this boundary allowed was then refused further down, so the initiation was put back | the operator. Expected for Campaigns while that module is off (its writer is behind its own entitlement gate) and worth investigating for the other two |
+| `DisabledModuleRouteGuard:220` | a return was refused because **neither** this host's initiation record nor the vendored session state was present | the operator. On an installation where `module_payment_initiations` has not been migrated this is the only control, so a burst means somebody is probing a disabled module's return URL |
+| `DisabledModuleRouteGuard:228` | a return was allowed on the vendored session state alone, because the initiation record is not installed | the operator, **once**: it says the boundary is running in its weaker mode and the migration is outstanding |
+| `ModulePaymentLedger:164`, `:187`, `:237`, `:276`, `:392` | the record could not be written. Every one of these **fails open on purpose** — a failure to record must never become a failure to pay | the operator. Each means the boundary has lost part of its evidence while the payment path keeps working; the action is to make the table readable, not to change any module's flag. Never expected |
+| `ModulePaymentLedger:371` | the hourly bound on stored refusals for one module is reached, so further distinct refusals that hour are logged and not stored | the operator. It means anonymous traffic is hitting a disabled module's return URL hard enough to matter, and that a genuine refused payer in that window may be in the log rather than in the list |
+| `PaytmTransactionVerifier:242`, `:248` | the provider's status response was **about a different order or a different merchant** than the one asked about | the operator, and it is never expected behind a validated certificate: it needs Paytm itself to answer the wrong question. Nothing was activated |
+| `PaytmTransactionVerifier:311` | a successful transaction whose response **also mentions a refund**. Nothing was activated, and the intent is left open | the operator. This is how a payment the operator refunded in the Paytm dashboard stops being settled by a later reconciliation run — so it is EXPECTED for a refunded sale, and worth reading because it names the purchase a person has to decide about. It also fires if Paytm ever sends a refund-shaped field this server cannot interpret, which is deliberate: no contract for reading one is established here |
+
+### The row added 2026-11-25 (the settled-order payment echo fix / GAP-257), with its destination and reader
+
+`app/Http/Controllers/Api/DashboardController.php:1044` —
+*Payment status changed on a settled order.*
+
+**Why it exists at all, and why it is a log rather than a refusal.** `updateStatus` now lets an
+echoed `delivered_status` through, because the shipped app sends the order's own value on every
+payment-only change and two guards were reading that echo as a transition — so a merchant could not
+record a payment on a cancelled or returned order at all. The request that is now permitted can
+also move money: `payment_status` reaches `OrderFinancialService::syncFromOrder()` through
+`OrderObserver`, and a `Paid` there runs `markFinancialAsPaid()`.
+
+P4-F124's guard already covers the common case — it returns early when the financial row is already
+`cancelled` or `refunded` — but **not every case**: a RETURNED order's row is moved to `refunded`
+only by the refund door, so a returned-but-unrefunded order's `Paid` credits the full
+`customer_total`. A refusal here would re-break the regression the fix closes, and would leave the
+web twin open regardless: `OrderController::order_payment_status` writes `payment_status` with no
+`delivered_status` predicate of any kind, behind the same `Manage Order` ability. **So the rule
+question was registered as `GAP-257` for an owner decision, and this line is what made the
+interval reconstructible.**
+
+**AND THE OWNER ANSWERED IT ON 2026-11-29 AS `J20`: "Terminal for credit, pay what it is now
+worth."** This line is unchanged, and so is this door: it still refuses nothing, which is what the
+ruling asked for, because refusing here would re-break recording a genuine late payment on a
+settled order. The CREDIT is refused one layer down, in
+`OrderFinancialService::markFinancialAsPaid()`, which both callers of the credit go through. So
+what this line traces is no longer a credit that happened — it is a payment recorded on a settled
+order whose wallet did not move, and the `customer_total` figure above is the BEFORE one. The new
+refusal has its own row and its own section below.
+
+**Destination.** The default channel, as every other row in this inventory — so whatever
+`LOG_CHANNEL` resolves to on the host, which §2 of this document measures rather than assumes.
+
+**Reader: the merchant's own operator, after the fact, not an alert.** It carries the actor, the
+store, the order both ways round and both payment values, which is exactly the set needed to decide
+whether a credit was legitimate. It is **expected to fire occasionally** — a COD bag handed over on
+a returned order and a bank transfer clearing after a cancellation are ordinary — so it is
+deliberately `warning` and not `critical`: it is the audit trail for a permitted action, not a
+report of a fault. If it fires on an order whose financial row is non-terminal, that is the
+GAP-257 shape and the wallet is worth checking against `payments:reconcile`.
+
+### The SECOND copy of that row, added 2026-11-26 (`GAP-257`, the panel door)
+
+`app/Http/Controllers/OrderController.php:2270` —
+*Payment status changed on a settled order.*
+
+**Why a second copy, and why it is the more important one.** The section above says in its own text
+that the web twin — `OrderController::order_payment_status` — "writes `payment_status` with no
+`delivered_status` predicate of any kind, behind the same `Manage Order` ability", and that the API
+line "is what makes the interval reconstructible". **It made it reconstructible on one of the two
+doors.** The panel door had no audit line at all, so a merchant crediting a cancelled or returned
+order's wallet from the panel left nothing naming the actor — and the panel is the OLDER and WIDER
+door, because it never had a `delivered_status` predicate to begin with.
+
+**The predicate WAS identical to the API twin's, deliberately:** a settled `delivered_status`
+(2 or 3) and a `payment_status` that actually changes (`strcasecmp`). Two copies of one decision
+are a drift risk, and the mitigation was that both were asserted — `SettledOrderPaymentCreditTest`
+pins this one in both directions, including a case proving it does NOT fire on a live order or on
+a `Paid` → `Paid` no-op, so a routine payment edit does not bury the settled-order case.
+
+**UNDER `J20` (2026-11-29) IT IS ONE COPY, NOT TWO EDITED IN STEP, AND IT IS WIDER.** The literal
+list is now `App\Services\SettledOrderRule::isSettled()`, read by this door, by the API twin AND
+by the credit refusal in `OrderFinancialService::markFinancialAsPaid()` — so the trace and the
+money rule cannot disagree about what "settled" means, and a comment-stripped census asserts all
+three still read it. The widening is `delivered_status = 3 OR return_price > 0`, the platform's own
+wider test: `Order::product_return()` leaves `delivered_status` at **1** and writes `return_price`,
+so the LINE-level return — the shape that credited the wrong figure — was outside BOTH traces.
+Both doors' lines now also carry `return_price`, so a line-level return is distinguishable from an
+order-level one.
+
+**What was measured rather than traced, and what the measurement is now.** The section above
+described the uncovered cases from a reading of the chain. They were driven through this route and
+read off the raw `store_wallets` row: a RETURNED order moved the wallet **0.00 → 100.00**, and a
+cancellation whose financial row is non-terminal ended with **two `order_paid` credits and one
+`order_cancelled` debit for one order**, the wallet keeping **100.00**. The rule question was asked
+as `OWNER-DECISION-PACKAGE.md` **J20**, which `GAP-257` had named as an owner decision without ever
+being put into that file. **It was answered on 2026-11-29 and both figures are now 0.00**; the
+cases that held them are inverted rather than deleted, with the same fixtures and sequences.
+
+**Destination.** The default channel, as every other row in this inventory.
+
+**Reader: the same reader, for the same purpose** — the merchant's own operator, after the fact, not
+an alert. Same fields, so the two doors' traces are directly comparable: actor, store, order both
+ways round, `delivered_status`, and both payment values. **Expected to fire occasionally** for the
+same ordinary reasons (a COD bag handed over on a returned order, a bank transfer clearing after a
+cancellation), which is why it is `warning` and not `critical`. If it fires on an order whose
+financial row is non-terminal, that is the `GAP-257` shape and the wallet is worth checking against
+`payments:reconcile`.
+
+### The row added 2026-12-01 (`P01-B1`/`P01-B2`, the status-change webhook sink), with its destination and reader
+
+`app/Http/Controllers/OrderController.php` — *Status Change webhook skipped: no store could be
+resolved for the order.*
+
+**Why it exists.** The status-change webhook used to look its sink up by `getCurrentStore()` — the
+CALLER's selected store — while the payload is the order's own detail. `OrderPolicy::allow()`
+returns true on `isPlatformAdmin()` before it compares stores, so the platform operator legitimately
+changes any store's order status, and the order's customer name, address, e-mail, phone, line items
+and totals were POSTed to whichever store the operator happened to have selected. The sink now comes
+from `$d_order->store_id`, and this line is the arm where **neither** the order's store nor a
+current store resolves: the webhook is skipped rather than guessed.
+
+**It is the same shape as `Utility::paymentWebhook()`'s**, which was given this repair under
+`P1-ORD-01` for the New Order webhook and whose own skip lines are already in this inventory. The
+Status Change sink beside it was missed.
+
+**Expected to be rare and to mean a data problem rather than a user error:** an order row whose
+`store_id` is null, read by a caller with no current store. That is why it is `warning` and why the
+status change itself still succeeds — the order's state is not held hostage to a webhook.
+
+**Destination.** The default channel, as every other row in this inventory.
+
+**Reader: a human, after the fact.** Nothing on this platform alerts anybody (`J42`). This is read
+when a merchant asks why a status change fired no webhook, or alongside
+`tests/Feature/Security/StatusChangeWebhookGoesToTheOrdersStoreTest`, whose two cases pin the sink
+to the order's store and the merchant's own path to their own endpoint.
+
+
+### The two rows added 2026-12-01 (`MARKET-002`, the `package:seed` guard), with their destination and reader
+
+`app/Support/Modules/ModuleSeedGuard.php` — *a package name that is not a plain module name was
+refused before it reached a path or a command line*, and *a module enable was refused because its
+installer expects a role this platform does not have*.
+
+**Why they exist.** `ModuleController::enable()` runs a vendored package's seeder through
+`Artisan::call('package:seed <name>')`, and **38 of the literal `Role::where('name', …)->first()`
+sites across 36 packages under `packages/workdo/` dereference that lookup with no null check** —
+measured, and asserted in both directions by `tests/Unit/Modules/VendoredSeederRoleLookupCensusTest`
+(40 sites in 38 of the 217 seeder files; `admin` 35, `super admin` 4, `company` 1). On an
+installation without the role each names, the enable was a **fatal error**. The guard refuses
+before running anything, and a refusal that leaves no record is a refusal a reader cannot
+reconcile against the operator's report that "enabling the app did nothing".
+
+**Both lines carry the module name, and the role line carries the missing roles.** That is the whole
+actionable content: the operator is told on screen which role to create, and the log says which
+package asked for it, so the two halves can be matched afterwards.
+
+**The thrown and non-zero-exit arms log at `error`, not here.** `Log::error` is outside this
+document's declared census (`SecurityLogInventoryTest::LEVELS` is `critical` and `warning`), and
+those two arms deliberately keep the exception's own text **out of the operator's screen** and in
+the log, because a seeder's message can carry a SQL statement and column values while the screen is
+reachable by a permission-holder rather than only by the platform owner.
+
+**Expected to fire for an ordinary reason: a fresh installation that has no `admin` role yet.** That
+is why both are `warning` and not `critical`, and why the guard **creates no role** — which
+permissions a new one would carry is a business rule, not a guard's decision.
+
+**Destination.** The default channel, as every other row in this inventory.
+
+**Reader: a human, after the fact.** Nothing on this platform alerts anybody (`J42`). These are read
+when an operator reports that a module would not enable, or alongside
+`tests/Feature/Modules/ModuleSeedGuardTest` when somebody asks what the guard refused and why.
+
+**A CORRECTION TO THIS DOCUMENT'S OWN CONVENTION, made the same day and worth recording.** These
+two rows first carried a PARAPHRASE in the description column (*"module seeding: a package name
+that is not a plain module name was refused…"*). The column is the **literal log message**, because
+`resync-observability-inventory.py` identifies a row by `(file, message)` — the parts that do not
+move.
+
+**And this entry is why the whole table was re-keyed on 2026-12-01.** As written, the paragraph was
+a complaint that one of two instruments could not see a paraphrase: *"a paraphrase passes
+`SecurityLogInventoryTest`, which keys on `file:line`, and is invisible to the tool, which then
+reports the row as 'document has 1 row, source has 0 lines'."* Found by running the resync script
+rather than by the ratchet — which is to say, found by the thing that used the right key. The
+ratchet now uses it too, so a paraphrase fails the test instead of only confusing the tool.
+
+
+### The row added 2026-11-30 (`GAP-389` door 3, the relay channel gate), with its destination and reader
+
+`app/Http/Controllers/PaymentController.php` — *Storefront gateway return refused: the store does
+not offer the relay payment channel its stored checkout names.*
+
+**Why it exists, and why it is the one line of the three doors that needed one.** The other two
+relay gates answer `$this->error()` — HTTP 200 with `{status: 0}` and the refusal sentence in the
+body — so the caller is told, on the spot, in words. This door answers a **302 to the store's
+checkout page with a flash**, which is the right envelope for a browser mid-redirect from a hosted
+gateway and the shape of the five refusals beside it, but a flash is gone on the next page view and
+carries nothing a merchant could reconcile against. Without this line a refusal here would leave no
+record at all of a checkout that was stopped — and this is the handler `store.payment.status`, which
+`app/Services/PaymentService.php` names 48 times as a `return_url`, `cancel_url` or `callback_url`.
+
+**It carries both stores on purpose.** `route_slug` is the url the shopper arrived on and
+`stored_slug`/`store_id` are the store the order would have been written to; those differ whenever a
+return URL names a different tenant from the checkout, which is measured and is exactly why the gate
+judges the second one. A reader who sees them disagree is looking at a cross-store return, not at a
+merchant who forgot to switch a toggle on.
+
+**Expected to fire, rarely, for an ordinary reason: a merchant switched the channel off while a
+checkout was in flight.** That is why it is `warning` and not `critical`, and why the refusal is
+written to consume neither the stored state nor the 48-hour gateway-return claim — the shopper
+completes the same checkout the moment the channel comes back.
+
+**Destination.** The default channel, as every other row in this inventory.
+
+**Reader: a human, after the fact.** Nothing on this platform alerts anybody (`J42`). This is read
+when a merchant asks why a shopper could not finish, or alongside
+`tests/Feature/Security/RelayChannelOrderGateTest` when somebody asks what the gate refused.
+
+
+### The five rows added 2026-11-29 (`J39` and `J20`, the two money rulings), with their destination and reader
+
+`app/Services/OrderFinancialService.php` — *Refused to credit a settled order; its goods were
+cancelled or returned.* and *Crediting a financial record whose order row could not be read; the
+historical total was used.*
+
+`app/Services/RefundIntegrityService.php` — three lines, all *Refund entitlement fell back to the
+order total: …* (no readable lines · a line is not an array · no line records what it lost).
+
+**Why they exist.** Both of the owner's money rulings of 2026-11-29 make a decision that is
+INVISIBLE to the person it affects. `J20` withholds a wallet credit for a cancelled or returned
+order, and `J39` caps a refund at what came back; in each case the merchant's figure simply does
+not appear, and a merchant who cannot tell why cannot ask the right question. `markFinancialAsPaid()`'s
+existing terminal-row refusal already logs for exactly this reason, in as many words: *"so a
+merchant's refused correction is reconstructible"*. These follow it.
+
+**The refusal line is the money one.** It carries the financial id, the order, the store, the
+`delivered_status`, the `return_price` and the entitlement state — enough to decide after the fact
+whether a withheld credit should be restored through `StoreFinanceController::addBalance()`, which
+is the deliberate route and needs an explicit amount and a reason. **It is expected to fire** for
+ordinary reasons (a COD bag handed back on a returned order, a bank transfer clearing after a
+cancellation), which is why it is `warning` and not `critical`: it is the audit trail of a permitted
+request whose wallet did not move, not a fault.
+
+**The two fallback lines are the opposite: they say a CONTROL DID NOT APPLY.** `J39`'s ceiling is
+computed from the order's own per-line `refunded_value` counters, and when those cannot be read the
+limit falls back to the ORDER TOTAL — the pre-ruling ceiling — deliberately, because capping a
+legacy refund at 0.00 would make it unpayable. That fallback is null-permissive by design and is
+therefore the one thing in this family worth COUNTING: a rising rate means refunds are being capped
+more loosely than the ruling intends. On MySQL it is reachable by SIZE as well as by age, because
+`orders.product_json` is `text()` and `strict => false` truncates it silently past roughly 792
+lines (`tests/Support/Security/bin/verify-refund-entitlement-cap-on-mysql.php` §F).
+
+**The order-unreadable line is DEFENSIVE and should essentially never fire.** A
+`store_order_financials` row cannot outlive its order — `fk_order_financial_order` is
+`cascadeOnDelete()`, measured on InnoDB — so the only shape that reaches it is an order and its
+financial row naming different stores. If it fires, that is a data disagreement worth investigating
+in its own right, and the credit it accompanied was taken off the historical snapshot rather than
+off the order's current worth.
+
+**Destination.** The default channel, as every other row in this inventory.
+
+**Reader: the merchant's own operator, after the fact, not an alert.** Nothing on this platform
+alerts anybody (`J42`), so these are read when a merchant asks why a figure is missing, or during a
+wallet reconciliation against `payments:reconcile`.
+
+### The three rows added 2026-11-30 (the owner's `J39` TAX ruling), with their destination and reader
+
+`app/Services/RefundIntegrityService.php` — *Refund entitlement was bounded by the amount recorded
+as paid.* (RENAMED from *… by the total recorded for the order* on 2026-11-30 by the owner's `J39`-b,
+which changed WHICH figure bounds a refund — see the section below), *Refund entitlement withheld the
+tax: the recorded tax is not a number.* and *Refund entitlement withheld the tax: the order records
+no total to bound it by.*
+
+**Why they exist.** The owner extended `J39` on 2026-11-30: *"A full refund must include the
+applicable tax actually paid by the customer … Never refund more than the eligible amount actually
+paid."* So a whole-order return's ceiling is now goods + shipping + `orders.tax_price`, bounded by
+the total the order records as charged — and all three of those sentences describe a decision that
+is INVISIBLE to the merchant it affects, which is the same reason the five rows above this one
+exist. A merchant whose figure was reduced, or who expected the tax back and did not get it, cannot
+otherwise ask the right question.
+
+**The BOUND line is the money one, and it is EXPECTED to fire.** `goods + shipping + tax` exceeds
+what the order records as charged in two ordinary, non-faulty shapes, and the line names which:
+INCLUSIVE-TAX PRICING on a guest order (`Cart::cart_list_cookie()` records the tax and does not add
+it to the charge, while `Api\ApiController::cart_list()` adds it unconditionally — both were read),
+and an UN-PRORATED COUPON, the lines being stored pre-coupon while `final_price` is post-coupon. It
+carries the computed ceiling, the recorded total and all three components, which is enough to
+reconstruct the arithmetic after the fact. `warning`, not `critical`: the bound doing its job is
+not a fault. It is worth COUNTING per store, though — a store whose every refund trips it is a
+store on inclusive pricing, and that is a product fact somebody should know.
+
+**The two WITHHELD lines say a control could not be applied**, and they are the pair to the three
+fallback lines above. *Not a number* should essentially never fire on production MySQL: under
+`strict => false` the engine COERCES a non-numeric write into the `double` at write time, so the
+branch is measured UNREACHABLE there (§H.6 of
+`tests/Support/Security/bin/verify-refund-entitlement-cap-on-mysql.php`) and is reached only by an
+engine with type affinity, i.e. the suite's SQLite. If it ever does fire in production, the tax
+column holds something no order writer put there. **AND UNTIL 2026-11-30 IT COULD NOT FIRE FROM THE
+LIVE CALLER ON ANY ENGINE**, which is a different fact and was corrected by the owner's `J39`-d:
+`Order::$casts` casts `tax_price` to float before `is_numeric()` sees it, so the only shape that
+reached the branch was a `DB::table()` stdClass — which this harness and the suite pass, and
+`RefundAmonut()` never does. The service now reads the raw stored attribute for a persisted model,
+so the line is reachable from the product; the ENGINE statement above is unchanged. *No total to bound it by* is the `GAP-294` shape
+— orders really do carry a NULL `final_price` — and it is the honest one to count: the tax is
+withheld because "never more than actually paid" cannot be checked against a charge that was never
+recorded, so a rising rate means taxed refunds are being under-paid for a data reason upstream.
+
+**Destination.** The default channel, as every other row in this inventory.
+
+**Reader: the merchant's own operator, after the fact, not an alert** — `J42` again. Read when a
+merchant asks why a refund was reduced, or why a tax-inclusive order did not refund its tax.
+
+
+### The six rows added 2026-11-30 (the owner's `J39`-b, batch five), with their destination and reader
+
+`app/Services/RefundIntegrityService.php` — *Refund entitlement is nil: the order records no payment
+to refund.*, *Refund entitlement was bounded by the amount recorded as paid.* (the rename above),
+*Refund entitlement could not read what was paid; the order total stood in.*, *Refund entitlement
+bounded by the order total: the order has no financial record.*, *Refund entitlement read the first
+of several financial records for one order.* and *Refund entitlement bounded by the order total: the
+financial record states a payment but no amount.*
+
+**Why they exist.** The owner's `J39`-b of 2026-11-30 replaced `orders.final_price` with
+`store_order_financials.paid_amount` as the bound on a refund, after an independent financial review
+measured a delivered, `Unpaid`, `cod` order admitting a **540.00** refund against a `paid_amount` of
+**0.00**. The bound has FIVE outcomes and four of them are a decision the merchant cannot see: their
+refund was refused, or reduced, or bounded by a figure that is not the one the ruling names. Each
+line says which, with the order, the computed ceiling, the bound and its source.
+
+**`is nil` IS THE REFUSAL, and it is the one to count.** It fires when the ledger says nothing was
+ever collected, which is an ordinary state for a COD order nobody has marked paid — so it is
+`warning`, not `critical`, and a store whose every refund trips it is a store that is not recording
+its COD collections. That is a product fact somebody should know, and the merchant's own remedy
+(record the payment, then refund) is in the refusal they are shown.
+
+**The two `bounded by the order total` lines say the AUTHORITATIVE FIGURE WAS NOT AVAILABLE**, and
+they are deliberately fail-open: the ledger table's migration backfills nothing and its writer
+(`OrderObserver::created`) swallows its own failure, so "no row" means an order older than the table
+or one whose observer threw — refusing those would refuse a legitimate refund on a real, paid,
+historical order. Both are therefore worth COUNTING rather than alerting: a rising rate means
+refunds are being bounded by what an order is WORTH rather than by what arrived, which is the
+pre-ruling behaviour.
+
+**`could not read what was paid` and `read the first of several` are DEFENSIVE and are `critical`.**
+The first means the GATE F table is absent or unreadable — an unmigrated environment, where every
+refund refusing would be worse than the old bound. The second means two ledger rows exist for one
+order, which is enforced impossible three ways -- `createForOrder()`'s `$exists` guard, the
+migration's `uq_store_order_financial_order` UNIQUE index, and that same index in the measured
+production DDL -- so if it fires the schema is not the one this platform was measured on. The
+LOWEST id is used, because summing could add a duplicate's figure to the bound and that is the only
+direction that could over-refund.
+
+**One line is deliberately NOT in this inventory:** `Refund amount completed with the tax the
+customer paid`, in `settlementAmount()`, is `Log::info`. This census tracks `warning` and `critical`
+only, and the completion is also recorded in the audit row (`tax_added`), which is the durable
+record a reviewer wants.
+
+**Destination.** The default channel, as every other row in this inventory.
+
+**Reader: the merchant's own operator, after the fact, not an alert** — `J42` again.
+
+### The four rows added 2026-11-30 (the SECOND independent financial review: `F1`, `F2`, `F3`, `F4`), with their destination and reader
+
+`app/Services/RefundIntegrityService.php` — *Refund entitlement ignored the recorded payment: it is
+in another currency.* (`critical`), *Refund entitlement is nil: no recorded amount bounds this
+refund.*, *Refund entitlement bounded by the order total: the order records a payment the ledger
+does not.* and *Refund tax withheld: the order charge does not decompose into its own components.*
+
+**Why they exist.** The second independent review of `bcb23ad2e` returned DO NOT INTEGRATE, and
+three of its findings were blocking. Each fix makes a decision a merchant cannot see, so each says
+which decision it made and on what evidence. `docs/development/phase-4/PHASE-04-J39-REFUND-FIGURE-COMPLETION.md`
+§7 carries the measurements.
+
+**THE CURRENCY LINE IS `critical` AND IS THE ONLY ONE OF THE FOUR THAT MEANS TWO TABLES DISAGREE.**
+`StoreCurrencyConversionService::convertStoreCurrentValues()` rewrites an order's money columns and
+`orders.currency_code` and does not touch `store_order_financials`, so a refund was bounded by a
+figure in the previous denomination: measured, an order converted to SYP (charged 7,020,000) settled
+**540.00** off an untouched USD ledger row — an error that is a RATIO. The bound now falls back to
+the order's own total and this line says so. It is `critical` rather than `warning` because it also
+fires on a shape that is NOT a conversion: the two writers derive the code from different fallback
+chains, so a store with no `defult_currancy` setting and a wallet in another currency disagrees with
+nothing having happened, and takes the looser historical bound. A rising count on one store is that,
+and somebody should look.
+
+**`is nil: no recorded amount` IS A SECOND REFUSAL AND NOT A RENAME OF THE FIRST.** `is nil: the
+order records no payment to refund` means the ledger says nothing arrived. This one means there is
+no figure of ANY kind — a `paid`/`0.00` row beside a NULL or zero `final_price`, which
+`createForOrder()` writes by construction for an order created `Paid` with no total (GAP-294). The
+old guard was `$bound > 0`, so that shape applied NO bound at all and admitted its whole goods
+ceiling. The two are separate lines because the merchant's remedy differs: record the PAYMENT for
+the first, record the order's TOTAL for this one.
+
+**`the order records a payment the ledger does not` IS FAIL-OPEN, like its two siblings, and it has
+a named cause.** `markFinancialAsPaid()` returns before writing when
+`SettledOrderRule::isSettled()` is true — the `J20` refusal of the WALLET CREDIT — so a COD order
+whose line was returned and whose remaining total was then collected carries `orders.payment_status`
+`Paid` beside `paid_amount` 0.00. Before this line existed that order's remaining goods were
+**permanently** unrefundable, with advice to record a payment the platform refuses again. Worth
+COUNTING: a rising rate means collections are not reaching the ledger.
+
+**`Refund tax withheld: the order charge does not decompose` IS THE ONE OF THE FOUR THAT IS ABOUT
+DATA RATHER THAN ABOUT A DECISION.** It fires when an order's goods, shipping, tax and coupon do not
+add up to its own recorded charge in either way this platform knows how to charge tax — the
+reachable cause being a prior settled refund having written `final_price` down. The conservative
+answer is taken (no tax is added), and a money column that does not reconcile with its own
+components is worth a `warning` even then.
+
+**One more line is deliberately NOT in this inventory**, beside the completion's own: *Refund tax not
+added: the order records the tax inside its line prices* is `Log::info`, because an inclusive-pricing
+store trips it on every full refund and that is ordinary operation, not a signal.
+
+**Destination.** The default channel, as every other row in this inventory.
+
+**Reader: the merchant's own operator, after the fact, not an alert** — `J42` again, except the
+currency line, which is a two-table disagreement an operator should chase.
+
+### The row added 2026-11-24 (P06-2B review F9), with its destination and reader
+
+`app/Support/Modules/ModuleAvailability.php:99` —
+*ModuleAvailability could not read the enable flag; treating the module as available.*
+
+**Why it exists at all.** `ModuleAvailability::isDisabled()` is the predicate behind
+`DisabledModuleRouteGuard`: it answers whether an application has been switched off, and the guard
+refuses that application's authenticated routes when it says yes. It is deliberately **fail-open** —
+a database that cannot be read must not make every module's routes refuse — and until this row it
+swallowed its `Throwable` with **no log at all**.
+
+Independent review named the shape: its sibling at `PackageServiceProvider` logs `critical` for the
+same class of failure, and this project's own P1-PLT-04 lesson was that a broken install *did not
+fail, it DISAPPEARED*. An availability control that silently stops controlling is exactly that, so
+it now says so while keeping the open direction.
+
+**Where it lands:** the application log, via `Log::warning`, with `module` and `exception` so the
+reader knows which application stopped being gated and why.
+
+**Who reads it, and what they do.** The platform operator. This line means route-level enforcement
+of the disabled-application boundary is **not happening** for the named module — the module's
+authenticated routes are being served whatever its `add_on_managers.is_enable` says. The action is
+to check that `add_on_managers` is readable (the message carries the database error), not to change
+the module's flag. **It is never expected in normal operation**, so one occurrence is worth
+investigating; it cannot be caused by a module simply having no row, which is a separate, silent and
+correct "not disabled".
+
+### The row added 2026-11-21 (ANA-009), with its destination and reader
+
+**`StoreNotificationService::metricThresholdBreached()` — "Metric threshold alert could not be
+recorded", `warning`, one line.** Fires when a merchant's own metric floor was breached, the breach
+was computed correctly, and the NOTICE about it could not be written. The `try/catch` around it is
+deliberate and matches its siblings in the same service: the alert runs inside an hourly command
+that sweeps every store with a configured floor, so an exception on one store must not stop the
+other stores' alerts. Swallowing it silently would be the defect; this line is the swallow's record.
+
+**Where it lands:** the application log, via `Log::warning`, with `store_id` and `metric` so one
+store's failing alert can be told from a platform-wide one.
+
+**Who reads it, and what to do when it fires:** whoever maintains the analytics alerts. A SINGLE
+occurrence is already worth reading, because the consequence is silence: the merchant asked to be
+told when a figure fell below their number, the figure did fall below it, and they were not told.
+Nothing on any screen says so — the only other trace is the absence of a row in
+`store_notifications`. A BURST across many `store_id` values is a platform fault (the notifications
+table, the store-owner lookup) rather than one merchant's; a burst on ONE `store_id` points at that
+store's row (an owner `created_by` that no longer resolves to a user is the known shape, and
+`getStoreOwnerId()` returning null is handled separately and writes nothing).
+
+**Why `warning` and not `critical`:** no money moved, no figure is wrong and nothing is
+inconsistent. What is lost is a notification, and the figure it was about is still correct on the
+merchant's own screens. It is `warning` rather than `error` for the same reason as its siblings in
+this service: the tick continued and every other store's alert was still written.
+
+**What this line does NOT cover, because the feature does not do it:** delivery. ANA-009 writes a
+notification and sends no e-mail and no push (`push_sent` is written `false`, and
+`MetricThresholdAlertTest::test_the_alert_is_not_pushed_and_that_is_the_contract` pins that). So
+there is no send-failure line here to look for, and the absence of one is not evidence that sending
+worked.
+
+### The row added 2026-11-21 (GAP-223(b)), with its destination and reader
+
+**`OperatorStoreSelection::logRefusal()` — "Report refused: operator has selected no merchant
+store", `warning`, one line.** Fires when a platform operator opens a report surface without having
+selected a merchant store. Before GAP-223(b) that principal was silently served STORE 1 -- an
+ordinary merchant's tenant, not a platform scope -- because `getCurrentStore()` ends in a hard-coded
+literal 1 for `type = 'super admin'`. The report now scopes to `OperatorStoreSelection::NO_STORE`,
+which selects no rows, and this line is what distinguishes that deliberate refusal from a tenant
+that genuinely has no data.
+
+**Where it lands:** the application log, via `Log::warning` — the same channel and the same message
+text as its finance sibling at `StoreFinanceController:365`, deliberately, so a reader grepping one
+finds both halves of the same rule.
+
+**Who reads it, and what to do when it fires:** nobody needs to act on a single occurrence — it is
+the expected outcome of an operator browsing before choosing a store, and the remedy is in their
+hands (select a store, or use the platform-wide analytics surface, which is separately authorized).
+It is worth reading in two situations. A BURST from one `user_id` means an operator is repeatedly
+hitting empty reports and has not understood that a selection is required, which is a product
+problem rather than a security one: the screens narrow silently and do not yet carry an on-screen
+notice saying why they are empty. That notice is recorded as outstanding UI work on the `GAP-223`
+row, and this log is the only present signal that it is needed. And its ABSENCE matters: if these
+stop appearing entirely while operators still use reports without choosing a store, the guard has
+been bypassed or removed, and `OperatorUnchosenStoreReportsTest` is what should have caught that.
+
+**Why `warning` and not `critical`:** nothing is lost, nothing is inconsistent, and no money moved.
+A refusal that works is not an incident.
 
 ---
 
@@ -340,7 +1129,7 @@ and before the hoist they ran *before* the verify call, so their silence cost no
 means money moved and that shopper has no order. **Destination:** the same channel as every other
 row here (section 2), so it reaches larabug with the same caveat recorded there.
 
-**`GuardsGatewayReturn.php:958` — `gatewayReturnMissingProductRefusal()`, `critical`.** Fires when a
+**`GuardsGatewayReturn.php:959` — `gatewayReturnMissingProductRefusal()`, `critical`.** Fires when a
 gateway return's basket names a `products` or `product_variants` row that no longer exists — F121,
 which used to answer with an unhandled `ErrorException` from the cart read. Wired on all four
 handlers D-18 names. **Reader:** the same person, for the same reason: on Khalti it carries the
@@ -388,9 +1177,9 @@ with the same caveat.
 ### The two rows added 2026-10-29 by the review of that change, `critical`
 
 **`PaymentController.php`, in `handlePaymeraCallback` and in `handlePaymeraTrigger` — the
-post-commit throw.** (No line numbers here on purpose: the table above carries them and is
-ratcheted; this slice rotted hand-written line references four times, so the prose names the
-methods instead.) These are `critical` where the three refusals above are `warning`, and the
+post-commit throw.** (No line numbers here on purpose: this slice rotted hand-written line
+references four times, so the prose names the methods instead — and since 2026-12-01 the table
+above names no lines either, for the same reason.) These are `critical` where the three refusals above are `warning`, and the
 difference is the whole point of the line: it fires when **a committed order cannot be ruled out**
 and the request then threw — so money may have moved, stock may have moved, and the buyer was handed
 a 500.
@@ -512,6 +1301,176 @@ fired.
 
 **Neither is reachable by an anonymous caller**: both sit behind a slug-resolved store and, on the
 API path, `resolveStoreCustomer()`.
+
+**A THIRD JOINED THE FAMILY 2026-11-30 (P4-F077), AND IT IS THE ONE AN ANONYMOUS CALLER CAN REACH.**
+
+- **`App\Support\Commerce\CartLineProduct::ofStore()` — "shipping quote refused a basket line
+  naming another store's product", `warning`.** The same condition again, now on the **web**
+  storefront quote (`CartController::get_shipping_method`), which had no predicate at all until
+  `P4-F077`. Read exactly like its API twin, with one difference that matters operationally: that
+  route carries **no authentication** and serves the GUEST basket, so this line can be produced by
+  a visitor with no account — and the figure it guards is the one this project's
+  `P01-COMMERCE-SEC-01` note records becoming `cartlist_final_price`, the payable, and for
+  AuthorizeNet the amount captured. So read it with the urgency of the `Cart` row above, not of the
+  API one. Same three fields — basket store, product store, product id — and nothing sensitive: no
+  price, no customer field, no cookie.
+
+  The decision itself lives in **one** place for the web quote and is pinned equal to the API twin's
+  private copy by `tests/Unit/Commerce/CartLineProductAgreesWithTheApiQuoteTest`, so the two cannot
+  answer differently about one basket without a test saying so.
+
+### The three rows added 2026-11-15 (Phase 03 M4), with their destination and reader
+
+**All three are theme-editor refusals, and they exist because M4 narrowed who may change a live
+storefront.** The owner's decision of 2026-11-15 restricts live theme writes, publishing and
+rollback to the verified tenant owner, a same-tenant holder of `Manage Themes`, or the platform
+operator naming a store explicitly. A refusal is therefore the normal consequence of a merchant who
+has delegated editing without granting the permission — and also what an attempt to act on another
+tenant's store looks like. The three are deliberately distinguishable by which layer refused.
+
+- **`ThemeEditorAccess::handle()` — "Theme editor access refused.", `warning`.** The middleware on
+  all eight theme routes, so this is the **outermost** refusal and the one that fires most often.
+  Read by support when a merchant says "I cannot open the theme editor": the usual answer is that
+  they or their staff member holds no `Manage Themes` and does not own the store. It logs the route
+  name, the HTTP method, the user id and the gate's reason — no store settings, no payload, no
+  credential. **A burst from one user id is a misconfigured role; a burst from many is a seeding or
+  migration problem with that permission**, which matters because `Manage Themes` is granted by
+  `Utility::addNewData()` on login rather than by a migration.
+
+- **`ThemeCustomizeController::editorStoreId()` — "Theme editor read refused.", `warning`.** The
+  same question asked again inside the handler, as defence in depth. **It should be rare**, because
+  the middleware refuses first: a line here means a request reached the controller that the
+  middleware admitted, so it is worth reading as a possible gap between the two rather than as an
+  ordinary permission failure. Logs the action, the user id and the reason.
+
+- **`ThemeVersionController::refuseWithAudit()` — "Theme publication refused.", `warning`,
+  alongside an `audit_logs` row.** The one that **matters most to read**, because publishing and
+  rollback change what shoppers see. It fires for a stale optimistic-concurrency expectation — two
+  people with the editor open — as well as for an authorization refusal, so a single line is
+  usually two merchants colliding and **a repeated line for one store is worth asking about**.
+  Logs the action, the store id, the theme and the reason; the paired audit row carries the actor,
+  the version id and the same reason.
+
+**The store id in all three comes from `ThemeEditorGate`, never `getCurrentStore()`** — that
+resolver returns the literal `1` for an operator whose `current_store` is empty, so logging through
+it would attribute an operator's refusal to whichever store happens to be 1. The audit row is
+written directly for the same reason rather than through `AuditLog::record()`, which does use it.
+
+**A fourth was added 2026-11-15 with M4-7**, and its rarity is the point.
+`ThemeDraftAccess::handle()` — **"Theme draft access refused.", `warning`.** It guards the WIDER
+draft boundary (tenant membership) rather than the narrow publish one, so it refuses only a
+principal who is not a member of the tenant at all. **A merchant or staff member should never
+produce this line**: the ones who legitimately cannot publish are admitted here and refused later by
+`theme.editor`. So unlike its editor-access sibling, a line here is not the ordinary
+"staff lacks `Manage Themes`" case — it means someone reached a draft endpoint for a store they do
+not belong to, and is worth reading as such. Same fields: route, user id, gate reason.
+
+**None is reachable anonymously**: every theme route sits behind `auth` and the `theme.editor`
+middleware, and the middleware redirects an unauthenticated caller to sign-in before any of this
+runs.
+
+### The row added 2026-11-18 (P1-SEC-72), with its destination and reader
+
+**`upload_theme_image()` -- "an image upload was refused", `warning`.** The helper behind seven upload call sites (a storefront
+customer's avatar, the admin API's three payment images, the web payment settings, two vendored sign-in settings handlers) used
+to store whatever it was handed under the extension the client named; it now stores images only. **This is the line it writes
+when it refuses for TYPE, NAME or SIZE.** A refusal for the plan's storage and a failed write write none (the caller's own
+answer says so), and neither does an upload PHP itself dropped, in the avatar handler: its own `'image' => 'required'` refuses
+that first. It goes where every row in this table goes (section 2).
+
+- **What it holds:** `sent` (`file`, or the PHP type of whatever came instead of one), `client_extension` (a word from a fixed
+  list -- `php`, `html`, `png`, ... -- or `none`, or `other`; **never the client's own characters**: an "extension" is whatever
+  follows the last dot of a name a stranger typed, and for `scan.Jane Roe` that is a person's name), `sniffed_type` (what the
+  bytes are; null for an upload PHP dropped), `kilobytes` (the same), `customer_upload` (true for the storefront avatar, false
+  for the panel's callers) and `store`. **Not the file's name**, and never its content. `ThemeImageUploadTypeTest` pins the keys
+  and the vocabulary.
+- **How to read it:** a `client_extension` of `php`, `phtml`, `phar`, `html`, `js`, `htaccess` or `svg` with
+  `customer_upload: true` is somebody trying the door P1-SEC-72 closed, and a run of them from one store is somebody working
+  at it. An image type with an image extension and a large `kilobytes` is a shopper with a picture over the ceiling **where PHP's
+  `upload_max_filesize` is above 2M**; where it is 2M (its default, and this machine's) PHP refuses a larger file first, at the
+  handler, and this line is not written. From the panel (`customer_upload: false`) the ordinary cause is a merchant who picked a
+  PDF for a gateway logo.
+- **How often:** the storefront path is behind the API group's throttle (120 requests a minute for one client), which is the
+  ceiling on this line too.
+- **WHAT IT CANNOT TELL ANYONE, and this is the part to read twice:** it records attempts made AFTER the fix is deployed.
+  Before the fix the same request SUCCEEDED and this line did not exist, so an empty log of this kind is not evidence that
+  nothing was ever stored. **But the API log did record the avatar route** (`API_log`, in the section 2 table: daily, 15
+  days): `APILog` writes the URL, the scrubbed input, the status and the scrubbed response, and the avatar handler's response IS
+  the stored path, so each upload left a line naming it, extension included. It is the one read-only record of whether the door
+  was used, and it expires. For the three admin payment routes it says that a file was sent, not where it went; for the web
+  payment settings, nothing. Whether anything was stored is answered by looking at `uploads/` and at `storage/logs/api-*.log`
+  on the server, which is the owner's to do (P01-SECURITY-WORK-QUEUE, P1-SEC-72 f).
+
+### The row added 2026-11-19 (P1-SEC-73), with its destination and reader
+
+**`PlatformUploadPolicy::refusal()` -- "a platform upload was refused", `warning`.** The policy behind the platform's four
+uploader functions (`Utility::upload_file`, `keyWiseUpload_file`, `jsonUpload_file`, and `multi_upload_file` in helper.php: 128
+calls, 72 first-party and 56 in vendored modules -- `php tests/Support/Security/bin/census-platform-uploader-callers.php`) writes this
+line when it refuses a file for ANY reason. It goes where every row in this table goes (section 2).
+
+- **What it holds:** `reason` (`not_a_file`, `no_types`, `name`, `inner_extension`, `rule`, `extension`, `client_extension`), `sent`
+  (`file`, or the PHP type of whatever came instead of one), `client_extension` (a word from the fixed list in
+  `ThemeImageUpload::extensionWord()`, `none` or `other`; null when no file came -- never the client's own characters) and
+  `shopper` (true when the request was NOT a panel request: a route that demands no panel login, or a customer's or a driver's
+  token -- a visitor holding a `web` login on a storefront route is still a shopper). **Not the file's name**, and never its
+  content. `PlatformUploaderTypeTest` pins the keys, the vocabulary, and the reason each hostile name is refused for.
+- **How to read it:** `reason: name` or `inner_extension`, with `shopper: true` and an extension of `php`, `html`, `js` or
+  `htaccess`, is somebody trying a door. `reason: rule` with an image extension is a file whose bytes are not what its name says,
+  or one over the size, or a type the list does not carry. **`reason: extension` is a file whose type the list accepts but whose
+  STORED name does not end in one of the list's extensions** -- a caller that builds a name which does not end in its extension, or a
+  fixed name over a client upload of another type; with `shopper: false` and an ordinary extension it is a legitimate upload
+  refused, and the caller needs the shape fixed (as the guest checkout's receipt did).
+- **How often:** the API paths are behind the API group's throttle; the storefront paths (tickets, a guest checkout) have none, so
+  a run of these from one visitor is an unthrottled door being tried.
+- **WHAT IT CANNOT TELL ANYONE:** it records attempts made after the policy is deployed. Before it the same files were stored and
+  nothing was logged, so an empty log of this kind is not evidence that nothing was ever stored; what is on disk is the owner's to
+  look at (P01-SECURITY-WORK-QUEUE, P1-SEC-73 f).
+
+### The row added 2026-11-19 (P1-SEC-70), with its destination and reader
+
+**`StoreBoundFilesystem::refused()` -- "a delete outside the current store was refused", `warning`.** During a POST to one of the two vendored
+sign-in handlers (`SignInWithFacebookController@facebookSettings`, `SignInWithLinkedInController@LinkedinSettings`) the `File` facade is a
+`StoreBoundFilesystem` (`SignInImageDeleteGuard`, on the `web` group). The vendored handler's `File::delete(base_path($row->value))` is carried out
+only if the file, **as the operating system resolves it**, is in a folder the signed-in user's CURRENT store (or one its owner also runs) may delete
+from AND the row the handler chose is that store's; otherwise it is refused and this line is written. It goes where every row in this table goes
+(section 2).
+
+- **What it holds:** `store`, the signed-in user's current store (an integer; `0` when no store resolves), and `reason`: **`row`** (the row the
+  handler chose is not this store's -- another tenant's, or one with no store), **`path`** (the file is in an upload folder this store may not delete
+  from), **`outside`** (the file is neither in an upload folder nor in a framework working area: `.env`, `config/...`, a vendored asset), **`no store`**,
+  or **`directory`** (a `deleteDirectory()` / `cleanDirectory()` call). **Not the path** -- the path is a settings row's value, which another tenant may
+  have written -- and not the other store's id.
+- **How to read it:** one line means a handler was about to delete a file that this store may not. **`row` is common and harmless**: the tenant that
+  first saved the form owns the row the handler finds, so every LATER tenant's save names that tenant's file -- expect one `row` line per save by
+  every tenant but the first, for as long as the modules stay as they are. **`path` and `outside` are somebody trying a door**: a merchant wrote a
+  `*_sign_in_image` row naming somebody else's file, or a file that is not an upload at all (and, on a case-insensitive collation, probably under an
+  accent-spelled name that the write-side rule never saw), and what tells them apart is the row -- its `name` (compare `HEX(name)`), `store_id` and
+  `value` in `settings` -- not the log.
+- **WHAT IT CANNOT TELL ANYONE:** attempts made before it was deployed; **an allowed delete writes nothing, so the absence of a line proves nothing
+  about what was deleted**; and that the same defect leaves a tenant's *own* previous image on disk when an older row of that name is somebody
+  else's (a leak of disk, not logged).
+
+### The row added 2026-11-19 (P1-SEC-77), with its destination and reader
+
+**`ObjectFreeEncrypter::decrypt()` -- "a decrypted payload was not plain data and was refused", `warning`.** The container's encrypter
+(`AppServiceProvider::register()` extends the framework's) decrypts and verifies exactly as the framework does and then looks at the decrypted
+bytes BEFORE PHP does: they must be, exactly, the serialization of plain data (null, a boolean, an integer, a float, a string, or an array of
+those). A payload that **decrypted correctly -- valid MAC, under this application's key -- and is anything else** (an object, an enum, a
+custom-serialised object, a reference, trailing bytes, a nest deeper than sixteen levels) is refused with the `DecryptException` a tampered
+payload gets, and this line is written. It goes where every row in this table goes (section 2).
+
+- **What it holds:** nothing. **No class name, no payload, no route** -- the class name is the attacker's text, and the encrypter does not know
+  the request. The line's timestamp is what ties it to an entry in the web server's access log.
+- **How to read it:** the application never encrypts anything but an id or an array of scalars -- a census of every `encrypt(` call in `app/`,
+  `resources/` and the modules finds an id (`$plan->id`, `$order->id`, `$user->id`, `$ticket->ticket_id`) or an array of scalars (a gateway's
+  return payload). So one line is one of two things: **somebody who holds the key (it is in the public history: P1-SEC-40) forged a payload,
+  which is the attack this exists to stop**; or **a flow somebody added encrypts something that is not plain data and now fails**, which is how
+  that regression would announce itself instead of failing in silence. A payment return URL or an order link in the access log at that second
+  says which.
+- **WHAT IT CANNOT TELL ANYONE:** attempts made before it was deployed; which route or which of the 107 call sites was reached (the line is
+  written inside the encrypter); and anything about a forged payload that **is** plain data -- an encrypted id is still a forged id, and the
+  ownership checks (P1-SEC-68 and the guards) are what judge that. Nothing is logged for a ciphertext whose MAC is wrong: the framework throws
+  before this runs.
 
 ## 2. Where these lines actually go
 

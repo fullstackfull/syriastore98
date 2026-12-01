@@ -1,0 +1,120 @@
+Capturing the storefront surfaces through the Feature test...
+
+   PASS  Tests\Feature\Storefront\StorefrontKeyboardMeasurementTest
+  ✓ every measured surface is the surface the theme and the direction i… 4.10s  
+  ✓ every measured surface is the surface the theme and the direction i… 0.35s  
+  ✓ every measured surface is the surface the theme and the direction i… 0.50s  
+  ✓ every measured surface is the surface the theme and the direction i… 0.32s  
+  ✓ every measured surface is the surface the theme and the direction i… 0.46s  
+  ✓ every measured surface is the surface the theme and the direction i… 0.25s  
+
+  Tests:    6 passed (150 assertions)
+  Duration: 6.17s
+
+
+30 captures. Self-test: off
+
+
+PER PAGE
+surface/theme/lang/appearance            dir  inj  tabbable stops  noInd weak offsc namel inver unre click  minRing
+cart greentic/ar/light                  rtl  216  16       16     0     0    0     0     1     0    0      4.00:1
+cart greentic/ar/dark                   rtl  216  16       16     0     0    0     0     1     0    0      7.60:1
+cart greentic/en/light                  ltr  216  16       16     0     0    0     0     1     0    0      4.00:1
+cart greentic/en/dark                   ltr  216  16       16     0     0    0     0     1     0    0      7.60:1
+cart stylique/ar/light                  rtl  218  17       17     0     0    0     0     0     0    0      4.00:1
+cart stylique/ar/dark                   rtl  218  17       17     0     2    0     0     0     0    0      1.32:1
+cart stylique/en/light                  ltr  218  17       17     0     0    0     0     0     0    0      4.00:1
+cart stylique/en/dark                   ltr  218  17       17     0     2    0     0     0     0    0      1.32:1
+cart techzonix/ar/light                 rtl  221  17       17     0     2    0     0     1     0    0      1.02:1
+cart techzonix/ar/dark                  rtl  221  17       17     0     2    0     0     1     0    0      2.42:1
+cart techzonix/en/light                 ltr  221  17       17     0     2    0     0     1     0    0      1.02:1
+cart techzonix/en/dark                  ltr  221  17       17     0     2    0     0     1     0    0      2.42:1
+collections greentic/ar/light           rtl  240  18       18     0     0    0     0     1     0    0      4.00:1
+collections greentic/ar/dark            rtl  240  18       18     0     0    0     0     1     0    0      7.60:1
+collections greentic/en/light           ltr  240  18       18     0     0    0     0     1     0    0      4.00:1
+collections greentic/en/dark            ltr  240  18       18     0     0    0     0     1     0    0      7.60:1
+collections stylique/ar/light           rtl  244  19       19     0     0    0     0     0     0    0      4.00:1
+collections stylique/ar/dark            rtl  244  19       19     0     3    0     0     0     0    0      1.32:1
+collections stylique/en/light           ltr  244  19       19     0     0    0     0     0     0    0      4.00:1
+collections stylique/en/dark            ltr  244  19       19     0     3    0     0     0     0    0      1.32:1
+collections techzonix/ar/light          rtl  248  19       19     0     3    0     0     1     0    0      1.00:1
+collections techzonix/ar/dark           rtl  248  19       19     0     2    0     0     1     0    0      2.42:1
+collections techzonix/en/light          ltr  248  19       19     0     3    0     0     1     0    0      1.00:1
+collections techzonix/en/dark           ltr  248  19       19     0     2    0     0     1     0    0      2.42:1
+home greentic/ar/light                  rtl  287  39       39     0     3    0     0     1     1    0      1.00:1
+home greentic/ar/dark                   rtl  287  39       39     0     1    0     0     1     1    0      2.47:1
+home greentic/en/light                  ltr  287  39       39     0     3    0     0     1     1    0      1.00:1
+home greentic/en/dark                   ltr  287  39       39     0     1    0     0     1     1    0      2.47:1
+home stylique/ar/light                  rtl  265  35       35     0     1    0     0     0     0    0      2.64:1
+home stylique/ar/dark                   rtl  265  35       35     0     6    0     0     0     0    0      1.13:1
+home stylique/en/light                  ltr  265  35       35     0     1    0     0     0     0    0      2.64:1
+home stylique/en/dark                   ltr  265  35       35     0     6    0     0     0     0    0      1.13:1
+home techzonix/ar/light                 rtl  289  46       47     0     8    0     0     1     0    0      1.00:1
+home techzonix/ar/dark                  rtl  289  46       47     0     2    0     0     1     0    0      2.42:1
+home techzonix/en/light                 ltr  289  46       47     0     8    0     0     1     0    0      1.00:1
+home techzonix/en/dark                  ltr  289  46       47     0     2    0     0     1     0    0      2.42:1
+login greentic/ar/light                 rtl  224  22       22     0     0    0     0     1     0    0      4.00:1
+login greentic/ar/dark                  rtl  224  22       22     0     0    0     0     1     0    0      7.60:1
+login greentic/en/light                 ltr  224  22       22     0     0    0     0     1     0    0      4.00:1
+login greentic/en/dark                  ltr  224  22       22     0     0    0     0     1     0    0      7.60:1
+login stylique/ar/light                 rtl  228  23       23     0     0    0     0     0     0    0      4.00:1
+login stylique/ar/dark                  rtl  228  23       23     0     3    0     0     0     0    0      1.19:1
+login stylique/en/light                 ltr  228  23       23     0     0    0     0     0     0    0      4.00:1
+login stylique/en/dark                  ltr  228  23       23     0     3    0     0     0     0    0      1.19:1
+login techzonix/ar/light                rtl  232  23       23     0     3    0     0     1     0    0      1.02:1
+login techzonix/ar/dark                 rtl  232  23       23     0     2    0     0     1     0    0      2.42:1
+login techzonix/en/light                ltr  232  23       23     0     3    0     0     1     0    0      1.02:1
+login techzonix/en/dark                 ltr  232  23       23     0     2    0     0     1     0    0      2.42:1
+product-list greentic/ar/light          rtl  238  22       22     0     0    0     0     2     0    0      4.00:1
+product-list greentic/ar/dark           rtl  238  22       22     0     0    0     0     2     0    0      7.60:1
+product-list greentic/en/light          ltr  238  22       22     0     0    0     0     2     0    0      4.00:1
+product-list greentic/en/dark           ltr  238  22       22     0     0    0     0     2     0    0      7.60:1
+product-list stylique/ar/light          rtl  247  23       23     0     0    0     0     1     0    0      4.00:1
+product-list stylique/ar/dark           rtl  247  23       23     0     3    0     0     1     0    0      1.32:1
+product-list stylique/en/light          ltr  247  23       23     0     0    0     0     1     0    0      4.00:1
+product-list stylique/en/dark           ltr  247  23       23     0     3    0     0     1     0    0      1.32:1
+product-list techzonix/ar/light         rtl  245  23       23     0     3    0     0     2     0    0      1.00:1
+product-list techzonix/ar/dark          rtl  245  23       23     0     2    0     0     2     0    0      2.42:1
+product-list techzonix/en/light         ltr  245  23       23     0     3    0     0     2     0    0      1.00:1
+product-list techzonix/en/dark          ltr  245  23       23     0     2    0     0     2     0    0      2.42:1
+
+WEAKINDICATOR — 102 finding(s), first 12:
+  cart stylique/ar/dark: button "البحث" 1.32:1 — outline offset 0 drawn on the parent: ring 11,18,31 on rgb(38, 43, 51) = 1.32:1 (against the element it would read 7.09:1)
+  cart stylique/ar/dark: button "تصفح جميع الفئات" 1.32:1 — outline offset 0 drawn on the parent: ring 11,18,31 on rgb(38, 43, 51) = 1.32:1 (against the element it would read 7.09:1)
+  cart stylique/en/dark: button "Search" 1.32:1 — outline offset 0 drawn on the parent: ring 11,18,31 on rgb(38, 43, 51) = 1.32:1 (against the element it would read 7.09:1)
+  cart stylique/en/dark: button "Browse All Categories" 1.32:1 — outline offset 0 drawn on the parent: ring 11,18,31 on rgb(38, 43, 51) = 1.32:1 (against the element it would read 7.09:1)
+  cart techzonix/ar/light: a "Shop now" 1.02:1 — outline offset 2 drawn on the parent: ring 79,119,192 on rgb(153, 82, 224) = 1.02:1 (against the element it would read 1.02:1)
+  cart techzonix/ar/light: button "AR" 1.02:1 — outline offset 2 drawn on the parent: ring 79,119,192 on rgb(153, 82, 224) = 1.02:1 (against the element it would read 1.02:1)
+  cart techzonix/ar/dark: a "Shop now" 2.42:1 — outline offset 2 drawn on the parent: ring 104,203,225 on rgb(153, 82, 224) = 2.42:1 (against the element it would read 2.42:1)
+  cart techzonix/ar/dark: button "AR" 2.42:1 — outline offset 2 drawn on the parent: ring 104,203,225 on rgb(153, 82, 224) = 2.42:1 (against the element it would read 2.42:1)
+  cart techzonix/en/light: a "Shop now" 1.02:1 — outline offset 2 drawn on the parent: ring 79,119,192 on rgb(153, 82, 224) = 1.02:1 (against the element it would read 1.02:1)
+  cart techzonix/en/light: button "EN" 1.02:1 — outline offset 2 drawn on the parent: ring 79,119,192 on rgb(153, 82, 224) = 1.02:1 (against the element it would read 1.02:1)
+  cart techzonix/en/dark: a "Shop now" 2.42:1 — outline offset 2 drawn on the parent: ring 104,203,225 on rgb(153, 82, 224) = 2.42:1 (against the element it would read 2.42:1)
+  cart techzonix/en/dark: button "EN" 2.42:1 — outline offset 2 drawn on the parent: ring 104,203,225 on rgb(153, 82, 224) = 2.42:1 (against the element it would read 2.42:1)
+
+ORDER — 52 finding(s), first 12:
+  cart greentic/ar/light:  — tab moved UP the page, from y=701 to y=648 [a "وسائل التواصل الاجتماعي" -> a "(555) 123-4567"]
+  cart greentic/ar/dark:  — tab moved UP the page, from y=701 to y=648 [a "وسائل التواصل الاجتماعي" -> a "(555) 123-4567"]
+  cart greentic/en/light:  — tab moved UP the page, from y=701 to y=648 [a "Social media" -> a "(555) 123-4567"]
+  cart greentic/en/dark:  — tab moved UP the page, from y=701 to y=648 [a "Social media" -> a "(555) 123-4567"]
+  cart techzonix/ar/light:  — tab moved UP the page, from y=699 to y=651 [a "وسائل التواصل الاجتماعي" -> a "(555) 123-4567"]
+  cart techzonix/ar/dark:  — tab moved UP the page, from y=699 to y=651 [a "وسائل التواصل الاجتماعي" -> a "(555) 123-4567"]
+  cart techzonix/en/light:  — tab moved UP the page, from y=699 to y=651 [a "Social media" -> a "(555) 123-4567"]
+  cart techzonix/en/dark:  — tab moved UP the page, from y=699 to y=651 [a "Social media" -> a "(555) 123-4567"]
+  collections greentic/ar/light:  — tab moved UP the page, from y=1535 to y=1482 [a "وسائل التواصل الاجتماعي" -> a "(555) 123-4567"]
+  collections greentic/ar/dark:  — tab moved UP the page, from y=1535 to y=1482 [a "وسائل التواصل الاجتماعي" -> a "(555) 123-4567"]
+  collections greentic/en/light:  — tab moved UP the page, from y=1535 to y=1482 [a "Social media" -> a "(555) 123-4567"]
+  collections greentic/en/dark:  — tab moved UP the page, from y=1535 to y=1482 [a "Social media" -> a "(555) 123-4567"]
+
+UNREACHED — 4 finding(s), first 12:
+  home greentic/ar/light: div "Next slide"
+  home greentic/ar/dark: div "Next slide"
+  home greentic/en/light: div "Next slide"
+  home greentic/en/dark: div "Next slide"
+
+PER APPEARANCE
+  light  pages=30  stops=726   no-indicator=0    weak-indicator=46   offscreen=0    nameless=0    order-inversions=26   click-only=0    unreached=2    worst-ring=1.00:1
+  dark   pages=30  stops=726   no-indicator=0    weak-indicator=56   offscreen=0    nameless=0    order-inversions=26   click-only=0    unreached=2    worst-ring=1.13:1
+
+1954 checks on 60 pages (2 appearances x 30 captures). 0 premise/structural failure(s), of which 0 are captures that did not re-theme. 180 off-origin request(s) aborted.
+FINDINGS  no-indicator=0  weak-indicator=102  offscreen-focus=0  nameless=0  order-inversions=52  click-only=0  unreached=4
