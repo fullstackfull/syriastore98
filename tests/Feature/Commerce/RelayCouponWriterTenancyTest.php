@@ -173,6 +173,20 @@ final class RelayCouponWriterTenancyTest extends SecurityTestCase
         $this->assertNotSame(500, $response->status(),
             'the relay writer crashed: ' . substr((string) $response->getContent(), 0, 300));
 
+        /*
+         * **THE ORDER MUST ACTUALLY HAVE BEEN WRITTEN, OR EVERY ASSERTION BELOW IS VACUOUS.**
+         * Raised by the independent review, and it is the failure mode this very diff fixes
+         * elsewhere: `Utility::error()` answers **HTTP 200** with `{status: 0}`, so
+         * `assertNotSame(500, …)` plus three zero-counts is satisfied by ANY earlier refusal — the
+         * relay channel switch, "Store not found.", "Cart is empty.", the intake lock, the
+         * untrusted-customer-id guard. The writer would never have been reached and the test would
+         * have reported the tenancy fix as working.
+         */
+        $this->assertSame(1, (int) DB::table('orders')->where('store_id', $storeA->id)->count(),
+            'premise: the relay checkout wrote NO order, so it never reached the coupon writer and '
+            . 'the zero-counts below prove nothing. Response: '
+            . substr((string) $response->getContent(), 0, 300));
+
         $this->assertSame(0, (int) DB::table('user_coupons')->where('coupon_id', $foreign)->count(),
             "a store-A relay order consumed store B's coupon. `Coupon::find()` on a posted id has "
             . 'no store predicate and `Coupon` is not in `scoped_models`, so store B\'s '
@@ -208,6 +222,12 @@ final class RelayCouponWriterTenancyTest extends SecurityTestCase
         ) + ['coupon_info' => ['coupon_id' => $foreign]], 'telegram');
 
         $this->assertNotSame(500, $response->status());
+
+        /* The same premise as the case above, for the same reason. */
+        $this->assertSame(1, (int) DB::table('orders')->where('store_id', $storeA->id)->count(),
+            'premise: the telegram checkout wrote NO order, so it never reached the coupon writer. '
+            . 'Response: ' . substr((string) $response->getContent(), 0, 300));
+
         $this->assertSame(0, (int) DB::table('user_coupons')->where('coupon_id', $foreign)->count(),
             "the telegram route reached store B's coupon, so the fix was applied to one of the "
             . 'two routes this handler serves');

@@ -3539,13 +3539,39 @@ $products_weight_array[] = [
                     $OrderCouponDetail = new OrderCouponDetail();
                     $OrderCouponDetail->order_id = $order->id;
                     $OrderCouponDetail->product_order_id = $order->product_order_id;
-                    $OrderCouponDetail->coupon_id = $coupon_data['coupon_id'];
-                    $OrderCouponDetail->coupon_name = $coupon_data['coupon_name'];
-                    $OrderCouponDetail->coupon_code = $coupon_data['coupon_code'];
-                    $OrderCouponDetail->coupon_discount_type = $coupon_data['coupon_discount_type'];
-                    $OrderCouponDetail->coupon_discount_number = $coupon_data['coupon_discount_number'];
-                    $OrderCouponDetail->coupon_discount_amount = $coupon_data['coupon_discount_amount'];
-                    $OrderCouponDetail->coupon_final_amount = $coupon_data['coupon_final_amount'];
+                    /*
+                     * `GAP-410`, THIRD PASS ON THESE FIVE LINES, AND THE THIRD TIME THIS ARM WAS
+                     * MISSED BY A CHANGE THAT FIXED ITS FIFTEEN SIBLINGS.
+                     *
+                     * `GAP-409` added the id guard here and not the store predicate. `GAP-410`
+                     * added the predicate here and not the identity fields. So the row's claim
+                     * that *"the recorded identity fields now come off the resolved row at all
+                     * fifteen sites"* was FALSE of exactly the arm its own note labels *"MY OWN
+                     * BLIND SPOT"*. Made identical to its siblings now.
+                     *
+                     * **AND THE "LIVE HOLE" CLAIM FOR THIS ARM IS RETRACTED, which is the honest
+                     * resolution of two of my own statements that could not both be true.**
+                     * `$requests_data['cartlist']` is SERVER-BUILT -- `prepareFinalRequestData()`
+                     * merges the server's own array and this method has no other caller, which is
+                     * what the `GAP-409` note itself relied on when it declined to widen that fix.
+                     * So `GAP-410`'s sentence *"the GAP-409 hole stayed open on the cartlist
+                     * branch"* OVER-CLAIMED: the predicate here is **defence in depth**, not the
+                     * closing of a reachable cross-tenant write. The identity fields are brought
+                     * into line for consistency and for the `??` guards, not because a caller can
+                     * reach them today.
+                     *
+                     * The `??` guards are the P4-F064 crash shape fifteen lines above this: five
+                     * unguarded reads meant a resolvable `coupon_id` arriving without a
+                     * `coupon_name` was an `Undefined array key` -- **a 500 AFTER the order row was
+                     * written.**
+                     */
+                    $OrderCouponDetail->coupon_id = $Coupon->id;
+                    $OrderCouponDetail->coupon_name = $Coupon->coupon_name ?? '-';
+                    $OrderCouponDetail->coupon_code = $Coupon->coupon_code ?? '-';
+                    $OrderCouponDetail->coupon_discount_type = $Coupon->coupon_type ?? 'percentage';
+                    $OrderCouponDetail->coupon_discount_number = SetNumber($Coupon->discount_amount ?? 0);
+                    $OrderCouponDetail->coupon_discount_amount = $coupon_data['coupon_discount_amount'] ?? 0;
+                    $OrderCouponDetail->coupon_final_amount = $coupon_data['coupon_final_amount'] ?? 0;
                 
                     $OrderCouponDetail->save();
 
@@ -3553,7 +3579,7 @@ $products_weight_array[] = [
                     $UserCoupon = new UserCoupon();
                     $UserCoupon->user_id = !empty($request->customer_id) ? $request->customer_id : null;
                     $UserCoupon->coupon_id = $Coupon->id;
-                    $UserCoupon->amount = $coupon_data['coupon_discount_amount'];
+                    $UserCoupon->amount = $coupon_data['coupon_discount_amount'] ?? 0;
                     $UserCoupon->order_id = $order->id;
                     $UserCoupon->date_used = now();
                 

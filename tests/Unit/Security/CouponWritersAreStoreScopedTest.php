@@ -121,50 +121,188 @@ final class CouponWritersAreStoreScopedTest extends TestCase
             . 'measures prose about the defect rather than the defect.');
     }
 
+    /**
+     * Statements, with their original line numbers, comments already stripped and blank lines
+     * dropped. A "statement" ends at the first `;` at any nesting — crude, and sufficient, because
+     * a `Coupon::` resolve is never spread across two of them in this codebase.
+     *
+     * @return list<array{line:int, text:string}>
+     */
+    private function statements(string $source): array
+    {
+        $statements = [];
+        $current = '';
+        $startLine = 1;
+        $line = 1;
+
+        foreach (preg_split('//u', $source) ?: [] as $char) {
+            if ($char === "\n") {
+                $line++;
+            }
+
+            /*
+             * `trim($current)` AND NOT `$current === ''` — this is a real bug the per-site case
+             * caught in its first run, and it would have made every future failure message
+             * useless: after a `;` the buffer is reset, but the very next character is the newline,
+             * so `$current` was `"\n"` rather than `''` and the line anchor never re-armed. Every
+             * statement in every file reported **line 1**.
+             */
+            if (trim($current) === '' && trim($char) !== '') {
+                $startLine = $line;
+            }
+
+            $current .= $char;
+
+            if ($char === ';') {
+                $text = trim((string) preg_replace('/\s+/', ' ', $current));
+
+                if ($text !== '') {
+                    $statements[] = ['line' => $startLine, 'text' => $text];
+                }
+
+                $current = '';
+            }
+        }
+
+        return $statements;
+    }
+
+    /**
+     * **THE RECOGNITION AXIS, REBUILT — THE FIRST VERSION COULD NOT TELL THE FIX FROM A RENAME.**
+     *
+     * It keyed on `Coupon::find($coupon_data|$requests_data…)`, which catches the PRE-FIX form (so
+     * it was falsifiable, which is why it looked sound) and misses **the fix with its content
+     * deleted**: `Coupon::where('id', $coupon_data['coupon_id'])->first()` without the store
+     * predicate. It also missed `Coupon::find($request->coupon_id)` — three existing sites use
+     * that spelling — and `findOrFail`, `whereKey`, `query()->find`, and an id assigned to a local
+     * first. **Fourteen of the sixteen sites could have been reverted green.** Found by the
+     * independent review; `CLAUDE.md` §3's two-axis rule, failed on the second axis twice in one
+     * day by the same author.
+     *
+     * **SO THIS NO LONGER ASKS "WHICH METHOD NAME IS USED". It asks: does a statement that resolves
+     * a `Coupon` from caller data carry a store predicate?** Spelling-independent by construction —
+     * `find`, `findOrFail`, `whereKey`, `where('id', …)` and `query()->find` all occur inside such
+     * a statement, and a new spelling nobody has thought of does too.
+     *
+     * `(?<![A-Za-z])Coupon::` excludes `PlanCoupon` and `PlanUserCoupon`, which carry no store
+     * dimension — measured, after the first version caught eight files that were all its own
+     * regex's false positives.
+     */
     #[Test]
-    public function test_no_coupon_is_resolved_from_a_request_supplied_id(): void
+    public function test_every_coupon_resolved_from_caller_data_carries_a_store_predicate(): void
     {
         $offenders = [];
 
-        /*
-         * The request-derived argument spellings this application actually uses. `Coupon::find()`
-         * on a SERVER-derived id is not the subject -- what makes this a tenancy defect is that
-         * the id came from the caller.
-         */
-        /*
-         * `(?<![A-Za-z])Coupon` EXCLUDES `PlanCoupon`, AND THE DISTINCTION WAS MEASURED RATHER
-         * THAN ASSUMED — the first version of this pattern caught eight extra files and every one
-         * was a false positive of my own regex. `PlanCoupon` is the PLATFORM's plan-purchase
-         * coupon: it carries no store dimension, so a caller-supplied id there crosses no tenant
-         * and is a different question (`P01-D2`'s). `Coupon` is the per-store one this row is
-         * about.
-         *
-         * **But two of those eight were not false positives and are registered in `GAP-410`
-         * rather than fixed here:** `SspayController` and `ToyyibpayController` resolve
-         * `Coupon::find($request->coupon_id)` — the STORE model — on the PLAN-PURCHASE path, where
-         * their six siblings all use `PlanCoupon`. Whether a platform plan purchase may redeem a
-         * merchant's store coupon is a business rule on the platform-revenue path, not a predicate
-         * to add. They are excluded by argument spelling (`$request->coupon_id`), so this census
-         * does not silently pass them either — it does not claim them.
-         */
-        $pattern = '#(?<![A-Za-z])Coupon::find\s*\(\s*\$(?:coupon_data|requests_data)\b#';
-
         foreach ($this->sources() as $relative => $source) {
-            if (preg_match_all($pattern, $source, $matches) >= 1) {
-                $offenders[] = $relative . '  (' . count($matches[0]) . ')';
+            foreach ($this->statements($source) as $statement) {
+                $text = $statement['text'];
+
+                if (preg_match('#(?<![A-Za-z])Coupon::#', $text) !== 1) {
+                    continue;
+                }
+
+                /* Does it resolve by an id, in ANY spelling? */
+                $resolvesById = preg_match(
+                    '#(?:find|findOrFail|whereKey)\s*\(|where\s*\(\s*[\'"]id[\'"]\s*,#',
+                    $text
+                ) === 1;
+
+                if (! $resolvesById) {
+                    continue;
+                }
+
+                /* Is the id caller-derived? `$request->`, a request array, or a local named for one. */
+                $callerDerived = preg_match(
+                    '#\$(?:coupon_data|requests_data|request|input|data)#',
+                    $text
+                ) === 1;
+
+                if (! $callerDerived) {
+                    continue;
+                }
+
+                if (! str_contains($text, "->where('store_id'")
+                    && ! str_contains($text, '->where("store_id"')) {
+                    $offenders[] = $relative . ':' . $statement['line'] . '  ' . substr($text, 0, 120);
+                }
             }
         }
 
         $this->assertSame([], $offenders, sprintf(
-            "These files resolve a coupon from a REQUEST-SUPPLIED id with no store predicate, so "
-            . "the writer reaches every tenant's coupons — `Coupon` is not in "
+            "These statements resolve a `Coupon` from caller-supplied data with NO store predicate, "
+            . "so the lookup reaches every tenant's coupons — `Coupon` is not in "
             . "`config/tenancy.php`'s `scoped_models`:\n  %s\n\nUse\n"
             . "    Coupon::where('id', \$id)->where('store_id', \$store->id)->first()\n"
-            . "and take the recorded fields off the resolved row, not off the request: "
+            . "and take the RECORDED fields off the resolved row, not off the request: "
             . "`coupon_discount_type` and `coupon_discount_number` are inputs to "
-            . "`Order::returnedAmountOf()`, so a posted `percentage` changes what a later RETURN "
-            . "subtracts from `final_price`. See GAP-409 and GAP-410.",
+            . "`Order::returnedAmountOf()`, and posting a SMALLER discount than the real coupon's "
+            . "makes a later return subtract less and OVER-REFUND the caller. That is a payable, "
+            . "not a label. See GAP-409 and GAP-410.",
             implode("\n  ", $offenders)));
+    }
+
+    /**
+     * **AND PER SITE: every `order_coupon_details` writer's own `$Coupon` resolve must be
+     * store-scoped.** The case above is application-wide and keyed on caller data; this one is
+     * keyed on the WRITER, so a resolve whose id provenance is not recognisable still cannot ship
+     * unscoped at the sixteen places that record a redemption. Nothing in the blocking suite
+     * asserted this before — the review's finding.
+     */
+    #[Test]
+    public function test_every_coupon_writer_resolves_its_coupon_within_the_store(): void
+    {
+        $unscoped = [];
+        $writers = 0;
+
+        foreach ($this->sources() as $relative => $source) {
+            $statements = $this->statements($source);
+
+            foreach ($statements as $i => $statement) {
+                if (! str_contains($statement['text'], 'new OrderCouponDetail(')) {
+                    continue;
+                }
+
+                $writers++;
+
+                /* The nearest preceding `$Coupon = …` statement is this writer's resolve. */
+                /*
+                 * `$coupon` OR `$Coupon`, case-insensitively — `CouponRedemptionRecorder`, which is
+                 * the CANONICAL writer and the one the other sixteen should eventually route
+                 * through, names it `$coupon` and resolves by CODE through `findByExactCode()`
+                 * with a store-scoped constraint closure. The first version of this rule reported
+                 * it as unscoped, which was a false positive against the one implementation that
+                 * is right.
+                 */
+                $resolve = null;
+                for ($j = $i; $j >= 0 && $j > $i - 12; $j--) {
+                    /* `=(?!=)` — an ASSIGNMENT, not a comparison. Without the lookahead this
+                       matched `if ($coupon === null)` and reported the guard as the resolve. */
+                    if (preg_match('#\$coupon\s*=(?!=)#i', $statements[$j]['text']) === 1) {
+                        $resolve = $statements[$j];
+                        break;
+                    }
+                }
+
+                if ($resolve === null) {
+                    $unscoped[] = $relative . ':' . $statement['line'] . '  (no `$Coupon =` resolve found above the writer)';
+                    continue;
+                }
+
+                if (! str_contains($resolve['text'], "->where('store_id'")
+                    && ! str_contains($resolve['text'], '->where("store_id"')) {
+                    $unscoped[] = $relative . ':' . $resolve['line'] . '  ' . substr($resolve['text'], 0, 120);
+                }
+            }
+        }
+
+        $this->assertGreaterThanOrEqual(16, $writers,
+            'only ' . $writers . ' `order_coupon_details` writers were found; there were SIXTEEN '
+            . 'when GAP-410 closed (fifteen siblings plus `PaymentService`\'s mirror arm). A lower '
+            . 'figure means a writer was deleted or the statement splitter broke.');
+
+        $this->assertSame([], $unscoped, sprintf(
+            "These `order_coupon_details` writers resolve their coupon with NO store predicate:\n  %s",
+            implode("\n  ", $unscoped)));
     }
 
     /**
@@ -255,17 +393,35 @@ final class CouponWritersAreStoreScopedTest extends TestCase
         $scoped = 0;
 
         foreach ($this->sources() as $source) {
+            /*
+             * **BOUNDED TO ONE STATEMENT, AND WITH THE `PlanCoupon` LOOKBEHIND — both corrections
+             * from the independent review, and the honest report is that NEITHER MOVED THE NUMBER
+             * TODAY.** The first form was `.*?` under `/s` with no bound, so it could pair a
+             * `Coupon::where('id', …)` with ANY later `->where('store_id'` in the same file —
+             * including a `TaxMethod` query in `PaymentController` — and it lacked
+             * `(?<![A-Za-z])`, so `PlanCoupon::where('id', …)` could count. Measured both ways on
+             * 2026-12-01: **29 either way**, and the two files that do carry
+             * `PlanCoupon::where('id', …)` (`Flutterwave`, `SSLCommerz`) match under neither. So
+             * the latent false-positive channels were real and currently unexercised — which is
+             * worth closing and NOT worth claiming a figure change for.
+             */
             $scoped += preg_match_all(
-                "#Coupon::where\s*\(\s*'id'\s*,.*?->where\s*\(\s*'store_id'#s",
+                "#(?<![A-Za-z])Coupon::where\s*\(\s*'id'\s*,[^;]*?->where\s*\(\s*'store_id'#s",
                 $source
             );
         }
 
-        $this->assertGreaterThanOrEqual(15, $scoped,
-            'only ' . $scoped . ' store-scoped coupon-by-id resolutions remain in app/. There were '
-            . '15 writers plus the pre-existing guest-cap sites when GAP-410 was closed, so a '
-            . 'figure below that means coupon recording was DELETED rather than scoped — which '
-            . 'passes the cases above and re-opens P4-F134, because every coupon cap is a count '
-            . 'on `user_coupons`.');
+        /*
+         * THE THRESHOLD IS THE MEASURED NUMBER, NOT A SLACK ONE. It was 15 against a real 29, i.e.
+         * fourteen writers could have been deleted with this case still green — which is most of
+         * the population it exists to protect. Derived 2026-12-01 across 10 files: the 16 writer
+         * resolves plus the pre-existing guest-cap sites.
+         */
+        $this->assertGreaterThanOrEqual(29, $scoped,
+            'only ' . $scoped . ' store-scoped coupon-by-id resolutions remain in app/, against 29 '
+            . 'measured when GAP-410 closed (16 writers plus the guest-cap sites). A LOWER figure '
+            . 'means coupon recording was DELETED rather than scoped — which passes every other '
+            . 'case in this file and re-opens P4-F134, because every coupon cap is a count on '
+            . '`user_coupons`. A HIGHER one is a new writer: raise this deliberately and say why.');
     }
 }

@@ -1166,7 +1166,10 @@ public function saveStoreFcmToken(Request $request)
                 $i = 0;
 
                 if (auth('customers')->user()) {
-                    $coupon_email  = $coupon->PerUsesCouponCount();
+                    /* `GAP-410` R2: a foreign or absent id resolves to NULL here now that the predicate
+                       exists, so the bare call was a fatal -- the same mistake class the writer half of
+                       this fix exists to avoid. No coupon means no prior uses. */
+                    $coupon_email  = $coupon?->PerUsesCouponCount() ?? [];
                     foreach ($coupon_email as $email) {
                         if ($email == auth('customers')->user()->email) {
                             $i++;
