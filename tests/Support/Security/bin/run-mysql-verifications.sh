@@ -1082,6 +1082,49 @@ run_one verify-report-chart-dialect-equivalence-on-mysql \
   "SEC13_MYSQL_SOCKET=${SOCK}" "SEC13_MYSQL_HOST=${HOST}" "SEC13_MYSQL_PORT=${PORT}" \
   "SEC13_MYSQL_DATABASE=report_dialect_verify" "SEC13_MYSQL_USERNAME=${USER_NAME}" "SEC13_MYSQL_PASSWORD=${PASS}"
 
+# ---------------------------------------------------------------------------------------------
+# verify-nudge-ledger-duplicate-and-race-on-mysql
+#
+# `P05-23` / `GAP-219`. The first of the five items `P05-23` lists as having no real-MySQL evidence,
+# and it is first because the MySQL half of the code is UNREACHABLE by the suite:
+# `NudgeLedger::isUniqueViolation()` decides whether a failed insert is the expected duplicate or a
+# genuinely broken write from three disjuncts, and only the SQLite one can ever fire under PHPUnit.
+# So `NudgeLedgerTest` passing proves the limb works on an engine this product does not run on.
+#
+# Five things here cannot be asked on SQLite at all: that MariaDB answers driver code 1062 for THIS
+# composite index; that a NOT NULL violation answers 1048 while sharing SQLSTATE 23000, which is why
+# the narrowing from 23000 to 1062 keeps a broken write from being reported as "already sent"; that
+# eight CONTENDING processes produce exactly one winner; that the same eight with the index DROPPED
+# produce eight winners and eight rows, which is what makes the first result mean something; and that
+# the composite key keeps one merchant's nudge from suppressing another's.
+#
+# IT FORKS. The children are released by a readiness handshake rather than a fixed deadline -- a
+# fixed one let the slowest children enter one at a time and every race check passed on a run where
+# nothing raced -- and contention is measured as the number inside `reserve()` at one instant.
+# Needs `pcntl`/`proc_open`; without them the race section FAILS rather than being skipped.
+run_one verify-nudge-ledger-duplicate-and-race-on-mysql \
+  "SEC13_MYSQL_SOCKET=${SOCK}" "SEC13_MYSQL_HOST=${HOST}" "SEC13_MYSQL_PORT=${PORT}" \
+  "SEC13_MYSQL_DATABASE=nudge_ledger_verify" "SEC13_MYSQL_USERNAME=${USER_NAME}" "SEC13_MYSQL_PASSWORD=${PASS}"
+
+# ---------------------------------------------------------------------------------------------
+# verify-gateway-reference-length-on-mysql
+#
+# NOT THIS LANE'S SCRIPT, AND REGISTERED HERE BY THE ANALYTICS LANE ON 2026-12-01 FOR A STATED
+# REASON. It arrived on `wk/stage` in `5f3d61b47`, whose own subject says the money lane hit a
+# five-hour account limit mid-task; the harness landed and its roster entry did not. So
+# `MysqlVerificationRosterIsCompleteTest` was RED on the dev tip `ecc2e8498` that this lane synced
+# from -- measured, not inferred: the file exists at that commit and the runner names it zero times
+# there -- and that test is in the BLOCKING Unit suite, so every lane trips on it.
+#
+# The alternative was to leave a required gate red for the next lane to rediscover. The entry uses
+# the script's own `OGR_` prefix, read off its `getenv()` calls rather than guessed, and claims
+# nothing about what it measures beyond its own docblock: `F9` of the third independent financial
+# review -- what a real engine does with an over-length gateway reference, which SQLite cannot show
+# because `varchar(191)` is advisory there.
+run_one verify-gateway-reference-length-on-mysql \
+  "OGR_MYSQL_SOCKET=${SOCK}" "OGR_MYSQL_HOST=${HOST}" "OGR_MYSQL_PORT=${PORT}" \
+  "OGR_MYSQL_DATABASE=ogr_length_verify" "OGR_MYSQL_USERNAME=${USER_NAME}" "OGR_MYSQL_PASSWORD=${PASS}"
+
 
 echo "==========================================================================="
 echo "passed: ${#PASSED[@]}   failed: ${#FAILED[@]}   skipped: ${#SKIPPED[@]}"
