@@ -122,9 +122,17 @@ used.** No row in the traceability matrix may cite an inferred meaning as the re
    phases are *execution plans written during engineering* (`PHASE-03-EXECUTION-PREP.md`,
    `PHASE-04-EXECUTION-PLAN.md`, `PHASE-05-EXECUTION-PLAN.md`) plus final reports. Phase 02 is the
    only phase whose **owner-authored master prompt** is preserved.
-4. **Any Phase 06 source at all.** `docs/development/phase-6/` is empty. The `PHASE-6-*` files under
-   `docs/development/lynomia-integration/` belong to the **Lynomia integration project and are not
-   the Master Plan's Phase 06** — a distinct numbering that must not be conflated.
+4. **An owner-authored Phase 06 requirement document.** **CORRECTED 2026-12-01 — this item previously
+   read *"Any Phase 06 source at all"* and said `docs/development/phase-6/` is empty. BOTH HALVES ARE
+   NOW FALSE, and the overstatement was the harmful part: it was cited by `P06-05` as evidence that
+   Phase 06's content is unrecoverable, which sent an escalation to the owner that had to be withdrawn.**
+   The recovered plan carries **eight** Phase 06 sections (`06-A`…`06-H`), each naming its decision
+   family with obligations verbatim — `ADM`, `SAAS`, `KYC`, `OPS`, `MARKET`, `SUPPORT`, `IAM`, `CTRL`,
+   33 ids against 33 texts per `GAP-174` — and `docs/development/phase-6/` holds **30** entries, which
+   `CLAUDE.md` §4 states and a test asserts. What is genuinely missing is only what item 3 above says:
+   an **owner-authored master prompt** for Phase 06, which exists for Phase 02 alone. The `PHASE-6-*`
+   files under `docs/development/lynomia-integration/` still belong to the **Lynomia integration
+   project and are not the Master Plan's Phase 06** — a distinct numbering that must not be conflated.
 
 ---
 

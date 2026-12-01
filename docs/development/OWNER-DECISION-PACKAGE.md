@@ -257,7 +257,7 @@ completeness" is about.**
 | `J39`-a scope | **"Complete it: the figure must carry the tax."** | Add the tax term **server-side** so a full refund's amount INCLUDES the recorded tax, rather than relying on a client to send it. Needs its own regression tests, Arabic and English strings, and **a further independent financial review of the new figure** — explicitly not to be shipped on the existing `J39` tests, which drive the handler directly and did not catch this. |
 | `J39`-b the bound | **"Clamp against what was actually paid."** | Read `store_order_financials.paid_amount` — written once at order creation, `decimal(15,2)` in production, never updated by any refund path (verified). Implements the ruling's last sentence literally. **Measured gap being closed:** a delivered, `Unpaid`, `cod` order admits **540.00** while `paid_amount` is **0.00**, and neither refund door reads `payment_status` anywhere. Must fail closed for an order with no financial row **without** refusing legitimate refunds on historical ones. |
 | `J39`-c the residual | **"Drop tax from the recomputation on a full refund."** | On the `Refunded` branch, stop adding `tax_price` back into the recomputed total when the whole order came back. **Measured:** the platform pays 540.00 and leaves `orders.final_price` at **40.00** — exactly delivery + tax — and that residual **doubled** from 20.00 with the `J39` change, while `orders.final_price` is what revenue reporting reads. The **shipping** half of the same residual is pre-existing and stays, by this decision's own wording. |
-| `J39`-d three cleanups | **"Fix all three as engineering corrections."** | (a) Compare the clamp at two decimal places or in cents — it fires spuriously on **14.40%** of taxed full returns, measured over 40,000 consistent synthetic orders; no money moves (largest reduction 9.1e-13) but it writes a misleading `cap_basis` into `audit_logs` and emits a warning naming three causes that apply to none of them, and that warning is the control's only observability. (b) Document and test the partial-return clamp as deliberate — it applies there too, which the docblock and tests present as whole-order-only. (c) Correct the `is_numeric` claim: `TAX_WITHHELD_UNREADABLE` is dead on the live path because `$casts['tax_price'] => 'float'` runs first. |
+| `J39`-d three cleanups | **"Fix all three as engineering corrections."** | (a) Compare the clamp at two decimal places or in cents — it fires spuriously on **roughly a seventh** of taxed full returns -- **14.68%** over 40,000 consistent synthetic orders at seed 20261130, by the committed generator `tests/Support/Security/bin/measure-refund-bound-cents-incidence.php`; the 14.40% this row quoted until 2026-12-01 came from a generator that was never committed and the review's own returned 16.54%, so only the order of magnitude is distribution-free (`F9`); no money moves (largest reduction 9.1e-13) but it writes a misleading `cap_basis` into `audit_logs` and emits a warning naming three causes that apply to none of them, and that warning is the control's only observability. (b) Document and test the partial-return clamp as deliberate — it applies there too, which the docblock and tests present as whole-order-only. (c) Correct the `is_numeric` claim: `TAX_WITHHELD_UNREADABLE` is dead on the live path because `$casts['tax_price'] => 'float'` runs first. |
 
 **`J39` therefore stays PARTIALLY IMPLEMENTED until (a) lands and is reviewed.** It must not be
 recorded as VERIFIED COMPLETE on the ceiling alone; doing so is the silent scope reduction §4.1
@@ -1325,15 +1325,162 @@ method, so **the cap reports when it bites**: the 540.00-for-100.00 case is capp
 `capped`, and the merchant's message names which ceiling applied. The two pinned cases in
 `ReturnEntitlementAndRecordRetentionTest` were **INVERTED, not deleted**, with the same figures and
 the same fixture; `tests/Feature/Commerce/RefundCapBasisTest` (16 cases) and
-`tests/Support/Security/bin/verify-refund-entitlement-cap-on-mysql.php` (20 checks on MariaDB
-10.11.14, 0 failures) carry the rest.
+`tests/Support/Security/bin/verify-refund-entitlement-cap-on-mysql.php` (38 checks on MariaDB
+10.11.14, 0 failures at that commit; **69 checks, 0 failures** today, the later sections having been
+added by each ruling since) carry the rest.
 
-**THREE RESIDUALS OF THE IMPLEMENTATION, named rather than left to be found.** (1) **TAX IS OUTSIDE
-THE CEILING.** `orders.tax_price` is a third, order-level column and is neither goods nor shipping,
-so on a 500.00 + 20.00 delivery + 20.00 tax order a full return caps at **520.00** and the 20.00 of
-tax the customer paid cannot be refunded through this door. The ruling names no tax arm and
-inventing one would be writing a money rule; if tax should come back with the goods, that is a
-further ruling. (2) **THE FALLBACK IS NULL-PERMISSIVE.** An order whose lines carry no counter at
+**EXTENDED 2026-11-30 — THE TAX RESIDUAL IS NOW DECIDED. The owner's words, verbatim: "A full
+refund must include the applicable tax actually paid by the customer, in addition to the refundable
+goods and shipping amounts. Use the original recorded order amounts, not current tax settings. …
+Never refund more than the eligible amount actually paid." CLOSED. Do not re-ask.** Implemented the
+same day in the same method: a whole-order return's ceiling is goods + shipping +
+`orders.tax_price`, and the full return on the 540.00 fixture moved from **520.00** to **540.00**.
+`orders.tax_price` is the source because it is an original recorded amount no return or refund path
+rewrites — `product_return()` used to zero it and P1-INV-15 (C) stopped that, `order_refund_request()`
+writes `product_json` only, and `RefundAmonut()` reads it but never writes it. Current tax settings
+(`Tax::TaxCount()`, `TaxOption`) are excluded in terms by the ruling; `order_tax_details` is a
+breakdown of the same figure rather than an independent one; and there is **no per-line tax figure at
+all** — both carts' `product_list` was read key by key and neither carries one, which is why the arm
+rides on the same whole-order predicate as the shipping arm and prorates nothing. A SECOND control
+enforces the last sentence: the ceiling is bounded by the order's own recorded total, which closes
+inclusive-tax pricing on guest orders (`Cart::cart_list_cookie()` records the tax and does not add
+it to the charge, while `Api\ApiController::cart_list()` adds it unconditionally — both read) and an
+un-prorated coupon, and which is what makes a total a prior return wrote down the bound. Evidence:
+`tests/Feature/Commerce/RefundTaxEntitlementTest` (23 cases), the three INVERTED pins in
+`RefundCapBasisTest`, and §H / §I of the MySQL harness. (**That count read 19 until 2026-11-30, in
+this file and in the gap register, and the file had 22** — three cases arrived in a later commit that
+touched neither document, while that commit's own message quoted the rule that a duplicated figure is
+only safe if something checks it. All three counts are now asserted against the files themselves by
+`RefundSettlementCarriesTheTaxTest::test_the_documents_quote_the_real_case_counts`.) **TWO BOUNDS RECORDED RATHER THAN FIXED:** an
+order with **no** recorded total gets its goods-and-shipping ceiling but **no tax**, because there is
+nothing to bound the tax by (GAP-294 measured that such orders exist); and a `final_price` already
+INFLATED by GAP-261 / P4-F082 makes that bound looser than the truth —
+`store_order_financials.customer_total` is an immutable snapshot that would close it and is
+deliberately not read, since the query-free alternative was measured to clamp a legitimate
+2,500,000.56 ceiling down to 520.07 off a stale `product_price`, i.e. to refuse a real refund.
+
+**COMPLETED 2026-11-30 (batch five), AFTER THE INDEPENDENT REVIEW FOUND THE RULING WAS NOT MET.**
+The extension above moved the CEILING from 520.00 to 540.00 and nothing about what any client sends:
+measured end to end on the same fixture with the shipping box ticked, **the screen posts `$520.00`,
+the settlement stored 520.00, `capped = false`, and the tax did not come back** — and the test that
+looked like proof passed `'540'` straight to the handler, so it proved the ceiling ADMITS 540 rather
+than that a refund RECOVERS the tax. The owner's four answers are implemented:
+**(a)** `RefundIntegrityService::settlementAmount()` completes a positive request for a whole-order
+return with the recorded tax, SERVER-SIDE — `min(capped + tax, ceiling)`, so a partial return
+acquires nothing, a refused request stays refused and a figure that already carries the tax is not
+topped up twice. **AND NOT when the ceiling was itself bounded by what was paid**, which
+self-review found and which the slice's own earlier analysis already implied: that clamp is the
+signature of INCLUSIVE-tax pricing or an un-prorated coupon, where the goods already carry the tax,
+and completing from those components would have refunded the shipping a merchant chose to keep under
+the name of tax (measured on the inclusive fixture: 500.00 would have become 520.00). The cost is
+stated rather than hidden — a part-paid order is not completed either, so its refund can fall short
+of the bound by the clamp's margin. The posted 520.00 now settles and STORES **540.00**, the merchant is told the tax
+was added, the audit row records `tax_added`, and the screen renders a server-computed breakdown
+(goods / shipping / tax / most refundable) in Arabic and English — it named the tax nowhere before.
+**(b)** the bound is `store_order_financials.paid_amount`, not `orders.final_price`. A delivered,
+`Unpaid`, `cod` order admitted 540.00 against a `paid_amount` of 0.00; nothing is now refundable
+against it, with a refusal that names that cause rather than one of the three sentences that are
+false for it. An order with NO ledger row keeps the old bound, deliberately: the table's migration
+backfills nothing and its writer swallows its own failure, so "no row" means a historical order and
+refusing it would refuse a legitimate refund — which is the ruling's own second clause.
+**(c)** the settlement's recomputation no longer adds `tax_price` back on a whole-order return, so a
+fully refunded order's `final_price` is **20.00** (the shipping, which stays by the ruling's wording)
+where it was 40.00. That figure is read as revenue by `GrossMerchandiseValue`,
+`PlatformAnalyticsFigures`, `Customer::total_spend()`, `ActivityLog::totalspend()`,
+`TopSellersByRevenue`, `CustomerDataTable`, `OrderDataTable`, `OrderExport`, `CodCollectionService`
+and `ReportController`, each of which was counting the tax of an order the platform had refunded.
+**(d)** the bound compares CENTS (it fired on **roughly a seventh** of 40,000 consistent synthetic
+orders, writing a false `cap_basis` into `audit_logs`; **0** after the fix, which is not a sampling
+result — a consistent order's components and its total are the same integer number of cents. This
+read *"14.40%, largest spurious reduction 9.095e-13"* until `F9` of the second independent review:
+that came from an uncommitted generator, the review's own returned 16.54%, and the percentage is a
+function of a distribution that was never stated. The generator is now committed as
+`tests/Support/Security/bin/measure-refund-bound-cents-incidence.php` — 14.68% / 0 / 1.81899e-12 at
+seed 20261130 — and only the order of magnitude is quoted), its application to a PARTIAL return is
+documented and pinned as deliberate, and
+`TAX_WITHHELD_UNREADABLE` is reachable from the live caller instead of only from the harness's
+`stdClass`. **`J39` remains PARTIALLY IMPLEMENTED until the further independent financial review of
+the new figure that the owner required has happened**; the engineering is done and the review is not
+this workstream's to sign.
+
+**THAT REVIEW HAS NOW HAPPENED, AND IT RETURNED *DO NOT INTEGRATE* — 2026-11-30, second pass over
+`bcb23ad2e`.** Twelve findings; the three blocking ones are fixed as engineering corrections under
+the owner's standing authorisation to do so, each reproduced as a failing test before anything was
+changed and each fix reverted afterwards to confirm the test reddens again. Full record, with the
+measured figures before and after, in §7 of
+`docs/development/phase-4/PHASE-04-J39-REFUND-FIGURE-COMPLETION.md`.
+
+* **F1 (top finding).** The completion was gated on `paid_ceiling_applied`, which is TRUE for any
+  couponed order because the lines are stored pre-coupon — so **a full refund of a 535.00 order
+  carrying a 5.00 coupon stored 520.00 and withheld 15.00 of the customer's own tax, with
+  `capped = false` and no message.** The paragraph above calling that clamp *"the signature of
+  INCLUSIVE-tax pricing or an un-prorated coupon"* is the error, named: one flag was carrying three
+  facts and the completion needs one of them. The gate is now
+  `RefundIntegrityService::howTheTaxWasCharged()`, which asks only whether the order records the tax
+  as charged ON TOP of its line prices, from the order's own figures. The inclusive case is
+  unchanged; the part-paid shortfall this document stated as "the cost of the rule" is gone with it.
+* **F2.** The bound was currency-blind. `StoreCurrencyConversionService::convertStoreCurrentValues()`
+  rewrites the order's money columns and `orders.currency_code` and does not touch
+  `store_order_financials`, so an order converted to SYP (charged 7,020,000) was bounded by a USD
+  ledger row of 540.00 and **settled 540.00 — a 7,019,460.00 shortfall, an error that is a ratio**.
+  A figure in another denomination is no longer treated as a bound.
+* **F3.** *"Never refund more than the eligible amount actually paid"* was **unenforced for the one
+  population the arm was written for**: `boundedByWhatWasPaid()`'s guard was `$bound > 0`, so a
+  `paid` / `0.00` ledger row beside a NULL `final_price` — the shape `createForOrder()` writes by
+  construction — admitted the whole goods ceiling (520.00 measured, 9,020.00 with larger lines).
+  Now refused, with a sentence naming the order's missing TOTAL rather than its payment.
+* **F4.** A line return followed by a COD collection made the rest of the order **permanently**
+  unrefundable, because `markFinancialAsPaid()` refuses a settled order and so never records what
+  the driver collected. Driven end to end; the bound now reads the order's own `payment_status` as
+  the other record of the same fact, and the `Unpaid` order `J39`-b was written for is still refused.
+* **F5 — A CORRECTION TO THIS DOCUMENT RATHER THAN TO THE CODE.** `J39`-b above is framed as "the
+  measured gap closed". The review's point stands: COD orders are created `Pending` by **D-06** and
+  `paid_amount` becomes positive only when a human flips `orders.payment_status`, so the refusal
+  applies to a POPULATION — every COD order nobody has marked paid — and not to an edge case. The
+  behaviour is the ruling and is not changed; the framing is.
+* **F8, F9, F11** are figure and evidence corrections (a mutation count that disagreed in three
+  places, a 14.40% headline that was not reproducible from this repository, and a payout that
+  exceeded the ceiling its own audit row recorded by half a cent). All three fixed; the incidence
+  generator is now committed.
+* **F7 and F10 were CLOSED on a second pass; F6 / F6b and F12 are NOT fixed and are named with a
+  disposition each** in §7. **(F7)** the refusal ending the zero-amount branch still read *"no
+  greater than the order total"*, which `J39` stopped the ceiling being — measured, a partial
+  return worth 100.00 on an order recorded at 320.00 was told its amount had to be no greater than
+  320.00, which is GAP-316 one sentence further down. The clause now names the refundable amount the
+  screen already shows; the refusal, the 422 and the ceiling are unchanged. **Correcting a false
+  clause is not the content decision this bullet grouped it with**, which is why it moved. **(F10)**
+  `cappedRefundAmount()` still compares raw doubles and its arithmetic is still not changed, but
+  "no reachable client figure" was a judgement nothing checked; it is now evidenced — exactly one
+  application caller, handed a cent-aligned ceiling on every exit, both pinned and mutation-proved,
+  on SQLite and on MariaDB. **(F6 / F6b)** two merchant-facing hints naming the wrong cause in
+  shapes this work did not touch: genuine content decisions, and the owner's. **(F12)** the
+  completion's `info` log line sits outside an inventory whose census is literally
+  `['critical', 'warning']`, so it cannot be inventoried without changing that file's design.
+* **AND THE THREE REFUSAL SENTENCES THIS DOOR LEFT UNTRANSLATED ARE NOW TRANSLATED.** They were in
+  NEITHER language file, so `__()` printed the English key on an Arabic merchant's screen and no
+  ratchet could see it — `ArabicInventoryRatchetTest` compares `en.json` with `ar.json`, and these
+  were in neither. The earlier reasoning ("Arabic copy for a merchant-facing financial refusal is a
+  content decision") is sound for REWORDING and does not reach TRANSLATING; the same slice had
+  already translated five sibling sentences on the same branch.
+
+**`J39` THEREFORE REMAINS PARTIALLY IMPLEMENTED.** The three blocking findings are closed by
+engineering correction; whether the corrected figure is accepted is the owner's, and integration is
+not this workstream's to perform.
+
+**AND THE WIP THAT CARRIED THOSE CORRECTIONS HAS NOW BEEN MEASURED.** It was committed mid-task,
+unverified, saying so itself ("no gates were run on this state, no mutation battery was completed").
+Executed since: `tests/Feature/Commerce` **1,901 passed, 26,701 assertions**; the MariaDB harness
+**66 checks, 0 failures** before the second pass added `F10`'s three, **69** with them; the mutation battery **31 applied,
+29 caught, 2 declared survivors**; and the incidence generator reproduces §4's block exactly. So
+`F1`–`F4` and `F11` are not merely written but proved, on both engines, one mutation at a time.
+
+**THREE RESIDUALS OF THE IMPLEMENTATION, named rather than left to be found.** (1) **TAX WAS OUTSIDE
+THE CEILING — NO LONGER, see the 2026-11-30 extension above.** As first ruled: `orders.tax_price` is
+a third, order-level column and is neither goods nor shipping, so on a 500.00 + 20.00 delivery +
+20.00 tax order a full return capped at **520.00** and the 20.00 of tax the customer paid could not
+be refunded through this door; the ruling named no tax arm and inventing one would have been writing
+a money rule. The owner has now written it, and the figure is 540.00. (2) **THE FALLBACK IS
+NULL-PERMISSIVE.** An order whose lines carry no counter at
 all — a legacy order, or a refund row written by hand — still caps at the ORDER TOTAL, because
 capping such a refund at 0.00 would make every pre-existing refund unpayable. It is logged. (3) **ON
 MySQL THAT FALLBACK IS REACHABLE BY SIZE.** `orders.product_json` is `text()`, i.e. 65,535 bytes,
@@ -1680,3 +1827,297 @@ larger exclusion than "unpaid", and nothing on the screen tells the two exclusio
 **One ruling should cover `Popular Plan` too.** The same commit applied the same predicate to
 `Plan::most_purchese_plan()` on the same argument. Splitting the ruling would leave two cards
 side by side counting differently.
+
+### J49 — `RET-005` / `GAP-398`: must the tax completion require the payout to be a FULL refund, and does a storefront-path return count as a whole-order return?
+
+**TWO QUESTIONS, ONE RULING ASKED FOR, BOTH MEASURED AND NEITHER DECIDED BY ENGINEERING.** Raised
+2026-12-01 by the **third** independent financial review of the refund figure, which returned
+*INTEGRATE WITH NAMED CONDITIONS*. Both change a **payout**, which is reserved to you — and both are
+**pinned** in the test suite meanwhile, so neither behaviour can move without this entry being
+answered.
+
+Your ruling of 2026-11-30 was: *"A full refund must include the applicable tax actually paid by the
+customer, in addition to the refundable goods and shipping amounts. … Never refund more than the
+eligible amount actually paid."* The two questions below are the two places that sentence turns out
+not to settle.
+
+---
+
+**(A) A PARTIAL PAYOUT ON A WHOLE-ORDER RETURN RECEIVES THE ORDER'S WHOLE RECORDED TAX.**
+
+The completion fires when the GOODS all came back. Nothing in it requires the amount being paid out
+to be a full refund. Measured through the real service on goods 500 / shipping 20 / tax 20, order
+total 540, recorded `Paid`:
+
+| posted | settled | tax added | over the ceiling? | merchant told "tax added" |
+|---|---|---|---|---|
+| 0.01 | **20.01** | 20.00 | no (ceiling 540.00) | yes |
+| 1.00 | **21.00** | 20.00 | no | yes |
+| 100.00 | 120.00 | 20.00 | no | yes |
+| 500.00 | 520.00 | 20.00 | no | yes — *this is what the screen posts* |
+| 520.00 | 540.00 | 20.00 | no | yes — *the screen, shipping ticked* |
+
+A merchant paying back 1.00 pays back 21.00. **Nothing is ever paid above the ceiling or above what
+the customer paid**, and **the shipped screen cannot produce these rows** — it has no editable
+amount box, so only 500.00 and 520.00 are reachable and both are correct. The shape needs a
+hand-crafted request.
+
+*The reviewer proposed requiring the posted amount to be at least the goods plus the shipping.* That
+is a **tightening** — it would pay out **less** in those rows — and it is not applied, because it
+changes a payout.
+
+**What is being asked:** should the tax completion require a full-refund payout, or is "the goods all
+came back" enough?
+
+---
+
+**(B) A WHOLE RETURN MADE PARTLY THROUGH THE STOREFRONT'S OWN RETURN PATH IS NOT TREATED AS A WHOLE
+RETURN AT ALL, SO IT GETS NEITHER THE SHIPPING NOR THE TAX.**
+
+The whole-order test asks whether every line has **zero quantity left**. The storefront's return
+path records the return and reduces the order total, but never sets a line's quantity to zero. So
+however much comes back through that door, the order never qualifies. Measured on the same
+500 / 20 / 20 order with every unit returned that way and the total reduced to 340:
+
+| the order's record | treated as whole? | ceiling | owed goods+shipping+tax | **short by** |
+|---|---|---|---|---|
+| a payment of 540 recorded | no | 500.00 | 540.00 | **40.00** |
+| no payment record (older orders) | no | 340.00 | 540.00 | **200.00** |
+
+**This is a shortfall to the customer, never an over-refund**, and it is consistent with the cautious
+reading taken everywhere else. But your sentence *"a full refund must include the applicable tax
+actually paid"* **is not being honoured for these orders**, which is why it is in front of you rather
+than argued away.
+
+Both remedies — zeroing a fully returned line's quantity, or asking "has as much come back as was
+ordered" instead of "is the line empty" — would pay out **more** on live orders.
+
+**What is being asked:** should a return made through the storefront path count as a whole-order
+return, and the shipping and tax be paid on it?
+
+---
+
+**Full evidence, with the measurements and why neither was decided here:** `GAP-398` in
+`MASTER-PLAN-GAP-REGISTER.md`, and §9 of
+`docs/development/phase-4/PHASE-04-J39-REFUND-FIGURE-COMPLETION.md`. The present behaviour of both
+is pinned by `RefundSettlementCarriesTheTaxTest::test_pin_a_partial_payout_on_a_whole_order_return_still_receives_the_whole_tax`
+and `::test_pin_a_storefront_path_whole_return_is_not_a_whole_order_return`, and the reviewer's own
+suggested change for (A) was driven against that pin to confirm it reddens — so answering this
+entry either way is a visible, tested change rather than a quiet one.
+
+## Q. Decisions raised by the 2026-12-01 parallel batch
+
+### J50 — `P06-07`: may merchants configure payment gateways from the Flutter admin app?
+
+**WITHDRAWN IN PART, SAME DAY IT WAS RAISED. Two of this entry's three limbs were my error and are NOT owner
+questions.** I raised `P06-04` and `P06-05` as unanswerable scope, quoting those rows' own words that their
+content is *"unrecoverable"* and *"two words in a derived summary"*. **Those words were true when written and
+stopped being true on 2026-11-16**, when the master plan was recovered into this repository — and I repeated
+them in the same session in which I was reporting that lanes kept catching stale figures of mine. A commerce
+lane found the identical staleness on `P04-CH-01` and that is what prompted me to check my own.
+
+**What the recovered plan actually holds.** Phase 06 has EIGHT sections, each naming its decision family and
+carrying its obligations verbatim:
+
+| section | family | subject |
+|---|---|---|
+| 06-A | `ADM-001`…`002` | Super Admin and Store 360° |
+| 06-B | `SAAS-001`…`007` | plans, trials, invoices, usage limits, grace periods, platform revenue separated from GMV |
+| 06-C | `KYC-001`…`003` | documentation and compliance |
+| 06-D | `OPS-001`…`003` | monitor servers, databases, queues and integrations; real resource measurements; incidents, alerts, diagnostics |
+| 06-E | `MARKET-001`…`005` | marketplace for apps, themes and developers |
+| 06-F | `SUPPORT-001`…`005` | support and help |
+| 06-G | `IAM-001`…`004` | enterprise identity and permissions |
+| 06-H | `CTRL-001`…`004` | feature enablement by plan/store/pilot group, gradual rollout and safe stop, public policies, maintenance announcements, change log |
+
+So *"controls, operations"* is **06-H and 06-D**, and *"platform admin"* is **06-A** — all three specified, none
+inferred. `GAP-174` established this on 2026-11-25 (*"33 ids, 33 texts"*, count-matched) and said plainly that
+`P06-01`…`P06-08` **appear nowhere in the recovered plan** because that numbering is the derived summary's.
+
+**So there is no decision here, there is unexecuted bookkeeping — and `GAP-174`'s own next action already
+specifies it:** re-key the `P06-NN` rows onto the family ids they trace to, so each row names the verbatim text
+it is measured against. Until that is done, two rows read NOT IMPLEMENTED against requirements that are partly
+BUILT: `/platform/resources`, `/platform/operations`, `SuperAdminOperationsController` and
+`SuperAdminIncidentsController` all ship, and `SAAS-007` is already certified against its original. Nothing is
+owed from you for either limb.
+
+One genuine finding falls out of it, and it is a tracking gap rather than a decision: **`OPS-001`…`003` and
+`CTRL-001`…`004` have no rows of their own in the traceability matrix** — their work is tracked under the
+derived `P06-NN` numbering instead. That is the same class as the 20 recovered-and-untracked requirements, and
+it is engineering's to fix by the re-keying above.
+
+---
+
+**WHAT REMAINS FOR YOU, and it is unaffected by any of the above because it is a product decision rather than a
+recovery question.**
+
+`P06-07`: the COD / Stripe / bank-transfer gateway editors in the Flutter admin app are six files, **815 lines,
+100% commented out, 0 live**. Reviving them exposes financial configuration. The deferral to Phase 06 is
+recorded in a Phase 2.5 **engineering** document and no evidence was found that you approved it, so it must not
+be treated as an owner-approved boundary.
+
+**What is needed:** a yes or no on whether merchants configure payment gateways from the Flutter admin app at
+all. If yes, it is a Phase 06 slice with an independent financial review attached. If no, the six files should
+be deleted rather than left commented out, and the Phase 2.5 row re-dispositioned as declined rather than
+deferred.
+
+**This is the largest open scope question in the project and it has never been put to you.** Three Phase 06
+requirements read NOT IMPLEMENTED, and engineering cannot proceed on any of them — not because they are hard,
+but because **their requirement text does not exist.** Measured 2026-12-01 while assigning lanes:
+
+- **`P06-04`** — the requirement is the words *"controls, operations"* in a DERIVED summary. The row's own Gap
+  says so: *"Its content is unrecoverable: 'controls' and 'operations' are two words in a derived summary."*
+  Its `Next action` already says *"Do not infer scope from the WorkDo super-admin surface; get the owner's
+  definition first."*
+- **`P06-05`** — the requirement is the words *"platform admin"*, likewise derived. Measured over all **150**
+  local and remote refs in this clone: `app/Http/Controllers/SuperAdmin/` exists on **0** of them. But the
+  `SuperAdmin/IntegrationController` the Lynomia documents describe **is** on this branch, with **15** routed
+  operations behind `PlatformOperatorOnly` — so an operator surface partly exists and nobody has said whether
+  it is the one this requirement means.
+- **`P06-07`** — COD / Stripe / bank-transfer gateway editors in the Flutter app: six files, 815 lines,
+  **100% commented out, 0 live**. Reviving them exposes financial configuration. The deferral to Phase 06 is
+  recorded in a Phase 2.5 *engineering* document and **no evidence was found that you approved it**, so it must
+  not be treated as an owner-approved boundary.
+
+**What is needed:** for `P06-04` and `P06-05`, a definition of what the operator must be able to do — even a
+few sentences is enough to make them buildable. For `P06-07`, a yes or no on whether merchants configure
+payment gateways from the Flutter admin app at all.
+
+**What will NOT be done meanwhile:** no lane will infer this scope from the vendored WorkDo super-admin
+surface. Building a platform-admin surface from a guess is inventing business rules, which your directive
+forbids, and it would be the most expensive guess available — an operator surface is the one place a mistake
+reaches every tenant at once.
+
+### J51 — `P2.5-I-02`: 80 golden images are captured and asserting nothing, and only you can release them
+
+The Flutter app defines **20 golden surfaces**, four of them whole screens, producing **80 images across four
+configurations**. `.gitignore` carries `test/golden/goldens/*.png` and the directory holds a README and **no
+baseline at all**, so every case takes the not-ready branch and **skips with a printed reason**.
+
+That design is correct — an absent baseline asserts nothing rather than passing vacuously — but it means the
+entire visual-regression layer is inert, and **adding a 21st surface would add one more skip, not one more
+assertion.** The gate is a human reviewing a rendered image and committing it with `git add -f`.
+
+**What is needed:** either review and release a baseline (which turns 80 inert images into 80 live assertions),
+or say that visual regression is not wanted for this app, so the lane stops treating it as owed.
+
+Everything else on `P2.5-I-02` is downstream of that one action. The lane declined to widen coverage and built
+a clipping census instead, which runs today — so no time was spent on count without assertion.
+
+**ONE WARNING BEFORE YOU APPROVE A BASELINE, measured 2026-12-01 and the reason this entry is not a formality.**
+At least one of the 80 images shows a defect the product does **not** have. `ErrorState` is a `CustomScrollView`
+with `SliverFillRemaining(hasScrollBody: false)`, so a box too short for it neither clips nor overflows — it
+**scrolls**, and the retry control goes below the fold. `test/golden/shared_states_golden_test.dart` already
+sets `kErrorStateBox = 300` *because* 210 is too short and its own header says so; but
+`test/screens/component_gallery_capture_test.dart` still passes **210**, so the error-state captures in
+`evidence/flutter-components2-2026-11-10/` show a clipped retry button.
+
+**The product's own call sites are safe** — they use `MediaQuery…height * .5` and `* .6`, and because the
+component's metrics are ScreenUtil-scaled the control stays visible down to 320×480 (measured at four surface
+sizes, with about 6pt of margin at the smallest). So approving that specimen as-is would freeze a defect the
+app does not have into the baseline, which is the same trap as the eight pre-framing-fix candidates.
+
+**What this adds to the decision:** the specimen constant wants correcting to 300 before any baseline is
+approved, or that one image wants excluding from the set you review. Either is small; discovering it after
+approval is not.
+
+### J52 — `P03-A-03`: stylique's brand colour fails contrast, and changing it is a design decision
+
+The storefront accessibility sweep went from **104 axe nodes to 8**, driven, before and after committed. **All
+8 remaining are one colour:** `button.tab-button` at **2.64:1**, `#f8796c` on white — stylique's own
+`--primary-color`. The theme's stylesheet already records it (*"#f8796c as text is 2.64:1 on white — a failure
+M2-B recorded and left open"*) and it is finding 1 of the keyboard measurement's declared remainder, with the
+standing disposition *"needs a visual-design decision"*.
+
+**What is needed:** either a darker brand colour for text use (the bars and fills can keep the current one), or
+an accepted exception recorded against WCAG AA for this theme.
+
+**Engineering will not take this one:** changing a theme's brand colour is not a defect fix, and a lane that
+repainted it to make a number go green would be making a brand decision on your behalf.
+
+### J53 — `P02-G5`: does a merchant's workspace layout follow them between devices?
+
+The collapsed-navigation preference was browser-global in `localStorage`, so on a shared terminal whoever
+collapsed the rail decided it for whoever signed in next. That is fixed: it now lives in the employee's own
+session, keyed by employee id and store id, with no table and nothing rendered into the DOM.
+
+What remains is whether it should **outlive the session** and follow the merchant between devices.
+
+**The argument previously recorded for "device-local by design" is refuted by measurement.** It held that *"a
+merchant who collapses the rail on a laptop has said nothing about their phone"* — but of **38** `.minimenu`
+rules in the shipped stylesheet, the only ones inside a `@media` block are three at `max-width: 1024px` that
+**neutralise** the collapsed layout. Below 1024px the class changes nothing a merchant can see, so the phone
+that argument protected is unaffected either way.
+
+**What is needed:** either authorise a small `merchant_workspace_preferences` table on the same footing as your
+2026-10-27 `merchant_favourite_pages` decision (isolated dev and test only, no production migration), or state
+that workspace layout is device-scoped on some other ground.
+
+**One shortcut is deliberately not offered:** reusing the favourites table. Its `page` column holds a
+navigation *name* and is 64 characters wide in order to make that structural, so storing a layout flag there
+would corrupt the column's meaning.
+
+### J54 — `P03-MP-01`: the platform's URL strategy for locales, and per-tenant SEO files
+
+Two items were standing separately on this row and **they are one decision** — taken apart, each produces work
+the other would redo.
+
+**(a) `hreflang` is NOT IMPLEMENTABLE as the site is currently addressed**, measured 2026-12-01. The locale is
+a **cookie and session** value (`Cookie::queue('LANGUAGE', …)`, `Session::put`) and **no route carries a locale
+segment**, so `/platform/pricing` is both the Arabic and the English page. There is no alternate URL to point
+an `hreflang` at, and emitting tags whose `href` does not vary is worse than omitting them.
+
+**AND THE LARGER FINDING IS NOT ABOUT `hreflang` AT ALL: a crawler carries no cookie, so the Arabic site is
+not separately indexable.** Every crawl sees whichever locale the server defaults to. That is a bilingual
+product's Arabic half being invisible to search, and no row currently carries it.
+
+**(b) `robots.txt` exists — the row's claim that it is missing is stale.** `public/robots.txt` is present and
+allows everything. What it lacks is a `Sitemap:` line, and that **cannot be global**: the sitemap route is
+`{storeSlug}/sitemap.xml`, per tenant, so one root file would advertise a single store's sitemap to the whole
+platform.
+
+**What is needed:** a direction on addressing. Either locales get URL segments (`/ar/...`, `/en/...`), which
+makes `hreflang` expressible and the Arabic site indexable and is the larger change; or the platform accepts
+that its public pages are single-locale to crawlers and the Arabic half is reached only by a visitor who
+switches. The per-tenant `Sitemap:` question follows from whichever is chosen.
+
+**Nothing is being built against either option.** A guess here would be rebuilt by the other answer.
+
+### J55 — `P04-CH-01`: which of section 04-G's five channel obligations are in scope this phase?
+
+**The question is NOT "what does channels mean" — that was answered on 2026-11-16 and the row had not been
+re-read against it.** `MASTER-PRODUCT-PLAN-v1.0-WITH-AMENDMENTS.md` **§04-G** carries five obligations
+verbatim, `CHAN-001`…`CHAN-004` map to them, and **all twelve `EX-*` exclusions are recovered with none
+excluding channels** — `EX-009` and `EX-010` bound *how* an integration may ship, neither removes the
+requirement.
+
+Measured against the code, so the scope question is concrete:
+
+| §04-G obligation | state today |
+|---|---|
+| per-channel visibility, publication and pricing | **nothing** — no channel column or expression anywhere |
+| governed two-way sync with clear data ownership | **one-way only** — the Shopify client exposes only `GET`; there is no outward write to Shopify or Woo, so there is no ownership rule to govern yet |
+| conflict detection | **nothing** in the integration path |
+| external order import without duplication | **implemented for Zid** — acts once per event and keys on the external order id |
+| isolate a not-ready integration | **partial** — per-event catch plus module gating, with no test asserting it |
+
+**What is needed:** which of the five are in scope now. Obligations 3 and 5 need no decision from you — they
+are properties of integrations that already exist and can simply be finished. **Obligations 1 and 2 are the
+ones that need you**: per-channel pricing changes what a merchant is charged, two-way sync decides what a third
+party may overwrite, and each would need its own table.
+
+### J56 — `P04-P9-01`: name five customer journeys
+
+The requirement names journeys **A–F**. Three end-to-end exercises exist and pass (32 tests, 417 assertions),
+and they **over-meet** the acceptance clause *"every journey asserts on state, never on HTTP 200 alone"* — both
+long exercises carry self-tests proving the exercise would catch a regression. Journey **C** is named in the
+execution plan (concurrent oversell) and its MySQL harness re-runs at 14 checks, 0 failures.
+
+**What is unrecoverable is only which letter each covers, and the obvious guess is refuted:** A–F are not the
+plan's `04-A`…`04-F` sections, because Journey C is concurrent oversell, which is **04-B**'s subject and not
+04-C's.
+
+**What is needed:** names for **A, B, D, E and F**. The row reads NOT IMPLEMENTED purely because five letters
+match nothing — not because the work is absent, which is the four-state distinction this project is required to
+keep. **If no names come, the honest disposition is to re-cast the row against the exercises that exist** rather
+than leave it reading as though nothing was built; say so and engineering will do that instead.

@@ -84,6 +84,23 @@ final class ReportFigureNoteIsTheOnlySourceTest extends TestCase
             'the collected-payments export sentence' =>
                 'from the payment ledger: :value. This is one total for the whole period, not a '
                 . 'figure for each row.',
+
+            /*
+             * P05-15(1) / ANA-007(h), 2026-11-30. BOTH OF THESE WERE LITERALS SOMEWHERE ELSE and
+             * both are now read from `ReportFigureNote` by two callers each, which is exactly the
+             * condition this census exists to hold.
+             *
+             * `Items ordered` was a literal in `reports/_sales_stats.blade.php`, where no export
+             * handler could read it -- so the file dropped a qualifier the screen printed, which is
+             * the row's point (4). `Orders` was a literal in `MerchantAnalyticsFigures`, where the
+             * sales card could not read it -- so the same word named the same quantity, defined on
+             * `/analytics` and undefined on the sales report, which is `ANA-007`(h).
+             */
+            'the Items ordered qualifier' =>
+                'How many units were ordered, not how many were delivered or paid for.',
+            'the Orders definition' =>
+                'Orders placed in this period, whatever their payment status. It is not a money '
+                . 'figure and does not exclude orders later cancelled or refunded.',
         ];
     }
 
@@ -197,6 +214,9 @@ final class ReportFigureNoteIsTheOnlySourceTest extends TestCase
             'grossOrderValueHint' => ReportFigureNote::grossOrderValueHint(),
             'shippingChargedHint' => ReportFigureNote::shippingChargedHint(),
             'couponValueAppliedHint' => ReportFigureNote::couponValueAppliedHint(),
+            /* P05-15(4). ONE money column plus a COUNT, so it is singular: the count carries no
+               precision claim, and the money figure beside it carries the same one its siblings do. */
+            'productRowHint' => ReportFigureNote::productRowHint(),
         ];
 
         /*

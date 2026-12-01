@@ -58,7 +58,13 @@
                 <x-ss.stat :label="__('Items ordered')"
                            :value="number_format((int) ($PurchasedItem ?? 0))"
                            :period="$periodLabel"
-                           :hint="__('How many units were ordered, not how many were delivered or paid for.')" />
+                           {{-- P05-15(4). READ FROM `ReportFigureNote` rather than restated, so the
+                                EXPORT can carry the same sentence: the product file had no "units
+                                ordered, not delivered or paid for" at all, and a literal in a
+                                blade cannot be read by a handler in another file. The
+                                only-source census found this second copy the moment the sentence
+                                moved, which is what it is for. --}}
+                           :hint="\App\Support\Reports\ReportFigureNote::itemsOrdered()" />
             </x-ss.stats>
         </div>
     </div>

@@ -42,6 +42,13 @@ class PermissionTableSeeder extends Seeder
                 'name' => 'my-store',
                 'email' => $superadmin->email,
                 'slug' => $slug,
+                // `stores.theme_id` is NOT NULL with no default, and this insert used to omit
+                // it: MySQL's non-strict mode wrote the empty string, SQLite refused the row
+                // outright and `migrate:fresh --seed` could not complete. `config('theme.active')`
+                // is the SAME value `ActiveTheme::handle()`, `ViewServiceProvider` and
+                // `getThemeSetting()` already fall back to for an empty `theme_id`, so this
+                // states explicitly what the stack assumed and changes no rendering.
+                'theme_id' => config('theme.active'),
                 'created_by' => $superadmin->id,
                 'default_language' => $superadmin->default_language ?? 'en'
             ]);

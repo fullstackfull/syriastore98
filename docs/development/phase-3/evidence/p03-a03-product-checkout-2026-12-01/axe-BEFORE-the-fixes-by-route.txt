@@ -1,0 +1,22 @@
+  SS_P3_STORES="damascus-textiles,aleppo-soap" -- NARROWED RUN over 2 of 5 stores. These figures are NOT the published five-store matrix.
+
+  96 page load(s) over 16 store/locale/appearance combinations
+  2 stores x 2 locales x 4 appearance states x 4 fixed routes + /product/{discovered} + /checkout
+  base: http://127.0.0.1:8961
+  every combination yielded a product detail route to scan
+  every load rendered the appearance and text direction it was asked for
+
+  AXE-CORE, tags wcag2a/wcag2aa/wcag21a/wcag21aa
+    rule (impact)                       rows  nodes  where
+    label (critical)                      32     48  stylique/en/light stylique/en/dark stylique/en/auto/os-lt stylique/en/auto/os-dk +12
+    button-name (critical)                16     32  stylique/en/light stylique/en/dark stylique/en/auto/os-lt stylique/en/auto/os-dk +12
+    color-contrast (serious)              16     24  stylique/en/light stylique/en/dark stylique/en/auto/os-lt stylique/en/auto/os-dk +12
+
+  BY ROUTE -- nodes per rule per page
+    button-name          /product/{slug}=32
+    color-contrast       /product/{slug}=24
+    label                /checkout=32  /product/{slug}=16
+
+  ZERO VIOLATIONS IS NOT AN ACCESSIBILITY PASS: axe automates roughly a third of
+  WCAG. Keyboard order, focus management, whether alt text is meaningful and
+  whether a label describes its control all still need a person.

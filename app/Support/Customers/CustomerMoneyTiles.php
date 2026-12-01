@@ -104,7 +104,7 @@ final class CustomerMoneyTiles
                 $currency,
                 $period,
                 $uncovered,
-                __('Money this customer actually handed over, from the financial record. Includes payments that were later cancelled or refunded, so it is a history of collection and not a balance.'),
+                self::lifetimeValueHint(),
                 $attribution,
             ),
             'retained' => self::tile(
@@ -134,6 +134,37 @@ final class CustomerMoneyTiles
     }
 
     /**
+     * P05-08 — THE COLLECTED FIGURE, AND THE NAME A MERCHANT ACTUALLY SEARCHES FOR.
+     *
+     * `P05-08`'s next action is *define customer lifetime value against §2 (collected payments)
+     * rather than §1 (GMV), then repoint the surfaces*. Both quantities already shipped; what did
+     * not exist was the answer to the question. **Nothing on any surface used the words "lifetime
+     * value"**, so a merchant asking what a customer is worth landed on `Order Value` -- which
+     * counts cancelled, refunded and never-paid orders in full -- because that is the figure that
+     * LOOKS like a lifetime total. `ANA-008` is open against exactly that: a figure whose
+     * definition a reader cannot reach.
+     *
+     * LIFETIME VALUE IS NOT A NEW COMPUTATION, and inventing one would have been the wrong answer.
+     * It is §15's `collected` figure read over an unbounded window -- `CustomerMoneyFigures`
+     * already defaults to `MetricWindow::allTime()` -- which is §2's inclusion rule applied to one
+     * person. So this adds a SENTENCE and no arithmetic. `PHASE-05-METRIC-DEFINITIONS.md` §15.3
+     * states it, and says what it deliberately is not: no prediction, no discount rate, no churn
+     * model and no margin. Those are business choices §11 leaves to whoever is entitled to make
+     * them, and §15 has always said so.
+     *
+     * THE EXISTING SENTENCE IS KEPT WHOLE AND A SECOND IS ADDED BESIDE IT, rather than the first
+     * being rewritten. Rewriting would orphan a translation key that both locales already carry
+     * and change a string every one of the four surfaces prints, for no gain: the meaning was
+     * right, it was the NAME that was missing.
+     */
+    public static function lifetimeValueHint(): string
+    {
+        return __('Money this customer actually handed over, from the financial record. Includes payments that were later cancelled or refunded, so it is a history of collection and not a balance.')
+            . ' '
+            . __('This figure covers all time, so it is this customer\'s lifetime value: what one customer is worth is answered by the payments they settled, not by the value of the orders they placed.');
+    }
+
+    /**
      * THE LINE `Total Spend` HAS NEVER CARRIED, and the reason this whole slice exists.
      *
      * `Customer::total_spend()` sums `orders.final_price` over the customer's orders with NO
@@ -146,7 +177,19 @@ final class CustomerMoneyTiles
      */
     public static function spendHint(): string
     {
-        return __('The value of this customer\'s orders, before any payment is considered. Cancelled, refunded and unpaid orders are all counted in full, so this is not money received.');
+        /*
+         * P05-08 — THE SECOND SENTENCE IS THE HALF THAT CLOSES IT, and it is here rather than only
+         * on the collected tile for one reason: this is the figure a merchant reaches for FIRST.
+         * Naming lifetime value on the collected tile and leaving this one silent would still send
+         * anyone looking for "what is this customer worth" to an order-value total, which is the
+         * misreading the whole slice exists to stop. So this sentence names the figure that does
+         * answer the question, by the label the surfaces print for it.
+         */
+        return __('The value of this customer\'s orders, before any payment is considered. Cancelled, refunded and unpaid orders are all counted in full, so this is not money received.')
+            . ' '
+            . __('A customer\'s lifetime value is the :figure figure, which reads the financial record; this one does not.', [
+                'figure' => __('Payments collected'),
+            ]);
     }
 
     /**

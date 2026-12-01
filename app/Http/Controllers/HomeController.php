@@ -125,6 +125,41 @@ class HomeController extends Controller
             }
         } else {
             $settings = getSuperAdminAllSetting();
+
+            /*
+             * P03-C-02 — THE FRONT DOOR IS A THREE-WAY QUESTION AND THIS COULD ONLY EXPRESS TWO.
+             *
+             * The requirement is "build the official company/platform website" — the site a
+             * visitor to Store Syria actually reaches. The official site exists, at `/platform`,
+             * and the matrix records it as "an unreferenced island reachable only by typing the
+             * URL". The reason was here: the two states below are the VENDORED WorkDo landing page
+             * and a LOGIN FORM, and neither of them is the official site. Turning the landing page
+             * off did not reveal `/platform`; it sent every anonymous visitor to `/login`.
+             *
+             * So the owner's decision — should the official site be the front door? — could not be
+             * answered in the product at all. There was no value that meant "yes".
+             *
+             * THIS TAKES NO DECISION. `platform_front_door` defaults to `landing`, and absent or
+             * `landing` is byte-for-byte the behaviour above: the two branches below are untouched.
+             * Only the exact string `platform` opts in, so a typo or a stale row cannot move what
+             * every anonymous visitor sees. `PlatformFrontDoorTest` asserts both directions,
+             * including that the default is unchanged and that an unrecognised value changes
+             * nothing.
+             *
+             * IT IS DELIBERATELY INDEPENDENT OF `display_landing`. That flag answers "is the
+             * vendored landing page enabled" and also governs the login fallback; an operator who
+             * chose the official site must not have to disable something else to get it, nor have
+             * the choice silently overridden by a flag about a different page.
+             *
+             * A REDIRECT RATHER THAN RENDERING `/platform`'s VIEW HERE, so the official site keeps
+             * ONE canonical URL. Rendering it at `/` as well would put the same pages at two
+             * addresses, which is the duplicate-content problem `StorefrontSeo`'s canonical work
+             * exists to avoid.
+             */
+            if (($settings['platform_front_door'] ?? 'landing') === 'platform') {
+                return redirect()->route('platform.home');
+            }
+
             if (isset($settings['display_landing']) && $settings['display_landing'] == 'on') {
                 $this->ensureLandingPageInstalled();
 
@@ -1178,7 +1213,21 @@ class HomeController extends Controller
             $testimonials = Testimonial::where('store_id', $store->id)->where('status', 1)->get();
             $brands = ProductBrand::where('store_id', $store->id)->where('status', 1)->get();
             $categories = Category::where('store_id', $store->id)->where('status', 1)->take(8)->get();
-            $top_categories = Category::with('product_details')->where('store_id', $store->id)->where('status', 1)->take(3)->get();
+            /*
+             * GAP-356 / CUST-003 — THE HOME-PAGE CATEGORY BLOCK LISTS ONLY PUBLISHED PRODUCTS, AND
+             * ONLY THIS STORE'S. `Category::product_details()` is
+             * `hasMany(Product::class, 'category_id', 'id')` with neither predicate, and
+             * stylique's and greentic's `main_file` iterate it -- so an unpublished product was
+             * listed here with its price and an add-to-cart control.
+             *
+             * CONSTRAINED AT THE CALL SITE, NOT ON THE RELATION: a merchant's own category product
+             * COUNT (`Category::getTotalProductAttribute()`) reads the same relation and must keep
+             * counting everything. The store predicate is a second measured defect, not a
+             * precaution -- `Product` is outside `scoped_models`, so no global scope filters it.
+             */
+            $top_categories = Category::with(['product_details' => function ($query) use ($store) {
+                $query->where('status', 1)->where('store_id', $store->id);
+            }])->where('store_id', $store->id)->where('status', 1)->take(3)->get();
             $bestseller_products = Product::where('store_id', $store->id)->where('status', 1)->take(10)->get();
             $blogs = Blog::where('store_id', $store->id)->take(10)->get();
             $productQuery = Product::where('store_id', $store->id)->where('product_type', null)->where('status', 1);

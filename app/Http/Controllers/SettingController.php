@@ -511,6 +511,21 @@ $u->save();
         $display_landing = $request->has('display_landing') ? $request->display_landing : 'off';
         $post['display_landing'] = $display_landing;
 
+        /*
+         * P03-C-02 — WHAT `/` SERVES. `platform` means the official Store Syria site; anything
+         * else, including the absent case, means the existing behaviour (the vendored landing page
+         * when `display_landing` is on, otherwise the login form).
+         *
+         * THE DEFAULT IS WRITTEN EXPLICITLY FOR THE SAME REASON THE THREE SWITCHES ABOVE DO IT: an
+         * unchecked `<x-ss.switch>` posts NOTHING, so a handler that writes only what it receives
+         * can never turn a flag back off -- the row keeps its last value and the operator's second
+         * decision is silently discarded. Without this line the owner could make the official site
+         * the front door and then be unable to undo it through the product.
+         */
+        $post['platform_front_door'] = $request->has('platform_front_door')
+            ? 'platform'
+            : 'landing';
+
 
         $email_verification = $request->has('email_verification') ? $request->email_verification : 'off';
         $post['email_verification'] = $email_verification;

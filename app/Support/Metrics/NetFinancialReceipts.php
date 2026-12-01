@@ -43,6 +43,20 @@ final class NetFinancialReceipts extends Metric implements SingleFigureMetric
     /** Agreement tolerance, in the smallest unit of a DECIMAL(15,2) column. */
     public const EPSILON = 0.005;
 
+    /**
+     * THE THREE-WAY VERDICT §6 ASKS FOR, as constants so a caller compares against a name.
+     *
+     * `agrees` alone cannot carry it: a false `agrees` conflated "the ledger and the order records
+     * disagree" -- which §6 says must fail the build -- with "the two legs are denominated in
+     * different currencies and cannot be compared at all", which is neither record's fault and
+     * which §11 rule 3 forbids resolving inside a metric.
+     */
+    public const STATE_AGREES = 'agrees';
+
+    public const STATE_DIVERGES = 'diverges';
+
+    public const STATE_NOT_COMPARABLE = 'not_comparable';
+
     public function key(): string
     {
         return 'net_financial_receipts';
@@ -59,6 +73,20 @@ final class NetFinancialReceipts extends Metric implements SingleFigureMetric
         $status = $this->statusBased($scope, $window);
 
         $divergence = $this->divergence($movement, $status);
+        $state = $this->state($movement, $status, $divergence);
+
+        /*
+         * ONE CAVEAT PER STATE, AND NEITHER IS THE OTHER. A divergence is a defect in the records
+         * and §6 says it must fail the build; an incomparable pair is a currency mismatch the
+         * application creates legitimately (an order created before a currency change and settled
+         * after it), and reporting it as a ledger defect is what §6 asks to stop. The agreeing
+         * state carries neither.
+         */
+        $caveats = match ($state) {
+            self::STATE_DIVERGES => [MetricCaveat::RECONCILIATION_DIVERGENCE],
+            self::STATE_NOT_COMPARABLE => [MetricCaveat::RECONCILIATION_NOT_COMPARABLE],
+            default => [],
+        };
 
         return MetricResult::make(
             $this->key(),
@@ -68,10 +96,11 @@ final class NetFinancialReceipts extends Metric implements SingleFigureMetric
             $movement['rowCount'],
             $scope,
             $window,
-            $divergence === [] ? [] : [MetricCaveat::RECONCILIATION_DIVERGENCE],
+            $caveats,
             [
                 'computation' => 'movement',
                 'cross_check' => 'status',
+                'cross_check_state' => $state,
                 'status_based_by_currency' => $status['byCurrency'],
                 'divergence_by_currency' => $divergence,
             ],
@@ -85,21 +114,87 @@ final class NetFinancialReceipts extends Metric implements SingleFigureMetric
      * returns the DIFFERENCE per currency rather than a single boolean so that a disagreement can
      * be investigated instead of merely noticed.
      *
+     * `state` IS THE ANSWER AND `agrees` IS A PROJECTION OF IT. `agrees` is kept, true only for
+     * `STATE_AGREES`, because callers and tests read it; a caller that needs to know WHY it is
+     * false reads `state` and `currencies`.
+     *
      * @return array{movement: array<string,float>, status: array<string,float>,
-     *               divergence: array<string,float>, agrees: bool}
+     *               divergence: array<string,float>, agrees: bool, comparable: bool,
+     *               state: string, currencies: array{movement: list<string>, status: list<string>}}
      */
     public function reconcile(MetricScope $scope, MetricWindow $window): array
     {
         $movement = $this->movementBased($scope, $window);
         $status = $this->statusBased($scope, $window);
         $divergence = $this->divergence($movement, $status);
+        $state = $this->state($movement, $status, $divergence);
 
         return [
             'movement' => $movement['byCurrency'],
             'status' => $status['byCurrency'],
             'divergence' => $divergence,
-            'agrees' => $divergence === [],
+            'agrees' => $state === self::STATE_AGREES,
+            'comparable' => $state !== self::STATE_NOT_COMPARABLE,
+            'state' => $state,
+            'currencies' => [
+                'movement' => $this->denominations($movement['byCurrency']),
+                'status' => $this->denominations($status['byCurrency']),
+            ],
         ];
+    }
+
+    /**
+     * WHICH OF THE THREE STATES THIS PAIR IS IN. §6, P05-03(e).
+     *
+     * The order of the tests is the whole rule: comparability is decided FIRST, because a
+     * per-currency difference between a USD leg and a EUR leg is arithmetic performed on two
+     * scales and means nothing — reporting it as a divergence is what labelled a legitimate
+     * currency mismatch a ledger defect.
+     *
+     * @param  array{byCurrency: array<string,float>, rowCount: int}  $movement
+     * @param  array{byCurrency: array<string,float>, rowCount: int}  $status
+     * @param  array<string, float>  $divergence
+     */
+    private function state(array $movement, array $status, array $divergence): string
+    {
+        if ($this->denominations($movement['byCurrency']) !== $this->denominations($status['byCurrency'])) {
+            return self::STATE_NOT_COMPARABLE;
+        }
+
+        return $divergence === [] ? self::STATE_AGREES : self::STATE_DIVERGES;
+    }
+
+    /**
+     * The currencies a leg really holds money in, sorted so two legs compare as sets.
+     *
+     * A BUCKET THAT NETS TO ZERO IS NOT A DENOMINATION. A credit and an equal debit in another
+     * currency leave a key carrying no money, and treating it as a second denomination would
+     * report a store as incomparable over a bucket that says nothing — the over-disclosure that
+     * trains a reader to ignore the label, which `channels()`'s row cap records being corrected for
+     * the same reason. The tolerance is `EPSILON`, the same one the divergence uses, so "zero" means
+     * one thing in this class.
+     *
+     * The keys are already normalised by `sumByCurrency()` (§11 rule 3: `usd`, `USD` and ` USD `
+     * are one currency), so a letter-case difference cannot make two legs incomparable — which
+     * `test_letter_case_is_not_an_incomparable_currency` holds, because that was a measured defect
+     * on the divergence side (P5-R9 / FIN-SYM-3) and would otherwise have come back here.
+     *
+     * @param  array<string, float>  $byCurrency
+     * @return list<string>
+     */
+    private function denominations(array $byCurrency): array
+    {
+        $currencies = [];
+
+        foreach ($byCurrency as $currency => $amount) {
+            if (abs((float) $amount) > self::EPSILON) {
+                $currencies[] = (string) $currency;
+            }
+        }
+
+        sort($currencies);
+
+        return $currencies;
     }
 
     /**

@@ -45,7 +45,30 @@ class OrderRefundController extends Controller
             return false;
         }
 
-        if ($user->type === \App\Policies\UserPolicy::PLATFORM_ADMIN) {
+        /*
+         * THE AUTHORIZATION REVIEW OF `wk/money`, FIX 2 (2026-11-30) -- A RAW `===` ON
+         * `users.type` LOCKED THE OPERATOR OUT OF ALL SIX REFUND DOORS.
+         *
+         * This read `$user->type === UserPolicy::PLATFORM_ADMIN`. `UserPolicy::isOperator()`
+         * normalises with `strtolower(rtrim($type, ' '))` -- rtrim of SPACE only, matching MySQL's
+         * PAD SPACE -- and `StoreScope::isSuperAdmin()` with `strtolower(trim())`. `UserPolicy`'s
+         * own note records the trap and three sibling methods corrected for it: MySQL's
+         * `utf8mb4_unicode_ci` treats `'Super Admin'` and `'super admin '` as EQUAL to that
+         * literal while PHP's `===` does not.
+         *
+         * THE FAILURE DIRECTION IS REFUSAL, NOT ADMISSION, and that is the whole finding. An
+         * operator row spelled `'Super Admin'` failed this literal, then failed
+         * `isAbleTo('Manage Order Refund Request')` -- Laratrust's `permissions_as_gates` is false
+         * and there is NO super-admin bypass -- and was refused `index()`, `show()` and all five
+         * mutators. Meanwhile `StoreScope` DOES recognise that row and gives it unscoped reads. So
+         * the operator could see every store's refunds and action none of them: exactly P4-F089,
+         * which this method was written to fix, surviving in the spelling.
+         *
+         * A LOOSENING, AND ONLY FOR THE OPERATOR. It admits a row the database already treats as
+         * the platform admin and nobody else; the permission limb is untouched. THE ORDERING IS
+         * UNCHANGED and must stay operator-first, because `isAbleTo()` alone refuses the operator.
+         */
+        if (\App\Policies\UserPolicy::isOperator($user)) {
             return true;
         }
 
@@ -397,6 +420,45 @@ class OrderRefundController extends Controller
      */
     public function show($id)
     {
+        /*
+         * THE AUTHORIZATION REVIEW OF `wk/money`, FIX 1 (2026-11-30) -- THIS METHOD HAD NO
+         * PERMISSION CHECK, AND `J39` PUT THE PAYOUT FIGURES INTO IT.
+         *
+         * `canManageRefunds()` guards `index()` and all five mutators -- `updateRefundStatus()`,
+         * `CancelRefundStatus()`, `RefundStock()`, `updateFinalPrice()`, `RefundAmonut()` -- and
+         * did not guard this one. The asymmetry is PRE-EXISTING (the review confirmed it on the
+         * integration base too) and the docblock above `index()` describes it, so this is not a
+         * defect `J39` introduced. What `J39` DID introduce is what the gap discloses: the
+         * refund-entitlement breakdown below -- returned goods, shipping charged, tax paid, the
+         * most that can be refunded, and the nil-cause flags -- is the merchant's payout, and it
+         * was readable by a principal refused every door that could act on it.
+         *
+         * THE EXPOSURE IS WITHIN-TENANT, which is why it is LOW and not a blocker: the ownership
+         * predicate lives in `OrderDocumentAccessGuard::TARGETS` and already refuses another
+         * store's order with `abort(403)`. The principal this admits and this check now refuses is
+         * staff of THIS store holding `Manage Order` but not `Manage Order Refund Request`.
+         *
+         * THE SHARED PREDICATE, NOT A COPY OF ITS LIMBS -- the same reason `index()`'s own note
+         * gives: a second copy is a second thing to drift, and this family has already produced a
+         * gate that refused the store's own owner (P4-F089). It is therefore operator-first by
+         * construction, which matters because there is no super-admin bypass in this application.
+         *
+         * BEFORE THE `try`, DELIBERATELY. Inside it, a future edit that raised rather than
+         * returned would be swallowed by the catch-all below and the refusal would reach the
+         * merchant as *"Something Went wrong."* -- a refusal that cannot be told from a bug.
+         *
+         * NOTHING WIDER THAN `index()`. This grants nobody anything; it refuses a reader. The
+         * ownership and tenancy of the route are untouched, and the method's own cross-tenant
+         * posture is unchanged (see the note on `Order::order_detail()` below).
+         * `RefundSettlementCarriesTheTaxTest::test_the_refund_screen_refuses_a_principal_without_the_refund_permission`
+         * drives it over the REAL route -- a direct handler call cannot see this check, and the
+         * case's positive control is what makes the refusal attributable to the permission rather
+         * than to the guard.
+         */
+        if (! $this->canManageRefunds()) {
+            return redirect()->back()->with('error', __('Permission denied.'));
+        }
+
         try {
             $id = Crypt::decrypt($id);
             $order = Order::order_detail($id);
@@ -484,13 +546,79 @@ class OrderRefundController extends Controller
             $store = Store::find(getCurrentStore());
             $RefundStatus = OrderRefundSetting::where('store_id',$store->id)
                     ->pluck('is_active', 'name')->toArray();
+
+            /*
+             * J39-a -- WHAT THE MERCHANT IS ABOUT TO PAY OUT, AND WHERE EACH PART OF IT COMES FROM.
+             *
+             * The owner's ruling of 2026-11-30 requires a full refund to INCLUDE the recorded tax,
+             * server-side. The server does that in `RefundAmonut()`; this is the other half of the
+             * requirement -- *"the merchant must be able to see what they are paying out"* -- and
+             * before it this screen named the tax nowhere at all.
+             *
+             * THE SAME METHOD THAT BOUNDS THE PAYOUT, so the screen cannot disagree with the
+             * settlement: one source of truth, read twice. Nothing computed here is posted back;
+             * the refund button still posts the cell it always posted, and the server completes it.
+             *
+             * `$orderModel` is the store-scoped lookup already made above for the inspection
+             * column, so this adds no second order read. It can be null (a cross-tenant or missing
+             * id, which that lookup fails SOFT on), and the view simply omits the block then --
+             * the same posture as the inspection column beside it.
+             */
+            $refundEntitlement = null;
+
+            if ($orderModel !== null) {
+                $entitlement = app(\App\Services\RefundIntegrityService::class)
+                    ->refundEntitlementLimit($orderModel, __METHOD__);
+
+                /*
+                 * `$store->id` AND NOT `$store`, which the first form of this block got wrong and
+                 * which no assertion could have caught. `currency_format_with_sym()`'s second
+                 * parameter is a store ID: it reaches `Setting::where('store_id', $x)`, and an
+                 * Eloquent model binds there as its own JSON through `Model::__toString()` -- so
+                 * the lookup matched no row, threw nothing, and the breakdown rendered with the
+                 * DEFAULT symbol and separators instead of the store's. A test asserting that
+                 * "540.00" appears passes either way.
+                 */
+                $refundEntitlement = [
+                    'goods' => currency_format_with_sym($entitlement['goods'], $store->id),
+                    'shipping' => currency_format_with_sym($entitlement['shipping'], $store->id),
+                    'tax' => currency_format_with_sym($entitlement['tax'], $store->id),
+                    'limit' => currency_format_with_sym($entitlement['limit'], $store->id),
+                    /*
+                     * THE SENTENCE THE SCREEN SHOWS ASKS THE SAME QUESTION THE PAYOUT ASKS, and
+                     * `F1` of the second independent financial review is that the question was the
+                     * wrong one in BOTH places. `includes_tax` read
+                     * `! $entitlement['paid_ceiling_applied']`, so on every couponed order the
+                     * screen also told the merchant no tax would be added -- which was true, and
+                     * was the defect. The flags below are the shape the payout now reads, so the
+                     * two still cannot disagree.
+                     */
+                    'includes_tax' => $entitlement['tax'] > 0
+                        && $entitlement['whole_order_returned']
+                        && $entitlement['charge_shape'] === \App\Services\RefundIntegrityService::CHARGE_TAX_ON_TOP,
+                    'tax_inside_the_lines' => $entitlement['tax'] > 0
+                        && $entitlement['whole_order_returned']
+                        && $entitlement['charge_shape'] === \App\Services\RefundIntegrityService::CHARGE_TAX_INSIDE_THE_LINES,
+                    'tax_not_decomposable' => $entitlement['tax'] > 0
+                        && $entitlement['whole_order_returned']
+                        && $entitlement['charge_shape'] === \App\Services\RefundIntegrityService::CHARGE_NOT_DECOMPOSABLE,
+                    'bounded_by_what_was_paid' => (bool) $entitlement['paid_ceiling_applied'],
+                    'nothing_paid' => $entitlement['basis'] === \App\Services\RefundIntegrityService::BASIS_NOTHING_PAID,
+                    /* `F3`: a DIFFERENT nil cause with a different remedy -- record the order's
+                       total, not its payment -- so it gets its own sentence rather than the one
+                       above, which would send the merchant to fix the wrong thing. */
+                    'no_recorded_amount' => $entitlement['basis'] === \App\Services\RefundIntegrityService::BASIS_NO_RECORDED_AMOUNT,
+                ];
+            }
+
             return view('order.refund_details', compact(
                 'order',
                 'refund_requests',
                 'RefundStatus',
                 'plan',
                 'productRefundData',
-                'returnVerdicts'
+                'returnVerdicts',
+                'refundEntitlement'
             ));
         } catch (\Throwable $th) {
             return redirect()->back()->with('error', __('Something Went wrong.'));
@@ -1635,6 +1763,20 @@ class OrderRefundController extends Controller
          *
          * OWNER DECISION, 2026-11-29, verbatim: **"Goods plus shipping."**
          *
+         * EXTENDED BY THE OWNER ON 2026-11-30, verbatim: **"A full refund must include the
+         * applicable tax actually paid by the customer, in addition to the refundable goods and
+         * shipping amounts. Use the original recorded order amounts, not current tax settings. …
+         * Never refund more than the eligible amount actually paid."** So a whole-order return's
+         * ceiling is now goods + shipping + `orders.tax_price`, bounded by the total the order
+         * records as charged. MEASURED on the 540.00 fixture: a full return went from **520.00** to
+         * **540.00**, and the 20.00 of tax the customer handed over can come back.
+         *
+         * NOTHING IN THIS METHOD COMPUTES A TAX. The arm is `refundEntitlementLimit()`'s, it reads
+         * one column the return workflow does not write, and the only change HERE is one more arm
+         * in the capped-message `match` below -- because "reduced to the value of the returned
+         * goods plus the shipping charged" became a FALSE sentence for a taxed order, which is the
+         * GAP-316 failure mode one branch down.
+         *
          * WHAT STOOD HERE PASSED `$order->final_price` AS THE LIMIT, so the ceiling on a refund was
          * the ORDER'S OWN TOTAL however little had come back. MEASURED: a one-unit return worth
          * 100.00 on a 540.00 order admitted a **540.00** refund -- and because 540.00 WAS the
@@ -1654,9 +1796,34 @@ class OrderRefundController extends Controller
          */
         $entitlement = $refundIntegrity->refundEntitlementLimit($order, __METHOD__);
 
-        $capped = $refundIntegrity->cappedRefundAmount(
+        /*
+         * J39-a -- THE FIGURE CARRIES THE TAX, AND THE SERVER IS WHAT PUTS IT THERE.
+         * =========================================================================================
+         *
+         * OWNER DECISION, 2026-11-30 (batch five), verbatim: **"Complete it: the figure must carry
+         * the tax"**, server-side, *"rather than relying on a client to send it."*
+         *
+         * WHAT THIS REPLACES, AND WHY IT HAD TO BE REPLACED. This method took the posted figure,
+         * capped it at the ceiling and stored it. The tax ruling of the same day had raised the
+         * CEILING from 520.00 to 540.00 -- and changed nothing about what any client sends, so the
+         * requirement (a full refund MUST INCLUDE the tax actually paid) was not met. Measured end
+         * to end on the canonical 540.00 order with the shipping box ticked: the screen posts
+         * **$520.00**, this handler stored **520.00**, `capped` came back false, and the 20.00 of
+         * tax did not come back. `refund_details.blade.php` HAD ZERO occurrences of `tax` (it now
+         * renders the breakdown this change added, which is the other half of the ruling) and has
+         * ZERO editable `refund_amount` inputs to this day -- it posts the TEXT of a rendered cell
+         * -- so no merchant could have caused the tax to be refunded, deliberately or otherwise.
+         *
+         * NOTHING IN THIS METHOD COMPUTES A TAX, exactly as before. The arithmetic is
+         * {@see \App\Services\RefundIntegrityService::settlementAmount()}, which still calls
+         * `cappedRefundAmount()` for the capping, the sign refusal and the `capped` flag, and adds
+         * the ceiling's own tax term to a POSITIVE request for a WHOLE-order return. A refused
+         * request stays refused, a partial return acquires nothing, and the sum is bounded by the
+         * ceiling -- which is bounded by what was actually paid.
+         */
+        $capped = $refundIntegrity->settlementAmount(
             $request->refund_amount,
-            $entitlement['limit'],
+            $entitlement,
             __METHOD__
         );
 
@@ -1695,11 +1862,20 @@ class OrderRefundController extends Controller
              * NOTHING ELSE CHANGES: same refusal, same 422, no money moves, and the cap itself is
              * untouched (`RefundIntegrityTest` owns that). Only the sentence differs.
              *
-             * TRANSLATION, STATED RATHER THAN ASSUMED: both sentences go through `refundDenied()`,
-             * which wraps in `__()`, and neither has an `ar.json` entry -- exactly like the message
-             * they sit beside, which has none either (nor does 'Refund request not found.'). So this
-             * is no worse than the branch it joins, and it is NOT done: Arabic copy for a
-             * merchant-facing financial refusal is a content decision and is not invented here.
+             * TRANSLATION -- AND IT IS NOW DONE, WHICH THIS PARAGRAPH USED TO ARGUE AGAINST.
+             * It said both sentences go through `refundDenied()` (which wraps in `__()`), that
+             * neither had an `ar.json` entry, and that *"Arabic copy for a merchant-facing
+             * financial refusal is a content decision and is not invented here."* That posture
+             * stopped being the project's: the `J39`-b refusal beside them and all SIX cap-basis
+             * hints below were translated, leaving exactly three sentences on this branch
+             * rendering ENGLISH on an Arabic merchant's screen -- and no ratchet could see it,
+             * because the Arabic ratchet compares `en.json` with `ar.json` and these three were in
+             * NEITHER. Translating an existing English sentence is not inventing a financial
+             * statement; it is making one an Arabic merchant can read, which CLAUDE.md requires in
+             * both directions. All three are now in both files.
+             * ('Refund request not found.' is untouched: it is a generic not-found message shared
+             * with three other doors, not a financial sentence, and changing it is that shape's
+             * decision rather than this branch's.)
              */
             if ($capped['limit'] <= 0) {
                 /*
@@ -1710,7 +1886,41 @@ class OrderRefundController extends Controller
                  * merchant told "this order's total is not a positive amount" about a 540.00 order
                  * would be given the same confidently wrong answer GAP-316 was raised to remove.
                  */
-                if ($entitlement['basis'] !== \App\Services\RefundIntegrityService::BASIS_ORDER_TOTAL) {
+                /*
+                 * J39-b ADDS A FOURTH CAUSE, AND IT IS FIRST BECAUSE IT IS THE ONE THE OTHER THREE
+                 * SENTENCES ARE MOST CONFIDENTLY WRONG ABOUT. The ceiling is now bounded by
+                 * `store_order_financials.paid_amount`, so a 540.00 order whose goods ALL came back
+                 * can have a nil ceiling for a reason that has nothing to do with the goods or with
+                 * the order's total: nothing was ever collected on it (a delivered, Unpaid, cod
+                 * order -- the measured gap this bound closes). Telling that merchant "this refund
+                 * request records no returned goods with any value" is GAP-316 exactly: they try a
+                 * smaller figure and are refused identically, and the sentence names the only thing
+                 * they cannot change while withholding the only thing they can.
+                 */
+                if ($entitlement['basis'] === \App\Services\RefundIntegrityService::BASIS_NOTHING_PAID) {
+                    return $this->refundDenied(
+                        'Nothing has been recorded as paid on this order, so there is nothing to refund. Record the payment against the order first.',
+                        422
+                    );
+                }
+
+                /*
+                 * `F3` ADDS A FIFTH CAUSE AND DELIBERATELY DOES NOT ADD A FIFTH SENTENCE.
+                 *
+                 * `BASIS_NO_RECORDED_AMOUNT` means the platform holds no figure to bound the
+                 * refund by: the ledger states a payment and records no amount, and the order
+                 * records no total either. The cause the merchant can act on is the ORDER'S
+                 * TOTAL -- and the two sentences below already say exactly that, correctly, and
+                 * already separate "recorded as zero" from "not recorded at all". So this basis
+                 * joins the arm whose sentences are true for it rather than growing a sixth
+                 * string: one more way to say the same thing is one more thing to translate and
+                 * one more thing to drift. Telling this merchant "this refund request records no
+                 * returned goods with any value" would be GAP-316 exactly -- every unit came back.
+                 */
+                if (! in_array($entitlement['basis'], [
+                    \App\Services\RefundIntegrityService::BASIS_ORDER_TOTAL,
+                    \App\Services\RefundIntegrityService::BASIS_NO_RECORDED_AMOUNT,
+                ], true)) {
                     return $this->refundDenied(
                         'This refund request records no returned goods with any value, so there is nothing to refund against it.',
                         422
@@ -1727,8 +1937,38 @@ class OrderRefundController extends Controller
                 );
             }
 
+            /*
+             * `F7` OF THE SECOND INDEPENDENT FINANCIAL REVIEW, 2026-11-30 -- THE CLAUSE NAMED THE
+             * ORDER TOTAL AS THE BOUND, AND `J39` STOPPED THE ORDER TOTAL BEING THE BOUND.
+             *
+             * This read *"... no greater than the order total."* That was accurate when it was
+             * written: `RefundAmonut()` passed `$order->final_price` as the ceiling. `J39`
+             * replaced it with the value of the returned LINES, plus shipping and tax when the
+             * whole order comes back, bounded by what `store_order_financials` records as paid --
+             * so on every PARTIAL return the sentence quoted a figure that is not the limit.
+             * MEASURED: one unit of three back, worth 100.00, on an order recorded at 320.00; the
+             * ceiling is 100.00 and the merchant was told their amount had to be no greater than
+             * 320.00. That is GAP-316 -- the defect this whole branch was rewritten for -- one
+             * sentence further down, and the review listed it as the "stale, wrong, untranslated
+             * refusal on a live path".
+             *
+             * THE CAUSE IT NAMES IS UNCHANGED, which is the point: the amount really was not a
+             * positive number (`toAmount()` collapses a signed, empty or non-numeric request to
+             * 0.00 and this branch is where that lands), and `RefundRefusalNamesTheCauseTest`'s
+             * two existing controls still assert exactly that wording. Only the clause describing
+             * the BOUND moves, and it now points at the figure the screen already renders from
+             * `$refundEntitlement['limit']` rather than at a column that is no longer the limit.
+             *
+             * NO FIGURE IS INTERPOLATED, deliberately. Printing the ceiling here would put a money
+             * amount in a refusal string, which needs `currency_format_with_sym()` and a store id
+             * on a path that has neither in hand, and would make the sentence untranslatable as
+             * one key. The screen shows the figure; this says which figure it is.
+             *
+             * AND IT IS TRANSLATED. The old string had no entry in either language file -- the
+             * other half of the review's "untranslated" -- and the replacement has one in both.
+             */
             return $this->refundDenied(
-                'A refund amount must be a positive number no greater than the order total.',
+                'A refund amount must be a positive number, and no greater than the refundable amount shown for this order.',
                 422
             );
         }
@@ -1759,7 +1999,7 @@ class OrderRefundController extends Controller
         // separate saves: a failure between them left shipping zeroed on the
         // order with no refund recorded against it.
         try {
-            \DB::transaction(function () use ($order, $order_refund, $request, $amount, $targetStatus) {
+            \DB::transaction(function () use ($order, $order_refund, $request, $amount, $targetStatus, $entitlement) {
                 if ($request->isTrendingChecked == 'true') {
                     // Behaviour PRESERVED, and reported: this zeroes the order's
                     // delivery_price on a client-supplied flag and does NOT
@@ -1819,7 +2059,53 @@ class OrderRefundController extends Controller
                             }
                         }
 
-                        $grandTotal = ($lineTotal + (float) $order->delivery_price + (float) $order->tax_price)
+                        /*
+                         * J39-c -- A FULLY REFUNDED ORDER NO LONGER KEEPS ITS TAX IN ITS TOTAL.
+                         * =============================================================================
+                         *
+                         * OWNER DECISION, 2026-11-30 (batch five), verbatim: **"Drop tax from the
+                         * recomputation on a full refund."**
+                         *
+                         * MEASURED BEFORE THIS LINE: the platform paid out 540.00 and left
+                         * `orders.final_price` at **40.00** -- exactly delivery + tax -- because
+                         * this sum added `tax_price` back after every line had been emptied. The
+                         * tax half of that residual DOUBLED with the tax ruling, because the
+                         * platform now pays the tax out and still recorded it as revenue.
+                         *
+                         * `orders.final_price` IS READ AS REVENUE, which is why this is not
+                         * cosmetic. Found by reading the tree rather than assumed:
+                         * `Support\Metrics\GrossMerchandiseValue` (`SUM(orders.final_price)`),
+                         * `Support\Metrics\PlatformAnalyticsFigures` (the same sum across every
+                         * store), `Support\Metrics\Metric`'s money-column map,
+                         * `Support\Metrics\CustomerLedgerMoney`, `Support\TopSellersByRevenue`,
+                         * `Customer::total_spend()`, `ActivityLog::totalspend()`,
+                         * `CustomerDataTable`, `OrderDataTable`, `OrderExport`,
+                         * `CodCollectionService` (the cash a driver is owed) and `ReportController`.
+                         * Every one of them was counting the tax of an order the platform had
+                         * refunded in full.
+                         *
+                         * THE SHIPPING HALF OF THE SAME RESIDUAL STAYS, by the decision's own
+                         * wording, so a fully refunded order's total is its delivery charge minus
+                         * its coupon. Widening this to the shipping would be engineering writing a
+                         * money rule, which is the boundary J39 exists on;
+                         * `RefundSettlementCarriesTheTaxTest::test_the_shipping_half_of_the_residual_is_left_exactly_as_it_was`
+                         * asserts it stays rather than leaving it to be noticed.
+                         *
+                         * SCOPED BY THE CEILING'S OWN PREDICATE. `whole_order_returned` is read
+                         * from `$entitlement` -- the same fact the shipping and tax arms of the
+                         * ceiling ride on -- so a PARTIAL refund still recomputes WITH the tax,
+                         * which is correct: the customer keeps taxed goods.
+                         *
+                         * THE RECORDED TAX COLUMN IS NOT TOUCHED. P1-INV-15 (C) stopped
+                         * `product_return()` zeroing `orders.tax_price`, and the refund ceiling
+                         * READS that column as the original recorded amount. Dropping the tax from
+                         * the TOTAL must never become zeroing the tax itself.
+                         */
+                        $taxInTheTotal = ($entitlement['whole_order_returned'] ?? false)
+                            ? 0.0
+                            : (float) $order->tax_price;
+
+                        $grandTotal = ($lineTotal + (float) $order->delivery_price + $taxInTheTotal)
                             - (float) $order->coupon_price;
 
                         $order->product_price = $lineTotal;
@@ -1926,6 +2212,34 @@ class OrderRefundController extends Controller
                alone. `limit` without `basis` cannot be told apart from an order total. */
             'cap_basis' => (string) $entitlement['basis'],
             'cap_limit' => (float) $entitlement['limit'],
+            /* J39-a: the SERVER moved the figure, so the row has to say by how much -- otherwise a
+               payout 20.00 larger than the request cannot be told from a merchant who typed the
+               larger number. J39-b: and WHICH bound applied, because `paid_amount` and the
+               historical `final_price` fallback are different amounts of evidence that any money
+               arrived at all. */
+            'tax_added' => (float) ($capped['tax_added'] ?? 0),
+            /*
+             * CONDITION 2 OF THE THIRD INDEPENDENT FINANCIAL REVIEW -- `tax_added = 0` MEANT TWO
+             * OPPOSITE THINGS AND THE ROW COULD NOT SAY WHICH.
+             *
+             * A whole-order return whose tax is WITHHELD (`tax_already_inside_the_lines`, or
+             * `charge_does_not_decompose`) records `tax_added = 0`. So does an order with no tax
+             * at all. From `audit_logs` alone -- the durable financial record -- a deliberate
+             * withholding and a zero-rated order were byte-identical, and the only statement of
+             * which was an `info`/`warning` line that `F12` establishes the observability census
+             * cannot see (`SecurityLogInventoryTest::LEVELS` is `['critical', 'warning']`).
+             *
+             * One existing key, no behaviour and no figure changed:
+             * `RefundIntegrityService::refundEntitlementLimit()` always populates `charge_shape`
+             * (`RefundTaxEntitlementTest::test_every_entitlement_says_how_the_tax_was_charged`), so
+             * this records a fact already established rather than deriving a new one here. Pinned
+             * in BOTH directions, and on the two shapes DISAGREEING, by
+             * `RefundSettlementCarriesTheTaxTest::test_the_settled_audit_row_says_how_the_tax_was_charged`
+             * -- a constant in this slot would satisfy either half alone.
+             */
+            'charge_shape' => (string) ($entitlement['charge_shape'] ?? ''),
+            'cap_bound' => (string) ($entitlement['bound'] ?? ''),
+            'bound_amount' => (float) ($entitlement['bound_amount'] ?? 0),
             'shipping_zeroed' => $request->isTrendingChecked == 'true',
         ], $currentStatus);
 
@@ -1938,6 +2252,18 @@ class OrderRefundController extends Controller
             : __('Refund approved. No gateway refund was issued, so the money has not been returned yet.');
 
         /*
+         * J39-a -- A PAYOUT THAT GREW SERVER-SIDE MUST SAY SO.
+         *
+         * The merchant posted one figure and a larger one left the business. Silently storing a
+         * CAPPED figure was the defect J39 fixed; silently storing a COMPLETED one is the same
+         * defect with the sign reversed, and this is the merchant's only report of it on this
+         * screen besides the breakdown the screen now renders.
+         */
+        if (($capped['tax_added'] ?? 0) > 0) {
+            $message .= ' ' . __('The tax recorded on this order was added, so a full refund returns the tax the customer paid.');
+        }
+
+        /*
          * J39 -- THE CAP REPORTS WHAT IT WAS REDUCED **TO**.
          *
          * One sentence said "reduced to the order total" whatever the ceiling was. Under the
@@ -1945,13 +2271,38 @@ class OrderRefundController extends Controller
          * is now the ordinary case -- and a merchant who is told the wrong ceiling tries a figure
          * that is refused again, which is exactly the GAP-316 failure mode one branch above.
          *
-         * TRANSLATION, stated rather than assumed: all three go through `__()` and none has an
-         * `ar.json` entry, exactly like the sentence they replace, which had none either. Arabic
-         * copy for a merchant-facing financial message is a content decision and is not invented
-         * here.
+         * TRANSLATION -- AND THIS CLAIM WAS STALE, WHICH IS WHY IT NOW NAMES WHAT HOLDS IT.
+         * It said *"all FIVE arms go through `__()` and NONE has an `ar.json` entry -- measured by
+         * grep over `resources/lang/ar.json` on 2026-11-30"*, and by then it was FALSE: the tax
+         * ruling's own commit had added Arabic for these sentences. Re-measured: all five arms go
+         * through `__()`, they produce SIX sentences (the paid-bound arm branches in two), and
+         * **every one of the six has an entry in both `ar.json` and `en.json`.** A comment is not
+         * a measurement -- the symmetry is held by
+         * `TranslationFileIntegrityTest::test_arabic_declares_no_key_english_has_dropped` and
+         * `ArabicInventoryRatchetTest`, and the count of ARMS is the one a reader can see below.
+         * (This also said "all three" before the tax ruling added two arms. Twice wrong in the
+         * same comment is the argument for naming the ratchet instead of the grep.)
          */
         if ($capped['capped']) {
             $message .= ' ' . __(match ($entitlement['basis']) {
+                /* The owner's tax ruling of 2026-11-30 adds the first two arms. Both are new
+                   FACTS about the ceiling, not decorations on the old sentence: "the returned
+                   goods plus the shipping charged" is now false for a whole-order return of a
+                   taxed order, and "the order total" is false for one the recorded charge bound. */
+                \App\Services\RefundIntegrityService::BASIS_GOODS_SHIPPING_AND_TAX
+                    => 'The amount was reduced to the value of the returned goods, the shipping charged and the tax paid.',
+                /*
+                 * J39-b SPLITS THIS ARM IN TWO, because the bound is no longer always the order's
+                 * total: it is `store_order_financials.paid_amount` when a ledger row exists, and
+                 * the order's recorded total only for the historical shapes with no such row. One
+                 * sentence covering both would be false for whichever the merchant actually hit,
+                 * which is the GAP-316 failure mode this `match` exists to avoid. The original
+                 * sentence is KEPT for the fallback it is still true for rather than replaced.
+                 */
+                \App\Services\RefundIntegrityService::BASIS_AMOUNT_PAID
+                    => ($entitlement['bound'] ?? '') === \App\Services\RefundIntegrityService::BOUND_PAID_AMOUNT
+                        ? 'The amount was reduced to what this order records as paid, which is the most that can be refunded.'
+                        : 'The amount was reduced to the total recorded for this order, which is the most that can be refunded.',
                 \App\Services\RefundIntegrityService::BASIS_GOODS_AND_SHIPPING
                     => 'The amount was reduced to the value of the returned goods plus the shipping charged.',
                 \App\Services\RefundIntegrityService::BASIS_GOODS

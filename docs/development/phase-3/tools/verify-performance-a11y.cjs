@@ -34,8 +34,17 @@ const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
 
-const B = 'http://127.0.0.1:8899';
-const AXE = path.join(process.cwd(), 'node_modules/axe-core/axe.min.js');
+/*
+ * THE PORT IS AN ENV KNOB AND THAT IS NOT A STYLE PREFERENCE. This was a hard-coded 8899 and
+ * parallel worktrees share a host: a lane measured 8899 and got ANOTHER worktree's dev server, so
+ * every figure it produced described a different checkout of this repository. Set `SS_SF_BASE` (or
+ * `SS_P3_PORT`) to a port nothing else on the box is using, and the run prints the base it used.
+ */
+const B = process.env.SS_SF_BASE
+    || `http://127.0.0.1:${process.env.SS_P3_PORT || '8899'}`;
+/* `SS_AXE_PATH` overrides this, so a worktree with axe installed elsewhere can run the sweep. */
+const AXE = process.env.SS_AXE_PATH
+    || path.join(process.cwd(), 'node_modules/axe-core/axe.min.js');
 
 const STORES = [
   ['damascus-textiles', 'stylique'],
@@ -45,6 +54,40 @@ const STORES = [
   ['p3fixt-no-theme', 'stylique (fallback)'],
 ];
 const ROUTES = ['/home', '/product-list', '/cart', '/login'];
+
+/*
+ * `P03-A-03`'s TWO MISSING SURFACES. The matrix row records this set as *"routes | 4 -- /home,
+ * /product-list, /cart, /login"* and names the omission: *"Product detail and checkout -- the two
+ * highest-value shopper surfaces -- were never captured, never contrast-checked, never axe-scanned
+ * and never UX-validated in Phase 03."*
+ *
+ * `/checkout` is a fixed path. `/product/{slug}` is NOT: it needs a per-store product slug, which
+ * is the reason given for the omission in `PHASE-03-M1-THREE-THEME-BASELINE.md` §5.4. It is
+ * DISCOVERED per store from that store's own home page rather than hard-coded, because a
+ * hard-coded fixture slug is a line citation by another name -- it goes stale the moment the
+ * fixture's catalogue changes, and it would silently measure a 302 as a page. A store whose
+ * catalogue yields no product link is REPORTED as such and its product row is skipped; it is not
+ * counted as a clean pass.
+ */
+const CHECKOUT_ROUTE = '/checkout';
+
+async function discoverProductRoute(page, base, slug) {
+    const res = await page.goto(`${base}/${slug}/home`, { waitUntil: 'domcontentloaded' })
+        .catch(() => null);
+
+    if (!res || res.status() >= 400) return null;
+
+    const href = await page.evaluate(() => {
+        const a = document.querySelector('a[href*="/product/"]');
+        return a ? a.getAttribute('href') : null;
+    }).catch(() => null);
+
+    if (!href) return null;
+
+    const m = String(href).match(/\/product\/([^/?#]+)/);
+
+    return m ? `/product/${m[1]}` : null;
+}
 const LOCALES = ['en', 'ar'];
 const APPEARANCES = ['light', 'dark'];
 
@@ -73,6 +116,10 @@ const VITALS_INIT = () => {
 (async () => {
   const browser = await chromium.launch();
   const rows = [];
+  /* A store whose catalogue yielded no product link: reported, never a silent clean pass. */
+  const noProductRoute = [];
+
+  console.log(`  base: ${B}`);
 
   for (const [slug, theme] of STORES) {
     for (const appearance of APPEARANCES) {
@@ -90,7 +137,16 @@ const VITALS_INIT = () => {
         if (key) await page.evaluate(([k, v]) => { try { localStorage.setItem(k, v); } catch (e) {} }, [key, appearance]);
         await page.goto(`${B}/change-language-store/${locale}`, { waitUntil: 'domcontentloaded' }).catch(() => {});
 
-        for (const route of ROUTES) {
+        /* `P03-A-03`: product detail and checkout, product discovered per store. */
+        const productRoute = await discoverProductRoute(page, B, slug);
+
+        if (!productRoute) {
+          noProductRoute.push(`${theme}/${locale}/${appearance}`);
+        }
+
+        const routes = ROUTES.concat(productRoute ? [productRoute] : [], [CHECKOUT_ROUTE]);
+
+        for (const route of routes) {
           await page.goto(`${B}/${slug}${route}`, { waitUntil: 'load' }).catch(() => {});
           // Let late images and the runtime Tailwind build settle, or LCP reads early and CLS low.
           await page.waitForTimeout(1500);
@@ -148,6 +204,15 @@ const VITALS_INIT = () => {
   const num = (a) => a.filter((x) => typeof x === 'number' && !Number.isNaN(x));
   const p75 = (a) => { const s = num(a).sort((x, y) => x - y); return s.length ? s[Math.floor(s.length * 0.75)] : null; };
   const max = (a) => { const s = num(a); return s.length ? Math.max(...s) : null; };
+
+  /* PRINTED EVEN WHEN EMPTY, for the same reason as in verify-a11y-matrix.cjs. */
+  if (noProductRoute.length) {
+    console.log(`  !! ${noProductRoute.length} combination(s) yielded NO product link from /home, `
+      + 'so product detail was NOT measured for them (a gap in this run, not a pass):');
+    noProductRoute.slice(0, 12).forEach((m) => console.log(`     ${m}`));
+  } else {
+    console.log('  every combination yielded a product detail route to measure');
+  }
 
   console.log('  CORE WEB VITALS -- LAB, on 127.0.0.1, NOT production figures');
   console.log(`  ${'theme'.padEnd(20)} ${'appear'.padEnd(7)} ${'rows'.padEnd(5)} ${'LCP p75'.padStart(8)} ${'LCP max'.padStart(8)} ${'CLS p75'.padStart(8)} ${'CLS max'.padStart(8)}  click p75`);

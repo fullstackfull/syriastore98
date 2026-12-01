@@ -964,4 +964,156 @@ final class CustomerMoneySurfacesTest extends TestCase
             );
         }
     }
+
+    /*
+    |--------------------------------------------------------------------------
+    | P05-08 — customer lifetime value is the COLLECTED figure, said on screen
+    |--------------------------------------------------------------------------
+    */
+
+    /**
+     * P05-08 — WHICH FIGURE IS "LIFETIME VALUE", ANSWERED WHERE A MERCHANT READS IT.
+     *
+     * `P05-08`'s next action is *define customer lifetime value against §2 (collected payments)
+     * rather than §1 (GMV), then repoint the surfaces*. Both figures already ship; what did not
+     * exist is the ANSWER TO THE QUESTION A MERCHANT ASKS. Nothing on any of the three surfaces
+     * used the words *lifetime value*, so a merchant looking for what a customer is worth landed
+     * on `Order Value` -- which counts orders nobody paid for -- because it is the figure that
+     * looks like a lifetime total. That is `ANA-008` exactly: a figure with no definition a reader
+     * can reach.
+     *
+     * TWO SENTENCES, AND THE SECOND IS THE ONE THAT CLOSES IT. Naming lifetime value on the
+     * collected figure is not enough on its own: the figure it is most likely to be confused with
+     * is the one BESIDE it, and `spendHint()` is the single sentence every surface prints under
+     * `Order Value`. So that sentence now says which figure the lifetime-value question is
+     * answered by, and this case requires both halves.
+     *
+     * NO VALUE CHANGES, DELIBERATELY. `total_spend`, the saved segments that filter on it and the
+     * admin API's `total_spend` key all keep their shipped meaning -- repointing them would change
+     * which customers a live saved segment returns, which is the reason `P05-08`'s gap gives for
+     * not doing it, and the API key is a public contract. This is a definition reaching the
+     * surface, not a figure moving.
+     */
+    public function test_the_collected_figure_is_named_as_the_lifetime_value_one(): void
+    {
+        $hint = CustomerMoneyTiles::lifetimeValueHint();
+
+        $this->assertStringContainsString('lifetime value', $hint,
+            'The collected figure must say, in the words a merchant would search for, that it is '
+            . 'the lifetime-value figure. Without that, `Order Value` is the figure that LOOKS '
+            . 'like a lifetime total and it is not money at all.');
+
+        $this->assertStringContainsString('all time', $hint,
+            'Lifetime value is the collected figure over an unbounded window; the window is part '
+            . 'of the definition and §11 requires it to be stated.');
+    }
+
+    public function test_the_order_value_caveat_points_at_the_lifetime_value_figure(): void
+    {
+        $hint = CustomerMoneyTiles::spendHint();
+
+        $this->assertStringContainsString('not money received', $hint,
+            'premise: the pre-existing half of this sentence is still there.');
+
+        $this->assertStringContainsString('lifetime value', $hint,
+            'The sentence under `Order Value` must send a merchant looking for lifetime value to '
+            . 'the figure that answers it. This is the half that closes P05-08: naming the '
+            . 'collected tile is useless if the figure a merchant reaches for first still says '
+            . 'nothing about which question it does not answer.');
+
+        $this->assertStringContainsString(__('Payments collected'), $hint,
+            'It must name the figure, not merely allude to one, so the merchant knows where to '
+            . 'look.');
+    }
+
+    /**
+     * THE SENTENCE REACHES EVERY SURFACE THAT PRINTS THE FIGURE, asserted on the rendered tiles
+     * rather than on the producer -- the producer returning a good string proves nothing about
+     * what a merchant sees, which is the whole lesson of CLAUDE.md §3's "read the RENDERER".
+     */
+    public function test_the_lifetime_value_sentence_reaches_the_collected_tile(): void
+    {
+        $this->storeCurrency(self::STORE_A, 'USD');
+        $customer = $this->customer('Lifetime');
+        $this->paidOrder($customer->id, 90.0);
+
+        $tiles = CustomerMoneyTiles::forCustomer($customer);
+
+        $this->assertNotNull($tiles['collected']['value'],
+            'premise: this customer has a readable collected figure, so the hint below is the '
+            . 'hint on a tile that shows a number rather than on a refusal.');
+
+        $this->assertStringContainsString('lifetime value', $tiles['collected']['hint'],
+            'The collected TILE does not carry the lifetime-value sentence, so the definition '
+            . 'exists in a producer nobody reads.');
+
+        $this->assertStringContainsString('lifetime value', $tiles['spend_hint'],
+            'The order-value caveat on the same tile set does not point at it either.');
+    }
+
+    /**
+     * AND THE WEB SURFACES THEMSELVES, read from their RENDERED output. The customer timeline is
+     * the screen `P05-08` names; the list fragment is the other place these figures print.
+     */
+    public function test_the_timeline_prints_the_lifetime_value_sentence(): void
+    {
+        $this->storeCurrency(self::STORE_A, 'USD');
+        $customer = $this->customer('Timeline');
+        $this->paidOrder($customer->id, 140.0);
+
+        /*
+         * DRIVEN OVER HTTP, not by rendering the view with a hand-built variable set. The first
+         * form of this case did the latter and died twice -- first on `$timelineStoreId`, then on
+         * the LAYOUT's `Request::route()->getName()`, which is null with no route bound. Neither
+         * failure said anything about the sentence under test, and a harness that has to be
+         * patched until the render survives is a harness that can be patched until it passes.
+         *
+         * The screen is behind `Show Customer`, so the merchant is given it the way the sibling
+         * fragment harness does -- a permission row, a role that holds it and an assignment,
+         * because Laratrust's `permissions_as_gates` is false and a Gate grant is invisible to
+         * `isAbleTo()`.
+         */
+        $merchant = $this->merchantWhoMayReadCustomers();
+
+        $permission = \App\Models\Permission::firstOrCreate(
+            ['name' => 'Show Customer'],
+            ['display_name' => 'Show Customer'],
+        );
+        $merchant->roles()->first()?->givePermission($permission);
+        $merchant->flushCache();
+
+        $response = $this->actingAs(\App\Models\User::findOrFail($merchant->id))
+            ->get('/customer-timeline/' . $customer->id);
+
+        /* Three premises, each of which would satisfy the assertions below on its own: an
+           unrouted path, a handler that threw, and the permission refusal's redirect. */
+        $this->assertNotSame(404, $response->status(), 'premise: the timeline is not routed.');
+        $this->assertNotSame(500, $response->status(), 'premise: the handler threw.');
+        $this->assertSame(200, $response->status(),
+            'the timeline did not render for a merchant holding `Show Customer`; a 302 here is '
+            . 'the permission refusal, which would make every assertion below vacuous.');
+
+        $markup = (string) $response->getContent();
+
+        $this->assertStringContainsString('140.00', $markup,
+            'CONTROL: the screen rendered a readable collected figure. Without this the absence '
+            . 'checks below would be measuring a broken render.');
+
+        /*
+         * BOTH SENTENCES ARE REQUIRED, SEPARATELY, AND A MUTATION IS WHY. The first form of this
+         * case asserted only that the markup contains `lifetime value` -- and SURVIVED a mutation
+         * that stripped the sentence from the collected figure, because `spendHint()`'s pointer
+         * carries the same two words and renders on the same page. A page-wide search for a
+         * phrase cannot tell which tile carries it, so each sentence is now named by a clause only
+         * it has. No apostrophes: the renderer escapes them to `&#039;`.
+         */
+        $this->assertStringContainsString('covers all time, so it is this customer', $markup,
+            'The COLLECTED tile does not say it is the lifetime-value figure. A page-wide match on '
+            . '"lifetime value" is satisfied by the Order Value caveat alone, which is how the '
+            . 'first version of this assertion survived its mutation.');
+
+        $this->assertStringContainsString('lifetime value is the Payments collected figure', $markup,
+            'The Order Value caveat on the same screen does not point at the figure that answers '
+            . 'the question, so a merchant still has nothing telling them which one to read.');
+    }
 }

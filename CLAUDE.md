@@ -155,13 +155,13 @@ while the raw table still held it. Assert through `withoutGlobalScopes()`.
 ## 3. Tests
 
 ```bash
-php artisan test --testsuite=Unit        # 7487 tests +1 skip, ~3 min. CI RUNS THIS AND BLOCKS
+php artisan test --testsuite=Unit        # 7903 tests +1 skip, ~5 min. CI RUNS THIS AND BLOCKS
 php artisan test --testsuite=Contract    # 70 tests — the Flutter API contract. Also blocking
 php artisan test --testsuite=Feature     # 14571 tests, ~32 min. SKIPPED ENTIRELY if Unit is red
 /tenant-check                            # tenancy + security suites (see .claude/commands)
 ```
 
-**Those counts are indicative, measured 2026-11-30 on `0641eea79`; nothing asserts them (§4's per-phase figures ARE ratcheted), so they drift — and they drifted AGAIN by 139, 6 and 156 inside the single session that had just corrected them, which is the honest argument for re-measuring rather than quoting. The Feature suite is not green and is not meant to be.** It has **0 accepted failures and 1
+**Those counts are indicative, Unit re-measured 2026-12-01 on the integrated tree (7903 passed, 1 skipped, 0 failed, 299s) after it had drifted to 7487 against a real 7863 and then 7903 inside one day; nothing asserts them (§4's per-phase figures ARE ratcheted), so they drift — and they drifted AGAIN by 139, 6 and 156 inside the single session that had just corrected them, which is the honest argument for re-measuring rather than quoting. The Feature suite is not green and is not meant to be.** It has **0 accepted failures and 1
 accepted skip** (the failure set emptied 2026-11-25 when GAP-014 closed the registration defect its
 last entry recorded; an empty set is NOT a licence to park the next red test there) (2 until 2026-11-20, 17 until GATE F closed), declared by name in `.github/known-test-outcomes.json`,
 which *requires* a resolved entry to be deleted. The gate asserts the
