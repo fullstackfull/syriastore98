@@ -1888,7 +1888,7 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
         }
 
         $this->assertSame(
-            ['RefundCapBasisTest' => 16, 'RefundTaxEntitlementTest' => 23, 'RefundSettlementCarriesTheTaxTest' => 41],
+            ['RefundCapBasisTest' => 16, 'RefundTaxEntitlementTest' => 23, 'RefundSettlementCarriesTheTaxTest' => 44],
             $measured,
             'THE CASE COUNTS MOVED. That is allowed -- but the two documents quote them, so they '
             . 'have to move together, and this line is where a reader is told to go and change '
