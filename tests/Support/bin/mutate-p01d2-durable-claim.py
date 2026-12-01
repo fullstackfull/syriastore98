@@ -2,7 +2,7 @@
 """
 `P01-D2` / `GAP-009` — MUTATIONS FOR THE DURABLE GATEWAY-RETURN CLAIM.
 
-SIXTEEN one-change mutations, 14 CAUGHT and TWO DECLARED SURVIVORS, each applied alone, run, and
+NINETEEN one-change mutations, 17 CAUGHT and TWO DECLARED SURVIVORS, each applied alone, run, and
 reverted byte-for-byte by `tests/Support/bin/mutate.py` (which also restores mtime, because three
 earlier runs in this repository lied for want of that).
 
@@ -73,6 +73,15 @@ WHAT EACH GROUP ATTACKS.
          capture. (M11) registers a binding for the UNPROTECTED outcomes too, where no row was
          written, so the observer binds a reference that does not exist.
 
+  THE TENANT ON THE BIND (17-19), WHICH CAME OUT OF REVIEWING MY OWN CHANGE RATHER THAN FROM A
+         FAILURE. The claim's store is the stored state's; the order's is whatever its handler
+         wrote, and `GatewayReference::bind()` predicates on the CLAIM's store so it could not
+         refuse a mismatch. What would be written is a CROSS-TENANT FINANCIAL RECORD, silently and
+         permanently, since `bind()` never moves an existing binding. (S1) removes the guard, (S2)
+         compares the order to itself so it never refuses, and (S3) inverts it so the store that
+         SHOULD bind is the one refused -- the positive control in the same case is what catches
+         that third one.
+
   THE ONE OPT-OUT (15-16). (M15) has NMI stop opting out: its claim is taken before the charge and
          released on a DECLINE, so a durable row -- which cannot be released, D-29.4 forbidding it
          -- outlives the release and refuses the shopper's genuine retry. This is not hypothetical;
@@ -140,6 +149,8 @@ BIND_CALL = """            \\App\\Services\\GatewayReference::bind(
                 $claim['reference'],
                 $order->getKey()
             );"""
+
+STORE_GUARD = "            if ($orderStore === null || (int) $orderStore !== (int) $claim['store_id']) {"
 
 TAKE_CALL = "            $claim = app(\\App\\Support\\Commerce\\PendingGatewayClaim::class)->take();"
 
@@ -257,6 +268,25 @@ MUTATIONS = [
         "$this->claimGatewayReturn($request, 'cinetpay', $requests_data)",
         "$this->claimGatewayReturn($request, 'cinetpay', $requests_data, false)",
         CENSUS, 'test_the_durable_claim_covers_every_guarded_return_but_the_one_that_releases',
+    ),
+
+    # ---- THE TENANT ON THE BIND ------------------------------------------------------------
+    Mutation(
+        'S1  the store-match guard is removed (a cross-tenant financial record)',
+        OBSERVER, STORE_GUARD, '            if (false) {',
+        BEHAVIOUR, 'test_a_capture_is_not_bound_to_an_order_in_another_store',
+    ),
+    Mutation(
+        'S2  the guard compares the order to ITSELF, so it never refuses',
+        OBSERVER, STORE_GUARD,
+        "            if ($orderStore === null || (int) $orderStore !== (int) $orderStore) {",
+        BEHAVIOUR, 'test_a_capture_is_not_bound_to_an_order_in_another_store',
+    ),
+    Mutation(
+        'S3  the guard inverts, refusing the store that SHOULD bind',
+        OBSERVER, STORE_GUARD,
+        "            if ($orderStore === null || (int) $orderStore === (int) $claim['store_id']) {",
+        BEHAVIOUR, 'test_a_capture_is_not_bound_to_an_order_in_another_store',
     ),
 ]
 

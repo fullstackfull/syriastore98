@@ -520,6 +520,73 @@ class GatewayReturnDurableClaimTest extends SecurityTestCase
             . 'composite unique key exists to allow.');
     }
 
+    /**
+     * A CAPTURE IS NEVER BOUND TO AN ORDER IN ANOTHER STORE.
+     *
+     * FROM REVIEWING MY OWN CHANGE, not from a failure. The claim's `store_id` comes from the
+     * stored checkout state; the order's comes from whatever its handler wrote. Today they cannot
+     * diverge — each handler writes the order for the store it read the state for — but *"today
+     * they cannot"* is not a control, and `GatewayReference::bind()` predicates on the CLAIM's
+     * store, so it could not refuse a mismatch if one ever arrived. What would be written is a
+     * **cross-tenant financial record**: one store's capture pointing at another store's order,
+     * silently and permanently, since `bind()` never moves an existing binding.
+     *
+     * DRIVEN DIRECTLY, because the mismatch is not reachable through a handler — which is the
+     * point. The holder is filled as the trait fills it, and an order belonging to a DIFFERENT
+     * store is created; the observer must refuse to bind and leave the capture in the queue an
+     * operator reads.
+     *
+     * AND THE POSITIVE CONTROL IS IN THE SAME CASE: the matching store binds. Without it, "nothing
+     * was bound" is satisfied by an observer that binds nothing at all.
+     */
+    public function test_a_capture_is_not_bound_to_an_order_in_another_store(): void
+    {
+        [, $storeA] = $this->tenant();
+        [, $storeB] = $this->tenant();
+
+        $reference = 'cross-store-' . uniqid();
+
+        $this->assertSame(
+            GatewayReference::CLAIM_RECORDED,
+            GatewayReference::claimState($storeA->id, 'cinetpay', $reference),
+            'PREMISE: store A holds the capture.'
+        );
+
+        /* The holder, filled exactly as the trait fills it — for store A. */
+        app(\App\Support\Commerce\PendingGatewayClaim::class)
+            ->remember((int) $storeA->id, 'cinetpay', $reference);
+
+        /* An order in store B. The observer fires on create. */
+        $foreign = $this->orderIn($storeB);
+
+        $this->assertSame(
+            (int) $storeB->id,
+            (int) DB::table('orders')->where('id', $foreign)->value('store_id'),
+            'PREMISE: the order really is in the other store.'
+        );
+
+        $this->assertNull(
+            DB::table(GatewayReference::TABLE)->where('reference', $reference)->value('order_id'),
+            'STORE A\'S CAPTURE WAS BOUND TO STORE B\'S ORDER. bind() predicates on the CLAIM\'s '
+            . 'store, so it cannot refuse this — the observer has to, and it must fail CLOSED: an '
+            . 'unbound capture is visible in GatewayReference::unreconciled(), a wrongly bound one '
+            . 'is silent and permanent.'
+        );
+
+        /* ---- the positive control: the right store DOES bind ---- */
+        app(\App\Support\Commerce\PendingGatewayClaim::class)
+            ->remember((int) $storeA->id, 'cinetpay', $reference);
+
+        $own = $this->orderIn($storeA);
+
+        $this->assertSame(
+            $own,
+            (int) DB::table(GatewayReference::TABLE)->where('reference', $reference)->value('order_id'),
+            'and an order in the claim\'s OWN store still binds — without this half, the '
+            . 'assertion above passes for an observer that binds nothing at all.'
+        );
+    }
+
     /*
     |--------------------------------------------------------------------------
     | Fixtures
@@ -653,6 +720,33 @@ class GatewayReturnDurableClaimTest extends SecurityTestCase
         }
 
         return $body;
+    }
+
+    /**
+     * A minimal order row in a given store, created through Eloquent so `OrderObserver` fires.
+     *
+     * `Order::forceCreate` and not a raw insert, deliberately: the observer is the thing under
+     * test, and `DB::table()->insert()` fires no model event — this project has three measured
+     * false readings from exactly that substitution.
+     */
+    private function orderIn($store): int
+    {
+        $order = \App\Models\Order::forceCreate([
+            'product_order_id' => 'ORD-' . strtoupper(uniqid()),
+            'store_id' => $store->id,
+            'customer_id' => 0,
+            'payment_type' => 'cod',
+            'payment_status' => 'Pending',
+            'product_price' => 100.00,
+            'delivery_price' => 0,
+            'tax_price' => 0,
+            'coupon_price' => 0,
+            'final_price' => 100.00,
+            'product_json' => json_encode([]),
+            'created_by' => $store->created_by,
+        ]);
+
+        return (int) $order->getKey();
     }
 
     private function orderCount(): int

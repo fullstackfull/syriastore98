@@ -93,7 +93,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php:132` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php:207` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php:244` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 320 lines
+### `warning` — 321 lines
 > **[2026-11-26] 238 -> 259. TWENTY-ONE LINES THIS DOCUMENT'S OWN RATCHET COULD NOT SEE.** Not
 > twenty-one new log calls: twenty-one that have been in `app/` all along, invisible because their
 > message sits on the line *after* the call while the census matched one line at a time. The ratchet
@@ -395,7 +395,8 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Models/Order.php:1405` | order return refused: the order carries no store_id |
 | `app/Models/Utility.php:2374` | New Order webhook skipped: no store could be resolved for the order |
 | `app/Models/Utility.php:2384` | New Order webhook skipped: the resolved store does not exist |
-| `app/Observers/OrderObserver.php:127` | Gateway capture was not bound to the order it produced. |
+| `app/Observers/OrderObserver.php:166` | Gateway capture was not bound to the order it produced. |
+| `app/Observers/OrderObserver.php:145` | Gateway capture not bound: the order belongs to another store. |
 | `app/Services/CodCollectionService.php:161` | COD collection refused: the event is not verifiable |
 | `app/Services/CodCollectionService.php:176` | COD collection refused: the amount collected does not settle the order |
 | `app/Services/DeliveryBoyNotificationService.php:65` | No active Delivery Firebase devices found for delivery boy. |

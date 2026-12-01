@@ -117,6 +117,45 @@ class OrderObserver
                 return;
             }
 
+            /*
+             * THE ORDER MUST BE IN THE CLAIM'S OWN STORE, and this guard came out of reviewing my
+             * own change rather than from a failure.
+             *
+             * The claim's `store_id` is the stored checkout state's; the order's is whatever its
+             * handler wrote. Today they cannot diverge -- each handler writes the order for the
+             * store it read the state for -- but "today they cannot" is not a control, and what
+             * this method writes is a FINANCIAL record: binding a capture to an order in another
+             * store would be a cross-tenant one, and `bind()`'s own predicate is on the CLAIM's
+             * store, so it could not refuse it. CLAUDE.md's standing rule is that a predicate must
+             * come from the principal and never be assumed, and `null_tenant => 'open'` is the
+             * reason assumptions here have cost four separate defects.
+             *
+             * It fails CLOSED, deliberately: a mismatch leaves the capture unbound, which puts it
+             * in `GatewayReference::unreconciled()` -- the queue an operator already reads -- and
+             * logs at `warning`. A wrong binding would be silent and permanent, since `bind()`
+             * never moves an existing one.
+             */
+            $orderStore = $order->getAttributes()['store_id'] ?? null;
+
+            if ($orderStore === null || (int) $orderStore !== (int) $claim['store_id']) {
+                /* NO APOSTROPHE IN THIS MESSAGE, deliberately: the observability census reads a
+                   message as the first single-quoted string, so an escaped apostrophe truncates it
+                   and the inventory row can never match the source. Measured -- the resync tool
+                   refused to write until this was reworded. */
+                \Illuminate\Support\Facades\Log::warning('Gateway capture not bound: the order belongs to another store.', [
+                    'order_id' => $order->getKey(),
+                    'order_store_id' => $orderStore,
+                    'claim_store_id' => $claim['store_id'],
+                    'gateway' => $claim['gateway'],
+                    'reason' => 'P01-D2. Binding a capture to an order in another store would be a '
+                        . 'cross-tenant financial record, and bind() predicates on the CLAIM\'s '
+                        . 'store so it could not refuse it. The capture stays unbound and visible '
+                        . 'in GatewayReference::unreconciled().',
+                ]);
+
+                return;
+            }
+
             \App\Services\GatewayReference::bind(
                 $claim['store_id'],
                 $claim['gateway'],
