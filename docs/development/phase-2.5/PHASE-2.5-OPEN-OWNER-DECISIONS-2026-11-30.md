@@ -41,6 +41,11 @@ judgement nobody has made, and it is the whole question.
 **Engineering takes none of these**, because (a) and (c) each read the owner's rule differently and
 that reading is the owner's.
 
+**RE-READ AT HEAD, 2026-12-01, and still exactly true:** `flagType: 'emoji'` is still in
+`order_country_Report.blade.php`'s `svgMap` options and the map element still carries
+`aria-hidden="true"`. The question has not been overtaken by a change; it is still live and still
+the owner's.
+
 ---
 
 ## 2. `P2.5-F-02` / `GAP-078` — does 24 premium-verified of 295 satisfy the premium objective?
@@ -157,7 +162,11 @@ Three records disagree and all three are in the repository:
 
 **What is needed:** the owner's visual acceptance recorded as a dated decision-register entry
 **quoting the owner**, and `PHASE-2.5-OWNER-VISUAL-CORRECTIONS.md §6` amended so the two documents
-agree. Engineering cannot write either, because the thing missing is the owner's own words — and a
+agree.
+
+**RE-CHECKED 2026-12-01:** still nothing. `grep -rn "D-43"` over the Phase 2.5 decision register
+returns nothing, and no verbatim 2026-11-12 owner directive appears in the register or in
+`OWNER-DECISION-PACKAGE.md`. Not overtaken by events; still blocked on the owner's own words. Engineering cannot write either, because the thing missing is the owner's own words — and a
 workstream typing them would defeat the control rather than satisfy it, which is the same shape as
 `E3`'s security attestation.
 
@@ -210,6 +219,10 @@ Flutter `cbf6283f` / PR #9). The authorising owner integration decision of 2026-
 as engineering prose. **What is needed:** that directive's text, so it can be registered as D-43.
 This is the silent-drift failure the register exists to prevent, and it can only be closed by the
 owner supplying or confirming the words.
+
+**RE-CHECKED 2026-12-01: the register still ends at D-42 and no D-43 exists.** Measured, not
+carried forward — the integrator's standing warning is that a stale row bullet is what makes a
+closed item look open, and the reverse is just as possible.
 
 ---
 
@@ -268,3 +281,29 @@ of the `a.ss-link` population and none of the checkboxes. So the options are:
 
 **Nothing was changed for this.** The figures are exact counts, not a percentage and not a sample,
 and they are reported rather than silently fixed or silently dropped.
+
+---
+
+## 9. NEW, 2026-12-01 — two FIXTURE decisions that keep re-reading as product findings
+
+Neither is a product defect and neither is engineering's to take unilaterally, because the dev
+fixture database is shared: `/home/user/wt/prem-before/database/p2dev.sqlite` is a SYMLINK to the
+current tree's, so a permission or activation change moves what EVERY lane's harness run measures.
+
+**(a) The dev merchant does not hold `Show Customer`.** Measured in the fixture: `Show Customer` 0
+rows, `Manage Customer` 1. So `/customer-grid`'s cart link — which is inside
+`@permission('Show Customer')` — renders for nobody in any harness run, and the control inventory
+reports it as a capability LOSS against the 2026-11-02 tree, where the same link was ungated. The
+loss is a permission gate working correctly; the inventory is right to flag it and the explanation
+has to be repeated every time. **Either** grant the fixture merchant `Show Customer`, so the
+inventory stops flagging a gate as a loss, **or** accept that every future inventory carries the
+same footnote.
+
+**(b) Four module surfaces are unreachable for the dev merchant.** FlashSale, Testimonial, Tag and
+FAQ hold no activation, so `/flash-sale`, `/testimonial`, `/tag` and `/faqs` redirect — which is
+why four of `P2.5-H-04`'s thirteen CHANGED surfaces cannot be page-captured. **Either** activate
+the four for the fixture merchant, which makes them capturable and brings four more surfaces into
+every sweep, **or** accept that those four premium surfaces have no pixel before/after.
+
+Both are one command. Both change the baseline every other measurement is taken against, which is
+the only reason they are here rather than done.
