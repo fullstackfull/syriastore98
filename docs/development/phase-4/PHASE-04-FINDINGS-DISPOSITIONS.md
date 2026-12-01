@@ -24,15 +24,15 @@ Measured 2026-12-01 against the register's own confirmed sections.
 
 | disposition | count | what it means |
 |---|---|---|
-| **undisposed** | **20** | named nowhere but the findings register — no test, no matrix row, no gap row |
-| driven by a test | 33 | at least one file under `tests/` names the id |
+| **undisposed** | **17** | named nowhere but the findings register — no test, no matrix row, no gap row |
+| driven by a test | 36 | at least one file under `tests/` names the id |
 | written disposition | 38 | named in the traceability matrix |
 | registered | 3 | named in the gap register |
 | **total confirmed** | **94** | the register's confirmed sections |
 
 ## 1. Undisposed — named nowhere but the register
 
-**20 of 94.** Each needs a disposition: a test that drives it, a matrix row that states what was
+**17 of 94.** Each needs a disposition: a test that drives it, a matrix row that states what was
 decided, or a gap row that registers it as open. Until then the phase has confirmed defects that
 no document accounts for, which is the condition `P04-GOV-01` exists to make visible.
 
@@ -40,9 +40,6 @@ no document accounts for, which is the condition `P04-GOV-01` exists to make vis
 |---|---|---|
 | `P4-F015` | checkout | Web checkout dispatches any of 52 payment types with no per-store enablement check — CONFIRMED, severity corrected to medium |
 | `P4-F027` | order-write | Web COD / bank-transfer checkout (PaymentService::getProductStatus) has no duplicate-submission claim, and the replay census's completeness assertion does not … |
-| `P4-F029` | order-write | CONFIRMED (with two corrections): OrderFinancialService reads `qty`, the three merchant-side order writers key `quantity`, so product_cost is 0 and gross_profi… |
-| `P4-F031` | order-write | CONFIRMED: OrderController::store writes an order, a stock decrement and (when Paid) all three money tables into fallback store 1 for an operator who chose no … |
-| `P4-F059` | inventory-stock | CONFIRMED: OrderController::store refuses every untracked product, and on a default store (stock_management = 'off') that is every simple product |
 | `P4-F064` | pricing-discounts | Guest coupon re-check in PaymentService::getProductStatus crashes the cod/bank_transfer web checkout |
 | `P4-F069` | pricing-discounts | ProductPricing and WholesaleProduct rewrite the cart line price in both readers with zero test coverage — CONFIRMED, with two evidence corrections |
 | `P4-F115` | flutter-contract | API cancellation leaves a prepaid order's wallet credit in place; the web cancel reverses it |
@@ -90,8 +87,8 @@ no document accounts for, which is the condition `P04-GOV-01` exists to make vis
 | `P4-F024` | order-write | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F025` | order-write | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F027` | order-write | register only | **named nowhere but the register itself** |
-| `P4-F029` | order-write | register only | **named nowhere but the register itself** |
-| `P4-F031` | order-write | register only | **named nowhere but the register itself** |
+| `P4-F029` | order-write | test | 2 files: `tests/Feature/Commerce/ManualOrderProductCostTest.php`, `tests/Support/bin/mutate-p04-f029-product-cost.py` |
+| `P4-F031` | order-write | test | 2 files: `tests/Feature/Commerce/ManualOrderStoreResolutionTest.php`, `tests/Support/bin/mutate-p04-f031-f059-order-writer.py` |
 | `P4-F033` | order-lifecycle | test | 3 files: `tests/Feature/Merchant/OrderStatusToastTellsTheTruthTest.php`, `tests/Support/bin/mutate-p04-order-status-toast.py`, `tests/Unit/Ui/Ord008FulfilmentStageScreenTest.php` |
 | `P4-F035` | order-lifecycle | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F036` | order-lifecycle | test | 1 file: `tests/Feature/Security/Gap135ShopperFulfilmentTransitionTest.php` |
@@ -100,7 +97,7 @@ no document accounts for, which is the condition `P04-GOV-01` exists to make vis
 | `P4-F043` | order-lifecycle | test | 1 file: `tests/Unit/Commerce/Gap135OrderBirthStateTest.php` |
 | `P4-F050` | payments-gateways | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F055` | inventory-stock | gap | named in `MASTER-PLAN-GAP-REGISTER.md` |
-| `P4-F059` | inventory-stock | register only | **named nowhere but the register itself** |
+| `P4-F059` | inventory-stock | test | 2 files: `tests/Feature/Commerce/ManualOrderStoreResolutionTest.php`, `tests/Support/bin/mutate-p04-f031-f059-order-writer.py` |
 | `P4-F061` | pricing-discounts | test | 1 file: `tests/Feature/Commerce/CouponListShowsItsStatusTest.php` |
 | `P4-F064` | pricing-discounts | register only | **named nowhere but the register itself** |
 | `P4-F065` | pricing-discounts | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |

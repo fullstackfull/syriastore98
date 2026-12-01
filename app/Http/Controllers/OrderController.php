@@ -226,6 +226,50 @@ public function store(Request $request)
             ->withInput();
     }
 
+    /*
+     * P4-F031 -- AN OPERATOR WHO HAS CHOSEN NO MERCHANT MUST NOT WRITE INTO FALLBACK STORE 1.
+     * =============================================================================================
+     *
+     * `getCurrentStore()` answers the LITERAL `1` for a `super admin` whose `current_store` is
+     * empty -- the helper says so in its own comment, "Default store for super admin". `$storeId`
+     * below comes from it, and this method writes the order, the `order_notes` row, the stock
+     * decrement and (when `payment_status` is `Paid`) the financial rows against that id. So the
+     * platform operator, having selected no merchant, silently acted inside whichever tenant
+     * happens to own store 1.
+     *
+     * OWNER DECISION 7 forbids exactly this, and its second clause -- preserve authorised operator
+     * behaviour AFTER selecting a real store -- is why the predicate is about the CHOICE and not
+     * about the principal: a selected operator keeps working, which
+     * `OrderActionPermissionCensusTest::test_the_operator_can_still_create_an_order()` and a case
+     * in `ManualOrderStoreResolutionTest` both assert.
+     *
+     * WHY NOT `resolvedCurrentStoreId()`, WHICH IS IN THIS VERY FILE AND LOOKS RIGHT. It answers a
+     * different question -- "does the resolved store EXIST" (`empty($storeId) ||
+     * getStoreById($storeId) === null`) -- so for an unselected operator on any deployment where
+     * store 1 exists, which is the whole finding, it returns 1 and refuses nothing. Implementing
+     * the finding's literal wording would have shipped a no-op; its own reviewer caught that.
+     *
+     * THE PREDICATE IS `StoreFinanceController::operatorHasChosenNoStore()`'s: operator AND
+     * `current_store` empty. The same `empty()` on the same column the helper branches on, so it
+     * cannot disagree with the fallback it guards. It is written out here rather than shared
+     * because that controller is held by another lane under re-review; the duplication is two
+     * expressions and is noted at this end.
+     *
+     * BEFORE `DB::beginTransaction()`, for the reason the P4-F025 block above gives: the stock
+     * decrement is inside that transaction and lands before any later refusal could roll it back.
+     */
+    $ssCaller = auth()->user();
+
+    if ($ssCaller !== null
+        && \App\Policies\UserPolicy::isOperator($ssCaller)
+        && empty($ssCaller->current_store)) {
+
+        return redirect()->back()->with(
+            'error',
+            __('Select a store before creating an order.')
+        );
+    }
+
     DB::beginTransaction();
 
     try {
@@ -366,15 +410,45 @@ public function store(Request $request)
                  * behind a check-then-act `<` test. `requireAvailability: true`
                  * preserves this writer's unconditional refusal.
                  */
-                $productDecrement = $this->stockService()->decrementProductStock(
-                    $product,
-                    $qty,
-                    false,
-                    true
-                );
+                /*
+                 * P4-F059 -- ONLY A PRODUCT WHOSE STOCK IS MAINTAINED HAS AN AVAILABILITY RULE.
+                 *
+                 * This arm ran unconditionally, and `ProductStockService` knows nothing about
+                 * `track_stock`: under `requireAvailability: true` it adds one predicate,
+                 * `product_stock >= $qty`. So the refusal came from the COLUMN, and on a
+                 * default-configured store that column is 0 for every simple product --
+                 * `stock_management` ships OFF, the product form then renders neither the
+                 * `track_stock` switch nor the `product_stock` field, and `ProductController`
+                 * writes both at 0 with no merchant decision. The manual order screen therefore
+                 * refused every simple-product line with "insufficient stock", for products whose
+                 * stock nobody is counting. The feature was unusable out of the box.
+                 *
+                 * THE SIBLING'S OWN SHAPE, NOT A NEW RULE. `Api\DashboardController::createOrderViaApi()`
+                 * wraps BOTH of its decrement arms in `if ($product->track_stock == 1)`. This
+                 * writer was the only one of the two that did not, so this closes a divergence
+                 * between the two admin writers rather than inventing a policy -- and no stock can
+                 * be lost by not decrementing a column that is not maintained.
+                 *
+                 * A TRACKED SHORTFALL IS STILL REFUSED, unchanged, and an untracked product's
+                 * column is left ALONE rather than driven negative. Both pinned.
+                 *
+                 * WHAT THIS DOES NOT DO, and is an owner question rather than an omission: neither
+                 * admin writer honours the store's `stock_management` setting -- the word appears
+                 * zero times in both files, while the storefront and payment writers do honour it.
+                 * Turning that on would change merchant-visible stock behaviour, so it is raised,
+                 * not inferred.
+                 */
+                if ($product->track_stock == 1) {
+                    $productDecrement = $this->stockService()->decrementProductStock(
+                        $product,
+                        $qty,
+                        false,
+                        true
+                    );
 
-                if (!$productDecrement['applied']) {
-                    throw new \Exception("المخزون غير كافٍ للمنتج: " . e($product->name) . ". المتاح: {$product->product_stock}، المطلوب: {$qty}"); // P1-SEC-80 round 3 (C-4): see the variant branch above
+                    if (!$productDecrement['applied']) {
+                        throw new \Exception("المخزون غير كافٍ للمنتج: " . e($product->name) . ". المتاح: {$product->product_stock}، المطلوب: {$qty}"); // P1-SEC-80 round 3 (C-4): see the variant branch above
+                    }
                 }
 
                 $productJson[] = [
