@@ -196,6 +196,12 @@ class RefundPolicyEnforcementTest extends SecurityTestCase
             'coupon_price' => 0,
             'final_price' => 320,
             'payment_type' => 'cod',
+            /* PAID: since the owner's `J39`-b of 2026-11-30 the refund ceiling is bounded by
+               `store_order_financials.paid_amount`, and `makeOrder()` defaults to `Unpaid` -- an
+               order nothing was collected on now has nothing refundable, so the pay-out cases
+               below would be refused for a reason that is not what they measure. The unpaid shape
+               is driven deliberately in `RefundSettlementCarriesTheTaxTest` §B. */
+            'payment_status' => 'Paid',
             'product_json' => json_encode([[
                 'product_id' => $productId,
                 'name' => 'Widget',
