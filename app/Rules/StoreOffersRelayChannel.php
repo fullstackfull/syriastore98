@@ -9,7 +9,15 @@ use Illuminate\Contracts\Validation\ValidationRule;
 /**
  * A `payment_type` NAMING A RELAY CHANNEL THE STORE DOES NOT OFFER IS NOT A PAYABLE CHECKOUT.
  * =================================================================================================
- * `GAP-389` / `P04-FIN`, door 2. Owner-authorised 2026-11-30.
+ * `GAP-389` / `P04-FIN`, **doors 2 AND 4**. Owner-authorised 2026-11-30.
+ *
+ * THIS RULE GATES TWO ORDER WRITERS, and the second one is the storefront API's own STOCK path.
+ * It was written for `ordersave()` alone and the narrative below is still in those terms; door 4
+ * (`place_order()`) was closed on 2026-12-01 by putting this same object on that handler's
+ * existing `payment_type` line. An independent review asked for this correction, because a
+ * reader changing this rule would otherwise not learn from it that `place_order()` depends on
+ * it -- and door 4 refuses ABOVE `decrementStockOrFail()`, so weakening this rule reopens a
+ * stock loss and not only a money one.
  *
  * WHERE THIS GOES AND WHY IT IS A RULE OBJECT RATHER THAN A REFUSAL BLOCK.
  * `Api\ApiController::ordersave()`'s rule for this field is a bare `required` with no `in:`, and the
@@ -43,6 +51,7 @@ use Illuminate\Contracts\Validation\ValidationRule;
  *
  * @see \App\Support\Commerce\RelayChannel
  * @see \App\Http\Controllers\Api\ApiController::ordersave()
+ * @see \App\Http\Controllers\Api\ApiController::place_order()
  */
 class StoreOffersRelayChannel implements ValidationRule
 {
