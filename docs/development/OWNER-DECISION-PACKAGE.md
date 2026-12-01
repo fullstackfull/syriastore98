@@ -1907,7 +1907,59 @@ entry either way is a visible, tested change rather than a quiet one.
 
 ## Q. Decisions raised by the 2026-12-01 parallel batch
 
-### J50 — `P06-04` / `P06-05` / `P06-07`: Phase 06's scope, which cannot be inferred without inventing it
+### J50 — `P06-07`: may merchants configure payment gateways from the Flutter admin app?
+
+**WITHDRAWN IN PART, SAME DAY IT WAS RAISED. Two of this entry's three limbs were my error and are NOT owner
+questions.** I raised `P06-04` and `P06-05` as unanswerable scope, quoting those rows' own words that their
+content is *"unrecoverable"* and *"two words in a derived summary"*. **Those words were true when written and
+stopped being true on 2026-11-16**, when the master plan was recovered into this repository — and I repeated
+them in the same session in which I was reporting that lanes kept catching stale figures of mine. A commerce
+lane found the identical staleness on `P04-CH-01` and that is what prompted me to check my own.
+
+**What the recovered plan actually holds.** Phase 06 has EIGHT sections, each naming its decision family and
+carrying its obligations verbatim:
+
+| section | family | subject |
+|---|---|---|
+| 06-A | `ADM-001`…`002` | Super Admin and Store 360° |
+| 06-B | `SAAS-001`…`007` | plans, trials, invoices, usage limits, grace periods, platform revenue separated from GMV |
+| 06-C | `KYC-001`…`003` | documentation and compliance |
+| 06-D | `OPS-001`…`003` | monitor servers, databases, queues and integrations; real resource measurements; incidents, alerts, diagnostics |
+| 06-E | `MARKET-001`…`005` | marketplace for apps, themes and developers |
+| 06-F | `SUPPORT-001`…`005` | support and help |
+| 06-G | `IAM-001`…`004` | enterprise identity and permissions |
+| 06-H | `CTRL-001`…`004` | feature enablement by plan/store/pilot group, gradual rollout and safe stop, public policies, maintenance announcements, change log |
+
+So *"controls, operations"* is **06-H and 06-D**, and *"platform admin"* is **06-A** — all three specified, none
+inferred. `GAP-174` established this on 2026-11-25 (*"33 ids, 33 texts"*, count-matched) and said plainly that
+`P06-01`…`P06-08` **appear nowhere in the recovered plan** because that numbering is the derived summary's.
+
+**So there is no decision here, there is unexecuted bookkeeping — and `GAP-174`'s own next action already
+specifies it:** re-key the `P06-NN` rows onto the family ids they trace to, so each row names the verbatim text
+it is measured against. Until that is done, two rows read NOT IMPLEMENTED against requirements that are partly
+BUILT: `/platform/resources`, `/platform/operations`, `SuperAdminOperationsController` and
+`SuperAdminIncidentsController` all ship, and `SAAS-007` is already certified against its original. Nothing is
+owed from you for either limb.
+
+One genuine finding falls out of it, and it is a tracking gap rather than a decision: **`OPS-001`…`003` and
+`CTRL-001`…`004` have no rows of their own in the traceability matrix** — their work is tracked under the
+derived `P06-NN` numbering instead. That is the same class as the 20 recovered-and-untracked requirements, and
+it is engineering's to fix by the re-keying above.
+
+---
+
+**WHAT REMAINS FOR YOU, and it is unaffected by any of the above because it is a product decision rather than a
+recovery question.**
+
+`P06-07`: the COD / Stripe / bank-transfer gateway editors in the Flutter admin app are six files, **815 lines,
+100% commented out, 0 live**. Reviving them exposes financial configuration. The deferral to Phase 06 is
+recorded in a Phase 2.5 **engineering** document and no evidence was found that you approved it, so it must not
+be treated as an owner-approved boundary.
+
+**What is needed:** a yes or no on whether merchants configure payment gateways from the Flutter admin app at
+all. If yes, it is a Phase 06 slice with an independent financial review attached. If no, the six files should
+be deleted rather than left commented out, and the Phase 2.5 row re-dispositioned as declined rather than
+deferred.
 
 **This is the largest open scope question in the project and it has never been put to you.** Three Phase 06
 requirements read NOT IMPLEMENTED, and engineering cannot proceed on any of them — not because they are hard,
