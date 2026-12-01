@@ -171,4 +171,125 @@ final class PackageDeclaration
 
         return $names;
     }
+
+    /**
+     * MARKET-002 — THE ROLES A PACKAGE'S SEEDERS EXPECT TO ALREADY EXIST.
+     * =============================================================================================
+     *
+     * WHY THIS IS NEEDED AND WHY IT IS BIGGER THAN THE ROW SAID. `MARKET-002` records one vendored
+     * seeder -- `ProductReview`'s -- doing `Role::where('name','admin')->first()` and then calling
+     * `hasPermission()` with no null check, so `ModuleController::enable()`'s `package:seed` is a
+     * FATAL on any installation without a role named `admin`.
+     *
+     * **RE-MEASURED 2026-12-01 over all 217 vendored seeder files with comments stripped, and the
+     * figures this docblock first carried were wrong in both directions.** It said "39 unguarded
+     * lookups across 38 files ... 36 `admin`, 4 `super admin`, 1 `company`", which was taken from a
+     * census that (a) did not actually strip comments -- the loop appended the comment tokens too
+     * -- and (b) counted a lookup as unguarded if the variable appeared in any `if (`, which reads
+     * `if (! $role->hasPermission($x))` as a null check when it is the dereference itself. What is
+     * really there, and every figure below is asserted against the tree by
+     * `tests/Unit/Modules/VendoredSeederRoleLookupCensusTest` in both directions, so it cannot go
+     * stale the way the first set did:
+     *
+     *     literal `Role::where('name', '<literal>')->first()` sites : 40, in 38 of the 217 files
+     *     the names they look up                                    : `admin` 35, `super admin` 4,
+     *                                                                `company` 1
+     *     of those 40, UNGUARDED (dereferenced with no existence
+     *     test first)                                               : 38, in 36 modules
+     *     GUARDED                                                   : 2 -- `LandingPage`
+     *                                                                (`super admin`, and it
+     *                                                                CREATES the role) and
+     *                                                                first-party `LynomiaChat`
+     *     the same census with comments READ instead of stripped    : 41 sites
+     *
+     * `Helpdesk` and `SidebarCustomization` carry two lookups each, which is why 38 sites sit in 36
+     * modules. So a guard written for one module, or for one role name, would be short by 35
+     * modules and two names.
+     *
+     * A STATIC TEXT READ, like every other reader on this class, because `MARKET-004`/`EX-010`
+     * forbids executing an unreviewed package to find out what it needs -- and because the whole
+     * point is to answer the question BEFORE the seeder runs.
+     *
+     * THE SAFE SET IS ENUMERATED, NOT THE DANGEROUS ONE. CLAUDE.md §3: a list of dangerous
+     * spellings is always short by the one nobody thought of. This does not try to recognise the
+     * unguarded shape; it collects every role name the seeders NAME, and the caller then asks the
+     * database which of those exist. A seeder that guards its own lookup costs nothing but one
+     * existence query, and a seeder that does not is covered without this reader having to spot the
+     * absence of a null check.
+     *
+     * COMMENTS ARE STRIPPED FIRST, by PHP's own tokenizer where the file parses. Several of these
+     * seeders carry commented-out role lookups, and a census that reads comments is one prose edit
+     * away from being wrong in either direction -- the trap CLAUDE.md records eight times.
+     *
+     * @return list<string> role names, deduplicated and sorted; empty when the package names none
+     */
+    public static function declaredRoleDependencies(string $directory): array
+    {
+        $seeders = array_merge(
+            glob($directory . '/src/database/seeders/*.php') ?: [],
+            glob($directory . '/src/Database/Seeders/*.php') ?: [],
+        );
+
+        $names = [];
+
+        foreach ($seeders as $seeder) {
+            $source = @file_get_contents($seeder);
+
+            if ($source === false) {
+                continue;
+            }
+
+            /*
+             * THE COMMENT TOKENS ARE DROPPED, and the first version of this method DID NOT DROP
+             * THEM -- it appended `$token[1]` for every array token, comments included, so it was
+             * a tokenizer-shaped no-op. Measured on the real tree: with comments read the census
+             * finds 41 lookups, with them stripped 40, and the extra one is a NOTE docblock in
+             * `LynomiaChat`'s seeder that quotes `Role::where('name','admin')` while explaining the
+             * row it refers to. `test_a_commented_out_role_lookup_is_not_a_dependency` failed
+             * against that version, which is how it was found.
+             *
+             * A comment is replaced by a SPACE rather than removed, so two identifiers either side
+             * of one cannot be joined into a third that was never written.
+             */
+            $code = '';
+
+            foreach (@token_get_all($source) as $token) {
+                if (is_array($token)) {
+                    if ($token[0] === T_COMMENT || $token[0] === T_DOC_COMMENT) {
+                        $code .= ' ';
+
+                        continue;
+                    }
+
+                    $code .= $token[1];
+
+                    continue;
+                }
+
+                $code .= $token;
+            }
+
+            /* `Role::where('name', 'x')` in any spacing, single or double quoted. */
+            if (! preg_match_all(
+                '/Role::\s*where\(\s*([\'"])name\1\s*,\s*([\'"])([^\'"]*)\2/',
+                $code,
+                $matches
+            )) {
+                continue;
+            }
+
+            foreach ($matches[3] as $role) {
+                $role = trim($role);
+
+                if ($role !== '') {
+                    $names[] = $role;
+                }
+            }
+        }
+
+        $names = array_values(array_unique($names));
+        sort($names);
+
+        return $names;
+    }
 }

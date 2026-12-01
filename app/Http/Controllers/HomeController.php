@@ -1178,7 +1178,21 @@ class HomeController extends Controller
             $testimonials = Testimonial::where('store_id', $store->id)->where('status', 1)->get();
             $brands = ProductBrand::where('store_id', $store->id)->where('status', 1)->get();
             $categories = Category::where('store_id', $store->id)->where('status', 1)->take(8)->get();
-            $top_categories = Category::with('product_details')->where('store_id', $store->id)->where('status', 1)->take(3)->get();
+            /*
+             * GAP-356 / CUST-003 — THE HOME-PAGE CATEGORY BLOCK LISTS ONLY PUBLISHED PRODUCTS, AND
+             * ONLY THIS STORE'S. `Category::product_details()` is
+             * `hasMany(Product::class, 'category_id', 'id')` with neither predicate, and
+             * stylique's and greentic's `main_file` iterate it -- so an unpublished product was
+             * listed here with its price and an add-to-cart control.
+             *
+             * CONSTRAINED AT THE CALL SITE, NOT ON THE RELATION: a merchant's own category product
+             * COUNT (`Category::getTotalProductAttribute()`) reads the same relation and must keep
+             * counting everything. The store predicate is a second measured defect, not a
+             * precaution -- `Product` is outside `scoped_models`, so no global scope filters it.
+             */
+            $top_categories = Category::with(['product_details' => function ($query) use ($store) {
+                $query->where('status', 1)->where('store_id', $store->id);
+            }])->where('store_id', $store->id)->where('status', 1)->take(3)->get();
             $bestseller_products = Product::where('store_id', $store->id)->where('status', 1)->take(10)->get();
             $blogs = Blog::where('store_id', $store->id)->take(10)->get();
             $productQuery = Product::where('store_id', $store->id)->where('product_type', null)->where('status', 1);

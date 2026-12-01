@@ -82,7 +82,7 @@ an **exact map over all twenty-one themes**, so a theme that gains a raw print, 
 red build rather than a sentence that has gone stale. The argument the figure carries — that
 `theme2`'s raw print is an accident of one file and not a design decision — is unchanged by it.
 
-**There are TWO renderers of that view, and the fix is keyed on the view for that reason.**
+**There are THREE renderers of that view, and the fix is keyed on the view for that reason.**
 `StoreController::getcard()` serves the public `GET cards/{slug}`; `::cardpdf()` serves
 `GET business/{slug}/get_card`, which is inside the module's own
 `['auth', 'web', 'PlanModuleCheck:Marketing']` group, so it is not a second anonymous reader — but

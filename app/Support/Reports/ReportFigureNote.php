@@ -164,6 +164,29 @@ final class ReportFigureNote
     }
 
     /**
+     * P05-15(4). THE PRODUCT REPORT'S OWN CELL: its ONE money figure's definition and caveat, PLUS
+     * the units qualifier its screen prints beside them.
+     *
+     * The product file writes `NetSaleTotal` and `PurchasedItemTotal` -- one money column and one
+     * COUNT -- and its screen carries a hint on each. It was sending `orderValueHint()`, which
+     * covers only the money one, so the count's qualifier was dropped: measured as point (4) of
+     * the row, "the product file has no *units ordered, not delivered or paid for*".
+     *
+     * NOT FOLDED INTO `orderValueHint()`, deliberately. The category and brand screens have no
+     * units tile, so adding the qualifier there would make those two files state a sentence their
+     * screens do not show -- the other direction of the same rule, which
+     * `ReportExportsCarryTheScreensCaveatTest` also asserts. A third composition is the honest
+     * answer; three callers, one source each.
+     *
+     * STILL THE SINGULAR PRECISION SENTENCE, because there is still only ONE money column: the
+     * count is not money and carries no precision claim.
+     */
+    public static function productRowHint(): string
+    {
+        return self::figure(null, '', self::orderValue(), self::itemsOrdered())->hint();
+    }
+
+    /**
      * What "Shipping charged" is. GAP-217.
      *
      * Measured: `$TotalShippingCharge += (float) $order->delivery_price` over the orders in the
@@ -203,6 +226,82 @@ final class ReportFigureNote
     public static function couponValueApplied(): string
     {
         return __('The amount discounted by coupons, already deducted from order value.');
+    }
+
+    /**
+     * ANA-007(h) / P05-15(4). WHAT THE `Items ordered` COUNT IS, moved here from a literal in
+     * `reports/_sales_stats.blade.php`.
+     *
+     * It is a COUNT, so no money caveat applies to it -- and the row's point (4) is that the
+     * product file "has no *units ordered, not delivered or paid for*", i.e. a qualifier on a count
+     * is dropped by an export just as a money caveat is. Whether a count qualifier is a "caveat"
+     * under the requirement is `D-N38` and the owner's; carrying the sentence the screen already
+     * prints needs no ruling, and dropping it needs one.
+     *
+     * The literal is kept verbatim from the blade it replaces so `en.json` and `ar.json` keep
+     * resolving it; it is an existing translated key, not a new one.
+     */
+    public static function itemsOrdered(): string
+    {
+        return __('How many units were ordered, not how many were delivered or paid for.');
+    }
+
+    /**
+     * ANA-007(h). WHAT THE `Orders` COUNT IS -- the tile on the sales card that had no definition
+     * while the identically named `/analytics` tile did.
+     *
+     * ONE SOURCE FOR THE TWO SCREENS, which is the whole reason this lives here rather than being
+     * written out a second time: `MerchantAnalyticsFigures` built this exact sentence inline for
+     * its own `Orders` tile, and a second literal is the shape that let two of four report blades
+     * carry the precision caveat while the other two silently did not. Both now read it from here,
+     * and `ReportFigureNoteIsTheOnlySourceTest` refuses a third copy.
+     *
+     * The literal is unchanged, so no translation moves and no figure changes.
+     */
+    public static function ordersPlaced(): string
+    {
+        return __('Orders placed in this period, whatever their payment status. It is not a money figure and does not exclude orders later cancelled or refunded.');
+    }
+
+    /**
+     * P05-15 (1) AND (4) — WHAT EACH COLUMN OF THE SALES ROW IS, LABELLED.
+     * =============================================================================================
+     *
+     * MEASURED, and this is the defect the row records: the two sales files carried the plural
+     * precision sentence and nothing else, while the screen printed six disclosures. "The
+     * nine-column export note is the plural precision sentence and nothing else; the screen says
+     * *this is not payments received, and not profit* and five more."
+     *
+     * EACH DEFINITION IS PREFIXED WITH ITS FIGURE'S OWN LABEL, and that is forced by the shape of
+     * the row rather than chosen for tidiness. `FLOAT_PRECISION` says "This figure", which is why
+     * `MONEY_FLOAT_PRECISION` exists for a six-money-column row -- and an UNLABELLED
+     * "The total value of items ordered…" has the same problem one level up: the reader of a
+     * nine-column row cannot tell which column it describes. The labels are the same keys the
+     * column headers already use, so nothing new is translated.
+     *
+     * WHY NOT A COLUMN PER DEFINITION: the same reason `salesRowHint()` keeps the collected figure
+     * out of one. Every other column in these files is PER PERIOD; a definition is a property of
+     * the column, not of the row, so repeating it on every period row invites it to be read as that
+     * row's value. A sentence can say which figure it is about; a cell in a repeated row cannot.
+     *
+     * THE `Orders` AND `Items ordered` COUNTS ARE IN HERE TOO. They are counts, so no money caveat
+     * applies -- but point (4) of the row is precisely that count QUALIFIERS are dropped by the
+     * exports, and the screen prints both. Including them makes the file say what the screen says,
+     * which is the requirement; whether a count qualifier is a "caveat" is `D-N38` and is not
+     * settled here.
+     *
+     * @return list<string>
+     */
+    public static function salesCardDefinitions(): array
+    {
+        return [
+            __('Order value, including shipping and tax') . ': ' . self::grossOrderValue(),
+            __('Order value') . ': ' . self::orderValue(),
+            __('Orders') . ': ' . self::ordersPlaced(),
+            __('Items ordered') . ': ' . self::itemsOrdered(),
+            __('Shipping charged') . ': ' . self::shippingCharged(),
+            __('Coupon value applied') . ': ' . self::couponValueApplied(),
+        ];
     }
 
     /**
@@ -284,12 +383,19 @@ final class ReportFigureNote
            cannot express -- and a null `value` is the same thing one level in. Neither is zero,
            so neither gets a figure: the file simply says what it said before. */
         if ($tile === null || ($tile['value'] ?? null) === null) {
-            return self::moneyRowFigures();
+            /*
+             * P05-15(1). THE DEFINITIONS DO NOT DEPEND ON THE LEDGER and this branch used to drop
+             * them with the tile. A null is "the question cannot be asked" -- no store chosen, or a
+             * window the report cannot express -- and it says nothing about what the six money
+             * columns beside it are. The screen prints those five definitions whether or not the
+             * ledger answered, so the file must too.
+             */
+            return self::moneyRowFigures('', self::salesCardDefinitions());
         }
 
-        $meaning = [__('Payments received over this report\'s period, from the payment ledger: :value. This is one total for the whole period, not a figure for each row.', [
+        $meaning = array_merge(self::salesCardDefinitions(), [__('Payments received over this report\'s period, from the payment ledger: :value. This is one total for the whole period, not a figure for each row.', [
             'value' => (string) $tile['value'],
-        ])];
+        ])]);
 
         $tileHint = trim((string) ($tile['hint'] ?? ''));
         $tileCaveats = [];
