@@ -111,6 +111,47 @@ links, which "invented 180 findings". The difference here is that an element in 
 subtree is unreachable by construction, while a radio group's arrow path is a behaviour — so it
 has to be driven.
 
+## The third slice — what `no-indicator=48` actually is, now that the output says so
+
+The detail list under each finding category is capped at 12 lines and the captures are sorted by
+name, so **one surface can take the whole list**. `no-indicator` read 48 and the printed 12 were all
+`button "×"` on checkout — so checkout is what got investigated, and the per-page table (which
+nobody had cross-read) shows 32 of the 48 are somewhere else entirely.
+
+The harness now prints every category **by subject** as well. `keyboard-AFTER-with-by-subject-tally.txt`:
+
+```
+  -- every one of the 48, by subject:
+       16  button "×"
+        4  button "وصف"              4  button "Description"
+        4  button "المواصفات"         4  button "Specification"
+        4  button "سؤال و جواب"       4  button "Question & Answer"
+        4  button "معلومات المتغير"   4  button "Variant Information"
+```
+
+**So the 48 are 16 + 32: the checkout `×` control, and the PRODUCT-DETAIL TAB STRIP** — the four
+tabs of `resources/views/front_end/theme_common_table.blade.php`, in both locales, on the two themes
+whose product pages are in the capture set, in both appearances. The tab strip is also where the
+8 remaining `color-contrast` nodes live (`button.tab-button` at 2.64:1), so one component carries
+**40 of the storefront's open accessibility findings** and had never been named as such.
+
+Its markup is the reason to look there first: every one of those buttons carries
+`focus:outline-none` **and** `outline-none`, Tailwind utilities the runtime JIT injects as
+`outline: 2px solid transparent` — which this harness's own docblock already calls out as "present,
+inherited, and invisible".
+
+**NOT FIXED HERE, AND THE REASON IS A MEASUREMENT MISTAKE WORTH RECORDING.** A quick Playwright
+probe against the same capture read the focused tab button as carrying Chromium's *default* ring
+(`outline: auto 1px rgb(16,16,16)`), which would have meant `storefront-keyboard.css`'s
+`button:focus-visible … !important` rule does not reach the element at all. That reading was
+**wrong, and wrong because of the probe**: the captures contain absolute `http://localhost/...`
+asset URLs from `APP_URL`, and the real harness rewrites them to its own
+`http://127.0.0.1:<port>` (see its `page.route` handler) while the probe did not — so the probe
+measured a page with **none of the first-party stylesheets loaded**. CLAUDE.md says it in one line:
+*a quick colour probe is NOT the instrument.* It was nearly a second entry in that list. The fix
+for these 48 needs the instrument driven, not a probe, and is left as the next slice with its
+subject now named.
+
 ## What this run does NOT say
 
 The other six categories are unchanged and remain open on `P03-A-04`. In particular
