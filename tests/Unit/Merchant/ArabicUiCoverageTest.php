@@ -240,9 +240,29 @@ class ArabicUiCoverageTest extends TestCase
                  * too much would make this census find nothing and pass for every surface, and
                  * that case is what refuses it.
                  */
-                $source = (string) preg_replace('/\{\{--.*?--\}\}/s', '', $source);
-                $source = (string) preg_replace('#/\*.*?\*/#s', '', $source);
-                $source = (string) preg_replace('#^\s*//.*$#m', '', $source);
+                // TWO LANES FIXED THIS TEST INDEPENDENTLY AND A CLEAN MERGE SPLICED BOTH FIXES INTO
+                // THIS ONE METHOD. Three `preg_replace` calls stood here -- the second fix -- and they
+                // are REDUNDANT AND HARMFUL on top of the first.
+                //
+                // `StripsSourceComments::sourceWithoutComments()` above already strips Blade comments
+                // FIRST and deliberately does NOT tokenize a `.blade.php` file, so the Blade half was
+                // already done. The third of the three additionally ate every line BEGINNING with a
+                // double slash, which on Blade markup is live content.
+                //
+                // MEASURED over 106 component and product/order/setting views: 822 keys with the shared
+                // stripper alone, 813 with the three extra regexes -- NINE LIVE KEYS LOST, eight of them
+                // real merchant strings (`all time`, `last 7 days`, `Sku or Slug`, `Remove variant
+                // image`, two long variant-picker sentences). A census that silently stops checking
+                // eight strings is the green-for-the-wrong-reason this file exists to prevent.
+                //
+                // The second lane's mutation script is KEPT:
+                // `mutate-arabic-ui-coverage-comment-strip.py` reproduces the original red gate and the
+                // eat-the-whole-file failure mode, which the first fix had no equivalent for.
+                //
+                // AND THIS COMMENT IS LINE-FORM ON PURPOSE. Writing it as a block comment broke the file:
+                // the regex it had to quote contains an asterisk followed by a slash, which closed the
+                // comment early -- CLAUDE.md's `a comment delimiter inside a comment` trap, in PHP rather
+                // than Blade, hit while removing a comment-stripping bug.
 
                 // `__('...')` and `__("...")`, with escaped quotes allowed inside.
                 preg_match_all(
