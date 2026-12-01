@@ -710,58 +710,168 @@ class Own12ScriptDelegationConditionsTest extends SecurityTestCase
     }
 
     /**
-     * EVERY live storefront render site resolves the store from the PAGE, not from the viewer. The
-     * per-theme render tests above are the primary evidence; this is the census that says so for a
-     * theme nobody drove, because a fourth installed theme would otherwise be unmeasured.
+     * EVERY STOREFRONT READ OF D10'S FOUR NAMES PASSES `$store->id`.
+     * ============================================================================================
+     *
+     * The per-theme render tests above are the primary evidence. This census is what covers a
+     * FOURTH installed theme that nobody drove -- for such a theme it is the only instrument -- so
+     * it has to be right about the shape rather than about one spelling of the wrong shape.
+     *
+     * **IT WAS A DANGEROUS-SPELLINGS LIST AND THE MISSED SPELLING IS ALREADY IN USE HERE.** The
+     * first version refused the pattern `GetValueByName('<name>', getCurrentStore()`. Three
+     * spellings walk past that and two of them are worse than the one it caught:
+     *
+     *   `GetValueByName('storejs')` -- ONE argument. The helper then resolves
+     *       `getCurrentStore() ?: getRouteStoreId()` internally, so it is the SAME defect with the
+     *       viewer's store taking precedence, and the pattern never fires.
+     *       `resources/views/front_end/common/checkout/checkout_js.blade.php:2` already writes
+     *       exactly this shape for another setting, so it is a spelling in use and not a
+     *       hypothetical.
+     *   `GetValByName('storejs')` -- the sibling helper, whose default is `getCurrentStore()` with
+     *       NO route fallback at all, so it is strictly worse.
+     *   any other expression in the second argument -- `auth()->user()->current_store`,
+     *       `$request->store_id`, a local variable -- all of which answer for somebody other than
+     *       the page.
+     *
+     * SO THE SAFE SHAPE IS ENUMERATED, which is this project's rule and the one the first version
+     * broke: every call of EITHER helper naming one of D10's four names, in any storefront view,
+     * must pass `$store->id` as its second argument. Anything else is a violation by default,
+     * whatever it is spelled like, including a call with no second argument at all. Read with the
+     * `argumentsOf()` parenthesis walk already used for the write path, so an inner call's commas
+     * cannot be mistaken for argument boundaries.
+     *
+     * THE FILE SCOPE IS WIDER THAN THE LAYOUTS, deliberately: today the four names render only
+     * from `front_end/layouts/app.blade.php`, but a theme is free to render them from a partial,
+     * and a census scoped to the file where the defect happened to be found answers a narrower
+     * question than the one it is quoted for.
+     *
+     * NOT IN SCOPE, and it is a ledger row rather than a silent exemption: OTHER setting names
+     * read one-argument under `front_end/**` -- `payfast_mode` in `checkout_js.blade.php` and the
+     * currency symbol on two order-view sites -- give a panel-session viewer their OWN store's
+     * value on another store's page. Pre-existing, outside D10's four names, and raised as its own
+     * row rather than fixed inside a change about script delegation.
      */
-    public function test_d10_c4_no_storefront_layout_resolves_the_store_script_from_the_viewer(): void
+    public function test_d10_c4_every_storefront_read_of_the_four_names_passes_the_pages_store(): void
     {
-        $layouts = glob(base_path('themes/*/views/front_end/layouts/app.blade.php'));
+        $views = array_merge(
+            (array) glob(base_path('themes/*/views/front_end/**/*.blade.php')),
+            (array) glob(base_path('themes/*/views/front_end/*.blade.php')),
+            (array) glob(base_path('resources/views/front_end/**/*.blade.php')),
+            (array) glob(base_path('resources/views/front_end/*.blade.php'))
+        );
 
-        $this->assertNotEmpty($layouts, 'no theme layouts were found, so this census asserts nothing.');
+        $this->assertNotEmpty($views, 'no storefront views were found, so this census asserts nothing.');
 
         /*
          * THE PREMISE, AND A MUTATION RUN WROTE IT. `L6` of
-         * `tests/Support/bin/mutate-own12-d10-conditions.py` changes this census's own pattern to
-         * one that cannot match anything, and it SURVIVED: a census with no fixture is satisfied
-         * by its own blindness, and reads green for ever. The pattern is therefore driven against
-         * a known-bad string and a known-good one before it is used on the real files.
+         * `tests/Support/bin/mutate-own12-d10-conditions.py` made this census's reader unable to
+         * find anything, and it SURVIVED: a census with no fixture is satisfied by its own
+         * blindness and reads green for ever. So the reader is driven against the four shapes that
+         * must fail and the one that must pass, before it is used on the real files.
          */
-        foreach (['storejs', 'storecss'] as $name) {
-            $pattern = $this->viewerResolutionPattern($name);
+        foreach (self::DELEGATED_NAMES as $name) {
+            foreach ([
+                "the one-argument call" => "\\App\\Models\\Utility::GetValueByName('{$name}')",
+                "the viewer's store" => "\\App\\Models\\Utility::GetValueByName('{$name}', getCurrentStore())",
+                'the sibling helper' => "\\App\\Models\\Utility::GetValByName('{$name}')",
+                'a request-supplied store' => "\\App\\Models\\Utility::GetValueByName('{$name}', \$request->store_id)",
+            ] as $why => $bad) {
+                $this->assertNotSame(['$store->id'], $this->delegatedStoreArguments($bad),
+                    "the census reader accepts {$why} for '{$name}', so it would read green "
+                    . 'against every storefront view whatever they say. Code: ' . $bad);
+            }
 
-            $this->assertSame(1, preg_match($pattern, "\\App\\Models\\Utility::GetValueByName('{$name}', getCurrentStore())"),
-                "the census pattern for '{$name}' does not match the defect it exists for, so it "
-                . 'would read green against every layout whatever they say.');
-            $this->assertSame(0, preg_match($pattern, "\\App\\Models\\Utility::GetValueByName('{$name}', \$store->id)"),
-                "the census pattern for '{$name}' also matches the CORRECT resolution, so it "
-                . 'cannot tell the fix from the defect.');
+            $this->assertSame(
+                ['$store->id'],
+                $this->delegatedStoreArguments("\\App\\Models\\Utility::GetValueByName('{$name}', \$store->id)"),
+                "the census reader rejects the CORRECT shape for '{$name}', so it cannot tell the "
+                . 'fix from the defect.'
+            );
         }
 
-        foreach ($layouts as $layout) {
-            $relative = str_replace(base_path() . '/', '', $layout);
-            $source = $this->sourceWithoutComments($relative);
+        $violations = [];
 
-            foreach (['storejs', 'storecss'] as $name) {
-                $this->assertDoesNotMatchRegularExpression(
-                    $this->viewerResolutionPattern($name),
-                    $source,
-                    "{$relative} resolves '{$name}' with getCurrentStore(), which answers for "
-                    . "whoever is LOOKING at the page rather than for the store the page belongs "
-                    . 'to. Pass $store->id. D10: "prevent crossing into another merchant\'s or the '
-                    . 'operator\'s origin".'
-                );
+        $read = 0;
+
+        foreach ($views as $view) {
+            $relative = str_replace(base_path() . '/', '', $view);
+            $raw = (string) file_get_contents($view);
+
+            /*
+             * PRE-FILTERED ON THE RAW TEXT, for two reasons and not as an optimisation.
+             * `sourceWithoutComments()` refuses a file whose stripped form is EMPTY -- a guard that
+             * exists so a broken stripper cannot turn every absence assertion into a free pass --
+             * and `front_end/hooks/cart_sidebar.blade.php` is entirely a comment, so stripping it
+             * fails the whole case for a file that could never contain a violation. Filtering on
+             * the raw text first also means the stripper only runs on the handful of files that
+             * mention one of the four names at all.
+             *
+             * The filter is on RAW text and the measurement is on STRIPPED text, which is the
+             * right way round: a file that merely discusses one of these names in a comment is
+             * read and then correctly found to contain no call. This file's own docblock quotes
+             * `GetValueByName('storejs', getCurrentStore())`, so a census over raw text would
+             * report itself.
+             */
+            if (! str_contains($raw, 'storejs') && ! str_contains($raw, 'storecss')
+                && ! str_contains($raw, 'google_analytic') && ! str_contains($raw, 'fbpixel_code')) {
+                continue;
+            }
+
+            $read++;
+
+            foreach ($this->delegatedStoreArguments($this->sourceWithoutComments($relative)) as $argument) {
+                if ($argument !== '$store->id') {
+                    $violations[] = $relative . ' :: ' . ($argument === '' ? '(no second argument)' : $argument);
+                }
             }
         }
+
+        $this->assertGreaterThanOrEqual(3, $read,
+            'fewer than three storefront views mention any of D10\'s four names, so this census is '
+            . 'reading almost nothing -- the three theme layouts each render two of them. Read: ' . $read);
+
+        $this->assertSame([], $violations,
+            'a storefront view reads one of D10\'s four script-bearing names with a store that is '
+            . "not the PAGE's.\n\n"
+            . "`\$store->id` is the store the controller resolved from the route slug. Anything "
+            . "else -- `getCurrentStore()`, no second argument at all (the helper then defaults to "
+            . "`getCurrentStore() ?: getRouteStoreId()`), `GetValByName` (which has no route "
+            . "fallback), or a request-supplied id -- answers for whoever is LOOKING at the page, "
+            . "and a merchant or the operator with a panel session is a populated web-guard "
+            . "principal on EVERY storefront request. D10: \"prevent crossing into another "
+            . "merchant's or the operator's origin\".\n  "
+            . implode("\n  ", $violations));
     }
 
-    /** The one shape this census refuses: a script name resolved from whoever is LOOKING. */
-    private function viewerResolutionPattern(string $name): string
-    {
-        return "/GetValueByName\(\s*'{$name}'\s*,\s*getCurrentStore\(\)/";
-    }
+    /** D10's four script-bearing names, in the owner decision's own order. */
+    private const DELEGATED_NAMES = ['storejs', 'storecss', 'google_analytic', 'fbpixel_code'];
 
     /**
+     * The store argument of every `GetValueByName`/`GetValByName` call in this source that names
+     * one of D10's four names -- `''` when the call passes no second argument.
+     *
+     * @return list<string>
+     */
+    private function delegatedStoreArguments(string $source): array
+    {
+        $found = [];
+
+        foreach (['GetValueByName(', 'GetValByName('] as $helper) {
+            foreach ($this->argumentsOf($source, $helper, 0) as $index => $first) {
+                $name = trim($first, " '\"");
+
+                if (! in_array($name, self::DELEGATED_NAMES, true)) {
+                    continue;
+                }
+
+                $found[] = $this->argumentsOf($source, $helper, 1)[$index] ?? '';
+            }
+        }
+
+        return $found;
+    }
+
+    /** The one shape this census refuses: a script name resolved from whoever is LOOKING. */    /**
      * One method's body out of already-stripped source, by brace matching from its declaration.
      *
      * It takes SOURCE and not a path on purpose: `sourceWithoutComments()` reads a path and

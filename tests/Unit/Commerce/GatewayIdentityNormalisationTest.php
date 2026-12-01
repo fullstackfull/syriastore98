@@ -138,41 +138,121 @@ class GatewayIdentityNormalisationTest extends TestCase
     }
 
     /**
-     * THE PADDING CLASS IS A COPY OF LARAVEL'S, SO THIS IS THE RATCHET THAT SAYS WHEN THE COPY
-     * DRIFTS. It is copied rather than referenced because `Str::INVISIBLE_CHARACTERS` is not part
-     * of the framework's documented API, and a rename would then be a FATAL on a payment path
-     * instead of a red test. Both directions: every character Laravel calls invisible must be
-     * stripped, and the guard may be wider (it adds the C0 controls and `\x7F`) but never narrower.
+     * THE RATCHET, AND ITS ORACLE IS `Str::trim()` ITSELF -- NOT `Str::INVISIBLE_CHARACTERS`.
+     *
+     * **THE FIRST VERSION OF THIS CASE ASKED THE WRONG QUESTION AND READ GREEN AGAINST A CLASS
+     * FOUR CODE POINTS SHORT.** It compared the guard against `Str::INVISIBLE_CHARACTERS`, which
+     * is one of the two halves `Str::trim()` is built from -- its class is `\s` PLUS that
+     * constant, and `/u` sets `PCRE2_UCP` so `\s` there matches Unicode whitespace. So
+     * `\x{0085}` (NEL), `\x{1680}` (OGHAM SPACE MARK), `\x{2028}` and `\x{2029}` were stripped by
+     * the dependency and kept by the guard, and the oracle could not see it: a SUBSET of the thing
+     * being replaced cannot tell you whether you have replaced it.
+     *
+     * Found by an independent review counting the class code point by code point. It was latent
+     * only because `TrimStrings` strips them first -- and the whole argument for normalising in
+     * the guard is that `TrimStrings` can be removed from `bootstrap/app.php`, skipped with
+     * `skipWhen()`, or exempted per attribute. In that world a trailing `\x{2028}` keys the durable
+     * unique index and the cache key on a different value and the replay meets nothing.
+     *
+     * THE DOMAIN IS STATED because an oracle over an unstated domain is the same mistake again.
+     * Every code point from U+0000 to U+3100 -- which covers the C0 and C1 blocks, every Unicode
+     * whitespace character (the highest is U+3000 IDEOGRAPHIC SPACE) and every separator and
+     * format character below the CJK blocks -- plus every code point named in
+     * `Str::INVISIBLE_CHARACTERS` itself, which is what reaches the high ones (U+FEFF, U+FFA0, the
+     * musical symbols, U+E0020).
+     *
+     * ONE DIRECTION ONLY, DELIBERATELY: the guard must strip everything `Str::trim()` strips, and
+     * MAY be wider. It is -- it strips the C0 controls and DEL, which are not whitespace. A
+     * two-directional assertion here would fail on that intended difference and would have to be
+     * weakened to pass, which is how a ratchet becomes decoration.
      */
-    public function test_the_padding_class_still_covers_laravels_own(): void
+    public function test_the_padding_class_still_covers_everything_str_trim_strips(): void
     {
-        $this->assertTrue(defined(Str::class . '::INVISIBLE_CHARACTERS'),
-            'Laravel no longer exposes Str::INVISIBLE_CHARACTERS, so this ratchet cannot compare '
-            . 'against it. Read TrimStrings/Str::trim and re-derive the guard\'s own class before '
-            . 'deleting this assertion.');
+        $this->assertTrue(method_exists(Str::class, 'trim'),
+            'Str::trim() is gone, so this ratchet has no oracle. Re-derive the guard\'s padding '
+            . 'class from whatever the framework normalises with now, before deleting this case.');
 
         $guard = $this->guard();
+        $candidates = range(0x0000, 0x3100);
 
         preg_match_all('/\\\\x\{([0-9A-Fa-f]+)\}/', Str::INVISIBLE_CHARACTERS, $matches);
 
-        $this->assertNotEmpty($matches[1], 'the framework constant could not be parsed, so nothing is compared.');
+        $this->assertNotEmpty($matches[1],
+            'Str::INVISIBLE_CHARACTERS could not be parsed, so the high code points are outside '
+            . 'this domain and the oracle is narrower than it says.');
 
         foreach ($matches[1] as $hex) {
-            $character = mb_chr((int) hexdec($hex), 'UTF-8');
+            $candidates[] = (int) hexdec($hex);
+        }
 
-            $identity = $guard->identity(
-                $this->request(['cpm_trans_id' => 'ref' . $character]),
-                'cinetpay'
-            );
+        $missed = [];
+        $checked = 0;
 
-            $this->assertSame('ref', $identity['reference'],
-                'U+' . strtoupper($hex) . ' is in Str::INVISIBLE_CHARACTERS and the guard does not '
-                . 'strip it, so the framework has learned an invisible character the payment '
-                . 'identity has not. Add it to GuardsGatewayReturn::IDENTITY_PADDING.');
+        foreach (array_unique($candidates) as $codePoint) {
+            $character = mb_chr($codePoint, 'UTF-8');
+
+            if ($character === false || Str::trim('ref' . $character) !== 'ref') {
+                continue;
+            }
+
+            $checked++;
+
+            if ($guard->identity($this->request(['cpm_trans_id' => 'ref' . $character]), 'cinetpay')['reference'] !== 'ref') {
+                $missed[] = sprintf('U+%04X', $codePoint);
+            }
+        }
+
+        /*
+         * THE PREMISE. Without it a domain that produced no candidates -- a changed constant, a
+         * `mb_chr` that answers false, a `Str::trim()` that strips nothing -- would satisfy the
+         * assertion below by finding nothing to check.
+         */
+        $this->assertGreaterThan(30, $checked,
+            'fewer than 30 characters in the stated domain are stripped by Str::trim(), so this '
+            . 'ratchet is comparing against almost nothing. Read Str::trim() before trusting it.');
+
+        $this->assertSame([], $missed,
+            'Str::trim() strips these and GuardsGatewayReturn::IDENTITY_PADDING does not, so a '
+            . 'trailing one of them keys the durable unique index and the cache key on a different '
+            . 'value -- the B2 bypass, through a character nobody enumerated. The guard must not '
+            . 'depend on TrimStrings being in the stack: ' . implode(', ', $missed));
+    }
+
+    /**
+     * And the four that were missing, by name, so the regression has a case of its own rather than
+     * living only inside a 12,000-code-point loop whose failure message is a list.
+     *
+     * @return array<string, array{0: int, 1: string}>
+     */
+    public static function theFourThatWereMissing(): array
+    {
+        return [
+            'U+0085 NEL' => [0x0085, 'NEL'],
+            'U+1680 OGHAM SPACE MARK' => [0x1680, 'OGHAM SPACE MARK'],
+            'U+2028 LINE SEPARATOR' => [0x2028, 'LINE SEPARATOR'],
+            'U+2029 PARAGRAPH SEPARATOR' => [0x2029, 'PARAGRAPH SEPARATOR'],
+        ];
+    }
+
+    #[DataProvider('theFourThatWereMissing')]
+    public function test_the_four_code_points_the_old_oracle_could_not_see(int $codePoint, string $name): void
+    {
+        $character = mb_chr($codePoint, 'UTF-8');
+        $guard = $this->guard();
+
+        // PREMISE: the dependency really does strip it, or this is not the class of defect found.
+        $this->assertSame('ref', Str::trim('ref' . $character),
+            $name . ': Str::trim() no longer strips it, so the guard is no longer narrower than '
+            . 'the dependency by this character and this case is about nothing.');
+
+        foreach (['trailing' => 'ref' . $character, 'leading' => $character . 'ref'] as $where => $value) {
+            $this->assertSame('ref', $guard->identity($this->request(['cpm_trans_id' => $value]), 'cinetpay')['reference'],
+                $name . ' as ' . $where . ' padding changed which payment the identity names.');
         }
     }
 
     // ---------------------------------------------------------------------------------------------
+    // the three-valued answer    // ---------------------------------------------------------------------------------------------
     // the three-valued answer
     // ---------------------------------------------------------------------------------------------
 
@@ -187,9 +267,11 @@ class GatewayIdentityNormalisationTest extends TestCase
             'a bool' => [true],
             /*
              * AN EMPTY STRING AND A PADDING-ONLY VALUE ARE NOT HERE. Refusing them was measured
-             * WRONG by `BenefitChargeClaimTest::test_a_blank_charge_id_is_treated_as_absent` --
-             * "twenty-odd rails reach this handler without a `tap_id`", and a blank is what they
-             * send. They are ABSENT, asserted below.
+             * WRONG by `BenefitChargeClaimTest::test_a_blank_charge_id_is_treated_as_absent`. The
+             * reason is in that file's NEIGHBOURING docblock,
+             * `test_a_return_with_no_charge_id_mints_no_claim`: "twenty-odd rails reach this
+             * handler without a `tap_id`", and a blank is what they send. They are ABSENT,
+             * asserted below.
              */
         ];
     }
@@ -282,10 +364,13 @@ class GatewayIdentityNormalisationTest extends TestCase
      *
      * The first version of this fix refused a present-but-empty reference on the argument that
      * `cpm_trans_id=` is the omission bypass under another spelling. It is -- and refusing it
-     * reddened `BenefitChargeClaimTest::test_a_blank_charge_id_is_treated_as_absent`, whose own
-     * docblock says "twenty-odd rails reach this handler without a `tap_id`". A blank is what
-     * those rails send on the shared `storefront-return` label, so refusing it refuses live
-     * PhonePe and toyyibpay payments.
+     * reddened `BenefitChargeClaimTest::test_a_blank_charge_id_is_treated_as_absent`. The sentence
+     * "twenty-odd rails reach this handler without a `tap_id`" is in the docblock of its
+     * NEIGHBOUR, `test_a_return_with_no_charge_id_mints_no_claim` -- attributing it to the failing
+     * case was wrong in every place this change first wrote it, and a quotation whose source is
+     * misnamed is the kind of claim this repository has learned to check. A blank is what those
+     * rails send on the shared `storefront-return` label, so refusing it refuses live PhonePe and
+     * toyyibpay payments.
      *
      * A blank mints NO KEY either, which that test had already pinned for the absent case: an
      * empty reference shared by every rail would make the platform refuse its own second order.

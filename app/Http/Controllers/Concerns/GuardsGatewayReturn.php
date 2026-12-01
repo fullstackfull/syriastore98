@@ -737,8 +737,9 @@ trait GuardsGatewayReturn
             /*
              * SCOPED BY STORE, although no live collision was found. A review traced both
              * references and neither can collide across tenants today -- cpm_trans_id is minted
-             * by this platform per payment (PaymentService:4092) and khalti's token is the
-             * gateway's own per-payment value -- so this closes a CLASS rather than a hole: a
+             * by this platform per payment (`PaymentService::processCinetPay()`) and khalti's
+             * token is the gateway's own per-payment value -- so this closes a CLASS rather than a
+             * hole: a
              * gateway added later whose reference is a per-merchant sequence ("order 1001") would
              * otherwise let one tenant's payment deny another's. The store comes from the stored
              * state, which the server wrote; it is never the caller's.
@@ -767,16 +768,18 @@ trait GuardsGatewayReturn
      *   cinetpay  `cpm_trans_id` -- CinetPayController::notify_url, the server-to-server half of
      *             the same payment, reads `$request->cpm_trans_id` and sends it back as
      *             `transaction_id` (:214, :228). The value is minted BY THIS PLATFORM, not by
-     *             CinetPay, at PaymentService:4092 -- `strtoupper(str_replace('.', '',
-     *             uniqid('', true)))`, sent as `transaction_id` at :4099 on the storefront
-     *             initiation -- so it is unique to one payment and not a constant the merchant
-     *             reuses, which is what would make keying on it refuse legitimate second
-     *             purchases. (An earlier draft of this docblock cited CinetPayController:93 and
-     *             :153 for that generation. Both are the wrong flow -- :93 is the SaaS PLAN
-     *             purchase and :153 is an unrouted demo using env('APIKEY') -- and a review
-     *             caught it. The conclusion was right and the citation was not, which on a
-     *             docblock whose whole claim is "taken from this repository's own code" is worth
-     *             correcting in place rather than quietly.)
+     *             CinetPay, by `PaymentService::processCinetPay()` --
+     *             `strtoupper(str_replace('.', '', uniqid('', true)))`, sent as `transaction_id`
+     *             on the storefront initiation -- so it is unique to one payment and not a
+     *             constant the merchant reuses, which is what would make keying on it refuse
+     *             legitimate second purchases. (TWO EARLIER DRAFTS OF THIS CITATION WERE WRONG IN
+     *             TWO DIFFERENT WAYS, which is why it now names a METHOD. The first cited
+     *             CinetPayController:93 and :153 -- the wrong flow entirely, :93 being the SaaS
+     *             PLAN purchase and :153 an unrouted demo using env('APIKEY'). The second cited
+     *             PaymentService:4092 and :4099, which was the right flow when written and is now
+     *             PayHere config and hash code; the mint had moved to :4574. A line citation
+     *             cannot survive an insertion above it and only the ones a TEST covers ever say
+     *             so, so a method name is the only durable form -- and a grep finds it.)
      *
      *   storefront  `tap_id` -- GAP-285; getProductStatus() hands exactly this to Tap's getCharge().
      *
@@ -887,8 +890,9 @@ trait GuardsGatewayReturn
      *
      * A BLANK VALUE AND MALFORMED UTF-8 ARE *ABSENT*, NOT UNUSABLE, and the first of those was
      * measured wrong before it was measured right: refusing a blank `tap_id` reddened
-     * `BenefitChargeClaimTest::test_a_blank_charge_id_is_treated_as_absent`, whose docblock records
-     * that "twenty-odd rails reach this handler without a `tap_id`" -- so a blank is what those
+     * `BenefitChargeClaimTest::test_a_blank_charge_id_is_treated_as_absent`; the REASON is written
+     * out one docblock over, on its neighbour `test_a_return_with_no_charge_id_mints_no_claim` --
+     * "twenty-odd rails reach this handler without a `tap_id`" -- so a blank is what those
      * rails send. Malformed UTF-8 takes the same answer, and safely: `preg_replace` with `/u`
      * reduces it to `''`, no key is taken, and the bytes never reach the `utf8mb4` insert that
      * MariaDB (production, `strict => true`) would refuse as a `QueryException` --
@@ -958,8 +962,8 @@ trait GuardsGatewayReturn
 
         /*
          * BLANK IS ABSENT, NOT UNUSABLE -- and a refusal here was MEASURED WRONG by
-         * `BenefitChargeClaimTest::test_a_blank_charge_id_is_treated_as_absent`, whose own
-         * docblock says "twenty-odd rails reach this handler without a `tap_id`". A blank value
+         * `BenefitChargeClaimTest::test_a_blank_charge_id_is_treated_as_absent`, with the reason in
+         * its neighbour's docblock: "twenty-odd rails reach this handler without a `tap_id`". A blank value
          * is what those rails send, so refusing it refuses them. It mints no key either, which is
          * the half that test already pinned: an empty reference shared by every rail would make
          * the platform refuse its own second order.
@@ -986,14 +990,40 @@ trait GuardsGatewayReturn
      *
      * ENUMERATES THE SAFE-TO-STRIP SET rather than hunting for dangerous spellings, which is this
      * project's rule for exactly this reason: a list of hostile spellings is always short by the
-     * one nobody thought of -- `\x0C` was the one here. `\s` under `/u` covers the ASCII
-     * whitespace including the form feed and the vertical tab; the rest is Laravel's own
-     * `Str::INVISIBLE_CHARACTERS`, copied rather than referenced so that a framework rename is a
-     * RED TEST (`GatewayIdentityNormalisationTest::test_the_padding_class_still_covers_laravels_own`)
-     * and not a fatal on a payment path. The remaining C0 controls and `\x7F` are added because a
-     * control byte cannot be part of a gateway's identifier and can pad one.
+     * one nobody thought of -- `\x0C` was the one that started this, and FOUR MORE were short
+     * here until an independent review counted the class code point by code point (see below).
+     *
+     * WHAT COVERS WHAT. `\x{0000}-\x{0020}` is the whole C0 block plus space, so every ASCII
+     * whitespace character -- the form feed and the vertical tab included -- and every control
+     * byte, which cannot be part of a gateway's identifier but can pad one. `\x{007F}` is DEL.
+     * The rest is Laravel's own `Str::INVISIBLE_CHARACTERS`, copied rather than referenced so that
+     * a framework rename is a RED TEST and not a fatal on a payment path.
+     *
+     * (THIS DOCBLOCK USED TO SAY "`\s` under `/u` covers the ASCII whitespace". There is no `\s`
+     * in the constant and none in the pattern that uses it -- it described an implementation that
+     * does not exist, which is worse than saying nothing, because the next reader checks the
+     * sentence rather than the range.)
+     *
+     * FOUR CODE POINTS WERE MISSING AND THE RATCHET COULD NOT SEE THEM. `\x{0085}` (NEL),
+     * `\x{1680}` (OGHAM SPACE MARK), `\x{2028}` and `\x{2029}` are stripped by `Str::trim()` --
+     * its class is `\s` PLUS `INVISIBLE_CHARACTERS` and `/u` sets `PCRE2_UCP`, so `\s` there
+     * matches Unicode whitespace -- and are in NEITHER list this class was built from. MEASURED
+     * both ways before the fix: `Str::trim("ref\u{2028}") === 'ref'` while this guard kept it.
+     * Harmless today only because `TrimStrings` removes them first -- and the entire argument for
+     * normalising HERE is that `TrimStrings` can be dropped, `skipWhen()`-ed or `except()`-ed, in
+     * which world a trailing `\x{2028}` keys the durable index and the cache key on a different
+     * value and the fresh-checkout-replays-an-old-payment shape succeeds. The bypass `B2` closes,
+     * through a character nobody enumerated.
+     *
+     * SO THE RATCHET'S ORACLE IS NOW `Str::trim()` ITSELF and not `INVISIBLE_CHARACTERS`:
+     * `GatewayIdentityNormalisationTest::test_the_padding_class_still_covers_everything_str_trim_strips`
+     * asks, for every candidate in a stated domain, "if `Str::trim()` strips it, does this guard?".
+     * The old oracle was a SUBSET of the dependency being removed, which is why it read green
+     * against a class four code points short.
      */
     private const IDENTITY_PADDING = '\x{0000}-\x{0020}\x{007F}'
+        /* The four `Str::trim()` strips that are in neither of this class's source lists. */
+        . '\x{0085}\x{1680}\x{2028}\x{2029}'
         . '\x{00A0}\x{00AD}\x{034F}\x{061C}\x{115F}\x{1160}\x{17B4}\x{17B5}\x{180E}'
         . '\x{2000}\x{2001}\x{2002}\x{2003}\x{2004}\x{2005}\x{2006}\x{2007}\x{2008}\x{2009}\x{200A}'
         . '\x{200B}\x{200C}\x{200D}\x{200E}\x{200F}\x{202F}\x{205F}'

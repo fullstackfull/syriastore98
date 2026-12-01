@@ -6,7 +6,7 @@ Each mutation is one change, applied alone, run, and reverted byte-for-byte by
 `tests/Support/bin/mutate.py` (which also restores mtime, because three earlier runs in this
 repository lied for want of that).
 
-TWENTY MUTATIONS, ALL CAUGHT -- but the FIRST RUN HAD SIX SURVIVORS AND FIVE OF THEM WERE GAPS
+TWENTY-TWO MUTATIONS, ALL CAUGHT -- but the FIRST RUN HAD SIX SURVIVORS AND FIVE OF THEM WERE GAPS
 IN MY OWN TESTS, not safe mutations. The corrections are the useful part:
 
   - `Q1`, `Q2` and `Q3` (the whole finding-4 group) survived because the orphan case replayed with
@@ -89,7 +89,8 @@ CENSUS = 'tests/Feature/Commerce/GatewayReplayGuardCensusTest.php'
 
 PADDING = 'test_padding_on_either_end_names_the_same_payment'
 INTERIOR = 'test_an_interior_character_is_not_padding'
-LARAVEL = 'test_the_padding_class_still_covers_laravels_own'
+LARAVEL = 'test_the_padding_class_still_covers_everything_str_trim_strips'
+FOUR = 'test_the_four_code_points_the_old_oracle_could_not_see'
 PRESENT_UNUSABLE = 'test_a_present_but_unusable_field_is_unusable_and_not_absent'
 ABSENT = 'test_an_absent_field_is_not_unusable_because_one_rail_serves_many_payment_types'
 BLANK = 'test_a_blank_field_is_treated_as_absent_and_not_as_a_refusal'
@@ -172,6 +173,21 @@ MUTATIONS = [
         TRAIT, MALFORMED,
         """        return is_string($trimmed) ? $trimmed : trim($raw);""",
         UNIT, 'test_a_malformed_utf8_reference_is_unusable',
+    ),
+
+    Mutation(
+        'N6  the four code points `Str::trim()` strips and neither source list names are removed '
+        'again (U+0085, U+1680, U+2028, U+2029) -- the state an independent review found, latent '
+        'on exactly the TrimStrings dependency this normaliser exists to remove',
+        TRAIT, "        . '\\x{0085}\\x{1680}\\x{2028}\\x{2029}'\n",
+        "",
+        UNIT, LARAVEL,
+    ),
+    Mutation(
+        'N7  the same, caught by the named case rather than by the 12,000-code-point loop',
+        TRAIT, "        . '\\x{0085}\\x{1680}\\x{2028}\\x{2029}'\n",
+        "",
+        UNIT, FOUR,
     ),
 
     # ---- THE THREE-VALUED ANSWER -------------------------------------------------------------
