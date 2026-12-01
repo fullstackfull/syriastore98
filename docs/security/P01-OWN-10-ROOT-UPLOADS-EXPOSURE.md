@@ -216,3 +216,37 @@ set is the only thing that holds both.
 comment read 407 from the day it was written, when the real number was already 413; it is 443 now.
 A duplicated figure is only safe if something checks it, so the number lives in the manifest.
 
+
+## Addendum, 2026-12-01 — the tracked set has THREE path shapes, not one, and two of them defeat the policy's premise
+
+Measured while freezing the set, not looked for. `StoredPathPolicy` (P1-SEC-28) refuses any path whose
+first segment under `uploads/` is not the owning store's folder — and the dev fixture's first attempt at
+`uploads/p2dev/` was refused by it, the control working exactly as designed. But the **tracked** files do not
+all have that shape:
+
+| shape | tracked files | store ids present |
+|---|---|---|
+| `uploads/<storeId>/...` | 321 | 2, 3, 11, 15, 16, 18, 19 |
+| `uploads/uploads/<storeId>/...` | 123 | 2, 3, 11, 15, 16, 19 |
+| `uploads/<file>` and `uploads/{profile,receipt,stylique}/...` | the remainder | **no store segment at all** |
+
+**The second row is a doubled prefix carrying the SAME store ids as the first**, so one store's media has
+landed at two different depths — something prepended `uploads/` to a path that already began with it. These
+are tracked, i.e. they came from real use and not from a fixture, so whatever produces the doubling runs in
+production.
+
+**The third row is the one that matters for the policy.** A file directly under `uploads/` with no store
+segment cannot satisfy "the first segment is the owning store's folder". Those files either predate
+`StoredPathPolicy` or reach the disk by a path that does not consult it. Either way the policy's guarantee
+describes the paths it validates, not the paths that exist.
+
+**Nothing is changed here, deliberately.** The standing instruction is *do not change production upload
+behaviour*, and the owner's decision 11 keeps the historical files exactly where they are. The relevance to
+this document is narrower and worth stating: §3's containment and §6's `DocumentRoot` change are reasoned
+about a single `uploads/<storeId>/` shape, and **a containment rule written against that shape would miss the
+other two** — including the no-store-segment files, which are the ones an authorisation check keyed on store
+ownership can say least about.
+
+**Not raised as a decision**, because no engineering action is proposed and the exposure itself is already
+owner-accepted under D11. It is recorded so that whoever implements §3 or §6 measures the real path set first
+rather than the documented one.
