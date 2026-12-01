@@ -124,6 +124,104 @@ class MethodSpanScannerTest extends TestCase
         return $out;
     }
 
+    /**
+     * THE DEFECT THE CONVERSION FOUND, AND IT WAS IN THE PRE-EXISTING SCANNER.
+     *
+     * `"a{$x}b"` tokenises as `T_CURLY_OPEN` -- an ARRAY token whose text is `{` -- followed by
+     * the variable and then a PLAIN `}` string token. The brace walk counted `{` only when the
+     * token WAS the string `'{'`, so the opener was invisible while its closer was not: depth went
+     * straight to zero and the method was reported as ENDING INSIDE A STRING LITERAL. Everything
+     * after that point in the file was then windowed from the wrong place, because the outer loop
+     * resumes at the reported end.
+     *
+     * `${x}` has the same shape (`T_DOLLAR_OPEN_CURLY_BRACES`), and so does interpolation inside a
+     * double-quoted heredoc.
+     *
+     * HOW IT WAS FOUND, which is the part worth keeping: not by reading the loop. Converting
+     * `SecurityLogInventoryTest` to symbol keys meant resolving 358 log calls to their methods,
+     * and SEVEN came back as file-scope code in files that are all classes --
+     * `OrderController::manual_order_store()` among them. A log line cannot be at file scope in a
+     * controller, so the scanner was wrong, and the seven were the visible tail of it.
+     *
+     * THE PRE-EXISTING `methodsIn()` HAD IT TOO, and two censuses have been using it
+     * (`DowngradeActorCensusTest`, `DisablePathActorCensusTest`). Its own docblock states the
+     * stakes exactly: "a scanner whose windows are wrong is wrong in both directions at once" --
+     * over-reporting is harmless and the same mis-windowing equally MISSES a real site by cutting
+     * a method in half. That was written about a regex that split on `\n    public function `, as
+     * the argument for using the tokeniser instead. The tokeniser was right; the brace walk over
+     * its output was not.
+     */
+    public function test_interpolation_braces_do_not_end_a_method_early(): void
+    {
+        $path = $this->fixture(<<<'PHP'
+        <?php
+
+        class Interpolates
+        {
+            public function first(string $name): void
+            {
+                \Log::warning("a {$name} b");
+
+                \Log::warning('the line that used to fall outside this method');
+            }
+
+            public function second(): void
+            {
+                \Log::warning('and this one was windowed from the wrong place');
+            }
+        }
+        PHP);
+
+        $lines = file($path) ?: [];
+        $resolved = [];
+
+        foreach ($lines as $index => $line) {
+            if (str_contains($line, 'Log::warning')) {
+                $resolved[trim($line)] = $this->enclosingMethodAt($path, $index + 1);
+            }
+        }
+
+        $this->assertSame([
+            '\Log::warning("a {$name} b");' => 'first',
+            "\\Log::warning('the line that used to fall outside this method');" => 'first',
+            "\\Log::warning('and this one was windowed from the wrong place');" => 'second',
+        ], $resolved, 'A `{` inside a double-quoted string is T_CURLY_OPEN, an ARRAY token, while '
+            . 'its closing `}` is a plain string token. Counting only the plain `{` closes the '
+            . 'method at the interpolation and mis-windows everything after it.');
+    }
+
+    public function test_a_dollar_brace_variable_does_not_end_a_method_early(): void
+    {
+        $path = $this->fixture(<<<'PHP'
+        <?php
+
+        class DollarBraces
+        {
+            public function only(): string
+            {
+                $name = 'x';
+                $greeting = "hello ${name}";
+
+                return $greeting . 'tail';
+            }
+        }
+        PHP);
+
+        $spans = $this->spansByName($path);
+
+        $this->assertSame(
+            'return $greeting . \'tail\';',
+            trim((file($path) ?: [])[$spans['only']['to'] - 2] ?? ''),
+            'premise: the fixture\'s last statement is where this test thinks it is'
+        );
+        $this->assertStringEndsWith(
+            '}',
+            trim((file($path) ?: [])[$spans['only']['to'] - 1] ?? ''),
+            '`${name}` is T_DOLLAR_OPEN_CURLY_BRACES with a plain closing `}`, the same shape as '
+            . 'T_CURLY_OPEN, so it must not close the method either.'
+        );
+    }
+
     public function test_a_span_runs_from_the_declaration_to_the_closing_brace(): void
     {
         $path = $this->fixture($this->subject());

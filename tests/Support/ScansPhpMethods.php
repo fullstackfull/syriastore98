@@ -63,6 +63,64 @@ trait ScansPhpMethods
     }
 
     /**
+     * IS THIS TOKEN A CURLY OPENER? A plain `{` is not the only one, and that cost a real defect.
+     *
+     * `"a{$x}b"` tokenises as `T_CURLY_OPEN` -- an ARRAY token whose text is `{` -- and `${x}` as
+     * `T_DOLLAR_OPEN_CURLY_BRACES`. BOTH close with a PLAIN `}` string token. So a walk that counts
+     * `$token === '{'` sees the closer and not the opener: depth reaches zero inside the string
+     * literal, the method is reported as ending there, and because the outer loop resumes at the
+     * reported end, every method after it in the file is windowed from the wrong place.
+     *
+     * Found 2026-12-01 while converting `SecurityLogInventoryTest` to symbol keys: seven of 358
+     * log calls resolved to "file scope" in files that are all classes, including one inside
+     * `OrderController::manual_order_store()`. A log line cannot be at file scope in a controller.
+     * `MethodSpanScannerTest` pins both shapes.
+     */
+    private function isCurlyOpener(array|string $token): bool
+    {
+        if ($token === '{') {
+            return true;
+        }
+
+        return is_array($token)
+            && in_array($token[0], [T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES], true);
+    }
+
+    /**
+     * The token index of the `}` closing the body of the method declared at `$from`, or -1 for an
+     * abstract or interface method, which has a `;` where its brace would be.
+     *
+     * @param  array<int, array|string>  $tokens
+     * @return array{0: int, 1: int}  [body-open index, body-close index], both -1 when there is none
+     */
+    private function methodBodyBounds(array $tokens, int $from): array
+    {
+        $count = count($tokens);
+        $depth = 0;
+        $start = -1;
+
+        for ($j = $from + 1; $j < $count; $j++) {
+            if ($this->isCurlyOpener($tokens[$j])) {
+                if ($start < 0) {
+                    $start = $j;
+                }
+
+                $depth++;
+            } elseif ($tokens[$j] === '}') {
+                $depth--;
+
+                if ($depth === 0) {
+                    return [$start, $j];
+                }
+            } elseif ($tokens[$j] === ';' && $start < 0) {
+                return [-1, -1];
+            }
+        }
+
+        return [-1, -1];
+    }
+
+    /**
      * Every method in a file, as a list of `{name, body}`, cut by brace matching.
      *
      * An abstract or interface method (no body brace) is skipped. A closure is skipped: it has no
@@ -104,28 +162,7 @@ trait ScansPhpMethods
                 continue;
             }
 
-            $depth = 0;
-            $start = -1;
-            $end = -1;
-
-            for ($j = $i + 1; $j < $count; $j++) {
-                if ($tokens[$j] === '{') {
-                    if ($start < 0) {
-                        $start = $j;
-                    }
-
-                    $depth++;
-                } elseif ($tokens[$j] === '}') {
-                    $depth--;
-
-                    if ($depth === 0) {
-                        $end = $j;
-                        break;
-                    }
-                } elseif ($tokens[$j] === ';' && $start < 0) {
-                    break;
-                }
-            }
+            [$start, $end] = $this->methodBodyBounds($tokens, $i);
 
             if ($start < 0 || $end < 0) {
                 continue;
@@ -213,28 +250,7 @@ trait ScansPhpMethods
                 continue;
             }
 
-            $depth = 0;
-            $start = -1;
-            $end = -1;
-
-            for ($j = $i + 1; $j < $count; $j++) {
-                if ($tokens[$j] === '{') {
-                    if ($start < 0) {
-                        $start = $j;
-                    }
-
-                    $depth++;
-                } elseif ($tokens[$j] === '}') {
-                    $depth--;
-
-                    if ($depth === 0) {
-                        $end = $j;
-                        break;
-                    }
-                } elseif ($tokens[$j] === ';' && $start < 0) {
-                    break;
-                }
-            }
+            [$start, $end] = $this->methodBodyBounds($tokens, $i);
 
             if ($start < 0 || $end < 0) {
                 continue;
