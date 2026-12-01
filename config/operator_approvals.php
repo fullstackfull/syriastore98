@@ -243,6 +243,44 @@ return [
          * rather than silent, which is the whole point of enumerating the safe set.
          */
         'owner_decision' => [
+            /*
+             * `GAP-460` / `J120`. THIS WAS CLASSIFIED `safe` AND THE CLASSIFICATION WAS WITHDRAWN,
+             * which is worth recording because the narrow argument for `safe` is a good one.
+             *
+             * It arrived with `9384492ca` (`P4-F031`) and moved this census 36 -> 37. The handler's
+             * `isOperator` test is a RESTRAINT on the operator rather than a capability of one: it
+             * asks `UserPolicy::isOperator($ssCaller) && empty($ssCaller->current_store)` in order
+             * to REFUSE, because `getCurrentStore()` answers the literal `1` for a `super admin`
+             * who has chosen no merchant, and this method writes the order, the `order_notes` row,
+             * the stock decrement and (when `payment_status` is `Paid`) the financial rows against
+             * that id. The admitting limb is elsewhere and already operator-first
+             * (`mayUseOrderScreen()`). Against the two criteria `plan.disable` and `plan.delete`
+             * were chosen on it withdraws nothing a merchant buys and is reversible by the
+             * merchant's own cancel and refund paths -- so `safe` fits those two criteria.
+             *
+             * BUT THE QUESTION IS WIDER THAN THOSE TWO CRITERIA, and it is a MONEY question: may
+             * the platform operator create an order, with a stock decrement and financial rows,
+             * inside a merchant's store on their own authority? CLAUDE.md reserves material changes
+             * to prices, payments, stock and business rules to the owner, so answering it here to
+             * make a census green would be this lane deciding what the owner is asked. `J120`
+             * states the measurement and the three options.
+             *
+             * THIS BUCKET IS THE HONEST PLACE FOR IT, not a dodge: it exists for *"a real danger
+             * whose governance is another family's or the owner's question, with the reason naming
+             * whose"*, and it is the only classification of the three that keeps the census honest
+             * in both directions without asserting that one operator may do this alone. It adds no
+             * approval requirement, so nothing about the manual order screen changes today.
+             */
+            'App\\Http\\Controllers\\OrderController@store' =>
+                'CREATES AN ORDER INSIDE A MERCHANT\'S STORE -- with a stock decrement and, when the '
+                . 'merchant asserts payment, financial rows. Its own `isOperator` test is a RESTRAINT '
+                . '(it refuses an operator who has selected no store, so nothing lands in fallback '
+                . 'store 1), and by `plan.disable`\'s two criteria it is neither a withdrawal nor '
+                . 'irreversible. Whether an operator may nevertheless do it alone is a MONEY '
+                . 'decision and therefore the owner\'s: see `OWNER-DECISION-PACKAGE.md` `J120`, '
+                . 'which carries the measurement and the three options. Deliberately NOT `safe`: '
+                . 'this lane wrote that classification and withdrew it rather than settle a '
+                . 'business rule to make a census green.',
             'App\\Http\\Controllers\\PaymentController@handlePaymeraTrigger' =>
                 'The operator branch completes a pending payment WITHOUT the ownership predicate a '
                 . 'merchant is held to. That handler\'s own docblock records the payment-completion '

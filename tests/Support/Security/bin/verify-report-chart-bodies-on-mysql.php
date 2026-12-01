@@ -33,7 +33,14 @@
  *     order_reports_chart         6
  *     order_reports_chart_data   16
  *
- * So all three are genuinely SQLite-unreachable, and the row's claim holds for each of them.
+ * **THOSE THREE FIGURES WERE TRUE UNTIL 2026-12-01 AND ARE NOW ALL ZERO.** The `selectRaw`
+ * projections are gone: the month is read in PHP by `ReportController::monthOf()`, the `DATE()`
+ * aliases by reading the source column, and the `YEAR()` alias was dead — nothing ever read it.
+ * The figures were proved unchanged on MariaDB before the rewrite was trusted, by
+ * `verify-report-chart-dialect-equivalence-on-mysql.php`. So the dependency this script was written
+ * to establish NO LONGER EXISTS, and the script is kept, with its control inverted, as the thing
+ * that says so and that fails if a dialect-only construct is put back. The paragraph is quoted
+ * rather than deleted because it is what the inversion is an inversion OF.
  *
  * ------------------------------------------------------------------------------------------------
  *  WHY IT SEEDS ITS OWN FIXTURE INSTEAD OF REUSING THE DEV ONE
@@ -379,11 +386,23 @@ foreach ($handlers as $method) {
 Auth::forgetGuards();
 
 /*
- * THE NEGATIVE CONTROL. The same handlers, the same fixture shape, on SQLite `:memory:` — which is
- * what the suite runs and what produced the row's HTTP 500. If these DO NOT raise, the row's
- * premise has changed and this script must not report a dependency that no longer exists.
+ * THIS WAS THE NEGATIVE CONTROL, AND IT INVERTED ON 2026-12-01 EXACTLY AS THE DOCBLOCK SAID IT WOULD.
+ *
+ * It used to assert that these three handlers RAISE on SQLite, and that assertion was the
+ * justification for the whole MySQL fixture. The docblock above warned that *"if SQLite does not
+ * raise, this script says so and fails … that outcome would mean the row's premise has changed —
+ * somebody rewrote the SQL"*. Somebody did: the 43 `MONTH()`/`YEAR()` occurrences these handlers
+ * projected in `selectRaw` are gone, the month is read in PHP by `ReportController::monthOf()`, and
+ * the figures were proved unchanged on MariaDB before the rewrite was trusted
+ * (`verify-report-chart-dialect-equivalence-on-mysql.php`, 42 checks, 0 failed, in both its
+ * `--compare` and its engine-equivalence modes).
+ *
+ * SO THE CHECK IS INVERTED RATHER THAN DELETED. A deleted check would leave nothing saying which
+ * way round the world is; an inverted one states the new fact and fails if a MySQL-only construct
+ * is reintroduced into any of the three, because SQLite would raise again. The run that fired this
+ * guard is what made the inversion evidence instead of an edit.
  */
-echo "\nON SQLITE `:memory:` — the negative control, and the reason the fixture is needed\n";
+echo "\nON SQLITE `:memory:` — the DIALECT DEPENDENCY IS GONE, and this is what says so\n";
 
 config(['database.connections.p0517_sqlite' => ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '']]);
 config(['database.default' => 'p0517_sqlite']);
@@ -425,13 +444,13 @@ if ($sqliteReady) {
     foreach ($handlers as $method) {
         $result = drive($method);
 
-        check("{$method}() RAISES on SQLite, which is what the fixture removes",
-            $result['ok'] === false, $result['detail']);
+        check("{$method}() ALSO returns without raising on SQLite, so the suite can now reach it",
+            $result['ok'], $result['detail']);
 
-        if ($result['ok'] === false && $mysql[$method]['ok'] === true) {
-            $names = (bool) preg_match('/no such function|MONTH|YEAR|DATE_FORMAT/i', $result['detail']);
-            check("  …and its message names the missing dialect function rather than something incidental",
-                $names, $names ? '' : 'message did not mention a missing function: ' . $result['detail']);
+        if ($result['ok'] === false) {
+            $names = (bool) preg_match('/no such function|MONTH|YEAR|DATE_FORMAT|SUBSTRING_INDEX/i', $result['detail']);
+            check("  …and if it raised, whether a MySQL-only construct came back",
+                ! $names, $names ? 'a dialect-only function is back in this handler: ' . $result['detail'] : '');
         }
     }
 
@@ -463,9 +482,11 @@ if ($keep) {
 echo "\n{$checks} checks, {$failed} failed\n";
 
 if ($failed === 0) {
-    echo "\nWHAT THIS ESTABLISHES. The three chart bodies `P05-17` records as BLOCKED render on\n";
-    echo "MySQL and raise on SQLite, so the blocker is the DIALECT and the fixture is what removes\n";
-    echo "it — a dependency, as the row classifies it, and not an owner decision. WHAT IT DOES NOT\n";
+    echo "\nWHAT THIS ESTABLISHES, AS OF 2026-12-01. The three chart bodies `P05-17` recorded as\n";
+    echo "BLOCKED render on MySQL AND on SQLite: the dialect dependency that blocked them is gone,\n";
+    echo "so the suite reaches them and a Feature test is now the cheaper instrument than this\n";
+    echo "script. What this run still guards is the direction of travel — a MySQL-only construct\n";
+    echo "put back into any of the three makes SQLite raise and this script name it. WHAT IT DOES NOT\n";
     echo "ESTABLISH: that the charts look right. No picture was taken here; the four-combination\n";
     echo "capture is a separate run, and `--keep` leaves this database standing for it.\n";
 }

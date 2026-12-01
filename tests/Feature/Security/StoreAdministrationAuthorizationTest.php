@@ -6,6 +6,7 @@ use App\Models\Store;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 
 /**
  * Directive §3 — explicit authorization on the sensitive StoreController operations.
@@ -106,12 +107,28 @@ class StoreAdministrationAuthorizationTest extends SecurityTestCase
 
         $response = $this->actingAs($attacker)->get('/stores/' . $victim->id . '/edit');
 
-        $this->assertNotEquals(
-            200,
+        /*
+         * KEYED ON THE REASON, NOT ON `assertNotEquals(200, ...)`. `GAP-460` swept this file for
+         * status-only assertions after its sibling `test_the_operator_can_still_open_the_store
+         * _edit_form` was found holding a 302 refusal up as a success. In the refusal direction the
+         * same weakness is the mirror image: `assertNotEquals(200, ...)` is satisfied by a **500**,
+         * so a crash on this surface would read as a guard working.
+         */
+        $this->assertSame(
+            302,
             $response->getStatusCode(),
-            'A merchant opened the platform store-administration form for another tenant. '
-            . 'This surface is operator-only: it hands over the victim\'s name and email and '
-            . 'posts to a handler that rewrites both.'
+            'A merchant did not get the gate\'s redirect from the platform store-administration '
+            . 'form. 200 means they opened it; a 500 means it crashed, which is a finding on an '
+            . 'authorization surface and not a refusal.'
+        );
+
+        $response->assertSessionHas('error', __('Permission denied.'));
+
+        $this->assertStringNotContainsString(
+            $victim->email,
+            $response->getContent(),
+            'the response carries the victim\'s email address, so the form rendered despite the '
+            . 'redirect status'
         );
     }
 
@@ -181,35 +198,71 @@ class StoreAdministrationAuthorizationTest extends SecurityTestCase
     // Null handling -- these were 500s, and a 500 on an authorization surface is a finding
     // ---------------------------------------------------------------------------------------
 
+    /**
+     * **THIS CASE PASSED WITHOUT EVER REACHING THE NULL PATH.** `GAP-460`, third instance in this
+     * file of the shape CLAUDE.md names.
+     *
+     * It built the operator with `makePlatformAdmin()` — no role, so no `Edit User` — and then
+     * asserted `assertLessThan(500, ...)`. `StorePolicy::administerIdentity()` refused that fixture
+     * at its first limb and `callerMayAdministerStores()` returned the gate's 302 **before**
+     * `Store::find($id)` was ever called. So the case proved the gate refuses a roleless operator,
+     * which is not what its name says and not what it was written for; the unguarded dereference it
+     * exists to pin was never executed.
+     *
+     * AND THE FLASH MESSAGE CANNOT SEPARATE THEM, which is why the premise does the work. The gate
+     * and both null branches of `StoreController::update()` answer with the SAME string,
+     * `__('Permission denied.')`, so no assertion on the response can tell "refused by the policy"
+     * from "the row did not resolve". The premise is asserted instead: the operator holds the
+     * permission, therefore the 302 below is the null branch and nothing else.
+     */
     public function test_an_unknown_store_id_is_refused_rather_than_erroring(): void
     {
-        $operator = $this->makePlatformAdmin();
+        $operator = $this->grantOperatorGlobalRole($this->makePlatformAdmin());
+
+        $this->assertTrue(
+            Gate::forUser(User::find($operator->id))
+                ->allows(\App\Policies\StorePolicy::ABILITY_ADMINISTER_IDENTITY, Store::class),
+            'PREMISE: this operator passes the policy, so the refusal below is the unresolvable id '
+            . 'and not the gate. Both answer 302 with the same flash, so without this the case '
+            . 'cannot tell them apart.'
+        );
 
         $response = $this->actingAs(User::find($operator->id))
             ->put('/stores/99999999', $this->takeoverPayload());
 
-        $this->assertLessThan(
-            500,
+        $this->assertSame(
+            302,
             $response->getStatusCode(),
-            'PUT /stores/{unknown} raised a server error. `Store::find($id)` was dereferenced '
-            . 'unguarded on `$store->created_by`. The tenant predicate added in this change makes '
-            . 'the null path ordinary rather than exceptional, so it has to answer properly.'
+            'PUT /stores/{unknown} did not refuse cleanly. `Store::find($id)` was dereferenced '
+            . 'unguarded on `$store->created_by`, which was a 500; the tenant predicate makes the '
+            . 'null path ordinary rather than exceptional, so it has to answer properly.'
         );
+
+        $response->assertSessionHas('error', __('Permission denied.'));
     }
 
+    /** As the case above: the roleless fixture was refused by the gate before `User::find($id)` ran. */
     public function test_an_unknown_user_id_on_the_edit_form_is_refused_rather_than_erroring(): void
     {
-        $operator = $this->makePlatformAdmin();
+        $operator = $this->grantOperatorGlobalRole($this->makePlatformAdmin());
+
+        $this->assertTrue(
+            Gate::forUser(User::find($operator->id))
+                ->allows(\App\Policies\StorePolicy::ABILITY_ADMINISTER_IDENTITY, Store::class),
+            'PREMISE: this operator passes the policy, so the refusal below is the unresolvable id.'
+        );
 
         $response = $this->actingAs(User::find($operator->id))->get('/stores/99999999/edit');
 
-        $this->assertLessThan(
-            500,
+        $this->assertSame(
+            302,
             $response->getStatusCode(),
-            'GET /stores/{unknown}/edit raised a server error. `User::find($id)` was dereferenced '
+            'GET /stores/{unknown}/edit did not refuse cleanly. `User::find($id)` was dereferenced '
             . 'unguarded on `$user->id`. Note this route takes a USER id while PUT /stores/{id} '
             . 'takes a STORE id — see the notes on both methods.'
         );
+
+        $response->assertSessionHas('error', __('Permission denied.'));
     }
 
     // ---------------------------------------------------------------------------------------
@@ -279,6 +332,34 @@ class StoreAdministrationAuthorizationTest extends SecurityTestCase
     public function test_the_platform_operator_can_still_administer_a_store(): void
     {
         [$merchant, $store] = $this->victim();
+        /*
+         * THE OPERATOR AS A SEEDED DATABASE HAS THEM. `GAP-460`.
+         *
+         * This case was RED, and the reading looked like CLAUDE.md's operator-first defect:
+         * `StorePolicy::administerIdentity()` asks `isAbleTo('Edit User')` BEFORE operator status,
+         * and `isAbleTo()` alone refuses the platform operator because there is no super-admin
+         * bypass. Probed directly it gave `status=302 | error='Permission denied.' |
+         * optype='super admin' | isAbleTo('Edit User')=FALSE | store name unchanged`.
+         *
+         * THE FIXTURE WAS THE DEFECT, NOT THE POLICY, and that is measured rather than argued.
+         * `makePlatformAdmin()` creates a `users` row with no role and no permission -- a state a
+         * seeded database never produces. `PermissionTableSeeder` calls `Utility::addNewData()`,
+         * which grants the role named `super admin` 29 names including `Edit User`, and the same
+         * call runs on EVERY successful login. On a throwaway MariaDB 10.11, `migrate` plus the
+         * real seeder chain, the seeded operator answers `isAbleTo('Edit User')` TRUE and
+         * `administerIdentity()` TRUE:
+         * `tests/Support/Security/bin/verify-operator-edit-user-grant-on-mysql.php`, 21 checks, 0
+         * failures. So the guard does NOT refuse the principal this surface exists for, and
+         * reordering its limbs -- which the owner's least-privilege decision of 2026-11-10 forbids
+         * -- would have been a change made to satisfy an unrepresentative fixture.
+         *
+         * TWO LANES FOUND THIS INDEPENDENTLY AND FIXED IT THE SAME WAY. `grantOperatorGlobalRole()`
+         * (SecurityTestCase) and `operatorAsProductionProvisionsOne()` (below) both CALL
+         * `addNewData()` rather than listing permissions, so neither can grant something the
+         * seeder does not. The local helper is used here because it already asserts this very
+         * premise on `StorePolicy::PERMISSION`, which IS `Edit User` -- so the separate
+         * assertion the analytics lane added beside its call would be the same check twice.
+         */
         $operator = $this->operatorAsProductionProvisionsOne();
 
         $this->actingAs(User::find($operator->id))->put('/stores/' . $store->id, [
@@ -302,19 +383,45 @@ class StoreAdministrationAuthorizationTest extends SecurityTestCase
         $this->assertSame('renamed@example.test', $userRow->email, 'the owner email update must still land');
     }
 
+    /**
+     * **THIS CASE USED TO PHOTOGRAPH A REFUSAL AS A SUCCESS.** `GAP-460`.
+     *
+     * It asserted `assertLessThan(400, $response->getStatusCode())` and nothing else. The refusal
+     * is `redirect()->back()->with('error', __('Permission denied.'))` — a **302** — so the
+     * assertion held while the operator was being turned away, and it stayed green through the
+     * whole period in which its sibling `test_the_platform_operator_can_still_administer_a_store`
+     * was red for exactly that reason. CLAUDE.md states the rule verbatim: a 302 from a gate and a
+     * 302 from success are the same status and opposite facts, so key the assertion on the REASON
+     * or on an effect.
+     *
+     * KEYED ON AN EFFECT. The form renders `$user->name` and `$store->name` (`store/edit.blade.php`
+     * — cited as the view, not a line, because CLAUDE.md records line citations going stale four
+     * times in one task), and neither can appear in a refusal's body, because a refusal never
+     * reaches the view. The merchant's own name in the response is therefore something only a
+     * caller past the gate can see. The status is pinned at 200 as well, which `assertLessThan`
+     * could not do: 302 was the entire bug.
+     */
     public function test_the_operator_can_still_open_the_store_edit_form(): void
     {
         [$merchant] = $this->victim();
-        $operator = $this->makePlatformAdmin();
+        $operator = $this->grantOperatorGlobalRole($this->makePlatformAdmin());
 
         // Reached with the OWNER'S USER ID, which is what this route takes.
         $response = $this->actingAs(User::find($operator->id))->get('/stores/' . $merchant->id . '/edit');
 
-        $this->assertLessThan(
-            400,
+        $this->assertSame(
+            200,
             $response->getStatusCode(),
-            'The operator can no longer open the store edit form. It is reached with the store '
-            . 'OWNER\'S user id, not the store id — if this fails with a 404 check that first.'
+            'The operator can no longer open the store edit form. A 302 here is the gate refusing '
+            . 'with `Permission denied.`, which is what this case was blind to before GAP-460; a '
+            . '404 means the id is wrong — it takes the store OWNER\'S user id, not the store id.'
+        );
+
+        $this->assertStringContainsString(
+            $merchant->name,
+            $response->getContent(),
+            'the form answered 200 but does not carry the merchant it was opened for, so the '
+            . 'status alone is not evidence that the identity form was rendered'
         );
     }
 }

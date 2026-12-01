@@ -382,26 +382,64 @@ class SalesExportCarriesTheCollectedFigureTest extends SecurityTestCase
             'a tile whose value is null produced a sentence promising a figure it does not have');
     }
 
-    public function test_the_two_chart_handlers_are_still_the_unreachable_ones_this_file_declares(): void
+    /**
+     * THE PIN THIS FILE CARRIED IS PROMOTED TO A BEHAVIOURAL CASE, WHICH IS WHAT IT ASKED FOR.
+     *
+     * It used to assert that `order_reports_chart` and `order_reports_chart_data` still contained
+     * `MONTH(` — i.e. that they were still unreachable — and said why:
+     *
+     *     "The split above is load-bearing: the exports are DRIVEN, the chart handlers are PINNED.
+     *      If a later change removes the MySQL-only constructs the handlers become reachable and
+     *      these cases should be promoted to behavioural ones ... This fails then, which is the
+     *      point."
+     *
+     * It failed on 2026-12-01, when the dialect rewrite (`GAP-221`) removed all 43 `MONTH()`/
+     * `YEAR()` projections across the three chart handlers. So the chain is now driven ALL THE WAY:
+     * the chart handler itself writes the session key, and the export reads the figure out of what
+     * the handler really put there rather than out of what this test put there.
+     *
+     * EVERY OTHER CASE IN THIS FILE STILL INJECTS THE SESSION, deliberately. They test what the
+     * export does with a tile that is null, present-but-valueless, or from another store — states
+     * the handler cannot be made to produce on demand. Injection is the right instrument for those
+     * and the wrong one for this, which is the only case that asks whether the two halves are
+     * actually connected.
+     */
+    public function test_the_chart_handlers_themselves_feed_the_export_the_figure_it_prints(): void
     {
-        /*
-         * The split above is load-bearing: the exports are DRIVEN, the chart handlers are PINNED.
-         * If a later change removes the MySQL-only constructs the handlers become reachable and
-         * these cases should be promoted to behavioural ones, exactly as P5-R7-A did for the
-         * product report. This fails then, which is the point.
-         */
-        $src = $this->sourceWithoutComments('app/Http/Controllers/ReportController.php');
+        [$merchant, $store] = $this->makeTenant();
+        $merchant = $merchant->fresh();
 
-        foreach (['order_reports_chart', 'order_reports_chart_data'] as $method) {
-            $at = strpos($src, 'public function ' . $method . '(');
-            $this->assertIsInt($at, $method . ' is gone from the controller');
+        foreach (self::exports() as $label => [$sessionKey, $uri]) {
+            Session::forget($sessionKey);
 
-            $next = strpos($src, 'public function ', $at + 20);
-            $body = substr($src, $at, $next === false ? strlen($src) - $at : $next - $at);
+            $chart = $label === 'line chart' ? '/order-reports-chart' : '/order-reports-chart-data';
 
-            $this->assertGreaterThan(0, preg_match_all('/\bMONTH\s*\(/', $body),
-                $method . ' no longer holds MONTH(, so it may now be suite-reachable -- drive the '
-                . 'screen and promote the source pins in this file to behavioural cases');
+            $chartResponse = $this->actingAs($merchant)->get($chart.'?chart_data=this-month');
+
+            $this->assertSame(200, $chartResponse->status(),
+                $label.': the chart handler did not answer. It was HTTP 500 under this suite until '
+                .'the dialect rewrite, and a MySQL-only construct has probably come back.');
+
+            $this->assertTrue(Session::has($sessionKey),
+                $label.': the handler answered but wrote no `'.$sessionKey.'`, so the export has '
+                .'nothing to replay and would print a file about a window nobody asked for');
+
+            $written = (array) Session::get($sessionKey);
+
+            $this->assertArrayHasKey('collection', $written,
+                $label.': the handler\'s own payload carries no `collection` tile, which is the '
+                .'ledger figure every other case in this file injects by hand');
+            $this->assertSame((int) $store->id, (int) ($written['collection_store_id'] ?? 0),
+                $label.': the handler stamped the tile with another store\'s id');
+
+            $note = (string) $this->actingAs($merchant)->get($uri)->json('figureNote');
+
+            $this->assertStringContainsString(
+                \App\Support\Reports\ReportFigureNote::salesRowHint($written['collection']),
+                $note,
+                $label.': the downloaded file\'s disclosure cell is not the one composed from the '
+                .'figure the handler produced, so the two halves are not connected'
+            );
         }
     }
 }

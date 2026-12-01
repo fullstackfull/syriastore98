@@ -101,11 +101,58 @@ final class CouponRedemptionCoverage
          * AN UNDATED ORDER WITH NO ROW cannot move the start (`orders.order_date` is nullable) and is
          * counted separately instead of being silently ignored or allowed to withhold every figure.
          */
-        $from = $latest === null
-            ? null
-            : CarbonImmutable::parse((string) $latest)->addDay()->startOfDay();
+        $from = self::boundaryAfter($latest);
 
         return new self($storeId, $total, $withoutRow, $undated, $from);
+    }
+
+    /**
+     * THE DAY AFTER A LATEST-UNRECORDED DATE, or null when the value is not a usable date.
+     *
+     * WHY THIS IS A METHOD AND NOT THE ONE-LINER IT REPLACED. The line was
+     * `CarbonImmutable::parse((string) $latest)->addDay()->startOfDay()`, and
+     * `verify-coupon-redemption-coverage-on-mysql.php` found what it does with a MySQL zero date on
+     * 2026-12-01:
+     *
+     *   * `config/database.php` ships the `mysql` connection with `strict => false`, whose
+     *     `sql_mode` is `NO_ENGINE_SUBSTITUTION` (measured), so MariaDB ACCEPTS
+     *     `0000-00-00 00:00:00` into `orders.order_date`, a nullable `dateTime`;
+     *   * `MAX(CASE WHEN ... THEN orders.order_date END)` returns it when every unrecorded order is
+     *     dated that way -- a zero date sorts below every real one, so it only ever wins alone;
+     *   * `CarbonImmutable::parse('0000-00-00 00:00:00')` does **not** throw. It yields
+     *     `-0001-11-30`. So this figure answered `completeFrom() = -0001-12-01`, with
+     *     `isComplete()` false and `hasNothingComplete()` ALSO false -- a store with an unrecorded
+     *     redemption was told its record is sound from before any order existed.
+     *
+     * That is worse than a missing figure and is exactly what `P5-5` and `ANA-007` exist to stop. A
+     * `mariadb` connection (`strict => true`) refuses the value on insert, which bounds the finding
+     * to the `mysql` connection rather than to the product as a whole; the script measures both.
+     *
+     * NO NEW RULE IS INVENTED. This class already decided what an unrecorded order with no usable
+     * date does: the docblock above says it "cannot move the start ... and is counted separately
+     * instead of being silently ignored". A zero date is MySQL's spelling of "no date", so the SQL
+     * notion and the PHP notion now agree, and a store whose every unrecorded order is unusably
+     * dated lands in the existing `hasNothingComplete()` state -- which is the fail-closed
+     * direction, and the one a consumer can act on.
+     *
+     * THE TEST IS A GUARD AGAINST THE PARSE, NOT AGAINST A SPELLING. `1000` is the year below which
+     * no order date in this product can be legitimate, and it also catches `-0001`; matching the
+     * literal `0000-00-00` would have been short by the next spelling, which is the census rule
+     * CLAUDE.md records -- enumerate what is safe, not what is dangerous.
+     */
+    private static function boundaryAfter(mixed $latest): ?CarbonImmutable
+    {
+        if ($latest === null || trim((string) $latest) === '') {
+            return null;
+        }
+
+        try {
+            $parsed = CarbonImmutable::parse((string) $latest);
+        } catch (\Throwable) {
+            return null;
+        }
+
+        return (int) $parsed->format('Y') < 1000 ? null : $parsed->addDay()->startOfDay();
     }
 
     /** Every discounted order has a detail row, or there are none: all-time is sound. */

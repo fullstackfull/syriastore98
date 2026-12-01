@@ -679,6 +679,8 @@ branch name does not narrow it.
 >
 > **Current figures (gate-enforced): 406 known requirements, 205 verified complete, 201 not.** The
 > register holds **411** rows. Remaining: NOT IMPLEMENTED 7, PARTIALLY IMPLEMENTED 112.
+> `GAP-460` (`J121`) was added on 2026-12-01 under an id the owner
+> RESERVED, so `GAP-408` is on an unmerged lane and the total becomes 409 when it lands. Remaining: NOT IMPLEMENTED 7, PARTIALLY IMPLEMENTED 114.
 >
 > > **THE ROW COUNT WAS STALE AT 279 AND NOTHING ASSERTED IT — corrected 2026-11-26, and now
 > > gate-enforced.** The register's own header carries the figure and `GapRegisterConsistencyTest`

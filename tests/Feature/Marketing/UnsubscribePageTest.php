@@ -83,6 +83,139 @@ final class UnsubscribePageTest extends SecurityTestCase
 
     /*
      * -------------------------------------------------------------------------------------------
+     * AN UNSUBSCRIBE CLICK IS NOT A SHOP VISIT — review finding `F8`, and `GAP-461` under it
+     * -------------------------------------------------------------------------------------------
+     */
+
+    /**
+     * **ORDER-INDEPENDENT, AND THE ORDER IS THE WHOLE POINT.**
+     *
+     * `F8` of the 2026-12-01 review said these routes sit inside `routes/customer.php`'s
+     * `[ActiveTheme, 'themelanguage']` group, that `ActiveTheme` calls `visitor()->visit($store)`,
+     * and that every mail-client and scanner prefetch of `List-Unsubscribe` was therefore inflating
+     * the merchant's page views. **Its stated cause is refuted:** `config/visitor.php`'s `except`
+     * list already carries a wildcard `unsubscribe` entry, and `Shetabit\Visitor\Visitor::visit()`
+     * returns before writing anything when the request matches it. No middleware marker was needed
+     * and none was added — one was written and then reverted, because a second check that can never
+     * disagree with the first is a trap rather than depth.
+     *
+     * **BUT THE SYMPTOM WAS REAL, FOR A DIFFERENT REASON, AND THAT IS `GAP-461`.** The visitor was
+     * bound as a **singleton** holding the `Request` it was constructed with, and `visit()` reads
+     * that request both for the `except` test and for the row's `url`. Measured before the fix, two
+     * requests in one process:
+     *
+     *   `/about` then unsubscribe  ->  **2 rows, the second also carrying `/about`'s url.** The
+     *                                  unsubscribe request was logged, under the wrong URL.
+     *   unsubscribe then `/about`  ->  **0 rows.** The genuine page view was suppressed, because the
+     *                                  stale unsubscribe path still matched `except`.
+     *
+     * So the same two requests gave 2 wrong rows or 0 rows depending only on their order. The
+     * binding is now `bind`, so each `visitor()` call sees the current request.
+     *
+     * THIS CASE DRIVES **BOTH ORDERS** for that reason. One order alone cannot tell the fix from
+     * either failure mode, which is exactly how this survived: the test process is long-lived, so
+     * every visit-related test in the suite was measuring the stale-request behaviour.
+     */
+    public function test_an_unsubscribe_get_is_never_logged_as_a_visit_in_either_order(): void
+    {
+        /*
+         * THE TABLE NAME IS READ FROM CONFIG, NOT WRITTEN OUT. The first form of this case asserted
+         * `Schema::hasTable('visits')` and went RED -- the table is `shetabit_visits`, which is what
+         * `config('visitor.table_name')` says. The premise assertion caught my own wrong name before
+         * the halves below could read zero and agree for the wrong reason, which is why it is here.
+         */
+        $table = (string) config('visitor.table_name');
+
+        $this->assertNotSame('', $table, 'PREMISE: `visitor.table_name` is configured.');
+        $this->assertTrue(
+            \Illuminate\Support\Facades\Schema::hasTable($table),
+            'PREMISE: the `'.$table.'` table exists. Without it `visitor()->visit()` throws, '
+            .'`ActiveTheme` catches and logs it, and every count below reads zero whatever the '
+            .'product does.'
+        );
+
+        $rows = static fn (): array => \Illuminate\Support\Facades\DB::table($table)
+            ->pluck('url')->map(static fn ($u) => (string) $u)->all();
+
+        // ---------------------------------------------------------------- order 1: unsubscribe first
+        [, $storeA] = $this->makeTenant();
+        $tokenA = $this->tokens()->issue((int) $storeA->id, Channel::Email, $this->addressFor());
+
+        $this->get($this->showUrl($storeA, $tokenA))->assertStatus(200);
+
+        $this->assertSame(
+            [],
+            $rows(),
+            'an unsubscribe GET was logged as a storefront visit. `config/visitor.php`\'s `except` '
+            .'list is what prevents it; if that entry has gone, every mail-client and scanner '
+            .'prefetch of `List-Unsubscribe` now counts as a page view on the merchant\'s analytics.'
+        );
+
+        /*
+         * THE CONTROL, in this order: an ordinary page in the SAME middleware group must be logged,
+         * so the empty set above is a property of the except list and not of the environment. Before
+         * `GAP-461` this control FAILED -- the stale unsubscribe path suppressed it.
+         */
+        $this->get('/'.$storeA->slug.'/about')->assertStatus(200);
+
+        $afterOrdinary = $rows();
+
+        $this->assertCount(
+            1,
+            $afterOrdinary,
+            'CONTROL: an ordinary storefront page in the same group recorded no visit, so the empty '
+            .'set above says nothing about the except list. Before GAP-461 this is exactly what '
+            .'happened: the visitor singleton still held the unsubscribe request and matched it.'
+        );
+        $this->assertStringContainsString(
+            '/about',
+            $afterOrdinary[0],
+            'the row was written under a url that is not the page that was requested. That is '
+            .'GAP-461: the visitor held the request it was CONSTRUCTED with, so every row after the '
+            .'first in a process carried the first request\'s url.'
+        );
+
+        // ------------------------------------------------- order 2: the ordinary page first
+        [, $storeB] = $this->makeTenant();
+        $tokenB = $this->tokens()->issue((int) $storeB->id, Channel::Email, $this->addressFor());
+
+        $this->get('/'.$storeB->slug.'/about')->assertStatus(200);
+
+        $beforeSecondUnsubscribe = count($rows());
+
+        $this->assertSame(
+            2,
+            $beforeSecondUnsubscribe,
+            'PREMISE: the second ordinary page was logged too, so the order-2 leg has a live counter'
+        );
+
+        $this->get($this->showUrl($storeB, $tokenB))->assertStatus(200);
+
+        $this->assertCount(
+            $beforeSecondUnsubscribe,
+            $rows(),
+            'THE ORDER-2 LEG, WHICH IS THE ONE THAT WAS BROKEN. An unsubscribe GET that follows an '
+            .'ordinary page view was LOGGED before GAP-461, because the `except` test ran against '
+            .'the earlier request\'s path. One order alone cannot see this.'
+        );
+
+        foreach ($rows() as $url) {
+            $this->assertStringContainsString(
+                '/about',
+                $url,
+                'a visit row names a url that is not an ordinary storefront page: '.$url
+            );
+            $this->assertStringNotContainsString(
+                'unsubscribe',
+                $url,
+                'a visit row names the unsubscribe path, so the consent surface is in the '
+                .'merchant\'s page-view analytics'
+            );
+        }
+    }
+
+    /*
+     * -------------------------------------------------------------------------------------------
      * RULE 1 — a GET confirms, it does not withdraw
      * -------------------------------------------------------------------------------------------
      */
