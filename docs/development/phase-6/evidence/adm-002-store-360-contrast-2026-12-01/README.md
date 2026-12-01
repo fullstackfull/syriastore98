@@ -265,3 +265,209 @@ the same-length-different-screen inputs the route table does not provide.
 The census proves every operator screen is **on the list**. It does not prove anyone **ran** the
 harness, and it cannot: that needs a browser, a server and a fixture. The remaining gap is a
 scheduled or gated run, not a list.
+
+---
+
+## Second addendum: can the harness run in CI? Measured, and the answer is one decision
+
+The first addendum closed the list half and named what it did not close: *"this proves every operator
+screen is ON the list. It does not prove anybody RAN the harness... The remaining gap is a scheduled
+or gated run, not a list."* This is the scoping of that run. **No CI job was built** — see *The
+blocker* below.
+
+### 1. Two prior CI decisions already cover this ground, and both deferred it
+
+`.github/workflows/ci.yml` has **no node, npm, npx, `setup-node` or browser step anywhere** —
+measured, zero occurrences. It records the question twice:
+
+> **THE BROWSER HALF IS DELIBERATELY NOT HERE.** `docs/design-system/tools/browser-checks.cjs`
+> covers focus rings, tab order, RTL geometry and overflow at 7 widths — 66 checks that all passed
+> during the handover — but it needs Playwright, Chromium and eight rendered fixtures. **Adding that
+> to every run is a dependency and a runtime decision for the owner**, not something to slip into a
+> security sprint. It stays a documented manual run.
+
+> Committing the 42 MB, or **regenerating those captures in CI with a browser and a served
+> application, is a separate decision** — recorded here rather than hidden behind a flag.
+
+The Pillow precedent in the same file shows how that resolves: *"adding an image library to every run
+was a dependency decision deferred to the owner. **THE OWNER MADE IT on 2026-11-11.**"*
+
+### 2. The fixture is settled and needs no decision
+
+`Tests\Support\DevFixtureDatabaseGuard::ALLOWED_FIXTURES` is `['p2dev.sqlite']` and the connection
+must be `sqlite`. So SQLite is not merely *sufficient* — it is the **only permitted** target, and
+**`J64(a)`'s MySQL refusal is not on this critical path at all.** No credential, no MySQL service
+container.
+
+Verified end to end, not assumed: the fixture was **destroyed and cold-rebuilt** from the documented
+recipe and the harness then measured 12 of 12 cells with 0 premise failures.
+
+### 3. The browser download is probably avoidable — measured
+
+The harness calls `chromium.launch()`, i.e. Playwright's own build (**392 MB** on disk here; 283 MB
+for the headless shell). But `/usr/bin/google-chrome` exists in this container, GitHub's
+`ubuntu-latest` image ships Chrome, and **Playwright 1.63.0 drives it**: with
+`channel: 'chrome'` against Google Chrome for Testing 158, the full list produced
+**147 of 148 cells byte-identical** to the Playwright-Chromium run.
+
+That would shrink the ask from a 392 MB download per run to `npm i playwright@1.63.0`. **Playwright
+is not declared anywhere** — not in `package.json` (which is the unused Vite/Tailwind toolchain) and
+not in the global npm root; it resolves here only from a container-level `/opt/node-tools`.
+
+**The one-line `channel` option was added temporarily to take this measurement and then reverted**,
+so the instrument is byte-identical for every other lane. It belongs with the decision, not ahead
+of it.
+
+### 4. The cost, measured rather than estimated
+
+| step | measured |
+|---|---|
+| `php artisan migrate --force` (sqlite) | **72 s** |
+| `seed-p2dev.php` | **28 s** |
+| `enable-p2dev-modules.php` | **1 s** |
+| `grant-dev-operator-role.php` | **2 s** |
+| `php artisan serve` start | ~5 s |
+| harness, whole list — 37 surfaces × 4 combinations = **148 cells** | **238 s** (Playwright Chromium) / **284 s** (system Chrome) |
+| **total, excluding any npm/browser install** | **≈ 346–392 s, 6–6.5 min** |
+
+Against CI's existing test time — Unit ~5 min and Feature ~32 min — that is **roughly +16 %**, not a
+doubling. `npm i` and any browser download on a GitHub runner **cannot be measured from here** and
+are the only unknown in the column.
+
+### 5. THE BLOCKER, and it is not the runtime: one surface is non-deterministic
+
+Comparing the two engines' 148 cells showed **one** disagreement — `/setting` in light-ltr, where
+Playwright's Chromium saw **15 controls and 2 `.ss-btn--primary`** and system Chrome saw **13 and
+1**. That looked like an engine difference. It is not. Three runs of `/setting` on the **same**
+engine:
+
+```
+pw-chromium run 1: control-fail=0/15 ... .ss-btn--primary=2
+pw-chromium run 2: control-fail=0/15 ... .ss-btn--primary=2
+pw-chromium run 3: control-fail=0/13 ... .ss-btn--primary=1
+```
+
+**The cause is a fixed-sleep race in the harness, not the page being wrong.**
+`resources/views/setting/index.blade.php` carries **8** `ajax`/`.load(`/`setTimeout` sites, and the
+harness navigates with `waitUntil: 'domcontentloaded'` — which waits for no ajax at all — and then
+sleeps a fixed `page.waitForTimeout(900)`. On a slower run the late controls have not arrived.
+`networkidle` is never used.
+
+**Why this matters more than the engine or the runtime:** the **verdict** is stable — every run
+reported `control-fail=0/…`, 0 findings — but the **coverage** is not. A run can silently examine
+two fewer controls and still print PASS. That is the same family as the `--surfaces` hole this
+evidence file already records, one step milder: not *passed having measured nothing*, but **passed
+having measured less, undetectably.** A gate whose coverage varies run to run is a gate somebody
+switches off, which is the failure this project has watched twice from the other side.
+
+So the honest order is: **fix the race first, gate second.** The fix is a change to a shared
+instrument (wait for a stable control count, or `networkidle`, instead of a fixed 900 ms) and is
+engineering rather than a decision — but it is not this lane's instrument to change unasked.
+
+### What is needed, precisely
+
+1. **An owner decision** — add a pinned `playwright` devDependency and a node step to CI, which is
+   a new dependency and new egress on every run. This is the same decision the workflow has already
+   recorded twice. The measured cost is +6–6.5 min on ~37 min, and the browser download is probably
+   avoidable via `channel: 'chrome'` (147/148 cells identical).
+2. **One engineering fix, in another lane's file** — the fixed-sleep race on `/setting`.
+3. **Nothing else.** The fixture, the server, the operator role and the surface list are all
+   measured working, and the list itself is now guarded by
+   `tests/Feature/Ui/OperatorContrastSurfaceCensusTest`.
+
+**No job was wired, no gate weakened, and the instrument is unchanged.** Were a job to be wired, the
+first step must be the vacuity premise — `--surfaces` naming an unknown surface already exits 2, and
+a job must additionally assert that the measured-cell count equals surfaces × combinations, because
+`measured 0 of 0` once printed PASS.
+
+---
+
+## Third addendum: the `/setting` race is fixed, and the premise now refuses a moving page
+
+The scoping above ended with *"fix the race first, gate second"*. This is the fix. **Still no CI
+job** — `J69` is unchanged and remains the owner's.
+
+### What the premise now asserts
+
+Both fixed sleeps are gone — the full-page `waitForTimeout(900)` and the Tier C dialog's
+`waitForTimeout(500)`. In their place, a settler polls a **signature of the population `SCAN` will
+walk** and proceeds only once it has been **identical four times in a row** (4 × 150 ms = 600 ms of
+quiet, against the old flat 900 ms), with a 12 s deadline.
+
+The signature is a faithful **superset** of what `SCAN` counts, not a guess at it: `SCAN` iterates
+`root.querySelectorAll('*')` and takes `.btn-primary`, `.ss-btn--primary` and `.ss-btn` straight off
+selectors, so the signature is those four counts plus the visible text length. If they are all
+still, the set `SCAN` examines is still.
+
+**A longer sleep was not an option.** It makes the symptom rarer and the measurement no sounder —
+the same shape as subtracting a constant for the debug bar instead of turning `APP_DEBUG` off.
+
+### What it refuses
+
+If the signature is still moving at the deadline, the harness pushes a **premise failure** and
+**does not measure the cell**. Measuring a moving page records whatever happened to have rendered,
+which is the defect; "measure it and hope" is therefore not one of the outcomes.
+
+**Proved, not asserted — and five green runs were explicitly not accepted as proof**, because the
+old code also agreed with itself twice before it disagreed. The proof is a page that *will not*
+settle. `tests/Support/bin/verify-contrast-harness-settles.cjs` drives the harness's **own exported
+`makeSettler`** — not a copy, since a duplicate would be a different thing under test — against
+`data:` URLs it builds itself, so it cannot be made green or red by the fixture, the surface list or
+anything the application renders. **6 of 6 checks:**
+
+| check | result |
+|---|---|
+| a static page settles (self-test: a settler that refused everything would also "work") | `settled=true`, 4 polls |
+| a page growing for ~2,000 ms — **deliberately longer than the 900 ms this replaced** — still settles | `settled=true`, 17 polls |
+| …and settles on the **FINAL** count, not the one a 900 ms sleep would have caught | settler saw **11**, page really has **11** |
+| a page that never stops (`setInterval` every 120 ms) is **REFUSED** | `settled=false`, 78 polls |
+| the refusal came from the **deadline**, not a crash | 12,135 ms |
+| the refusal **carries evidence** a reader can act on | tail `99/0/0/94/738 → … → 105/0/0/100/786` |
+
+### And a second hole, found while adding the vacuity premise
+
+`bad` was `premiseFailures.length + grand`. **`reachFailures` were not in it.** So a surface that
+stopped being reachable — an HTTP status, or `redirect()->back()` landing on the previous screen,
+which is the failure this harness documents most carefully — printed `! …` under `unreachable` and
+the run still exited **0**.
+
+One assertion closes that, the `measured 0 of 0` hole and every future `continue` in the loop: the
+measured-cell count must **equal** surfaces × combinations. Deliberately not a floor — a `>=` would
+let a surface drop out quietly.
+
+**Measured in both directions** by adding one unreachable surface to the list:
+
+| | |
+|---|---|
+| **pre-fix** (`git show HEAD:…`, run in place so `__dirname` resolves) | `unreachable 1`, `measured 1 of 2` → **PASS, exit 0** |
+| **post-fix** | `FAIL (0 premise, 0 contrast, 1 unreachable, 1 vacuity)` → **exit 1** |
+
+So the second hole was real rather than theoretical, and it is now shut.
+
+### The cost of determinism, and the regression check
+
+| | |
+|---|---|
+| full list, 148 cells, before | **238 s** |
+| full list, 148 cells, after | **332 s** |
+| all 148 cell readings | **byte-identical to the pre-fix baseline** |
+
+The fix changed no reading — it made the readings deterministic. +94 s is the honest price of
+waiting on evidence instead of a clock, and it moves `J69`'s per-run figure from ~6 min to **~7.3
+min**, still roughly +20 % on CI's real ~37 min rather than a doubling.
+
+`/setting`, the formerly flaky cell, now reports `control-fail=0/15  .ss-btn--primary=2` on five
+consecutive runs — which is **not** the evidence; the refusal case above is.
+
+### What it still cannot see
+
+- **A page that settles into the WRONG state.** The premise proves the DOM stopped changing, not
+  that it stopped at the right content. A screen that silently renders an empty table settles
+  perfectly, and only the reachability and theme premises next to it have anything to say about
+  that.
+- **A population `SCAN` walks that the signature does not track.** They are tied today by the four
+  selectors plus text length; if `SCAN` were extended to count something orthogonal — an attribute,
+  a pseudo-element, a shadow root — the signature could be still while the new population moved.
+  Nothing asserts that correspondence, and it is the weakest joint in this fix.
+- **Whether anybody ran the harness at all.** Unchanged: `OperatorContrastSurfaceCensusTest` proves
+  every operator screen is on the list, and nothing proves a run happened. That is `J69`.

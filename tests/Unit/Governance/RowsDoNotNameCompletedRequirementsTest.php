@@ -136,6 +136,27 @@ class RowsDoNotNameCompletedRequirementsTest extends TestCase
      */
     private const LEGITIMATE = [
         /*
+         * A RULE BEING CITED BY THE ROWS IT BARS — the shape this census must not punish, arriving
+         * 2026-12-01 when `CTRL-001`'s and `CTRL-002`'s contrast caveat was discharged by
+         * measurement (`evidence/control-views-contrast-2026-12-01/`, 240 readings, 0 findings).
+         *
+         * The obvious move after a measurement closes a row's missing verification is to promote
+         * the row. `P06-08` is the row that says you may not: *"no matrix row may be marked
+         * VERIFIED COMPLETE on that pairing alone"* for this family's ordered reading, and *"no
+         * human acceptance exists for any Phase 06 surface"*. So both rows now cite it as the
+         * reason they STAY at IMPLEMENTED - VERIFICATION INCOMPLETE with their verification done.
+         *
+         * That is the opposite of the defect this census hunts. The defect is a row naming a
+         * completed requirement as though work were still owed from it; here the completed row is
+         * being named as the AUTHORITY FOR NOT PROMOTING — a citation that makes the non-promotion
+         * auditable instead of looking like an oversight. Read the sentences before touching these
+         * two entries: if either row ever moves, the citation is what has to be re-argued, not
+         * deleted.
+         */
+        'CTRL-001' => ['P06-08' => 'cites it as the rule BARRING this row\'s promotion — "`P06-08` bars a VERIFIED COMPLETE here on the ordered reading alone, so this row stays where it is"'],
+        'CTRL-002' => ['P06-08' => 'cites it as the rule barring promotion — "`P06-08` bars a VERIFIED COMPLETE here on the register\'s ordered reading alone"'],
+
+        /*
          * THE CORRECTED HONESTY ROW. `P03-ACC-05` now RECORDS the removal of five closed items
          * rather than quietly shortening its list, so it necessarily names them. That is the
          * opposite of the defect: the row says, in bold, that its own enumeration had gone stale
@@ -182,6 +203,36 @@ class RowsDoNotNameCompletedRequirementsTest extends TestCase
          * blind spot from the other side -- a next action satisfied by a redirection.
          */
         'P03-ACC-01' => ['P03-E-03' => 'records it as closed — "VERIFIED COMPLETE: the capture exists, 20 PNG cells, counted"'],
+
+        /*
+         * DIRECTION 2 AGAIN, AND THIS TIME THE DOCBLOCK PREDICTED THE EXACT CALLER: *"promotions
+         * are the integrator's and a promotion touches one row while the mentions live in others."*
+         * `P01-C5` was promoted to VERIFIED COMPLETE on 2026-12-01 and both mentions of it fired in
+         * the same run, on the integrator's own edit, minutes after it.
+         *
+         * Neither mention is a claim about C5's state that could go stale -- both are records of
+         * WHY the naming row stands where it does, and promotion made each one MORE accurate, not
+         * less. That is the whole test for this table, and it is why these are declared rather than
+         * corrected at source: there is nothing at source to correct.
+         *
+         * `P01-E4` had no defect of its own. Its one open half WAS C5's, so the sentence naming C5
+         * is the reason E4 is closed -- and E4 was promoted in the same edit, on the same evidence,
+         * re-run by the integrator independently of the lane that re-assessed it.
+         *
+         * `P01-G5` is the more interesting half, because it names C5 and STAYS unpromoted. G5 was
+         * FAIL for one stated reason, *"C5 / E4"*, and that reason is gone; what remains is not a
+         * defect but the EXERCISE -- G5 asks for the restoration to be verified INSIDE the
+         * phase-wide end-to-end run, which is `P01-G1`/`P01-G2` and needs a provider sandbox
+         * credential this container does not have. So the mention records a closed reason while the
+         * row stays open on an environment blocker, which is exactly the distinction §4.1's four
+         * states exist to keep visible: engineering has discharged its half and cannot discharge
+         * the other.
+         */
+        'P01-E4' => ['P01-C5' => 'records it as closed — "C5\'s two mechanisms are closed and mutation-proved", and E4 was promoted on the same evidence'],
+        /* `P01-G5`'s C5 pair is declared at its EXISTING key below, not here: a second
+         * 'P01-G5' => [...] key in this same literal SILENTLY OVERWRITES the first, so the
+         * declaration read as absent and the census stayed red on a pair I had just declared.
+         * One key per row, both pairs inside it. */
         'P04-P8-01' => ['P04-EV-01' => 'records it as closed — "is VERIFIED COMPLETE", and states what is owed instead of forwarding'],
 
         /*
@@ -270,7 +321,10 @@ class RowsDoNotNameCompletedRequirementsTest extends TestCase
          * be engineering-complete and still own an outstanding owner item or exercise -- CLAUDE.md
          * §4.1's four states are why that is not a contradiction.
          */
-        'P01-G5' => ['P01-G1' => 'cites the phase-wide exercise; P01-G1\'s Gap still reads "No end-to-end merchant journey exercise exists"'],
+        'P01-G5' => [
+            'P01-G1' => 'cites the phase-wide exercise; P01-G1\'s Gap still reads "No end-to-end merchant journey exercise exists"',
+            'P01-C5' => 'records it as closed — "that reason is gone: both are re-assessed and mutation-proved"; G5 itself stays open on a provider-credential blocker, not on C5',
+        ],
         'P02-K12' => ['P02-H7' => 'cites the unread-count asymmetry; P02-H7\'s Gap records it as "unfixed"'],
         'P02-K14' => ['P02-I6' => 'cites the standing caveat that no native Arabic reviewer has signed off'],
         'P02-D6' => ['P02-K9' => 'routes parity gap G6 to the row that owns it'],
@@ -545,5 +599,78 @@ class RowsDoNotNameCompletedRequirementsTest extends TestCase
 
         $this->assertSame([], $empty,
             'a declared pair with no reason is an unexplained exemption: ' . implode(', ', $empty));
+    }
+
+    /**
+     * A DECLARED-SET CENSUS CAN BE DEFEATED BY A DUPLICATE KEY, AND NOTHING ANYWHERE SAID SO.
+     *
+     * Measured 2026-12-01, on the integrator, minutes after this file landed. They promoted a row,
+     * this census reddened on two rows naming it — direction 2, which the docblock above predicts
+     * will fire on *"the integrator"* specifically — and they declared the pair. **The run stayed
+     * red.** A second `'P01-G5' => [...]` key had been added to this array literal while one
+     * already existed further down, and **PHP silently keeps only the last**: no error, no notice,
+     * no duplicate-key diagnostic at any error level. The new declaration simply was not there, and
+     * the failure message said the pair was undeclared — which was true, and unexplainable from the
+     * source, because the source plainly contains it.
+     *
+     * THAT IS THE WORST SHAPE A SAFE-SET CENSUS CAN FAIL IN. Every other way of getting this array
+     * wrong is loud: a missing reason fails above, a pair pointing at a row that is no longer
+     * VERIFIED COMPLETE fails above that. A duplicate key is the one edit that changes the array's
+     * MEANING while leaving the file looking correct — and the natural next move, when a
+     * declaration you can see does not take, is to doubt the census rather than the literal.
+     *
+     * SO IT IS CHECKED AGAINST THE SOURCE AND NOT THE ARRAY. By the time `self::LEGITIMATE` exists
+     * the collision has already happened and the evidence is gone: the constant holds 34 keys
+     * whether the file declares 34 or 35. The only place the duplicate survives is the text.
+     */
+    #[Test]
+    public function test_the_declared_set_declares_each_naming_row_exactly_once(): void
+    {
+        $source = file_get_contents(__FILE__);
+
+        $this->assertIsString($source);
+
+        $start = strpos((string) $source, 'private const LEGITIMATE = [');
+        $this->assertNotFalse($start,
+            'The LEGITIMATE literal cannot be located, so this scan proves nothing about it.');
+
+        $end = strpos((string) $source, "\n    ];", (int) $start);
+        $this->assertNotFalse($end, 'The LEGITIMATE literal has no closing bracket at this indent.');
+
+        $literal = substr((string) $source, (int) $start, (int) $end - (int) $start);
+
+        /* Top-level keys only: eight spaces of indent inside the literal. A nested (naming row ->
+           named row) key sits deeper and is a different question — repeating one of those is
+           visible as a repeated pair, and the array built from it would carry one entry either way. */
+        preg_match_all("/^        '([A-Za-z0-9._-]+)' =>/m", $literal, $matches);
+
+        $declared = $matches[1];
+
+        $this->assertGreaterThanOrEqual(count(self::LEGITIMATE), count($declared), sprintf(
+            'The scan found %d top-level keys in the literal but the constant holds %d. The regular '
+            . 'expression has stopped matching the way they are written, so a duplicate could no '
+            . 'longer be seen and this assertion is vacuous.',
+            count($declared),
+            count(self::LEGITIMATE)
+        ));
+
+        $duplicates = [];
+
+        foreach (array_count_values($declared) as $key => $times) {
+            if ($times > 1) {
+                $duplicates[] = "{$key} is declared {$times} times";
+            }
+        }
+
+        sort($duplicates);
+
+        $this->assertSame([], $duplicates, implode("\n", array_merge(
+            ['A naming row is declared more than once in LEGITIMATE. PHP keeps only the LAST of '
+                . 'them, with no error, so every pair in the earlier entries is silently NOT '
+                . 'declared and the census above will report them as undeclared while the source '
+                . 'visibly contains them. Merge them into one key — do not delete either set of '
+                . 'pairs, and leave a comment at the site you emptied:'],
+            $duplicates
+        )));
     }
 }
