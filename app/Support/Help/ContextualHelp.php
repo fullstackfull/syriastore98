@@ -87,6 +87,43 @@ final class ContextualHelp
      * Adding a row here once an article exists is a one-line change and lights up every screen on
      * that route segment with no view edit at all.
      */
+
+    /*
+     * THE FOUR TROUBLESHOOTING ARTICLES, ADDED 2026-12-01 BECAUSE NO SCREEN POINTED AT THEM.
+     * =============================================================================================
+     *
+     * `SUPPORT-002`. `ContextualHelpTest::every_published_article_is_reachable_from_at_least_one_surface`
+     * measured it: 17 of the 21 published articles were on a surface and FOUR were on none -- the
+     * whole `troubleshooting` category, written in Arabic and English, published, and reachable
+     * only by opening the documentation centre and browsing. That is `ADM-001`'s rule one level
+     * down -- *a built screen nobody can find is not delivered* -- applied to content rather than
+     * to a screen.
+     *
+     * THIS IS NOT AN ANSWER TO `SUPPORT-002`'s OPEN COVERAGE QUESTION AND MUST NOT BE READ AS ONE.
+     * That question -- *how many of the 334 merchant screens must carry contextual help* -- is the
+     * OWNER'S, it is recorded as such in the requirement row, and the row's next action says to put
+     * it to them "and nothing else". So NO surface and NO route segment was added here: `SURFACES`
+     * still holds seven keys and `routeSegments()` still maps eight segments. Four articles that
+     * already existed joined four surfaces that already existed.
+     *
+     * AND THE PLACEMENT IS NOT A JUDGEMENT OF MINE -- IT IS EACH ARTICLE'S OWN `related` FIELD,
+     * read out of its front matter:
+     *
+     *   the-shop-does-not-look-right   related: your-storefront/preview-and-publish,
+     *                                  your-storefront/restore-an-earlier-version,
+     *                                  products/stock-and-availability        -> `storefront`
+     *   a-colleague-cannot-reach-a-screen
+     *                                  related: your-account/staff-and-what-they-can-do,
+     *                                  your-account/plan-limits               -> `staff`
+     *   an-import-or-export-failed     related: products/import-from-a-file,
+     *                                  products/add-a-product                 -> `products`
+     *   start-here                     related: the other three               -> `overview`
+     *
+     * `start-here` GOES ON `overview` AND NOWHERE ELSE, deliberately. It is the index of the other
+     * three, so putting it on all four surfaces would show a merchant on the product screen a link
+     * to a page whose job is to ask which of four areas their problem is in -- when the help panel
+     * has already answered that. The dashboard is the one surface where the question is still open.
+     */
     public const SURFACES = [
         /* `overview` AND NOT `dashboard`, WHICH IS A REAL FINDING RATHER THAN A PREFERENCE.
            `dashboard` is a registered Laravel route name — with no dot, so it is its own first
@@ -96,12 +133,14 @@ final class ContextualHelp
         'overview' => [
             'getting-started/create-your-first-store',
             'getting-started/choose-a-plan',
+            'troubleshooting/start-here',
         ],
         'products' => [
             'products/add-a-product',
             'products/variants-and-options',
             'products/stock-and-availability',
             'products/import-from-a-file',
+            'troubleshooting/an-import-or-export-failed',
         ],
         'orders' => [
             'orders/how-an-order-moves',
@@ -112,10 +151,12 @@ final class ContextualHelp
             'your-storefront/edit-your-theme',
             'your-storefront/preview-and-publish',
             'your-storefront/restore-an-earlier-version',
+            'troubleshooting/the-shop-does-not-look-right',
         ],
         'staff' => [
             'your-account/staff-and-what-they-can-do',
             'your-account/keeping-your-account-safe',
+            'troubleshooting/a-colleague-cannot-reach-a-screen',
         ],
         'plan' => [
             'your-account/plan-limits',
