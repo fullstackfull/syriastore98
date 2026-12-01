@@ -1,5 +1,19 @@
 # `P03-A-04` — the checkout order-note textarea had no accessible name
 
+> **SUPERSEDED IN ONE COLUMN, LATER THE SAME DAY, AND SAID HERE RATHER THAN LEFT TO BE FOUND.**
+> Every `no-indicator = 48` and `weak-indicator = 144` figure below is a **same-tick** read of the
+> focus state and both are wrong: the harness read the computed style in the same tick as the Tab
+> press, which is the start of a `transition-all duration-300`, so all 48 were an artefact and 8
+> further stops were uncounted. Re-measured with the transition settled: **no-indicator 0,
+> weak-indicator 152**, in
+> [`../p03-a04-focus-transition-2026-12-01/`](../p03-a04-focus-transition-2026-12-01/README.md),
+> four runs with a positive control.
+>
+> **The `nameless` and `unreached` results below are UNAFFECTED** — they are what this document is
+> about, they were measured with the same instrument in both directions, and the settle touches
+> only the focus-visibility read. The figures are kept as written because they are what the runs
+> said; the correction is a pointer, not a rewrite.
+
 **Measured:** 2026-12-01 · **Branch:** `wk/store` · **Instrument:**
 `tests/Support/bin/check-storefront-keyboard-live.cjs` in real Chromium (Playwright), captures from
 `tests/Feature/Storefront/StorefrontKeyboardMeasurementTest`.
