@@ -92,14 +92,32 @@ class NoAccidentalDuplicateRouteDeclarationsTest extends TestCase
             . "Route::prefix('admin') -> api/admin/updateStoreLanguage twice. EXACT "
             . 're-declaration: same action, same middleware [custom.auth, AdminApiLog]. No '
             . 'middleware lost.',
-        'RESOURCE stores' => 'routes/web.php:988 and :1014, no group boundary between them -- '
-            . 'the TENANT management surface, and the widest shape of this defect because one '
-            . 'declaration generates seven routes. EXACT re-declaration: measured from the built '
-            . 'table, each of the ten stores.* routes appears ONCE with identical middleware '
-            . '[web, web, auth, xss, setlocate, verified], so nothing is lost today. Found while '
-            . 'measuring the platform-admin surface for GAP-178, by which point this census had '
-            . 'been green over it for a whole commit -- `Route::resource` is not '
-            . '`Route::<verb>(`, so the first version of the regex could not see it.',
+        /*
+         * `RESOURCE stores` WAS HERE AND IS NOT ANY MORE, AND THE NOTE GOES WITH IT RATHER THAN
+         * THE ROW BEING DELETED SILENTLY -- CLAUDE.md §6b's rule for these inventories.
+         *
+         * It read: *"routes/web.php:988 and :1014, no group boundary between them -- the TENANT
+         * management surface, and the widest shape of this defect because one declaration
+         * generates seven routes. EXACT re-declaration: measured from the built table, each of the
+         * ten stores.* routes appears ONCE with identical middleware [web, web, auth, xss,
+         * setlocate, verified], so nothing is lost today. Found while measuring the platform-admin
+         * surface for GAP-178, by which point this census had been green over it for a whole
+         * commit -- `Route::resource` is not `Route::<verb>(`, so the first version of the regex
+         * could not see it."*
+         *
+         * `ADM-002`'s *Next action* asked for it: *"Remove one of the two `Route::resource('stores',
+         * …)` declarations, or record why both stand."* The EARLIER of the two was deleted on
+         * 2026-12-01, keeping the one that was already winning the slot, so the built table did not
+         * move: dumped before and after (1,495 routes; method, uri, name, action and gathered
+         * middleware, sorted) the two are IDENTICAL. The reasoning is in `routes/web.php` above the
+         * survivor.
+         *
+         * AND BOTH LINE NUMBERS IN THAT NOTE WERE STALE -- :988 and :1014 against a real :994 and
+         * :1020. Nothing asserted them, so they decayed quietly, which is CLAUDE.md's reason for
+         * citing a METHOD rather than a line. The entry is gone now so they cannot decay further,
+         * but it is worth recording that the inventory a reader trusts had been six lines wrong
+         * about where to look.
+         */
     ];
 
     /**
