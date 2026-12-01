@@ -268,14 +268,74 @@ class CartController extends Controller
          * crash, because nothing can read it back.
          */
         if (empty($store)) {
-            return response()->json([
-                'status' => 0,
-                'message' => __('Something went wrong'),
-            ]);
+            return Utility::error(['message' => __('Something went wrong')]);
         }
 
         $customer = auth('customers')->user();
         $customer_id = $customer->id ?? 0;
+
+        /*
+         * P4-F003 -- A SIGNED-IN SHOPPER MAY ONLY FILL A BASKET IN THEIR OWN STORE.
+         *
+         * This handler takes its tenant from the URL SLUG (`getStore($slug)` above) and its
+         * principal from the `customers` session guard, and never compared the two. So a
+         * shopper signed in at store B could POST `{storeA-slug}/product_cart` and persist a
+         * `carts` row in store A carrying store B's `customer_id` -- plus an `activity_logs`
+         * row -- and `PaymentController::processOrder()` then carries that foreign customer id
+         * onto an order in store A. Cross-tenant ATTRIBUTION: an order in store A from a
+         * customer who does not exist in store A.
+         *
+         * THE GLOBAL SCOPE DOES NOT STOP IT, and relying on it is the mistake CLAUDE.md names
+         * outright. `Cart` and `Customer` are both allowlisted in `config/tenancy.php`, but a
+         * shopper authenticates on the `customers` guard, which leaves the DEFAULT guard empty
+         * -- `StoreScope::resolveTenant()` then resolves nothing and `null_tenant => 'open'`
+         * adds NO predicate. And the slug is CALLER INPUT, so comparing the row's `store_id` to
+         * it would compare the caller's own two values; what makes this a tenant check is that
+         * one side is the PRINCIPAL.
+         *
+         * THE SAME COMPARISON THE SIBLING AND THE API TWINS ALREADY MAKE.
+         * `WishlistController::product_wishlist()` carries it as a measured security fix, and
+         * all four API cart entry points gate on `ApiController::resolveStoreCustomer()`. This
+         * writer was the one surface nobody had posted as a customer of a different store --
+         * the sibling authorization test drives only the `callApi(...)` paths.
+         *
+         * A NULL `store_id` IS TOLERATED, deliberately and for the sibling's stated reason:
+         * `resolveStoreCustomer()`'s docblock records the legacy-row count as a measurement
+         * still owed rather than a closed question, so narrowing it here would be a different
+         * decision taken quietly.
+         *
+         * GUESTS ARE UNAFFECTED. `$customer` is null for a guest basket, which takes the
+         * cookie-identified branch below and has no `store_id` to compare; the condition fires
+         * only when somebody IS signed in.
+         *
+         * THE REFUSAL SHAPE IS `Utility::error()`, AND THE FIRST VERSION OF THIS FIX GOT IT WRONG
+         * IN A WAY THAT HURT AN ORDINARY SHOPPER. It returned a bare
+         * `response()->json(['status' => 0, 'message' => ...])`, copied from
+         * `cart_list_sidebar()` -- A DIFFERENT ENDPOINT WITH A DIFFERENT CONSUMER -- and the
+         * comment here claimed that envelope was what this route's client reads. It is not.
+         * `public/assets/js/front-theme.js` dereferences `response.data.count` on the FIRST line
+         * of its success handler, BEFORE it looks at `status`, so an envelope with no `data` key
+         * threw a TypeError and aborted the handler: no toast, no count update, a dead button and
+         * no explanation. The refused shopper is not a prober -- the `customers` cookie is
+         * per-host and storefronts are path-prefixed (see the session note later in this file),
+         * so somebody with an account at one store who browses another is signed in and now
+         * correctly refused, and the refusal has to be legible to them.
+         *
+         * Every other refusal in this handler returns `Utility::error(['message' => ...])`, which
+         * renders `{status, message, data: {message}}` -- the shape that JS reads, and the one
+         * `BilingualCartCheckoutHarnessTest` already pins as `data.message`. Still HTTP 200,
+         * still `status: 0`, no 401, nothing new for the Flutter client. Found by independent
+         * review, not by me; the lesson is that "the route's own shape" means the shape THIS
+         * route's consumer parses, not the shape of the nearest handler in the same file.
+         */
+        if (
+            $customer
+            && $customer->store_id !== null
+            && (int) $customer->store_id !== (int) $store->id
+        ) {
+            return Utility::error(['message' => __('Something went wrong')]);
+        }
+
 
         $product_id = $request->product_id;
         $variant_id = $request->variant_id ?? 0;
@@ -647,6 +707,34 @@ class CartController extends Controller
     public function get_shipping_method(Request $request, $slug)
     {
         $store = getStore($slug);
+
+        /*
+         * P4-F013(b), THE SIBLINGS. The census in `CartStoreResolutionClusterTest` enumerates
+         * every handler in this file that calls `getStore()`, and finds SEVEN. These two were
+         * the members nobody had posted an unknown slug to, which is the same way F-SEC-09
+         * survived F-SEC-08 in `WishlistController`: the fix goes to the method under review and
+         * the siblings that return no HTML are not looked at.
+         *
+         * IT SAID "FOUR" AND KEYED ON THE PARAMETER SPELLING UNTIL INDEPENDENT REVIEW. Filtering
+         * on a `$slug` parameter made it blind to `cart_list_sidebar($storeSlug)`,
+         * `change_cart($storeSlug)` and `cart_remove()`, which reads `route('storeSlug')` and
+         * has no slug parameter at all -- three handlers in this same file, outside a population
+         * whose entire purpose was to be exhaustive. None was an open hole, so the cost was
+         * ratchet quality rather than product, but a new handler in either spelling would have
+         * joined the family silently. Cite the census, not this figure.
+         *
+         * Same stack, same group in `routes/customer.php`, same shape: `getStore($slug)` is
+         * null for a slug no store carries, and the dereference follows with no guard. The
+         * census is a ratchet, so a fifth handler added without a guard fails rather than
+         * joining them silently.
+         */
+        if (empty($store)) {
+            return response()->json([
+                'status' => 0,
+                'message' => __('Something went wrong'),
+            ]);
+        }
+
         /*
          * P01-COMMERCE-SEC-01. STORE-SCOPED. This was `ShippingMethod::find($request->method_id)`
          * -- no store predicate, and ShippingMethod is NOT in config/tenancy.php's scoped_models,
@@ -941,11 +1029,56 @@ foreach ($response->data->product_list as $item) {
     public function get_shipping_data(Request $request, $slug)
     {
         $totalCouponAmount = $request['total_coupon_amount'];
-        $Products = $request['product_id'];
-        $Product = Product::find($Products);
+        /*
+         * P4-F013(c) -- A DEAD UNSCOPED `Product::find($Products)` WAS DELETED HERE, not scoped,
+         * AND SO WAS THE `$Products = $request['product_id']` THAT FED IT -- on a second pass,
+         * because the first deletion left its own input assigned and unread. A dead read's
+         * argument is part of the dead read: removing the call and keeping the variable leaves
+         * exactly the shape that was deleted, one line earlier, for the next person to copy.
+         * Measured before removing it: one occurrence of `$Products` in this handler, the
+         * assignment itself. Found by independent review of the deletion.
+         *
+         * The row it fetched was never read: `$Product` was assigned on this line and appears
+         * nowhere else in the handler. Scoping it would have left a store-predicated query whose
+         * result is still discarded; deleting it removes the hazard outright.
+         *
+         * AND THE HAZARD WAS NEVER THE READ. It is that the next person who needs a product in
+         * this handler copies the nearest line, and the nearest line had no predicate -- the
+         * reasoning already written against `get_shipping_method()`'s own scoped lookup a few
+         * hundred lines above. Found by independent review of the P4-F013 fix, which scoped the
+         * live sibling in `get_tax_data()` and left this one standing.
+         */
 
         $store = getStore($slug);
-        $CURRENCY = \App\Support\Money\OrderCurrencyStamp::configuredSymbolFor((int) $store->id) ?? \App\Support\Money\OrderCurrencyStamp::DEFAULT_SYMBOL; // GAP-278: was symbolFor(), whose Utility::GetValueByName falls through on a miss to Utility::Setting, which IGNORES its store-id argument when Auth::check() is true -- so a store with no symbol row served the NEIGHBOUR's symbol to a merchant holding that neighbour's panel session. configuredSymbolFor() is the same scoped-raw-query remedy as configuredCodeFor() and DocumentDirection::ownRow(); symbolFor() is untouched because five ORDER writers stamp orders.currency_symbol from it. GAP-143: the name this read has no default in Utility::Setting, so the field was null for every store StoreController did not create. Kept to ONE line: P01-OBSERVABILITY-INVENTORY.md anchors this file at :1581 and :1784. Full reasoning in Gap143ShippingTaxOrderTotalsTest and Gap278ConfiguredSymbolReaderTest.
+
+        /*
+         * P4-F013(b), THE SIBLINGS. The census in `CartStoreResolutionClusterTest` enumerates
+         * every handler in this file that calls `getStore()`, and finds SEVEN. These two were
+         * the members nobody had posted an unknown slug to, which is the same way F-SEC-09
+         * survived F-SEC-08 in `WishlistController`: the fix goes to the method under review and
+         * the siblings that return no HTML are not looked at.
+         *
+         * IT SAID "FOUR" AND KEYED ON THE PARAMETER SPELLING UNTIL INDEPENDENT REVIEW. Filtering
+         * on a `$slug` parameter made it blind to `cart_list_sidebar($storeSlug)`,
+         * `change_cart($storeSlug)` and `cart_remove()`, which reads `route('storeSlug')` and
+         * has no slug parameter at all -- three handlers in this same file, outside a population
+         * whose entire purpose was to be exhaustive. None was an open hole, so the cost was
+         * ratchet quality rather than product, but a new handler in either spelling would have
+         * joined the family silently. Cite the census, not this figure.
+         *
+         * Same stack, same group in `routes/customer.php`, same shape: `getStore($slug)` is
+         * null for a slug no store carries, and the dereference follows with no guard. The
+         * census is a ratchet, so a fifth handler added without a guard fails rather than
+         * joining them silently.
+         */
+        if (empty($store)) {
+            return response()->json([
+                'status' => 0,
+                'message' => __('Something went wrong'),
+            ]);
+        }
+
+        $CURRENCY = \App\Support\Money\OrderCurrencyStamp::configuredSymbolFor((int) $store->id) ?? \App\Support\Money\OrderCurrencyStamp::DEFAULT_SYMBOL; // GAP-278: was symbolFor(), whose Utility::GetValueByName falls through on a miss to Utility::Setting, which IGNORES its store-id argument when Auth::check() is true -- so a store with no symbol row served the NEIGHBOUR's symbol to a merchant holding that neighbour's panel session. configuredSymbolFor() is the same scoped-raw-query remedy as configuredCodeFor() and DocumentDirection::ownRow(); symbolFor() is untouched because five ORDER writers stamp orders.currency_symbol from it. GAP-143: the name this read has no default in Utility::Setting, so the field was null for every store StoreController did not create. Kept to ONE line: P01-OBSERVABILITY-INVENTORY.md is line-keyed into this file, so reflowing it shifts rows -- run docs/development/phase-1/tools/resync-observability-inventory.py --write after any edit here. (The two line numbers this note used to quote were stale before P4-F013 touched the file and are replaced by the tool reference: cite the METHOD or the tool, never a line.) Full reasoning in Gap143ShippingTaxOrderTotalsTest and Gap278ConfiguredSymbolReaderTest.
         $code = trim($request->coupon_code);
         // P01-SEC-14 C4: portable exact-code match. See Coupon::findByExactCode.
         $coupon = Coupon::findByExactCode($code, fn ($query) => $query->where('store_id', $store->id));
@@ -1164,13 +1297,90 @@ foreach ($response->data->product_list as $item) {
     }
 
 
+    /**
+     * The store-scoped product lookup `get_tax_data()` makes (P4-F013).
+     *
+     * Returns null when the id names no product OR names one belonging to another store,
+     * which is the branch the handler already had for a missing id. Deliberately NOT a
+     * `firstOrFail()`: a 404 here would be a new status on a surface the storefront script
+     * reads as JSON.
+     */
+    public static function productForTaxLookup($productId, int $storeId): ?Product
+    {
+        if (empty($productId) || $storeId <= 0) {
+            return null;
+        }
+
+        return Product::where('id', $productId)
+            ->where('store_id', $storeId)
+            ->first();
+    }
+
     public function get_tax_data(Request $request, $slug)
     {
 
+
         $Products = $request['product_id'];
-        $Product = Product::find($Products);
+
+        /*
+         * P4-F013(b) -- AN UNKNOWN SLUG IS A REFUSAL. `getStore($slug)` is
+         * `Store::where('slug', ...)->first()` and returns NULL for a slug no store carries;
+         * `$store->created_by` was read on the very next line. The route's stack is
+         * `[web, ActiveTheme, themelanguage]`, so this was an unauthenticated HTTP 500 on a POST
+         * anybody could make. Same condition, same refusal shape as `product_cartlist()` above --
+         * a JSON envelope the storefront's own script can read. Nothing legitimate reaches it: a
+         * quote is requested from a rendered storefront page, which an unknown slug cannot serve.
+         */
         $store = getStore($slug);
+
+        if (empty($store)) {
+            return response()->json([
+                'status' => 0,
+                'message' => __('Something went wrong'),
+            ]);
+        }
+
+        /*
+         * P4-F013(a) -- THE PRODUCT MUST BELONG TO THE SLUG'S STORE, and this one is NOT inert.
+         *
+         * This was a bare `Product::find($request['product_id'])`. `Product` is ABSENT from
+         * `config/tenancy.php`'s `scoped_models`, so `StoreScope::isActiveFor()` short-circuits
+         * and adds NO predicate for ANY principal -- and `getGlobalScopes()` answering
+         * `[StoreScope]` for this model is the wrong question to ask about it. No middleware,
+         * validator or policy on this route constrains the id either.
+         *
+         * WHAT WAS LIVE, AND IT IS NARROWER THAN IT FIRST LOOKS -- said precisely because the
+         * first reading of this finding claimed a `sale_price` disclosure and its reviewer
+         * refuted that half. Unconditionally live: the foreign product's `tax_id` came back as
+         * `tax_id_value` in both branches, so this was a cross-tenant read of one low-value
+         * column plus an existence oracle on any store's catalogue, for an anonymous caller.
+         *
+         * The `sale_price` echo is NOT reachable on data this application writes, RE-MEASURED
+         * here rather than inherited from the register. The branch that multiplies
+         * `$tax->tax_rate * $Product->sale_price / 100` needs `count($taxs) > 0`, and `$taxs` is
+         * keyed on `$Product->tax_id` AND `store_id = $store->id` -- so the slug store would need
+         * a `tax_methods` row pointing at the VICTIM store's `taxes` row.
+         * `TaxMethodController::store()` is the only `TaxMethod` writer in the tree and resolves
+         * the group as `Tax::where('store_id', getCurrentStore())->find($request->tax_id)`, and
+         * `update()` never writes `tax_id` at all, so that row cannot be created through the
+         * product. It needs legacy or imported data. The predicate below closes the live read and
+         * the latent one together; the distinction is recorded so nobody reports this as a price
+         * leak, and so nobody deletes the fix believing the whole finding was refuted.
+         *
+         * SAME-STORE QUOTES ARE BIT-FOR-BIT UNCHANGED -- the predicate only ever removes rows
+         * that are not this store's, and `CartStoreResolutionClusterTest` asserts that direction
+         * explicitly as well as the refusal, because a fix that quietly stopped resolving the
+         * store's OWN products would send every legitimate quote down the no-product branch and
+         * look like a pass.
+         *
+         * Extracted as a named static seam rather than inlined so the predicate is testable
+         * without driving the whole handler, whose shipping leg needs a plan, a cart and an
+         * address. Cite `CartController::productForTaxLookup()`, never a line.
+         */
+        $Product = self::productForTaxLookup($Products, (int) $store->id);
+
         $user = User::where('id', $store->created_by)->first();
+
         if ($user) {
             $plan = Plan::find($user->plan_id);
         }
@@ -1178,7 +1388,7 @@ foreach ($response->data->product_list as $item) {
         $code = trim($request->coupon_code);
         // P01-SEC-14 C4: portable exact-code match. See Coupon::findByExactCode.
         $coupon = Coupon::findByExactCode($code, fn ($query) => $query->where('store_id', $store->id));
-        $CURRENCY = \App\Support\Money\OrderCurrencyStamp::configuredSymbolFor((int) $store->id) ?? \App\Support\Money\OrderCurrencyStamp::DEFAULT_SYMBOL; // GAP-278: was symbolFor(), whose Utility::GetValueByName falls through on a miss to Utility::Setting, which IGNORES its store-id argument when Auth::check() is true -- so a store with no symbol row served the NEIGHBOUR's symbol to a merchant holding that neighbour's panel session. configuredSymbolFor() is the same scoped-raw-query remedy as configuredCodeFor() and DocumentDirection::ownRow(); symbolFor() is untouched because five ORDER writers stamp orders.currency_symbol from it. GAP-143: the name this read has no default in Utility::Setting, so the field was null for every store StoreController did not create. Kept to ONE line: P01-OBSERVABILITY-INVENTORY.md anchors this file at :1581 and :1784. Full reasoning in Gap143ShippingTaxOrderTotalsTest and Gap278ConfiguredSymbolReaderTest.
+        $CURRENCY = \App\Support\Money\OrderCurrencyStamp::configuredSymbolFor((int) $store->id) ?? \App\Support\Money\OrderCurrencyStamp::DEFAULT_SYMBOL; // GAP-278: was symbolFor(), whose Utility::GetValueByName falls through on a miss to Utility::Setting, which IGNORES its store-id argument when Auth::check() is true -- so a store with no symbol row served the NEIGHBOUR's symbol to a merchant holding that neighbour's panel session. configuredSymbolFor() is the same scoped-raw-query remedy as configuredCodeFor() and DocumentDirection::ownRow(); symbolFor() is untouched because five ORDER writers stamp orders.currency_symbol from it. GAP-143: the name this read has no default in Utility::Setting, so the field was null for every store StoreController did not create. Kept to ONE line: P01-OBSERVABILITY-INVENTORY.md is line-keyed into this file, so reflowing it shifts rows -- run docs/development/phase-1/tools/resync-observability-inventory.py --write after any edit here. (The two line numbers this note used to quote were stale before P4-F013 touched the file and are replaced by the tool reference: cite the METHOD or the tool, never a line.) Full reasoning in Gap143ShippingTaxOrderTotalsTest and Gap278ConfiguredSymbolReaderTest.
         $tax_option = TaxOption::where('store_id', $store->id)
             ->pluck('value', 'name')->toArray();
         if ($Product == null) {

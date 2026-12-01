@@ -239,7 +239,24 @@ class OrderFinancialService
      */
     private function calculateProductCost(Order $order): float
     {
-        $items = json_decode($order->product_json);
+        /*
+         * P4-F029 (a) -- THE TILL'S LINES ARE AN OBJECT, NOT A LIST, AND `is_iterable` REFUSED THEM.
+         *
+         * `PosController::store()` encodes the session cart, which is KEYED BY PRODUCT ID, so that
+         * order's `product_json` is a JSON object. `json_decode()` without the associative flag
+         * turns it into a `stdClass`, `is_iterable()` is false, and this method returned 0 before
+         * reading a single quantity -- so every till sale reported its whole revenue as profit, by
+         * a different mechanism from the key mismatch below and one step earlier.
+         *
+         * `true` makes every line an ARRAY, so the reads below move from `->` to `[...]`. A list
+         * still decodes to a list and an object decodes to a map; `foreach` walks both, and the
+         * keys are ignored, so the storefront's list shape behaves exactly as before.
+         *
+         * The cross-tenant exclusion below is untouched by this, and that is asserted rather than
+         * assumed: `ManualOrderProductCostTest::test_an_object_shaped_blob_still_refuses_a_foreign_product`
+         * drives the object shape against another store's product.
+         */
+        $items = json_decode($order->product_json, true);
 
         if (empty($items) || !is_iterable($items)) {
             return 0;
@@ -249,8 +266,38 @@ class OrderFinancialService
 
         foreach ($items as $item) {
 
-            $productId = $item->product_id ?? null;
-            $qty = (float) ($item->qty ?? 0);
+            if (!is_array($item)) {
+                continue;
+            }
+
+            $productId = $item['product_id'] ?? null;
+
+            /*
+             * P4-F029 (b) -- THE WRITER SAYS `quantity` AND THIS READ ONLY `qty`.
+             *
+             * The three MERCHANT-side order writers key the line quantity as `quantity` and write
+             * no `qty` at all: `OrderController::store()`, `Api\DashboardController::createOrderViaApi()`
+             * and `PosController::store()` (through the session cart). This read `$item->qty`, so
+             * every such line was skipped as zero-quantity, `product_cost` was written as 0, and
+             * `gross_profit` became the whole of `product_amount - discount_amount` -- which the
+             * merchant's finance screen prints verbatim.
+             *
+             * THE STOREFRONT WRITER KEYS `qty`, which is why the asymmetry was invisible from the
+             * shop and why the one existing positive control
+             * (`GateFActivatedSurfacesTest::test_the_stores_own_product_is_still_costed`) is green.
+             *
+             * A TOLERANCE, NOT A SWAP, and `qty` WINS when a line carries both: it is the
+             * established spelling, it is what the storefront writes, and deciding by key order in
+             * a JSON blob is how one merchant's figure would differ from another's. Pinned.
+             *
+             * NO DEFAULT OF 1. A line with neither key, or a zero one, is still skipped by the
+             * guard below -- inventing a quantity would manufacture cost out of a malformed line.
+             *
+             * REPORTING ONLY: the merchant's wallet credit is computed from `customer_total`, not
+             * from `product_cost` or `gross_profit`, so nothing about when a payment is received or
+             * what a customer is charged moves here.
+             */
+            $qty = (float) ($item['qty'] ?? $item['quantity'] ?? 0);
 
             if (!$productId || $qty <= 0) {
                 continue;

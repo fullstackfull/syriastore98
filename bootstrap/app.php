@@ -110,6 +110,26 @@ return Application::configure(basePath: dirname(__DIR__))
         // MATCHED route is one of seventeen named uris. See the class docblock for the rule, for
         // why a Policy is not the vehicle, and for the two disclosed behaviour changes.
         $middleware->appendToGroup('web', \App\Http\Middleware\OrderDocumentAccessGuard::class);
+        // P4-F101. Three of the eight vendored social sign-in modules resolve a returning shopper
+        // with NO store predicate -- GoogleLogin and Signinwithgithub on `social_id` alone,
+        // SignInWithSlack on `email` alone, the last adopting a password row with no social_type at
+        // all -- and then call `Auth::guard('customers')->login($row)`. Measured live on the real
+        // module routes: all three sign the shopper in as ANOTHER STORE'S customer.
+        //
+        // HERE FOR THE SAME REASON AS THE GUARD ABOVE: `packages/workdo/` is vendored and under a
+        // modification guard, a group registration survives `route:cache` because the cache stores
+        // declared middleware NAMES unexpanded, and a module's own route declaration cannot drop
+        // it. `S29` is the precedent for the mechanism; its LOCATION
+        // (`CustomerLoginController::login`) cannot be reused, because its own write-up records
+        // that the modules authenticate through the guard directly and never reach that controller.
+        // An auth EVENT listener cannot work either: `SessionGuard::login()` fires `Login` and THEN
+        // calls `setUser()`, so a `logout()` in a listener is half-undone in the same call. The
+        // class docblock carries all three.
+        //
+        // Inert unless THIS request performed the sign-in and the route resolves a store slug, so
+        // panel, operator and API paths are untouched -- and a pre-existing mismatched session is
+        // deliberately left to its own separate finding.
+        $middleware->appendToGroup('web', \App\Http\Middleware\RefuseCrossStoreCustomerSession::class);
         // P1-INV-14. Six ANONYMOUS admin mutations, declared in `['web']`-only groups in two
         // vendored module route files -- no `auth`, no `PlanModuleCheck`, no permission:
         //   LotteryPrizes/src/routes/web.php:56,59  (lottery-order-status-change/{id},

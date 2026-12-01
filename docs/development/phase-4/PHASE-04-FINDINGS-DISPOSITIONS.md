@@ -24,15 +24,15 @@ Measured 2026-12-01 against the register's own confirmed sections.
 
 | disposition | count | what it means |
 |---|---|---|
-| **undisposed** | **24** | named nowhere but the findings register — no test, no matrix row, no gap row |
-| driven by a test | 30 | at least one file under `tests/` names the id |
+| **undisposed** | **14** | named nowhere but the findings register — no test, no matrix row, no gap row |
+| driven by a test | 40 | at least one file under `tests/` names the id |
 | written disposition | 37 | named in the traceability matrix |
 | registered | 3 | named in the gap register |
 | **total confirmed** | **94** | the register's confirmed sections |
 
 ## 1. Undisposed — named nowhere but the register
 
-**24 of 94.** Each needs a disposition: a test that drives it, a matrix row that states what was
+**14 of 94.** Each needs a disposition: a test that drives it, a matrix row that states what was
 decided, or a gap row that registers it as open. Until then the phase has confirmed defects that
 no document accounts for, which is the condition `P04-GOV-01` exists to make visible.
 
@@ -40,23 +40,13 @@ no document accounts for, which is the condition `P04-GOV-01` exists to make vis
 |---|---|---|
 | `P4-F015` | checkout | Web checkout dispatches any of 52 payment types with no per-store enablement check — CONFIRMED, severity corrected to medium |
 | `P4-F027` | order-write | Web COD / bank-transfer checkout (PaymentService::getProductStatus) has no duplicate-submission claim, and the replay census's completeness assertion does not … |
-| `P4-F029` | order-write | CONFIRMED (with two corrections): OrderFinancialService reads `qty`, the three merchant-side order writers key `quantity`, so product_cost is 0 and gross_profi… |
-| `P4-F031` | order-write | CONFIRMED: OrderController::store writes an order, a stock decrement and (when Paid) all three money tables into fallback store 1 for an operator who chose no … |
-| `P4-F050` | payments-gateways | CyberSource storefront checkout: the initiator's blob omits the store_id the return handler dereferences above its try — real, measured, but already ledger row… |
-| `P4-F059` | inventory-stock | CONFIRMED: OrderController::store refuses every untracked product, and on a default store (stock_management = 'off') that is every simple product |
 | `P4-F064` | pricing-discounts | Guest coupon re-check in PaymentService::getProductStatus crashes the cod/bank_transfer web checkout |
 | `P4-F069` | pricing-discounts | ProductPricing and WholesaleProduct rewrite the cart line price in both readers with zero test coverage — CONFIRMED, with two evidence corrections |
 | `P4-F115` | flutter-contract | API cancellation leaves a prepaid order's wallet credit in place; the web cancel reverses it |
 | `P4-F116` | flutter-contract | Manual-order product picker reads the stale stock_status column (client-side only; the searchProductsByName half of the claim is wrong) |
-| `P4-F003` | cart | Web cart writer product_cartlist never binds the signed-in customer to the slug store — real and uncovered, but only on that one writer |
 | `P4-F006` | cart | Unknown variant_id crashes both quantity-change handlers before the cart-row guard; the 500-vs-200 split is a platform-wide product_variants existence oracle |
-| `P4-F008` | cart | `abandon_carts_destroy` dereferences a null store where its own sibling fails closed explicitly |
-| `P4-F013` | cart | get_tax_data really does resolve a caller-supplied product id with no store predicate — but the claimed sale_price disclosure is structurally blocked, and the … |
 | `P4-F020` | checkout | processBillingInfo dereferences eight unguarded billing keys before any validator runs — CONFIRMED, with corrections |
 | `P4-F028` | order-write | ordersave discards the per-customer order reference it computes, but the blast radius and the is_guest half of the claim are overstated |
-| `P4-F047` | payments-core | PhonePe's capture check on the generic storefront return sources its gateway credentials from the route slug's store, while the order is written to the checkou… |
-| `P4-F052` | payments-gateways | PhonePe's and Tap's provider confirmations are never recorded, so the generic storefront writer writes Pending — real, but it is the accepted default for ~45 g… |
-| `P4-F053` | payments-gateways | CinetPay notify_url is unrouted-in-practice vendor sample that cannot record a capture — CONFIRMED on substance, but severity is low: the plan arm is currency-… |
 | `P4-F060` | inventory-stock | ProductController::update's choice_no variant upsert creates ProductVariant rows with no store_id — real and uncovered, but two of the claim's supporting citat… |
 | `P4-F079` | tax-shipping | CONFIRMED: Api\ApiController::tax_guest() never passes a tax group to Tax::TaxCount(), so POST /api/{slug}/tax-guest returns zero tax for every store, product … |
 | `P4-F080` | tax-shipping | taxSettings persists an unvalidated caller-supplied tax_id — real and uncovered, but zero impact; the same five lines hide a worse correctness bug |
@@ -94,17 +84,17 @@ no document accounts for, which is the condition `P04-GOV-01` exists to make vis
 | `P4-F024` | order-write | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F025` | order-write | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F027` | order-write | register only | **named nowhere but the register itself** |
-| `P4-F029` | order-write | register only | **named nowhere but the register itself** |
-| `P4-F031` | order-write | register only | **named nowhere but the register itself** |
+| `P4-F029` | order-write | test | 2 files: `tests/Feature/Commerce/ManualOrderProductCostTest.php`, `tests/Support/bin/mutate-p04-f029-product-cost.py` |
+| `P4-F031` | order-write | test | 2 files: `tests/Feature/Commerce/ManualOrderStoreResolutionTest.php`, `tests/Support/bin/mutate-p04-f031-f059-order-writer.py` |
 | `P4-F033` | order-lifecycle | test | 3 files: `tests/Feature/Merchant/OrderStatusToastTellsTheTruthTest.php`, `tests/Support/bin/mutate-p04-order-status-toast.py`, `tests/Unit/Ui/Ord008FulfilmentStageScreenTest.php` |
 | `P4-F035` | order-lifecycle | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F036` | order-lifecycle | test | 1 file: `tests/Feature/Security/Gap135ShopperFulfilmentTransitionTest.php` |
 | `P4-F040` | order-lifecycle | test | 2 files: `tests/Feature/Merchant/OrderStatusToastTellsTheTruthTest.php`, `tests/Support/bin/mutate-p04-order-status-toast.py` |
 | `P4-F042` | order-lifecycle | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F043` | order-lifecycle | test | 1 file: `tests/Unit/Commerce/Gap135OrderBirthStateTest.php` |
-| `P4-F050` | payments-gateways | register only | **named nowhere but the register itself** |
+| `P4-F050` | payments-gateways | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F055` | inventory-stock | gap | named in `MASTER-PLAN-GAP-REGISTER.md` |
-| `P4-F059` | inventory-stock | register only | **named nowhere but the register itself** |
+| `P4-F059` | inventory-stock | test | 2 files: `tests/Feature/Commerce/ManualOrderStoreResolutionTest.php`, `tests/Support/bin/mutate-p04-f031-f059-order-writer.py` |
 | `P4-F061` | pricing-discounts | test | 1 file: `tests/Feature/Commerce/CouponListShowsItsStatusTest.php` |
 | `P4-F064` | pricing-discounts | register only | **named nowhere but the register itself** |
 | `P4-F065` | pricing-discounts | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
@@ -116,7 +106,7 @@ no document accounts for, which is the condition `P04-GOV-01` exists to make vis
 | `P4-F087` | refunds-returns | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F094` | customer-identity | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F098` | customer-identity | test | 2 files: `tests/Feature/Commerce/StorefrontAddressLabelTest.php`, `tests/Support/bin/mutate-p04-address-label-and-instructions.py` |
-| `P4-F101` | customer-identity | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
+| `P4-F101` | customer-identity | test | 1 file: `tests/Support/bin/mutate-social-login-cross-store.py` |
 | `P4-F106` | flutter-contract | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F108` | flutter-contract | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F109` | flutter-contract | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
@@ -127,23 +117,23 @@ no document accounts for, which is the condition `P04-GOV-01` exists to make vis
 | `P4-F114` | flutter-contract | test | 2 files: `tests/Contract/FlutterOrderJourneyContractTest.php`, `tests/Unit/Security/Gap125LogoutStatusCensusTest.php` |
 | `P4-F115` | flutter-contract | register only | **named nowhere but the register itself** |
 | `P4-F116` | flutter-contract | register only | **named nowhere but the register itself** |
-| `P4-F003` | cart | register only | **named nowhere but the register itself** |
+| `P4-F003` | cart | test | 3 files: `tests/Feature/Security/CartStoreResolutionClusterTest.php`, `tests/Support/bin/mutate-p4-cart-store-resolution.py`, `tests/Support/bin/mutate-p4f003-module-twin.py` |
 | `P4-F005` | cart | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F006` | cart | register only | **named nowhere but the register itself** |
-| `P4-F007` | cart | test | 2 files: `tests/Feature/Commerce/CartHandlersOnAnUnknownSlugTest.php`, `tests/Support/bin/mutate-p04-unknown-slug-guards.py` |
-| `P4-F008` | cart | register only | **named nowhere but the register itself** |
+| `P4-F007` | cart | test | 3 files: `tests/Feature/Commerce/CartHandlersOnAnUnknownSlugTest.php`, `tests/Support/bin/mutate-p04-unknown-slug-guards.py`, `tests/Support/bin/mutate-p4-cart-store-resolution.py` |
+| `P4-F008` | cart | test | 2 files: `tests/Feature/Security/CartStoreResolutionClusterTest.php`, `tests/Support/bin/mutate-p4-cart-store-resolution.py` |
 | `P4-F009` | cart | test | 2 files: `tests/Feature/Commerce/CartHandlersOnAnUnknownSlugTest.php`, `tests/Support/bin/mutate-p04-unknown-slug-guards.py` |
 | `P4-F011` | cart | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
-| `P4-F013` | cart | register only | **named nowhere but the register itself** |
+| `P4-F013` | cart | test | 2 files: `tests/Feature/Security/CartStoreResolutionClusterTest.php`, `tests/Support/bin/mutate-p4-cart-store-resolution.py` |
 | `P4-F019` | checkout | test | 1 file: `tests/Feature/Commerce/CartHandlersOnAnUnknownSlugTest.php` |
 | `P4-F020` | checkout | register only | **named nowhere but the register itself** |
 | `P4-F021` | checkout | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F028` | order-write | register only | **named nowhere but the register itself** |
 | `P4-F038` | order-lifecycle | test | 3 files: `tests/Feature/Merchant/OrderStatusToastTellsTheTruthTest.php`, `tests/Feature/Security/AdminApiStatusChangeAnswersTruthfullyTest.php`, `tests/Support/bin/mutate-p04-status-change-truthfulness.py` |
 | `P4-F039` | order-lifecycle | test | 2 files: `tests/Feature/Security/AdminApiStatusChangeAnswersTruthfullyTest.php`, `tests/Support/bin/mutate-p04-status-change-truthfulness.py` |
-| `P4-F047` | payments-core | register only | **named nowhere but the register itself** |
-| `P4-F052` | payments-gateways | register only | **named nowhere but the register itself** |
-| `P4-F053` | payments-gateways | register only | **named nowhere but the register itself** |
+| `P4-F047` | payments-core | test | 1 file: `tests/Support/bin/mutate-p04-gateway-pending-default.py` |
+| `P4-F052` | payments-gateways | test | 1 file: `tests/Unit/Payments/UnverifiedGatewayDefaultIsTheOwnersTest.php` |
+| `P4-F053` | payments-gateways | test | 2 files: `tests/Support/bin/mutate-p04-gateway-pending-default.py`, `tests/Unit/Payments/CinetPayNotifyIsDeadCodeTest.php` |
 | `P4-F054` | payments-gateways | test | 1 file: `tests/Unit/Commerce/DeadPaymentConfigIsStillDeadTest.php` |
 | `P4-F058` | inventory-stock | gap | named in `MASTER-PLAN-GAP-REGISTER.md` |
 | `P4-F060` | inventory-stock | register only | **named nowhere but the register itself** |

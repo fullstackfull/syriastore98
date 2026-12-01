@@ -93,7 +93,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php:132` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php:207` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php:244` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 322 lines
+### `warning` — 323 lines
 > **[2026-11-26] 238 -> 259. TWENTY-ONE LINES THIS DOCUMENT'S OWN RATCHET COULD NOT SEE.** Not
 > twenty-one new log calls: twenty-one that have been in `app/` all along, invisible because their
 > message sits on the line *after* the call while the census matched one line at a time. The ratchet
@@ -193,13 +193,13 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 |---|---|
 | `app/Helper/helper.php:444` | paid download url not issued |
 | `app/Helper/helper.php:687` | an image upload was refused |
-| `app/Http/Controllers/AccountProfileController.php:2014` | A refund request carried attachments to a store that accepts none; nothing was stored |
-| `app/Http/Controllers/Api/ApiController.php:10160` | order: refused, basket holds a non-positive quantity |
-| `app/Http/Controllers/Api/ApiController.php:10322` | coupon: refused an implausible discounted total |
-| `app/Http/Controllers/Api/ApiController.php:10394` | ordersave refused: basket names a product this store does not sell |
-| `app/Http/Controllers/Api/ApiController.php:10495` | Storefront order intake refused as a duplicate submission |
-| `app/Http/Controllers/Api/ApiController.php:11242` | Storefront intake claim could not record the order id; a retry inside the window will be refused rather than answered. |
-| `app/Http/Controllers/Api/ApiController.php:11291` | Storefront intake claim could not be released; it will expire on its own. |
+| `app/Http/Controllers/AccountProfileController.php:2266` | A refund request carried attachments to a store that accepts none; nothing was stored |
+| `app/Http/Controllers/Api/ApiController.php:10244` | order: refused, basket holds a non-positive quantity |
+| `app/Http/Controllers/Api/ApiController.php:10406` | coupon: refused an implausible discounted total |
+| `app/Http/Controllers/Api/ApiController.php:10478` | ordersave refused: basket names a product this store does not sell |
+| `app/Http/Controllers/Api/ApiController.php:10579` | Storefront order intake refused as a duplicate submission |
+| `app/Http/Controllers/Api/ApiController.php:11326` | Storefront intake claim could not record the order id; a retry inside the window will be refused rather than answered. |
+| `app/Http/Controllers/Api/ApiController.php:11375` | Storefront intake claim could not be released; it will expire on its own. |
 | `app/Http/Controllers/Api/ApiController.php:135` | Coupon refused: the basket could not be priced |
 | `app/Http/Controllers/Api/ApiController.php:3704` | order: refused, basket holds a non-positive quantity |
 | `app/Http/Controllers/Api/ApiController.php:3841` | place_order refused: basket names a product this store does not sell |
@@ -207,10 +207,10 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/Api/ApiController.php:4499` | Storefront intake claim could not record the order id; a retry inside the window will be refused rather than answered. |
 | `app/Http/Controllers/Api/ApiController.php:4637` | Storefront intake claim could not be released; it will expire on its own. |
 | `app/Http/Controllers/Api/ApiController.php:6837` | shipping quote refused a cart line naming another store |
-| `app/Http/Controllers/Api/ApiController.php:8262` | order: refused, basket holds a non-positive quantity |
-| `app/Http/Controllers/Api/ApiController.php:8353` | coupon: refused an implausible discounted total |
-| `app/Http/Controllers/Api/ApiController.php:9478` | payment_sheet refused: basket names a product this store does not sell |
-| `app/Http/Controllers/Api/ApiController.php:9507` | payment_sheet: refused, basket holds a non-positive quantity |
+| `app/Http/Controllers/Api/ApiController.php:8346` | order: refused, basket holds a non-positive quantity |
+| `app/Http/Controllers/Api/ApiController.php:8437` | coupon: refused an implausible discounted total |
+| `app/Http/Controllers/Api/ApiController.php:9562` | payment_sheet refused: basket names a product this store does not sell |
+| `app/Http/Controllers/Api/ApiController.php:9591` | payment_sheet: refused, basket holds a non-positive quantity |
 | `app/Http/Controllers/Api/AuthController.php:186` | register: social identity verification refused |
 | `app/Http/Controllers/Api/DashboardController.php:1070` | Payment status changed on a settled order |
 | `app/Http/Controllers/Api/DashboardController.php:2833` | api category delete refused: products would be cascade-deleted with it |
@@ -220,10 +220,10 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/Auth/RegisteredUserController.php:125` | Registration refused: no Role named |
 | `app/Http/Controllers/AuthorizeNetPaymnetController.php:356` | Pending partial payment refused: the balance named does not belong to this customer. |
 | `app/Http/Controllers/AuthorizeNetPaymnetController.php:398` | AuthorizeNet capture refused: no server-computed payable in the stored state. |
-| `app/Http/Controllers/CartController.php:1678` | abandoned-cart e-mail nudge failed |
-| `app/Http/Controllers/CartController.php:1881` | abandoned-cart WhatsApp nudge failed |
-| `app/Http/Controllers/CartController.php:304` | product_cart: refused a non-positive or non-integer quantity |
-| `app/Http/Controllers/CartController.php:357` | product_cart: refused a product belonging to another store |
+| `app/Http/Controllers/CartController.php:1888` | abandoned-cart e-mail nudge failed |
+| `app/Http/Controllers/CartController.php:2091` | abandoned-cart WhatsApp nudge failed |
+| `app/Http/Controllers/CartController.php:364` | product_cart: refused a non-positive or non-integer quantity |
+| `app/Http/Controllers/CartController.php:417` | product_cart: refused a product belonging to another store |
 | `app/Http/Controllers/CashfreeController.php:170` | Cashfree plan purchase refused: the purchase intent could not be recorded. |
 | `app/Http/Controllers/CashfreeController.php:307` | Cashfree plan activation refused: the payment does not match a recorded purchase intent. |
 | `app/Http/Controllers/CashfreeController.php:322` | Cashfree plan activation refused: the intent names a plan that no longer exists. |
@@ -268,20 +268,20 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/MolliePaymentController.php:285` | Mollie plan activation refused: the payment does not match a recorded purchase intent. |
 | `app/Http/Controllers/MolliePaymentController.php:298` | Mollie plan activation refused: the intent names a plan that no longer exists. |
 | `app/Http/Controllers/NMIPayController.php:436` | Pending partial payment refused: the balance named does not belong to this customer. |
-| `app/Http/Controllers/OrderController.php:1472` | order receipt could not be rendered |
-| `app/Http/Controllers/OrderController.php:1536` | order packing list could not be rendered |
-| `app/Http/Controllers/OrderController.php:2029` | Return approval withheld a line from sale: its recorded condition is not resellable |
-| `app/Http/Controllers/OrderController.php:2045` | Return approval restored no stock: order carries no readable product_json |
-| `app/Http/Controllers/OrderController.php:2091` | Return approval skipped a line whose stock was already credited |
-| `app/Http/Controllers/OrderController.php:2111` | Return approval skipped a line with an unusable product id or quantity |
-| `app/Http/Controllers/OrderController.php:2132` | Return approval skipped a line whose product is not in the order |
-| `app/Http/Controllers/OrderController.php:2170` | Return approval skipped a line whose variant does not belong to its product |
-| `app/Http/Controllers/OrderController.php:2289` | Order replacement refused. |
-| `app/Http/Controllers/OrderController.php:2754` | Payment status changed on a settled order |
-| `app/Http/Controllers/OrderController.php:2903` | Customer cancellation endpoint refused a status it does not serve |
-| `app/Http/Controllers/OrderController.php:3121` | Order assignment refused: the delivery boy is not in a store this caller owns |
-| `app/Http/Controllers/OrderController.php:442` | Manual order total did not match its components; the computed total was stored |
-| `app/Http/Controllers/OrderController.php:2584` | Status Change webhook skipped: no store could be resolved for the order |
+| `app/Http/Controllers/OrderController.php:1546` | order receipt could not be rendered |
+| `app/Http/Controllers/OrderController.php:1610` | order packing list could not be rendered |
+| `app/Http/Controllers/OrderController.php:2103` | Return approval withheld a line from sale: its recorded condition is not resellable |
+| `app/Http/Controllers/OrderController.php:2119` | Return approval restored no stock: order carries no readable product_json |
+| `app/Http/Controllers/OrderController.php:2165` | Return approval skipped a line whose stock was already credited |
+| `app/Http/Controllers/OrderController.php:2185` | Return approval skipped a line with an unusable product id or quantity |
+| `app/Http/Controllers/OrderController.php:2206` | Return approval skipped a line whose product is not in the order |
+| `app/Http/Controllers/OrderController.php:2244` | Return approval skipped a line whose variant does not belong to its product |
+| `app/Http/Controllers/OrderController.php:2363` | Order replacement refused. |
+| `app/Http/Controllers/OrderController.php:2828` | Payment status changed on a settled order |
+| `app/Http/Controllers/OrderController.php:2977` | Customer cancellation endpoint refused a status it does not serve |
+| `app/Http/Controllers/OrderController.php:3195` | Order assignment refused: the delivery boy is not in a store this caller owns |
+| `app/Http/Controllers/OrderController.php:516` | Manual order total did not match its components; the computed total was stored |
+| `app/Http/Controllers/OrderController.php:2658` | Status Change webhook skipped: no store could be resolved for the order |
 | `app/Http/Controllers/OrderRefundController.php:322` | Refund transition refused: illegal transition |
 | `app/Http/Controllers/OrderRefundController.php:300` | Refund transition refused: unrecognised current state |
 | `app/Http/Controllers/OrderRefundController.php:2119` | Refund settled but the order totals were left unchanged: product_json is unparseable |
@@ -370,8 +370,8 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/ThemeCustomizeController.php:138` | Theme editor read refused. |
 | `app/Http/Controllers/ThemeCustomizeController.php:407` | theme settings write refused |
 | `app/Http/Controllers/ThemeVersionController.php:341` | Theme publication refused. |
-| `app/Http/Controllers/WishlistController.php:316` | abandoned-wishlist e-mail nudge failed |
-| `app/Http/Controllers/WishlistController.php:734` | abandoned-wishlist WhatsApp nudge failed |
+| `app/Http/Controllers/WishlistController.php:359` | abandoned-wishlist e-mail nudge failed |
+| `app/Http/Controllers/WishlistController.php:777` | abandoned-wishlist WhatsApp nudge failed |
 | `app/Http/Controllers/WoocomProductController.php:452` | woocommerce product edit refused: the mapped product is not in this store |
 | `app/Http/Controllers/ZidOAuthController.php:31` | DS exchange failed |
 | `app/Http/Middleware/ActiveTheme.php:35` | Storefront visit log failed |
@@ -387,6 +387,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Middleware/LotteryDrawOwnershipGuard.php:260` | lottery draw refused |
 | `app/Http/Middleware/ModuleOrderMutationGuard.php:378` | module order mutation refused |
 | `app/Http/Middleware/ModuleResourceOwnershipGuard.php:701` | module resource mutation refused |
+| `app/Http/Middleware/RefuseCrossStoreCustomerSession.php:221` | refused a storefront sign-in that resolved a customer of another store |
 | `app/Http/Middleware/ThemeDraftAccess.php:56` | Theme draft access refused. |
 | `app/Http/Middleware/ThemeEditorAccess.php:59` | Theme editor access refused. |
 | `app/Models/Cart.php:1532` | flat-rate shipping refused a cart line naming another store |
@@ -419,10 +420,10 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/ModulePaymentLedger.php:371` | Module payment refusal not stored: the hourly bound for this module is reached. |
 | `app/Services/ModulePaymentLedger.php:392` | Module payment refusal not recorded. |
 | `app/Services/OrderEntitlementReversal.php:191` | Entitlement reversal found no financial record for the order. |
-| `app/Services/OrderFinancialService.php:322` | OrderFinancialService: an order line names a product that is not |
-| `app/Services/OrderFinancialService.php:540` | Refused to credit a financial record whose entitlement was reversed. |
-| `app/Services/OrderFinancialService.php:626` | Crediting a financial record whose order row could not be read; the historical total was used. |
-| `app/Services/OrderFinancialService.php:637` | Refused to credit a settled order; its goods were cancelled or returned. |
+| `app/Services/OrderFinancialService.php:369` | OrderFinancialService: an order line names a product that is not |
+| `app/Services/OrderFinancialService.php:587` | Refused to credit a financial record whose entitlement was reversed. |
+| `app/Services/OrderFinancialService.php:673` | Crediting a financial record whose order row could not be read; the historical total was used. |
+| `app/Services/OrderFinancialService.php:684` | Refused to credit a settled order; its goods were cancelled or returned. |
 | `app/Services/OrderFulfilment.php:140` | An order fulfilment stage could not be read; it reads as not started |
 | `app/Services/OrderFulfilment.php:179` | An order fulfilment stage was refused: it is not one this platform records |
 | `app/Services/OrderTaxResolver.php:101` | Checkout: client-supplied tax_price discarded (server value used) |
