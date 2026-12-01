@@ -96,7 +96,8 @@ final class StorefrontKeyboardMeasurementTest extends TestCase
          * handler is doing the whole job and six products sharing a slug is the case worth having
          * under measurement rather than avoiding.
          */
-        // CONTROL RUN: five-surface baseline on this tree.
+        'product' => ['path' => 'product/' . self::PRODUCT_SLUG, 'marker' => 'ss-skip-link'],
+        'checkout' => ['path' => 'checkout', 'marker' => 'ss-skip-link'],
     ];
 
     /** One slug for every store's probe product. See `SURFACES`. */
