@@ -240,8 +240,31 @@ class CitedMethodsExistTest extends TestCase
     }
 
     /**
-     * Every class, trait, interface and enum declared under `app/`, read from source rather than
-     * from the class map so a file that cannot be autoloaded is still counted as declared.
+     * Every class, trait, interface and enum declared under `app/`, `tests/` and `database/`, read
+     * from source rather than from the class map so a file that cannot be autoloaded is still
+     * counted as declared.
+     *
+     * `tests/` AND `database/` ADDED 2026-12-01, AND THE BLIND SPOT WAS WORSE THAN IT LOOKS.
+     * ---------------------------------------------------------------------------------------------
+     * This universe was `app/` ALONE, while `CORPUS_DIRS` has always included `tests/`. So this gate
+     * read every citation a test file writes and could resolve none that names a TEST class: a
+     * citation of a test method fell through the `$class === null` arm of `unsatisfiedCitations()`
+     * and was `continue`d. **A silent skip is indistinguishable from no check at all** -- the
+     * "correct check wired to an event that never fires" shape.
+     *
+     * MEASURED BEFORE AND AFTER, in both directions, because widening a short-name universe can
+     * LOSE coverage as easily as gain it: a name that was unique within `app/` can become ambiguous
+     * once another root declares it, and `count($sameName) === 1` then fails and skips silently.
+     * Declared classes 801 -> 2,322; citations that START resolving **205**; citations that STOP
+     * resolving, or change which class they mean, **0**.
+     *
+     * AND WIDENING THIS ALONE WOULD NOT HAVE CAUGHT THE CITATION THAT PROMPTED IT. Of those 205
+     * newly resolvable citations, **0** name a method that does not exist. The citation that
+     * escaped -- a document asserting the OPPOSITE of the shipped code by naming a test method that
+     * had been renamed -- was written WITHOUT PARENTHESES, which `self::CITATION` requires, so it
+     * was never a citation to this census at any universe. That shape is a different question with
+     * a different false-positive profile (`Cart::where` is a live Eloquent call, `Foo::class` is a
+     * language construct), so it is a separate gate: `CitedTestMethodsExistTest`.
      *
      * @return array<string, true>
      */
@@ -253,7 +276,13 @@ class CitedMethodsExistTest extends TestCase
 
         $out = [];
 
-        foreach ($this->phpFilesIn(base_path('app')) as $path) {
+        $roots = array_merge(
+            $this->phpFilesIn(base_path('app')),
+            $this->phpFilesIn(base_path('tests')),
+            $this->phpFilesIn(base_path('database'))
+        );
+
+        foreach ($roots as $path) {
             $source = (string) file_get_contents($path);
 
             if (preg_match('/^namespace\s+([^;]+);/m', $source, $namespace) !== 1) {

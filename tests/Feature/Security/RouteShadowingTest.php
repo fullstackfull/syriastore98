@@ -18,7 +18,7 @@ use Tests\TestCase;
  * It has produced four distinct defects in this codebase:
  *   - `order-view/{id}` was declared inside the administrative `auth` group AND in a
  *     public block; the UNAUTHENTICATED copy survived
- *     (UnauthenticatedRouteBoundaryTest::test_order_view_is_registered_exactly_once...).
+ *     (UnauthenticatedRouteBoundaryTest::test_order_view_is_registered_exactly_once_and_is_the_authenticated_copy).
  *   - `profile.edit` was lost, so every successful merchant profile save wrote the record
  *     and then 500ed (NEW-ROUTE-SHADOW-01).
  *   - `contact.us` was lost latently (NEW-ROUTE-SHADOW-02).

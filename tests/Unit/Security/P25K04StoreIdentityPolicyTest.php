@@ -153,7 +153,7 @@ class P25K04StoreIdentityPolicyTest extends TestCase
             'An operator holding NO permission was admitted to a door that rewrites a merchant\'s '
             . 'name and e-mail. That is `type == \'super admin\'` alone -- exactly the state the '
             . 'owner\'s decision describes as "no permission, no policy" -- and it is the same '
-            . 'control `CrossTenantPolicyGridTest::test_an_operator_without_edit_user_may_not'
+            . 'control `CrossTenantPolicyGridTest::test_an_operator_without_edit_user_may_not_update_anyone'
             . '_update_anyone` pins on the sibling user door.');
     }
 

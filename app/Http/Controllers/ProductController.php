@@ -1622,7 +1622,7 @@ $Product->cost_price = $request->cost_price;
      *
      * THE CLAMP IS DELIBERATELY DUPLICATED with `PriceExplanation::forProduct()`'s own
      * `max(1, $qty)`, and the duplication is measured rather than assumed: removing EITHER clamp
-     * alone leaves `ProductPriceExplanationAuthorizationTest::test_a_nonsense_quantity_clamps...`
+     * alone leaves `ProductPriceExplanationAuthorizationTest::test_a_nonsense_quantity_clamps_instead_of_crashing`
      * green and removing BOTH turns it red. So the surviving single mutant is defence in depth
      * working, not an untested control -- and it is written down because the obvious reading of
      * that survival is the opposite one. The service needs its own clamp because it is callable

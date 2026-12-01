@@ -262,7 +262,7 @@ try {
      *
      * THE FIRST VERSION OF THIS CHECK ASSERTED THE WRONG PROPERTY AND ITS FAILURE TEXT OVERSTATED
      * THE RISK. It asserted that the engine REFUSES the UPDATE -- which is what SQLite does, and
-     * what the suite case `SupportAccessGrantMechanismTest::test_the_table_refuses_a_grant_with_no_expiry`
+     * what the suite case `SupportAccessGrantMechanismTest::test_emptying_the_expiry_cannot_produce_a_live_grant_on_either_engine`
      * measures -- and reported the MariaDB result as "a permanent support grant can be written with
      * one UPDATE".
      *

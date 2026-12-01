@@ -44,7 +44,7 @@ use Illuminate\Support\Facades\Storage;
  * READING THE BYTES WRITES THE LOG ROW, IN THE SAME CALL. `readForActor()` is the only reader and it
  * records `KycAccessLog::READ` before it returns. That is a structural guarantee rather than a
  * convention: there is no second method that returns the bytes, and
- * `KycPrivateStorageTest::test_the_kyc_disk_is_named_in_exactly_one_class` pins the whitelist of
+ * `KycPrivateStorageTest::test_the_private_disk_is_reachable_from_exactly_one_class` pins the whitelist of
  * files allowed to name the disk at all — the SAFE set enumerated, which is this project's recorded
  * census rule after a dangerous-spelling census missed fourteen of fifteen sites.
  *

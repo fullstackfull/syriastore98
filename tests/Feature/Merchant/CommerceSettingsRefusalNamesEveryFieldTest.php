@@ -40,7 +40,7 @@ use Tests\Feature\Security\SecurityTestCase;
  * ALL EIGHT ARE OBSERVABLE: every one can hold more than one message, so the join is a
  * user-visible repair at every site and is proved HERE BY DRIVING IT. There is no INERT site in
  * this group, so the byte-for-byte negative control that
- * `ValidationRefusalNamesEveryFieldTest::test_a_single_rule_refusal_flashes_exactly_one_message...`
+ * `ValidationRefusalNamesEveryFieldTest::test_a_single_rule_refusal_flashes_exactly_one_message_with_no_stray_separator`
  * carries has no subject here. Its job -- "the join must not pad, reorder or re-separate" -- is
  * instead done by `assertSame()` against `implode(' ', ...)` of the live bag at all eight sites,
  * plus the explicit "no outer padding, sentence count == bag size" assertions in

@@ -89,7 +89,7 @@ use Symfony\Component\HttpFoundation\Response;
  *  C. PERMISSION. For the 23 types whose single-record `destroy()` already requires a named
  *     permission, the SAME name is required here. The names are not invented and not chosen:
  *     they are read out of those controllers, and
- *     BulkDeleteAuthorizationTest::test_every_permission_name_this_guard_requires_is_really_seeded
+ *     BulkDeleteAuthorizationTest::test_every_permission_name_this_guard_requires_is_created_by_the_seeder
  *     asserts each one is created by Utility::addNewData(). Types whose per-record path uses a
  *     POLICY instead (Order, OrderRefund, Role, Customer) or has no check at all get no
  *     permission gate here -- gating them on a name no seeder creates is the defect that locked
@@ -129,7 +129,7 @@ class BulkDeleteTenantGuard
      * neither reflection nor a container binding can reach it.
      *
      * A mirror can rot, so it is ratcheted:
-     * BulkDeleteAuthorizationTest::test_this_guard_knows_every_type_the_controller_knows parses
+     * BulkDeleteAuthorizationTest::test_this_guard_mirrors_every_type_and_class_the_controller_maps parses
      * the controller's source every run and fails by name on any type or class this const does
      * not match. And an unknown type is refused rather than passed, so the failure mode of a
      * stale mirror is a 403, not a cross-tenant delete.

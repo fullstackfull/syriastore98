@@ -3137,7 +3137,7 @@ Route::post('/zid/events/{v?}', function (\Illuminate\Http\Request $r) {
 // in the URI, so it passed while this route -- same closure shape, same
 // Crypt::decryptString disclosure, different URI -- stayed live. The URI-specific
 // assertion is kept and a property-based one is added next to it:
-// tests/Feature/Security/RouteShadowingTest::test_no_unauthenticated_closure_route_decrypts_credentials
+// tests/Feature/Security/RouteShadowingTest::test_no_unauthenticated_route_dumps_decrypted_credentials
 // now scans the route table for closure routes outside `auth` whose source
 // contains Crypt::decryptString, so instance three cannot be added silently.
 //

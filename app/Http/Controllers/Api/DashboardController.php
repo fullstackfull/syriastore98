@@ -6620,12 +6620,18 @@ public function DeleteReview($id)
      * =============================================================================================
      *
      * THIS LIMB EXISTS BECAUSE THE FIRST VERSION OF THE P4-F037 AND P4-F107 GATES BROKE A SHIPPED
-     * CONTRACT, and two independent tests said so in as many words. `DeliveryAndOrderApiAuthorization
-     * Test::test_status_change_still_works_for_the_owning_merchant` was written by an earlier
-     * package precisely to catch this, and its failure message is *"The predicate is too tight --
-     * that is a defect, not a fix."* `AdminApiTenancyTest::test_delete_order_still_works_for_the
-     * _owning_merchant` says the same for the delete route. Both merchants in those fixtures hold
-     * NO role, and a permission-only gate refused them.
+     * CONTRACT, and two independent tests said so in as many words.
+     * `DeliveryAndOrderApiAuthorizationTest::test_status_change_still_works_for_the_owning_merchant`
+     * was written by an earlier package precisely to catch this, and its failure message is *"The
+     * predicate is too tight -- that is a defect, not a fix."*
+     * `AdminApiTenancyTest::test_delete_order_still_works_for_the_owning_merchant` says the same for
+     * the delete route. Both merchants in those fixtures hold NO role, and a permission-only gate
+     * refused them.
+     *
+     * NEITHER NAME IS SPLIT ACROSS A LINE ANY MORE, and that is not tidying. Both were wrapped
+     * mid-identifier, splitting `DeliveryAndOrderApiAuthorization` from the `Test` that ended its
+     * name, so a per-line census read the class as a bare `Test`, which nothing declares, and a
+     * reader grepping for either name found nothing. `CitedTestMethodsExistTest` reported it on its first run (2026-12-01).
      *
      * IT IS NOT A PRIVILEGE ESCALATION, which is the question worth asking before adding any
      * bypass. The store's owner is the principal who CREATES the roles and grants the permissions

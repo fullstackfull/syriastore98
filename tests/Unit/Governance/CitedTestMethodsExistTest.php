@@ -1,0 +1,643 @@
+<?php
+
+namespace Tests\Unit\Governance;
+
+use ReflectionClass;
+use Tests\TestCase;
+
+/**
+ * A CITED TEST METHOD EXISTS — THE SHAPE `CitedMethodsExistTest` CANNOT SEE.
+ * =================================================================================================
+ *
+ * `CitedMethodsExistTest` requires PARENTHESES: `self::CITATION` ends in `\(\)`. That is not a
+ * detail, it is what makes that census safe — without it `Cart::where` (a live Eloquent call),
+ * `Order::class` (a language construct) and `MetricCaveat::FLOAT_PRECISION` all become "citations",
+ * and a naive relaxation reports **8,797 findings, almost every one real code**. Measured.
+ *
+ * BUT THE WAY THIS PROJECT CITES A TEST IS WITHOUT PARENTHESES. Measured over the same corpus:
+ * **548 `<Class>::<test_name>` citations, of which 534 carry no `()`**. So the commonest citation shape in
+ * the repository was invisible to the gate whose whole purpose is "every cited method exists".
+ *
+ * WHAT THAT HID, AND WHY IT IS THE WORST KIND OF STALE CITATION. A requirement row named a test
+ * `test_the_durable_reference_exists_and_is_wired_into_no_order_writer_yet` on the class
+ * `GatewayReplayGuardCensusTest` — written here apart from its class, because that method does not
+ * exist and this file refuses such a name in the citation shape, which is the disposition it
+ * prescribes below. It had been RENAMED when the behaviour changed: the live case is
+ * `test_the_durable_reference_is_wired_into_the_gateway_return_claim`, and it passes with 61
+ * assertions. So the citation did not merely rot — it asserted the OPPOSITE of what the shipped
+ * code does, in a requirement row, with a required CI gate standing over it that could not see it.
+ * Found by a reviewer, not by a test.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * WHY `test_` IS THE RIGHT NARROWING, rather than dropping `()` in general
+ * -------------------------------------------------------------------------------------------------
+ * A method name beginning `test_` is never a static call in this codebase: PHPUnit invokes test
+ * methods by reflection and nothing invokes one as a static method. So the whole false-positive
+ * population that forces the parentheses rule — model `__callStatic`, `::class`, constants — cannot
+ * occur in this shape. The safe set is enumerated rather than the dangerous one, which is CLAUDE.md
+ * §3's rule: a `test_`-prefixed name after `::` is a citation **by default**, and the exemptions
+ * below are named one by one with a reason.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * THE TWO WAYS THIS CENSUS WOULD HAVE LIED, BOTH MEASURED AND BOTH HANDLED
+ * -------------------------------------------------------------------------------------------------
+ *
+ * **1. A LINE-WRAPPED CITATION IS NOT A WRONG ONE.** Test names here are long, so a docblock wraps
+ * them: a line ending in `...Test`, then `::`, then a name cut off at `_expiring_`, with
+ * `today_still_counts` on the next line. A per-line regex sees the truncation and reports it. The first version of this census did
+ * exactly that and reported **73 findings where there are 30** — 43 false, every one a wrap. So a
+ * match that runs to the end of its line, or whose name ends in `_` (no test method does), is read
+ * as a PREFIX and is satisfied by any method of the class that starts with it. A match followed by
+ * more text on the same line is COMPLETE and must match exactly.
+ *
+ * **2. AN UNRESOLVABLE CITATION MUST REPORT, NOT SKIP** — the defect this file exists to answer, so
+ * it would be absurd to reproduce it. A `<Class>::<test_name>` whose class nothing declares is a FINDING,
+ * because unlike `DB::table()` there is no third-party explanation for it. The exemptions are the
+ * synthetic class names a harness builds its own fixtures from, each named below.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * WHAT THIS FILE DOES NOT CLAIM
+ * -------------------------------------------------------------------------------------------------
+ * It does not check that the cited test is the RIGHT test for the sentence — no census can. It does
+ * not check line numbers. It says only: the test named exists, under that name, today.
+ */
+final class CitedTestMethodsExistTest extends TestCase
+{
+    /**
+     * `<Class>::<test_name>`, parentheses optional.
+     *
+     * The negative lookbehind is `CitedMethodsExistTest::CITATION`'s, for the same reasons: a
+     * preceding `\`, word character, `$`, `>` or `-` means this is the tail of something else.
+     */
+    private const CITATION = '/(?<![\\\\\w$>-])((?:[A-Z][A-Za-z0-9_]*\\\\)*[A-Z][A-Za-z0-9_]*)::(test_[A-Za-z0-9_]*)/';
+
+    /** The same first-party roots whose comments and strings carry citations. */
+    private const CORPUS_DIRS = ['app', 'tests', 'routes', 'database', 'config'];
+
+    private const CORPUS_DOCS = 'docs/development/*.md';
+
+    /** Where a class, trait, interface or enum may be declared. */
+    private const DECLARATION_DIRS = ['app', 'tests', 'database'];
+
+    /**
+     * INVENTED CLASS NAMES THAT ARE FIXTURE DATA, declared PER FILE AND PER NAME.
+     * =============================================================================================
+     *
+     * THE FIRST DESIGN EXEMPTED THE WHOLE FILE AND HID A REAL FINDING, measured on this census's
+     * own second run: `tests/Unit/Ci/KnownTestOutcomesCheckerTest.php` invents class names to feed
+     * the known-outcome checker it tests, and skipping the file also skipped the one citation in it
+     * that names a REAL class and a RETIRED test. A whole-file exemption is "an exemption so broad
+     * it excuses every case" — the fourth way CLAUDE.md says a test cannot fail.
+     *
+     * So the exemption is the NAME, inside the FILE that invents it. A name invented here excuses
+     * nothing anywhere else, and every other citation in the same file is still checked.
+     *
+     * @var array<string, list<string>>
+     */
+    private const FIXTURE_CLASS_NAMES = [
+        'tests/Unit/Ci/KnownTestOutcomesCheckerTest.php' => [
+            /* JUnit and TeamCity documents built from invented names, so that the checker under
+               test is driven on data rather than on this repository's real suite. */
+            'A', 'B', 'C', 'E', 'S', 'T', 'Z', 'DeeperTest', 'DenialTest',
+        ],
+    ];
+
+    /**
+     * STALE CITATIONS THIS CENSUS FOUND ON ITS FIRST RUN THAT ARE NOT MINE TO CORRECT, declared one
+     * by one with what is wrong — AND ASSERTED IN BOTH DIRECTIONS.
+     * =============================================================================================
+     *
+     * THIRTEEN of the 22 findings were name-only, with the sentence's meaning untouched, and were
+     * corrected in the same change as this file. These are different in kind: the citation is a
+     * SYMPTOM of a claim that has gone stale, so correcting the name alone would leave a right name
+     * beside a wrong sentence — CLAUDE.md's worst case (*"it sends a reader to the wrong place to
+     * verify a correct statement and they conclude the statement is wrong"*), inverted.
+     *
+     * Three of them assert the OPPOSITE of what the code now does, which is the same defect class
+     * as the citation that prompted this file. That is a finding for the row's owner, not a rename.
+     *
+     * **THE CLASS AND THE METHOD ARE SEPARATE FIELDS, AND THAT IS NOT STYLE.** Writing them joined
+     * put nine citations of non-existent tests into this very file, and this very census reported
+     * every one of them — the census trap CLAUDE.md records eight times, reproduced by the
+     * declaration ABOUT the thing being measured. `CitedMethodsExistTest` already solved it the
+     * same way: build the shape at run time, never write it down. So the key is assembled in
+     * `declaredStaleKeys()` and nothing here is in the citation shape.
+     *
+     * **THIS IS NOT A PARKING SPACE.** CLAUDE.md is explicit that an empty accepted-failure set is
+     * not a licence to park the next red test. The set is asserted in BOTH directions: a tenth
+     * stale citation fails this gate, and a declared entry whose citation has been CORRECTED also
+     * fails it, because the entry must then be deleted.
+     *
+     * @var list<array{file: string, class: string, method: string, why: string}>
+     */
+    private const DECLARED_STALE = [
+        [
+            'file' => 'docs/development/MASTER-PLAN-REQUIREMENT-TRACEABILITY.md',
+            'class' => 'GatewayReplayGuardCensusTest',
+            'method' => 'test_the_durable_reference_exists_and_is_wired_into_no_order_writer_yet',
+            'why' => 'SENSE INVERTED, twice in the P01-D2 row — the citation that prompted this '
+                . 'file. The live case is named `..._is_wired_into_the_gateway_return_claim` and it '
+                . 'passes, so the row\'s own Next action ("wired into no order writer yet") '
+                . 'contradicts the test it cites. P01-D2\'s owner.',
+        ],
+        [
+            'file' => 'docs/development/MASTER-PLAN-GAP-REGISTER.md',
+            'class' => 'CustomerJourneyTest',
+            'method' => 'test_premise_the_admin_layout_name_is_shadowed_by_the_stylique_theme',
+            'why' => 'SENSE INVERTED. GAP-265 says the pin "asserts 500 without the reset and 200 '
+                . 'with it"; the live case is named `..._is_no_longer_shadowed_by_a_theme` and '
+                . 'asserts the collision is FIXED, so the row may no longer be OPEN. Phase 03 / '
+                . 'theme work owns it, as the row itself says.',
+        ],
+        [
+            'file' => 'docs/development/MASTER-PLAN-GAP-REGISTER.md',
+            'class' => 'MerchantJourneyTest',
+            'method' => 'test_control_the_plan_seat_cascade_can_deactivate_the_subject_itself',
+            'why' => 'SENSE INVERTED by owner decision I17 — the live case is named '
+                . '`..._does_not_deactivate_the_subject_itself`. GAP-324 quotes the old test\'s own '
+                . 'instruction to delete itself on the fix, so the row needs re-reading rather than '
+                . 'renaming.',
+        ],
+        [
+            'file' => 'docs/development/MASTER-PLAN-GAP-REGISTER.md',
+            'class' => 'AddonMigrationStrandingTest',
+            'method' => 'test_the_profile_page_failure_is_not_this_bug',
+            'why' => 'TEST RETIRED, and GAP-216\'s own prose says so in the same cell ("retired, '
+                . 'with the manifest entry deleted"). A sentence about a retired test belongs '
+                . 'outside the citation shape; rewriting the cell is the register owner\'s.',
+        ],
+        [
+            'file' => 'docs/development/MASTER-PLAN-REQUIREMENT-TRACEABILITY.md',
+            'class' => 'AddonMigrationStrandingTest',
+            'method' => 'test_the_profile_page_failure_is_not_this_bug',
+            'why' => 'TEST RETIRED — the same sentence, in the matrix.',
+        ],
+        [
+            'file' => 'tests/Unit/Ci/KnownTestOutcomesCheckerTest.php',
+            'class' => 'AddonMigrationStrandingTest',
+            'method' => 'test_the_profile_page_failure_is_not_this_bug',
+            'why' => 'TEST RETIRED — the same sentence again, in a comment explaining why a '
+                . 'manifest entry was deleted. The sentence is historically true; the citation '
+                . 'shape is what is wrong.',
+        ],
+        [
+            'file' => 'docs/development/MASTER-PLAN-REQUIREMENT-TRACEABILITY.md',
+            'class' => 'CodStateMachineTest',
+            'method' => 'test_gate_f_cannot_be_released_while_marked_delivered_is_the_settlement_trigger',
+            'why' => 'NO SUCH TEST, and which of two real ones is meant is a judgement about the '
+                . 'sentence: the class carries `test_the_delivered_trigger_is_withdrawn_and_says_so` '
+                . 'and `test_the_delivered_trigger_has_not_been_reinstated_anywhere`. P01-D3\'s '
+                . 'owner; guessing would be the wrong kind of fix, because a wrong citation reads '
+                . 'as verified.',
+        ],
+        [
+            'file' => 'app/Support/Iam/Executors/DisablePlanExecutor.php',
+            'class' => 'OperatorApprovalPlanDisableTest',
+            'method' => 'test_the_two_paths_refuse_the_same_fixture_for_the_same_reason',
+            'why' => 'THE CLASS DOES NOT EXIST ANYWHERE — not renamed, absent. The docblock claims '
+                . 'a pin that may never have been written, which is GAP-307\'s shape. Worth a real '
+                . 'test rather than a corrected citation.',
+        ],
+    ];
+
+    /**
+     * A FLOOR, not an exact count, so honest work does not redden the gate — but high enough that a
+     * corpus or universe collapse cannot hide behind it. Measured at the first green run: **548
+     * citations over 2,271 corpus files.**
+     */
+    private const MIN_CITATIONS_CHECKED = 420;
+
+    /** @var array<string, string>|null */
+    private static ?array $declared = null;
+
+    // =============================================================================================
+
+    /**
+     * THE PREMISE. A census that read nothing passes, so the figure is asserted before the verdict.
+     */
+    public function test_the_premise_that_the_corpus_and_the_universe_were_actually_read(): void
+    {
+        $census = $this->census();
+
+        $this->assertGreaterThanOrEqual(1800, $census['files'],
+            'the corpus collapsed to ' . $census['files'] . ' files; this census would pass having '
+            . 'read almost nothing');
+
+        $this->assertGreaterThanOrEqual(self::MIN_CITATIONS_CHECKED, $census['checked'],
+            'only ' . $census['checked'] . ' cited test methods were checked, against a floor '
+            . 'of ' . self::MIN_CITATIONS_CHECKED . '. Either the corpus shrank or the citation '
+            . 'pattern stopped matching the way this project writes them — and a census that '
+            . 'matches nothing is green for the wrong reason');
+
+        $this->assertGreaterThanOrEqual(2000, count($this->declaredFirstParty()),
+            'the class universe collapsed; every citation would then read as unresolvable');
+    }
+
+    /**
+     * THE PREMISE OF THE PREMISE: this file is inside its own corpus, so a bad citation written here
+     * fails here. `CitedMethodsExistTest` carries the same assertion for the same reason.
+     */
+    public function test_the_premise_that_this_file_is_itself_inside_the_corpus(): void
+    {
+        $mine = str_replace(base_path() . DIRECTORY_SEPARATOR, '', __FILE__);
+
+        $this->assertContains(
+            $mine,
+            array_map(
+                fn (string $p): string => str_replace(base_path() . DIRECTORY_SEPARATOR, '', $p),
+                $this->corpusFiles()
+            ),
+            'this census does not read itself, so a wrong citation in its own docblock would pass'
+        );
+    }
+
+    /**
+     * THE DETECTOR FIRES, AND NOT ON A GOOD CITATION — both directions, built at RUN TIME from
+     * fragments so that neither string is written down anywhere this census reads.
+     */
+    public function test_the_detector_fires_on_an_absent_test_and_not_on_a_present_one(): void
+    {
+        $class = self::class;
+        $separator = '::';
+        $present = 'test_' . 'the_detector_fires_on_an_absent_test_and_not_on_a_present_one';
+        $absent = 'test_' . 'a_method_this_class_most_certainly_does_not_have';
+
+        $this->assertSame(
+            [],
+            $this->findingsIn('A line citing ' . $class . $separator . $present . ' and more text.'),
+            'the detector reported a citation of a test method that DOES exist'
+        );
+
+        $found = $this->findingsIn('A line citing ' . $class . $separator . $absent . ' and more text.');
+
+        $this->assertCount(1, $found,
+            'the detector did not notice a citation of a test method that does not exist, so the '
+            . 'verdict below would be green whatever the corpus says');
+        $this->assertStringContainsString($absent, $found[0]);
+    }
+
+    /**
+     * AND A LINE-WRAPPED CITATION IS SATISFIED BY A PREFIX. This is the rule that took the first
+     * version's 73 findings down to 30, so it is asserted rather than trusted — and asserted in
+     * both directions, because a prefix rule that accepted everything would be worse than none.
+     */
+    public function test_a_wrapped_citation_is_read_as_a_prefix_and_a_wrong_prefix_still_fails(): void
+    {
+        $class = self::class;
+        $separator = '::';
+        $truncated = 'test_' . 'a_wrapped_citation_is_read_as';
+        $nonsense = 'test_' . 'a_wrapped_citation_that_names_nothing';
+
+        /* Running to the end of the line, so a prefix. */
+        $this->assertSame([], $this->findingsIn('cites ' . $class . $separator . $truncated),
+            'a citation truncated by a line break was reported as absent');
+
+        /* The SAME text with more after it is complete, and must match exactly. */
+        $this->assertCount(1, $this->findingsIn('cites ' . $class . $separator . $truncated . ' here.'),
+            'a COMPLETE citation of a name no test carries was accepted as a prefix, which would '
+            . 'make every truncated-looking citation unfalsifiable');
+
+        $this->assertCount(1, $this->findingsIn('cites ' . $class . $separator . $nonsense),
+            'a prefix that matches no test method at all was accepted');
+    }
+
+    /** AN UNRESOLVABLE CITATION REPORTS. The whole point: a skip is indistinguishable from no check. */
+    public function test_an_unresolvable_class_is_a_finding_and_not_a_silent_skip(): void
+    {
+        $name = 'Nonexistent' . 'CensusClassForThisAssertion';
+        $found = $this->findingsIn('cites ' . $name . '::test_' . 'anything at all.');
+
+        $this->assertCount(1, $found,
+            'a citation naming a class nothing declares was SKIPPED. That is the defect this file '
+            . 'exists to answer: `CitedMethodsExistTest` skipped every test-class citation for '
+            . 'exactly this reason, and a silent skip cannot be told from a passing check');
+        $this->assertStringContainsString('nothing declares', $found[0]);
+    }
+
+    /**
+     * THE DECLARED SET IS ASSERTED IN BOTH DIRECTIONS, which is what keeps it from becoming a
+     * parking space: an entry whose citation has been CORRECTED must be deleted, or this fails.
+     */
+    public function test_every_declared_stale_citation_is_still_there_and_still_stale(): void
+    {
+        $seen = $this->census()['declared'];
+        $keys = $this->declaredStaleKeys();
+
+        $this->assertNotEmpty($keys, 'the declared set is empty, so this assertion checks nothing');
+
+        foreach (array_keys($keys) as $key) {
+            $this->assertContains($key, $seen,
+                'the declared stale citation `' . $key . '` is no longer in the corpus. If it was '
+                . 'CORRECTED, delete its entry from DECLARED_STALE in the same change — a '
+                . 'declaration nobody prunes is how an accepted-failure list turns into a parking '
+                . 'space, which CLAUDE.md names outright. If the file moved, re-key it.');
+        }
+
+        $this->assertSame(
+            count($keys),
+            count($seen),
+            'the census matched ' . count($seen) . ' declared stale citations against '
+            . count($keys) . ' declarations, so a declaration is being matched by more than one '
+            . 'site or one is being matched by none'
+        );
+    }
+
+    /** THE VERDICT. */
+    public function test_every_cited_test_method_exists_on_the_class_the_citation_names(): void
+    {
+        $findings = $this->census()['findings'];
+
+        $this->assertSame(
+            [],
+            $findings,
+            count($findings) . " citation(s) name a test method that does not exist.\n"
+            . "A citation of a test is the load-bearing kind: a reader checks a claim by running the\n"
+            . "test it names. One that names nothing sends them away believing the claim is unproven\n"
+            . "-- and one that names a RENAMED test can assert the opposite of what the code does.\n"
+            . "FIX IT ONE OF THESE TWO WAYS, never by relaxing this test:\n"
+            . "  - the test was renamed: cite the real name. Grep for the BEHAVIOUR the sentence\n"
+            . "    describes, not for the old name, and re-read the sentence -- a renamed test often\n"
+            . "    means the behaviour changed, so the sentence may be wrong and not just the name.\n"
+            . "  - the sentence is ABOUT a test that does not exist (one that was removed, or one\n"
+            . "    that is proposed): say so outside the citation shape, as\n"
+            . "    `CitedMethodsExistTest` prescribes for the same case.\n"
+            . implode("\n", $findings)
+        );
+    }
+
+    // =============================================================================================
+    //  THE CENSUS
+    // =============================================================================================
+
+    /** @return array{findings: list<string>, declared: list<string>, checked: int, files: int} */
+    private function census(): array
+    {
+        $findings = [];
+        $declared = [];
+        $checked = 0;
+        $files = 0;
+
+        foreach ($this->corpusFiles() as $path) {
+            $files++;
+            $relative = str_replace(base_path() . DIRECTORY_SEPARATOR, '', $path);
+            $relative = str_replace(DIRECTORY_SEPARATOR, '/', $relative);
+
+            $fixtureNames = self::FIXTURE_CLASS_NAMES[$relative] ?? [];
+
+            $source = (string) file_get_contents($path);
+
+            foreach (explode("\n", $source) as $index => $line) {
+                foreach ($this->citationsIn($line) as $citation) {
+                    $cited = $citation['cited'];
+                    $cut = strrpos($cited, '\\');
+
+                    if (in_array($cut === false ? $cited : substr($cited, $cut + 1), $fixtureNames, true)) {
+                        continue;
+                    }
+
+                    $checked++;
+                    $verdict = $this->judge($citation);
+
+                    if ($verdict === null) {
+                        continue;
+                    }
+
+                    $key = $relative . '|' . $cited . '::' . $citation['method'];
+
+                    if (isset($this->declaredStaleKeys()[$key])) {
+                        $declared[] = $key;
+                        continue;
+                    }
+
+                    $findings[] = sprintf('  %s:%d  %s', $relative, $index + 1, $verdict);
+                }
+            }
+        }
+
+        return [
+            'findings' => $findings,
+            'declared' => array_values(array_unique($declared)),
+            'checked' => $checked,
+            'files' => $files,
+        ];
+    }
+
+    /** The findings of one synthetic line — the routine every assertion above goes through. */
+    private function findingsIn(string $text): array
+    {
+        $out = [];
+
+        foreach (explode("\n", $text) as $line) {
+            foreach ($this->citationsIn($line) as $citation) {
+                $verdict = $this->judge($citation);
+
+                if ($verdict !== null) {
+                    $out[] = $verdict;
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * @return list<array{cited: string, method: string, prefix: bool}>
+     */
+    private function citationsIn(string $line): array
+    {
+        if (preg_match_all(self::CITATION, $line, $hits, PREG_SET_ORDER | PREG_OFFSET_CAPTURE) < 1) {
+            return [];
+        }
+
+        $trimmed = rtrim($line, "\r \t");
+        $out = [];
+
+        foreach ($hits as $hit) {
+            $end = $hit[0][1] + strlen($hit[0][0]);
+            $method = $hit[2][0];
+
+            /*
+             * A PREFIX IF IT COULD HAVE BEEN CUT OFF. Two independent signals, and the second is
+             * needed: a citation wrapped inside backticks has the closing backtick after it, so it
+             * does not reach the end of the line, yet it is still truncated. No test method name
+             * ends in an underscore, so a trailing `_` is a wrap by itself.
+             */
+            $out[] = [
+                'cited' => $hit[1][0],
+                'method' => $method,
+                'prefix' => $end >= strlen($trimmed) || str_ends_with($method, '_'),
+            ];
+        }
+
+        return $out;
+    }
+
+    /** The finding text, or null when the citation is satisfied. */
+    private function judge(array $citation): ?string
+    {
+        $cited = $citation['cited'];
+        $method = $citation['method'];
+        $cut = strrpos($cited, '\\');
+        $short = $cut === false ? $cited : substr($cited, $cut + 1);
+
+        $class = $this->resolve($cited);
+
+        if ($class === null) {
+            return $cited . '::' . $method . '  — nothing declares a class named `' . $short
+                . '` under ' . implode('/, ', self::DECLARATION_DIRS) . '/';
+        }
+
+        $methods = $this->methodsOf($class);
+
+        $satisfied = $citation['prefix']
+            ? (bool) array_filter($methods, fn (string $m): bool => str_starts_with($m, $method))
+            : in_array($method, $methods, true);
+
+        if ($satisfied) {
+            return null;
+        }
+
+        return $cited . '::' . $method . '  — ' . $class . ' has no such test'
+            . ($citation['prefix'] ? ' (read as a prefix, since the citation is line-wrapped)' : '');
+    }
+
+    /**
+     * The declared set, keyed `file|Class::method` — ASSEMBLED HERE so the citation shape appears
+     * nowhere in this file's source. See `DECLARED_STALE`'s docblock for why that matters.
+     *
+     * @return array<string, string>
+     */
+    private function declaredStaleKeys(): array
+    {
+        $out = [];
+
+        foreach (self::DECLARED_STALE as $entry) {
+            $out[$entry['file'] . '|' . $entry['class'] . '::' . $entry['method']] = $entry['why'];
+        }
+
+        return $out;
+    }
+
+    private function resolve(string $cited): ?string
+    {
+        $declared = $this->declaredFirstParty();
+        $cut = strrpos($cited, '\\');
+
+        if ($cut !== false) {
+            $written = ltrim($cited, '\\');
+
+            if (isset($declared[$written])) {
+                return $this->resolvable($written) ? $written : null;
+            }
+
+            $suffix = array_values(array_filter(
+                array_keys($declared),
+                fn (string $candidate): bool => str_ends_with($candidate, '\\' . $written)
+            ));
+
+            return count($suffix) === 1 && $this->resolvable($suffix[0]) ? $suffix[0] : null;
+        }
+
+        $same = array_values(array_filter(
+            array_keys($declared),
+            fn (string $candidate): bool => substr($candidate, strrpos($candidate, '\\') + 1) === $cited
+        ));
+
+        return count($same) === 1 && $this->resolvable($same[0]) ? $same[0] : null;
+    }
+
+    private function resolvable(string $class): bool
+    {
+        try {
+            return class_exists($class) || trait_exists($class)
+                || interface_exists($class) || enum_exists($class);
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+
+    /** @return list<string> */
+    private function methodsOf(string $class): array
+    {
+        try {
+            return array_map(
+                fn (\ReflectionMethod $m): string => $m->getName(),
+                (new ReflectionClass($class))->getMethods()
+            );
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+
+    /** @return array<string, true> */
+    private function declaredFirstParty(): array
+    {
+        if (self::$declared !== null) {
+            return self::$declared;
+        }
+
+        $out = [];
+
+        foreach (self::DECLARATION_DIRS as $dir) {
+            foreach ($this->phpFilesIn(base_path($dir)) as $path) {
+                $source = (string) file_get_contents($path);
+
+                if (preg_match('/^namespace\s+([^;]+);/m', $source, $namespace) !== 1) {
+                    continue;
+                }
+
+                $pattern = '/^\s*(?:final\s+|abstract\s+|readonly\s+)*(?:class|trait|interface|enum)\s+(\w+)/m';
+
+                if (preg_match_all($pattern, $source, $names) < 1) {
+                    continue;
+                }
+
+                foreach ($names[1] as $name) {
+                    $out[trim($namespace[1]) . '\\' . $name] = true;
+                }
+            }
+        }
+
+        return self::$declared = $out;
+    }
+
+    /** @return list<string> */
+    private function corpusFiles(): array
+    {
+        $out = [];
+
+        foreach (self::CORPUS_DIRS as $dir) {
+            foreach ($this->phpFilesIn(base_path($dir)) as $path) {
+                $out[] = $path;
+            }
+        }
+
+        foreach ((array) glob(base_path(self::CORPUS_DOCS)) as $path) {
+            if (is_string($path) && is_file($path)) {
+                $out[] = $path;
+            }
+        }
+
+        return $out;
+    }
+
+    /** @return list<string> */
+    private function phpFilesIn(string $dir): array
+    {
+        if (! is_dir($dir)) {
+            return [];
+        }
+
+        $out = [];
+
+        foreach (new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS)
+        ) as $file) {
+            if ($file->isFile() && $file->getExtension() === 'php') {
+                $out[] = $file->getPathname();
+            }
+        }
+
+        return $out;
+    }
+}
