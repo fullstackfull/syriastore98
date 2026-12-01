@@ -21,13 +21,13 @@ before the strip can go. `App\Http\Middleware\XSS` is **unchanged**.
 |---|---|
 | Blade files in the three rendered trees | **1,360** |<!-- 1,359 -> 1,360 on 2026-12-01: `resources/views/superadmin/support_access_queue.blade.php`, the OPERATOR half of SUPPORT-004/SUPPORT-005 (the request and approval queue). Zero raw prints -- checked, not assumed -- so 497, 2,357, 378 and 1,979 did NOT move. --><!-- 1,358 -> 1,359 on 2026-12-01: `ed8e7f501` (SUPPORT-004's navigation entry point) added `resources/views/components/ss/support-access-link.blade.php` without bumping this figure, which left `UnescapedOutputCensusTest` RED on the dev branch until another workstream's run reported it. The component holds ZERO raw prints -- checked, not assumed -- so the 497, 2,357, 378 and 1,979 figures did NOT move. -->
 | …of which hold a raw print at all | **497** |
-| raw-print sites (`{!! !!}`, `<?=`, `<?php echo`) | **2,357** |
+| raw-print sites (`{!! !!}`, `<?=`, `<?php echo`) | **2,356** |
 | safe by shape (`Form::`/`Html::`, `e()`, `RichText::clean()`, a translated literal, a paginator render) | **1,979** |
-| named in the inventory with a disposition | **378** |
-| **of those, the 142 that render typed input without escaping it** | **142** |
+| named in the inventory with a disposition | **377** |
+| **of those, the 141 that render typed input without escaping it** | **141** |
 | …accidental, no design reason | **0** — six were found and all six are closed |
 | …the rich-text feature, by design (`R`) | **19** |
-| …code the merchant or operator supplies on purpose (`C`) | **60** |
+| …code the merchant or operator supplies on purpose (`C`) | **59** |
 | …a vendored module's own sink (`M`) | **63** |
 
 The remaining 236 dispositions are the ones that do escape, or that print nothing anybody typed:
@@ -111,7 +111,7 @@ reaches the two vendored `SkipCart` views, which must not be edited.
 
 ## 4. What is left, and why it is not an escaping bug
 
-The 142 sites that still render typed input without escaping it are **three design decisions**:
+The 141 sites that still render typed input without escaping it are **three design decisions**:
 
 **`R` — rich text (19 sites).** A product's `description`, `specification` and `detail`, a CMS
 page's `page_content`, a blog's `content` and `short_description`, the `summernote` sections of the
@@ -120,7 +120,7 @@ instructions on an order. The product edits these with a rich-text editor and re
 This is `P1-SEC-80 §h` finding **C-5**, already recorded as *"the owner's decision, next to
 `storecss`/`storejs`"*: `RichText::clean()` exists and is used only for support tickets.
 
-**`C` — code the merchant or operator supplies on purpose (60 sites).** `storecss`, `storejs`,
+**`C` — code the merchant or operator supplies on purpose (59 sites).** `storecss`, `storejs`,
 `admin_css`, `admin_js`, the pixel/analytics snippets printed by `<?= $script ?>` in all four
 storefront layouts, `custom_html` in twenty-one Marketing card themes, and the Tawk.to and Wizzchat
 widget snippets. A control here is a product decision about whether merchants may inject code at
@@ -244,7 +244,7 @@ also closes the decode, which is the one place the middleware creates markup tha
 |---|---|
 | The strip itself. `GAP-370` stays **OPEN** | the owner's ruling in §6 |
 | `R` (19 sites) — a sanitiser on the rich-text writers | `P1-SEC-80 §h` C-5, the owner's |
-| `C` (60 sites) — whether merchants may supply CSS/JS/pixel code at all | a product decision, the owner's |
+| `C` (59 sites) — whether merchants may supply CSS/JS/pixel code at all | a product decision, the owner's |
 | `M` (63 sites) — the vendored modules' own sinks; each needs a host-side override | the 49 `LandingPage` sites: measured anonymously reachable, writer operator-only (`GAP-391`); the other 14: **one containment statement each, and every one of the 14 is named by an executed case** (five cases cover them: the Campaigns landing render, the EMailBox/Marketing route table, the Helpdesk override pair, the mailable-only census, the ProductAffiliate column-and-writer absence). **FOUR individual CELLS are read and not executed** and the containment document says which — this cell read *"11 of them driven"* until 2026-12-01, which was a count of neither — `docs/security/J43-DISPOSITION-M-CONTAINMENT.md`, `tests/Feature/Security/VendoredModuleRawPrintContainmentTest`. `P1-SEC-75 §f` and `P1-SEC-80 §h` carry the class as leads |
 | The **three EMailBox IMAP message bodies** print an external sender's HTML raw in the mailbox owner's own panel | **MEASURED, NOT FIXED and the owner's to settle.** The reader is the merchant who configured those IMAP credentials and nobody else (`EmailboxCredentail::where('created_by', auth()->id())`), so there is no cross-tenant and no anonymous reader; but rendering mail as HTML *is* the feature, and `RichText::clean()`'s allowlist would visibly degrade every merchant's inbox. A webmail decision, not an escaping fix |
 | The four fixes are **source-and-value level**: the three views are checked through the real Blade compiler and `variantlist()` by its return value. **No browser ran**, and no rendered storefront page was driven end to end | `RichText`'s own gate (`verify-rich-text-in-chromium.php`) is the pattern if a browser lens is wanted |

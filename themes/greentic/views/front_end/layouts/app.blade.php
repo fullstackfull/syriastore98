@@ -72,8 +72,19 @@
     @endif
     <link rel="stylesheet" href="{{ asset('assets/css/plugins/select2.min.css') }}">
     <script src="{{ asset('assets/js/plugins/select2.min.js') }}"></script>
+    {{-- P01-OWN-12 / owner decision D10: "prevent crossing into another merchant's or the
+         operator's origin". THE STORE IS THE PAGE'S, NOT THE VIEWER'S. `getCurrentStore()` reads
+         `current_store` off the DEFAULT (`web`) guard, and storefront routes are inside the `web`
+         group with the session cookie path `/` -- so any merchant, staff member or operator with a
+         panel session is a populated web-guard principal on EVERY storefront request, including
+         other merchants'. MEASURED on all three themes before this change: merchant A browsing
+         store B's storefront ran STORE A's custom CSS and store B's not at all, and so did the
+         operator with a merchant's store selected. `$store` is the store the controller resolved
+         from the route slug and is already dereferenced above for the PWA manifest.
+         `StorefrontSeoMetaPerStoreTest` records the identical trap being avoided the identical way
+         for the SEO meta tags. --}}
     @php
-    $admin_css = \App\Models\Utility::GetValueByName('storecss', getCurrentStore());
+    $admin_css = \App\Models\Utility::GetValueByName('storecss', $store->id);
 @endphp
 @if(!empty($admin_css))
     <style>
@@ -144,8 +155,19 @@
             }
         }
     </script>
+    {{-- P01-OWN-12 / owner decision D10: "prevent crossing into another merchant's or the
+         operator's origin". THE STORE IS THE PAGE'S, NOT THE VIEWER'S. `getCurrentStore()` reads
+         `current_store` off the DEFAULT (`web`) guard, and storefront routes are inside the `web`
+         group with the session cookie path `/` -- so any merchant, staff member or operator with a
+         panel session is a populated web-guard principal on EVERY storefront request, including
+         other merchants'. MEASURED on all three themes before this change: merchant A browsing
+         store B's storefront ran STORE A's custom JS and store B's not at all, and so did the
+         operator with a merchant's store selected. `$store` is the store the controller resolved
+         from the route slug and is already dereferenced above for the PWA manifest.
+         `StorefrontSeoMetaPerStoreTest` records the identical trap being avoided the identical way
+         for the SEO meta tags. --}}
     @php
-    $admin_js = \App\Models\Utility::GetValueByName('storejs', getCurrentStore());
+    $admin_js = \App\Models\Utility::GetValueByName('storejs', $store->id);
 @endphp
 @if(!empty($admin_js))
     <script>

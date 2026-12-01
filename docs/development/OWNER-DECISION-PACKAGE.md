@@ -1679,7 +1679,7 @@ The ruling was option 1, *"behind a census proving every affected surface escape
 removing the strip"*. The census was executed first, and **`App\Http\Middleware\XSS` is unchanged**,
 because its answer is no: `tests/Unit/Security/UnescapedOutputCensusTest` reads every raw print in
 the three rendered view trees and both spellings — **2,357 sites, 1,979 safe by shape, 378
-dispositioned, 142 that render typed input without escaping it.**
+dispositioned, 141 that render typed input without escaping it.**
 
 **Zero of the 142 are accidents.** Six were, and all six are closed with a failing test first. Four
 by `tests/Feature/Security/StorefrontFreeTextEscapingTest`: two shipped themes printed a **shopper's**

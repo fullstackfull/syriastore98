@@ -77,14 +77,15 @@
         {!! $storecss !!}
     </style>
 @endif
-@php
-    $admin_css = \App\Models\Utility::GetValueByName('storecss', getCurrentStore());
-@endphp
-@if(!empty($admin_css))
-    <style>
-        {!! $admin_css !!}
-    </style>
-@endif
+{{-- P01-OWN-12 / owner decision D10: "prevent crossing into another merchant's or the operator's
+     origin". A SECOND `storecss` BLOCK USED TO SIT HERE, reading
+     `GetValueByName('storecss', getCurrentStore())`. `getCurrentStore()` answers for the VIEWER --
+     it reads `current_store` off the default (`web`) guard, and storefront routes are in the `web`
+     group with the session cookie path `/` -- so a merchant or the operator with a panel session
+     had THEIR OWN store's CSS injected into whatever storefront they were looking at, measured on
+     all three themes, alongside this store's. The block above already reads `$store->id`, the store
+     the controller resolved from the route slug, so the duplicate is removed rather than repaired:
+     repairing it would have rendered the same CSS twice. --}}
 </head>
 
 <body>
@@ -149,8 +150,11 @@
             }
         }
     </script>
+    {{-- P01-OWN-12 / D10: the store is the PAGE's, not the viewer's -- see the note at the end of
+         the <head> block for the measurement. `$store` is the route-resolved store this layout
+         already dereferences for the PWA manifest. --}}
     @php
-    $admin_js = \App\Models\Utility::GetValueByName('storejs', getCurrentStore());
+    $admin_js = \App\Models\Utility::GetValueByName('storejs', $store->id);
 @endphp
 @if(!empty($admin_js))
     <script>
