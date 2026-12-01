@@ -144,6 +144,18 @@ branch name does not narrow it.
 > reading one column first. It also explains the earlier eight: `Responsible` is short and should be cheap to
 > maintain, but nobody opens it, because the content lives elsewhere.
 >
+> **AND THE SUSPECT SET IS MUCH SMALLER THAN "the whole matrix", because a careful pass is already ratcheted.**
+> Fourteen rows are in `tests/Unit/Governance/DischargedNextActionsStayDischargedTest` — `P02-G5`, `P02-XC-01`,
+> `P02-XC-02`, `P04-EV-02`, `P04-GOV-01`, `P04-P1-02`, `P04-P1-03`, `P04-P1-05`, `P04-P2-02`, `P04-P6-04`,
+> `P04-P7-01`, `P04-P8-02`, `P04-P8-03`, `P04-P9-01` — so their discharged sentences cannot be restored silently by
+> a merge. **Treat those fourteen as the MAINTAINED set and the rest as suspect**, which is a far smaller re-drive
+> than a phase.
+>
+> **One known hole in that gate, and it is where a live residual was hiding.** It reads only the **final**
+> `Next action` bullet — deliberately, because each discharge entry *quotes* the sentence it replaced and a
+> whole-row search would fire on the entry that discharges it. **A row can carry TWO `Next action` bullets**
+> (`P04-P7-01` does), in which case the gate covers the later one and cannot see the live earlier one.
+>
 > **So: drive what a row names, whichever field names it.** Treat a long, specific, confident bullet as the one most
 > likely to be stale, because length is what makes a field expensive to revise. And the counter-example is in the
 > same matrix section as the instance that produced this rule — `P04-P4-03` re-measured **all three** clauses of its

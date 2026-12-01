@@ -2954,3 +2954,79 @@ tool with the same two missing dependencies, and a different answer for each wou
 saying, because the next lane will otherwise apply whichever precedent it finds first.
 
 **Status: OPEN. Nothing is blocked** — the harnesses run on demand and their evidence is committed per run.
+
+### J79 — `P2.5-F-03`: your "no emojis as interface icons" rule has one conditional exception. Record it, or drop the flag?
+
+**Your rule, quoted from `ACCOUNT-HANDOFF.md`:** *"No emojis as interface icons."* It is the owner's rule, so an
+exception to it is the owner's too — which is the only reason this is here. Engineering is finished.
+
+**The row overstated the problem and a census settled it.** Over every merchant-admin view with comments stripped
+there are **zero** emoji characters: nothing in this repository's admin markup draws one. What exists is a single
+**configuration** — `flagType: 'emoji'` — which makes a vendored map library draw country flags at runtime.
+
+**The judgement the row said nobody had made, made on three grounds read from the code:** the element is
+`aria-hidden="true"`; the same figures render beside it as a captioned `<table>` with `<th scope="col">`, whose own
+note tells the reader *"A picture of the same figures. The table above is the readable version."*; and nothing is
+clicked or submitted by a flag. **That is decoration, not an interface icon** — which is what your rule governs.
+
+**And the exception is now ENFORCED rather than written down, which is what makes recording it safe.** A test fails
+the moment the map stops being `aria-hidden`, the readable table goes away, a second emoji use appears, or any admin
+view draws an emoji — and **its premise fails if your rule stops being in `ACCOUNT-HANDOFF.md`, so the exception
+cannot outlive its own authority.** The previous dismissal of this item stood precisely because it was prose.
+
+**Your options.**
+1. **Record the exception** (recommended) — now safe to choose, because its three conditions are assertions rather
+   than claims.
+2. **Drop the flag.** A one-line change; the map simply shows no flags.
+3. **Host the flag assets locally.** About 250 SVGs for an `aria-hidden` picture.
+
+**Two corrections worth having, because the row argued against option (b) on false grounds.** It said switching to
+image flags *"would add a new external CDN host to a repo that ratchets hosts in CI"*. The host that library fetches
+from is **already referenced by an admin view** (`order/shippinglabel.blade.php`), and **nothing ratchets the hosts
+a view may reference** — the CI ratchet covers the design skills. **The real cost is different:** a merchant report
+would fetch decoration from a third party at render time, and **every capture harness blocks off-origin assets, so
+every future contrast run would photograph a map with no flags on it.**
+
+**Status: OPEN. Nothing is blocked.**
+
+### J80 — `P2.5-G-03`: 85 evidence directories cannot be made to satisfy the rule. Is "satisfied going forward" satisfied?
+
+**A standard-of-evidence question, like `J77`, and for the same reason: engineering can measure what is missing and
+cannot decide how much is enough.**
+
+**The requirement:** *"Evidence directories must preserve the machine-readable record of their own measurements —
+'0 findings' must be evidenced, not attested."*
+
+**Measured 2026-12-01, across every evidence directory holding captures:**
+
+| | |
+|---|---|
+| directories with captures | **94** |
+| record covers every surface it vouches for | **9** |
+| record **under-records** what it vouches for | **4** |
+| **no machine-readable record at all** | **81** |
+
+**The four under-recorders had never been identified**, and three of them are new findings: one vouches for 10
+surfaces and records 2, another 8 and records 2, another 3 and records 2.
+
+**AND THE 85 CANNOT BE FIXED, which is why this is a decision and not a backlog.** The renders are gone. Re-running
+those harnesses would describe **different pages** — that is precisely why the one known directory's own record was
+deliberately left alone rather than regenerated. They also include every Flutter capture set, whose harness lives in
+the second repository.
+
+**What engineering can guarantee, it has:** the 85 are **declared by name and asserted in both directions**, so a
+new directory cannot under-record silently *and* a repaired one must be pruned rather than left as an exemption
+outliving its reason.
+
+**So the question is the label.** `PARTIALLY IMPLEMENTED` is true and uninformative — it reads as "somebody will
+finish this", and nobody can. The honest alternative is **satisfied going forward, with an enumerated historical
+exemption**, which the ratchet turns from an intention into an assertion. **I am keeping `PARTIALLY IMPLEMENTED`
+until you answer**, because inventing a status is a decision rather than a recount and the resync tool refuses one.
+
+**A note on how the figure was reached, because it was wrong twice first.** The record has several *shapes* — three
+directories write a bare top-level list, one writes a per-tab map — so a reader keyed on one shape called four
+**complete** directories under-recording; and the captures use two naming schemes, so splitting on the wrong
+separator made every capture its own surface and inflated the denominator. **A shape the reader cannot read is now
+reported as `unreadable` — a finding about the census — rather than counted as zero.**
+
+**Status: OPEN. Nothing is blocked; the ratchet holds the forward half either way.**
