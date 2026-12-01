@@ -108,7 +108,23 @@ class ShippingZoneController extends Controller
                     'zone_name' => 'required',
                     'country_id' => 'nullable',
                     'state_id' => 'nullable',
-                    'shipping_method' => 'required',
+                    /*
+                     * P4-F076. `array|min:1`, NOT a bare `required`.
+                     *
+                     * `required` alone admits a SCALAR, and the next statement is
+                     * `implode(',', $request->shipping_method)` -- typed `?array` in PHP 8, so a
+                     * string is a TypeError and the merchant gets HTTP 500 instead of their own
+                     * form back. Measured before this rule existed: a scalar `shipping_method`
+                     * 500ed on BOTH this handler and `update()`, and an absent key 500ed on
+                     * `update()`, which had no validator at all.
+                     *
+                     * The zone form's control is a multi-select tags input
+                     * (`shippingzone/create.blade.php`), which posts no key at all when the
+                     * merchant clears it -- so this is a plain product action, not a crafted
+                     * request. Pinned in both directions by
+                     * `ShippingZoneMethodListValidationTest`, controls included.
+                     */
+                    'shipping_method' => 'required|array|min:1',
                 ]
 
             );
@@ -217,6 +233,34 @@ class ShippingZoneController extends Controller
         }
 
         if (auth()->user() && auth()->user()->isAbleTo('Edit Shipping Zone')) {
+            /*
+             * P4-F076. THIS HANDLER HAD NO VALIDATOR AT ALL, and its `store()` sibling does.
+             *
+             * `implode(',', $request->shipping_method)` is reached a few lines below. With every
+             * method deselected the key is absent, so the argument is `null`; PHP 8 types
+             * `implode()`'s second argument `?array`, so that is a TypeError and the merchant's
+             * Save answered **HTTP 500**. A scalar value does the same. Both measured before this
+             * rule existed.
+             *
+             * The rules are deliberately the SAME SET `store()` carries, so the create and edit
+             * paths cannot disagree about what a zone is -- they already did, which is why
+             * `store()` refused the absent key and `update()` crashed on it.
+             */
+            $validator = \Validator::make(
+                $request->all(),
+                [
+                    'zone_name' => 'required',
+                    'country_id' => 'nullable',
+                    'state_id' => 'nullable',
+                    'shipping_method' => 'required|array|min:1',
+                ]
+            );
+            if ($validator->fails()) {
+                $messages = $validator->getMessageBag();
+
+                return redirect()->back()->with('error', implode(' ', $messages->all()));
+            }
+
             $ShippingZone = $this->scopedZone($id);
 
             if ($ShippingZone === null) {

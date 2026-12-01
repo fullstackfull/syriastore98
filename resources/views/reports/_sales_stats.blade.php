@@ -22,14 +22,25 @@
                :hint="\App\Support\Reports\ReportFigureNote::orderValueHint()" />
 
         {{-- COUNTS, so no currency symbol. --}}
+        {{-- ANA-007(h). THE ONE TILE ON THIS CARD WITH NO DEFINITION, while the identically
+             named `/analytics` tile had one -- which is the state that row calls out: the same
+             word naming the same quantity, defined on one screen and not the other. The sentence
+             is `MerchantAnalyticsFigures`' own, now read from `ReportFigureNote` by both, so
+             there is one definition of `Orders` rather than two literals that can drift.
+             GAP-217 deliberately did NOT slip this in, because it moves the
+             `<x-ss.stat>` hint census; that count is updated in the same change. --}}
         <x-ss.stat :label="__('Orders')"
                :value="number_format((int) ($TotalOrder ?? 0))"
-               :period="$periodLabel" />
+               :period="$periodLabel"
+               :hint="\App\Support\Reports\ReportFigureNote::ordersPlaced()" />
 
+        {{-- P05-15(4). The qualifier moves to `ReportFigureNote` so the EXPORT can carry the same
+             sentence: the product file had no "units ordered, not delivered or paid for" at all,
+             and a literal here cannot be read by a handler in another file. --}}
         <x-ss.stat :label="__('Items ordered')"
                :value="number_format((int) ($PurchasedProductItemTotal ?? 0))"
                :period="$periodLabel"
-               :hint="__('How many units were ordered, not how many were delivered or paid for.')" />
+               :hint="\App\Support\Reports\ReportFigureNote::itemsOrdered()" />
 
         {{-- GAP-217. The only money tile on this card with NO hint at all. Its figure is
              accumulated exactly like the two above it -- `+= (float) $order->delivery_price` off a

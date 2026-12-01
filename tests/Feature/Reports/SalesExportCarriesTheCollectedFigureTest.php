@@ -330,9 +330,16 @@ class SalesExportCarriesTheCollectedFigureTest extends SecurityTestCase
     #[\PHPUnit\Framework\Attributes\DataProvider('exports')]
     public function test_the_disclosure_cell_states_no_figure_when_the_ledger_cannot_answer(string $sessionKey, string $uri): void
     {
-        /* A null tile is "the question cannot be asked", not "nothing was collected". The cell
-           must then say exactly what it said before this change -- not "0.00", and not a sentence
-           with an empty value in it. */
+        /* A null tile is "the question cannot be asked", not "nothing was collected". The cell must
+           then state NOTHING about collected money -- not "0.00", and not a sentence with an empty
+           value in it.
+
+           WIDENED BY P05-15(1): this was an identity against the plural precision sentence ALONE,
+           which held because the cell carried nothing else -- and that was the defect, since the
+           file then carried none of the six per-column definitions its screen prints whether or not
+           the ledger answered. The claim this case exists to make is about the COLLECTED figure, so
+           it is now asserted as the absence of one plus the identity against the single source's own
+           null composition, which is the strongest form that is still true. */
         [$merchant] = $this->makeTenant();
 
         Session::put($sessionKey, ['monthList' => ['01-Jan'], 'collection' => null]);
@@ -340,11 +347,20 @@ class SalesExportCarriesTheCollectedFigureTest extends SecurityTestCase
         $note = (string) $this->actingAs($merchant->fresh())->get($uri)->json('figureNote');
 
         $this->assertSame(
-            \App\Support\Metrics\MetricCaveat::message(\App\Support\Metrics\MetricCaveat::MONEY_FLOAT_PRECISION),
+            \App\Support\Reports\ReportFigureNote::salesRowHint(null),
             $note,
             $uri . ': an unavailable ledger figure changed the disclosure cell, so the file says '
             . 'something about collected money that the ledger could not support'
         );
+
+        $this->assertStringContainsString(
+            \App\Support\Metrics\MetricCaveat::message(\App\Support\Metrics\MetricCaveat::MONEY_FLOAT_PRECISION),
+            $note,
+            $uri . ': the row\'s own precision statement is gone'
+        );
+
+        $this->assertStringNotContainsString('payment ledger:', $note,
+            $uri . ': the file states a collected figure the ledger could not support');
     }
 
     public function test_a_tile_present_but_valueless_is_treated_as_unavailable(): void

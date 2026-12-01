@@ -1,0 +1,246 @@
+<?php
+
+namespace Tests\Unit\Metrics;
+
+use Tests\Support\StripsSourceComments;
+use Tests\TestCase;
+
+/**
+ * P05-02 (1) — WHERE `ReportController`'S REMAINING INLINE MONEY ACCUMULATIONS ARE, ASSERTED.
+ * =================================================================================================
+ *
+ * The requirement's fifth clause is "No controller computes money inline". It is not met, and the
+ * SHAPE of what is left decides how it can be worked on at all: every surviving `+= (float)`
+ * accumulation sits inside two handlers that carry MySQL-only date functions, so the suite answers
+ * HTTP 500 on both and no Feature test can drive them.
+ * `tests/Support/Security/bin/verify-p0502-inline-chart-money-on-mysql.php` is the evidence for
+ * what they compute, on a real server, per CLAUDE.md §1.
+ *
+ * THIS FILE IS THE PREMISE THAT SCRIPT RESTS ON, and it is here rather than in the script because
+ * the script does not run in CI and the premise can decay without it: an accumulation added to a
+ * THIRD handler would be money computed inline on a surface nobody's evidence covers, and nothing
+ * would say so. It is engine-independent (it reads source, not SQL), so it costs the suite nothing.
+ *
+ * IT ALSO OWNS THE FIGURE. CLAUDE.md records eleven docblocks that carried a stale model-caching
+ * number with nothing asserting them; the P05-02 row quotes this count, so the last case here
+ * measures the row against the code rather than letting the two drift. The script computes its own
+ * count and hardcodes none, so there are exactly two places the number appears and this test reads
+ * both.
+ *
+ * COMMENTS ARE STRIPPED BY PHP'S OWN TOKENIZER. This controller's comments discuss `MONTH(`,
+ * `+= (float)` and `payment_status` at length — including the paragraphs explaining this very
+ * census — and CLAUDE.md §3 records eight occasions where a census was satisfied or broken by prose
+ * about the thing it measures.
+ */
+final class InlineMoneyAccumulationCensusTest extends TestCase
+{
+    use StripsSourceComments;
+
+    private const CONTROLLER = 'app/Http/Controllers/ReportController.php';
+
+    private const DOC = 'docs/development/MASTER-PLAN-REQUIREMENT-TRACEABILITY.md';
+
+    /** The two handlers that hold them all, and that the MySQL script drives. */
+    private const SUBJECTS = ['order_reports_chart', 'order_reports_chart_data'];
+
+    /** The two CLAUDE.md names as suite-reachable; they must stay free of both. */
+    private const SUITE_REACHABLE = ['order_category_reports', 'order_brand_reports'];
+
+    /** Constructs SQLite does not have, so a handler carrying one answers 500 under the suite. */
+    private const MYSQL_ONLY = ['MONTH(', 'YEAR(', 'DATE_FORMAT(', 'DAYNAME(', 'SUBSTRING_INDEX('];
+
+    /**
+     * Every method body of the comment-stripped controller, brace-matched.
+     *
+     * @return array<string, string>
+     */
+    private function methodBodies(): array
+    {
+        $code = $this->sourceWithoutComments(base_path(self::CONTROLLER));
+
+        preg_match_all(
+            '/\n\s*(?:public|private|protected)\s+(?:static\s+)?function\s+(\w+)/',
+            $code,
+            $found,
+            PREG_OFFSET_CAPTURE
+        );
+
+        $bodies = [];
+
+        foreach ($found[1] as $index => [$name, $_offset]) {
+            $open = strpos($code, '{', $found[0][$index][1]);
+
+            if ($open === false) {
+                continue;
+            }
+
+            $depth = 0;
+
+            for ($position = $open, $length = strlen($code); $position < $length; $position++) {
+                if ($code[$position] === '{') {
+                    $depth++;
+                } elseif ($code[$position] === '}') {
+                    $depth--;
+
+                    if ($depth === 0) {
+                        $bodies[$name] = substr($code, $open, $position - $open + 1);
+                        break;
+                    }
+                }
+            }
+        }
+
+        return $bodies;
+    }
+
+    /** @return array<string, int> method => how many `+= (float)` it holds */
+    private function accumulations(): array
+    {
+        $counts = [];
+
+        foreach ($this->methodBodies() as $name => $body) {
+            $found = preg_match_all('/\+=\s*\(float\)/', $body);
+
+            if ($found > 0) {
+                $counts[$name] = $found;
+            }
+        }
+
+        return $counts;
+    }
+
+    public function test_the_premise_that_the_census_read_the_controller_at_all(): void
+    {
+        $bodies = $this->methodBodies();
+
+        $this->assertGreaterThan(20, count($bodies),
+            'the brace matcher found almost no methods, so every count below is meaningless.');
+
+        foreach (array_merge(self::SUBJECTS, self::SUITE_REACHABLE) as $name) {
+            $this->assertArrayHasKey($name, $bodies, sprintf(
+                'ReportController::%s was not found. It has been renamed or removed, and both the '
+                . 'P05-02 row and verify-p0502-inline-chart-money-on-mysql.php name it.', $name
+            ));
+        }
+    }
+
+    public function test_no_handler_outside_the_two_chart_handlers_accumulates_money_inline(): void
+    {
+        $elsewhere = array_diff_key($this->accumulations(), array_flip(self::SUBJECTS));
+
+        $this->assertSame([], $elsewhere, sprintf(
+            'ReportController now computes money inline OUTSIDE the two chart handlers: %s. '
+            . 'P05-02\'s whole method rests on the accumulations being confined to two '
+            . 'suite-unreachable handlers covered by verify-p0502-inline-chart-money-on-mysql.php. '
+            . 'A third site is money computed inline on a surface no evidence covers — either put '
+            . 'the figure through the metric layer, or extend that script and this census together.',
+            json_encode($elsewhere)
+        ));
+    }
+
+    public function test_both_chart_handlers_still_hold_the_accumulations_and_cannot_be_reached_by_the_suite(): void
+    {
+        $counts = $this->accumulations();
+        $bodies = $this->methodBodies();
+
+        foreach (self::SUBJECTS as $name) {
+            $this->assertArrayHasKey($name, $counts, sprintf(
+                'ReportController::%s no longer accumulates money inline. If the figures were moved '
+                . 'to the metric layer, that is P05-02(1) closing — update the row, this census and '
+                . 'the MySQL script in one change rather than leaving a census asserting the old shape.',
+                $name
+            ));
+
+            $mysqlOnly = 0;
+
+            foreach (self::MYSQL_ONLY as $construct) {
+                $mysqlOnly += substr_count($bodies[$name], $construct);
+            }
+
+            $this->assertGreaterThan(0, $mysqlOnly, sprintf(
+                'ReportController::%s no longer contains a MySQL-only construct, so it may now be '
+                . 'reachable by the suite — which would mean its money figures can carry ordinary '
+                . 'Feature evidence instead of a standalone script. Measure it and move the evidence.',
+                $name
+            ));
+        }
+    }
+
+    /**
+     * THE TWO CLAUDE.md NAMES AS SUITE-REACHABLE REALLY ARE FREE OF BOTH, and this direction matters
+     * because the P05-02 row cites it: the single raw grep hit for an accumulation in that range is
+     * a COMMENT about the formula, which is the census-reads-comments trap in its own right.
+     */
+    public function test_the_two_suite_reachable_handlers_hold_neither_an_accumulation_nor_a_mysql_only_construct(): void
+    {
+        $counts = $this->accumulations();
+        $bodies = $this->methodBodies();
+
+        foreach (self::SUITE_REACHABLE as $name) {
+            $this->assertArrayNotHasKey($name, $counts, sprintf(
+                'ReportController::%s now accumulates money inline. It IS reachable by the suite, so '
+                . 'that figure can and must be covered by a Feature test rather than by a script.',
+                $name
+            ));
+
+            foreach (self::MYSQL_ONLY as $construct) {
+                $this->assertStringNotContainsString($construct, $bodies[$name], sprintf(
+                    'ReportController::%s now uses %s, so it has stopped being suite-reachable — the '
+                    . 'property CLAUDE.md §1 records for exactly these two handlers.', $name, $construct
+                ));
+            }
+        }
+    }
+
+    /**
+     * THE FIGURE THE P05-02 ROW QUOTES IS MEASURED AGAINST THE CODE.
+     *
+     * A duplicated number is only safe if something checks it. The row says the accumulations are
+     * all inside the two handlers and states how many; this reads the row's own section and refuses
+     * a disagreement in either direction.
+     */
+    public function test_the_traceability_row_states_the_number_this_census_measures(): void
+    {
+        $total = array_sum($this->accumulations());
+
+        $this->assertGreaterThan(0, $total, 'premise: there are accumulations to count.');
+
+        $document = (string) file_get_contents(base_path(self::DOC));
+        $start = strpos($document, '### `P05-02`');
+
+        $this->assertNotFalse($start, 'the P05-02 row is no longer in the traceability matrix.');
+
+        $end = strpos($document, "\n### ", $start + 1);
+        $section = substr($document, $start, $end === false ? null : $end - $start);
+
+        /*
+         * ANCHORED ON THE ROW'S *CURRENT* CLAIM, not on any number near the word "accumulation",
+         * and a mutation is why. This row deliberately PRESERVES its own refuted history -- it
+         * records a measurement of 55 accumulations and its own correction to 32 -- so a census
+         * demanding that every number beside "accumulation" equal the measured count would fail on
+         * the history, and one demanding that the count merely appear SOMEWHERE in the section
+         * survived the mutation that changed it in one place (measured: the second sentence still
+         * said 32). The live claim therefore has a spelling of its own -- `**N** inline
+         * `+= (float)` accumulations` -- which no historical sentence uses, and this asserts that
+         * it occurs exactly once and agrees with the code.
+         */
+        preg_match_all('/\*\*(\d+)\*\* inline `\+= \(float\)` accumulations/', $section, $claims);
+
+        $this->assertCount(1, $claims[1], sprintf(
+            'the P05-02 row states its live accumulation figure %d times, not once. The phrase '
+            . '"**N** inline `+= (float)` accumulations" is the row\'s current claim and is the one '
+            . 'this census owns; a second copy is a figure nothing checks, and none means the row '
+            . 'no longer states what the code does.',
+            count($claims[1])
+        ));
+
+        $this->assertSame($total, (int) $claims[1][0], sprintf(
+            'ReportController holds %d inline `+= (float)` accumulations and the P05-02 row says '
+            . '%s. The row and the code have drifted — the failure CLAUDE.md records for eleven '
+            . 'stale docblocks that nothing asserted. Update the row, and the sentence naming which '
+            . 'handlers they sit in, in the same change.',
+            $total,
+            $claims[1][0]
+        ));
+    }
+}

@@ -16,8 +16,9 @@ words, what it had **not** established:
 This is those sixteen statements. **Fourteen are contained, each by a named mechanism. Two had no
 containment at all, and both are fixed in the same change** — neither fix edits `packages/workdo/`.
 
-The evidence is `tests/Feature/Security/VendoredModuleRawPrintContainmentTest`, **executed: 16 tests,
-295 assertions, 0 failures (2026-11-30)**, with a mutation group of **10, all caught**. **Every
+The evidence is `tests/Feature/Security/VendoredModuleRawPrintContainmentTest`, **executed: 17 tests,
+306 assertions, 0 failures (re-run 2026-12-01 after the forward merge)**, with a mutation group of
+**11, all caught**. **Every
 statement rests on a measurement, and the table says per cell which kind.** Eight of the sixteen are driven
 through a real HTTP request — four of those by an existing executed test (`HelpdeskStoredXssTest`,
 `AnonymousAdministrativeModuleRoutesTest`) rather than repeated here. The other eight are measured
@@ -82,7 +83,7 @@ an **exact map over all twenty-one themes**, so a theme that gains a raw print, 
 red build rather than a sentence that has gone stale. The argument the figure carries — that
 `theme2`'s raw print is an accident of one file and not a design decision — is unchanged by it.
 
-**There are TWO renderers of that view, and the fix is keyed on the view for that reason.**
+**There are THREE renderers of that view, and the fix is keyed on the view for that reason.**
 `StoreController::getcard()` serves the public `GET cards/{slug}`; `::cardpdf()` serves
 `GET business/{slug}/get_card`, which is inside the module's own
 `['auth', 'web', 'PlanModuleCheck:Marketing']` group, so it is not a second anonymous reader — but
@@ -122,6 +123,29 @@ would not.
 `RichText::cssColor()` is the rule, the same one `StoreColour` and the Helpdesk category badges use.
 All six colours the settings screen offers are CSS colour names, so an ordinary store sees no
 change; a control case pins that.
+
+---
+
+### The correction self-review found, and it was on the CORRUPTION side
+
+`SanitisedBarcode::getBarcodeSVG()` as written on 2026-11-30 passed `e($code)` **into** the
+package's builder. Reading `Milon\Barcode\DNS1D::getBarcodeSVG()` rather than the diff showed why
+that is wrong: it calls `setBarcode($code, $type)` **first** and prints the code into its `<text>`
+element **last, from the same variable** — so a product code containing `&`, `<`, `>`, `"` or `'`
+would have had the ESCAPED form encoded into its **bars**. A scanner would read a code the merchant
+never entered, on a page that looks correct.
+
+**Every escaping assertion passed with that version**, because the printed code is escaped either
+way. The override now hands the parent the code unchanged and replaces only the one anchored needle
+`>` + code + `</text>` in the output it gets back, and the test asserts the second half against the
+**package's own class**: the `<rect>` bars must be byte-identical to what `new DNS1D()` builds for
+the unescaped code. `test_the_svg_builder_escapes_the_printed_code_and_leaves_the_encoded_one_alone`,
+with mutation 11 reverting it.
+
+Nothing in this repository calls `getBarcodeSVG()` today, which is exactly why it needed the case:
+there was no caller whose output would ever have shown it. It is recorded here because the task this
+change belongs to is *"do not add a second corrupting filter"*, and this was one — on the data side
+rather than the prose side.
 
 ---
 
@@ -182,11 +206,52 @@ store's profile text.
 
 ---
 
-## 6. Evidence
+## 6. The census figure: before, after, and why it is a REDUCTION and not a lowered bar
+
+`tests/Unit/Security/UnescapedOutputCensusTest` is the file whose figures move when this change
+lands, so the move is stated here in full rather than left as a smaller number.
+
+| | before (`f27cf1e8b`) | after | what moved |
+|---|---|---|---|
+| blocking sites (`C` + `M` + `R`) | **144** | **142** | the two fixed sites |
+| `M` — a vendored module's own sink | **65** | **63** | both re-dispositioned |
+| `E` — escaped where the value is built | **44** | **46** | both arrived here |
+| `C`, `R`, `F`, `J`, `L`, `S`, `T`, `V` | 60, 19, 10, 30, 30, 15, 71, 34 | **identical** | nothing |
+| inventory entries needing a disposition | **378** | **378** | **nothing — no entry was deleted** |
+| raw-print sites measured | **2,357** | **2,357** | nothing |
+| Blade files holding a raw print | **497** | **497** | nothing |
+
+**The two sites, named, are the whole difference:**
+
+1. `packages/workdo/Marketing/src/resources/views/card/theme2/index.blade.php :: $store->industry`
+2. `packages/workdo/ProductBarCode/src/resources/views/pages/qrcode.blade.php :: DNS1D::getBarcodeHTML($code, $barcode_type, 1, 30, $barcode_color)`
+
+**Why this cannot be a lowered bar, and it is a property of the test rather than a promise.** The
+blocking figure is **computed from the inventory** — `array_sum(array_map('count', $blocking))` over
+the entries whose disposition is marked blocking — and then compared with the literal `142`. So the
+number cannot be lowered by editing it: lowering it alone reddens the comparison, and lowering the
+inventory instead reddens `test_the_totals_this_file_states_are_the_measured_ones` (the inventory
+size is asserted against the measured `378`) and `test_every_inventory_entry_is_still_a_raw_print`.
+**Measured in that direction on 2026-12-01**: reverting the two entries from `E` to `M` while
+leaving the figures alone fails **three** cases — the distribution map, the blocking set, and
+*"every document that quotes the figure quotes the measured one"* (`142` against a measured `144`).
+That is the same measurement `tests/Support/bin/mutate-j43-m-containment.py`'s mutation 8 makes from
+the other side, where the containment test's premise case reads the inventory through reflection.
+
+A third figure moved for a reason that is **not** this change: `Census::bladeFiles()` went
+**1,358 → 1,359** when this branch was merged forward on 2026-12-01, because the dev branch added
+`resources/views/components/ss/support-access-link.blade.php` (SUPPORT-004's entry point for the J30
+consent screen). That file holds **zero** raw prints — checked, which is why `497`, `2,357`, `378`
+and the whole distribution did not move with it. It is the second time a merge has moved that
+figure, and the ratchet is what said so both times.
+
+---
+
+## 7. Evidence
 
 | | |
 |---|---|
-| `tests/Feature/Security/VendoredModuleRawPrintContainmentTest` | **16 tests, 295 assertions** — 4 of them failing before the fixes. (This row read *"12 tests, 190 assertions"* while the branch was unverified; re-measured by running it, and four cases were added on re-verification: the per-theme enumeration, the Arabic/RTL control, the merchant-prose control and the colour-form control.) |
+| `tests/Feature/Security/VendoredModuleRawPrintContainmentTest` | **17 tests, 306 assertions** — 4 of them failing before the fixes. (This row read *"12 tests, 190 assertions"* while the branch was unverified, then *"295"*; re-measured by running it each time. Four cases were added on re-verification — the per-theme enumeration, the Arabic/RTL control, the merchant-prose control and the colour-form control — and on 2026-12-01 the merchant-prose case gained the **LTR premise** that makes it the other half of the Arabic case's `dir="rtl"`, which took 295 to 301. That premise was itself proved live: forcing `SITE_RTL` on for those three stores reddens it.) |
 | `tests/Unit/Security/UnescapedOutputCensusTest` | **14 tests, 4,044 assertions** — the distribution moves `M` 65 → 63 and `E` 44 → 46, and the blocking figure 144 → 142 |
-| `tests/Support/bin/mutate-j43-m-containment.py` | the mutation group for both fixes — **10 mutations, 10 caught**, with one honest history: mutation 9 (`strip_tags` in place of `e()`) **SURVIVED** the first run, because `strip_tags('5 < 10 & …')` returns that value unchanged, so the merchant-prose case was strengthened with two strip-sensitive values and the mutant is now caught |
+| `tests/Support/bin/mutate-j43-m-containment.py` | the mutation group for both fixes — **11 mutations, 11 caught**, with two honest histories. Mutation 9 (`strip_tags` in place of `e()`) **SURVIVED** the first run, because `strip_tags('5 < 10 & …')` returns that value unchanged, so the merchant-prose case was strengthened with two strip-sensitive values and the mutant is now caught. Mutation **11 is a revert of a real mistake in this change** — see §2's third sub-section |
 | already executed, cited not repeated | `HelpdeskStoredXssTest` (the override is what the module resolves), `AnonymousAdministrativeModuleRoutesTest` (the Campaigns writer is operator-only) |
