@@ -166,6 +166,37 @@ class RowsDoNotNameCompletedRequirementsTest extends TestCase
         'CTRL-001' => ['P06-08' => 'cites it as the rule BARRING this row\'s promotion — "`P06-08` bars a VERIFIED COMPLETE here on the ordered reading alone, so this row stays where it is"'],
         'CTRL-002' => ['P06-08' => 'cites it as the rule barring promotion — "`P06-08` bars a VERIFIED COMPLETE here on the register\'s ordered reading alone"'],
 
+        /* ADDED 2026-12-01 WITH `GAP-368`'s CLOSURE FOR THE PAYMENT-START RAIL. The sentence is the
+           same shape as the four above it: the row records what was built, then cites `P06-08` for
+           the one thing engineering cannot discharge. It is a plain reference to a rule, not a
+           claim about `P06-08`'s own state. */
+        'OPS-001' => ['P06-08' => 'cites it for why human acceptance of /platform/operations stays owed — "which `P06-08`\'s rule keeps owed"'],
+
+        /* ADDED 2026-12-01 WITH THE PROMOTION OF `SAAS-003` AND `SAAS-006`. Promoting two rows in a
+           family that cross-reference each other makes every neighbour's mention of them a new
+           entry here, which is this census working rather than noise: ONE of the seven really had
+           gone stale and was corrected instead of declared — `SAAS-005`'s gap bullet borrowed
+           *"the same two reasons as `SAAS-003`"*, and those two reasons are exactly what the
+           promotion discharged, so the sentence pointed at an empty set. It now states this row's
+           own blockers, with the asymmetry (a positive obligation has no universal-negative escape
+           from the ordered reading) written out. The six below are plain references. */
+        /* `SAAS-002`'s pairs are NOT here: this key already existed further down and PHP keeps only
+           the LAST declaration of a duplicate key, silently. Its `SAAS-003` pair is merged into
+           that entry rather than added here. */
+        'SAAS-003' => [
+            'SAAS-004' => 'cites it as the precedent that a prohibition needs no human acceptance to be VERIFIED COMPLETE — "`SAAS-004` is already VERIFIED COMPLETE on the same reading"',
+            'SAAS-006' => 'names its sibling while CORRECTING the recommendation that the two be promoted "together" — they were promoted on arguments of different strengths and each row says which',
+        ],
+        'SAAS-005' => [
+            'SAAS-003' => 'cites the deactivate-rather-than-delete guarantee its own positive obligation rests on, and (restated 2026-12-01) the asymmetry that keeps this row where its neighbour moved',
+            'SAAS-006' => 'names both promoted neighbours in the restatement that explains why a POSITIVE obligation cannot use the universal-negative argument that freed them',
+        ],
+        'SAAS-006' => ['SAAS-003' => 'names its sibling to say it is NOT simply "promoted with `SAAS-003`" — it has no `EX-*` cross-reference of its own and leans on the universal-negative argument alone'],
+        'CTRL-004' => [
+            'SAAS-003' => 'cites the pair as the same PROHIBITION shape, and records that their MySQL half is closed while no equivalent run exists here — then argues the hazard is absent by construction for this clause',
+            'SAAS-006' => 'the same sentence; the pair is named together as the precedent',
+        ],
+
         /*
          * THE CORRECTED HONESTY ROW. `P03-ACC-05` now RECORDS the removal of five closed items
          * rather than quietly shortening its list, so it necessarily names them. That is the
@@ -194,7 +225,13 @@ class RowsDoNotNameCompletedRequirementsTest extends TestCase
          * necessarily names the closed row, which is why the safe set is read-and-declare rather
          * than a wording rule. Declared on a reading of the sentence, as every entry here is.
          */
-        'SAAS-002' => ['SAAS-004' => 'records it as closed — "`J27` is DECIDED … with `SAAS-004` closed against it"'],
+        'SAAS-002' => [
+            'SAAS-004' => 'records it as closed — "`J27` is DECIDED … with `SAAS-004` closed against it"',
+            /* MERGED IN 2026-12-01 when `SAAS-003` was promoted. Not a second `SAAS-002` key: the
+               duplicate-key case in this file refuses that, and it refuses it because PHP would
+               keep only one of them without an error. */
+            'SAAS-003' => 'routes the proof of its own upgrade/downgrade limb to the row that carries it — "proved by execution under `SAAS-003` below"',
+        ],
 
         /*
          * THE TWO THIS CENSUS WAS COMMITTED RED ON, NOW CORRECTED AT SOURCE RATHER THAN DECLARED

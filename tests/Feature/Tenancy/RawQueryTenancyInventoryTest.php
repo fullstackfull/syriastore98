@@ -856,7 +856,24 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            exact `path:line` rows and was red for the same reason; both are discharged together.
            CLAUDE.md §6b warns that an edit ABOVE a line-keyed inventory breaks it -- the sharper
            half is that a REMOVAL breaks it too, and a removal reads as a tidy-up rather than as a
-           census edit. */
+           census edit.
+           280 -> 287 on 2026-12-01 [OPS-001 / `GAP-368`, `wk/saas6`]: SEVEN more entry points in
+           `app`, and **ONLY SIX OF THEM BELONG TO THAT SLICE** -- this ratchet was ALREADY RED on
+           the dev tip `ecc2e8498`. Measured rather than inferred: `app/Services` reads 114
+           non-recursively at `ecc2e8498` against the 113 its own census declares, and a per-file
+           diff against `c1f89f459` (the commit that set 113) locates the one statement --
+           `GatewayReference.php` 4 -> 5, arriving with the money lane's merge `0fbb04754`. It
+           carries `where('store_id', ...)` like the other four in that class, so the per-table
+           entry for `payment_gateway_references` moves in its SCOPED half only and this total is
+           the only place the arrival shows. That is the quietest version of CLAUDE.md's "a merge
+           can undo a sweep": an undeclared statement that is CORRECTLY SCOPED gives a reviewer of
+           the merging branch no reason to open this file.
+           The six that are the slice's are `platform_integration_failures` -- one writer in
+           `PlatformIntegrationFailureLog::record()` and five readers in
+           `SaasOperationsProbe::integrationFailures()`. The table declares no `store_id` column at
+           all (the subject is a third-party integration, which has no tenant), so all six are in
+           the rawly-unscoped set BY DESIGN and each is declared with its reason in
+           `ServiceLayerRawQueryInventoryTest::STORE_LESS_BY_DESIGN`. */
         /* 280 -> 281 on 2026-12-01 [`wk/money`, MEASURED ON THE MERGED TREE]: ONE new raw entry
            point, `GatewayReference::recorded()`'s read of `order_gateway_references`. It carries
            `->where('store_id', (int) $storeId)` at the call site, plus `gateway` and `reference`,
@@ -871,7 +888,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            so two censuses agree the delta is scoped -- which is more than either says alone.
            MEASURED ON THE MERGED TREE and not added up from the branches: it moved on the merge of
            `0fbb04754`, and neither branch's own figure predicted it. */
-        $this->assertSame(['app' => 281, 'packages' => 45], $perDir,
+        $this->assertSame(['app' => 287, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -1042,7 +1059,17 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            the per-directory note above -- `GatewayReference::recorded()`, first-party and
            `store_id`-predicated from the server-written checkout session state. This is the same
            delta read through the other total, which is why both move together. */
-        $this->assertSame(326, array_sum($perDir));
+        /* 326 -> 332 [2026-12-01, OPS-001 / `GAP-368`]: the SIX new `app` entry points read
+           through the other total, which is the same delta and moves for the same reason -- all six
+           the integration-failure record's. **COMPOSED ON THE MERGE, NOT TAKEN FROM ONE SIDE:** this
+           lane asserted 332 against a base of 325 (reading the `GatewayReference` statement as its
+           own seventh, because that statement was undeclared on the dev tip and this lane had just
+           declared it), and the money lane asserted 326 against the same 325 for that one
+           statement. The two deltas are the same statement counted once each, so the integrated
+           figure is 332 either way -- and it is asserted here because it was MEASURED on the merged
+           tree, which is the only thing CLAUDE.md permits when two figure-moving branches meet. The
+           argument for each site is in the per-directory note above. */
+        $this->assertSame(332, array_sum($perDir));
     }
 
     /**
@@ -1291,6 +1318,23 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             // mutant B of the removal check. None of the three returns rows -- each is a COUNT read only to refuse.
             /* CTRL-001's pilot membership. One statement in `FeatureControl::subject()`,
          * carrying `where('store_id', $storeId)`; `decide()` has zero production callers. */
+            /* OPS-001 / `GAP-368` (2026-12-01): THE INTEGRATION-FAILURE RECORD, and the second
+               number being EQUAL to the first is the correct outcome rather than a regression.
+               Five readers in `SaasOperationsProbe::integrationFailures()`, none of them naming
+               `store_id`, because `platform_integration_failures` HAS NO SUCH COLUMN: the subject
+               is a third-party integration, which has no tenant, and the table is read only behind
+               `PlatformOperatorOnly`. It is deliberately absent from `config/tenancy.php`'s
+               `scoped_models` for the same reason the two `platform_incidents` tables are.
+               THE SIXTH STATEMENT IS THE WRITER AND IS NOT COUNTED HERE: `PlatformIntegration
+               FailureLog::record()` names the table through `self::TABLE`, which is not a literal
+               this per-table map can key on, so it lands in the per-directory total above instead.
+               The reader spells the literal precisely so that it CAN be keyed here --
+               `PlatformOperationsMeasurementTest` refuses a variable table name in the probe.
+               WHAT A ROW HOLDS, since the unscoped half is 5: a provider label, an exception
+               CLASS, a rail, a time, and a `user_id` on the plan rail only. No message, no
+               payload, no amount, no order and no customer -- the provider's message is
+               deliberately not stored, because it can carry a merchant's key. */
+        'platform_integration_failures' => [5, 5],
         'platform_pilot_group_members' => [1, 0],
         'product_variants' => [2, 0],   // 1 -> 2 [2026-11-27, P04-P4-02 / INV-001]: `WarehouseInventory::totalFor()` reads a variant's own `stock` -- the authoritative total the per-warehouse breakdown is derived from -- WITH a `store_id` predicate AND a `product_id` one, so THE UNSCOPED HALF STAYS AT 0, which is the assertion that matters. It is a READ of the figure, never a write: nothing in the warehouse dimension mutates a stock column. NEW [2026-11-26, ORD-008 / GAP-185]: `PackingSlip::variantSkus()` reads the SKU of every variant the order's own lines name, for the picking and packing list. THE UNSCOPED HALF IS 0 AND THAT IS THIS CENSUS'S DOING: the first version of that method carried no store predicate and argued for it (`product_variants.store_id` is nullable, so a plain filter blanks a legacy row's SKU), and this file put the table in the rawly-unscoped set. The argument was wrong, because `product_json` is written at checkout from the cart and S19 established a cart can carry a FOREIGN product id -- so an order's own recorded `variant_id` is not proof of ownership. The predicate is now `store_id = the ORDER's store OR store_id IS NULL`, the shape five other readers of a nullable store_id already use (`Cart`, `Tax`, `ShippingClassOwnership` and two gateway controllers), which refuses another tenant's variant and keeps the legacy rows. Pinned both ways by `PackingSlipTest::test_the_variant_sku_read_does_not_cross_tenants`.
             'products' => [13, 3],    // 12 -> 13 [2026-11-27, P04-P4-02 / INV-001]: the `products.product_stock` half of `WarehouseInventory::totalFor()`, WITH a `store_id` predicate, so THE UNSCOPED HALF STAYS AT 3 -- which is the assertion that matters. A READ only. `products.product_stock` remains the single authoritative sellable total and the warehouse dimension derives its default warehouse's figure from it rather than storing a second one (ARCH-002). 11 -> 12 [2026-11-26, ORD-008 / GAP-185]: `PackingSlip::productCodes()` reads `products.product_code` (the ProductBarCode module's column, behind `Schema::hasColumn`) for the order's own line items, WITH a `store_id` predicate against the ORDER's store, so THE UNSCOPED HALF STAYS AT 3 -- which is the assertion that matters. 10 -> 11 [2026-11-25, GAP-221 / ANA-002]: `TopSellersByOrderCount:136`'s dimension-by-product lookup, WITH a `store_id` predicate at :137, so THE UNSCOPED HALF STAYS AT 3 -- which is the assertion that matters. Only ONE of that class's two statements lands here: the other names its table through a `$table` VARIABLE (`categories` or `product_brands`), so it is not a literal this per-table map can key on, and it is counted in the per-directory total above instead. It too carries a `store_id` predicate. 9 -> 10 [2026-11-23, ANA-TOP part 4]: `DimensionPeriodRevenue::forOrders()` resolves every product the orders name in ONE query WITH a store_id predicate, replacing a `Product::find()` per ORDER LINE in eight report branches. That `find()` is why a line naming another tenant's product was attributed by the FOREIGN catalogue's category_id/brand_id -- `Product` registers no StoreScope and is absent from scoped_models. THE UNSCOPED HALF STAYS AT 3. 10 -> 9 [2026-11-22, P1-SEC-69 c after review]: the guard's two ownership limbs became one `exists()` when the product rule became "one canonical id" -- see the per-directory note above. The unscoped half is unchanged at 3, as it was when they arrived. 8 -> 10 total [2026-11-22, P1-SEC-69 c] with CampaignIntentOwnershipGuard's two ownership limbs over the product ids a campaign names. BOTH carry a `store_id` comparison -- built from the store the caller was just authorised for, never from request input -- so THE UNSCOPED HALF STAYS AT 3, which is the assertion that matters. 7 -> 8 total [2026-11-11, P1-SEC-61] with AuctionBidIdentityGuard::logSlugCollision()'s twin lookup, WITH a store_id predicate -- it asks whether the ROUTED store holds its own product under the colliding slug, so THE UNSCOPED HALF STAYS AT 3, which is again the assertion that matters. 1 -> 2 with P1-SEC-04 ModuleStorefrontInputGuard::productOfStoreOrAbsent, WITH a store_id predicate -- the product must be the slug store's own. 5 -> 6 total [2026-10-30, F207 / D-29.2] with ModuleResourceOwnershipGuard:523's existence check; THE UNSCOPED HALF STAYS AT 3, which is the assertion that matters -- the new site names `store_id`. 6 -> 7 [2026-11-01, F242] with TopSellersByRevenue:106's dimension lookup, AGAIN WITH a store_id predicate, so the unscoped half still does not move
@@ -1625,7 +1669,14 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // so IS attributable -- it lands in the `store_order_financials` row above (17 -> 18) with
         // that row's unscoped count unchanged at 5, because the statement carries
         // `->where('store_id', $storeId)` taken from the order, not from request input.
-        $this->assertSame(228, array_sum(array_map(fn ($r) => $r[0], $actual)),
+        // 228 -> 233 [2026-12-01, OPS-001 / `GAP-368`]: the FIVE literal-table reads of
+        // `platform_integration_failures` in `SaasOperationsProbe::integrationFailures()`, which
+        // land in the new per-table row above. The sixth statement of that slice is the WRITER and
+        // names its table through `self::TABLE`, so it joins the unattributable remainder for the
+        // same reason `GatewayReference`'s and `StockMovement`'s statements do -- and what covers
+        // it instead is direct: `IntegrationFailureRecordTest` drives the write through the real
+        // funnel, including the case where the table does not exist.
+        $this->assertSame(233, array_sum(array_map(fn ($r) => $r[0], $actual)),
             'THE FIGURES INSIDE THIS MESSAGE ARE THE 2026-11-02 MEASUREMENT AND ARE NOT RATCHETED; '
             . 'the current totals are the ones ASSERTED above and in the dated notes beside them. '
             . 'That split is itself one of this file\'s findings, recorded rather than tidied away '
@@ -1750,7 +1801,19 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            `ModuleTrust`'s two are on a table with no such column and are unattributable to a
            literal, so neither pair reaches this map at all. */
 /* 102 -> 104 [2026-11-30, `J30`]: the two unscoped `audit_logs` reads. */
-        $this->assertSame(104, array_sum(array_map(fn ($r) => $r[1], $actual)));
+        /* 104 -> 109 [2026-12-01, OPS-001 / `GAP-368`], AND THIS IS THE UNSCOPED TOTAL, so the
+           argument is written rather than assumed. All five of the new
+           `platform_integration_failures` reads are in it, and that is correct rather than a new
+           cross-tenant reach: the table HAS NO `store_id` COLUMN, so there is no predicate to
+           omit; the subject is a third-party integration, which has no tenant; the whole of it is
+           read behind `PlatformOperatorOnly`; and the only values a row can yield are a provider
+           label, an exception class, a rail, a time and a plan-rail `user_id`. No message, no
+           payload, no amount, no order, no customer. The sixth statement of the slice is the
+           writer, which names its table through `self::TABLE` and so does not reach this map.
+           The seventh new entry point on the tree -- `GatewayReference`'s fifth statement, which
+           left these ratchets red on the dev tip -- carries a `store_id` predicate and therefore
+           does NOT move this number, which is the distinction this total exists to make. */
+        $this->assertSame(109, array_sum(array_map(fn ($r) => $r[1], $actual)));
     }
 
     /**
@@ -2322,6 +2385,10 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             'owner_menu_settings',
             'owner_menus',
             'personal_access_tokens',  // platform; tokens belong to a user, not a store
+            /* OPS-001 / `GAP-368` (2026-12-01). A third-party integration has no tenant, so the
+               table declares no `store_id` column and its five raw reads are not tenancy findings.
+               Read only behind `PlatformOperatorOnly`. */
+            'platform_integration_failures',
             'stores',                  // the tenant REGISTRY itself -- ownership, not scoping
             'user_email_templates',    // no store_id column: per-USER rows; P1-SEC-04's ownership rule compares the row's user to the caller's tenant
             'users',                   // no store_id column at all; see the DO-NOT-SCOPE list

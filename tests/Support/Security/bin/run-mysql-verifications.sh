@@ -1106,6 +1106,20 @@ if [ "${#SKIPPED[@]}" -gt 0 ]; then
 fi
 
 # ===========================================================================================
+# THE `verify-gateway-reference-length-on-mysql` ENTRY THAT WAS HERE IS GONE, AND THIS NOTE IS THE
+# REST OF THE STORY.
+#
+# Two lanes registered the same orphaned harness on 2026-12-01 -- `wk/money` (`cdacfb3f1`) and
+# `wk/saas6` (`29fc07fcc`) -- because each found `MysqlVerificationRosterIsCompleteTest` red in the
+# blocking Unit gate and each allocated the fix against its own view of the roster. The coordinator
+# records it happening FOUR times across lanes that day. The money lane's entry is the one kept: it
+# sits with the other gateway harnesses ABOVE the summary, where a `run_one` belongs, while this
+# one had landed BELOW the `passed/failed/skipped` echo after the merge -- so it would have run
+# after the report was printed and never appeared in the counts. That is worth saying rather than
+# deleting silently: a duplicate `run_one` is not merely redundant, it can sit somewhere the
+# roster's own output cannot see.
+# ===========================================================================================
+
 # COMPLETENESS. EVERY SCRIPT ON DISK IS EITHER INVOKED ABOVE OR NAMED HERE WITH A REASON.
 #
 # Without this, a script could be written, committed and never run, while this roster went on

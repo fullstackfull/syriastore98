@@ -486,6 +486,102 @@ class SaasOperationsProbe
         ];
     }
 
+    /**
+     * IS THERE AN INTEGRATION-FAILURE RECORD ON THIS DEPLOYMENT AT ALL?
+     *
+     * Two answers only, and the absent one is the common case rather than an error: the migration
+     * that creates the table is approved for development and isolated database testing only, so
+     * every production deployment today answers `STORE_TABLE_ABSENT`. There is no renamed-table
+     * case here — unlike `failed_jobs`, whose name is a config value a deployment can change, this
+     * table's name is a constant on its only writer.
+     */
+    public function integrationFailuresState(): string
+    {
+        return $this->hasTable(PlatformIntegrationFailureLog::TABLE)
+            ? self::STORE_MEASURED
+            : self::STORE_TABLE_ABSENT;
+    }
+
+    /**
+     * INTEGRATION FAILURES THIS PRODUCT RECORDED ITSELF — OPS-001's integrations clause, `GAP-368`.
+     *
+     * NULL IS NOT ZERO, and on this reading the difference is the whole point. A deployment without
+     * the migration has no idea whether an integration has failed; printing `0` there would be the
+     * screen asserting that none has. `SaasPlatformOperations` withholds the figure and states the
+     * reason instead.
+     *
+     * AND ZERO IS NOT "COMPLETE". The only writer today is the payment-start funnel
+     * (`PaymentFailure::redirectBack()`, eight sites), so mail, SMS and every provider call that
+     * answers its own failure still record nothing, and a provider that failed *after* the payment
+     * started is not here either. The screen says so in its own words; a reading that implied
+     * otherwise would be worse than the absence it replaced.
+     *
+     * THE WINDOW IS A PARAMETER AND THE CALLER MUST STATE IT, for the reason `failedJobs()` gives:
+     * a failure count with no window is the commonest way an operations page misleads.
+     *
+     * NO `GROUP BY`, for the reason `failedJobs()` gives in full: `selectRaw` would be a
+     * builder-raw statement, which `BuilderRawQueryVisibilityTest` records as invisible to this
+     * repository's raw-query census. The distinct provider list is tiny, so asking for it and
+     * counting each one is the same answer with no raw SQL in it.
+     *
+     * @return array{total: int, since: int, newest_at: string|null, per_integration: array<string, int>}|null
+     */
+    public function integrationFailures(int $sinceHours = 24): ?array
+    {
+        if ($this->integrationFailuresState() !== self::STORE_MEASURED) {
+            return null;
+        }
+
+        /*
+         * THE TABLE NAME IS SPELLED AS A LITERAL IN EVERY CALL BELOW, DELIBERATELY, AND NOT TAKEN
+         * FROM THE CONSTANT IT EQUALS.
+         *
+         * `DB::table($variable)` is a site `RawQueryTenancyInventoryTest` cannot classify at all —
+         * that census keys every raw query to its table on a quoted literal, and an unclassifiable
+         * raw site in a shared-database multi-tenant product is what it exists to prevent.
+         * `PlatformOperationsMeasurementTest::test_every_raw_query_in_the_probe_names_a_literal_
+         * table_and_none_is_builder_raw` refused the variable form here, correctly, and
+         * `test_the_integration_failure_table_is_spelled_the_same_in_both_places` pins the literal
+         * to `PlatformIntegrationFailureLog::TABLE` so the two cannot drift apart.
+         */
+        try {
+            $total = (int) DB::table('platform_integration_failures')->count();
+
+            $cutoff = now()->subHours($sinceHours);
+
+            $since = (int) DB::table('platform_integration_failures')
+                ->where('occurred_at', '>=', $cutoff)
+                ->count();
+
+            $newest = DB::table('platform_integration_failures')->max('occurred_at');
+
+            $integrations = DB::table('platform_integration_failures')
+                ->where('occurred_at', '>=', $cutoff)
+                ->distinct()
+                ->pluck('integration');
+
+            $breakdown = [];
+
+            foreach ($integrations as $integration) {
+                $breakdown[(string) $integration] = (int) DB::table('platform_integration_failures')
+                    ->where('integration', $integration)
+                    ->where('occurred_at', '>=', $cutoff)
+                    ->count();
+            }
+        } catch (Throwable) {
+            return null;
+        }
+
+        ksort($breakdown);
+
+        return [
+            'total' => $total,
+            'since' => $since,
+            'newest_at' => $newest === null ? null : (string) $newest,
+            'per_integration' => $breakdown,
+        ];
+    }
+
     /*
      * =============================================================================================
      * THE OTHER TWO DATABASE-BACKED STORES
