@@ -2565,6 +2565,29 @@ that as the weakest joint in its own fix rather than leaving it to be found.
 
 **AND WHAT THIS DECISION BUYS IS NARROWER THAN IT WAS WHEN THE QUESTION WAS WRITTEN — stated because a lane pointed it out against its own work.** A roster ratchet landed on 2026-12-01 that moves *"is every verification harness registered"* into the **blocking Unit suite**, which needs no MySQL and no browser. So if you decline a browser or MySQL service in CI, the **completeness** half is still guarded; what stays unguarded is only whether the harnesses **pass**. That is a materially smaller gap than the question implied, and it should be weighed against the +20%: you are buying "somebody ran them and they were green", not "they exist and are wired".
 
+**AND A SECOND NARROWING, FROM THE 2026-12-01 RUN — THE ARGUMENT FOR A CI JOB IS NOW STRONGER ON ONE POINT
+AND WEAKER ON ANOTHER, SO BOTH ARE STATED.** Stronger: a run on that date found **two failures nothing else
+could have found**, and one of them appears and disappears with the CALENDAR. `verify-ana005-sales-collection-on-mysql`
+seeds its clamp scenario relative to `startOfMonth()`, so on the first of a month both anchors leave the
+window and four money assertions fail against CORRECT behaviour — 22 checks / 4 failed on 2026-12-01 against
+22 / 0 on 2026-11-30, same commit, same server. A harness run only when somebody remembers is run on
+whichever date they remembered, and a date-dependent one is then either a false alarm or a silent pass.
+(The fixture is fixed; the general point survives it.) Weaker: the same run showed that **four harnesses had
+been registered and were asserting nothing at all** — they could not reach a server that was running,
+because MariaDB's `root` authenticates over a unix socket and they only tried TCP. A CI job would have run
+those four every time and reported them green-ish for as long as the defect lasted, because the runner
+counted a skip as a pass until that was fixed too. **So a CI job buys "somebody ran them on a schedule", and
+it does NOT buy "the harnesses are measuring what they claim".** Only reading a run's output does that, and
+the run on this head is the first with `skipped: 0` (`docs/development/phase-1/evidence/MYSQL-ROSTER-2026-12-01.md`,
+92 passed, 0 failed).
+
+**One factual correction for weighing the cost: there is no MySQL service to PROVISION in this container —
+there is one to START.** MariaDB 10.11.14 is installed and was merely stopped; `service mariadb start` plus
+`DB_SOCKET=/run/mysqld/mysqld.sock` is the whole of it, and 92 scripts then ran back to back, each creating
+and dropping its own throwaway database. That says nothing about a GitHub Actions runner, where a service
+container is a real cost — but it does mean the local half of this question was never blocked, and several
+rows across the matrix and the register had been reading it as though it were.
+
 **Status: OPEN — and now genuinely yours.** The hold is lifted: both defects found while scoping it are closed
 and proved by refusal rather than by agreement. Nothing is blocked while you decide — the harness runs on
 demand and its evidence is committed per run; what a CI job would add is the assurance that **somebody ran
