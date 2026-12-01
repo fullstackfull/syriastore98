@@ -770,3 +770,183 @@ it wrote `product_json` with `DB::table('orders')->update()`, and `Order` is `Ca
   call breaks a census that is otherwise unrelated to the change, which is the opposite of
   CLAUDE.md's "cite a METHOD, never a line number". Not changed here — re-keying the inventory is
   that file's decision and touches 480-odd rows.
+
+---
+
+## 8. The MANDATORY AUTHORIZATION REVIEW of `wk/money`, and its three findings
+
+The project requires the `tenant-authz-reviewer` pass before committing any change to
+authorization, tenancy, a route's middleware, an order, a payment, or a handler that reads an id
+from request input. This slice is all six. The review returned **three findings, none blocking**,
+and the coordinator independently verified each against the integration base `dfbe6b9c0` before
+any of it was written. Every fix below was reproduced as a failing test first and then
+mutation-proved; **eleven mutations, eleven caught**, with `tests/Support/bin/mutate.py`.
+
+### FIX 1 — `OrderRefundController::show()` had no permission check, and this slice put the new money figures into it
+
+`canManageRefunds()` guards `index()` and all five mutators — `updateRefundStatus()`,
+`CancelRefundStatus()`, `RefundStock()`, `updateFinalPrice()`, `RefundAmonut()` — and did **not**
+guard `show()`. **The asymmetry is PRE-EXISTING**, confirmed on `dfbe6b9c0`, and `index()`'s own
+docblock describes it. What this slice introduced is what the gap discloses: the refund-entitlement
+breakdown — returned goods, shipping charged, tax paid, "most that can be refunded" and the
+nil-cause flags — is the merchant's payout, and it was readable by a principal refused every door
+that could act on it.
+
+**NOT CROSS-TENANT, WHICH IS WHY IT IS LOW.** The ownership predicate lives in
+`OrderDocumentAccessGuard::TARGETS` (`refund-request/{refund_request}`) and already refuses another
+store's order with `abort(403)`. The principal this admitted, and now refuses, is staff of *this*
+store holding `Manage Order` but not `Manage Order Refund Request`. No write, no money moves.
+
+The guard is `canManageRefunds()` itself and not a copy of its two limbs — the reason `index()`'s
+own note gives, and it makes the check operator-first by construction, which matters because there
+is no super-admin bypass in this application. It sits **before** the `try`, deliberately: inside
+it, a future edit that raised rather than returned would be swallowed by the catch-all and reach
+the merchant as *"Something Went wrong."* — a refusal indistinguishable from a bug.
+
+**THE TEST SHAPE IS THE `GAP-307` TRAP INVERTED, AND THE REVIEW CAUGHT THAT TOO.** CLAUDE.md's rule
+is that a handler check behind an `abort()`ing middleware is invisible to an HTTP test. The inverse
+applies here: every other case in `RefundSettlementCarriesTheTaxTest` drives
+`(new OrderRefundController())->show(...)` **directly**, which cannot see a permission check either
+way, while the route's ownership control is in the middleware. So the direct cases prove the
+FIGURES and prove nothing about who may see them.
+`test_the_refund_screen_refuses_a_principal_without_the_refund_permission` therefore drives
+`GET /refund-request/{enc}` over the real route, with a **positive control on the same principal
+shape** holding the permission — without it, a refusal would be the same observation whether the
+guard or the handler produced it — and keys the refusal on the **reason** (`Permission denied.`),
+because `show()`'s catch-all and a missing row both redirect as well.
+
+Mutations, all CAUGHT: the guard removed entirely (the pre-fix state); weakened to
+`! auth()->check()`; and present but with its `return` dropped so the refusal falls through.
+
+### FIX 2 — `canManageRefunds()` tested operator status with a raw `===`, and the failure direction is REFUSAL
+
+It read `$user->type === UserPolicy::PLATFORM_ADMIN`, a case- and space-sensitive comparison.
+`UserPolicy::isOperator()` normalises with `strtolower(rtrim($type, ' '))` — rtrim of SPACE only,
+matching MySQL's PAD SPACE — and `StoreScope::isSuperAdmin()` with `strtolower(trim())`.
+`UserPolicy`'s own note records the trap and three sibling methods corrected for it:
+`utf8mb4_unicode_ci` treats `'Super Admin'` and `'super admin '` as EQUAL to that literal while
+PHP's `===` does not. **Pre-existing.**
+
+**THE CONSEQUENCE IS THE INVERSE OF A HOLE AND WORSE FOR BEING INVISIBLE.** Such a row fails the
+literal, then fails `isAbleTo('Manage Order Refund Request')` — Laratrust's `permissions_as_gates`
+is false and there is no super-admin bypass — so it is refused `index()`, `show()` and all five
+mutators. Meanwhile `StoreScope` DOES recognise that row and gives it unscoped reads: the operator
+sees every store's refunds and can action none of them. That is `P4-F089`, the defect
+`canManageRefunds()` was written to fix, surviving in the spelling of a comparison.
+
+It is now `UserPolicy::isOperator($user)`. A loosening, and only for the operator: it admits a row
+the database already treats as the platform admin and nobody else; the permission limb is
+untouched and the operator-first ordering is unchanged.
+
+`test_the_operator_is_not_locked_out_by_the_spelling_of_their_type` drives **both** spellings the
+policy accepts over the real route — `'Super Admin'` is the CASE half, `'super admin '` the
+PAD-SPACE half — because a fix that lower-cased without trimming passes one and fails the other. A
+tab is deliberately NOT driven: `isOperator()` rtrims space only, on purpose, because MySQL ignores
+a trailing space and not a tab, so admitting a tab would be looser than the database.
+
+Mutations, all CAUGHT: the raw `===` restored; `strtolower()` without `trim()`;
+`trim()` without `strtolower()`; and the operator limb dropped altogether.
+
+### FIX 3 — `RefundPolicy`'s class docblock stated a money premise the code refutes
+
+It argued that honouring a switched-off `shiping_deduct` raises `orders.final_price` *"and
+`final_price` is the figure `OrderEntitlementReversal::reverse()` then takes back off the merchant's
+entitlement"*, and classified the toggle as an owner money decision on that basis.
+
+**The second half is false, measured by reading the file.**
+`OrderEntitlementReversal::amountToReverse()` takes the `order_paid` **wallet transaction** amount
+(`store_wallet_transactions`, `reference_type = 'order'`, `type = 'order_paid'`,
+`status = 'completed'`, latest id) and falls back to `store_order_financials.paid_amount`. The ONLY
+occurrence of `final_price` anywhere in that file is a payload field in the `Log::critical` inside
+`reverseOrLog()`'s `catch`. So the wallet debit is computed from what was COLLECTED and this flag
+cannot move it.
+
+What the flag therefore moves is a **revenue and metrics** figure and not a payout — the same
+`orders.final_price` readers `J39`-c found were being fed the tax of a fully refunded order. The
+same client-supplied flag (`$request->isTrendingChecked == 'true'`, which zeroes `delivery_price`
+before `J39`-c's recomputation reads it) is thus the **benign** direction, which is why this is a
+finding against the DOCUMENTATION and not against the code.
+
+**THE DEFERRAL STANDS, ON THE CORRECTED PREMISE.** Changing what a client-supplied flag does to a
+recorded order total is still a money-policy change and still the owner's. But read as originally
+stated it looked like it could pay a merchant **less than they were owed**, which it cannot — and
+**an owner deferral resting on a false premise is a decision nobody can take properly.**
+
+`test_premise_the_entitlement_reversal_amount_does_not_come_from_the_order_total` pins it, keyed on
+`amountToReverse()`'s own body rather than on the file, because the file legitimately contains the
+string in that log payload: a whole-file absence assertion would be the "a census is satisfied by
+prose about the thing it measures" trap CLAUDE.md records eight times, here with a log field as the
+prose. The window is brace-matched, so it cannot silently stop covering the method as it grows, and
+the two figures the method DOES read are asserted as well — an absence census alone is satisfied by
+an empty method.
+
+Mutations: restoring the false premise to the docblock — CAUGHT; the fallback really reading
+`orders.final_price` — CAUGHT; `amountToReverse()` renamed so the census covers nothing — CAUGHT;
+the `order_paid` transaction type changed — CAUGHT. **One mutation was withdrawn as meaningless
+rather than recorded as a survivor:** `'order_paid' /* final_price */` hid the needle in a comment,
+which `sourceWithoutComments()` strips by design, so it tested the harness and not the code.
+
+### The reviewer's nit, which was real in BOTH directions at once
+
+`RefundBelongsToTheOrderTest::methodBody()` took a fixed `substr($source, $at, 6000)` window.
+Measured on `OrderRefundController` with comments stripped: `CancelRefundStatus` is **4,580**
+characters, so the window **overruns** its closing brace by 1,420 and covers `restorationPlan()`;
+`RefundStock` is **9,604** and `RefundAmonut` **9,325**, so it **truncates** them by 3,604 and
+3,325; and `show()` overruns by 1,102 into `updateStatus()`. Neither direction is a false pass
+today — the spill happens to carry no occurrence of the anchor string — **and that is why it was
+worth fixing**: the helper was right by luck, about a controller this slice grew by 286 lines.
+
+The window is now brace-matched and
+`test_premise_the_method_window_is_bounded_by_the_method` asserts both directions, because a fix
+for one is not a fix for the other: a window widened to 12,000 stops truncating and overruns
+further. Both mutations CAUGHT — the 6,000 window restored, and the plausible wrong fix of widening
+it.
+
+### The review's two coverage observations, and what each turned out to be
+
+* **`show()`'s cross-tenant order read fails closed only by accident. NOT FIXED, recorded.**
+  `Order::order_detail($id)` carries no store predicate; the request is refused by
+  `OrderDocumentAccessGuard` before the handler runs, and if that guard were ever bypassed the
+  method would die on a null dereference inside its own catch-all. The new entitlement block does
+  not rely on that accident, and changing the read is a change to a shared order accessor rather
+  than to this slice.
+* **No case posted another store's REAL refund id at `refund-amount/{id}`. ADDED — and the obvious
+  version of it proved nothing.** The first fixture (store B's refund against store B's order) was
+  **mutation-REFUTED**: dropping the tenant predicate from `findRefundInCurrentStore()` left it
+  passing, and so did dropping that predicate AND `OrderRefund`'s `StoreScope` together, because
+  `GAP-390`'s mismatch guard fires first and answers the **same sentence by design**. That case was
+  a second copy of `test_a_refund_cannot_be_settled_against_a_different_order` wearing a
+  cross-tenant label.
+  So the refund row now **claims this store's order** — `store_id` is store B while `order_id` is
+  store A's order, the row an attacker would need, which the shared-table global autoincrements
+  allow. The mismatch guard is then satisfied (asserted as a premise) and only tenancy is left to
+  refuse the request. **Removing the `GAP-390` guard SURVIVES, which is the attribution control**;
+  dropping both tenant controls is CAUGHT. Either one alone is caught by the other, which is
+  recorded rather than hidden, because `null_tenant => 'open'` means the scope adds no predicate at
+  all for a principal that resolves no tenant.
+
+### One thing the three censuses had to be told, and one they had got wrong
+
+`J39`-b's ledger read is the **one** new raw query-builder entry point in `app/`, and it carries
+`->where('store_id', $storeId)` from the order's own row. Declared in all three tenancy censuses,
+measured on the merged tree: entry points **285 → 286** (sum **330 → 331**), per-table
+`store_order_financials` **[17, 5] → [18, 5]** with the UNSCOPED half unchanged, attributable
+**227 → 228**, service layer **112 → 113** with `$scoped` **61 → 62** and `$storeLess` unchanged at
+**51**. Dropping that one predicate is CAUGHT by two of them independently.
+
+And `ServiceLayerRawQueryInventoryTest`'s wallet-caller ratchet reported
+`RefundIntegrityService` as a **new caller** of `markFinancialAsPaid()`, which it is not: the name
+appears in a `Log::warning` payload's `reason` field, explaining the `F4` recording gap. That
+ratchet already strips comments, after being bitten the same way by
+`OrderEntitlementReversal`'s docblock, on the argument that *a comment cannot call a method*. **A
+string literal is prose by the same argument**, so `T_CONSTANT_ENCAPSED_STRING` and
+`T_ENCAPSED_AND_WHITESPACE` are stripped too. Nothing is lost: the detector looks for the name
+immediately followed by `(`, and in every spelling that legitimately puts a method name in a string
+— `call_user_func([$x, 'markFinancialAsPaid'])`, `$this->{'markFinancialAsPaid'}()` — the quote
+sits between the name and the parenthesis. Pinned in both directions on a fixture, and both halves
+mutation-proved: comments-only CAUGHT, and stripping `T_STRING` as well (so a real call is lost too)
+CAUGHT.
+
+**THIS BRANCH IS NOT CLEARED FOR INTEGRATION BY THIS SECTION.** The owner's constraint is that it
+may not be integrated until its defects are corrected **and a fresh independent review has passed
+it**. This records the correction; the review is the coordinator's to arrange.
