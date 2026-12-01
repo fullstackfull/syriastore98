@@ -3694,3 +3694,50 @@ alone. It does **not** add an approval requirement, so nothing about the manual 
 
 **Status: OPEN. Nothing is blocked.** The suite is green. What is waiting is whether operator-created manual
 orders are a two-person action.
+
+---
+
+## R. The decision raised by the 2026-12-01 storefront lane
+
+### J160 — `P03-E-02`: INP has no measurement and no phase. Is deferring it to Phase 05 your decision?
+
+**THIS ENTRY EXISTS BECAUSE A DEFERRAL WAS WRITTEN DOWN AND NEVER PUT TO YOU, WHICH IS THE EXACT FAILURE
+PHASE 03 WAS AUDITED FOR.** `PHASE-03-BLOCKED-DISPOSITIONS.md` §3 names it in terms: *"eleven things are
+waiting on a person, and Phase 03 never put them in front of that person."* `P03-E-02`'s INP deferral is a
+twelfth. It is recorded in `PHASE-03-PERFORMANCE-TARGETS.md` §4 as **an engineering recommendation**, and
+that document says so honestly — but the row is then held open *because an owner decision is missing*, and
+nobody had asked for one. An engineering report deferring something is not a deferral (`CLAUDE.md` §4.1).
+
+**What the requirement asks for.** *"Set measurable targets for LCP/CLS/INP, accessibility and rendering
+correctness after baseline measurements; do not invent pass thresholds as existing facts."* Eight of the nine
+targets are set and written down — two of them **failing**, and written down failing. **INP is the one with no
+number at all.**
+
+**Why engineering did not set one.** Interaction to Next Paint is a **field** metric: the latency of real
+interactions across a real person's whole session, at the 75th percentile of that person's interactions. A
+headless browser clicking once is not a session. There is no real-user collector in this repository, and
+building a one-off one inside Phase 03 would duplicate the instrumentation Phase 05 owns. **M2's `click p75`
+column (23–30 ms) is not INP, is not a lower bound on INP, and must not be quoted as either** — it is recorded
+in the targets document only so nobody later mistakes it for the missing measurement.
+
+**The options.**
+
+1. **Defer to Phase 05 (Marketing & Analytics)** — the engineering recommendation. Phase 05 owns analytics and
+   instrumentation; the collector it needs is in that scope anyway. The cost is that the storefront ships with
+   one of its three Core Web Vitals unmeasured and untargeted, for however long Phase 05 takes.
+2. **Defer to Phase 04 (Commerce)** or any other named phase. The work is the same; only the queue position
+   changes.
+3. **Require a lab proxy now** — a scripted-interaction latency figure, targeted and tracked under a name that
+   is **not** INP. This is cheap and it is honest only if it is never called INP. Engineering will not choose
+   this on its own, because a number that resembles a Core Web Vital and is not one is the "wish" this
+   requirement exists to forbid.
+4. **Accept that INP is out of scope for this product** and record it, so the requirement's INP limb is closed
+   by a decision rather than left open indefinitely.
+
+**What is NOT being asked.** Nothing here asks you to approve the eight targets that ARE set; those are
+engineering's to set against measured baselines, and two of them are recorded as currently failing (`T7`
+accessibility, `T8` focus-indicator contrast — the latter is `J15`/`GAP-300` and is already yours).
+
+**Status: OPEN. Nothing is blocked by it, and one requirement cannot close without it.** `P03-E-02` stays
+`PARTIALLY IMPLEMENTED` until this is answered — not because work is outstanding, but because the only thing
+left in it is a deferral with no authority behind it.
