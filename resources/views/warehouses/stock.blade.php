@@ -148,6 +148,108 @@
                                                 @endforeach
                                             </ul>
                                         @endif
+
+                                        {{--
+                                            `P04-P4-02` GAP (c) — EACH VARIANT'S OWN PLACE.
+
+                                            A variant line sells from `product_variants.stock` and
+                                            `ProductStockService` sources it from a `variant_id`-keyed
+                                            row, so its breakdown is a DIFFERENT dimension with its
+                                            own invariant:
+
+                                                Σ(a variant's figures) === that variant's own stock
+
+                                            which is why the figures here will NOT come to the
+                                            product's total above, and must not be expected to. The
+                                            list comes out of `WarehouseInventory::breakdownFor()`
+                                            with the variant id; nothing is computed in this view,
+                                            for the reason the file header gives.
+
+                                            `data-ss-variant-quantity` carries BOTH ids, because a
+                                            page with several variants, a product total, prices and
+                                            a paginator has the same small integers all over it and
+                                            an assertion on a bare number is satisfied by any of them.
+                                        --}}
+                                        @if (count($variants[$product->id] ?? []) > 0)
+                                            <ul class="list-unstyled mb-0 mt-2 ss-stat__hint">
+                                                @foreach ($variants[$product->id] as $variant)
+                                                    <li>
+                                                        <strong>{{ $variant['label'] }}</strong>
+                                                        ({{ __('its own stock') }}:
+                                                        <span class="ss-num">{{ $variant['stock'] }}</span>)
+
+                                                        @if (count($variant['breakdown']) === 0)
+                                                            — <span class="ss-muted">{{ __('In stock, with no place recorded.') }}</span>
+                                                        @else
+                                                            <ul class="list-unstyled mb-0 ms-3">
+                                                                @foreach ($variant['breakdown'] as $line)
+                                                                    <li>
+                                                                        {{ $line['name'] }}:
+                                                                        <span class="ss-num"
+                                                                              data-ss-variant-quantity="{{ $variant['id'] }}-{{ $line['warehouse_id'] }}">{{ $line['quantity'] }}</span>
+
+                                                                        @if ($line['is_default'])
+                                                                            <span class="ss-stat__hint">{{ __('the default, which holds what is left over') }}</span>
+                                                                        @endif
+
+                                                                        @if (! $line['is_active'])
+                                                                            <span class="ss-stat__hint">{{ __('out of service') }}</span>
+                                                                        @endif
+
+                                                                        @if ($line['quantity'] < 0)
+                                                                            {{-- `INV-009`, per variant. See the file header. --}}
+                                                                            <span class="ss-stat__hint">
+                                                                                {{ __('You have placed more units elsewhere than this variant holds, so there is nothing left over to sell from here.') }}
+                                                                            </span>
+                                                                        @endif
+                                                                    </li>
+                                                                @endforeach
+                                                            </ul>
+                                                        @endif
+
+                                                        @if (count($allocatable) > 0)
+                                                            <form method="POST" action="{{ route('warehouses.allocate', $product->id) }}"
+                                                                  class="d-flex gap-1 align-items-end ms-3 mt-1">
+                                                                @csrf
+
+                                                                {{-- THE DIMENSION, IN THE BODY AND NOT IN THE URL, so the
+                                                                     seven warehouse routes stay seven. The handler hands it
+                                                                     to the service, whose `totalFor()` looks it up under
+                                                                     store + product + id together -- so a tampered value
+                                                                     names nothing rather than another tenant's row. --}}
+                                                                <input type="hidden" name="variant_id" value="{{ $variant['id'] }}">
+
+                                                                <div>
+                                                                    <label class="form-label ss-visually-hidden"
+                                                                           for="allocate-warehouse-{{ $product->id }}-{{ $variant['id'] }}">{{ __('Warehouse') }}</label>
+                                                                    <select class="form-select form-select-sm"
+                                                                            id="allocate-warehouse-{{ $product->id }}-{{ $variant['id'] }}"
+                                                                            name="warehouse_id">
+                                                                        @foreach ($allocatable as $warehouse)
+                                                                            <option value="{{ $warehouse['id'] }}">{{ $warehouse['name'] }}</option>
+                                                                        @endforeach
+                                                                    </select>
+                                                                </div>
+
+                                                                <div>
+                                                                    <label class="form-label ss-visually-hidden"
+                                                                           for="allocate-quantity-{{ $product->id }}-{{ $variant['id'] }}">{{ __('Units here') }}</label>
+                                                                    {{-- `max` is THE VARIANT'S OWN STOCK, not the product's:
+                                                                         the service refuses anything above it, and offering a
+                                                                         wider box would invite a refusal. --}}
+                                                                    <input class="form-control form-control-sm ss-num" type="number"
+                                                                           id="allocate-quantity-{{ $product->id }}-{{ $variant['id'] }}"
+                                                                           name="quantity" value="0" min="0"
+                                                                           max="{{ $variant['stock'] }}" step="1">
+                                                                </div>
+
+                                                                <button type="submit" class="ss-btn ss-btn--secondary ss-btn--sm">{{ __('Save') }}</button>
+                                                            </form>
+                                                        @endif
+                                                    </li>
+                                                @endforeach
+                                            </ul>
+                                        @endif
                                     </td>
 
                                     <td>
@@ -180,7 +282,11 @@
                                                 <button type="submit" class="ss-btn ss-btn--secondary ss-btn--sm">{{ __('Save') }}</button>
                                             </form>
                                         @elseif ($product->variant_product)
-                                            <span class="ss-muted">{{ __('Not on this screen') }}</span>
+                                            {{-- `P04-P4-02` GAP (c): this used to read "Not on this screen",
+                                                 which was true and was the gap. Each variant now carries its
+                                                 own box in the column to the left, because the figure belongs
+                                                 to the variant's stock and not to the product's. --}}
+                                            <span class="ss-muted">{{ __('Set each variant beside its own figures.') }}</span>
                                         @else
                                             <span class="ss-muted">{{ __('Add a second warehouse first') }}</span>
                                         @endif

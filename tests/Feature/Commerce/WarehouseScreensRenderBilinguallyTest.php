@@ -130,6 +130,64 @@ final class WarehouseScreensRenderBilinguallyTest extends SecurityTestCase
     }
 
     /**
+     * `P04-P4-02` GAP (c) — THE PER-VARIANT ROWS RENDER IN BOTH DIRECTIONS TOO.
+     *
+     * The variant breakdown added its own strings and its own nested lists, and a nested `<ul>` with
+     * an `ms-3` indent is exactly the shape that reads correctly in one direction and wrongly in the
+     * other. The logical `ms-*` utilities flip with `dir`, which is why the indent is written that
+     * way rather than as `margin-left`, and this case is what says so by measurement.
+     *
+     * THE ARABIC SENTENCE IS ASSERTED, NOT JUST THE DIRECTION. A missing `ar.json` entry returns the
+     * ENGLISH string, so the page renders perfectly — HTTP 200, `dir="rtl"`, no error — in the wrong
+     * language. `WarehouseStringsAreTranslatedTest` is the census for that; this is the render half,
+     * and it is cheap here because the string is already on the page.
+     */
+    #[DataProvider('locales')]
+    public function test_the_variant_breakdown_renders_in_both_directions(string $locale): void
+    {
+        [$merchant, $store] = $this->makeTenant();
+        WarehouseInventory::createWarehouse($store->id, ['name' => 'Damascus depot']);
+        $named = WarehouseInventory::createWarehouse($store->id, ['name' => 'Aleppo depot']);
+
+        $product = $this->variantProduct($store, 'Laurel soap', 60);
+        $variant = $this->variant($store, (int) $product->id, 'S-Red', 9);
+
+        WarehouseInventory::allocate($store->id, $named, (int) $product->id, (int) $variant->id, 4);
+
+        $response = $this->actingAs($this->merchantIn($locale, $store, $merchant))->get('/warehouses/stock');
+
+        $response->assertStatus(200);
+
+        $html = (string) $response->getContent();
+
+        $this->assertDirection($locale, $html);
+        $this->assertStringContainsString('S-Red', $html, 'the variant row is absent');
+        $this->assertStringContainsString(
+            'data-ss-variant-quantity="' . $variant->id . '-' . $named . '">4<',
+            $html,
+            "the variant's own allocation is absent from the rendered page"
+        );
+        $this->assertStringContainsString(
+            'name="variant_id"',
+            $html,
+            'the per-variant allocation form is absent, so a merchant cannot set the figure'
+        );
+
+        if ($locale === 'ar') {
+            $this->assertStringContainsString(
+                'مخزونه الخاص',
+                $html,
+                'the per-variant stock label rendered in English on an Arabic page, which is what a '
+                . 'missing ar.json entry looks like: the page is valid and the language is wrong'
+            );
+
+            return;
+        }
+
+        $this->assertStringContainsString('its own stock', $html, 'the per-variant stock label is absent');
+    }
+
+    /**
      * THE PRODUCTION STATE, which no other case in the suite reaches.
      *
      * `RefreshDatabase` creates both tables, so the "not installed" branch is only reachable by
@@ -189,6 +247,33 @@ final class WarehouseScreensRenderBilinguallyTest extends SecurityTestCase
         $merchant->save();
 
         return $merchant->fresh();
+    }
+
+    /** A `variant_product` parent, whose own `product_stock` is NOT what its variants sell from. */
+    private function variantProduct($store, string $name, int $stock): Product
+    {
+        $product = $this->product($store, $name, $stock);
+        $product->variant_product = 1;
+        $product->save();
+
+        return $product->fresh();
+    }
+
+    /** Through Eloquent, for the reason `product()` gives: `ProductVariant` is `Cachable` too. */
+    private function variant($store, int $productId, string $label, int $stock): \App\Models\ProductVariant
+    {
+        $variant = new \App\Models\ProductVariant();
+        $variant->product_id = $productId;
+        $variant->variant = $label;
+        $variant->sku = 'WBI-' . $productId . '-' . $label;
+        $variant->price = 10;
+        $variant->stock = $stock;
+        $variant->stock_order_status = 'not_allow';
+        $variant->variation_option = 'manage_stock';
+        $variant->store_id = $store->id;
+        $variant->save();
+
+        return $variant->fresh();
     }
 
     /** See `WarehouseScreenTest::product()` — written through Eloquent because `Product` is cached. */
