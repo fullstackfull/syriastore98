@@ -205,8 +205,19 @@ class NoAccidentalDuplicateRouteDeclarationsTest extends TestCase
      * THE ANCHORS RESOLVE. A cited controller method exists; a cited route name is registered.
      *
      * This is the half a line number could never have. `CitedMethodsExistTest` exists in this
-     * project because phantom citations are common -- it caught a lane citing
-     * `RestoresCancelledOrderStock::markRestoredLines()`, which has never existed.
+     * project because phantom citations are common: it once caught a lane citing a method
+     * `markRestoredLines` on the class `RestoresCancelledOrderStock`, which has never had one --
+     * the real method is `markCancelledLinesRestored()`.
+     *
+     * THAT SENTENCE IS WRITTEN WITH THE CLASS AND THE METHOD NAMED SEPARATELY, ON PURPOSE, AND
+     * ITS FIRST DRAFT BROKE THE VERY CENSUS IT IS ABOUT. Written in the ordinary
+     * `Class::method()` shape it IS a citation to `CitedMethodsExistTest`'s reader, so that test
+     * went red on this file -- reporting a phantom citation that was a sentence about phantom
+     * citations. CLAUDE.md records this exact shape: *a census that reads comments can be
+     * satisfied -- or broken -- by prose ABOUT the thing it measures*, eight times in three
+     * syntaxes. The fix is the one that test's own failure message prescribes: *"keep the sentence
+     * and take it out of the citation shape -- name the class and the method separately and say it
+     * does not exist."*
      */
     #[Test]
     public function test_every_cited_anchor_resolves(): void

@@ -398,6 +398,8 @@ class SuperAdminMenuListener
             'permission' => 'Manage User'
         ]);
 
+
+
         $menu->add([
             'title' => __('Coupons'),
             'icon' => 'gift',

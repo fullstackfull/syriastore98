@@ -146,6 +146,14 @@ use Illuminate\Support\Facades\Http;
 |
 */
 
+
+
+
+
+
+
+
+
 // NEW-finance-authorization / NEW-withdrawal-authz / SEC-R5-01.
 //
 // The permission group below used to close immediately after the `/finance` GET,
@@ -288,6 +296,16 @@ Route::middleware(['auth'])->group(function () {
      ->name('finance.order-financial.status');
 });
 
+
+
+
+
+
+
+
+
+
+
 // NEW-ANON-SETTINGS-ROUTES-01. These five declarations sat at the TOP LEVEL of this
 // file, outside every group, so they carried only the `web` group: no auth, no
 // verified, nothing. They are MERCHANT SETTINGS endpoints -- the only callers in
@@ -339,14 +357,40 @@ Route::middleware(['auth', 'xss', 'setlocate', 'verified'])->group(function () {
     Route::post('/otp-integration', [OtpIntegrationController::class, 'save'])
         ->name('otp.integration.save');
 
+
+
+
+
+
+
+
+
 });
+
+
+
+
 
 // The legacy Chatwoot integration lived here: seven /settings/chatwoot/* routes plus two
 // /chatwoot/abandoned-carts routes in the group above. All nine are retired along with their
 // controllers, services, models and views. The replacement is the Store Syria x Lynomia Chat
 // integration, which is a separate project and is NOT started here -- no placeholder routes.
 
+
+
+
+
+
+
+
+
+
+
+
 Route::get('/store/paymera/callback/{orderId}', [PaymentController::class, 'handlePaymeraCallback'])->name('paymera.callback');
+
+
+
 
 Route::middleware(['web'])->group(function () {
   // Route::get('/', function () {
@@ -551,16 +595,29 @@ Route::middleware(['web'])->group(function () {
     Route::get('/apply-coupon', [PlanCouponController::class, 'applyCoupon'])->name('apply.coupon');
     Route::resource('setting', SettingController::class);
 
+
+
+
+
+
+
     // *************************newcode*****************************
 
 Route::post('/store/paymera/trigger/{orderId}', [PaymentController::class, 'handlePaymeraTrigger'])->name('paymera.trigger');
 
+
+
+
          Route::post('/delivery-syria/update', [SettingController::class, 'saveDeliverySyria'])->name('delivery.syria.update');
+
+
 
 Route::get(
     '/delivery-syria',
     [DeliverySyriaController::class, 'index']
 )->name('delivery-syria.index');
+
+
 
     Route::post('storage-settings', [SettingController::class, 'StorageSettings'])->name('storage.settings');
     Route::post('business-settings', [SettingController::class, 'BusinessSettings'])->name('business.settings');
@@ -592,6 +649,7 @@ Route::get(
     Route::match(['get', 'post'], '/plan-cinetpay-payment-return', [CinetPayController::class, 'return_url'])->name('plan.cinetpay.return');
     Route::match(['get', 'post'], '/plan-cinetpay-payment-notify', [CinetPayController::class, 'notify_url'])->name('plan.get.cinetpay.notify');
 
+
     // strip
     Route::get('/plan-stripe/{code}', [StripePaymentController::class, 'stripe'])->name('stripe');
     Route::post('plan-stripe-payment', [StripePaymentController::class, 'addpayment'])->name('stripe.payment');
@@ -600,27 +658,34 @@ Route::get(
     Route::post('/plan-pay-with-paystack', [PaystackPaymentController::class, 'planPayWithPaystack'])->name('plan.pay.with.paystack');
     Route::get('/plan-paystack-payment/{pay_id}/{plan_id}', [PaystackPaymentController::class, 'getPaymentStatus'])->name('plan.paystack');
 
+
     Route::post('/plan-pay-with-razorpay', [RazorpayPaymentController::class, 'planPayWithRazorpay'])->name('plan.pay.with.razorpay');
     Route::get('/plan-razorpay-payment/{txref}/{plan_id}', [RazorpayPaymentController::class, 'getPaymentStatus'])->name('plan.razorpay');
 
     Route::post('/plan-pay-with-mercado', [MercadoPaymentController::class, 'planPayWithMercado'])->name('plan.pay.with.mercado');
     Route::get('/plan-mercado-payment/{plan}', [MercadoPaymentController::class, 'getPaymentStatus'])->name('plan.mercado');
 
+
     Route::post('/plan-pay-with-skrill', [SkrillPaymentController::class, 'planPayWithSkrill'])->name('plan.pay.with.skrill');
     Route::get('/plan-skrill-payment/{plan}', [SkrillPaymentController::class, 'getPaymentStatus'])->name('plan.skrill');
+
 
     Route::post('/plan-pay-with-paymentwalls', [PaymentWallPaymentController::class, 'paymentwall'])->name('plan.paymentwallpayment');
     Route::post('/plan-paymentwalls-payment/{plan}', [PaymentWallPaymentController::class, 'planPayWithPaymentWall'])->name('plan.pay.with.paymentwall');
     Route::get('/plan/{flag}', [PaymentWallPaymentController::class, 'planeerror'])->name('error.plan.show');
 
+
     Route::post('plan-pay-with-paypal', [PaypalPaymentController::class, 'addpayment'])->name('paypal.payment');
     Route::get('{id}/{amount}/plan-paypal-payment/', [PaypalPaymentController::class, 'planGetPaymentStatus'])->name('plan.get.payment.status');
+
 
     Route::post('/plan-pay-with-flutterwave', [FlutterwaveController::class, 'addpayment'])->name('flutterwave.payment');
     Route::get('/plan-flaterwave-payment/{txref}/{plan_id}', [FlutterwaveController::class, 'getPaymentStatus'])->name('plan.flaterwave');
 
+
     Route::post('/plan-pay-with-paytm', [PaytmPaymentController::class, 'planPayWithPaytm'])->name('plan.pay.with.paytm');
     Route::post('/plan-paytm-payment/{plan_id}', [PaytmPaymentController::class, 'getPaymentStatus'])->name('plan.paytm');
+
 
     Route::post('/plan-pay-with-mollie', [MolliePaymentController::class, 'planPayWithMollie'])->name('plan.pay.with.mollie');
     Route::get('/plan-mollie-payment/{plan}', [MolliePaymentController::class, 'getPaymentStatus'])->name('plan.mollie');
@@ -680,6 +745,7 @@ Route::get(
     Route::post('plan-pay-with-cashfree', [CashfreeController::class, 'cashfreePayment'])->name('cashfree.payment');
     Route::any('cashfree/payments/success', [CashfreeController::class, 'cashfreePaymentSuccess'])->name('cashfreePayment.success');
 
+
     Route::post('aamarpay/payment', [AamarpayController::class, 'paywithaamarpay'])->name('pay.aamarpay.payment');
     Route::any('aamarpay/success/{data}', [AamarpayController::class, 'aamarpaysuccess'])->name('pay.aamarpay.success');
 
@@ -691,6 +757,7 @@ Route::get(
 
     Route::get('plan-pay-with-Xendit', [XenditPaymentController::class, 'PaywithXendit'])->name('pay.Xendit.payment');
     Route::any('plan-xendit-payment/status', [XenditPaymentController::class, 'planGetXenditStatus'])->name('plan.xendit.status');
+
 
     Route::post('plan-pay-with-midtrans', [MidtransController::class, 'paywithMidtrans'])->name('pay.midtrans.payment');
     Route::any('/plan-midtrans-payment', [MidtransController::class, 'planGetMidtransStatus'])->name('plan.get.midtrans.status');
@@ -2294,6 +2361,7 @@ Route::get(
     Route::post('product-image-delete', [AppSettingController::class, 'image_delete'])->name('product.image.delete');
     Route::post('firebase-settings', [AppSettingController::class, 'FirebaseSettings'])->name('firebase.settings');
 
+
     // Module Install
     Route::get('modules/list', [ModuleController::class, 'index'])->name('module.index');
     Route::post('modules-enable', [ModuleController::class, 'enable'])->name('module.enable');
@@ -2758,6 +2826,7 @@ Route::get(
 
   Route::get('/pay/{pay}', [PayUPaymentController::class, 'pay'])->name('payu.pay');
 
+
   Route::post('/format-price', [ProductController::class, 'formatPrice'])->name('format.price');
   require __DIR__ . '/customer.php';
 });
@@ -2790,6 +2859,8 @@ Route::get(
  */
 \App\Support\Storefront\StorefrontSitemapRoute::declare();
 
+
+
 // Was registered with no middleware at all: an anonymous caller could read any
 // store's Zid orders using that merchant's stored Zid credentials.
 //
@@ -2804,6 +2875,7 @@ Route::get('/zid/{storeId}/orders', function ($storeId) {
 Route::get('/zid/{storeId}/webhooks', function ($storeId) {
     return \App\Services\Zid::store($storeId)->get('/managers/webhooks')->json();
 })->middleware(['auth', \App\Http\Middleware\PlatformOperatorOnly::class]);
+
 
 Route::post('/zid/events/{v?}', function (\Illuminate\Http\Request $r) {
     // NEW-ZID-HOOK-FAILOPEN-01. This check used to read:
@@ -2966,7 +3038,12 @@ Route::post('/zid/events/{v?}', function (\Illuminate\Http\Request $r) {
     return response()->json(['ok' => true]);
 })->withoutMiddleware(\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class);
 
+
+
+
 ////////////new
+
+
 
 // NEW-DS-ROUTE-SHADOW-01 -- DELETED, and the deletion is the fix.
 //
@@ -3030,6 +3107,12 @@ Route::post('/zid/events/{v?}', function (\Illuminate\Http\Request $r) {
 //
 // Pinned by tests/Feature/Security/RouteShadowingTest.
 
+
+
+
+
+
+
 // NEW-ZID-TOKEN-DUMP-01 -- DELETED, and the deletion is the fix.
 //
 // This file used to declare, right here and with NO authentication at all:
@@ -3064,7 +3147,11 @@ Route::post('/zid/events/{v?}', function (\Illuminate\Http\Request $r) {
 // those credentials lives in ZidOAuthController below.
 Route::get('/zid/oauth/callback', [ZidOAuthController::class, 'callback']);
 
+
+
+
 Route::get('/zid/oauth/redirect', [ZidOAuthController::class, 'redirect']);
+
 
 Route::get('/zid/connect/return', [\App\Http\Controllers\ZidOAuthController::class, 'connectReturn']);
 

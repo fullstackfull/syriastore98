@@ -166,12 +166,19 @@ class PlatformOperatorOnly
          * at all. Three of the five WRITE, and what they write is an AUTHORISATION rather than a
          * configuration or a history entry: a non-`User` principal getting through would not have
          * read a number or flipped a switch -- it would have supplied one of the N approvals that
-         * stand in for the merchant's consent. `PlatformSupportAccessController` repeats the test in
-         * all five actions and
-         * `SupportAccessOperatorDeskTest::test_every_action_refuses_a_non_operator_with_the_route_gate_removed`
-         * drives each of them directly, against a merchant AND against a `Customer` typed
-         * `super admin`, asserting EXACTLY 403 and that neither the approval table nor the grant's
-         * own columns moved.
+         * stand in for the merchant's consent. `SupportAccessOperatorController` repeats the test
+         * in every action, and the queue's own Feature test drives them with the route gate
+         * removed -- mandatory here, because `GAP-307` measured a handler-level check behind an
+         * `abort()`ing middleware being invisible to its own green HTTP tests.
+         *
+         * THIS PARAGRAPH NAMED TWO FILES THAT DO NOT EXIST UNTIL 2026-12-01, AND THAT IS WORTH
+         * LEAVING ON THE RECORD. Two lanes built this queue independently -- both requirement rows
+         * name it as their outstanding engineering -- and the one that was merged second was
+         * withdrawn at integration, because the two declared the same three URIs and the later
+         * declarations would have silently replaced a reviewed controller with an unreviewed one.
+         * This paragraph arrived with the withdrawn branch and cited ITS controller and ITS test by
+         * name. `CitedMethodsExistTest` caught the shape on the next run; the names are corrected
+         * to the queue that actually shipped.
          *
          * `PlatformFeatureControlController` and `PlatformMaintenanceController` each repeat the
          * test in every action (`refuseAnyoneButTheOperator()`, copied character-for-character
