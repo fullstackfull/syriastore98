@@ -90,7 +90,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php:132` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php:207` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php:244` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 309 lines
+### `warning` — 310 lines
 > **[2026-11-26] 238 -> 259. TWENTY-ONE LINES THIS DOCUMENT'S OWN RATCHET COULD NOT SEE.** Not
 > twenty-one new log calls: twenty-one that have been in `app/` all along, invisible because their
 > message sits on the line *after* the call while the census matched one line at a time. The ratchet
@@ -274,10 +274,11 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/OrderController.php:2132` | Return approval skipped a line whose product is not in the order |
 | `app/Http/Controllers/OrderController.php:2170` | Return approval skipped a line whose variant does not belong to its product |
 | `app/Http/Controllers/OrderController.php:2289` | Order replacement refused. |
-| `app/Http/Controllers/OrderController.php:2714` | Payment status changed on a settled order |
-| `app/Http/Controllers/OrderController.php:2863` | Customer cancellation endpoint refused a status it does not serve |
-| `app/Http/Controllers/OrderController.php:3081` | Order assignment refused: the delivery boy is not in a store this caller owns |
+| `app/Http/Controllers/OrderController.php:2754` | Payment status changed on a settled order |
+| `app/Http/Controllers/OrderController.php:2903` | Customer cancellation endpoint refused a status it does not serve |
+| `app/Http/Controllers/OrderController.php:3121` | Order assignment refused: the delivery boy is not in a store this caller owns |
 | `app/Http/Controllers/OrderController.php:442` | Manual order total did not match its components; the computed total was stored |
+| `app/Http/Controllers/OrderController.php:2584` | Status Change webhook skipped: no store could be resolved for the order |
 | `app/Http/Controllers/OrderRefundController.php:1095` | Refund restock skipped a line with an unusable quantity |
 | `app/Http/Controllers/OrderRefundController.php:1111` | Refund restock clamped to the units the order lines lost |
 | `app/Http/Controllers/OrderRefundController.php:1833` | Refund settled but the order totals were left unchanged: product_json is unparseable |
@@ -662,6 +663,35 @@ same ordinary reasons (a COD bag handed over on a returned order, a bank transfe
 cancellation), which is why it is `warning` and not `critical`. If it fires on an order whose
 financial row is non-terminal, that is the `GAP-257` shape and the wallet is worth checking against
 `payments:reconcile`.
+
+### The row added 2026-12-01 (`P01-B1`/`P01-B2`, the status-change webhook sink), with its destination and reader
+
+`app/Http/Controllers/OrderController.php` — *Status Change webhook skipped: no store could be
+resolved for the order.*
+
+**Why it exists.** The status-change webhook used to look its sink up by `getCurrentStore()` — the
+CALLER's selected store — while the payload is the order's own detail. `OrderPolicy::allow()`
+returns true on `isPlatformAdmin()` before it compares stores, so the platform operator legitimately
+changes any store's order status, and the order's customer name, address, e-mail, phone, line items
+and totals were POSTed to whichever store the operator happened to have selected. The sink now comes
+from `$d_order->store_id`, and this line is the arm where **neither** the order's store nor a
+current store resolves: the webhook is skipped rather than guessed.
+
+**It is the same shape as `Utility::paymentWebhook()`'s**, which was given this repair under
+`P1-ORD-01` for the New Order webhook and whose own skip lines are already in this inventory. The
+Status Change sink beside it was missed.
+
+**Expected to be rare and to mean a data problem rather than a user error:** an order row whose
+`store_id` is null, read by a caller with no current store. That is why it is `warning` and why the
+status change itself still succeeds — the order's state is not held hostage to a webhook.
+
+**Destination.** The default channel, as every other row in this inventory.
+
+**Reader: a human, after the fact.** Nothing on this platform alerts anybody (`J42`). This is read
+when a merchant asks why a status change fired no webhook, or alongside
+`tests/Feature/Security/StatusChangeWebhookGoesToTheOrdersStoreTest`, whose two cases pin the sink
+to the order's store and the merchant's own path to their own endpoint.
+
 
 ### The two rows added 2026-12-01 (`MARKET-002`, the `package:seed` guard), with their destination and reader
 
