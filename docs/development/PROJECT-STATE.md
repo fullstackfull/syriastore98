@@ -677,8 +677,8 @@ branch name does not narrow it.
 > disposition exactly; a recorded question or recommendation is not an approval, and an engineering
 > report deferring something is not an owner deferral.**
 >
-> **Current figures (gate-enforced): 406 known requirements, 205 verified complete, 201 not.** The
-> register holds **411** rows. Remaining: NOT IMPLEMENTED 7, PARTIALLY IMPLEMENTED 112.
+> **Current figures (gate-enforced): 406 known requirements, 206 verified complete, 200 not.** The
+> register holds **420** rows. Remaining: NOT IMPLEMENTED 7, PARTIALLY IMPLEMENTED 111.
 > `GAP-460` (`J121`) was added on 2026-12-01 under an id the owner
 > RESERVED, so `GAP-408` is on an unmerged lane and the total becomes 409 when it lands. Remaining: NOT IMPLEMENTED 7, PARTIALLY IMPLEMENTED 114.
 >

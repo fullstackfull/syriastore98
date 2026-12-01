@@ -531,6 +531,22 @@ run_one verify-gateway-reference-idempotency-on-mysql \
 # it. The roster test named it on the first Unit run after the merge -- which is the roster working,
 # not failing. Its sibling two blocks up was already invoked; this one was the gap. A separate
 # database name so the two cannot collide when both run.
+#
+# BOTH LANES REGISTERED THIS INDEPENDENTLY AND THE MERGE PRODUCED TWO IDENTICAL INVOCATIONS,
+# which `MysqlVerificationRosterIsCompleteTest::test_no_harness_is_invoked_more_than_once` caught
+# on the first Unit run after integration -- the accident that test exists for, and invisible to
+# every completeness ratchet because set membership is satisfied by a duplicate. ONE invocation is
+# kept here, beside the sibling it belongs with, and the analytics lane's provenance note is folded
+# in rather than discarded, per that test's own instruction:
+#
+#   "NOT THIS LANE'S SCRIPT, AND REGISTERED HERE BY THE ANALYTICS LANE ON 2026-12-01 FOR A STATED
+#   REASON. It arrived on `wk/stage` in `5f3d61b47`, whose own subject says the money lane hit a
+#   five-hour account limit mid-task; the harness landed and its roster entry did not [...] The
+#   entry uses the script's own `OGR_` prefix, read off its `getenv()` calls rather than guessed
+#   [...] `F9` of the third independent financial review -- what a real engine does with an
+#   over-length gateway reference, which SQLite cannot show because `varchar(191)` is advisory."
+#
+# The two entries were byte-identical in env and database name, so nothing is lost by keeping one.
 run_one verify-gateway-reference-length-on-mysql \
   "OGR_MYSQL_SOCKET=${SOCK}" "OGR_MYSQL_HOST=${HOST}" "OGR_MYSQL_PORT=${PORT}" \
   "OGR_MYSQL_DATABASE=ogr_length_verify" "OGR_MYSQL_USERNAME=${USER_NAME}" "OGR_MYSQL_PASSWORD=${PASS}"
@@ -1190,24 +1206,6 @@ run_one verify-nudge-ledger-duplicate-and-race-on-mysql \
   "SEC13_MYSQL_SOCKET=${SOCK}" "SEC13_MYSQL_HOST=${HOST}" "SEC13_MYSQL_PORT=${PORT}" \
   "SEC13_MYSQL_DATABASE=nudge_ledger_verify" "SEC13_MYSQL_USERNAME=${USER_NAME}" "SEC13_MYSQL_PASSWORD=${PASS}"
 
-# ---------------------------------------------------------------------------------------------
-# verify-gateway-reference-length-on-mysql
-#
-# NOT THIS LANE'S SCRIPT, AND REGISTERED HERE BY THE ANALYTICS LANE ON 2026-12-01 FOR A STATED
-# REASON. It arrived on `wk/stage` in `5f3d61b47`, whose own subject says the money lane hit a
-# five-hour account limit mid-task; the harness landed and its roster entry did not. So
-# `MysqlVerificationRosterIsCompleteTest` was RED on the dev tip `ecc2e8498` that this lane synced
-# from -- measured, not inferred: the file exists at that commit and the runner names it zero times
-# there -- and that test is in the BLOCKING Unit suite, so every lane trips on it.
-#
-# The alternative was to leave a required gate red for the next lane to rediscover. The entry uses
-# the script's own `OGR_` prefix, read off its `getenv()` calls rather than guessed, and claims
-# nothing about what it measures beyond its own docblock: `F9` of the third independent financial
-# review -- what a real engine does with an over-length gateway reference, which SQLite cannot show
-# because `varchar(191)` is advisory there.
-run_one verify-gateway-reference-length-on-mysql \
-  "OGR_MYSQL_SOCKET=${SOCK}" "OGR_MYSQL_HOST=${HOST}" "OGR_MYSQL_PORT=${PORT}" \
-  "OGR_MYSQL_DATABASE=ogr_length_verify" "OGR_MYSQL_USERNAME=${USER_NAME}" "OGR_MYSQL_PASSWORD=${PASS}"
 
 # ---------------------------------------------------------------------------------------------
 # verify-coupon-redemption-coverage-on-mysql

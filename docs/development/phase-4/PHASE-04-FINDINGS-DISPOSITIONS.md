@@ -96,8 +96,8 @@ None. Every confirmed finding is named by a test, the traceability matrix or the
 | `P4-F112` | flutter-contract | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F113` | flutter-contract | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F114` | flutter-contract | test | 2 files: `tests/Contract/FlutterOrderJourneyContractTest.php`, `tests/Unit/Security/Gap125LogoutStatusCensusTest.php` |
-| `P4-F115` | flutter-contract | register only | **named nowhere but the register itself** |
-| `P4-F116` | flutter-contract | register only | **named nowhere but the register itself** |
+| `P4-F115` | flutter-contract | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
+| `P4-F116` | flutter-contract | test | 1 file: `tests/Feature/Commerce/ManualOrderPickerStockFieldsTest.php` |
 | `P4-F003` | cart | test | 4 files: `tests/Feature/Security/CartStoreResolutionClusterTest.php`, `tests/Support/bin/mutate-p01-g3-journey-sweep.py`, `tests/Support/bin/mutate-p4-cart-store-resolution.py` +1 more |
 | `P4-F005` | cart | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F006` | cart | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
