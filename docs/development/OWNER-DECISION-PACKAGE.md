@@ -3142,7 +3142,15 @@ in both languages today, so an operator is not being misled either way.
 **Status: OPEN — a scope reading. Nothing is blocked; what is missing is whether three absent observers are
 requirements or extras.**
 
-### J83 — `KYC-002`: how often should the verification-expiry sweep run, and who runs it?
+### J85 — `KYC-002`: how often should the verification-expiry sweep run, and who runs it?
+
+**Numbered `J85`, not `J83`:** it was drafted as `J83` against the branch as it stood, and the
+coordinator had already renumbered the analytics lane's marketing-unsubscribe question into that
+id before this one was allocated (`J84` is reserved for the operator-permission question a third
+lane is measuring). The commit message behind this entry still says `J83`; that is the same entry.
+This was the sixth id collision of 2026-12-01 — the expected cost of parallel allocation, not a
+mistake, and the old id is kept visible here because a later reader meets a renumbered decision by
+its OLD name in a commit message.
 
 **A cadence, not a mechanism — and the mechanism is finished and tested.** `KYC-002` is «إدارة
 الوثائق الخاصة والمراجعات والتجديد وسجلات الوصول» — *manage private documents, reviews, renewal and

@@ -50,7 +50,7 @@ use Tests\TestCase;
  * exactly the kind `OPS-003` makes about alert severities. But nothing checked it, so a lane adding
  * `Schedule::command('kyc:expire')` would silently make that paragraph false and would take an
  * operations decision nobody had been asked for. Now it reddens, and whoever reddens it is sent to
- * `J83`.
+ * `J85`.
  *
  * WHY THIS IS A Unit TEST THAT TOUCHES THE DATABASE: so does `KycRenewalTest`, in this same
  * directory and suite, for the same reason — the sweep is a database operation and the claim is
@@ -120,7 +120,7 @@ final class KycExpirySweepCadenceTest extends TestCase
             "`kyc:expire` has been added to the schedule. That is an OPERATIONS DECISION, not an "
             . "engineering one -- how often a platform runs its compliance housekeeping, and "
             . "therefore how long a lapsed verification keeps reading `approved` on the operator's "
-            . "screens. `ExpireKycVerifications`' docblock refuses to take it and `J83` puts it to "
+            . "screens. `ExpireKycVerifications`' docblock refuses to take it and `J85` puts it to "
             . "the owner. If it has now been answered, say so at BOTH sites and then change this "
             . "case; do not simply delete it.\n  scheduled: " . $scheduled
         );
@@ -190,7 +190,7 @@ final class KycExpirySweepCadenceTest extends TestCase
             $after,
             'the sweep CHANGED an entitlement answer. Then it is not bookkeeping: it is part of the '
             . 'decision, and leaving `kyc:expire` unscheduled is a defect rather than the open '
-            . 'cadence question `J83` describes.'
+            . 'cadence question `J85` describes.'
         );
     }
 
