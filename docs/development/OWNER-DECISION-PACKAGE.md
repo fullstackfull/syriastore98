@@ -3094,3 +3094,50 @@ document.** The precise residual is **Top Category, Top Brand and `aov`** — an
 
 **Status: OPEN. Nothing is blocked** — the cards ship and are tenant-scoped; what is missing is whether their
 ranking rule is the one you approved.
+
+### J82 — `OPS-001`: does «مراقبة … التكاملات» oblige a failure record for mail and SMS too, or is the payment rail enough?
+
+**A scope reading, not a build — and the build it would authorise is already sized.** `OPS-001` is
+«مراقبة الخوادم وقواعد البيانات والطوابير والتكاملات» — *monitor servers, databases, queues and integrations*.
+Three of those four nouns were measured months ago. The fourth reported **configuration** rather than **health**:
+`/platform/operations` could say which gateways a merchant had switched on, and nothing in the product could
+answer *"which integrations have recently failed"*. `GAP-368` recorded that and handed over a design.
+
+**What was built on 2026-12-01, so the question is about what remains and not about the whole clause.**
+`PaymentFailure::redirectBack()` — the single answer to a payment that could not be STARTED, eight call sites in
+five classes — now writes a durable row: the provider, the exception class, the rail (a merchant paying the
+platform, or a shopper paying a merchant), and the time. Two rows on `/platform/operations` show the count inside
+a stated window and the breakdown by provider, each with its own basis and exclusions. **No provider message is
+stored**, deliberately: a provider's message can carry a merchant's key (the P1-SEC-17 reviewer printed fifteen
+characters of one out of an exception) and that screen spans every tenant.
+
+**What still records nothing, which is the whole of the question.**
+
+1. **Mail.** The screen can say which transport is selected and which host it points at. Whether a message was
+   accepted or refused is nowhere.
+2. **SMS and WhatsApp.** The same: how many stores configured a provider and how many switched it on, never
+   whether a send failed.
+3. **Payment legs AFTER the start.** A callback, a verification or a webhook that fails leaves nothing —
+   `PaymentVerificationService::recordVerification()` writes its record into the SESSION, which is gone at the
+   end of the request.
+
+**Why engineering is not deciding this.** The clause names «التكاملات» and no more. Reading it as *"every
+integration must record its failures"* authorises three more observers; reading it as *"the operator can see the
+state of the integrations the platform depends on"* is arguably already met, because the one rail that carries
+every plan purchase and every storefront checkout now reports health. Both readings are honest, and choosing the
+wider one on engineering's authority would be inventing an operations policy — the same posture `OPS-003` takes
+on alert severities and thresholds, where the answer is yours.
+
+**The cost of each answer, so this is a choice and not a formality.**
+
+* **Say the payment rail is enough** → `OPS-001` becomes complete on its functional half and waits only on human
+  acceptance of the screen in Arabic and English. Nothing further is built.
+* **Say mail and SMS are obliged** → two more observers, and they are genuinely the shape `GAP-368` wrongly
+  attributed to the payment rail: there is **no shared funnel** for a mail or SMS failure, so each send site
+  would be touched. That is a real slice, not a tidy-up, and it is why it is not being started on a guess.
+
+**Requested disposition: tell us which reading governs.** No answer is urgent — the screen states its own limits
+in both languages today, so an operator is not being misled either way.
+
+**Status: OPEN — a scope reading. Nothing is blocked; what is missing is whether three absent observers are
+requirements or extras.**

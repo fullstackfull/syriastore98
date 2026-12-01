@@ -378,6 +378,66 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
             'The same population, narrowed to the ones switched on. The difference between the two '
             . 'figures is a provider a merchant set up and then turned off. Same reason for raw, '
             . 'same gate, and still no secret read.',
+
+        /* ---- OPS-001 / `GAP-368` (2026-12-01): THE INTEGRATION-FAILURE RECORD. Six statements,
+           one writer and five readers, and all six are store-less for the same reason the two
+           `platform_incidents` tables are: the subject is a third-party integration, which has no
+           tenant. `platform_integration_failures` declares no `store_id` column at all — see
+           `database/migrations/2026_12_01_000100_create_platform_integration_failures_table.php`,
+           whose docblock argues the absence rather than omitting it — so there is no predicate to
+           leave off, and it is deliberately not in `config/tenancy.php`'s `scoped_models`.
+
+           WHAT A ROW CAN DISCLOSE, stated because that is the real question for a store-less
+           statement: a provider label, an exception CLASS, a rail and a time. No message, no
+           payload, no amount, no order, no customer — the message is deliberately not stored
+           because a provider's message can carry a merchant's key (P1-SEC-17 printed fifteen
+           characters of one out of an exception) and these rows are rendered on a screen that spans
+           every tenant. `user_id` is written for the PLAN rail only, where the merchant paying the
+           platform is the authenticated principal of a panel route, decided through
+           `PlatformUploadPolicy::panelSession()` and never from a guard check or request input.
+
+           WHY RAW AND NOT ELOQUENT: no model, deliberately. A new file in `app/Models/` fails
+           `ClaudeMdCachableModelClaimTest`, and a `Cachable` model would serve a cached failure
+           count to the one screen whose purpose is to show the current one. The write is
+           append-only and wants no model events; the reads are cross-tenant by design and want no
+           scope.
+
+           THE WRITER RUNS ON A PAYMENT PATH, inside the `catch` that is already handling a failed
+           checkout, so `PlatformIntegrationFailureLog::record()` catches `\Throwable` around
+           everything including its own table check: an observability write that threw there would
+           turn a recoverable gateway failure into a 500.
+           ------------------------------------------------------------------------------------- */
+
+        "DB::table(self::TABLE)->insert([ 'integration' => mb_substr(\$integration, 0, 60)," =>
+            'The only writer of an integration failure, reached from `PaymentFailure::'
+            . 'redirectBack()` — the single answer to a payment that could not be started, nine '
+            . 'call sites in five classes. No store_id column exists on the table; the row carries '
+            . 'the provider label, the exception class, the rail and the time, and nothing else.',
+
+        "DB::table('platform_integration_failures')->count()" =>
+            'Every failure ever recorded, platform-wide. The screen shows it beside the windowed '
+            . 'count for the reason the queue rows give: a figure with no window is the commonest '
+            . 'way an operations page misleads, and the all-time total is the context that stops '
+            . 'the windowed one being read as the whole history.',
+
+        "DB::table('platform_integration_failures') ->where('occurred_at', '>=', \$cutoff) ->count()" =>
+            'The same count inside a stated window. The window is a parameter the controller '
+            . 'supplies and is never read from the request — the same rule the failed-job window '
+            . 'already follows on this screen.',
+
+        "DB::table('platform_integration_failures')->max('occurred_at')" =>
+            'When the newest recorded failure happened. One timestamp, no row data.',
+
+        "DB::table('platform_integration_failures') ->where('occurred_at', '>=', \$cutoff) ->distinct() ->pluck('integration')" =>
+            'The distinct PROVIDER LABELS inside the window — strings the failing code chose, such '
+            . 'as `aamarpay` or `processAamarPay`, not data. Asked for so the per-provider counts '
+            . 'below need no `GROUP BY`: an aggregate would have to be `selectRaw`, which '
+            . 'BuilderRawQueryVisibilityTest records as invisible to this very census.',
+
+        "DB::table('platform_integration_failures') ->where('integration', \$integration) ->where('occurred_at', '>=', \$cutoff)" =>
+            'The failure count for one provider, keyed on a label that came from the distinct list '
+            . 'immediately above and never from a caller. A handful of queries on any deployment, '
+            . 'and each one a count.',
     ];
 
     /**
@@ -697,7 +757,28 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
          * the refusal rather than reading it.
          */
         $this->assertSame(
-                        /* 112 -> 113 on 2026-12-01 [`J39`-b / `F2` / `F4`, `wk/money`]: ONE more raw
+                        /* 113 -> 120 on 2026-12-01 [OPS-001 / `GAP-368`, `wk/saas6`]: SEVEN more raw
+             * statements, and **ONLY SIX OF THEM ARE MINE** -- which is the half worth reading,
+             * because this census was ALREADY RED on the dev tip `ecc2e8498` before this slice
+             * touched it.
+             *
+             * MEASURED, NOT ADDED UP: `c1f89f459` (the commit that declared 113) reads **114** in
+             * `app/Services` at `ecc2e8498`, so one statement arrived without its declaration.
+             * Located by diffing the per-file counts between those two trees rather than by
+             * reading diffs: `GatewayReference.php` 4 -> 5, the fifth statement arriving with the
+             * money lane's merge `0fbb04754`. It NAMES `store_id` as a predicate, like the other
+             * four in that class, so it lands in `$scoped` (62 -> 63) and needs no
+             * STORE_LESS_BY_DESIGN entry -- but the TOTAL moved either way and nothing said so.
+             * That is CLAUDE.md's "a merge can undo a sweep" in its exact form, and the lesson it
+             * adds is that an undeclared-but-SCOPED statement is the quietest version: no reviewer
+             * of the merging branch had a reason to look at this file.
+             *
+             * The six that are mine are the OPS-001 integration-failure record, declared as a
+             * block in STORE_LESS_BY_DESIGN above, and **every one of them is store-less**, so
+             * `$storeLess` moves 51 -> 57. `platform_integration_failures` has no `store_id`
+             * column at all: the subject is a third-party integration, which has no tenant.
+             *
+             * 112 -> 113 on 2026-12-01 [`J39`-b / `F2` / `F4`, `wk/money`]: ONE more raw
              * statement, `amountActuallyPaid()`'s read of `store_order_financials` in
              * `app/Services/RefundIntegrityService.php`. It names `store_id` AS A PREDICATE, and
              * that store id is `$order->store_id` -- the ORDER the refund belongs to, which
@@ -720,7 +801,7 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
              * store-less set staying put is the evidence that the refund-cap and settled-credit
              * rulings added no cross-tenant reach; the total would have moved either way.
              */
-            113,
+            120,
             $total,
             "The number of raw query-builder statements in app/Services moved. Every one is "
             . "invisible to every Eloquent global scope, so a new one needs a `store_id` "
@@ -766,8 +847,8 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
            diffs cannot see a third branch" in its exact form. Run the census and read its number. */
 /* 56 -> 57 on 2026-11-29 [`J20`]: the whole of that +1 lands here, which is the argument
            written beside the total above. */
-                        $this->assertSame(62, $scoped, 'statements naming store_id');
-        $this->assertCount(51, $storeLess, 'statements naming store_id nowhere');
+                        $this->assertSame(63, $scoped, 'statements naming store_id');
+        $this->assertCount(57, $storeLess, 'statements naming store_id nowhere');
     }
 
     public function test_every_store_less_service_statement_is_declared_with_its_reason(): void

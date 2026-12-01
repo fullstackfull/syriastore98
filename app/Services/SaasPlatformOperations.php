@@ -383,12 +383,24 @@ final class SaasPlatformOperations
      * are configured, which are switched on, and which have recently failed. The first two are
      * measured below and on the gateway table. The third is the one that needs stating plainly:
      *
-     * NO PAYMENT GATEWAY, MAIL TRANSPORT OR SMS PROVIDER IN THIS CODEBASE RECORDS A FAILURE.
-     * Measured — `PaymentVerificationService::recordVerification()` writes its record into the
-     * SESSION, which is gone at the end of the request; every other integration path logs a line
-     * and continues. So the only durable failure record in the product is `failed_jobs`, which
-     * covers integration work that happens inside a QUEUED job and nothing else. A screen that
-     * showed a failure count without saying that would be read as a complete list.
+     * **ONE INTEGRATION FAILURE IS NOW RECORDED, AND EXACTLY ONE KIND OF IT (`GAP-368`).** Until
+     * 2026-12-01 no payment gateway, mail transport or SMS provider in this codebase recorded a
+     * failure anywhere, and this docblock and the screen said so. `PaymentFailure::redirectBack()`
+     * — the single answer to a payment that could not be STARTED, eight call sites in five classes —
+     * now writes a `platform_integration_failures` row through `PlatformIntegrationFailureLog`, so
+     * "which gateways have recently failed to start a payment" is answerable for the first time.
+     *
+     * WHAT IS STILL NOT RECORDED, and the screen must keep saying it: mail and SMS record nothing;
+     * `PaymentVerificationService::recordVerification()` still writes its record into the SESSION,
+     * which is gone at the end of the request; a provider that fails AFTER the payment started
+     * (a callback, a verification, a webhook) leaves nothing here; and `CashfreeController` and
+     * `YookassaController` each hold one inner `catch` that answers a currency failure with its own
+     * sentence instead of through the funnel. So the figure is a floor, never a complete list, and
+     * `IntegrationFailureRecordTest::test_the_payment_start_failure_funnel_is_complete_as_declared`
+     * pins the funnel's own coverage so it cannot shrink or grow unread.
+     *
+     * NULL IS NOT ZERO HERE EITHER. The migration is approved for development only, so a production
+     * deployment has no record at all, and a zero there would assert that nothing has failed.
      *
      * @return list<array<string, mixed>>
      */
@@ -451,12 +463,55 @@ final class SaasPlatformOperations
                 array_values($perQueue),
             ))),
             __('since the failure table was last cleared'),
-            __('Which queues hold failed jobs, and how many each holds. This is the whole of the integration failure history this product keeps: no gateway, transport or provider writes a failure of its own, so an integration that fails outside a queued job leaves nothing here to see.'),
+            __('Which queues hold failed jobs, and how many each holds. This covers integration work that happens inside a queued job; a payment gateway that could not start a payment is recorded separately, in the row below.'),
             SaasOperationsProbe::FAILED_JOBS_TABLE . ' group by queue',
             $failed === null ? $failureRefused : null,
         );
 
+        $integrationFailures = $probe->integrationFailures($failureWindowHours);
+        $perIntegration = $integrationFailures === null ? [] : $integrationFailures['per_integration'];
+
+        $rows[] = self::row(
+            'integration_failures',
+            __('Payment starts that failed'),
+            $integrationFailures === null ? null : number_format($integrationFailures['since']),
+            __('the last :hours hours', ['hours' => $failureWindowHours]),
+            __('Payments that could not be STARTED at the provider, recorded by the shared failure answer every payment-start path uses. This is a floor and not a complete list of integration failures: mail and SMS record nothing, a provider that fails after the payment started leaves nothing here, and two gateways answer a currency failure with their own sentence instead. The provider\'s own message is deliberately not stored — only the exception class — because a provider message can carry a merchant\'s key and this screen spans every tenant.'),
+            \App\Services\PlatformIntegrationFailureLog::TABLE . ' where occurred_at >= cutoff',
+            $integrationFailures === null ? self::whyNoIntegrationFailureHistory() : null,
+        );
+
+        $rows[] = self::row(
+            'integration_failures_by_provider',
+            __('…by provider'),
+            $integrationFailures === null ? null : ($perIntegration === [] ? __('None') : implode(', ', array_map(
+                static fn (string $integration, int $count): string => $integration . ' (' . number_format($count) . ')',
+                array_keys($perIntegration),
+                array_values($perIntegration),
+            ))),
+            __('the last :hours hours', ['hours' => $failureWindowHours]),
+            __('Which providers those failures were against, named as the failing code names them. The same provider can appear for two different rails — a merchant paying for a plan and a shopper paying a merchant — and the record keeps them apart even though this summary does not.'),
+            \App\Services\PlatformIntegrationFailureLog::TABLE . ' group by integration',
+            $integrationFailures === null ? self::whyNoIntegrationFailureHistory() : null,
+        );
+
         return $rows;
+    }
+
+    /**
+     * WHY THERE IS NO INTEGRATION-FAILURE HISTORY TO READ — one case, and it is the normal one.
+     *
+     * The table has no renamed variant to confuse this with (its name is a constant on its only
+     * writer, not a config value), so unlike `whyNoFailureHistory()` this has a single answer. That
+     * answer must not read as a fault: the migration is approved for development and isolated
+     * database testing only, so an unmigrated deployment is the EXPECTED state and the sentence says
+     * what it means operationally rather than blaming the deployment.
+     */
+    private static function whyNoIntegrationFailureHistory(): string
+    {
+        return __('This deployment has no integration-failure record: the :table table does not exist, so a gateway that fails to start a payment leaves nothing durable behind. The figure is withheld rather than shown as zero, which would mean the opposite.', [
+            'table' => \App\Services\PlatformIntegrationFailureLog::TABLE,
+        ]);
     }
 
     /**

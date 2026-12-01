@@ -237,8 +237,16 @@
             {{ __('No integration is contacted to produce this page. Whether a payment gateway, mail host or SMS provider can be reached right now would need an outbound request from this screen, which is a separate decision; what is shown is what this deployment has configured and switched on.') }}
         </p>
 
+        {{-- UPDATED WITH `GAP-368` AND NOT LEFT ALONE. This paragraph used to say that a payment
+             gateway "leaves nothing durable behind in this product", which stopped being true the
+             moment the payment-start funnel began recording a row. `SaasPlatformOperations`' own
+             header gives the rule: a stated gap that has been filled and still says it is a gap is
+             worse than no sentence, because an operator reads it and stops looking. What the
+             paragraph must keep saying is the part that is STILL true -- the figures are a floor,
+             not a complete list -- and it now names which failures are missing instead of claiming
+             all of them are. --}}
         <p class="ss-stat__hint mb-0">
-            {{ __('Only queued background work records its own failures. A payment gateway, mail transport or SMS provider that fails leaves nothing durable behind in this product, so the failure figures here are not a complete list of integration failures and must not be read as one.') }}
+            {{ __('Two kinds of failure are recorded: queued background work, and a payment that could not be started at the provider. Everything else still leaves nothing durable behind — mail and SMS record no failure of their own, a provider that fails after the payment started is not here, and two gateways answer a currency failure with their own sentence instead. So the failure figures here are not a complete list of integration failures and must not be read as one.') }}
         </p>
     </div>
 </div>
