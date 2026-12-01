@@ -88,6 +88,37 @@
  * findings the radios had been hiding: greentic's home `div "Next slide"`, a Swiper control with a
  * tabindex that Tab never reaches, on all four of that theme's home pages.
  *
+ * ------------------------------------------------------------------------------------------------
+ *  A COMPUTED STYLE READ IN THE SAME TICK AS THE TAB PRESS IS THE START OF A TRANSITION.
+ * ------------------------------------------------------------------------------------------------
+ *
+ * Added 2026-12-01, and it RE-BASES EVERY FOCUS-VISIBILITY FIGURE THIS HARNESS HAS PUBLISHED.
+ *
+ * The product-detail tab strip carries Tailwind's `transition-all duration-300`, so `outline-color`
+ * is ANIMATED from `outline-none`'s transparent to the focus layer's ring. Measured on
+ * `storefront-product-stylique-en`, same page, same press:
+ *
+ *   immediately after Tab   outline: solid 2px rgba(0, 0, 0, 0)     <- transparent
+ *   600 ms later            outline: solid 2px rgb(79, 119, 192)    <- the ring, as declared
+ *
+ * So the ring IS painted and `storefront-keyboard.css` IS winning the cascade. This harness was
+ * reporting `no-indicator` for controls whose markup is correct, evenly across all four
+ * appearance/locale combinations -- which is why the figure looked systematic rather than like an
+ * artefact, and why a lane sent to "fix 48 missing focus indicators" would have edited correct
+ * views. 16 of the 48 were a close control, 32 were that tab strip.
+ *
+ * THE SETTLE IS ONE-SIDED, BOUNDED AND COUNTED. It re-reads only when the first read shows no
+ * VISIBLE indicator, so it can remove an artefact and can never invent or soften a finding; it
+ * waits that element's own `transition-duration` plus a frame, capped at 400 ms, rather than
+ * sleeping on every press; and `settleRescued` is printed on its own line, because a silent
+ * correction to an instrument is indistinguishable from the instrument getting quieter.
+ *
+ * BOTH WAYS THE ARTEFACT PRESENTS, AND THE FIRST VERSION CAUGHT ONE: an element whose `outline`
+ * property is absent mid-transition reads as NO colour, while one animating from transparent reads
+ * as a colour with alpha 0, which parses. Keying the settle on `!indicatorColour(...)` rescued the
+ * first group and left the second untouched -- a half-fix that read as a result until the
+ * by-subject tally showed which group had moved.
+ *
  * usage: node tests/Support/bin/check-storefront-keyboard-live.cjs
  *        SS_SF_SELFTEST=1 node ...   (positive control: must report failures)
  */
@@ -413,6 +444,11 @@ window.__sfkb = (function () {
             viewportWidth: window.innerWidth,
             outline: cs.outlineStyle + '|' + cs.outlineWidth + '|' + cs.outlineColor
                 + '|' + cs.outlineOffset,
+            /* HOW LONG THE PAINT TAKES TO ARRIVE. Read because a computed style taken in the
+               same tick as the Tab press is the START of any transition, not the state the
+               shopper sees -- see the settle step in the Node half. */
+            transition: cs.transitionProperty + '|' + cs.transitionDuration
+                + '|' + cs.transitionDelay,
             boxShadow: cs.boxShadow,
             borderColor: cs.borderTopColor + ' ' + cs.borderRightColor + ' '
                 + cs.borderBottomColor + ' ' + cs.borderLeftColor,
@@ -638,6 +674,43 @@ function indicatorDelta(before, after) {
  * Measuring 66 brand-coloured buttons against their own fill reported 1.02:1 to 1.68:1 — a real
  * ratio between two real colours that are never adjacent on screen.
  */
+/**
+ * HOW LONG TO WAIT FOR THIS ELEMENT'S OWN TRANSITION TO LAND, in ms, or 0 for "nothing to wait for".
+ *
+ * `transition-property` is a comma list and `transition-duration`/`-delay` are parallel comma
+ * lists, so the pairing is positional. Only the properties that can CARRY an indicator are worth
+ * waiting on -- `all`, `outline`, `outline-color`, `box-shadow`, a border or a background -- and a
+ * `transition-property: color` is correctly ignored, because a text-colour fade cannot turn an
+ * absent ring into a present one.
+ *
+ * CAPPED AT 400 ms. A longer declared transition means the shopper waits longer than a focus
+ * indicator should take, which is a finding in its own right rather than something to wait out; and
+ * an uncapped wait multiplied by ~250 presses x 84 pages is a run nobody will re-run.
+ */
+function transitionSettleMs(desc) {
+    const parts = String(desc.transition || '').split('|');
+    const props = (parts[0] || '').split(',').map((p) => p.trim());
+    const durations = (parts[1] || '').split(',').map((p) => p.trim());
+    const delays = (parts[2] || '').split(',').map((p) => p.trim());
+
+    const CARRIES_AN_INDICATOR = /^(all|outline|outline-color|outline-style|outline-width|box-shadow|border|border-color|border-bottom-color|background|background-color)$/;
+
+    let worst = 0;
+
+    props.forEach((prop, i) => {
+        if (!CARRIES_AN_INDICATOR.test(prop)) {
+            return;
+        }
+
+        const seconds = parseFloat(durations[i % durations.length] || '0') || 0;
+        const delay = parseFloat(delays[i % delays.length] || '0') || 0;
+
+        worst = Math.max(worst, (seconds + Math.max(delay, 0)) * 1000);
+    });
+
+    return worst > 0 ? Math.min(Math.ceil(worst) + 32, 400) : 0;
+}
+
 function indicatorColour(after) {
     const parts = String(after.outline).split('|');
     const style = parts[0];
@@ -797,6 +870,9 @@ async function main() {
     let checks = 0;
     let failures = 0;
     let externalAborted = 0;
+    /* How many focus stops looked indicator-less on the first read and had a visible ring once
+       their own transition had landed. Printed, never hidden: see the settle step's comment. */
+    let settleRescued = 0;
     const findings = {
         noIndicator: [], weakIndicator: [], offscreenFocus: [], nameless: [],
         clickOnly: [], order: [], unreached: [],
@@ -966,10 +1042,65 @@ async function main() {
             for (let i = 0; i < MAX_TAB_PRESSES; i++) {
                 await page.keyboard.press('Tab');
 
-                const active = await page.evaluate('window.__sfkb.activeDescription()');
+                let active = await page.evaluate('window.__sfkb.activeDescription()');
 
                 if (!active) {
                     break;              // focus left the document
+                }
+
+                /*
+                 * ================================================================================
+                 *  A COMPUTED STYLE READ IN THE SAME TICK AS THE PRESS IS THE START OF THE
+                 *  TRANSITION, NOT WHAT THE SHOPPER SEES. THIS COST 32 INVENTED FINDINGS.
+                 * ================================================================================
+                 *
+                 * Measured 2026-12-01 on `storefront-product-stylique-en`. The product-detail tab
+                 * strip carries Tailwind's `transition-all duration-300`, so `outline-color` is
+                 * ANIMATED from `outline-none`'s transparent to the focus layer's ring:
+                 *
+                 *   immediately after Tab   outline: solid 2px rgba(0, 0, 0, 0)     <- transparent
+                 *   600 ms later            outline: solid 2px rgb(79, 119, 192)    <- the ring
+                 *
+                 * So the ring IS painted, `storefront-keyboard.css` IS winning the cascade, and
+                 * this harness was reporting `no-indicator` for 32 controls whose markup is
+                 * correct -- a quarter of them in each of the four appearance/locale combinations,
+                 * which is why the figure looked systematic rather than like an artefact. A lane
+                 * sent to "fix 48 missing focus indicators" would have edited correct views.
+                 *
+                 * THE SETTLE IS DELIBERATELY ONE-SIDED AND BOUNDED. It re-reads ONLY when the
+                 * first read shows no visible indicator, so it can REMOVE an artefact and can
+                 * never invent or soften a finding: a control that already paints a ring is never
+                 * re-read, and a control that paints nothing after its own declared transition
+                 * still counts. It waits that element's OWN `transition-duration` plus a frame,
+                 * capped, rather than a blanket sleep, so a run of 84 pages does not grow by
+                 * minutes. Every re-read is counted and printed, because a silent correction to an
+                 * instrument is indistinguishable from the instrument getting quieter.
+                 */
+                const settleFor = transitionSettleMs(active);
+                const firstRead = indicatorColour(active);
+
+                /* BOTH WAYS A MID-TRANSITION READ LOOKS LIKE NO INDICATOR, and the first version
+                   of this step only handled one of them -- measured, not reasoned about. An
+                   `outline-color` animating from `outline-none`'s transparent computes as
+                   `rgba(0, 0, 0, 0)`, which PARSES, so `indicatorColour` returns an object with
+                   `invisible: true` rather than null. A condition of `!indicatorColour(...)`
+                   therefore rescued the 16 findings on one control (whose outline property is
+                   absent mid-transition) and left the 32 on another (whose outline is present and
+                   transparent) exactly where they were -- a half-fix that read as a result. */
+                if (settleFor > 0 && (!firstRead || firstRead.invisible)) {
+                    await page.waitForTimeout(settleFor);
+
+                    const settled = await page.evaluate('window.__sfkb.activeDescription()');
+
+                    if (settled && settled.stamp === active.stamp) {
+                        const after = indicatorColour(settled);
+
+                        if (after && !after.invisible) {
+                            settleRescued++;
+                        }
+
+                        active = settled;
+                    }
                 }
                 if (active.stamp !== null && seen.has(active.stamp)) {
                     break;              // wrapped
@@ -1345,6 +1476,9 @@ async function main() {
        are not defects, and they are also not nothing: if the arrow path ever stops working they
        move back into `unreached` and the line above grows. Both halves stay visible. */
     console.log('CONFORMANT (not counted above)  roving-radio-group-members=' + totals.rovingRadio);
+    console.log('INSTRUMENT  focus stops re-read after their own transition landed, and found to '
+        + 'HAVE a ring: ' + settleRescued
+        + '  (these would have been reported as no-indicator by a same-tick read)');
 
     const total = failures + totals.noIndicator + totals.weak + totals.offscreenFocus
         + totals.nameless + totals.clickOnly + totals.unreached + totals.order;
