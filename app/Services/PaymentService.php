@@ -2585,20 +2585,86 @@ private function processPaymera00000($request, $slug)
                 }
             }
         }
+        /*
+         * `P4-F064` — THE GUEST PER-USER COUPON CAP CRASHED THIS WRITER IN BOTH DIRECTIONS, AND
+         * COULD THEREFORE NEVER ACTUALLY REFUSE ANYTHING.
+         * =========================================================================================
+         *
+         * This block enforces `coupon_limit_user` for a guest, who has no principal to count uses
+         * on. It read:
+         *
+         *     $coupon = Coupon::where('id', $request->coupon_info['coupon_id'])
+         *         ->where('store_id', $store->id)->first();
+         *     $coupon_email = $coupon->PerUsesCouponCount();
+         *     ...
+         *     return $this->error(['message' => __('This coupon has expired.')]);
+         *
+         * **CRASH 1 — THE EMPTY ARRAY.** `coupon_info` is NOT the caller's here:
+         * `PaymentController::processCoupon()` discards the posted one and substitutes the server's
+         * resolution (`P1-ORD-02` criterion 2), and its REFUSAL arm returns `'coupon_info' => []`
+         * precisely so the caller's array cannot survive a declined coupon. `processOrder()` merges
+         * that, and `$request->coupon_code` is still the code the shopper typed — so this block ran
+         * with a non-null code and an EMPTY `coupon_info`, and `[]['coupon_id']` is
+         * `Undefined array key`, which Laravel raises as an `ErrorException`. Measured: **HTTP 500,
+         * no order, basket intact**, for a guest typing a code the store does not have, an expired
+         * one, or one whose `minimum_spend` they do not meet. `Coupon::where('id', null)` then
+         * resolves nothing and `PerUsesCouponCount()` is a call on null a line later.
+         *
+         * **CRASH 2 — THE REFUSAL ITSELF.** `$this->error()` returns a `JsonResponse`, and the
+         * `cod`/`bank_transfer` arm of `PaymentController::processPayment()` does
+         * `new RedirectResponse($response->getTargetUrl())`. Measured:
+         * `BadMethodCallException: Method Illuminate\Http\JsonResponse::getTargetUrl does not
+         * exist` — **so on the one path where the cap fires, the shopper got a 500 instead of the
+         * message, and the cap has never been able to refuse an order as a refusal.** Every other
+         * refusal in this method is `redirect()->back()->with('error', ...)`, which is what this
+         * one now is; the message string is unchanged so no shopper-visible text or translation
+         * moves.
+         *
+         * **THE COUPON IS RESOLVED FROM THE CODE, WHICH IS WHAT THE RULE IS ABOUT.**
+         * `Coupon::findByExactCode()` is the resolver `apply_coupon()` itself uses — store-scoped,
+         * exact match, and portable (`P01-SEC-14 C4`: a `BINARY` comparison was MySQL-only and
+         * returned 500 on SQLite). Keying the cap on the code rather than on a parallel id means
+         * the cap and the discount cannot disagree about which coupon is in play, and the block no
+         * longer depends on a key whose emptiness is a legitimate server answer.
+         *
+         * **NO COUPON MEANS NO CAP, DELIBERATELY.** A code that resolves to nothing in this store
+         * skips the block: there is no per-user limit to enforce on a coupon that does not exist,
+         * `processCoupon()` has already decided not to discount it, and the shopper pays full price
+         * and gets their order. Refusing the checkout there would be a new business rule.
+         *
+         * **THE E-MAIL COMPARISON IS NOW CASE-INSENSITIVE AND TRIMMED, matching the signed-in arm.**
+         * `Coupon::usesByCustomer()` already normalises both sides; this arm compared raw strings, so
+         * `A@b.test` and `a@b.test` were different shoppers to the guest cap and the same shopper to
+         * the signed-in one. That asymmetry IS the evasion, and the remedy is to make the two arms
+         * agree rather than to invent a third rule.
+         */
         if (!auth('customers')->user()) {
             if ($request->coupon_code != null) {
-                $coupon = Coupon::where('id', $request->coupon_info['coupon_id'])->where('store_id', $store->id)->first();
-                $coupon_email = $coupon->PerUsesCouponCount();
-                $i = 0;
-                foreach ($coupon_email as $email) {
-                    if ($email == $request->billing_info['email']) {
-                        $i++;
-                    }
-                }
+                $coupon = Coupon::findByExactCode(
+                    trim((string) $request->coupon_code),
+                    fn ($query) => $query->where('store_id', $store->id)
+                );
 
-                if (!empty($coupon->coupon_limit_user)) {
+                if ($coupon !== null && !empty($coupon->coupon_limit_user)) {
+                    /* `billing_info` arrives as an array from the storefront form and as a JSON
+                       string from some callers; `handleCustomerRegistration()` normalises the same
+                       way. A missing e-mail counts as no prior use rather than crashing. */
+                    $billing = is_string($request->billing_info)
+                        ? (array) json_decode($request->billing_info, true)
+                        : (array) $request->billing_info;
+                    $buyerEmail = strtolower(trim((string) ($billing['email'] ?? '')));
+
+                    $i = 0;
+                    if ($buyerEmail !== '') {
+                        foreach ($coupon->PerUsesCouponCount() as $used) {
+                            if (strtolower(trim((string) $used)) === $buyerEmail) {
+                                $i++;
+                            }
+                        }
+                    }
+
                     if ($i >= $coupon->coupon_limit_user) {
-                        return $this->error(['message' => __('This coupon has expired.')]);
+                        return redirect()->back()->with('error', __('This coupon has expired.'));
                     }
                 }
             }
@@ -2726,7 +2792,15 @@ private function processPaymera00000($request, $slug)
                 }
             }
         } elseif (!empty($requests_data['cartlist']['coupon_code'])) {
-            $coupon_info = is_object($requests_data['cartlist']['coupon_info']) ? (array) $requests_data['cartlist']['coupon_info'] : $requests_data['cartlist']['coupon_info'];
+            /* `P4-F064`. `cartlist` CAN CARRY A `coupon_code` AND NO `coupon_info`, and the read was
+               unguarded. `PaymentController::processCoupon()`'s refusal arm returns
+               `'coupon_info' => []` (`P1-ORD-02` criterion 2) and the cart payload keeps the code
+               the shopper typed, so a DECLINED coupon reaches here with the key absent or empty:
+               `Undefined array key "coupon_info"`, raised as an `ErrorException`. The guard below
+               makes an absent key mean the same as an empty one, which is the branch already
+               written for it. */
+            $coupon_info = $requests_data['cartlist']['coupon_info'] ?? null;
+            $coupon_info = is_object($coupon_info) ? (array) $coupon_info : $coupon_info;
             if (isset($coupon_info) && $coupon_info) {
                 $coupon_price = ($coupon_info['coupon_final_amount'] ?? 0);
             } else {
@@ -3300,22 +3374,51 @@ $products_weight_array[] = [
                 }
 
 
-                $discount_string = '-' . $coupon_data['coupon_discount_amount'];
+                /* `P4-F064`. THE DISPLAY BLOCK IS OUTSIDE `if ($Coupon)` AND READ THREE KEYS
+                   UNGUARDED, so it ran for a DECLINED coupon too — `coupon_data` is then the empty
+                   array `processCoupon()` substitutes, and `['coupon_discount_amount']` is
+                   `Undefined array key`: HTTP 500 after the order row had already been written.
+                   This was the LAST of the three crash sites on that one path and the only one past
+                   the writer.
+
+                   The keys are still set when there is no coupon, with harmless values rather than
+                   left absent, because a consumer reading `coupon.price` unguarded would merely
+                   move the crash. When the keys ARE present the strings are byte-for-byte what they
+                   were. */
                 $CURRENCY = Utility::GetValueByName('CURRENCY');
                 $CURRENCY_NAME = Utility::GetValueByName('CURRENCY_NAME');
-                if ($coupon_data['coupon_discount_type'] == 'flat') {
-                    $discount_string .= $CURRENCY;
+
+                if (!empty($coupon_data)) {
+                    $discount_string = '-' . ($coupon_data['coupon_discount_amount'] ?? 0);
+                    if (($coupon_data['coupon_discount_type'] ?? null) == 'flat') {
+                        $discount_string .= $CURRENCY;
+                    } else {
+                        $discount_string .= '%';
+                    }
+
+                    $discount_string .= ' ' . __('for all products');
                 } else {
-                    $discount_string .= '%';
+                    $discount_string = null;
                 }
 
-                $discount_string .= ' ' . __('for all products');
                 $order_array['coupon']['code'] = $coupon_data['coupon_code'] ?? null;
-                $order_array['coupon']['discount_string'] = $discount_string ?? null;
+                $order_array['coupon']['discount_string'] = $discount_string;
                 $order_array['coupon']['price'] = SetNumber($coupon_data['coupon_final_amount'] ?? 0.00);
             } elseif (!empty($requests_data['cartlist']['coupon_code'])) {
-                $coupon_data = is_object($requests_data['cartlist']['coupon_info']) ? (array) $requests_data['cartlist']['coupon_info'] : $requests_data['cartlist']['coupon_info'];
-                $Coupon = Coupon::find($coupon_data['coupon_id']);
+                /* `P4-F064`, and THIS is the site a guest actually reached: with `coupon_info` an
+                   empty array from `processCoupon()`'s refusal, the `if` above is false, this
+                   `elseif` is true because the cart payload still holds the code, and BOTH
+                   `['coupon_info']` and `['coupon_id']` were read unguarded — `Undefined array key`,
+                   i.e. HTTP 500 on an ordinary guest COD checkout with a coupon the server had
+                   already declined. Measured through `POST {slug}/process-order` for an unknown
+                   code, an expired coupon and an unmet `minimum_spend`.
+
+                   No coupon id means no coupon record, which is the correct outcome for a declined
+                   coupon and is what the existing `if ($Coupon)` already does for an id that
+                   resolves to nothing. */
+                $coupon_data = $requests_data['cartlist']['coupon_info'] ?? null;
+                $coupon_data = (array) (is_object($coupon_data) ? (array) $coupon_data : $coupon_data);
+                $Coupon = !empty($coupon_data['coupon_id']) ? Coupon::find($coupon_data['coupon_id']) : null;
                 if ($Coupon) {
                     // coupon stock decrease end
 
@@ -3345,18 +3448,35 @@ $products_weight_array[] = [
                 }
 
 
-                $discount_string = '-' . $coupon_data['coupon_discount_amount'];
+                /* `P4-F064`. THE DISPLAY BLOCK IS OUTSIDE `if ($Coupon)` AND READ THREE KEYS
+                   UNGUARDED, so it ran for a DECLINED coupon too — `coupon_data` is then the empty
+                   array `processCoupon()` substitutes, and `['coupon_discount_amount']` is
+                   `Undefined array key`: HTTP 500 after the order row had already been written.
+                   This was the LAST of the three crash sites on that one path and the only one past
+                   the writer.
+
+                   The keys are still set when there is no coupon, with harmless values rather than
+                   left absent, because a consumer reading `coupon.price` unguarded would merely
+                   move the crash. When the keys ARE present the strings are byte-for-byte what they
+                   were. */
                 $CURRENCY = Utility::GetValueByName('CURRENCY');
                 $CURRENCY_NAME = Utility::GetValueByName('CURRENCY_NAME');
-                if ($coupon_data['coupon_discount_type'] == 'flat') {
-                    $discount_string .= $CURRENCY;
+
+                if (!empty($coupon_data)) {
+                    $discount_string = '-' . ($coupon_data['coupon_discount_amount'] ?? 0);
+                    if (($coupon_data['coupon_discount_type'] ?? null) == 'flat') {
+                        $discount_string .= $CURRENCY;
+                    } else {
+                        $discount_string .= '%';
+                    }
+
+                    $discount_string .= ' ' . __('for all products');
                 } else {
-                    $discount_string .= '%';
+                    $discount_string = null;
                 }
 
-                $discount_string .= ' ' . __('for all products');
                 $order_array['coupon']['code'] = $coupon_data['coupon_code'] ?? null;
-                $order_array['coupon']['discount_string'] = $discount_string ?? null;
+                $order_array['coupon']['discount_string'] = $discount_string;
                 $order_array['coupon']['price'] = SetNumber($coupon_data['coupon_final_amount'] ?? 0.00);
             }
 

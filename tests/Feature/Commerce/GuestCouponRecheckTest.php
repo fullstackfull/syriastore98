@@ -1,0 +1,530 @@
+<?php
+
+namespace Tests\Feature\Commerce;
+
+use App\Models\Cart;
+use App\Models\Customer;
+use App\Models\Product;
+use App\Models\Store;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use PHPUnit\Framework\Attributes\Test;
+use Tests\Feature\Security\SecurityTestCase;
+
+/**
+ * `P04-P2-02` / `P4-F064` — THE GUEST PER-USER COUPON RE-CHECK CRASHES THE COD AND BANK-TRANSFER
+ * WEB CHECKOUT WHENEVER THE SERVER DECLINES THE CODE.
+ * =================================================================================================
+ *
+ * `PaymentService::getProductStatus()` is the WEB order writer for `cod` and `bank_transfer` — the
+ * two payment types that write the order inline rather than handing the shopper to a gateway. It
+ * carries a guest-only re-check of `coupon_limit_user`:
+ *
+ *     if (! auth('customers')->user()) {
+ *         if ($request->coupon_code != null) {
+ *             $coupon = Coupon::where('id', $request->coupon_info['coupon_id'])
+ *                 ->where('store_id', $store->id)->first();
+ *             $coupon_email = $coupon->PerUsesCouponCount();
+ *
+ * **THE REGISTER'S MECHANISM IS HALF WRONG AND THE DEFECT IS REAL, which is why this file records
+ * what was measured rather than what was claimed.** The finding reads as though `coupon_info` were
+ * caller-supplied, i.e. the `if (! auth('customers')->user()) { $id = $request->some_id; }` shape
+ * `CLAUDE.md` §1 names. **On this path it is not.** `PaymentController::processOrder()` calls
+ * `processCoupon()` and then `$request->merge((array) $couponData)`, and `processCoupon()` — under
+ * `P1-ORD-02 criterion 2` — **discards the posted `coupon_info` and substitutes the server's own
+ * resolution**. Measured with a probe inside the block: a hostile `coupon_info[coupon_id]` never
+ * survives to be read, so **the per-user-cap BYPASS half of the finding is REFUTED on this route**
+ * and `test_a_hostile_coupon_id_cannot_reach_the_guest_recheck_on_this_path` pins that, so the
+ * negative cannot decay if `processCoupon()` ever stops overwriting the key.
+ *
+ * **WHAT IS LIVE IS THE OTHER HALF, AND IT IS WORSE THAN THE CLAIM.** `processCoupon()`'s refusal
+ * arm returns `'coupon_info' => []` — deliberately, so the caller's array cannot survive a declined
+ * coupon. That empty array is then merged into the request, and `$request->coupon_code` is still
+ * the code the shopper typed. So the block runs with:
+ *
+ *     $request->coupon_code  = 'WHATEVER-THEY-TYPED'      (non-null, so the branch is entered)
+ *     $request->coupon_info  = []                          (the server's refusal)
+ *
+ * and `[]['coupon_id']` is `Undefined array key "coupon_id"` — a PHP warning that Laravel's error
+ * handler raises as an `ErrorException`. **HTTP 500, no order, basket intact, for the ordinary case
+ * of a guest typing a coupon code the store does not have or does not qualify them for.** The next
+ * line compounds it: `Coupon::where('id', null)` resolves nothing and `$coupon->PerUsesCouponCount()`
+ * is a call on null.
+ *
+ * Three declines are driven separately, because they arrive at the empty array by different routes:
+ * a code that matches no coupon in this store, an **expired** coupon, and one whose `minimum_spend`
+ * the basket does not meet. The last is the one `processCoupon()`'s own docblock measured when it
+ * fixed the sibling crash two statements earlier — the same defect, one method further on, left
+ * behind.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * **THE FIX RESOLVES THE COUPON FROM THE CODE, WHICH IS WHAT THE BLOCK IS ABOUT.**
+ * `Coupon::findByExactCode()` is the resolver `apply_coupon()` itself uses (store-scoped, exact
+ * match, portable — a `BINARY` comparison was MySQL-only and returned 500 on SQLite,
+ * `P01-SEC-14 C4`). Using it here means the cap and the discount cannot disagree about which coupon
+ * is in play, and it removes the dependence on a key whose emptiness is a legitimate server answer.
+ *
+ * **WHAT IS DELIBERATELY NOT CHANGED.** A `coupon_code` that resolves to no coupon in this store
+ * now skips the block instead of crashing: there is no per-user cap to enforce on a coupon that
+ * does not exist, and `processCoupon()` has already decided not to discount it, so the shopper pays
+ * full price and gets their order — which is the behaviour a shopper who mistypes a code should
+ * get. Refusing the checkout outright would be a new business rule, and this change invents none.
+ * `$coupon_price` is read from `coupon_info` further down (`P4-F062`/`P4-F063`), a separate tracked
+ * finding, and is not touched.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * **WHAT THIS DOES NOT CLOSE, STATED SO NOBODY READS THE GREEN AS MORE THAN IT IS.** A guest cap
+ * has no principal to count on: the only handle is `billing_info.email`, which the shopper types.
+ * `Coupon::usesByCustomer()`'s own docblock records this as a known pre-existing property — a
+ * shopper posting a different address on each order is never a repeat user — and `P1-ORD-01` fixed
+ * it only for the SIGNED-IN arm, where a `user_coupons.user_id` exists to count instead. **Nothing
+ * here closes that, and closing it would be a product decision about guest identity rather than a
+ * defect fix.** What this change does is make the cap able to fire at all, and make the guest arm's
+ * comparison agree with the signed-in arm's.
+ *
+ * Four properties were checked against the `tenant-authz-reviewer` checklist and are recorded
+ * because each could have made this change wrong:
+ *
+ *  1. `$store` is `getStore($slug)` — **route-derived**, not `$request->store_id`, so the coupon
+ *     lookup's tenant predicate is a real one.
+ *  2. `$requests_data['cartlist']` is **server-built**: `prepareFinalRequestData()` puts
+ *     `getCartData()`'s own array in it and `Request::merge()` overwrites the key, so a posted
+ *     `cartlist[coupon_info][coupon_id]` cannot survive. The `Coupon::find()` two lines on is
+ *     therefore not caller-controlled and was deliberately left without a store predicate rather
+ *     than widened on suspicion.
+ *  3. **No stock has moved when the refusal returns** — the block is above every decrement in this
+ *     method, measured, so a refusal cannot leak inventory.
+ *  4. **The refusal releases the intake claim**, because the cart rows survive it
+ *     (`P4-F026`/`F276`), so a refused shopper is not locked out of their own basket for the
+ *     claim's TTL. Driven by
+ *     `test_a_checkout_refused_by_the_cap_can_be_corrected_and_completed`, because the old
+ *     behaviour THREW and threw down a different release path.
+ *
+ * EVERY BASKET ASSERTION READS THE RAW TABLE through `withoutGlobalScopes()` where the model is one
+ * of the eleven `config/tenancy.php` really scopes.
+ */
+final class GuestCouponRecheckTest extends SecurityTestCase
+{
+    use RefreshDatabase;
+
+    private const PRICE = 120.00;
+
+    /** @return array{0: User, 1: Store, 2: Product} */
+    private function tenant(): array
+    {
+        $decoy = User::factory()->create([
+            'type' => 'admin', 'created_by' => 1, 'is_active' => 1, 'email_verified_at' => now(),
+        ]);
+        $this->makeStore($decoy, ['slug' => 'f064-decoy-a-' . $this->uniqueFixtureRef()]);
+        $this->makeStore($decoy, ['slug' => 'f064-decoy-b-' . $this->uniqueFixtureRef()]);
+
+        $merchant = $this->makeMerchant();
+        $store = $this->makeStore($merchant, [
+            'slug' => 'f064-' . $this->uniqueFixtureRef(),
+            'default_language' => 'en',
+        ]);
+        $merchant->current_store = $store->id;
+        $merchant->save();
+
+        $product = Product::forceCreate([
+            'name' => 'Coupon Test Runner',
+            'slug' => 'f064-runner-' . $this->uniqueFixtureRef(),
+            'price' => self::PRICE,
+            'product_stock' => 50,
+            'track_stock' => 1,
+            'variant_product' => 0,
+            'stock_order_status' => 'not_allow',
+            'store_id' => $store->id,
+            'created_by' => $merchant->id,
+        ]);
+
+        DB::table('settings')->insert([
+            'name' => 'stock_management', 'value' => 'on',
+            'created_by' => $merchant->id, 'store_id' => $store->id,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        (new User)->flushCache();
+        Cache::forget('admin_details');
+
+        $this->assertNotSame(1, (int) $store->id, 'premise: the store under test must not be store 1.');
+
+        return [$merchant, $store, $product];
+    }
+
+    /** A coupon in a store. `coupon_limit` 0 is the schema default and means "no total limit". */
+    private function coupon(Store $store, string $code, ?int $perUser): int
+    {
+        return DB::table('coupons')->insertGetId([
+            'coupon_name' => $code,
+            'coupon_code' => $code,
+            'coupon_type' => 'flat',
+            'discount_amount' => 10,
+            'coupon_limit' => 0,
+            'coupon_limit_user' => $perUser,
+            'coupon_expiry_date' => now()->addYear()->toDateString(),
+            'free_shipping_coupon' => 0,
+            'status' => 1,
+            'store_id' => $store->id,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+    }
+
+    /**
+     * A PRIOR REDEMPTION BY THIS E-MAIL, built the way `PerUsesCouponCount()` reads it: a
+     * `user_coupons` row pointing at an order, and that order's `order_billing_details.email`.
+     */
+    private function priorUseByEmail(Store $store, int $couponId, string $email): void
+    {
+        $orderId = (int) $this->makeOrder($store, ['final_price' => self::PRICE])->id;
+
+        DB::table('order_billing_details')->insert([
+            'order_id' => $orderId,
+            'email' => $email,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        /*
+         * `user_coupons.user_id` CARRIES A FOREIGN KEY, so the guest's prior use is attributed to a
+         * real `customers` row — which is what a guest checkout actually creates
+         * (`PaymentController::handleCustomerRegistration()` writes one without logging them in).
+         * Measured: `user_id = 0` is refused by the constraint.
+         */
+        $priorCustomer = Customer::forceCreate([
+            'first_name' => 'Prior', 'last_name' => 'Guest',
+            'email' => $email,
+            'mobile' => '555' . random_int(100000, 999999),
+            'password' => bcrypt('not-a-real-password'),
+            'store_id' => $store->id, 'status' => 1, 'register_type' => 'email',
+        ]);
+
+        DB::table('user_coupons')->insert(array_filter([
+            'coupon_id' => $couponId,
+            'user_id' => $priorCustomer->id,
+            'order_id' => $orderId,
+            'store_id' => \Illuminate\Support\Facades\Schema::hasColumn('user_coupons', 'store_id')
+                ? $store->id : null,
+            'created_at' => now(), 'updated_at' => now(),
+        ], static fn ($v) => $v !== null));
+    }
+
+    /** The basket the application itself minted, so the cart and the order endpoint agree. */
+    private function basket(Store $store, Product $product): string
+    {
+        $add = $this->post('/' . $store->slug . '/product_cart', [
+            'product_id' => $product->id, 'variant_id' => 0, 'qty' => 1,
+        ]);
+
+        $this->assertSame(200, $add->status(), 'premise: the cart endpoint answered ' . $add->status());
+
+        $cookie = $add->getCookie('cart')?->getValue();
+        $this->assertIsString($cookie);
+        $this->assertNotSame('', $cookie, 'premise: no basket cookie was minted.');
+
+        $this->assertCount(1, Cart::withoutGlobalScopes()->forGuestCookie($cookie)->get(),
+            'premise: the minted cookie does not select the basket row. Asserted through '
+            . 'withoutGlobalScopes() because Cart IS one of the eleven scoped models.');
+
+        return $cookie;
+    }
+
+    /** The address block exactly as `checkout_form.blade.php` names its fields. */
+    private function billing(string $email): array
+    {
+        return [
+            'billing_info' => [
+                'firstname' => 'Guest', 'lastname' => 'Buyer',
+                'email' => $email,
+                'billing_user_telephone' => '0100000000',
+                'billing_address' => '12 Souq Street', 'billing_country' => '1',
+                'billing_state' => '1', 'billing_city' => '1', 'billing_postecode' => '0000',
+                'delivery_address' => '12 Souq Street', 'delivery_country' => '1',
+                'delivery_state' => '1', 'delivery_city' => '1', 'delivery_postcode' => '0000',
+            ],
+        ];
+    }
+
+    /**
+     * Sign a shopper in and PUT THE DEFAULT GUARD BACK.
+     *
+     * `actingAs($customer, 'customers')` also calls `shouldUse('customers')`, which makes
+     * `auth()->user()` — the default guard, which `getCurrentStore()` and `StoreScope`'s tenant
+     * resolver both read — answer the CUSTOMER. A storefront test run that way is tighter than
+     * production, where the default guard is `web` with nobody in it.
+     */
+    private function asAShopper(Customer $customer): self
+    {
+        $this->actingAs($customer, 'customers');
+        $this->app['auth']->shouldUse('web');
+
+        return $this;
+    }
+
+    private function checkout(Store $store, string $cookie, array $payload)
+    {
+        return $this->withCookie('cart', $cookie)
+            ->post('/' . $store->slug . '/process-order', $payload + ['payment_type' => 'cod']);
+    }
+
+    private function orders(Store $store): int
+    {
+        return (int) DB::table('orders')->where('store_id', $store->id)->count();
+    }
+
+    // ─────────────────────────────────────── the live crash: the server's own refusal, three ways
+
+    /** A code that matches no coupon in this store. The commonest decline there is: a typo. */
+    #[Test]
+    public function test_a_guest_typing_an_unknown_coupon_code_does_not_crash_the_cod_checkout(): void
+    {
+        [, $store, $product] = $this->tenant();
+        $cookie = $this->basket($store, $product);
+        $before = $this->orders($store);
+
+        $response = $this->checkout($store, $cookie, $this->billing(
+            'f064-unknown-' . $this->uniqueFixtureRef() . '@example.test'
+        ) + ['coupon_code' => 'F064-NO-SUCH-CODE']);
+
+        $this->assertNotSame(500, $response->status(),
+            'processCoupon() declined the code and merged `coupon_info => []` into the request, and '
+            . 'the guest re-check then read []["coupon_id"] — an Undefined array key, raised as an '
+            . 'ErrorException. A guest who mistypes a coupon code gets HTTP 500 and no order.');
+        $this->assertSame($before + 1, $this->orders($store),
+            'the order was not written. A declined coupon means no discount, not no order — the '
+            . 'shopper should pay full price and get their purchase.');
+    }
+
+    /** An EXPIRED coupon: the row exists, in this store, and `apply_coupon()` still declines it. */
+    #[Test]
+    public function test_a_guest_using_an_expired_coupon_does_not_crash_the_cod_checkout(): void
+    {
+        [, $store, $product] = $this->tenant();
+
+        $id = $this->coupon($store, 'F064EXPIRED', 1);
+        DB::table('coupons')->where('id', $id)
+            ->update(['coupon_expiry_date' => now()->subYear()->toDateString()]);
+
+        $cookie = $this->basket($store, $product);
+        $before = $this->orders($store);
+
+        $response = $this->checkout($store, $cookie, $this->billing(
+            'f064-expired-' . $this->uniqueFixtureRef() . '@example.test'
+        ) + ['coupon_code' => 'F064EXPIRED']);
+
+        $this->assertNotSame(500, $response->status(),
+            'an expired coupon reaches the same empty-array refusal and the same crash');
+        $this->assertSame($before + 1, $this->orders($store));
+    }
+
+    /**
+     * A `minimum_spend` the basket does not meet — the exact decline `processCoupon()`'s own
+     * docblock measured when it fixed the sibling crash two statements earlier. The same defect,
+     * one method further on, left behind.
+     */
+    #[Test]
+    public function test_a_guest_below_the_minimum_spend_does_not_crash_the_cod_checkout(): void
+    {
+        [, $store, $product] = $this->tenant();
+
+        $id = $this->coupon($store, 'F064MINSPEND', 1);
+
+        if (\Illuminate\Support\Facades\Schema::hasColumn('coupons', 'minimum_spend')) {
+            DB::table('coupons')->where('id', $id)
+                ->update(['minimum_spend' => self::PRICE * 100]);
+        } else {
+            $this->markTestSkipped('premise: coupons.minimum_spend does not exist on this schema, '
+                . 'so this particular decline cannot be produced. The two cases above cover the '
+                . 'same empty-array arm by other routes.');
+        }
+
+        $cookie = $this->basket($store, $product);
+        $before = $this->orders($store);
+
+        $response = $this->checkout($store, $cookie, $this->billing(
+            'f064-minspend-' . $this->uniqueFixtureRef() . '@example.test'
+        ) + ['coupon_code' => 'F064MINSPEND']);
+
+        $this->assertNotSame(500, $response->status(),
+            'a shopper who does not qualify for the coupon they typed crashed the checkout');
+        $this->assertSame($before + 1, $this->orders($store));
+    }
+
+    // ───────────────────────────────── the bypass half of the finding, REFUTED and pinned
+
+    /**
+     * THE REGISTER'S BYPASS CLAIM DOES NOT HOLD ON THIS ROUTE, AND THAT NEGATIVE IS PINNED SO IT
+     * CANNOT DECAY.
+     *
+     * `processCoupon()` substitutes the server's `coupon_info` for the caller's (`P1-ORD-02`
+     * criterion 2) and `processOrder()` merges the result, so a hostile `coupon_info[coupon_id]`
+     * naming an uncapped coupon beside a capped `coupon_code` never reaches the guest re-check.
+     * Measured with a probe inside the block before this file was written.
+     *
+     * The assertion is on the OUTCOME the bypass would produce: the capped coupon has been used
+     * once already by this e-mail and `coupon_limit_user` is 1, so if the hostile id were read the
+     * order would be written. It must not be.
+     */
+    #[Test]
+    public function test_a_hostile_coupon_id_cannot_reach_the_guest_recheck_on_this_path(): void
+    {
+        [, $store, $product] = $this->tenant();
+
+        $capped = $this->coupon($store, 'F064ONCE', 1);
+        $uncapped = $this->coupon($store, 'F064FREE', null);
+
+        $email = 'f064-hostile-' . $this->uniqueFixtureRef() . '@example.test';
+        $this->priorUseByEmail($store, $capped, $email);
+
+        $cookie = $this->basket($store, $product);
+        $before = $this->orders($store);
+
+        $response = $this->checkout($store, $cookie, $this->billing($email) + [
+            'coupon_code' => 'F064ONCE',
+            'coupon_info' => ['coupon_id' => $uncapped],
+        ]);
+
+        $this->assertNotSame(500, $response->status());
+        $this->assertSame($before, $this->orders($store),
+            'a guest re-used a coupon whose coupon_limit_user is 1. Either the per-user cap stopped '
+            . 'firing, or processCoupon() stopped overwriting the posted coupon_info and the '
+            . 'bypass this case refutes has become real.');
+    }
+
+    /** The cap fires on an honest repeat too — the positive control for the case above. */
+    #[Test]
+    public function test_the_per_user_cap_fires_on_an_honest_repeat_redemption(): void
+    {
+        [, $store, $product] = $this->tenant();
+
+        $capped = $this->coupon($store, 'F064HONEST', 1);
+        $email = 'f064-honest-' . $this->uniqueFixtureRef() . '@example.test';
+        $this->priorUseByEmail($store, $capped, $email);
+
+        $cookie = $this->basket($store, $product);
+        $before = $this->orders($store);
+
+        $response = $this->checkout($store, $cookie, $this->billing($email) + [
+            'coupon_code' => 'F064HONEST',
+        ]);
+
+        $this->assertNotSame(500, $response->status());
+        $this->assertSame($before, $this->orders($store),
+            'premise: the per-user cap does not fire at all, so neither of the cases around it '
+            . 'measures what it claims');
+    }
+
+    /**
+     * A REFUSAL MUST NOT BE A DEAD END — raised by applying the `tenant-authz-reviewer` checklist
+     * to this change rather than by the finding.
+     *
+     * The old behaviour THREW, and `processOrder()`'s catch forgets the intake claim. The new
+     * behaviour RETURNS a redirect, and the claim is then released by `$ssReleaseClaim()` on the
+     * basis that the cart rows are still there (`P4-F026`/`F276`). If that reasoning did not hold,
+     * a shopper refused by the per-user cap would be locked out of their own basket for the
+     * claim's TTL — a worse product than the crash. So the retry is driven: refused once, then the
+     * SAME basket completes without the coupon.
+     */
+    #[Test]
+    public function test_a_checkout_refused_by_the_cap_can_be_corrected_and_completed(): void
+    {
+        [, $store, $product] = $this->tenant();
+
+        $capped = $this->coupon($store, 'F064RETRY', 1);
+        $email = 'f064-retry-' . $this->uniqueFixtureRef() . '@example.test';
+        $this->priorUseByEmail($store, $capped, $email);
+
+        $cookie = $this->basket($store, $product);
+        $before = $this->orders($store);
+
+        $refused = $this->checkout($store, $cookie, $this->billing($email) + [
+            'coupon_code' => 'F064RETRY',
+        ]);
+
+        $this->assertNotSame(500, $refused->status());
+        $this->assertSame($before, $this->orders($store),
+            'premise: the cap did not refuse, so there is nothing to retry after');
+
+        $retried = $this->checkout($store, $cookie, $this->billing($email));
+
+        $this->assertNotSame(500, $retried->status());
+        $this->assertSame($before + 1, $this->orders($store),
+            'the shopper could not complete the same basket after the cap refused them once, so '
+            . 'the refusal left the intake claim held and locked them out of their own checkout');
+    }
+
+    // ────────────────────────────────────────────────────────────────────────────── controls
+
+    /**
+     * A GUEST WITHIN THE CAP STILL CHECKS OUT WITH THE DISCOUNT. The guard must refuse the second
+     * redemption and not the first; a fix that refuses both is a worse product than the crash.
+     */
+    #[Test]
+    public function test_a_guest_redeeming_a_capped_coupon_for_the_first_time_still_orders(): void
+    {
+        [, $store, $product] = $this->tenant();
+
+        $this->coupon($store, 'F064FIRST', 1);
+        $cookie = $this->basket($store, $product);
+        $before = $this->orders($store);
+
+        $response = $this->checkout($store, $cookie, $this->billing(
+            'f064-first-' . $this->uniqueFixtureRef() . '@example.test'
+        ) + ['coupon_code' => 'F064FIRST']);
+
+        $this->assertNotSame(500, $response->status());
+        $this->assertSame($before + 1, $this->orders($store),
+            'a guest redeeming a one-per-customer coupon for the FIRST time was refused, so the '
+            . 'guard now refuses everyone');
+    }
+
+    /** A guest with no coupon at all never enters the block. */
+    #[Test]
+    public function test_a_guest_with_no_coupon_still_orders(): void
+    {
+        [, $store, $product] = $this->tenant();
+        $cookie = $this->basket($store, $product);
+        $before = $this->orders($store);
+
+        $response = $this->checkout($store, $cookie, $this->billing(
+            'f064-nocoupon-' . $this->uniqueFixtureRef() . '@example.test'
+        ));
+
+        $this->assertNotSame(500, $response->status());
+        $this->assertSame($before + 1, $this->orders($store),
+            'the plain guest COD checkout stopped working');
+    }
+
+    /**
+     * A SIGNED-IN SHOPPER NEVER ENTERS THE BLOCK, and that boundary is asserted rather than
+     * assumed: the gate is `! auth('customers')->user()`, and `asAShopper()` is used rather than
+     * `actingAs($c, 'customers')` because the latter makes `customers` the DEFAULT guard and hides
+     * exactly the kind of guard confusion this file is about.
+     */
+    #[Test]
+    public function test_a_signed_in_shopper_is_not_crashed_by_the_guest_only_recheck(): void
+    {
+        [, $store, $product] = $this->tenant();
+
+        $email = 'f064-signed-' . $this->uniqueFixtureRef() . '@example.test';
+
+        $shopper = Customer::forceCreate([
+            'first_name' => 'Signed', 'last_name' => 'In',
+            'email' => $email,
+            'mobile' => '555' . random_int(100000, 999999),
+            'password' => bcrypt('not-a-real-password'),
+            'store_id' => $store->id, 'status' => 1, 'register_type' => 'email',
+        ]);
+
+        $response = $this->asAShopper($shopper)
+            ->post('/' . $store->slug . '/process-order', $this->billing($email) + [
+                'payment_type' => 'cod',
+                'coupon_code' => 'F064-NO-SUCH-CODE',
+            ]);
+
+        $this->assertNotSame(500, $response->status(),
+            'the signed-in arm of the same writer crashed on a declined coupon, so the defect is '
+            . 'not guest-only and the fix must cover both');
+    }
+}

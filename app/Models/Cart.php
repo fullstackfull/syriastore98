@@ -944,9 +944,27 @@ class Cart extends Model
         $product = Product::find($request->product_id);
         $final_price = 0;
         $cart_id = $request->cart_id;
+        /*
+         * `P4-F006`. `$ProductVariant->final_price` ON A LOOKUP THAT CAN RETURN NULL, before this
+         * method had looked at anything else -- the GUEST twin of the signed-in defect `GAP-235(b)`
+         * closed in `Api\ApiController::cart_qty()`, and the half that an ANONYMOUS caller reaches.
+         * A guest whose basket holds a variant the merchant has since deleted got HTTP 500 from the
+         * quantity control and could neither change nor clear the line; `carts` carries no foreign
+         * key onto `product_variants` and neither model soft-deletes, so the stale row is ordinary.
+         *
+         * It was also a DISCLOSURE, because the crash came before the basket lookup: an unknown id
+         * answered 500 and an id belonging to another store's variant answered 200, so an
+         * unauthenticated caller with no basket could enumerate `product_variants` ids across every
+         * store on the platform one request at a time. `ProductVariant` is not in
+         * `config/tenancy.php`'s `scoped_models`, so `find()` adds no tenant predicate for anyone.
+         *
+         * Initialised to null so the guard below the basket lookup can ask whether it resolved; the
+         * null-safe read keeps `$final_price` at 0 for a `remove`, which never uses it.
+         */
+        $ProductVariant = null;
         if (!empty($request->variant_id) || $request->variant_id != 0) {
             $ProductVariant = ProductVariant::find($request->variant_id);
-            $final_price = $ProductVariant->final_price;
+            $final_price = $ProductVariant?->final_price ?? 0;
         } else {
             $product = Product::find($request->product_id);
             if (!empty($product)) {
@@ -976,6 +994,34 @@ class Cart extends Model
             // P1-SEC-24. Read AFTER the check above: the row was dereferenced (`$cart_array->store_id`) before
             // it, so a missing basket was a null-property 500 instead of the "Product not found." written for it.
             $settings = Setting::where('store_id', $cart_array->store_id)->pluck('value', 'name')->toArray();
+
+            /*
+             * `P4-F006`. A LINE WHOSE PRODUCT OR VARIANT IS GONE CANNOT BE RE-PRICED, SO
+             * `increase` AND `decrease` ARE REFUSED -- AND `remove` IS DELIBERATELY NOT.
+             *
+             * The guard covers every dereference below, not just the variant read above. The
+             * increase arm reads `$ProductVariant->variation_option` (before its own
+             * `!empty($ProductVariant)` test, which is therefore dead) and `$product->stock_status`
+             * / `$product->product_stock` a few branches further on, so a deleted PRODUCT on a
+             * PLAIN line crashed too -- measured, which is why guarding only the variant would have
+             * moved the 500 rather than removed it.
+             *
+             * `remove` MUST STILL WORK, and that is the requirement a blanket refusal fails. A
+             * shopper holding a stale line has to be able to clear it; refusing the whole method
+             * would leave the line in the basket for ever and `cart_check()` would then refuse the
+             * whole checkout. The remove path touches neither `$product` nor `$ProductVariant`, and
+             * `$cart_array` is already this cookie's own row, which is how it was found.
+             *
+             * The decision, the message and the shape are copied from the signed-in arm on purpose:
+             * a shopper must not get a different answer to the same problem depending on whether
+             * they are signed in, and a divergence between the two arms is the hazard `GAP-245`
+             * names.
+             */
+            if ($request->quantity_type != 'remove'
+                && (empty($product)
+                    || ((!empty($request->variant_id) || $request->variant_id != 0) && empty($ProductVariant)))) {
+                return Utility::error(['message' => 'Product not found.'], 'fail', 200, 0, $cart_count);
+            }
 
             if ($request->quantity_type == 'increase') {
                 if (!empty($request->variant_id) || $request->variant_id != 0) {
