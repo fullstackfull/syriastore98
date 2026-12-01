@@ -27,10 +27,10 @@
 
 ## Totals
 
-**386 requirements recovered. 197 VERIFIED COMPLETE. 189 are not.**
+**386 requirements recovered. 198 VERIFIED COMPLETE. 188 are not.**
 
 **Plus 20 recovered on 2026-11-16** and held in the gap register at `COVERAGE NOT ASSESSED`, so the
-project-wide figure is **406 known requirements, 197 verified complete, 209 not.** *(181/189 until 2026-11-26, when `P05-24` was promoted.)* It read 368/198
+project-wide figure is **406 known requirements, 198 verified complete, 208 not.** *(181/189 until 2026-11-26, when `P05-24` was promoted.)* It read 368/198
 until 2026-11-24, when `ADM-001` (the platform command dashboard) and `ADM-002` (Store 360°) were
 found tracked nowhere and became `GAP-231`/`GAP-232`: the 2026-11-16 recovery carried twenty
 never-tracked requirements, not the eighteen first counted.
@@ -197,10 +197,10 @@ against a pre-reorganization original.
 
 | status | count |
 |---|---|
-| VERIFIED COMPLETE | **197** |
+| VERIFIED COMPLETE | **198** |
 | PARTIALLY IMPLEMENTED | **117** |
 | NOT IMPLEMENTED | **7** |
-| IMPLEMENTED - VERIFICATION INCOMPLETE | **25** |
+| IMPLEMENTED - VERIFICATION INCOMPLETE | **24** |
 | OWNER-APPROVED DEFERRED | **18** |
 | OWNER DECISION REQUIRED | **11** |
 | EXTERNALLY BLOCKED | **9** |
@@ -251,10 +251,10 @@ direction of MORE delivered, not less:
 
 | published | now | what moved it |
 |---|---|---|
-| `VERIFIED COMPLETE` 183 | **197** | `P01-E3` and `P01-F4`, both closed by measurement rather than by new code — see below; `SAAS-004`, closed by an owner decision; `P03-D-05` and `P03-D-06`; then `P03-B-02`, `P03-E-01` and `P03-E-03`; then `P2.5-E-02` and `P2.5-E-03`, both closed by measurement — E-02's work was already delivered under its own labels and only the RECORD was missing, E-03's next action was two test runs and a boundary nobody had re-verified; **then `P01-C5` and `P01-E4` on 2026-12-01**, the first Phase 01 promotions since the matrix was built — 20 → 22 for Phase 01. Both were `IMPLEMENTED - VERIFICATION INCOMPLETE`, so this figure and the one two rows below moved in opposite directions by the same two rows and the TOTAL did not change, which is the exact shape the limb below was widened to catch. |
+| `VERIFIED COMPLETE` 183 | **198** | `P01-E3` and `P01-F4`, both closed by measurement rather than by new code — see below; `SAAS-004`, closed by an owner decision; `P03-D-05` and `P03-D-06`; then `P03-B-02`, `P03-E-01` and `P03-E-03`; then `P2.5-E-02` and `P2.5-E-03`, both closed by measurement — E-02's work was already delivered under its own labels and only the RECORD was missing, E-03's next action was two test runs and a boundary nobody had re-verified; **then `P01-C5` and `P01-E4` on 2026-12-01**, the first Phase 01 promotions since the matrix was built — 20 → 22 for Phase 01. Both were `IMPLEMENTED - VERIFICATION INCOMPLETE`, so this figure and the one two rows below moved in opposite directions by the same two rows and the TOTAL did not change, which is the exact shape the limb below was widened to catch.; **then `P2.5-F-04`**, the same day again, on a row whose entire evidence is a control count and whose counts were re-measured against a race that could have invalidated them. Three promotions and one re-key moved this figure inside 24 hours. |
 | `PARTIALLY IMPLEMENTED` 120 | **117** | **it went 120 → 121 → 120 → 118 → 115, which is the trap in one figure:** `SUPPORT-002` and `P05-11` arrived from `NOT IMPLEMENTED`; `P01-E3`, `SAAS-004`, `P03-D-05` and `P03-D-06` left for `VERIFIED COMPLETE`. It was briefly EQUAL to the published figure by a different route, which is not the same as unchanged | **117 on 2026-12-01**: the seven `OPS`/`CTRL` rows spliced in from the recovered plan carry three `PARTIALLY IMPLEMENTED` between them, so this figure moved by a re-key rather than by anything being built or unbuilt — which is a different cause from every other move in this row and is why it is named separately.
 | `NOT IMPLEMENTED` 9 | **7** | `SUPPORT-002` and `P05-11`, whose rows understated what ships |
-| `IMPLEMENTED - VERIFICATION INCOMPLETE` 26 | **25** | `P01-F4`; then `P2.5-E-02` and `P2.5-E-03` | **then 27 on 2026-12-01**, by the same re-key: four of the seven `OPS`/`CTRL` rows carry it. **Then 25 the same day**, when `P01-C5` and `P01-E4` were promoted out of it — a re-key and two promotions inside one day, in opposite directions, on one figure.
+| `IMPLEMENTED - VERIFICATION INCOMPLETE` 26 | **24** | `P01-F4`; then `P2.5-E-02` and `P2.5-E-03` | **then 27 on 2026-12-01**, by the same re-key: four of the seven `OPS`/`CTRL` rows carry it. **Then 25 the same day**, when `P01-C5` and `P01-E4` were promoted out of it — a re-key and two promotions inside one day, in opposite directions, on one figure.
 | `399` known | **406** | **the seven `OPS`/`CTRL` rows, spliced 2026-12-01.** This figure had been *unchanged* through every re-trace, because re-tracing moves rows BETWEEN statuses and never changes how many requirements are known. A re-key does both, which is why it is the first thing to move this number. |
 
 Their sum is **338 before and after**, because the movements cancel. A reader checking the published
@@ -280,7 +280,7 @@ it cannot drift silently the way a prose figure does.
 |---|---|---|---|
 | 01 Foundation — architecture, security, tenant isolation, pe | 70 | 22 | **48** |
 | 02 Merchant Experience | 114 | 100 | **14** |
-| 2.5 Premium Merchant Experience | 52 | 32 | **20** |
+| 2.5 Premium Merchant Experience | 52 | 33 | **19** |
 | 03 Storefront, Themes, Official Website and Documentation (M | 38 | 20 | **18** |
 | 04 Commerce (P4-0 .. P4-9) | 48 | 19 | **29** |
 | 05 Marketing & Analytics AND 06 SaaS & Premium Super Admin | 64 | 4 | **60** |
@@ -3319,7 +3319,7 @@ it cannot drift silently the way a prose figure does.
 
 ### `P2.5-F-04` — F. Design skills and the premium bar
 
-**Status: IMPLEMENTED - VERIFICATION INCOMPLETE**
+**Status: VERIFIED COMPLETE**
 
 - **Requirement (original wording / faithful reference):** "Preserve every merchant function, data field, permission and business workflow. Nothing is removed or hidden without an accessible way to reach it." "Do not change payment logic, wallet balances, tenant ownership, financial calculations or commercial rules for aesthetic reasons."
 - **Source:** `docs/development/phase-2.5/PHASE-2.5-DESIGN-PACKAGES.md "What governs every package"; ACCOUNT-HANDOFF.md §3 standing prohibitions`
@@ -3328,7 +3328,7 @@ it cannot drift silently the way a prose figure does.
 - **Implementation:** resources/lang/ar.json, resources/lang/en.json, role and tag views/DataTables
 - **Evidence:** PHASE-2.5-OWNER-VISUAL-CORRECTIONS.md §4 (row/hash table) and §5b (tenant-authz-reviewer findings). **AND, 2026-12-01, the control inventory the next action asked for, as a measurement over RENDERED surfaces rather than a reading of the slice reports:** `evidence/merchant-admin-sweep-2026-12-01/control-inventory-per-surface.md` (controls before, controls after, visible before, visible after, lost, added — every one of the 46 shared surfaces, exact counts), with `control-inventory-diff.txt` and `control-inventory-all-levels.txt` beside it and the disposition in `PHASE-2.5-MERCHANT-ADMIN-SWEEP-2026-12-01.md` §2. Measured: **46 surfaces on both sides, 15 only in the after tree, 0 only in before, 1802 controls before, 1881 after, 7 surfaces with a capability-level loss, 0 present-but-never-painted.** All seven are dispositioned by name from source and from live renders: two are DEFECTS the inventory surfaced (the kanban board's status select was named `order_status` where the writer reads `delivered`, so every move on the board was a no-op; and a top-products thumbnail anchor that rendered empty when a product had no cover image), one is a `@permission('Show Customer')` gate the before tree did not have, and four are controls redesigned or count-gated with the capability intact. `diff-control-inventory.py` grew three key levels during this work because the exact key called 38 of 46 surfaces "lost a control" and not one was — a per-render encrypted id, a deliberately improved accessible name, and `/setting`'s 21 tabs moving from `<a>` to `<button>`.
 - **Gap:** The inventory covers the **61 discovered merchant-admin page surfaces**, not all 295 inventory rows: the before side is the 2026-11-02 tree, which had no server-side dark theme and did not derive its direction from the user's language, so its Arabic and dark cells all failed their premises and the before inventory is its `light-en` pass (46 of 244 cells; stated in the evidence README rather than left to be worked out). Modal, panel and row-cell fragments are inventoried by `shoot-fragments.cjs` separately and are not in this before/after diff.
-- **Responsible:** phase
+- **Responsible:** phase — **discharged.** Promoted to VERIFIED COMPLETE by the integrator 2026-12-01. The `Gap` above is a **disclosed coverage scope and is deliberately left standing**, not erased by the promotion: the before side's Arabic and dark cells are unmeasurable because the 2026-11-02 tree had neither a server-side dark theme nor direction derived from the user's language, which is a fact about that tree rather than work owed here; and the fragment half, inventoried separately, is itself now DONE. What could have undermined the row — the determinism of the counts its whole conclusion rests on — was measured on both sides rather than argued, and holds.
 - **2026-12-01, the fragment half: DONE, and the expectation going in was wrong.** The guess was that most fragment container selectors would not exist on the 2026-11-02 tree because Phase 2.5 added them; measured, **26 of 29 fragment surfaces capture on it**, because the containers are mostly host and Bootstrap selectors. `evidence/frag-unfiltered-2026-12-01/before/`: contrast findings **84 → 0**, nameless-control findings **168 → 0**, surfaces captured 26 → 27. **It is NOT a control inventory and none is claimed** — `shoot-fragments.cjs` records findings, not `controlKeys` — so the fragment half is an accessibility and contrast before/after, and the control inventory remains the page surfaces'. **And it is the best demonstration yet that `P2.5-B-02` works on real evidence:** the before run produced all four combinations, 104 captures, and the capture-assertion gate REFUSED 78 of them — 52 `theme-mismatch`, 52 `lang-mismatch`, 52 `dir-mismatch` — because three of that tree's four "combinations" are the same light LTR English render under other filenames. A matrix whose gate is file existence would have accepted all 104 as four-combination proof.
 - **2026-12-01, LATER — THE COUNTS ARE RE-VERIFIED AGAINST A RACE THAT COULD HAVE INVALIDATED THEM, AND THEY HOLD.** The harness that produced this inventory waited `load` plus a flat 400ms, which is the shape the support lane measured as non-deterministic on a sibling tool (15, 15, 13 controls over `/setting`, verdict stable at 0 findings every time). Since **this row's entire evidence is a control count**, that was checked rather than reasoned about. Measured (`evidence/sweep-determinism-2026-12-01/`): three identical runs over the eight surfaces this row's conclusion rests on — its seven capability-loss surfaces plus `/setting` — and **`/customer` yielded 16, 37, 16**. The 21 that came and went are exactly the ajax table's payload (three row checkboxes, three `Select row` checkboxes, three status toggles, three delete buttons, three timeline links, three name links, `Previous`/`Next`): two of three runs measured an empty grid. A surface read unpopulated on one side and populated on the other reports a 21-control capability **loss that does not exist**. The harness now settles on the measured quantity (a 900ms floor, no ajax in flight, the count equal across three consecutive samples, bounded at 8s with `unsettled` reported by name) and **48 re-readings — 8 surfaces x 3 runs x both trees — are every one stable and every one equal to the figures published above.** So the published inventory was never wrong; nothing had made it so. Two negatives worth keeping: three other surfaces looked unstable on exact keys and were not (a per-render `Crypt::encrypt()` IV, count identical), and the *first* repair made `/setting` read 25 instead of 28 because *unchanged across two samples* is satisfied before the ajax starts — stability is not completion.
 - **Next action:** None, and the 2026-12-01 re-verification closes the one thing that could have undermined the figures. If a control inventory of the fragments is wanted too, `shoot-fragments.cjs` would need to record `controlKeys` the way the page sweep does; that is a harness change, not a measurement, and nothing has asked for it. **This row's residual is a STATUS-LABEL reconciliation rather than work:** the verification it owed is produced and its own next action has read *None* since the inventory landed, so whether it moves is a promotion decision, which is not engineering's.
