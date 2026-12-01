@@ -717,7 +717,16 @@ foreach ($response->data->product_list as $item) {
     // حساب الوزن الإجمالي
     $totalWeight += ($itemWeight * $item->qty);
 }
-\Log::info("DEBUG SHIPPING: Weight=$totalWeight, Cost={$shippingMethods->cost}");
+    /*
+     * P4-F081, 2026-12-01: a `\Log::info("DEBUG SHIPPING: …")` stood here and ran on EVERY
+     * shipping quote -- from the cart, from the checkout, and on every address change. Removed.
+     *
+     * It is a log-CONTENT question and not a noise one: `CLAUDE.md` records that
+     * `storage/logs/api-*.log` is known to hold plaintext credentials and that a reviewer is told
+     * not to read it, so commerce figures written beside them add to a pile a human may not open.
+     * `tests/Unit/Commerce/NoDebugLoggingOnCommercePathsTest` is why it does not come back -- a
+     * statement left behind by a debugging session is the one kind re-added by the next one.
+     */
     // حساب التكلفة النهائية وتسميتها لتطابق ما يستخدمه النظام
     $shipping_final_price = $totalWeight * $shippingMethods->cost;
     
