@@ -382,6 +382,119 @@ try {
         'the two 1,100-byte URLs collapsed into ' . count($longGroups) . ' group(s), so the '
         . 'campaign breakdown would merge distinct landing pages on this engine and not in the suite');
 
+    // ------------------------------------------------------------------ E. the LIKE read
+
+    /*
+     * E. `P05-06`'s Gap asks for "a MySQL harness for the screen's own GROUP BY **and LIKE** reads,
+     * which have run on SQLite only", and `GAP-154` repeats the GROUP BY half. Sections A to D
+     * answered the GROUP BY half; this one answers the LIKE half, which nothing covered until
+     * 2026-12-01 -- the word `LIKE` did not appear in this file.
+     *
+     * THE ONLY `LIKE` ON THIS SCREEN is `campaigns()`'s coarse pre-filter: `groupedVisits(...,
+     * 'url', MAX+1, '%utm%')`, which becomes `where('url','like','%utm%')`. Its own docblock calls
+     * it "A SUPERSET, DELIBERATELY ... it narrows the READ and decides nothing: the caller parses
+     * what comes back". Three things about that are engine-dependent and none was measured:
+     *
+     *   E1/E2. `LIKE` under this collation is case-INSENSITIVE, so a link written `?UTM_SOURCE=`
+     *          passes the pre-filter -- and `campaignTags()` reads `$parameters['utm_source']`,
+     *          a case-SENSITIVE PHP array key, so it is then dropped. The superset really is
+     *          wider than the parse, and it spends a ROW-CAP slot on a row that cannot survive.
+     *          Measured rather than assumed, in both halves.
+     *   E3/E4. THE FINDING. `GROUP BY url` folds case under a `_ci` collation, so
+     *          `?utm_source=newsletter&utm_campaign=Spring` and the same link with `spring` are
+     *          ONE group HERE and TWO on SQLite -- and `campaigns()` keys its PHP buckets on the
+     *          value the engine handed back, which is whichever spelling the engine reached
+     *          first. So the campaign breakdown's ROW COUNT and its LABELS are engine-dependent:
+     *          one row reading 2 here, two rows reading 1 each in the suite.
+     *
+     *          This is the `GAP-227` shape -- a case-insensitive group represented by the first
+     *          row's spelling -- in a second breakdown. It is RECORDED rather than changed, for
+     *          the reason section B gives for the device breakdown: the label IS the value, a
+     *          visitor wrote it, and deciding that two spellings are one campaign is a judgement
+     *          about the merchant's data and not a dialect fact. What matters for the project is
+     *          that `sources()` folds its bucket key and `channels()` reduces to a host -- both
+     *          agree across engines by construction -- while `campaigns()` does NEITHER, and
+     *          nothing said so. A suite test asserting two campaign rows is therefore green and
+     *          wrong about production.
+     *   E5.    The docblock's own example, measured: `/products/autumn-outmoded-hat` carries
+     *          "utm" inside a word, passes the pre-filter and is dropped by the parse.
+     *   E6.    The store predicate holds on the real engine for this read too.
+     */
+    echo "\nE. The screen's only LIKE read -- campaigns()'s `%utm%` pre-filter\n";
+
+    $visit(1, '', 'WebKit', 'https://shop.test/?utm_source=newsletter&utm_campaign=Spring');
+    $visit(1, '', 'WebKit', 'https://shop.test/?utm_source=newsletter&utm_campaign=spring');
+    $visit(1, '', 'WebKit', 'https://shop.test/?UTM_SOURCE=newsletter&UTM_CAMPAIGN=winter');
+    $visit(1, '', 'WebKit', 'https://shop.test/products/autumn-outmoded-hat');
+    $visit(2, '', 'WebKit', 'https://shop.test/?utm_source=othertenant&utm_campaign=leak');
+
+    $preFiltered = $grouped(
+        'SELECT url AS bucket, COUNT(*) AS total FROM ' . $visitsTable
+        . " WHERE store_id = 1 AND url LIKE '%utm%' GROUP BY url"
+    );
+    $preFilteredUrls = array_map(fn ($r) => (string) $r->bucket, $preFiltered);
+    $shortPreFiltered = array_values(array_filter($preFilteredUrls, fn ($u) => strlen($u) < 200));
+
+    echo '   pre-filter matched ' . count($preFiltered) . " group(s); the short ones:\n";
+    foreach ($shortPreFiltered as $u) {
+        echo '     ' . $u . "\n";
+    }
+
+    check('E1 PREMISE: LIKE \'%utm%\' is case-INSENSITIVE here -- the ?UTM_SOURCE= link IS matched',
+        count(array_filter($shortPreFiltered, fn ($u) => str_contains($u, 'UTM_SOURCE'))) === 1,
+        json_encode($shortPreFiltered));
+
+    check('E5 and a URL carrying "utm" inside a word (autumn) is matched too -- the superset the docblock claims',
+        count(array_filter($shortPreFiltered, fn ($u) => str_contains($u, 'autumn'))) === 1,
+        json_encode($shortPreFiltered));
+
+    $springGroups = array_values(array_filter(
+        $preFilteredUrls,
+        fn ($u) => stripos($u, 'utm_campaign=spring') !== false
+    ));
+
+    check('E3 THE FINDING: the two case spellings of one campaign are ONE group on this engine',
+        count($springGroups) === 1,
+        json_encode($springGroups) . ' -- SQLite\'s BINARY grouping gives TWO, so the row count differs by engine');
+
+    foreach ([\App\Models\Order::class, \Shetabit\Visitor\Models\Visit::class] as $model) {
+        if (class_exists($model) && method_exists($model, 'flushCache')) {
+            (new $model())->flushCache();
+        }
+    }
+
+    $figuresE = MerchantAnalyticsFigures::forStore(1, 'USD');
+
+    $campaignRows = [];
+    foreach ($figuresE['campaigns']['rows'] as $row) {
+        $campaignRows[preg_replace('/[\x{2066}-\x{2069}]/u', '', $row['label'])] = $digits($row['count']);
+    }
+
+    echo '   screen: ' . json_encode($campaignRows, JSON_UNESCAPED_UNICODE) . "\n";
+
+    $springLabels = array_values(array_filter(array_keys($campaignRows), fn ($l) => stripos($l, 'spring') !== false));
+
+    check('E4 so the screen shows ONE campaign row for the two spellings, carrying the engine\'s count of 2',
+        count($springLabels) === 1 && $campaignRows[$springLabels[0]] === '2',
+        json_encode($campaignRows, JSON_UNESCAPED_UNICODE)
+        . ' -- campaigns() keys its PHP buckets on the value the engine returned, and does NOT fold '
+        . 'like sources() or reduce like channels(), so this row is engine-dependent');
+
+    check('E2 the ?UTM_SOURCE= link passed the LIKE and is DROPPED by the case-sensitive parse',
+        count(array_filter(array_keys($campaignRows), fn ($l) => stripos($l, 'winter') !== false)) === 0,
+        json_encode($campaignRows, JSON_UNESCAPED_UNICODE)
+        . ' -- campaignTags() reads $parameters[\'utm_source\'], so the uppercase spelling spends a '
+        . 'row-cap slot and yields nothing');
+
+    check('E5b and the autumn URL yields no campaign row either',
+        count(array_filter(array_keys($campaignRows), fn ($l) => stripos($l, 'autumn') !== false)) === 0,
+        json_encode($campaignRows, JSON_UNESCAPED_UNICODE));
+
+    check('E6 G: the other tenant\'s tagged landing is not in this store\'s campaign breakdown',
+        count(array_filter(array_keys($campaignRows), fn ($l) => stripos($l, 'othertenant') !== false)) === 0
+        && count(array_filter(array_keys($campaignRows), fn ($l) => stripos($l, 'leak') !== false)) === 0,
+        json_encode($campaignRows, JSON_UNESCAPED_UNICODE));
+
     echo "\n{$checks} checks, {$failures} failed\n";
     $exit = $failures > 0 ? 1 : 0;
 } catch (\Throwable $e) {
