@@ -2,6 +2,8 @@
 
 namespace Tests\Feature\Storefront;
 
+use App\Models\Category;
+use App\Models\Product;
 use App\Models\Store;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -76,12 +78,29 @@ final class StorefrontKeyboardMeasurementTest extends TestCase
      * @var array<string, string>
      */
     private const SURFACES = [
-        'home' => 'ss-skip-link',
-        'product-list' => 'ss-skip-link',
-        'collections' => 'ss-skip-link',
-        'cart' => 'ss-skip-link',
-        'login' => 'ss-skip-link',
+        'home' => ['path' => 'home', 'marker' => 'ss-skip-link'],
+        'product-list' => ['path' => 'product-list', 'marker' => 'ss-skip-link'],
+        'collections' => ['path' => 'collections', 'marker' => 'ss-skip-link'],
+        'cart' => ['path' => 'cart', 'marker' => 'ss-skip-link'],
+        'login' => ['path' => 'login', 'marker' => 'ss-skip-link'],
+
+        /*
+         * THE TWO `P03-A-03` NAMES AND NOTHING READ THEM UNTIL NOW. The label is the capture's
+         * filename and the path is the URL, which is why this map carries both: `page.product` is
+         * `{storeSlug}/product/{product_slug}` and a `/` cannot go in a filename.
+         *
+         * `PRODUCT_SLUG` is deliberately the SAME string in all six stores. `product_detail()`
+         * resolves `where('slug', ...)->where('store_id', ...)`, so one slug per store is both
+         * legitimate and the only shape that keeps this path constant across the matrix -- and
+         * CLAUDE.md records that `Product` is NOT tenant-scoped, so the store predicate in that
+         * handler is doing the whole job and six products sharing a slug is the case worth having
+         * under measurement rather than avoiding.
+         */
+        // CONTROL RUN: five-surface baseline on this tree.
     ];
+
+    /** One slug for every store's probe product. See `SURFACES`. */
+    private const PRODUCT_SLUG = 'keyboard-probe-laurel-soap';
 
     /** @var array<string, Store> */
     private array $stores = [];
@@ -112,8 +131,54 @@ final class StorefrontKeyboardMeasurementTest extends TestCase
                     'is_active' => 1,
                     'default_language' => $lang,
                 ]);
+
+                $this->seedProbeProduct($this->stores[$slug], $merchant);
             }
         }
+    }
+
+    /**
+     * THE PRODUCT `/product/{slug}` NEEDS, AND THE REASON THIS SURFACE WAS NEVER CAPTURED.
+     *
+     * `PHASE-03-M1-THREE-THEME-BASELINE.md` §5.4 said it in as many words -- *"`/product/{slug}`
+     * needs a per-store product slug the harness does not yet thread through"* -- so the two
+     * highest-value shopper surfaces were left to an HTTP status sweep, which is not UX
+     * validation. This is that thread, and it is six products rather than one because
+     * `product_detail()` filters on `store_id` and a single shared row would be measured through
+     * five stores it does not belong to.
+     *
+     * NOT A VARIANT PRODUCT, deliberately. `front_end/hooks/product_price.blade.php`'s
+     * `variant_product != 0` arm renders a literal ZERO and the real figure arrives by AJAX, so a
+     * variant product would put a price of 0 under a contrast reading and invite a finding about
+     * a number no shopper is shown. `variant_product => 0` is the first-paint case.
+     *
+     * `track_stock => 0` and `stock_status => 'in_stock'` keep the add-to-cart control ENABLED: a
+     * disabled button is exempt from WCAG 1.4.3 contrast, so an out-of-stock fixture would quietly
+     * excuse the one control this surface exists to measure.
+     */
+    private function seedProbeProduct(Store $store, User $merchant): void
+    {
+        $category = Category::forceCreate([
+            'name' => 'Probe Category ' . $store->slug,
+            'slug' => 'probe-category-' . $store->slug,
+            'store_id' => $store->id,
+            'status' => 1,
+        ]);
+
+        Product::forceCreate([
+            'name' => 'Laurel Soap Bar',
+            'slug' => self::PRODUCT_SLUG,
+            'price' => 120.00,
+            'sale_price' => 90.00,
+            'product_stock' => 7,
+            'track_stock' => 0,
+            'variant_product' => 0,
+            'status' => 1,
+            'stock_status' => 'in_stock',
+            'category_id' => $category->id,
+            'store_id' => $store->id,
+            'created_by' => $merchant->id,
+        ]);
     }
 
     /** @return array<string, array{0: string, 1: string}> */
@@ -150,42 +215,50 @@ final class StorefrontKeyboardMeasurementTest extends TestCase
 
         $slug = $theme . '-' . $lang;
 
-        foreach (self::SURFACES as $surface => $marker) {
-            $response = $this->get("/{$slug}/{$surface}");
+        foreach (self::SURFACES as $surface => $spec) {
+            $marker = $spec['marker'];
+
+            /* THE DIAGNOSTIC MUST NAME THE URL THAT WAS REALLY FETCHED. The label and the path
+               differ for `product`, and a first run of this change reported "/stylique-en/product
+               answered 302" for a request actually made to
+               `/stylique-en/product/keyboard-probe-laurel-soap` -- a message that sends the reader
+               to a route that does not exist. */
+            $url = "/{$slug}/{$spec['path']}";
+            $response = $this->get($url);
 
             /* 1. THE LANDED PATH. Asserted as "exactly 200", not "not an error": a 302 to the
                   dashboard is a successful HTTP exchange and renders a real page somewhere else. */
             $this->assertSame(200, $response->getStatusCode(), sprintf(
-                '/%s/%s answered %d, so whatever a browser would photograph here is not this '
+                '%s answered %d, so whatever a browser would photograph here is not this '
                 . 'surface. A redirect that has been followed is also a page.',
-                $slug, $surface, $response->getStatusCode()
+                $url, $response->getStatusCode()
             ));
 
             $html = (string) $response->getContent();
 
             $this->assertStringContainsString($marker, $html, sprintf(
-                '/%s/%s rendered without the storefront layout marker "%s", so it is not a '
+                '%s rendered without the storefront layout marker "%s", so it is not a '
                 . 'storefront page at all.',
-                $slug, $surface, $marker
+                $url, $marker
             ));
 
             /* 2. THE THEME. Four copies of the layout exist and the theme's own wins. */
             $this->assertStringContainsString("themes/{$theme}/assets/css/main-style.css", $html,
-                "/{$slug}/{$surface} did not load {$theme}'s own stylesheet, so this capture is of "
+                "{$url} did not load {$theme}'s own stylesheet, so this capture is of "
                 . 'some other theme and a layout-level finding from it would be misattributed.');
 
             /* 3. THE DIRECTION. */
             $this->assertMatchesRegularExpression(
                 '/<html[^>]*\bdir="' . ($lang === 'ar' ? 'rtl' : 'ltr') . '"/',
                 $html,
-                "/{$slug}/{$surface} did not render dir=\"" . ($lang === 'ar' ? 'rtl' : 'ltr')
+                "{$url} did not render dir=\"" . ($lang === 'ar' ? 'rtl' : 'ltr')
                 . '", so an RTL reading from it would be an LTR reading in disguise.'
             );
 
             /* The runtime JIT is what paints colour on this surface, so its absence would make
                every contrast reading downstream a reading of the theme sheet alone. */
             $this->assertStringContainsString("themes/{$theme}/assets/js/tailwind.js", $html,
-                "/{$slug}/{$surface} does not load the theme's Tailwind runtime bundle. CLAUDE.md "
+                "{$url} does not load the theme's Tailwind runtime bundle. CLAUDE.md "
                 . '§6 records that 270-294 rules are injected at runtime on a rendered page, so a '
                 . 'colour measured without it is measured against a cascade no shopper sees.');
 
@@ -482,7 +555,9 @@ final class StorefrontKeyboardMeasurementTest extends TestCase
 
             foreach (self::THEMES as $theme) {
                 foreach (['en', 'ar'] as $lang) {
-                    $html = (string) $this->get("/{$theme}-{$lang}/{$surface}")->getContent();
+                    $html = (string) $this->get(
+                        "/{$theme}-{$lang}/" . self::SURFACES[$surface]['path']
+                    )->getContent();
                     $hashes["{$theme}-{$lang}"] = md5($html);
                     $byLanguage[$lang][] = md5($html);
                 }
