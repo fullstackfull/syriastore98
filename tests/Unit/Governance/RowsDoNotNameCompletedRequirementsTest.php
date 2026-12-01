@@ -153,6 +153,16 @@ class RowsDoNotNameCompletedRequirementsTest extends TestCase
          * two entries: if either row ever moves, the citation is what has to be re-argued, not
          * deleted.
          */
+        /*
+         * THE SAME SHAPE AS `CTRL-001`/`CTRL-002` BELOW, arriving 2026-12-01 from a different
+         * phase: `P05-17`'s chart bodies were measured in all four combinations, and the row cites
+         * `P06-08` for the reason that does NOT close it -- a measurement is not an acceptance, and
+         * no human acceptance exists for any Phase 06 surface. A completed row named as the
+         * authority for NOT promoting is the inverse of this census's defect.
+         */
+        'P05-19' => ['P06-08' => 'cites it for why acceptance is still owed — "`P06-08`\'s rule holds, so a measurement is not an acceptance"'],
+        'P05-17' => ['P06-08' => 'cites it for why the measurement does not close the row — "a measurement is not an acceptance (`P06-08`)"'],
+
         'CTRL-001' => ['P06-08' => 'cites it as the rule BARRING this row\'s promotion — "`P06-08` bars a VERIFIED COMPLETE here on the ordered reading alone, so this row stays where it is"'],
         'CTRL-002' => ['P06-08' => 'cites it as the rule barring promotion — "`P06-08` bars a VERIFIED COMPLETE here on the register\'s ordered reading alone"'],
 
