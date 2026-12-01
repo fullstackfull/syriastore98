@@ -413,7 +413,21 @@ and it is a **census rather than a measurement**. A pixel reading needs a runnin
 project's live harness, with `APP_DEBUG` **off** and `.phpdebugbar` excluded **by ancestor** —
 CLAUDE.md records that the badge count varies per surface, so a harness subtracting a constant is
 wrong on the next one, and that a quick colour probe reported FAIL twice where the real harness read
-clean. **Not run here. It is a human-acceptance item, not a claim.**
+clean.
+
+**RUN 2026-12-01, and the census is now backed by a measurement.** `evidence/control-views-contrast-2026-12-01/` — 240 readings over 12 of 12 cells, **0 contrast findings**, tightest text margin 5.049:1 against a 4.5 floor. All four
+combinations (light/dark x en/ar), `APP_DEBUG` **off** with `.phpdebugbar` roots asserted to be
+**0 per cell** rather than subtracted, `.phpdebugbar` excluded **by ancestor** in the walk itself.
+The instrument proves itself in every combination against a known-bad 1.6:1 text pair and a 1.2:1
+badge dot, because *"0 findings"* and *"the arm is inert"* print identically. The third view is
+measured by injecting its real output — rendered against a throwaway database copy — into a real
+admin page at the layout's own insertion point, since it correctly renders nothing with no live
+announcement. Instrument `tests/Support/bin/measure-control-views-live.cjs`; the premise that keeps
+the reading from going stale is `tests/Unit/Ui/ControlViewsDeclareNoColourTest.php` (6 tests, 54
+assertions; 13 mutants, all caught).
+
+**What is still a human-acceptance item and not a claim:** acceptance itself, and the RTL *layout*
+looked at by a person. The contrast half is no longer owed.
 
 **HUMAN ACCEPTANCE — the RTL rendering, looked at.** All three surfaces are asserted to render in
 Arabic with Arabic strings, and to pin no side of their own: a regular expression refuses every

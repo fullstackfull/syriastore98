@@ -557,6 +557,7 @@ function surfaces() {
   const excluded = [];
   const premiseFailures = [];
   const recoveries = [];
+  const unsettled = [];
   const contrast = [];
   let measured = 0;
 
@@ -575,6 +576,7 @@ function surfaces() {
      */
     let ctx = null;
     let page = null;
+    const inFlight = { count: 0 };
     const session = async (abandonOld = false) => {
       /*
        * A CRASHED CONTEXT MUST BE ABANDONED, NOT CLOSED. `ctx.close()` on a context whose renderer
@@ -587,6 +589,17 @@ function surfaces() {
       if (ctx && !abandonOld) { await ctx.close().catch(() => null); }
       ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
       page = await ctx.newPage();
+      /*
+       * IN-FLIGHT AJAX IS COUNTED IN NODE, because the settle below cannot be decided from inside
+       * the page alone -- see its own comment for the reading that proved it. `xhr` and `fetch`
+       * only: a document, stylesheet or image is covered by `load`, and counting them would make
+       * the condition unreachable on a page with a lazy image.
+       */
+      inFlight.count = 0;
+      const isAjax = (r) => r.resourceType() === 'xhr' || r.resourceType() === 'fetch';
+      page.on('request', (r) => { if (isAjax(r)) inFlight.count++; });
+      page.on('requestfinished', (r) => { if (isAjax(r)) inFlight.count--; });
+      page.on('requestfailed', (r) => { if (isAjax(r)) inFlight.count--; });
       /* Off-origin assets are BLOCKED, not merely unused: a CDN font or script that half-loads
          changes metrics, and a measurement that depended on it is not safe. */
       await page.route('**/*', (route) => {
@@ -645,7 +658,104 @@ function surfaces() {
           continue;
         }
       }
-      await page.waitForTimeout(400);
+      /*
+       * A FLAT SLEEP AFTER `load` IS A RACE, IT FIRED, AND THE OBVIOUS FIX FIRED DIFFERENTLY.
+       *
+       * This was `waitForTimeout(400)` -- the shape the support lane measured on a sibling
+       * harness, where three runs of the SAME engine over `/setting` counted 15, 15 and then 13
+       * controls with the verdict stable at 0 findings in every one. A run can examine two fewer
+       * controls and still print PASS.
+       *
+       * MEASURED HERE, THREE IDENTICAL RUNS OVER EIGHT SURFACES (2026-12-01): `/customer` yielded
+       * **16, 37, 16** controls. The 21 that came and went are exactly the ajax table's payload --
+       * three row checkboxes, three "Select row" checkboxes, three account-status toggles, three
+       * delete buttons, three timeline links, three name links, `Previous`/`Next`. Two of three
+       * runs measured an empty grid. In a BEFORE/AFTER control inventory that is worse than a
+       * wrong number: a surface read unpopulated on one side and populated on the other reports a
+       * 21-control capability LOSS that does not exist, or hides a real one behind a spurious gain.
+       *
+       * THEN THE FIRST REPAIR MADE IT WORSE, AND ONLY RE-MEASURING SAID SO. Waiting until the
+       * interactive-element count was "unchanged across two consecutive samples" took `/setting`
+       * from a stable 28 to a stable 25, because that condition is satisfied BEFORE THE AJAX
+       * STARTS: nothing has arrived, nothing changes between two samples 250ms apart, settled --
+       * and it returned sooner than the flat 400ms it replaced. Stability is not the same as
+       * completion, and a quiescence test with no floor measures the quiet before the work.
+       *
+       * SO THE CONDITION IS THREE THINGS, NOT ONE, AND NONE OF THEM IS `networkidle`. The note
+       * above is right that `networkidle` is unusable here -- these grids poll, the 500ms-quiet
+       * condition is never reached, and a discovery pass advanced about twenty routes in three
+       * minutes. Instead:
+       *
+       *   1. A FLOOR. At least `SETTLE_FLOOR_MS` must pass, so the quiet before the first XHR
+       *      cannot be mistaken for the quiet after the last one.
+       *   2. NO AJAX IN FLIGHT. Counted in Node from `request`/`requestfinished`/`requestfailed`,
+       *      filtered to `xhr` and `fetch`. A polling grid is still satisfiable: polls are
+       *      periodic, so zero-in-flight moments exist between them, which is exactly why this
+       *      works where `networkidle` cannot.
+       *   3. THE MEASURED QUANTITY HAS STOPPED MOVING, over three consecutive samples rather than
+       *      two -- the quantity this harness reports is the interactive-element set, so settling
+       *      that is the condition that matters, and an ajax table cannot be mid-flight for three.
+       *
+       * BOUNDED, AND THE BOUND IS REPORTED. A surface still moving at the ceiling is recorded as
+       * `unsettled` by name and counted, so a genuine never-settles page is visible in the output
+       * instead of quietly becoming a short read again.
+       *
+       * ONE OF THE THREE IS INERT HERE, AND SAYING SO IS THE POINT. Measured by disabling the
+       * in-flight arm alone and re-running the same eight surfaces three times: every count
+       * identical, `/customer` stable at 37. **So the floor and the three-sample stability are
+       * what fixed this; condition 2 caught nothing.** It is kept rather than deleted because it
+       * is the only arm that would see an XHR arriving AFTER three stable samples -- a response
+       * slower than 750ms, which none of these eight has and another surface may -- but nobody
+       * should believe it is the repair. This project has twice shipped an inert change that read
+       * as a finished one, and the defence against that is a measurement, not a preference.
+       *
+       * WHAT THE FIX IS WORTH, MEASURED ON BOTH SIDES OF THE INVENTORY: eight surfaces x three
+       * runs x the after tree and the 2026-11-02 before tree -- 48 readings, every one stable and
+       * every one equal to the published `control-inventory-per-surface.md`. The race had NOT
+       * corrupted the published figures; nothing had made that so.
+       */
+      const settle = await (async () => {
+        const countControls = () => page.evaluate(() => document.querySelectorAll(
+          'a, button, input, select, textarea, [role="button"]'
+        ).length);
+
+        const SETTLE_FLOOR_MS = 900;
+        const STEP_MS = 250;
+        const CEILING_MS = 8000;
+
+        const began = Date.now();
+        let recent = [];
+        let samples = 0;
+
+        while (Date.now() - began < CEILING_MS) {
+          await page.waitForTimeout(STEP_MS);
+          const now = await countControls();
+          samples++;
+          recent.push(now);
+          if (recent.length > 3) recent.shift();
+
+          const quiet = inFlight.count <= 0;
+          const stopped = recent.length === 3 && recent[0] === recent[1] && recent[1] === recent[2];
+
+          if (Date.now() - began >= SETTLE_FLOOR_MS && quiet && stopped) {
+            return { settled: true, controls: now, samples, ms: Date.now() - began };
+          }
+        }
+
+        return {
+          settled: false,
+          controls: recent[recent.length - 1],
+          samples,
+          ms: Date.now() - began,
+          inFlight: inFlight.count,
+        };
+      })();
+
+      if (!settle.settled) {
+        unsettled.push(`${combo.name} ${uri}: still moving at the ${settle.ms}ms ceiling `
+          + `(${settle.samples} samples, ${settle.controls} interactive elements, `
+          + `${settle.inFlight} ajax request(s) in flight)`);
+      }
 
       const status = resp ? resp.status() : 0;
       const landed = new URL(page.url()).pathname;
@@ -758,6 +868,8 @@ function surfaces() {
     console.log(`excluded               ${excluded.length}`);
     console.log(`renderer crashes       ${recoveries.length}`);
     recoveries.forEach(r => console.log(`   ~ ${r}`));
+    console.log(`unsettled              ${unsettled.length}`);
+    unsettled.forEach(u => console.log(`   ~ ${u}`));
     Object.entries(byWhy).sort((a, b) => b[1] - a[1]).forEach(([w, n]) => console.log(`   ${String(n).padStart(4)}  ${w}`));
     if (OUT) {
       fs.writeFileSync(path.join(OUT, 'surfaces.json'),
@@ -815,6 +927,7 @@ function surfaces() {
     cellsExpected: list.length * combos.length,
     premiseFailures,
     rendererCrashes: recoveries,
+    unsettled,
     contrastFindings: contrast,
     contrastGroupCount: groups.size,
     cells: perCell,
@@ -831,6 +944,10 @@ function surfaces() {
   console.log(`cells measured          ${measured} of ${list.length * combos.length}`);
   console.log(`renderer crashes        ${recoveries.length} (session rebuilt and the route re-driven)`);
   recoveries.forEach(r => console.log(`   ~ ${r}`));
+  /* A surface still changing at the settle ceiling was measured mid-flight, so its control count
+     is a reading of an unfinished page. Reported by name rather than absorbed. */
+  console.log(`unsettled at the ceiling ${unsettled.length}`);
+  unsettled.forEach(u => console.log(`   ~ ${u}`));
   console.log(`premise failures        ${premiseFailures.length}`);
   premiseFailures.forEach(f => console.log(`   ! ${f}`));
   console.log(`contrast findings       ${contrast.length} in ${groups.size} groups`);
