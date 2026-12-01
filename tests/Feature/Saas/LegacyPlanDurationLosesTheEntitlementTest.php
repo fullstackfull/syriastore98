@@ -15,7 +15,7 @@ use Tests\Feature\Security\PlanPaymentTestCase;
  * A PAID PLAN WHOSE `duration` IS A LEGACY WORD GRANTS NO EXPIRY, AND THE NEXT LOGIN TAKES IT AWAY.
  * =================================================================================================
  *
- * `GAP-410`. Measured 2026-12-01 while building `P01-D2`'s missing plan-side verification.
+ * `GAP-441`. Measured 2026-12-01 while building `P01-D2`'s missing plan-side verification.
  *
  * THE CHAIN, each link measured rather than reasoned:
  *
@@ -63,7 +63,7 @@ use Tests\Feature\Security\PlanPaymentTestCase;
  * **NOTHING IS FIXED HERE, AND THE REASON IS NOT EFFORT.** Every remedy is a business rule on a
  * money path: treat an unknown word as monthly (inventing a billing period), refuse the activation
  * (a merchant's payment succeeding and their plan not starting), or repair the row at login (which
- * `SubscriptionLifecycle` names as a separate question and declines). `J83`.
+ * `SubscriptionLifecycle` names as a separate question and declines). `J111`.
  *
  * **THESE CASES PIN WHAT IS, NOT WHAT SHOULD BE. INVERT THEM ON A RULING; DO NOT DELETE THEM.**
  */
@@ -159,7 +159,7 @@ class LegacyPlanDurationLosesTheEntitlementTest extends PlanPaymentTestCase
                     $expiry,
                     'Unlimited is expected to write NULL deliberately. If it now writes a date, '
                     . 'the callers\' `duration != \'Unlimited\'` guard may no longer be needed and '
-                    . 'GAP-410 should be re-read.'
+                    . 'GAP-441 should be re-read.'
                 );
             }
         }
@@ -188,8 +188,8 @@ class LegacyPlanDurationLosesTheEntitlementTest extends PlanPaymentTestCase
         $this->assertTrue(
             (bool) ($result['is_success'] ?? false),
             $duration . ': assignPlan() now REFUSES an unrecognised duration. That would be one of '
-            . 'the three remedies GAP-410 lists and it is the owner\'s to choose (`J83`) — if it '
-            . 'has been chosen, invert this case to assert the refusal and say so in GAP-410 '
+            . 'the three remedies GAP-441 lists and it is the owner\'s to choose (`J111`) — if it '
+            . 'has been chosen, invert this case to assert the refusal and say so in GAP-441 '
             . 'rather than deleting it. Check what the merchant\'s payment does in that case: a '
             . 'settled plan_orders row with no entitlement is a different defect.'
         );
@@ -197,7 +197,7 @@ class LegacyPlanDurationLosesTheEntitlementTest extends PlanPaymentTestCase
         $this->assertNull(
             DB::table('users')->where('id', $merchant->id)->value('plan_expire_date'),
             $duration . ': assignPlan() now writes an expiry for a duration outside '
-            . 'Plan::$arrDuration. That is the fix GAP-410 asks for — invert this case, and check '
+            . 'Plan::$arrDuration. That is the fix GAP-441 asks for — invert this case, and check '
             . 'PlanDurationEntitlementVocabularyTest, which should also have reddened if a branch '
             . 'was added.'
         );
@@ -241,7 +241,7 @@ class LegacyPlanDurationLosesTheEntitlementTest extends PlanPaymentTestCase
             SubscriptionLifecycle::recurringSubscriptionNeedsDowngrade($merchant),
             $duration . ': the login predicate no longer calls for a downgrade on this row. If '
             . 'SubscriptionLifecycle has been taught to leave an empty expiry alone — which is the '
-            . 'third remedy GAP-410 lists, and the one its own docblock calls "a separate '
+            . 'third remedy GAP-441 lists, and the one its own docblock calls "a separate '
             . 'question" — invert this case and record the ruling. Do not delete it: the pairing of '
             . '"no expiry written" with "login downgrades" is the whole defect, and either half '
             . 'alone is harmless.'

@@ -3097,7 +3097,9 @@ ranking rule is the one you approved.
 
 ---
 
-### J82 — `P01-D2`: does "replay of a gateway return" cover SUBSCRIPTION purchases, or only storefront orders?
+### J110 — `P01-D2`: does "replay of a gateway return" cover SUBSCRIPTION purchases, or only storefront orders?
+
+*(Renumbered 2026-12-01 from `J82`, which is the saas6 lane's integrations question. The money lane now owns the `J110`–`J119` block; the old id is kept visible because commit `9d0f73426` names this question as `J82`.)*
 
 **This is a scope question about one of your own acceptance criteria, and it decides whether `P01-D2` needs one
 re-assessment or two. Nothing is blocked by it; five live rails are blocked by `B1`, which is a different question
@@ -3116,7 +3118,7 @@ it has never been assessed against this criterion:
 - **64 methods write one.** 23 of them are protected by the fail-closed `plan_activation` map; the rest are not
   covered by that map, which is the only plan-side control the storefront census mentions.
 - **Five of them admit a replay**: one paid plan return, re-presented, writes a second `plan_orders` row and calls
-  `User::assignPlan()` again. The rails are Tap, CinetPay, Flutterwave, Khalti and Xendit (`GAP-409`; Tap alone was
+  `User::assignPlan()` again. The rails are Tap, CinetPay, Flutterwave, Khalti and Xendit (`GAP-440`; Tap alone was
   already on the register as `GAP-326`).
 
 So a `plan_orders` row **is** an order, a subscription activation **is** a charge, and the entitlement **does** move.
@@ -3128,7 +3130,7 @@ On the plain words, D2 covers it. On the Phase 01 record, D2 was only ever measu
   guarded, and closing them is on the Phase 01 path rather than the Phase 06 one. The remedy itself still waits on
   `B1`.
 - **D2 IS THE STOREFRONT ONLY.** Then `P01-D2` has one open question (the 16-site re-assessment it already names) and
-  the plan-side family is a Phase 06 SaaS matter under `GAP-409`, closed on its own schedule. **It would NOT mean the
+  the plan-side family is a Phase 06 SaaS matter under `GAP-440`, closed on its own schedule. **It would NOT mean the
   defect is acceptable** — only that it is not a Phase 01 acceptance blocker.
 
 **WHAT IS TRUE EITHER WAY, so that the answer is not read as larger than it is.** The five rails are a live money
@@ -3144,7 +3146,9 @@ acceptance set or Phase 06's.
 
 ---
 
-### J83 — `GAP-410`: a merchant pays for a legacy-duration plan, gets no expiry, and is downgraded at next login. Which remedy?
+### J111 — `GAP-441`: a merchant pays for a legacy-duration plan, gets no expiry, and is downgraded at next login. Which remedy?
+
+*(Renumbered 2026-12-01 from `J83`, which is the analytics lane's. Commit `9d0f73426` names it as `J83`.)*
 
 **A live money defect with three possible fixes, every one of which is a business rule. Engineering has measured it
 and pinned it and will not choose. Nothing is blocked while you decide; the exposure is bounded by how many live
@@ -3187,6 +3191,6 @@ blocking test suite so the problem cannot GROW: if anyone adds a fourth approved
 billing period) without teaching `assignPlan()` about it, a required test fails. Without that ratchet, that one-line
 change would have silently cost every merchant who bought the new plan their subscription.
 
-**Status: OPEN. Not blocking.** `GAP-410` carries the measurements; `tests/Unit/Saas/PlanDurationEntitlementVocabulary
+**Status: OPEN. Not blocking.** `GAP-441` carries the measurements; `tests/Unit/Saas/PlanDurationEntitlementVocabulary
 Test` and `tests/Feature/Saas/LegacyPlanDurationLosesTheEntitlementTest` carry the pins, and both say in their own
 failure messages to invert rather than delete once you have ruled.

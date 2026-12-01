@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mutation run for GAP-409's two instruments and GAP-410's two.
+"""Mutation run for GAP-440's two instruments and GAP-441's two.
 
 A census that cannot fail is a list somebody typed, and a refutation that cannot fail is a hope.
 Both of this slice's instruments make claims about source and about engine behaviour, so each claim
@@ -13,7 +13,7 @@ WHAT EACH MUTATION IS FOR, AND THE TWO THAT MATTER MOST:
      that. If nothing catches it, the refutation is worthless.
 
   2. A family rail acquires a replay guard.
-     The opposite direction. When GAP-409 is eventually fixed, the census must redden and NAME the
+     The opposite direction. When GAP-440 is eventually fixed, the census must redden and NAME the
      rail rather than quietly agreeing.
 
   3. Xendit starts clearing its session key (the MyFatoorah shape).
@@ -25,7 +25,7 @@ Run from the repository root. Every mutation is applied to a COPY, the test is r
 restored from the copy afterwards — never from git, so an unrelated working-tree change cannot be
 destroyed by this script.
 
-  python3 tests/Support/bin/mutate-gap409-plan-replay.py
+  python3 tests/Support/bin/mutate-gap440-plan-replay.py
 """
 
 import os
@@ -58,7 +58,7 @@ MUTATIONS = [
         DRIVE,
     ),
     (
-        'Tap acquires the replay guard (the GAP-409 fix landing)',
+        'Tap acquires the replay guard (the GAP-440 fix landing)',
         'app/Http/Controllers/TapPaymnetController.php',
         # Anchored on the LINE AFTER the minted id, because the mint itself appears twice in this
         # file -- once in the initiator and once in the return. The mutation run reported
@@ -96,16 +96,16 @@ MUTATIONS = [
         '    public function paymentConfig()',
         CENSUS,
     ),
-    # ---- GAP-410 ------------------------------------------------------------------------------
+    # ---- GAP-441 ------------------------------------------------------------------------------
     (
-        'GAP-410: a fourth approved duration lands with no assignPlan() branch (the silent one)',
+        'GAP-441: a fourth approved duration lands with no assignPlan() branch (the silent one)',
         'app/Models/Plan.php',
         "'Year' => 'Per Year',",
         "'Year' => 'Per Year',\n        'Week' => 'Per Week',",
         VOCAB,
     ),
     (
-        'GAP-410: assignPlan() learns a word that is NOT approved',
+        'GAP-441: assignPlan() learns a word that is NOT approved',
         'app/Models/User.php',
         "if($plan->duration == 'Month')",
         "if($plan->duration == 'Monthly') { $this->plan_expire_date = "
@@ -114,7 +114,7 @@ MUTATIONS = [
         VOCAB,
     ),
     (
-        'GAP-410: assignPlan() starts honouring a legacy word — the DRIVEN half must see it',
+        'GAP-441: assignPlan() starts honouring a legacy word — the DRIVEN half must see it',
         'app/Models/User.php',
         "if($plan->duration == 'Month')",
         "if($plan->duration == 'Monthly') { $this->plan_expire_date = "
@@ -123,7 +123,7 @@ MUTATIONS = [
         LEGACY,
     ),
     (
-        'GAP-410: the login predicate stops downgrading an empty expiry',
+        'GAP-441: the login predicate stops downgrading an empty expiry',
         'app/Support/Saas/SubscriptionLifecycle.php',
         'public static function recurringSubscriptionNeedsDowngrade(?User $user, ?CarbonImmutable $now = null): bool\n    {',
         'public static function recurringSubscriptionNeedsDowngrade(?User $user, ?CarbonImmutable $now = null): bool\n    {\n        if ($user instanceof User && (string) $user->plan_expire_date === \'\') { return false; }',
@@ -149,7 +149,7 @@ def run(test_path):
 
 def main():
     print('=' * 92)
-    print('GAP-409 and GAP-410 — MUTATION RUN')
+    print('GAP-440 and GAP-441 — MUTATION RUN')
     print('=' * 92)
 
     # The instruments must be GREEN on the shipped tree, or a "caught" below means nothing.

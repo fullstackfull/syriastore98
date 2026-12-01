@@ -1106,7 +1106,7 @@ run_one verify-report-chart-bodies-on-mysql \
 # `test_no_harness_is_invoked_more_than_once` so the next identical merge reddens instead of
 # doubling a run. See the invocation above, around the OGR block.
 
-# GAP-409. THE PREMISE OF A REFUTATION, WHICH IS WHY IT HAS TO RUN ON A REAL ENGINE.
+# GAP-440. THE PREMISE OF A REFUTATION, WHICH IS WHY IT HAS TO RUN ON A REAL ENGINE.
 #
 # `PlanReturnReplayCensusTest` puts `PowertranzPaymentController::planGetPowertranzStatus` OUTSIDE
 # the replayable plan-return family, and the whole reason is that it stores the provider's own
@@ -1120,7 +1120,7 @@ run_one verify-report-chart-bodies-on-mysql \
 # folds case under utf8mb4_unicode_ci -- the one result that could have gone the other way, since a
 # case-sensitive collation would let a replay evade the index by changing a letter -- and, as the
 # control, that two DIFFERENT identifiers both land. Its last section inserts the kind of value each
-# of GAP-409's five rails really writes, twice, and measures that both rows land: the engine does
+# of GAP-440's five rails really writes, twice, and measures that both rows land: the engine does
 # NOT save them, which is the finding rather than the refutation.
 #
 # Two things SQLite had hidden surfaced in writing it, both as red runs: `plan_orders.user_id` is a

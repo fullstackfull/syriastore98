@@ -25,6 +25,13 @@ use Tests\TestCase;
  *   > "The plan control is the fail-closed plan_activation map in config/payments.php, proven by
  *   > PlanPaymentFailClosedTest — not the gateway-return replay claim."
  *
+ * This is `LIMB-D2-PLAN` in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md`'s `P01-D2` row, and the
+ * exclusion is BY CONSTRUCTION rather than by oversight: `customerOrderSites()` is
+ * `array_filter(self::sites(), fn ($s) => $s['class'] === 'App\Models\Order')`, a class
+ * equality test, so no `PlanOrder` site can enter that population however the census is
+ * improved. `P01-D2`'s *every writer* criterion therefore needs a SECOND population, which is
+ * what this file is — making the first census stricter could never discharge it.
+ *
  * **That sentence is true of a MINORITY of the plan-order writing methods and silent about the rest.**
  * The figures are asserted by `test_the_fail_closed_map_is_the_control_for_a_minority_of_the_plan_
  * population()` and are deliberately NOT restated here: this sentence read "24 of the 64" for the
@@ -40,7 +47,7 @@ use Tests\TestCase;
  * `GAP-326` records one member of the unguarded family (`TapPaymnetController::planGetTapStatus`)
  * and states that its fix waits on owner question `B1` — whether `assignPlan()` should accumulate
  * expiry rather than reset it — because a refusal on that door touches `B1` before it touches the
- * defect. `GAP-409` widens that row from one rail to the **five** this census measures. Adopting the
+ * defect. `GAP-440` widens that row from one rail to the **five** this census measures. Adopting the
  * guards is three calls per rail and is **not** done here.
  *
  * **AND THE FIRST READING SAID SEVEN. THREE RAILS CAME OUT OF THE FAMILY WHEN THEY WERE MEASURED
@@ -171,13 +178,15 @@ class PlanReturnReplayCensusTest extends TestCase
      * **AND THE REFUTATION IS BOUNDED, WHICH IS STATED HERE RATHER THAN LEFT TO BE NOTICED.** What
      * is established is that THIS REPOSITORY'S migrations build an index that refuses the replay,
      * measured on MariaDB 10.11.14 by `verify-plan-return-replay-key-on-mysql.php` (11 checks, 0
-     * failures). It is NOT established that the LIVE `plan_orders` carries that index: the table
+     * failures) — this is `CAVEAT-440-PROD`, named in `GAP-440` so that a promotion citing the
+     * three refutations has to confront it rather than meet it as prose. It is NOT established
+     * that the LIVE `plan_orders` carries that index: the table
      * dates from 2023, CLAUDE.md's rule is that the migrations are not the schema, and GATE F's
      * promotion is a no-op against production by design. The sibling harness
      * `verify-plan-order-id-uniqueness-on-mysql.php` (GAP-231) already says exactly this, and it
      * is why its own caller uses `EXISTS` rather than a join. So if production's table lacks the
-     * unique key, Powertranz is in `GAP-409`'s family THERE and this bucket is a statement about
-     * this repository only. `GAP-409` carries that caveat.
+     * unique key, Powertranz is in `GAP-440`'s family THERE and this bucket is a statement about
+     * this repository only. `GAP-440` carries that caveat.
      */
     private const ENGINE_REFUSED = 'engine-refused/unique order_id';
 
@@ -498,14 +507,14 @@ class PlanReturnReplayCensusTest extends TestCase
     }
 
     /**
-     * THE FINDING, PINNED BY NAME. `GAP-409` (widening `GAP-326`).
+     * THE FINDING, PINNED BY NAME. `GAP-440` (widening `GAP-326`).
      *
      * This is deliberately an exact set rather than a count. When a rail is guarded, this case
-     * fails and names it, and the fix is to move its entry and amend `GAP-409` — not to edit the
+     * fails and names it, and the fix is to move its entry and amend `GAP-440` — not to edit the
      * expected list until it is green.
      */
     #[Test]
-    public function test_the_unguarded_replayable_family_is_exactly_the_five_rails_gap_409_names(): void
+    public function test_the_unguarded_replayable_family_is_exactly_the_five_rails_gap_440_names(): void
     {
         $this->assertSame(
             [
@@ -517,10 +526,10 @@ class PlanReturnReplayCensusTest extends TestCase
             ],
             $this->railsIn(self::REPLAYABLE_UNGUARDED),
             'The unguarded plan-return family has changed. `GAP-326` named ONE member (Tap); this '
-            . 'census read SEVEN on its first pass and `GAP-409` records FIVE, because driving '
+            . 'census read SEVEN on its first pass and `GAP-440` records FIVE, because driving '
             . 'Powertranz refuted it, Paynow\'s poll URL is single-use, and MyFatoorah clears its '
             . 'session key. If a rail has been guarded, move its entry with the symbol it calls '
-            . 'and amend GAP-409. If a rail has JOINED, that is a new live money defect and must '
+            . 'and amend GAP-440. If a rail has JOINED, that is a new live money defect and must '
             . 'be raised, not absorbed — and note that a rail can join WITHOUT ANY CODE BEING '
             . 'REMOVED, simply by changing what it writes to plan_orders.order_id.'
         );
@@ -597,7 +606,7 @@ class PlanReturnReplayCensusTest extends TestCase
             $this->assertTrue(
                 OrderWriteCensus::methodCalls($file, $method, $spelling),
                 $key . ' no longer writes the PROVIDER\'s identifier into the unique order_id '
-                . 'column, which is the only thing keeping it out of GAP-409\'s family. If this '
+                . 'column, which is the only thing keeping it out of GAP-440\'s family. If this '
                 . 'was a deliberate change, the rail now needs one of GuardsPlanActivation\'s '
                 . 'replay controls before it ships — and note it records `txn_id = \'\'`, so a '
                 . 'txn-keyed guard would have nothing to find until the reference is recorded too.'
@@ -625,7 +634,7 @@ class PlanReturnReplayCensusTest extends TestCase
             "\$table->string('order_id', 100)->unique()",
             (string) $migration,
             'plan_orders.order_id is no longer declared unique, so the ENGINE_REFUSED bucket has '
-            . 'no control behind it and every rail in it must be re-read as part of GAP-409\'s '
+            . 'no control behind it and every rail in it must be re-read as part of GAP-440\'s '
             . 'family.'
         );
     }
@@ -683,7 +692,7 @@ class PlanReturnReplayCensusTest extends TestCase
             [],
             $found,
             'A rail declared REPLAYABLE-UNGUARDED calls one of GuardsPlanActivation\'s controls. '
-            . 'Either it has been guarded — move it and amend GAP-409 — or the declaration was '
+            . 'Either it has been guarded — move it and amend GAP-440 — or the declaration was '
             . 'wrong.'
         );
 
@@ -714,7 +723,7 @@ class PlanReturnReplayCensusTest extends TestCase
                     $key . ': ' . $file . ' now mentions ' . $control . ' somewhere, which a '
                     . 'per-method read may not see — a private wrapper over it is how Paystack '
                     . 'reaches its own control. Re-read the rail: if it is guarded now, move its '
-                    . 'entry and name the symbol it calls, and amend GAP-409.'
+                    . 'entry and name the symbol it calls, and amend GAP-440.'
                 );
             }
         }
@@ -756,7 +765,7 @@ class PlanReturnReplayCensusTest extends TestCase
             'XenditPaymentController now clears its invoice session key. That is GOOD NEWS and it '
             . 'changes this rail\'s classification: a cleared key makes it single-use by '
             . 'construction, like MyFatoorah and Paynow, so move it to SINGLE_USE_SESSION and '
-            . 'amend GAP-409 — the family would then be FOUR. Check the clear is REACHABLE before '
+            . 'amend GAP-440 — the family would then be FOUR. Check the clear is REACHABLE before '
             . 'crediting it: Mollie had one and every branch above it returned, which '
             . 'PlanActivationReplayGuardTest records.'
         );

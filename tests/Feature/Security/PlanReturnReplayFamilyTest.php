@@ -12,7 +12,7 @@ use PHPUnit\Framework\Attributes\Test;
  * WHAT ACTUALLY STOPS A REPLAYED PLAN RETURN — DRIVEN, AND IT IS NOT THE GUARD TRAIT.
  * =================================================================================================
  *
- * `GAP-409` widens `GAP-326` from one rail to five. `GAP-326` is READ rather than driven, and says
+ * `GAP-440` widens `GAP-326` from one rail to five. `GAP-326` is READ rather than driven, and says
  * so: *"read from the code rather than driven, because the cURL cannot be reached from here."* That
  * is true of four of the five. It is **not** true of Powertranz, and this file is the reason that
  * matters more than it sounds.
@@ -44,7 +44,7 @@ use PHPUnit\Framework\Attributes\Test;
  * both directions, by the two cases below: the SAME `OrderIdentifier` twice gives **one** row, two
  * DIFFERENT identifiers give **two**. So the control is
  * `plan_orders.order_id`'s UNIQUE key — `$table->string('order_id', 100)->unique()` in
- * `2023_12_11_102124_create_plan_orders_table` — and Powertranz is outside `GAP-409`'s family
+ * `2023_12_11_102124_create_plan_orders_table` — and Powertranz is outside `GAP-440`'s family
  * because it stores the PROVIDER's identifier there, where five siblings mint their own with
  * `uniqid()` or `time()`.
  *
@@ -61,7 +61,7 @@ use PHPUnit\Framework\Attributes\Test;
  *     needs a second row for one provider order id would be told nothing useful. That is a
  *     usability residual in the SAFE direction and is recorded, not fixed.
  *
- * WHAT IS STILL A DEFECT AND IS NOT FIXED HERE. The five rails `GAP-409` names mint their own
+ * WHAT IS STILL A DEFECT AND IS NOT FIXED HERE. The five rails `GAP-440` names mint their own
  * `order_id`, so nothing refuses them. `GAP-326` records that adopting the guards is three calls
  * per rail and waits on owner question `B1` — whether `assignPlan()` should ACCUMULATE remaining
  * entitlement rather than reset it — because a refusal at those doors touches `B1` first. This lane
@@ -142,7 +142,7 @@ class PlanReturnReplayFamilyTest extends PlanPaymentTestCase
             1,
             (int) DB::table('plan_orders')->count(),
             'A REPLAYED POWERTRANZ RETURN NOW WRITES A SECOND PLAN ORDER. This rail was refuted as '
-            . 'a GAP-409 family member ONLY because it stores the provider\'s OrderIdentifier in '
+            . 'a GAP-440 family member ONLY because it stores the provider\'s OrderIdentifier in '
             . 'the unique plan_orders.order_id column. If that changed — for instance to a minted '
             . '`uniqid()`, matching its five siblings — the rail is now live and needs one of '
             . 'GuardsPlanActivation\'s replay controls. PlanReturnReplayCensusTest::'
@@ -200,7 +200,7 @@ class PlanReturnReplayFamilyTest extends PlanPaymentTestCase
      *
      * The duplicate-key exception is swallowed by the handler's own `catch` and answered as a
      * redirect, with no refusal that names a replay. Pinned because the difference matters when the
-     * guards in `GAP-409` are eventually adopted: an engine constraint that happens to refuse is
+     * guards in `GAP-440` are eventually adopted: an engine constraint that happens to refuse is
      * not the same as a control that refuses and SAYS WHY, and a reader who saw only the row count
      * would conclude this rail has idempotency in the sense `GuardsPlanActivation` means.
      */
@@ -294,7 +294,7 @@ class PlanReturnReplayFamilyTest extends PlanPaymentTestCase
             0,
             (int) DB::table('plan_orders')->count(),
             'a DECLINED Powertranz response activated a plan. If that is now true the finding is '
-            . 'much larger than GAP-409 — it is a free activation rather than a replay — and the '
+            . 'much larger than GAP-440 — it is a free activation rather than a replay — and the '
             . 'provider belongs on config/payments.php\'s fail-closed map immediately.'
         );
 

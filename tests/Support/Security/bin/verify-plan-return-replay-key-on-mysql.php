@@ -1,7 +1,7 @@
 <?php
 
 /**
- * `GAP-409` — THE ENGINE CONTROL A REFUTED PLAN RAIL DEPENDS ON, ON THE ENGINE THAT ENFORCES IT.
+ * `GAP-440` — THE ENGINE CONTROL A REFUTED PLAN RAIL DEPENDS ON, ON THE ENGINE THAT ENFORCES IT.
  * =================================================================================================
  *
  * WHY THIS IS A SCRIPT AND NOT A PHPUNIT TEST. The suite runs on SQLite `:memory:` (`phpunit.xml`)
@@ -16,7 +16,7 @@
  *
  * WHAT IT IS FOR. `PlanReturnReplayCensusTest` classifies
  * `PowertranzPaymentController::planGetPowertranzStatus` as `engine-refused/unique order_id`: it
- * is NOT in `GAP-409`'s replayable family, and the only reason is that it stores the provider's own
+ * is NOT in `GAP-440`'s replayable family, and the only reason is that it stores the provider's own
  * `OrderIdentifier` in `plan_orders.order_id`, which is declared
  * `$table->string('order_id', 100)->unique()`. A replay therefore collides on the unique key. That
  * is a REFUTATION of a money finding, so the premise it rests on has to be measured on a real
@@ -37,7 +37,7 @@
  *   6. that two DIFFERENT identifiers are both accepted, so the index refuses replays rather than
  *      second purchases — the control half, without which (3) is consistent with a table that
  *      accepts nothing;
- *   7. that the five rails in `GAP-409`'s family would NOT be refused, by inserting the kind of
+ *   7. that the five rails in `GAP-440`'s family would NOT be refused, by inserting the kind of
  *      value each of them really writes (`uniqid()`, `time()`, a caller-supplied field) twice and
  *      measuring that both rows land. This is the script's point: it proves the engine does not
  *      save them.
@@ -66,8 +66,8 @@
  * schema, and GATE F's promotion is a no-op against production by design."* So what is established
  * is that THIS REPOSITORY'S migrations build an index that refuses the replay on a real engine. If
  * the live `plan_orders` lacks it — the table dates from 2023 and nothing here can read the live
- * schema — then Powertranz is in `GAP-409`'s family in production and the refutation does not hold
- * there. That is stated in `GAP-409` rather than left for a reader to notice.
+ * schema — then Powertranz is in `GAP-440`'s family in production and the refutation does not hold
+ * there. That is stated in `GAP-440` rather than left for a reader to notice.
  *
  * NEVER POINT IT AT A DEVELOPMENT OR PRODUCTION SERVER. It issues CREATE DATABASE and DROP
  * DATABASE, and refuses a database name that contains neither 'replaykey' nor 'verify'.
@@ -150,7 +150,7 @@ config([
     'database.connections.replaykey_root' => ['database' => null, 'strict' => true] + $base,
 ]);
 
-echo "GAP-409 — plan_orders.order_id UNIQUENESS, AGAINST A REAL MySQL SERVER\n";
+echo "GAP-440 — plan_orders.order_id UNIQUENESS, AGAINST A REAL MySQL SERVER\n";
 echo str_repeat('=', 90) . "\n";
 
 try {
@@ -283,7 +283,7 @@ try {
         $uniqueOnOrderId !== [],
         'a UNIQUE index covers exactly order_id',
         'without it, PlanReturnReplayCensusTest\'s ENGINE_REFUSED bucket has nothing behind it and '
-        . 'Powertranz belongs in GAP-409\'s family'
+        . 'Powertranz belongs in GAP-440\'s family'
     );
 
     echo "\n3. A DUPLICATE order_id IS REFUSED (the control itself)\n";
@@ -376,7 +376,7 @@ try {
         'a case-variant of the same identifier is also refused',
         $cased['ok']
             ? 'ACCEPTED — the collation is case-sensitive, so the engine refusal Powertranz rests '
-            . 'on is evadable by changing case and the rail belongs back in GAP-409\'s family'
+            . 'on is evadable by changing case and the rail belongs back in GAP-440\'s family'
             : 'refused with code ' . var_export($cased['code'], true)
     );
 
@@ -390,7 +390,7 @@ try {
         . $other['message']
     );
 
-    echo "\n7. THE FIVE RAILS GAP-409 NAMES ARE NOT SAVED BY THIS INDEX\n";
+    echo "\n7. THE FIVE RAILS GAP-440 NAMES ARE NOT SAVED BY THIS INDEX\n";
     echo "    Each writes a value that differs per arrival, so the engine has nothing to object\n";
     echo "    to. Inserted twice each, the way the rail really writes it.\n";
 
@@ -419,7 +419,7 @@ try {
         check(
             $a['ok'] && $b['ok'],
             'both arrivals land for ' . $label,
-            'if these collide, the rail would be engine-refused after all and GAP-409\'s '
+            'if these collide, the rail would be engine-refused after all and GAP-440\'s '
             . 'membership must be re-read'
         );
     }

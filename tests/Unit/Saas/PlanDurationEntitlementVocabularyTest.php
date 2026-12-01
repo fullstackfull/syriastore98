@@ -7,7 +7,7 @@ use PHPUnit\Framework\TestCase;
 use Tests\Support\StripsSourceComments;
 
 /**
- * THE ENTITLEMENT WRITER AND THE APPROVED DURATION VOCABULARY MUST NOT DRIFT APART (`GAP-410`).
+ * THE ENTITLEMENT WRITER AND THE APPROVED DURATION VOCABULARY MUST NOT DRIFT APART (`GAP-441`).
  * =================================================================================================
  *
  * `User::assignPlan()` is the single funnel every plan activation goes through — `SAAS-003`,
@@ -141,7 +141,7 @@ final class PlanDurationEntitlementVocabularyTest extends TestCase
             . "tests/Feature/Saas/LegacyPlanDurationLosesTheEntitlementTest. Add the branch in the "
             . "same change as the word. A word branched on but NOT approved is the harmless "
             . "direction and still wants reading: it is probably a legacy value being special-cased, "
-            . "which GAP-410 says belongs in one place rather than two."
+            . "which GAP-441 says belongs in one place rather than two."
         );
     }
 
