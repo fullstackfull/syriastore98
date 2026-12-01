@@ -2,7 +2,7 @@
 """
 `P01-D2` / `GAP-009` — MUTATIONS FOR THE DURABLE GATEWAY-RETURN CLAIM.
 
-TWENTY-ONE one-change mutations, 19 CAUGHT and TWO DECLARED SURVIVORS, each applied alone, run, and
+TWENTY-FOUR one-change mutations, 22 CAUGHT and TWO DECLARED SURVIVORS, each applied alone, run, and
 reverted byte-for-byte by `tests/Support/bin/mutate.py` (which also restores mtime, because three
 earlier runs in this repository lied for want of that).
 
@@ -72,6 +72,24 @@ WHAT EACH GROUP ATTACKS.
          binds without consuming, so a second order in the same request inherits the first's
          capture. (M11) registers a binding for the UNPROTECTED outcomes too, where no row was
          written, so the observer binds a reference that does not exist.
+
+  `F9` -- THE LENGTH BOUND (23-24), and this one was MEASURED ON A REAL MARIADB rather than argued
+         (`tests/Support/Security/bin/verify-gateway-reference-length-on-mysql.php`, 9 checks, 0
+         failed on 10.11.14). `reference` is `varchar(191)` over a REQUEST-derived value. With
+         `strict => false` an over-length value TRUNCATES, so two distinct references collide and a
+         legitimate payment is refused as a replay; with `strict => true` -- which is production --
+         the insert RAISES with a SQLSTATE that is not 23000, so `claimState()` calls it a store
+         fault and FAILS OPEN, letting a shopper switch the durable claim off for their own return
+         by sending a long `cpm_trans_id`. (F9a) removes the bound. (F9b) makes it a TRUNCATION
+         instead of a digest, which fits the column and reintroduces the collision -- the plausible
+         wrong fix, and the one the lax connection already demonstrates.
+
+  `F5` -- THE HOLDER IS `scoped` (22). The review MEASURED that changing it to `singleton` left
+         both new files at 31 passed, so the one thing between this design and a cross-customer
+         financial record was a word in a provider no test read. A singleton survives between
+         requests in a worker that keeps the application alive, so one shopper's capture could be
+         bound to the NEXT shopper's order. `take()` being single-use does not cover it: an
+         unconsumed claim still leaks.
 
   `B2` -- EVERY IDENTITY IS CLAIMED (20-21), and this is the finding the third independent
          financial review called blocking. The first version keyed ONE row on a PREFERENCE (the
@@ -144,7 +162,8 @@ CACHE_LOOP_HEAD = """        foreach ($keys as $kind => $key) {
 
 STORE_FROM_STATE = "        $storeId = $state['store_id'] ?? null;"
 
-NONCE_PREFIX = "            $candidates[] = 'checkout:' . trim($nonce);"
+NONCE_PREFIX = ("            $candidates[] = $this->boundedDurableReference("
+                "'checkout:' . trim($nonce));")
 
 REPLAY_REFUSAL = """        if (\\App\\Services\\GatewayReference::isReplay($outcome)) {"""
 
@@ -195,7 +214,8 @@ MUTATIONS = [
     ),
     Mutation(
         "M5  the `checkout:` prefix is dropped, so our nonce looks like a gateway's reference",
-        TRAIT, NONCE_PREFIX, '            $candidates[] = trim($nonce);',
+        TRAIT, NONCE_PREFIX,
+        '            $candidates[] = $this->boundedDurableReference(trim($nonce));',
         BEHAVIOUR, 'test_the_stored_row_records_an_unverified_capture_and_says_whose_key_it_is',
     ),
 
@@ -314,6 +334,28 @@ MUTATIONS = [
         TRAIT, "        foreach ($identities['all'] as $reference) {",
         "        foreach (array_slice($identities['all'], -1) as $reference) {",
         BEHAVIOUR, 'test_a_fresh_checkout_replaying_an_old_payment_is_refused',
+    ),
+
+    # ---- `F5`: the holder's lifetime --------------------------------------------------------
+    Mutation(
+        'F5  the holder becomes a singleton, so a claim can outlive its request',
+        'app/Providers/AppServiceProvider.php',
+        '$this->app->scoped(\\App\\Support\\Commerce\\PendingGatewayClaim::class);',
+        '$this->app->singleton(\\App\\Support\\Commerce\\PendingGatewayClaim::class);',
+        BEHAVIOUR, 'test_the_pending_claim_holder_is_request_scoped_and_not_a_singleton',
+    ),
+
+    # ---- `F9`: the length bound ------------------------------------------------------------
+    Mutation(
+        'F9a the length bound is removed, so a request-derived reference reaches the column raw',
+        TRAIT, '        if (strlen($reference) <= 191) {', '        if (true) {',
+        BEHAVIOUR, 'test_an_over_length_gateway_reference_is_bounded_and_does_not_collide',
+    ),
+    Mutation(
+        'F9b the bound TRUNCATES instead of digesting (the plausible wrong fix)',
+        TRAIT, "        return 'sha1:' . sha1($reference);",
+        '        return substr($reference, 0, 191);',
+        BEHAVIOUR, 'test_an_over_length_gateway_reference_is_bounded_and_does_not_collide',
     ),
 ]
 

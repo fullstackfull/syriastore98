@@ -108,6 +108,188 @@ class GatewayReturnDurableClaimTest extends SecurityTestCase
         $this->assertTrue(GatewayReference::available());
     }
 
+    /**
+     * `F5` OF THE THIRD INDEPENDENT FINANCIAL REVIEW — THE HOLDER IS REGISTERED `scoped`, AND
+     * NOTHING PINNED IT.
+     *
+     * MEASURED by the review: changing `scoped` to `singleton` left both new files at **31
+     * passed**. So the one thing standing between this design and a cross-customer financial
+     * record was a word in a provider that no test read.
+     *
+     * WHY IT MATTERS HERE AND NOT FOR AN ORDINARY BINDING. A `singleton` survives between requests
+     * in a worker that keeps the application alive — Octane, a queue worker. `PendingGatewayClaim`
+     * carries a capture from `GuardsGatewayReturn` (which must claim BEFORE the order exists) to
+     * `OrderObserver::created()` (which can only bind AFTER). Shared between requests, one
+     * shopper's capture could be bound to the NEXT shopper's order: a cross-customer financial
+     * record, and worse than the replay the claim exists to refuse.
+     *
+     * `take()` IS SINGLE-USE ON TOP OF THAT, which is a second line of defence and not a
+     * substitute: it stops a second order in the same request inheriting the claim, but a
+     * singleton that has never been consumed still leaks into the next request.
+     *
+     * ASSERTED THROUGH THE CONTAINER, not by reading the provider's source. A source census would
+     * pass on `$this->app->scoped(...)` appearing anywhere in the file; what matters is the
+     * binding the container actually holds.
+     */
+    public function test_the_pending_claim_holder_is_request_scoped_and_not_a_singleton(): void
+    {
+        $abstract = \App\Support\Commerce\PendingGatewayClaim::class;
+
+        $this->assertTrue($this->app->bound($abstract),
+            'PREMISE: the holder is registered at all. Unbound, the container would hand out a '
+            . 'fresh instance per resolve and the claim would never reach the observer.');
+
+        /*
+         * `scoped` IS `singleton` PLUS MEMBERSHIP OF `scopedInstances`, which is how Laravel
+         * implements it -- so `isShared()` alone cannot tell them apart and asserting only that
+         * would pass for the dangerous one. The discriminator is the list.
+         */
+        $this->assertTrue($this->app->isShared($abstract),
+            'the holder must be SHARED within a request, or the claim taken in the trait is not '
+            . 'the one the observer reads and nothing is ever bound.');
+
+        /*
+         * BY REFLECTION, because `scopedInstances` is PROTECTED: `$this->app->scopedInstances`
+         * reads null from a test, so `?? []` made the first version of this assertion fail against
+         * a correctly-scoped binding. Measured -- the container really does list it.
+         */
+        $scoped = new \ReflectionProperty($this->app, 'scopedInstances');
+        $scoped->setAccessible(true);
+
+        $this->assertContains($abstract, (array) $scoped->getValue($this->app),
+            'THE HOLDER IS A `singleton` RATHER THAN `scoped`. It survives between requests in a '
+            . 'worker that keeps the application alive, so one shopper\'s capture can be bound to '
+            . 'the NEXT shopper\'s order -- a cross-customer financial record, and worse than the '
+            . 'replay this claim exists to refuse. `take()` being single-use does not cover it: an '
+            . 'unconsumed claim still leaks. Register it with `$this->app->scoped()`.');
+    }
+
+    /**
+     * `F9` OF THE THIRD INDEPENDENT FINANCIAL REVIEW — A REQUEST-DERIVED REFERENCE WITH NO LENGTH
+     * BOUND, IN A `varchar(191)` COLUMN.
+     * ============================================================================================
+     *
+     * `order_gateway_references.reference` is `varchar(191)` and the value comes from the
+     * REQUEST: `cpm_trans_id`, `payload.token`, `tap_id`. Nothing capped it. The review called
+     * this the worst shape in its report and chose not to execute it; the coordinator asked that
+     * it be executed, so it is.
+     *
+     * WHAT THE ENGINE DOES WITH AN OVER-LENGTH VALUE, AND IT DIFFERS BY CONNECTION:
+     *
+     *   - `mysql` (`strict => false`): it TRUNCATES. Two distinct references that share their
+     *     first 191 characters then collide on the unique key, and a LEGITIMATE payment is refused
+     *     as a replay.
+     *   - `mariadb` (`strict => true`, **and production is MariaDB**): the insert raises a
+     *     `QueryException` whose SQLSTATE is not `23000`, so `claimState()` classifies it as
+     *     `CLAIM_UNPROTECTED_STORE_FAULT` and **fails open**. A shopper could switch the durable
+     *     claim off for their own return by sending a long `cpm_trans_id`.
+     *
+     * THE CACHE CLAIM HAS NEITHER PROPERTY because it `sha1()`s its input — so, again, the backstop
+     * was weaker than the control it backs up, this time at the caller's choosing.
+     *
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     * THE FIX KEEPS THE REFERENCE READABLE, WHICH IS WHY IT IS NOT A HASH
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     *
+     * Hashing every reference would close this and destroy the operator's ability to reconcile a
+     * capture against the gateway's own dashboard — `StoreFinanceController` SHOWS this column. So
+     * a reference that fits is stored verbatim, and only one that does not is replaced by a
+     * `sha1:`-prefixed digest: deterministic, so a replay of the same long reference still
+     * collides correctly, and collision-resistant, so two different long references do not.
+     *
+     * BOUNDED IN BYTES, NOT CHARACTERS, deliberately. `varchar(191)` counts CHARACTERS under
+     * utf8mb4 while `strlen()` counts BYTES, and bytes are always ≥ characters — so a byte-length
+     * within the limit guarantees the value fits whatever the column's charset turns out to be.
+     * It may digest an exotic multi-byte reference that would have fitted; that costs readability
+     * for a value no gateway sends and never truncates or throws.
+     *
+     * WHAT THIS CASE CAN AND CANNOT SEE. SQLite does not enforce `varchar` lengths — type affinity,
+     * the same reason `P01-SEC-13` survived — so **neither the truncation nor the exception is
+     * reproducible here**. What is asserted is that the BOUND IS APPLIED and that two distinct
+     * over-length references stay distinct. The engine behaviour is measured on a real server by
+     * `tests/Support/Security/bin/verify-gateway-reference-length-on-mysql.php`, which states its
+     * own preconditions.
+     */
+    public function test_an_over_length_gateway_reference_is_bounded_and_does_not_collide(): void
+    {
+        [, $store] = $this->tenant();
+        $this->bindConfirmingKhalti();
+        $product = $this->productIn($store);
+
+        $path = '/' . $store->slug . '/get-payment-cinetPay';
+
+        /* Two references sharing their first 191 characters and differing after it -- the pair that
+           collides under truncation. 400 characters each. */
+        $shared = str_repeat('A', 240);
+        $first = $shared . str_repeat('B', 160);
+        $second = $shared . str_repeat('C', 160);
+
+        $this->assertSame(
+            substr($first, 0, 191),
+            substr($second, 0, 191),
+            'PREMISE: the two references are identical for the first 191 characters, or truncation '
+            . 'would not have collided them and this case measures nothing.'
+        );
+        $this->assertNotSame($first, $second, 'PREMISE: and they really are different references.');
+
+        $orders = [];
+
+        foreach ([$first, $second] as $i => $reference) {
+            $this->seedGuestCart($store, $product, $sid = 'cookie-' . uniqid());
+
+            /*
+             * A SEPARATE CHECKOUT EACH, which the first version of this case did not do -- it
+             * reused one `$state` and so one `checkout_nonce`, and the second delivery was
+             * correctly refused by the NONCE identity. That is `B2`'s fix working, not a
+             * truncation collision, and it would have made this case pass for the wrong reason in
+             * the other direction. Two distinct payments from two checkouts is the shape that
+             * isolates the reference.
+             */
+            $state = $this->checkoutState($store, 'cinetpay');
+            $state['checkout_nonce'] = 'nonce-' . uniqid() . '-long-ref-' . $i;
+
+            session()->forget('error');
+            $this->withCookie('cart', $sid)
+                ->withSession(['request_data' => $state, 'easebuzz_request_data' => $state])
+                ->post($path, ['responsecode' => 0, 'status' => 'success', 'cpm_trans_id' => $reference]);
+
+            $orders[$i] = $this->orderCount();
+        }
+
+        /* (1) EVERY stored reference fits the column. */
+        $stored = DB::table(GatewayReference::TABLE)->where('store_id', $store->id)->pluck('reference');
+
+        $this->assertNotEmpty($stored, 'PREMISE: references were recorded at all.');
+
+        foreach ($stored as $value) {
+            $this->assertLessThanOrEqual(191, strlen((string) $value),
+                'A REFERENCE LONGER THAN THE COLUMN REACHED THE INSERT. `reference` is '
+                . 'varchar(191) and this value is request-derived, so on `mysql` '
+                . '(strict => false) it TRUNCATES -- colliding two distinct references and '
+                . 'refusing a legitimate payment -- and on `mariadb` (strict => true, which is '
+                . 'production) it THROWS, which claimState() classifies as a store fault and '
+                . 'FAILS OPEN. A shopper can then switch the durable claim off for their own '
+                . 'return by sending a long cpm_trans_id. Measured length: '
+                . strlen((string) $value));
+        }
+
+        /* (2) and the two long references did NOT collide: both checkouts wrote their order. */
+        $this->assertGreaterThan($orders[0] - 1, $orders[0], 'PREMISE: the first checkout ran.');
+        $this->assertSame($orders[0] + 1, $orders[1],
+            'THE SECOND LONG REFERENCE WAS REFUSED AS A REPLAY OF THE FIRST. They differ only '
+            . 'after the 191st character, so a bound that TRUNCATES collides them and a legitimate '
+            . 'payment is lost. The bound must be collision-resistant, not a cut.');
+
+        $this->assertSame(
+            2,
+            DB::table(GatewayReference::TABLE)->where('store_id', $store->id)
+                ->where('reference', 'like', 'sha1:%')->count(),
+            'and each over-length reference is recorded as its own `sha1:`-prefixed digest, so an '
+            . 'operator reading the queue can see the value was digested rather than wonder why it '
+            . 'looks truncated.'
+        );
+    }
+
     /*
     |--------------------------------------------------------------------------
     | THE DEFECT

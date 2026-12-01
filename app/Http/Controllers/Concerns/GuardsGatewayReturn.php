@@ -519,13 +519,13 @@ trait GuardsGatewayReturn
         $reference = $this->gatewayTransactionReference($request, $gateway);
 
         if ($reference !== null) {
-            $candidates[] = $reference;
+            $candidates[] = $this->boundedDurableReference($reference);
         }
 
         $nonce = $state[self::CHECKOUT_NONCE_KEY] ?? null;
 
         if (is_string($nonce) && trim($nonce) !== '') {
-            $candidates[] = 'checkout:' . trim($nonce);
+            $candidates[] = $this->boundedDurableReference('checkout:' . trim($nonce));
         }
 
         return [
@@ -533,6 +533,60 @@ trait GuardsGatewayReturn
             'all' => array_values(array_unique($candidates)),
         ];
     }
+    /**
+     * `F9` — A REQUEST-DERIVED REFERENCE THAT CANNOT OVERFLOW `varchar(191)`.
+     *
+     * `order_gateway_references.reference` is `varchar(191)` and these values come from the
+     * REQUEST (`cpm_trans_id`, `payload.token`, `tap_id`). Unbounded, an over-length value behaves
+     * differently on each connection and both are bad:
+     *
+     *   - `mysql` (`strict => false`): it TRUNCATES, so two distinct references sharing their first
+     *     191 characters collide on the unique key and a LEGITIMATE payment is refused as a replay.
+     *   - `mariadb` (`strict => true`, **and production is MariaDB**): the insert raises a
+     *     `QueryException` whose SQLSTATE is not `23000`, which `GatewayReference::claimState()`
+     *     classifies as `CLAIM_UNPROTECTED_STORE_FAULT` and **fails open** -- so a shopper could
+     *     switch the durable claim off for their own return by sending a long reference.
+     *
+     * The cache claim has neither property because it `sha1()`s its input, so without this the
+     * durable layer was weaker than the control it backs up, at the CALLER's choosing.
+     *
+     * NOT A BLANKET HASH, AND THAT IS THE DESIGN DECISION. `StoreFinanceController` SHOWS this
+     * column to the merchant so they can reconcile a capture against the gateway's own dashboard;
+     * hashing every reference would close this hole and take that away. A reference that fits is
+     * therefore stored VERBATIM, and only one that does not is replaced by a `sha1:`-prefixed
+     * digest -- deterministic, so a replay of the same long reference still collides correctly, and
+     * collision-resistant, so two different long references do not. The prefix means an operator
+     * sees a digest rather than wondering why a value looks cut.
+     *
+     * BOUNDED IN BYTES, NOT CHARACTERS. `varchar(191)` counts CHARACTERS under utf8mb4 while
+     * `strlen()` counts BYTES, and bytes are always >= characters -- so a byte-length within the
+     * limit guarantees the value fits whatever the column's charset turns out to be. It may digest
+     * an exotic multi-byte reference that would have fitted, which costs readability for a value no
+     * gateway sends and never truncates or throws.
+     *
+     * WHAT IS NOT COVERED, stated rather than implied: `GatewayReference::claim()` itself is still
+     * unbounded for any other caller. Today every production caller is this trait, so the gateway
+     * return path is bounded; bounding the service would widen the change beyond this slice and is
+     * recorded as the next step.
+     */
+    private function boundedDurableReference(string $reference): string
+    {
+        /* 191 is the column, and this project's established ceiling for an indexed string. */
+        if (strlen($reference) <= 191) {
+            return $reference;
+        }
+
+        Log::warning('Gateway reference exceeded the column and was recorded as a digest.', [
+            'bytes' => strlen($reference),
+            'reason' => 'F9. reference is varchar(191) and this value is request-derived. '
+                . 'Truncating would collide two distinct references and refuse a legitimate '
+                . 'payment; throwing would be classified as a store fault and fail the claim '
+                . 'OPEN. A deterministic digest does neither.',
+        ]);
+
+        return 'sha1:' . sha1($reference);
+    }
+
     /**
      * What the SERVER believes this checkout was worth, for the review queue's row.
      *
