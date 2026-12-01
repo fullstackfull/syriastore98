@@ -78,11 +78,40 @@ use Illuminate\Support\Facades\DB;
  * `RefundPolicyEnforcementTest::test_the_shipping_flag_still_reaches_the_order_total` pins exactly
  * that ordering. So honouring a switched-off
  * `shiping_deduct` -- i.e. declining to zero `delivery_price` -- RAISES `orders.final_price` by
- * the delivery charge on every offline settlement where the merchant ticked the box, and
- * `final_price` is the figure `OrderEntitlementReversal::reverse()` then takes back off the
- * merchant's entitlement. That is a refund AMOUNT and a money-policy change, which is reserved to
- * the owner, so it is REPORTED and not implemented. `isTrendingChecked` itself is applied
- * unconditionally and that behaviour is unchanged by this class.
+ * the delivery charge on every offline settlement where the merchant ticked the box. That is a
+ * money-policy change reserved to the owner, so it is REPORTED and not implemented.
+ * `isTrendingChecked` itself is applied unconditionally and that behaviour is unchanged by this
+ * class.
+ *
+ * ═════════════════════════════════════════════════════════════════════════════════════════════
+ * WHICH FIGURE THAT ACTUALLY MOVES -- CORRECTED 2026-11-30 BY THE `wk/money` AUTHORIZATION
+ * REVIEW (its FIX 3), AND THE PREMISE IT REPLACES WAS FALSE.
+ * ═════════════════════════════════════════════════════════════════════════════════════════════
+ *
+ * This paragraph said `final_price` *"is the figure `OrderEntitlementReversal::reverse()` then
+ * takes back off the merchant's entitlement"*, and used that to classify the toggle as a refund
+ * AMOUNT decision. **It does not.** MEASURED by reading the file:
+ * `OrderEntitlementReversal::amountToReverse()` takes the `order_paid` **wallet transaction**
+ * amount (`store_wallet_transactions`, `reference_type = 'order'`, `type = 'order_paid'`,
+ * `status = 'completed'`, latest id) and falls back to
+ * `store_order_financials.paid_amount`. The ONLY occurrence of `final_price` anywhere in that
+ * file is a payload field in the `Log::critical` inside its `catch`. So the wallet debit is
+ * computed from what was COLLECTED, and this flag cannot move it.
+ *
+ * WHAT THE FLAG THEREFORE MOVES IS A REVENUE AND METRICS FIGURE, not a payout: `orders.final_price`
+ * is read as revenue by `GrossMerchandiseValue`, `PlatformAnalyticsFigures`,
+ * `Customer::total_spend()`, `ActivityLog::totalspend()`, `TopSellersByRevenue`, `CustomerDataTable`,
+ * `OrderDataTable`, `OrderExport`, `CodCollectionService` and `ReportController` -- the same readers
+ * `J39`-c found were being fed the tax of a fully refunded order.
+ *
+ * **THE DEFERRAL STANDS, ON THE CORRECTED PREMISE.** Changing what a client-supplied flag does to a
+ * recorded order total is still a money-policy change and still the owner's. But the direction is
+ * the BENIGN one -- no wallet debit and no customer payout depends on it -- and that is worth
+ * having written down correctly, because an owner deferral resting on a false premise is a decision
+ * nobody can take properly: read as stated, this looked like it could pay a merchant less than they
+ * were owed, which it cannot. Pinned by
+ * `RefundSettlementCarriesTheTaxTest::test_premise_the_entitlement_reversal_amount_does_not_come_from_the_order_total`,
+ * so the claim cannot go stale the way the one it replaces did.
  *
  * Pinned by `RefundPolicyEnforcementTest::test_the_shipping_deduction_toggle_is_read_by_no_php_in_the_application`,
  * which now asks the question over the whole of `app/` rather than over three files.

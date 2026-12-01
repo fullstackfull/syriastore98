@@ -210,6 +210,81 @@
                                 </tfoot>
                             </table>
                         </div>
+
+                        {{-- J39-a / owner decision 2026-11-30 (batch five).
+
+                             THE MERCHANT COULD NOT SEE WHAT THEY WERE PAYING OUT, AND THAT IS
+                             HALF OF WHY THE TAX RULING WAS NOT MET. Measured before this block:
+                             this file contained ZERO occurrences of `tax` (case-insensitive) and
+                             ZERO editable `refund_amount` inputs, and the figure the refund button
+                             posts is the TEXT of the cell above. So the only figure on the screen
+                             was the goods -- the shopper's own posted sub-total -- and the tax the
+                             platform now pays out appeared nowhere at all.
+
+                             EVERY FIGURE HERE IS SERVER-COMPUTED, by the same method that bounds
+                             the payout (`RefundIntegrityService::refundEntitlementLimit()`), so the
+                             screen cannot disagree with the settlement. Nothing here is posted
+                             anywhere: it is a disclosure, not an input, which is deliberate --
+                             making the tax client-supplied is exactly what the ruling forbids. --}}
+                        @if(! empty($refundEntitlement))
+                            <div class="mt-4" data-ss-refund-breakdown>
+                                <h6 class="mb-2">{{ __('Refund breakdown') }}</h6>
+                                {{-- `aria-describedby`, because the hint below is the TABLE's
+                                     description and the design system's own component docblock
+                                     forbids an orphan: "a hint nothing points at is decoration --
+                                     on screen for a sighted mouse user and absent from the
+                                     accessible description". --}}
+                                <table class="table ss-table mb-0" aria-describedby="refund_breakdown-help">
+                                    <tbody>
+                                        <tr>
+                                            <th scope="row" class="fw-normal">{{ __('Returned goods') }}</th>
+                                            <td class="text-end">{{ $refundEntitlement['goods'] }}</td>
+                                        </tr>
+                                        <tr>
+                                            <th scope="row" class="fw-normal">{{ __('Shipping charged') }}</th>
+                                            <td class="text-end">{{ $refundEntitlement['shipping'] }}</td>
+                                        </tr>
+                                        <tr>
+                                            <th scope="row" class="fw-normal">{{ __('Tax paid') }}</th>
+                                            <td class="text-end">{{ $refundEntitlement['tax'] }}</td>
+                                        </tr>
+                                        <tr>
+                                            <th scope="row">{{ __('Most that can be refunded') }}</th>
+                                            <td class="text-end"><b>{{ $refundEntitlement['limit'] }}</b></td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                                {{-- `F1` OF THE SECOND INDEPENDENT FINANCIAL REVIEW RESHAPED THIS
+                                     CHAIN, and the reason is worth keeping with it. The clamp and
+                                     the tax used to be ONE arm, keyed on `bounded_by_what_was_paid`
+                                     -- so a couponed order was told "the refund is limited to what
+                                     was paid and no tax is added", and the second half of that
+                                     sentence WAS the defect. They are two independent facts: a
+                                     couponed order is bounded AND carries its tax; an inclusive
+                                     order may be neither. So the chain below answers only the tax
+                                     question, and the bound is a second sentence after it. --}}
+                                <x-ss.field-help for="refund_breakdown">
+                                    @if($refundEntitlement['nothing_paid'])
+                                        {{ __('Nothing has been recorded as paid on this order, so no amount can be refunded against it yet.') }}
+                                    @elseif($refundEntitlement['no_recorded_amount'])
+                                        {{ __('This order records neither a total nor a payment amount, so no amount can be refunded against it yet. Record the order total first.') }}
+                                    @else
+                                        @if($refundEntitlement['tax_inside_the_lines'])
+                                            {{ __('The tax on this order is already inside the item prices, so returning the items gives it back and no tax is added on top.') }}
+                                        @elseif($refundEntitlement['tax_not_decomposable'])
+                                            {{ __('This order\'s goods, shipping and tax do not add up to the amount it records as charged, so no tax is added automatically.') }}
+                                        @elseif($refundEntitlement['includes_tax'])
+                                            {{ __('This is a full return, so the tax recorded on the order is added to the refund automatically.') }}
+                                        @else
+                                            {{ __('A refund cannot exceed this amount. The tax is added only when the whole order comes back.') }}
+                                        @endif
+                                        @if($refundEntitlement['bounded_by_what_was_paid'])
+                                            {{ __('The amount is also limited to what this order records as paid.') }}
+                                        @endif
+                                    @endif
+                                </x-ss.field-help>
+                            </div>
+                        @endif
                     </div>
                 </div>
             </div>

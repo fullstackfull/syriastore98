@@ -10,6 +10,66 @@
  * `orders.product_json`, plus `orders.delivery_price` when every line and every unit has come back.
  * The real service is called through its public API; nothing is reimplemented.
  *
+ * EXTENDED 2026-11-30 BY THE OWNER'S TAX RULING, verbatim: **"A full refund must include the
+ * applicable tax actually paid by the customer, in addition to the refundable goods and shipping
+ * amounts. Use the original recorded order amounts, not current tax settings. ... Never refund more
+ * than the eligible amount actually paid."** Two sections are added for it and NO existing check is
+ * deleted:
+ *
+ *   §H the tax arm itself -- `orders.tax_price` summed into the ceiling on a real `double`, with
+ *      cents, with a NULL, and with the non-numeric write this engine COERCES where SQLite does
+ *      not. That coercion is a finding: it makes the service's `recorded_tax_unreadable` branch
+ *      UNREACHABLE on this engine, so the branch is exercised only by the suite's SQLite.
+ *      **AND A SECOND, WORSE REASON WAS FOUND ON 2026-11-30 AND FIXED (`J39`-d):** that branch was
+ *      also dead for every LIVE caller on any engine, because `Order::$casts` casts `tax_price` to
+ *      float before `is_numeric()` ever sees it -- so the only shape reaching it was the engine's
+ *      own `stdClass`, which is what this script passes and what `RefundAmonut()` never passes.
+ *      The service now reads the RAW stored attribute for a persisted model. What stays true here
+ *      is the ENGINE statement: on MySQL the column holds a number however it is read.
+ *   §I the "never more than actually paid" bound -- inclusive-tax pricing (a GUEST order: the
+ *      signed-in cart adds the tax unconditionally, so only `Cart::cart_list_cookie()` produces
+ *      this shape), an un-prorated coupon, a total a prior return wrote down, and a total that is
+ *      absent altogether.
+ *
+ * EXTENDED AGAIN 2026-11-30 BY THE OWNER'S FOUR RULINGS OF THAT EVENING (batch five), after an
+ * independent financial review found that the tax ruling had moved the CEILING and nothing else --
+ * the screen posts 520.00, the settlement stored 520.00, and the tax did not come back. TWO MORE
+ * SECTIONS, and again NO existing check is deleted:
+ *
+ *   §J `J39`-b, the bound. It is now `store_order_financials.paid_amount` rather than
+ *      `orders.final_price`, and that column is `decimal(15,2)` in the measured production DDL
+ *      while the three components are `double` -- so the comparison this control makes is a
+ *      DECIMAL against a sum of DOUBLEs, which is new arithmetic and is measured here rather than
+ *      assumed. Five shapes: paid in full, part-paid, nothing paid, no ledger row at all, and a
+ *      row that states a payment but records no amount.
+ *   §L THE SECOND INDEPENDENT FINANCIAL REVIEW'S FINDINGS, 2026-11-30 -- `F1` (a coupon smaller
+ *      than the recorded tax lost `tax - coupon` on every full refund: the whole measured sweep is
+ *      driven here on real doubles), `F2` (the ledger row's `currency_code` left in the old
+ *      denomination by `StoreCurrencyConversionService`, compared across two `varchar` columns of
+ *      DIFFERENT widths), `F3` (a `paid`/`0.00` row beside a NULL, an EMPTY STRING and a zero
+ *      `final_price` -- three shapes this engine's `strict => false` coercion decides differently
+ *      from SQLite), `F4` (a line return followed by a COD collection the ledger never recorded)
+ *      `F10` (the cap's own comparison is still raw doubles; the REACHABILITY claim is measured
+ *      here off four column types in one sum, not just over SQLite) and `F11` (a `decimal(15,2)`
+ *      bound against a sum of three DOUBLEs). Each carries its own
+ *      CONTROL, because every one of the three blocking fixes could be satisfied by refusing more.
+ *      ONE EXISTING CHECK IN §I IS INVERTED BY `F3`, with its old figures quoted in place.
+ *
+ *   §K `J39`-a, the figure, and `J39`-d's cents comparison. `settlementAmount()` is driven with the
+ *      exact string the screen posts (`$520.00`, currency symbol and all) off real columns, and the
+ *      bound is driven with a triple whose float sum exceeds its own recorded total by 1.1e-13.
+ *
+ * AND THE FIXTURE CHANGED WITH THEM: every order here now carries a ledger row recording it as
+ * PAID IN FULL. Leaving that out would have made §B to §I print `ok` while silently exercising the
+ * historical no-row fallback -- a passing harness measuring the wrong branch, which is the failure
+ * this whole file exists to avoid.
+ *
+ * §B's whole-order figure moved from 520.00 to 540.00 with the ruling and §B's own note said the
+ * tax was "outside it"; that is inverted in place rather than removed. §C, §D and §E now write a
+ * ZERO tax deliberately, so that each keeps measuring the one thing it was written for (the
+ * double-plus-JSON sum, a NULL shipping column, and `strict => false` coercion) instead of
+ * measuring the tax arm by accident -- the tax forms of all three are in §H.
+ *
  * WHY A REAL ENGINE, since the arithmetic is PHP. Because EVERY INPUT TO IT COMES OUT OF A COLUMN,
  * and three of those columns behave differently here than they do under the suite's SQLite:
  *
@@ -134,6 +194,12 @@ try {
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
             store_id BIGINT UNSIGNED NULL,
             payment_type VARCHAR(191) NULL,
+            /* L: the ORDER own record of payment (F4) and of denomination (F2). string(3)
+               on orders against varchar(10) on the ledger is the production asymmetry, and L
+               asserts it rather than assuming the two columns agree about width. */
+            payment_status VARCHAR(191) NULL,
+            currency_code VARCHAR(3) NULL,
+            return_price DOUBLE NULL DEFAULT 0,
             product_json TEXT NULL,
             product_price DOUBLE NULL DEFAULT 0,
             delivery_price DOUBLE NULL DEFAULT 0,
@@ -157,6 +223,32 @@ try {
         ) ENGINE=InnoDB
     ');
 
+    /*
+     * THE LEDGER TABLE, with the production DDL for the two columns this reads.
+     *
+     * `paid_amount decimal(15,2) NOT NULL DEFAULT '0.00'` and `payment_status` are quoted from
+     * `App\Support\Database\GateFProductionSchema`, which carries `docs/GATE-F-VERIFIED-SCHEMA.md`
+     * §2 verbatim -- i.e. this is the measured production shape, not a guess. It matters here
+     * because the owner's `J39`-b bound is read off a DECIMAL while every other figure in the sum
+     * is a DOUBLE, and mixing the two is new arithmetic on a money path (§J).
+     */
+    DB::connection('fresh')->statement('
+        CREATE TABLE store_order_financials (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            store_id BIGINT UNSIGNED NULL,
+            order_id BIGINT UNSIGNED NULL,
+            /* L / F2: varchar(10) here, quoted from the same measured production DDL. */
+            currency_code VARCHAR(10) NULL,
+            customer_total DECIMAL(15,2) NOT NULL DEFAULT 0.00,
+            payment_status VARCHAR(191) NULL,
+            paid_amount DECIMAL(15,2) NOT NULL DEFAULT 0.00,
+            remaining_amount DECIMAL(15,2) NOT NULL DEFAULT 0.00,
+            created_at TIMESTAMP NULL,
+            updated_at TIMESTAMP NULL,
+            KEY order_id (order_id)
+        ) ENGINE=InnoDB
+    ');
+
     $service = new RefundIntegrityService();
 
     /**
@@ -164,8 +256,9 @@ try {
      *
      * @param  array<int, array<string, mixed>>|string $lines
      */
-    $orderWith = function ($lines, $delivery = 20.00, $final = 540.00, $tax = 20.00) {
+    $orderWith = function ($lines, $delivery = 20.00, $final = 540.00, $tax = 20.00, $ledger = 'paid_in_full') {
         DB::connection('fresh')->table('orders')->truncate();
+        DB::connection('fresh')->table('store_order_financials')->truncate();
         DB::connection('fresh')->table('orders')->insert([
             'store_id' => 1,
             'payment_type' => 'cod',
@@ -177,7 +270,30 @@ try {
             'final_price' => $final,
         ]);
 
-        return DB::connection('fresh')->table('orders')->orderBy('id')->first();
+        $order = DB::connection('fresh')->table('orders')->orderBy('id')->first();
+
+        /*
+         * THE LEDGER ROW IS PART OF THE FIXTURE SINCE `J39`-b, AND LEAVING IT OUT WOULD HAVE MADE
+         * EVERY SECTION BELOW MEASURE THE WRONG THING. With no row the service takes its
+         * HISTORICAL fallback -- the order's own total, which is what shipped before the ruling --
+         * so §B to §I would still have printed `ok` while exercising a branch none of them is
+         * about. Each order here is recorded as PAID IN FULL, which is the shape every one of
+         * those sections assumes; `$ledger` is how §J drives the others.
+         */
+        if ($ledger !== 'absent') {
+            DB::connection('fresh')->table('store_order_financials')->insert([
+                'store_id' => 1,
+                'order_id' => $order->id,
+                'customer_total' => $final === null ? 0 : $final,
+                'payment_status' => $ledger === 'nothing_paid' ? 'unpaid' : ($ledger === 'part_paid' ? 'partially_paid' : 'paid'),
+                'paid_amount' => $ledger === 'nothing_paid'
+                    ? 0.00
+                    : ($ledger === 'part_paid' ? 300.00 : ($ledger === 'paid_no_amount' ? 0.00 : ($final === null ? 0 : $final))),
+                'remaining_amount' => 0.00,
+            ]);
+        }
+
+        return $order;
     };
 
     $cent = static fn (float $a, float $b): bool => abs($a - $b) < 0.000001;
@@ -243,14 +359,15 @@ try {
     $wholeLimit = $service->refundEntitlementLimit($whole, 'j39');
 
     check(
-        'a whole-order return adds the shipping actually charged: 500.00 + 20.00 = 520.00',
-        $cent($wholeLimit['limit'], 520.00)
-            && $wholeLimit['basis'] === RefundIntegrityService::BASIS_GOODS_AND_SHIPPING,
+        'a whole-order return adds the shipping AND the recorded tax: 500.00 + 20.00 + 20.00 = 540.00',
+        $cent($wholeLimit['limit'], 540.00)
+            && $wholeLimit['basis'] === RefundIntegrityService::BASIS_GOODS_SHIPPING_AND_TAX,
         'limit=' . var_export($wholeLimit['limit'], true) . ' basis=' . $wholeLimit['basis']
     );
     printf(
-        "        AND THE TAX IS OUTSIDE IT, as the ruling's words allow: the order total is %s,\n"
-        . "        of which %s is tax_price. REPORTED on J39, not added.\n",
+        "        INVERTED ON THE OWNER'S TAX RULING OF 2026-11-30. This check asserted 520.00 and\n"
+        . "        printed \"AND THE TAX IS OUTSIDE IT, as the ruling's words allow\". The order\n"
+        . "        total is %s, of which %s is tax_price, and the tax is now INSIDE the ceiling.\n",
         number_format((float) $whole->final_price, 2),
         number_format((float) $whole->tax_price, 2)
     );
@@ -258,10 +375,15 @@ try {
     // ─────────────────────────── [C] exact cents on real doubles
     echo "\n[C] THE ARITHMETIC -- a JSON-decoded goods figure summed with a DOUBLE shipping column\n";
 
+    /* A ZERO TAX, DELIBERATELY. With this fixture's default 20.00 of tax the ceiling would be
+       2500020.56 against a recorded total of 2500000.56, so §I's never-more-than-paid bound would
+       clamp it back to 2500000.56 and this section would read "exact" while measuring the CLAMP
+       rather than the sum. The tax form of the same arithmetic is §H. */
     $awkward = $orderWith(
         [['product_id' => 501, 'qty' => 0, 'final_price' => 0.00, 'refunded_qty' => 1, 'refunded_value' => 2500000.49]],
         0.07,
-        2500000.56
+        2500000.56,
+        0.00
     );
 
     check(
@@ -278,6 +400,13 @@ try {
         'limit=' . var_export($awkwardLimit['limit'], true)
         . ' -- if this ever fails, the ceiling has acquired a precision caveat it does not have today'
     );
+    check(
+        'and it got there by SUMMING, not by being clamped to the order total',
+        $awkwardLimit['paid_ceiling_applied'] === false,
+        'paid_ceiling_applied=' . var_export($awkwardLimit['paid_ceiling_applied'], true)
+        . ' -- the §I bound would answer 2500000.56 too, so without this the check above could '
+        . 'pass while the sum was over'
+    );
     printf("        limit = %s (goods %s + shipping %s)\n",
         number_format($awkwardLimit['limit'], 2),
         number_format($awkwardLimit['goods'], 2),
@@ -290,7 +419,12 @@ try {
             ['product_id' => 501, 'qty' => 0, 'final_price' => 0.00, 'refunded_qty' => 1, 'refunded_value' => 0.10],
             ['product_id' => 502, 'qty' => 0, 'final_price' => 0.00, 'refunded_qty' => 1, 'refunded_value' => 0.20],
         ],
-        0.03
+        0.03,
+        540.00,
+        /* Zero tax, as everywhere in §C: with the fixture's default 20.00 this reads 20.33 and
+           stops being a measurement of the third-of-a-cent residual at all. MEASURED, which is
+           how it was found: this check FAILED at 20.33 on the first run of §H. */
+        0.00
     );
     $thirdsLimit = $service->refundEntitlementLimit($thirds, 'j39');
 
@@ -306,9 +440,13 @@ try {
     // ─────────────────────────── [D] a NULL shipping column
     echo "\n[D] A NULL SHIPPING COLUMN on a whole-order return -- goods only, never a NULL ceiling\n";
 
+    /* Zero tax for the reason §C gives: this section is about the SHIPPING column. §H has the
+       NULL-tax form. */
     $nullShip = $orderWith(
         [['product_id' => 501, 'qty' => 0, 'final_price' => 0.00, 'refunded_qty' => 1, 'refunded_value' => 300.00]],
-        null
+        null,
+        540.00,
+        0.00
     );
 
     check(
@@ -329,9 +467,13 @@ try {
     // ─────────────────────────── [E] strict => false coercion
     echo "\n[E] COERCION -- what this engine accepts into the shipping column that SQLite would not\n";
 
+    /* Zero tax, as in §C and §D: this section is about the SHIPPING column's coercion. The TAX
+       column's coercion -- which is a finding rather than a control -- is §H. */
     $sloppy = $orderWith(
         [['product_id' => 501, 'qty' => 0, 'final_price' => 0.00, 'refunded_qty' => 1, 'refunded_value' => 300.00]],
-        '20.00abc'
+        '20.00abc',
+        540.00,
+        0.00
     );
 
     check(
@@ -391,13 +533,856 @@ try {
         . "        narrowing it would make every legacy refund unpayable -- a money decision.\n"
         . "        THE SUITE CANNOT SEE THIS: SQLite has no column length limit, so the same\n"
         . "        fixture keeps its lines there and the ceiling is %s -- the 2,000 lines' own\n"
-        . "        20.00 of goods plus the 20.00 of shipping, every line having come back.\n"
+        . "        20.00 of goods, plus the 20.00 of shipping, plus the 20.00 of recorded tax the\n"
+        . "        owner's ruling of 2026-11-30 added, every line having come back.\n"
         . "        The order would need roughly %d lines. `order_refunds.product_refund_id` is a\n"
         . "        VARCHAR(255) and already overflows at three lines on this engine, which is\n"
         . "        recorded under P1-ORD-11, so such an order cannot reach a refund THROUGH THE\n"
         . "        STOREFRONT DOOR at all. The bound is stated; the exposure is not claimed.\n",
-        number_format(2000 * 0.01 + 20.00, 2),
+        number_format(2000 * 0.01 + 20.00 + 20.00, 2),
         (int) ceil(65535 / (strlen((string) $encoded) / 2000))
+    );
+
+    // ─────────────────────────── [H] THE TAX ARM
+    echo "\n[H] THE TAX ARM -- orders.tax_price summed into the ceiling on a real double\n";
+
+    check(
+        'orders.tax_price is a double and NULLABLE, which is what §H.3 and §H.4 turn on',
+        str_starts_with($cols['tax_price']['type'] ?? '', 'double')
+            && ($cols['tax_price']['null'] ?? '') === 'YES',
+        'type=' . ($cols['tax_price']['type'] ?? 'absent')
+        . ' nullable=' . ($cols['tax_price']['null'] ?? '?')
+    );
+
+    $taxed = $orderWith([
+        ['product_id' => 501, 'qty' => 0, 'final_price' => 0.00, 'refunded_qty' => 3, 'refunded_value' => 300.00],
+        ['product_id' => 502, 'qty' => 0, 'final_price' => 0.00, 'refunded_qty' => 2, 'refunded_value' => 200.00],
+    ], 20.00, 540.00, 20.00);
+    $taxedLimit = $service->refundEntitlementLimit($taxed, 'j39tax');
+
+    check(
+        'the recorded tax is taken from orders.tax_price and named as its source',
+        $cent($taxedLimit['tax'], 20.00)
+            && $taxedLimit['tax_source'] === RefundIntegrityService::TAX_SOURCE_RECORDED,
+        'tax=' . var_export($taxedLimit['tax'], true) . ' source=' . $taxedLimit['tax_source']
+    );
+    check(
+        'and the ceiling is 500.00 + 20.00 + 20.00 = 540.00 exactly, on three doubles',
+        $cent($taxedLimit['limit'], 540.00)
+            && $taxedLimit['basis'] === RefundIntegrityService::BASIS_GOODS_SHIPPING_AND_TAX,
+        'limit=' . var_export($taxedLimit['limit'], true) . ' basis=' . $taxedLimit['basis']
+    );
+
+    /* THE ROUNDING QUESTION, MEASURED RATHER THAN ASSUMED, on figures that are not round. */
+    $cents = $orderWith([
+        ['product_id' => 501, 'qty' => 0, 'final_price' => 0.00, 'refunded_qty' => 1, 'refunded_value' => 90.00],
+        ['product_id' => 502, 'qty' => 0, 'final_price' => 0.00, 'refunded_qty' => 1, 'refunded_value' => 40.07],
+    ], 7.35, 154.99, 17.57);
+    $centsLimit = $service->refundEntitlementLimit($cents, 'j39tax');
+
+    check(
+        '90.00 + 40.07 + 7.35 of shipping + 17.57 of tax is 154.99 to the cent',
+        $cent($centsLimit['limit'], 154.99),
+        'limit=' . var_export($centsLimit['limit'], true)
+        . ' (raw residual ' . var_export($centsLimit['limit'] - 154.99, true) . ')'
+    );
+    printf(
+        "        NO ROUNDING IS APPLIED ANYWHERE IN THE CEILING, and that is the engine's own\n"
+        . "        behaviour rather than a choice made here: `\$table->float()` emits a MySQL\n"
+        . "        DOUBLE, the residual against exact 154.99 is %s, and rounding a money\n"
+        . "        ceiling would MOVE a money figure. `orders.tax_price` is itself already\n"
+        . "        rounded at the WRITE when the store's `round_tax` option is on -- but ONLY on\n"
+        . "        the GUEST cart: `Cart::cart_list_cookie()` does `\$tax_price =\n"
+        . "        round(\$tax_price)` BEFORE the order is written, while\n"
+        . "        `Api\\ApiController::cart_list()` (the signed-in cart) has no `round_tax` arm at\n"
+        . "        all. Either way the ORIGINAL RECORDED AMOUNT is whatever that writer stored and\n"
+        . "        this read inherits it unrounded; nothing here rounds, because rounding a money\n"
+        . "        ceiling would MOVE a money figure.\n",
+        var_export($centsLimit['limit'] - 154.99, true)
+    );
+
+    $nullTax = $orderWith(
+        [['product_id' => 501, 'qty' => 0, 'final_price' => 0.00, 'refunded_qty' => 5, 'refunded_value' => 500.00]],
+        20.00,
+        520.00,
+        null
+    );
+
+    check(
+        'the engine really stored a NULL tax_price',
+        $nullTax->tax_price === null,
+        'stored=' . var_export($nullTax->tax_price, true)
+    );
+
+    $nullTaxLimit = $service->refundEntitlementLimit($nullTax, 'j39tax');
+
+    check(
+        'a NULL tax contributes 0.00, does not poison the sum, and says it was not recorded',
+        $cent($nullTaxLimit['limit'], 520.00)
+            && $cent($nullTaxLimit['tax'], 0.0)
+            && $nullTaxLimit['tax_source'] === RefundIntegrityService::TAX_WITHHELD_NOT_RECORDED
+            && $nullTaxLimit['basis'] === RefundIntegrityService::BASIS_GOODS_AND_SHIPPING,
+        'limit=' . var_export($nullTaxLimit['limit'], true)
+        . ' tax=' . var_export($nullTaxLimit['tax'], true)
+        . ' source=' . $nullTaxLimit['tax_source']
+    );
+
+    $partialTax = $orderWith([
+        ['product_id' => 501, 'qty' => 2, 'final_price' => 200.00, 'refunded_qty' => 1, 'refunded_value' => 100.00],
+        ['product_id' => 502, 'qty' => 2, 'final_price' => 200.00],
+    ], 20.00, 540.00, 20.00);
+    $partialTaxLimit = $service->refundEntitlementLimit($partialTax, 'j39tax');
+
+    check(
+        'A PARTIAL RETURN GETS NO TAX AND SAYS WHY -- partial-refund accounting preserved',
+        $cent($partialTaxLimit['limit'], 100.00)
+            && $cent($partialTaxLimit['tax'], 0.0)
+            && $partialTaxLimit['tax_source'] === RefundIntegrityService::TAX_WITHHELD_PARTIAL_RETURN
+            && $partialTaxLimit['basis'] === RefundIntegrityService::BASIS_GOODS,
+        'limit=' . var_export($partialTaxLimit['limit'], true)
+        . ' source=' . $partialTaxLimit['tax_source']
+    );
+
+    /* THE SECOND FINDING OF THIS SCRIPT. */
+    echo "\n[H.6] A FINDING -- this engine COERCES a non-numeric tax, so one branch is unreachable here\n";
+
+    $sloppyTax = $orderWith(
+        [['product_id' => 501, 'qty' => 0, 'final_price' => 0.00, 'refunded_qty' => 5, 'refunded_value' => 500.00]],
+        20.00,
+        540.00,
+        '17.50abc'
+    );
+
+    check(
+        'the engine ACCEPTED a non-numeric string into the tax double and kept its numeric prefix',
+        $sloppyTax->tax_price !== null && $cent((float) $sloppyTax->tax_price, 17.50),
+        'stored=' . var_export($sloppyTax->tax_price, true)
+    );
+
+    $sloppyTaxLimit = $service->refundEntitlementLimit($sloppyTax, 'j39tax');
+
+    check(
+        'so the ceiling GRANTS the coerced 17.50 here, where SQLite would withhold it',
+        $cent($sloppyTaxLimit['limit'], 537.50)
+            && $sloppyTaxLimit['tax_source'] === RefundIntegrityService::TAX_SOURCE_RECORDED,
+        'limit=' . var_export($sloppyTaxLimit['limit'], true)
+        . ' source=' . $sloppyTaxLimit['tax_source']
+    );
+
+    $wordTax = $orderWith(
+        [['product_id' => 501, 'qty' => 0, 'final_price' => 0.00, 'refunded_qty' => 5, 'refunded_value' => 500.00]],
+        20.00,
+        540.00,
+        'twenty'
+    );
+    $wordTaxLimit = $service->refundEntitlementLimit($wordTax, 'j39tax');
+
+    check(
+        'and a wholly non-numeric tax reads back as 0.00 on this engine, not as text',
+        $wordTax->tax_price !== null && $cent((float) $wordTax->tax_price, 0.0),
+        'stored=' . var_export($wordTax->tax_price, true)
+    );
+    check(
+        'so it is reported as NOT RECORDED here rather than as UNREADABLE',
+        $wordTaxLimit['tax_source'] === RefundIntegrityService::TAX_WITHHELD_NOT_RECORDED
+            && $cent($wordTaxLimit['limit'], 520.00),
+        'source=' . $wordTaxLimit['tax_source'] . ' limit=' . var_export($wordTaxLimit['limit'], true)
+    );
+    printf(
+        "        THE FINDING, REPORTED NOT FIXED: under production's `strict => false` this engine\n"
+        . "        coerces at the WRITE, so `RefundIntegrityService::TAX_WITHHELD_UNREADABLE` is\n"
+        . "        UNREACHABLE on MySQL/MariaDB -- an unreadable recorded tax arrives as a number\n"
+        . "        (17.50 above) or as 0.00 ('twenty' above) and the service cannot know it was\n"
+        . "        ever anything else. The branch is not dead code: SQLite's type affinity STORES\n"
+        . "        the text, which is the shape the suite drives\n"
+        . "        (RefundTaxEntitlementTest::test_an_unreadable_recorded_tax_is_withheld_rather_than_guessed).\n"
+        . "        BOTH DIRECTIONS ARE THE CONSERVATIVE ONE -- 0.00 withholds and 17.50 is the\n"
+        . "        figure the column actually holds -- so nothing is refunded that the order does\n"
+        . "        not record. Narrowing it would need a decision about what a sloppily written\n"
+        . "        tax column MEANS, which is a money decision and not engineering's.\n"
+    );
+
+    // ─────────────────────────── [I] NEVER MORE THAN ACTUALLY PAID
+    echo "\n[I] THE BOUND -- \"never refund more than the eligible amount actually paid\"\n";
+
+    /* INCLUSIVE PRICING, GUEST ORDERS: `Cart::cart_list_cookie()` records the tax and does NOT add
+       it to the charge (`$final_total = ... + ($is_inclusive_tax ? 0 : $tax_price)`).
+       `Api\ApiController::cart_list()`, the signed-in cart, adds it unconditionally -- both were
+       read, and the disagreement is pre-existing. This fixture is the guest shape. */
+    $inclusive = $orderWith(
+        [['product_id' => 501, 'qty' => 0, 'final_price' => 0.00, 'refunded_qty' => 5, 'refunded_value' => 500.00]],
+        20.00,
+        520.00,
+        20.00
+    );
+    $inclusiveLimit = $service->refundEntitlementLimit($inclusive, 'j39tax');
+
+    check(
+        'an INCLUSIVE-tax order cannot have its tax refunded twice: the ceiling is the 520.00 charged',
+        $cent($inclusiveLimit['limit'], 520.00)
+            && $inclusiveLimit['basis'] === RefundIntegrityService::BASIS_AMOUNT_PAID
+            && $inclusiveLimit['paid_ceiling_applied'] === true,
+        'limit=' . var_export($inclusiveLimit['limit'], true) . ' basis=' . $inclusiveLimit['basis']
+    );
+    check(
+        'and the components are still reported as COMPUTED, so the clamp is visible as a clamp',
+        $cent($inclusiveLimit['goods'], 500.00)
+            && $cent($inclusiveLimit['shipping'], 20.00)
+            && $cent($inclusiveLimit['tax'], 20.00),
+        'goods=' . var_export($inclusiveLimit['goods'], true)
+        . ' shipping=' . var_export($inclusiveLimit['shipping'], true)
+        . ' tax=' . var_export($inclusiveLimit['tax'], true)
+    );
+
+    /* AN UN-PRORATED COUPON: the lines are stored pre-coupon, final_price is post-coupon.
+       THE LEDGER ROW IS WRITTEN HERE TOO, AND THE FIRST RUN OF §J PROVED WHY. This case builds its
+       order itself rather than through `$orderWith`, so it did not truncate
+       `store_order_financials` -- and `truncate` RESETS AUTO_INCREMENT, so the new order took the
+       previous section's id and matched the previous section's ledger row. The bound then came off
+       a 520.00 that belongs to a different fixture and this check FAILED with limit=520.00 against
+       an expected 490.00. A stale fixture row reading as a wrong answer is the good outcome; the
+       bad one is a stale row reading as the RIGHT answer, which is why the two truncations are
+       together. */
+    DB::connection('fresh')->table('orders')->truncate();
+    DB::connection('fresh')->table('store_order_financials')->truncate();
+    DB::connection('fresh')->table('orders')->insert([
+        'store_id' => 1, 'payment_type' => 'cod',
+        'product_json' => json_encode([
+            ['product_id' => 501, 'qty' => 0, 'final_price' => 0.00, 'refunded_qty' => 5, 'refunded_value' => 500.00],
+        ]),
+        'product_price' => 500.00, 'delivery_price' => 20.00, 'tax_price' => 20.00,
+        'coupon_price' => 50.00, 'final_price' => 490.00,
+    ]);
+    $couponed = DB::connection('fresh')->table('orders')->orderBy('id')->first();
+    DB::connection('fresh')->table('store_order_financials')->insert([
+        'store_id' => 1, 'order_id' => $couponed->id, 'customer_total' => 490.00,
+        'payment_status' => 'paid', 'paid_amount' => 490.00, 'remaining_amount' => 0.00,
+    ]);
+    $couponedLimit = $service->refundEntitlementLimit($couponed, 'j39tax');
+
+    check(
+        'a 50.00 coupon bounds the 540.00 of components at the 490.00 actually charged',
+        $cent($couponedLimit['limit'], 490.00)
+            && $couponedLimit['basis'] === RefundIntegrityService::BASIS_AMOUNT_PAID,
+        'limit=' . var_export($couponedLimit['limit'], true) . ' basis=' . $couponedLimit['basis']
+    );
+
+    /*
+     * A TOTAL A PRIOR RETURN WROTE DOWN -- INVERTED BY `J39`-b, NOT DELETED, and the FIXTURE is
+     * what changed rather than only the expectation.
+     *
+     * WHAT THIS PINNED: *"a final_price a prior return wrote down to 240.00 is the bound, not the
+     * 540.00 of components"* -- limit 240.00, basis `amount_actually_paid`. It built the order AT
+     * 240.00, which quietly measured "an order that was only ever worth 240" rather than the shape
+     * the sentence described.
+     *
+     * THE REAL SHAPE, built here: an order the customer PAID 540.00 for, whose `final_price` a
+     * later `product_return()` wrote down to 240.00 -- the ledger keeps the 540.00, because no
+     * refund path writes `paid_amount` and `product_return()` cannot reach it. Under `J39`-b the
+     * bound is therefore 540.00 and the write-down no longer lowers the ceiling, which is right:
+     * that method credits STOCK and moves no money, so the customer is still owed what they paid.
+     */
+    $writtenDown = $orderWith(
+        [['product_id' => 501, 'qty' => 0, 'final_price' => 0.00, 'refunded_qty' => 5, 'refunded_value' => 500.00]],
+        20.00,
+        540.00,
+        20.00
+    );
+    DB::connection('fresh')->table('orders')
+        ->where('id', $writtenDown->id)
+        ->update(['final_price' => 240.00]);
+    $writtenDown = DB::connection('fresh')->table('orders')->where('id', $writtenDown->id)->first();
+
+    check(
+        'the engine holds the written-down total AND the untouched 540.00 in the ledger',
+        $cent((float) $writtenDown->final_price, 240.00)
+            && $cent((float) DB::connection('fresh')->table('store_order_financials')
+                ->where('order_id', $writtenDown->id)->value('paid_amount'), 540.00),
+        'final_price=' . var_export($writtenDown->final_price, true)
+    );
+
+    $writtenDownLimit = $service->refundEntitlementLimit($writtenDown, 'j39tax');
+
+    check(
+        'and the bound is the 540.00 PAID, not the 240.00 the return wrote down (J39-b inverted this)',
+        $cent($writtenDownLimit['limit'], 540.00)
+            && $writtenDownLimit['basis'] === RefundIntegrityService::BASIS_GOODS_SHIPPING_AND_TAX
+            && $writtenDownLimit['bound'] === RefundIntegrityService::BOUND_PAID_AMOUNT
+            && $writtenDownLimit['paid_ceiling_applied'] === false,
+        'limit=' . var_export($writtenDownLimit['limit'], true)
+        . ' basis=' . $writtenDownLimit['basis'] . ' bound=' . $writtenDownLimit['bound']
+    );
+
+    /* NO RECORDED TOTAL -- GAP-294's shape. */
+    $noTotal = $orderWith(
+        [['product_id' => 501, 'qty' => 0, 'final_price' => 0.00, 'refunded_qty' => 5, 'refunded_value' => 500.00]],
+        20.00,
+        null,
+        20.00
+    );
+
+    check(
+        'the engine really stored a NULL final_price (GAP-294 measured that orders carry one)',
+        $noTotal->final_price === null,
+        'stored=' . var_export($noTotal->final_price, true)
+    );
+
+    $noTotalLimit = $service->refundEntitlementLimit($noTotal, 'j39tax');
+
+    /*
+     * INVERTED BY `F3` OF THE SECOND INDEPENDENT FINANCIAL REVIEW, 2026-11-30, NOT DELETED, AND ITS
+     * OLD FIGURES ARE QUOTED HERE SO THE TWO READINGS STAY COMPARABLE.
+     *
+     * THIS CHECK USED TO ASSERT: `limit = 520.00`, `tax = 0.00`,
+     * `tax_source = no_recorded_total_to_bound_it`, `paid_ceiling_applied = false` -- i.e. the tax
+     * was withheld and the goods-and-shipping ceiling stood. Its own note gave the argument:
+     * *"clamping to 0.00 here would make such a refund unpayable, which is the direction the
+     * null-permissive fallback exists to avoid."*
+     *
+     * WHAT THE REVIEW MEASURED, AND WHY THAT ARGUMENT DOES NOT HOLD FOR THIS FIXTURE. The ledger
+     * row `$orderWith` writes for a NULL total is `payment_status = 'paid'` with
+     * `paid_amount = 0.00` -- GAP-294's shape, written by `createForOrder()` itself. So the platform
+     * holds NO figure of any kind: not a payment amount, and not an order total. The bound had
+     * nothing to be checked against and `boundedByWhatWasPaid()`'s `$bound > 0` guard applied
+     * NOTHING, so the goods ceiling stood UNBOUNDED -- 520.00 here, and 9,020.00 with larger lines,
+     * against a ledger recording nothing collected. "Never refund more than the eligible amount
+     * actually paid" was therefore unenforced for exactly the population the bound was written for.
+     *
+     * AND REFUSING IS NOT THE NULL-PERMISSIVE DIRECTION BEING ABANDONED. Before `J39` existed,
+     * `RefundAmonut()` passed `$order->final_price` as the ceiling, so this order was ALREADY
+     * refused; `J39`'s goods-based ceiling is what made it payable. The null-permissive fallback
+     * protects an order whose LINES record nothing and whose TOTAL is real -- that case still
+     * answers the order total (§J, "no ledger row") -- and an order with a positive `paid_amount`
+     * and a NULL total is still refundable up to what was paid. The refusal applies only where
+     * there is no figure anywhere, and the merchant's remedy is to record the order's total, which
+     * the door's sentence names.
+     */
+    check(
+        'with no recorded amount ANYWHERE the ceiling is nil, and names the missing total (F3)',
+        $cent($noTotalLimit['limit'], 0.00)
+            && $cent($noTotalLimit['tax'], 0.0)
+            && $noTotalLimit['tax_source'] === RefundIntegrityService::TAX_WITHHELD_NO_RECORDED_TOTAL
+            && $noTotalLimit['basis'] === RefundIntegrityService::BASIS_NO_RECORDED_AMOUNT,
+        'limit=' . var_export($noTotalLimit['limit'], true)
+        . ' basis=' . $noTotalLimit['basis']
+        . ' source=' . $noTotalLimit['tax_source']
+        . ' -- this check asserted 520.00 until F3: the ledger records a payment and no amount, the '
+        . 'order records no total, and an unbounded ceiling is not bounded'
+    );
+    printf(
+        "        THE BOUND RECORDED RATHER THAN FIXED: `Order::product_return()` could drive\n"
+        . "        orders.final_price UP by a flat coupon's amount (GAP-261 / P4-F082), and for\n"
+        . "        such a row this clamp admits that inflation.\n"
+        . "        NARROWED BY J39-b (owner, 2026-11-30): the bound is now paid_amount wherever\n"
+        . "        a ledger row exists, and product_return() cannot reach that column, so the\n"
+        . "        inflation survives only for the historical no-row population (§J).\n"
+        . "        customer_total is still not read: paid_amount is the figure the ruling names,\n"
+        . "        and the other query-free candidate -- product_price + delivery + tax - coupon\n"
+        . "        -- would have clamped §C's legitimate 2500000.56 ceiling down to 520.07 off a\n"
+        . "        stale product_price, i.e. refused a real refund.\n"
+    );
+
+    // ─────────────────────────── [J] the paid bound, on a real DECIMAL(15,2)
+    echo "\n[J] J39-b -- THE BOUND IS WHAT WAS ACTUALLY PAID, read off a real DECIMAL(15,2)\n";
+
+    $financialCols = [];
+    foreach (DB::connection('fresh')->select('SHOW COLUMNS FROM store_order_financials') as $c) {
+        $financialCols[$c->Field] = ['type' => strtolower($c->Type), 'null' => $c->Null];
+    }
+
+    check(
+        'store_order_financials.paid_amount is decimal(15,2) NOT NULL, the measured production shape',
+        ($financialCols['paid_amount']['type'] ?? '') === 'decimal(15,2)'
+            && ($financialCols['paid_amount']['null'] ?? '') === 'NO',
+        'type=' . ($financialCols['paid_amount']['type'] ?? 'absent')
+        . ' nullable=' . ($financialCols['paid_amount']['null'] ?? '?')
+        . ' -- the ceiling adds three DOUBLEs and compares the sum against this DECIMAL, which is '
+        . 'the arithmetic SQLite cannot show'
+    );
+
+    $wholeLines = [
+        ['product_id' => 501, 'qty' => 0, 'final_price' => 0.00, 'refunded_qty' => 3, 'refunded_value' => 300.00],
+        ['product_id' => 502, 'qty' => 0, 'final_price' => 0.00, 'refunded_qty' => 2, 'refunded_value' => 200.00],
+    ];
+
+    $paidInFull = $service->refundEntitlementLimit($orderWith($wholeLines), 'j39paid');
+
+    check(
+        'paid in full: the ceiling is the three components and the bound names paid_amount',
+        $cent($paidInFull['limit'], 540.00)
+            && $paidInFull['bound'] === RefundIntegrityService::BOUND_PAID_AMOUNT
+            && $cent($paidInFull['bound_amount'], 540.00)
+            && $paidInFull['paid_ceiling_applied'] === false,
+        'limit=' . var_export($paidInFull['limit'], true)
+        . ' bound=' . $paidInFull['bound']
+        . ' bound_amount=' . var_export($paidInFull['bound_amount'], true)
+    );
+
+    $partPaid = $service->refundEntitlementLimit($orderWith($wholeLines, 20.00, 540.00, 20.00, 'part_paid'), 'j39paid');
+
+    check(
+        'part-paid: 540.00 of entitlement is clamped to the 300.00 that actually arrived',
+        $cent($partPaid['limit'], 300.00)
+            && $partPaid['basis'] === RefundIntegrityService::BASIS_AMOUNT_PAID
+            && $partPaid['paid_ceiling_applied'] === true,
+        'limit=' . var_export($partPaid['limit'], true) . ' basis=' . $partPaid['basis']
+        . ' -- "never refund more than the eligible amount actually paid"'
+    );
+
+    $nothingPaid = $service->refundEntitlementLimit($orderWith($wholeLines, 20.00, 540.00, 20.00, 'nothing_paid'), 'j39paid');
+
+    check(
+        'nothing paid: NOTHING is refundable, and the basis says why rather than blaming the goods',
+        $cent($nothingPaid['limit'], 0.00)
+            && $nothingPaid['basis'] === RefundIntegrityService::BASIS_NOTHING_PAID
+            && $nothingPaid['bound'] === RefundIntegrityService::BOUND_NOTHING_PAID,
+        'limit=' . var_export($nothingPaid['limit'], true) . ' basis=' . $nothingPaid['basis']
+        . ' -- THE MEASURED GAP: a delivered, Unpaid, cod order admitted its whole 540.00 total'
+    );
+
+    $noRow = $service->refundEntitlementLimit($orderWith($wholeLines, 20.00, 540.00, 20.00, 'absent'), 'j39paid');
+
+    check(
+        'no ledger row: the HISTORICAL fallback keeps the bound that shipped before the ruling',
+        $cent($noRow['limit'], 540.00)
+            && $noRow['bound'] === RefundIntegrityService::BOUND_ORDER_TOTAL,
+        'limit=' . var_export($noRow['limit'], true) . ' bound=' . $noRow['bound']
+        . ' -- the table backfills nothing and its writer swallows its own failure, so refusing '
+        . 'this would refuse a legitimate refund on an order older than the table'
+    );
+
+    $silent = $service->refundEntitlementLimit($orderWith($wholeLines, 20.00, 540.00, 20.00, 'paid_no_amount'), 'j39paid');
+
+    check(
+        'ledger states paid but records no amount: a RECORDING gap, not a nil, so the order total stands in',
+        $cent($silent['limit'], 540.00)
+            && $silent['bound'] === RefundIntegrityService::BOUND_ORDER_TOTAL_SILENT,
+        'limit=' . var_export($silent['limit'], true) . ' bound=' . $silent['bound']
+        . ' -- GAP-294: an order created Paid with no recorded total gets paid_amount 0 beside '
+        . 'payment_status paid, and must not have its refund refused for its writer\'s gap'
+    );
+
+    // ─────────────────────────── [K] the figure, and the cents comparison
+    echo "\n[K] J39-a and J39-d -- the FIGURE carries the tax, and the bound is compared in cents\n";
+
+    $settle = $service->settlementAmount('$520.00', $paidInFull, 'j39a');
+
+    check(
+        'the figure the SCREEN posts -- the text of a rendered cell -- settles at 540.00',
+        $cent($settle['amount'], 540.00)
+            && $cent($settle['tax_added'], 20.00)
+            && $settle['capped'] === false,
+        'amount=' . var_export($settle['amount'], true)
+        . ' tax_added=' . var_export($settle['tax_added'], true)
+        . ' capped=' . var_export($settle['capped'], true)
+        . ' -- the currency symbol is part of the client\'s real shape, and the tax is added '
+        . 'SERVER-SIDE because no client sends it'
+    );
+
+    $alreadyWhole = $service->settlementAmount('540', $paidInFull, 'j39a');
+
+    check(
+        'a figure that already carries the tax is neither topped up past the ceiling nor called capped',
+        $cent($alreadyWhole['amount'], 540.00)
+            && $cent($alreadyWhole['tax_added'], 0.00)
+            && $alreadyWhole['capped'] === false,
+        'amount=' . var_export($alreadyWhole['amount'], true)
+        . ' tax_added=' . var_export($alreadyWhole['tax_added'], true)
+    );
+
+    /*
+     * AND THE COMPLETION IS WITHHELD WHEN THE CEILING WAS BOUNDED -- the inclusive-tax shape, on
+     * this engine's own columns. The three components (540.00) exceed the 520.00 charged, which is
+     * the signature of a tax that is already inside the line prices, so topping the merchant's
+     * goods-only figure up to the charge would refund the shipping they chose to keep.
+     */
+    $inclusivePaid = $service->refundEntitlementLimit(
+        $orderWith($wholeLines, 20.00, 520.00, 20.00),
+        'j39a'
+    );
+
+    check(
+        'the inclusive fixture really does clamp, which is what the completion reads',
+        $inclusivePaid['paid_ceiling_applied'] === true && $cent($inclusivePaid['limit'], 520.00),
+        'limit=' . var_export($inclusivePaid['limit'], true)
+    );
+
+    $inclusiveSettlement = $service->settlementAmount('500', $inclusivePaid, 'j39a');
+
+    check(
+        'so an inclusive-tax order is NOT completed: the goods already gave the tax back',
+        $cent($inclusiveSettlement['amount'], 500.00) && $cent($inclusiveSettlement['tax_added'], 0.00),
+        'amount=' . var_export($inclusiveSettlement['amount'], true)
+        . ' tax_added=' . var_export($inclusiveSettlement['tax_added'], true)
+        . ' -- 520.00 here would be the shipping refunded under the name of tax'
+    );
+
+    $signed = $service->settlementAmount('-500', $paidInFull, 'j39a');
+
+    check(
+        'and a signed request stays refused rather than becoming a tax-sized payout',
+        $cent($signed['amount'], 0.00) && $cent($signed['tax_added'], 0.00),
+        'amount=' . var_export($signed['amount'], true)
+        . ' -- the one way completing a figure could invent money'
+    );
+
+    /*
+     * THE CENTS COMPARISON, on columns the engine round-trips. 499.00 + 19.07 + 19.07 is
+     * 537.1400000000001 in IEEE-754 and the order records 537.14, so the raw comparison this
+     * clamp used to make fired and wrote `cap_basis = amount_actually_paid` into audit_logs.
+     * Measured over 40,000 consistent synthetic orders -- ones whose recorded total IS the exact
+     * decimal sum of their components, so every fire is spurious -- ROUGHLY A SEVENTH fired, and
+     * **0** fire in cents. The one-decimal figure this comment used to quote (14.40%, largest
+     * reduction 9.095e-13) came from an uncommitted generator and was `F9` of the second
+     * independent financial review: it is a function of a distribution that was never stated. The
+     * generator is now `tests/Support/Security/bin/measure-refund-bound-cents-incidence.php`,
+     * which states its distribution and its seed and answers 14.68% / 0 / 1.81899e-12.
+     */
+    $representation = $orderWith(
+        [['product_id' => 501, 'qty' => 0, 'final_price' => 0.00, 'refunded_qty' => 1, 'refunded_value' => 499.00]],
+        19.07,
+        537.14,
+        19.07
+    );
+
+    check(
+        'the engine round-trips all four figures exactly, so this case is about the COMPARISON',
+        $cent((float) $representation->delivery_price, 19.07)
+            && $cent((float) $representation->tax_price, 19.07)
+            && $cent((float) $representation->final_price, 537.14),
+        'delivery=' . var_export($representation->delivery_price, true)
+        . ' tax=' . var_export($representation->tax_price, true)
+        . ' final=' . var_export($representation->final_price, true)
+    );
+
+    check(
+        'and the bound does NOT fire on a binary representation difference',
+        $service->refundEntitlementLimit($representation, 'j39d')['paid_ceiling_applied'] === false
+            && $service->refundEntitlementLimit($representation, 'j39d')['basis'] === RefundIntegrityService::BASIS_GOODS_SHIPPING_AND_TAX,
+        'basis=' . $service->refundEntitlementLimit($representation, 'j39d')['basis']
+        . ' -- in raw doubles 499.00 + 19.07 + 19.07 > 537.14 is TRUE, which is why roughly a '
+        . 'seventh of consistent orders were reported as clamped'
+    );
+
+    // ─────────────────────────── [L] the second financial review's findings
+    echo "\n[L] THE SECOND INDEPENDENT FINANCIAL REVIEW -- F1, F2, F3, F4 and F11 on this engine\n";
+
+    /*
+     * WHY THESE BELONG ON A REAL SERVER RATHER THAN ONLY IN THE SUITE. Three of the five turn on
+     * column shapes SQLite does not have: F2 compares two `varchar` currency codes of DIFFERENT
+     * widths written by two different services, F3 turns on a NULL and an EMPTY STRING reaching a
+     * nullable DOUBLE under production's `strict => false` (SQLite stores the text; this engine
+     * coerces), and F11 compares a `decimal(15,2)` bound against a sum of three DOUBLEs. The
+     * figures are read back from the SERVER, never from what was written.
+     *
+     * Each case writes its own fixture rather than taking `$orderWith`'s, because every one of them
+     * needs a column that closure does not set -- a coupon, a currency, an order payment status.
+     */
+    $reviewOrder = function (array $overrides, array $ledger) {
+        DB::connection('fresh')->table('orders')->truncate();
+        DB::connection('fresh')->table('store_order_financials')->truncate();
+
+        DB::connection('fresh')->table('orders')->insert(array_merge([
+            'store_id' => 1,
+            'payment_type' => 'cod',
+            'payment_status' => 'Unpaid',
+            'currency_code' => 'USD',
+            'return_price' => 0,
+            'product_json' => json_encode([
+                ['product_id' => 501, 'qty' => 0, 'final_price' => 0.00, 'refunded_qty' => 3, 'refunded_value' => 300.00],
+                ['product_id' => 502, 'qty' => 0, 'final_price' => 0.00, 'refunded_qty' => 2, 'refunded_value' => 200.00],
+            ]),
+            'product_price' => 500.00,
+            'delivery_price' => 20.00,
+            'tax_price' => 20.00,
+            'coupon_price' => 0,
+            'final_price' => 540.00,
+        ], $overrides));
+
+        $order = DB::connection('fresh')->table('orders')->orderBy('id')->first();
+
+        if ($ledger !== []) {
+            DB::connection('fresh')->table('store_order_financials')->insert(array_merge([
+                'store_id' => 1,
+                'order_id' => $order->id,
+                'currency_code' => 'USD',
+                'customer_total' => 540.00,
+                'payment_status' => 'paid',
+                'paid_amount' => 540.00,
+                'remaining_amount' => 0.00,
+            ], $ledger));
+        }
+
+        return DB::connection('fresh')->table('orders')->orderBy('id')->first();
+    };
+
+    /* ---- the premise: the two currency columns really are different widths ---- */
+
+    $orderCols = [];
+    foreach (DB::connection('fresh')->select('SHOW COLUMNS FROM orders') as $c) {
+        $orderCols[$c->Field] = strtolower($c->Type);
+    }
+    $finCols = [];
+    foreach (DB::connection('fresh')->select('SHOW COLUMNS FROM store_order_financials') as $c) {
+        $finCols[$c->Field] = strtolower($c->Type);
+    }
+
+    check(
+        'the two currency columns are varchars of DIFFERENT widths, written by two services',
+        ($orderCols['currency_code'] ?? '') === 'varchar(3)' && ($finCols['currency_code'] ?? '') === 'varchar(10)',
+        'orders=' . ($orderCols['currency_code'] ?? 'absent') . ' ledger=' . ($finCols['currency_code'] ?? 'absent')
+        . ' -- F2 compares them, so the comparison must be on the VALUE and not on the column'
+    );
+    check(
+        'and paid_amount is a DECIMAL beside three DOUBLEs, which is what F11 turns on',
+        ($finCols['paid_amount'] ?? '') === 'decimal(15,2)'
+            && str_starts_with($orderCols['tax_price'] ?? '', 'double'),
+        'paid_amount=' . ($finCols['paid_amount'] ?? 'absent') . ' tax_price=' . ($orderCols['tax_price'] ?? 'absent')
+    );
+
+    /* ---- F1: the coupon sweep, on real doubles ---- */
+
+    $sweep = ['0.00' => 540.00, '1.00' => 539.00, '5.00' => 535.00, '15.00' => 525.00, '20.00' => 520.00, '50.00' => 490.00];
+    $sweepShortfall = 0.0;
+    $sweepWorst = '';
+
+    foreach ($sweep as $coupon => $charged) {
+        $row = $reviewOrder(
+            ['coupon_price' => (float) $coupon, 'final_price' => $charged],
+            ['customer_total' => $charged, 'paid_amount' => $charged]
+        );
+
+        $entitlement = $service->refundEntitlementLimit($row, 'f1');
+        /* 520.00 is the largest figure the shipped screen can post: the rendered cell plus the
+           delivered charge. Every row of the measured table used it. */
+        $settled = $service->settlementAmount('520', $entitlement, 'f1');
+
+        if (! $cent($settled['amount'], $charged)) {
+            $sweepShortfall = max($sweepShortfall, $charged - $settled['amount']);
+            $sweepWorst = 'coupon ' . $coupon . ' settled ' . var_export($settled['amount'], true)
+                . ' against ' . $charged . ' charged and paid';
+        }
+    }
+
+    check(
+        'F1: a full refund returns the whole charge at every coupon from 0.00 to 50.00',
+        $cent($sweepShortfall, 0.00),
+        $sweepWorst . ' -- before F1 the coupons 1.00 to 15.00 each lost `tax - coupon`, '
+        . 'capped = false, with no message to the merchant'
+    );
+
+    $inclusiveRow = $reviewOrder(
+        ['final_price' => 520.00],
+        ['customer_total' => 520.00, 'paid_amount' => 520.00]
+    );
+    $inclusiveEntitlement = $service->refundEntitlementLimit($inclusiveRow, 'f1');
+
+    check(
+        'F1 the other direction: an inclusive-tax order is still read as carrying the tax INSIDE its lines',
+        $inclusiveEntitlement['charge_shape'] === RefundIntegrityService::CHARGE_TAX_INSIDE_THE_LINES
+            && $cent($service->settlementAmount('500', $inclusiveEntitlement, 'f1')['amount'], 500.00),
+        'shape=' . $inclusiveEntitlement['charge_shape']
+        . ' -- 520.00 here would be the shipping the merchant kept, refunded under the name of tax'
+    );
+
+    /* ---- F2: the ledger row left in another denomination ---- */
+
+    $converted = $reviewOrder(
+        [
+            'currency_code' => 'SYP',
+            'product_json' => json_encode([
+                ['product_id' => 501, 'qty' => 0, 'final_price' => 0.00, 'refunded_qty' => 3, 'refunded_value' => 3900000.00],
+                ['product_id' => 502, 'qty' => 0, 'final_price' => 0.00, 'refunded_qty' => 2, 'refunded_value' => 2600000.00],
+            ]),
+            'product_price' => 6500000.00,
+            'delivery_price' => 260000.00,
+            'tax_price' => 260000.00,
+            'final_price' => 7020000.00,
+        ],
+        /* The row StoreCurrencyConversionService leaves exactly as it found it. */
+        ['currency_code' => 'USD', 'customer_total' => 540.00, 'paid_amount' => 540.00]
+    );
+
+    check(
+        'the engine round-trips the converted figures, so F2 is about the DENOMINATION',
+        $cent((float) $converted->final_price, 7020000.00) && $cent((float) $converted->tax_price, 260000.00),
+        'final=' . var_export($converted->final_price, true) . ' tax=' . var_export($converted->tax_price, true)
+    );
+
+    $convertedEntitlement = $service->refundEntitlementLimit($converted, 'f2');
+
+    check(
+        'F2: a ledger figure in another currency is not treated as a bound',
+        $convertedEntitlement['bound'] === RefundIntegrityService::BOUND_ORDER_TOTAL_CURRENCY_MISMATCH
+            && $cent($convertedEntitlement['limit'], 7020000.00),
+        'bound=' . $convertedEntitlement['bound'] . ' limit=' . var_export($convertedEntitlement['limit'], true)
+        . ' -- this answered 540.00, a 7,019,460.00 shortfall on a refund that was fully owed'
+    );
+
+    $sameCurrency = $reviewOrder([], ['currency_code' => 'USD']);
+
+    check(
+        'and the control: matching codes still bound by what was paid, so F2 is not a blanket escape',
+        $service->refundEntitlementLimit($sameCurrency, 'f2')['bound'] === RefundIntegrityService::BOUND_PAID_AMOUNT,
+        'bound=' . $service->refundEntitlementLimit($sameCurrency, 'f2')['bound']
+    );
+
+    /* ---- F3: a ledger that states a payment and records no amount, on an order with no total ---- */
+
+    foreach (['NULL' => null, 'empty string' => '', 'zero' => 0] as $label => $recordedTotal) {
+        $noFigure = $reviewOrder(
+            ['final_price' => $recordedTotal],
+            ['customer_total' => 0.00, 'payment_status' => 'paid', 'paid_amount' => 0.00]
+        );
+
+        $noFigureEntitlement = $service->refundEntitlementLimit($noFigure, 'f3');
+        $noFigureSettled = $service->settlementAmount('9999999', $noFigureEntitlement, 'f3');
+
+        check(
+            'F3 (' . $label . '): no recorded amount anywhere means nothing is refundable',
+            $noFigureEntitlement['basis'] === RefundIntegrityService::BASIS_NO_RECORDED_AMOUNT
+                && $cent($noFigureSettled['amount'], 0.00),
+            'stored final_price=' . var_export($noFigure->final_price, true)
+            . ' basis=' . $noFigureEntitlement['basis']
+            . ' settled=' . var_export($noFigureSettled['amount'], true)
+            . ' -- each of these three settled 520.00 against a ledger recording 0.00 collected'
+        );
+    }
+
+    /* ---- F4: a line return, then a COD collection the ledger never recorded ---- */
+
+    $afterLineReturn = $reviewOrder(
+        [
+            'payment_status' => 'Paid',
+            'return_price' => 300.00,
+            'final_price' => 240.00,
+            'product_json' => json_encode([
+                ['product_id' => 501, 'qty' => 3, 'final_price' => 300.00, 'return' => 1],
+                ['product_id' => 502, 'qty' => 0, 'final_price' => 0.00, 'refunded_qty' => 2, 'refunded_value' => 200.00],
+            ]),
+        ],
+        /* markFinancialAsPaid() returned before writing, because isSettled(1, 300.00) is true. */
+        ['customer_total' => 540.00, 'payment_status' => 'unpaid', 'paid_amount' => 0.00]
+    );
+
+    $f4 = $service->refundEntitlementLimit($afterLineReturn, 'f4');
+
+    check(
+        'F4: the ORDER records the payment the ledger does not, so the remaining goods are refundable',
+        $f4['bound'] === RefundIntegrityService::BOUND_ORDER_TOTAL_ORDER_RECORDS_PAYMENT
+            && $cent($f4['bound_amount'], 240.00)
+            && $cent($service->settlementAmount('200', $f4, 'f4')['amount'], 200.00),
+        'bound=' . $f4['bound'] . ' bound_amount=' . var_export($f4['bound_amount'], true)
+        . ' -- this refused everything, permanently, with advice the platform would refuse again'
+    );
+
+    $neitherRecord = $reviewOrder(
+        ['payment_status' => 'Unpaid'],
+        ['customer_total' => 540.00, 'payment_status' => 'unpaid', 'paid_amount' => 0.00]
+    );
+
+    check(
+        'and the control: an order NEITHER record calls paid is still refused -- J39-b stays closed',
+        $service->refundEntitlementLimit($neitherRecord, 'f4')['bound'] === RefundIntegrityService::BOUND_NOTHING_PAID,
+        'bound=' . $service->refundEntitlementLimit($neitherRecord, 'f4')['bound']
+    );
+
+    /* ---- F11: the ceiling and the payout agree to the cent ---- */
+
+    $threeDecimals = $reviewOrder(
+        [
+            'product_json' => json_encode([
+                ['product_id' => 501, 'qty' => 0, 'final_price' => 0.00, 'refunded_qty' => 3, 'refunded_value' => 100.125],
+            ]),
+            'product_price' => 100.125,
+            'delivery_price' => 5.005,
+            'tax_price' => 5.005,
+            'final_price' => 110.135,
+        ],
+        ['customer_total' => 110.14, 'payment_status' => 'paid', 'paid_amount' => 110.14]
+    );
+
+    $f11 = $service->refundEntitlementLimit($threeDecimals, 'f11');
+    $f11Settled = $service->settlementAmount('105.13', $f11, 'f11');
+
+    check(
+        'F11: the payout never exceeds the ceiling its own audit row records',
+        $cent($f11['limit'], 110.14) && $cent($f11Settled['amount'], 110.14),
+        'limit=' . var_export($f11['limit'], true) . ' amount=' . var_export($f11Settled['amount'], true)
+        . ' -- the ceiling read 110.13499999999999 while the payout stored 110.14'
+    );
+
+    check(
+        'and the DECIMAL bound is still honoured exactly, mixed with three DOUBLEs',
+        (int) round($f11Settled['amount'] * 100) <= (int) round(110.14 * 100),
+        'amount=' . var_export($f11Settled['amount'], true)
+    );
+
+    /*
+     * ---- F10: THE CAP STILL COMPARES RAW DOUBLES, AND ON THIS ENGINE IT STILL DOES NOT FIRE ----
+     *
+     * `cappedRefundAmount()`'s own `if ($amount > $limit)` was never moved to cents when the
+     * BOUND's comparison was (`J39`-d). The review could construct no reachable client figure that
+     * trips it and the disposition was to leave the live primitive alone. The suite pins the two
+     * facts that makes it unreachable -- one application caller, and a ceiling that is cent-aligned
+     * on every exit -- but it pins them over SQLite, and this whole file exists because the inputs
+     * come out of COLUMNS. Here the ceiling is built from a `double` `delivery_price`, a `double`
+     * `tax_price`, a JSON-decoded `refunded_value` and a `decimal(15,2)` `paid_amount`, which is
+     * four types in one sum rather than one, and the request side is the decimal string a client
+     * posts.
+     *
+     * THE SHAPE IS CHOSEN TO MAKE THE ALIGNMENT LOAD-BEARING, the same way the suite's case is:
+     * 500.00 + 19.07 + 19.07 is **538.14000000000010** as a double while its cent-aligned value is
+     * 538.13999999999999, and a `paid_amount` of 600.00 puts the bound ABOVE the ceiling so the
+     * UNCLAMPED exit is the one taken. Posting exactly the ceiling must not be reported as capped:
+     * if it were, the merchant would be told their own figure was reduced when nothing reduced it,
+     * which is GAP-316 arriving by a femto-cent.
+     *
+     * NOT A FIX, AND NOTHING HERE ASKS FOR ONE. It is the reachability claim, measured on the
+     * engine the claim is about.
+     */
+    $f10 = $reviewOrder(
+        [
+            'product_json' => json_encode([
+                ['product_id' => 501, 'qty' => 0, 'final_price' => 0.00, 'refunded_qty' => 3, 'refunded_value' => 300.00],
+                ['product_id' => 502, 'qty' => 0, 'final_price' => 0.00, 'refunded_qty' => 2, 'refunded_value' => 200.00],
+            ]),
+            'product_price' => 500.00,
+            'delivery_price' => 19.07,
+            'tax_price' => 19.07,
+            'final_price' => 600.00,
+        ],
+        ['customer_total' => 600.00, 'payment_status' => 'paid', 'paid_amount' => 600.00]
+    );
+
+    $f10Limit = $service->refundEntitlementLimit($f10, 'f10');
+
+    check(
+        'F10 premise: the engine gives a ceiling whose own components do NOT sum to it, unclamped',
+        $f10Limit['paid_ceiling_applied'] === false
+            && ((float) $f10Limit['goods'] + (float) $f10Limit['shipping'] + (float) $f10Limit['tax'])
+                !== (float) $f10Limit['limit'],
+        'limit=' . var_export($f10Limit['limit'], true)
+        . ' raw=' . var_export((float) $f10Limit['goods'] + (float) $f10Limit['shipping'] + (float) $f10Limit['tax'], true)
+        . ' clamped=' . var_export($f10Limit['paid_ceiling_applied'], true)
+        . ' -- without this the check below measures the clamp, not the alignment'
+    );
+
+    $f10Posted = number_format((float) $f10Limit['limit'], 2, '.', '');
+    $f10Settled = $service->settlementAmount($f10Posted, $f10Limit, 'f10');
+
+    check(
+        'F10: posting EXACTLY the ceiling off real columns is not reported as capped',
+        $f10Settled['capped'] === false && $cent((float) $f10Settled['amount'], (float) $f10Limit['limit']),
+        'posted=' . $f10Posted . ' capped=' . var_export($f10Settled['capped'], true)
+        . ' amount=' . var_export($f10Settled['amount'], true)
+        . ' limit=' . var_export($f10Limit['limit'], true)
+    );
+
+    check(
+        'and the control: a figure ABOVE the ceiling is still capped, so F10 is not a blanket pass',
+        $service->settlementAmount('999999', $f10Limit, 'f10')['capped'] === true,
+        'capped=' . var_export($service->settlementAmount('999999', $f10Limit, 'f10')['capped'], true)
     );
 
     // ─────────────────────────── [G] the control

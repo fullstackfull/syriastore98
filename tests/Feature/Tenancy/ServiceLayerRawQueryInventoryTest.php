@@ -697,13 +697,30 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
          * the refusal rather than reading it.
          */
         $this->assertSame(
+                        /* 112 -> 113 on 2026-12-01 [`J39`-b / `F2` / `F4`, `wk/money`]: ONE more raw
+             * statement, `amountActuallyPaid()`'s read of `store_order_financials` in
+             * `app/Services/RefundIntegrityService.php`. It names `store_id` AS A PREDICATE, and
+             * that store id is `$order->store_id` -- the ORDER the refund belongs to, which
+             * `findOrderInCurrentStore()` has already resolved under
+             * `where('store_id', getCurrentStore())` -- never `$request->store_id`, which is not a
+             * tenant check at all. So it lands in `$scoped` (61 -> 62) and `$storeLess` is
+             * UNCHANGED at 51: 62 + 51 = 113, and the split is the evidence that the refund
+             * entitlement bound added no cross-tenant reach. The statement also returns early when
+             * either id is null, so a caller that supplies neither reads nothing rather than
+             * reading everything.
+             *
+             * RAW AND NOT ELOQUENT, DELIBERATELY: `store_order_financials` has no model, and adding
+             * one would need an edit to CLAUDE.md's model-caching census (asserted against
+             * `glob('app/Models/*.php')`) and would serve a cached pre-write row to a refund
+             * ceiling -- the one figure on this path that must be read fresh.
+             */
                         /* 111 -> 112 on 2026-11-30 [`J39`/`J20`]: one more raw statement, which names
              * `store_id` TAKEN FROM THE FINANCIAL ROW and never from a caller, so it joins
              * `$scoped` (60 -> 61) and `$storeLess` is UNCHANGED at 51 -- 61 + 51 = 112. The
              * store-less set staying put is the evidence that the refund-cap and settled-credit
              * rulings added no cross-tenant reach; the total would have moved either way.
              */
-            112,
+            113,
             $total,
             "The number of raw query-builder statements in app/Services moved. Every one is "
             . "invisible to every Eloquent global scope, so a new one needs a `store_id` "
@@ -749,7 +766,7 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
            diffs cannot see a third branch" in its exact form. Run the census and read its number. */
 /* 56 -> 57 on 2026-11-29 [`J20`]: the whole of that +1 lands here, which is the argument
            written beside the total above. */
-                        $this->assertSame(61, $scoped, 'statements naming store_id');
+                        $this->assertSame(62, $scoped, 'statements naming store_id');
         $this->assertCount(51, $storeLess, 'statements naming store_id nowhere');
     }
 
@@ -818,10 +835,17 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
     }
 
     /**
-     * A file's PHP source with every comment and docblock removed.
+     * A file's PHP source with every comment, docblock AND STRING LITERAL removed.
      *
-     * Same shape as `DeliveryBoyScopeTest`'s and `OrderWriteCensus`'s, so the three agree about
-     * what "the code says" means.
+     * Same shape as `DeliveryBoyScopeTest`'s and `OrderWriteCensus`'s for the comment half, so the
+     * three agree about what "the code says" means.
+     *
+     * THE STRING HALF WAS ADDED 2026-12-01 for the same reason the comment half exists, and after
+     * the same false positive: a method name in a `Log::warning` payload's `reason` is prose, and
+     * a string cannot call a method any more than a comment can. Pinned in both directions by
+     * {@see test_the_caller_detector_reads_code_and_not_prose()} -- including that a real call
+     * still survives the strip, because a name immediately followed by `(` cannot be inside a
+     * string literal.
      */
     private function sourceWithoutComments(string $file): string
     {
@@ -829,7 +853,7 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
 
         foreach (token_get_all((string) file_get_contents($file)) as $token) {
             if (is_array($token)) {
-                if (in_array($token[0], [T_COMMENT, T_DOC_COMMENT], true)) {
+                if (in_array($token[0], [T_COMMENT, T_DOC_COMMENT, T_CONSTANT_ENCAPSED_STRING, T_ENCAPSED_AND_WHITESPACE], true)) {
                     continue;
                 }
                 $out .= $token[1];
@@ -846,6 +870,76 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
      * `store_wallets.total_income`, and they take a bare `int`. They are safe only because their
      * single caller verifies the row's ownership first.
      */
+    /**
+     * THE CALLER DETECTOR IGNORES A METHOD NAME THAT IS ONLY PROSE — AND A STRING IS PROSE TOO.
+     *
+     * This test's own docblock below records being bitten once already: the detector read
+     * `file_get_contents()` and reported `OrderEntitlementReversal` as a new caller of
+     * `markFinancialAsUnpaid()` because its DOCBLOCK explained why it deliberately does not call
+     * it. Comments were stripped for that, with the argument that *a comment cannot call a method*.
+     *
+     * **THE SAME ARGUMENT COVERS A STRING LITERAL, AND THE SAME FALSE POSITIVE ARRIVED THROUGH ONE
+     * ON 2026-12-01.** `RefundIntegrityService::amountActuallyPaid()` names
+     * `markFinancialAsPaid()` in the `reason` field of a `Log::warning` payload — prose about the
+     * recording gap that is the whole reason the bound reads `orders.payment_status` as well
+     * (`F4`). Comment-stripping leaves a string untouched, so the ratchet fired on a file that
+     * calls neither method, and its failure message asks the reader to prove the ownership of a
+     * call site that does not exist.
+     *
+     * NOTHING IS LOST BY STRIPPING STRINGS, and that is the test below rather than an assurance.
+     * The detector looks for the name IMMEDIATELY FOLLOWED BY `(`. In every spelling where a
+     * method name legitimately lives in a string -- `call_user_func([$x, 'markFinancialAsPaid'])`,
+     * `$this->{'markFinancialAsPaid'}()` -- the quote sits between the name and the parenthesis, so
+     * the pattern never matched it in the first place. A real call is bare code and survives.
+     *
+     * A FALSE POSITIVE HERE IS NOT HARMLESS, in this test's own words: it trains a reader to
+     * resync the expected list without looking, which is how a REAL new caller would later slip
+     * through. So both directions are driven on a fixture.
+     */
+    public function test_the_caller_detector_reads_code_and_not_prose(): void
+    {
+        $fixture = tempnam(sys_get_temp_dir(), 'sl') . '.php';
+
+        file_put_contents($fixture, <<<'PHP'
+<?php
+class ProseOnly
+{
+    /** This docblock names markFinancialAsPaid() and calls nothing. */
+    public function explain(): array
+    {
+        // A line comment naming markFinancialAsUnpaid() as well.
+        return ['reason' => 'markFinancialAsPaid() returns before writing when settled'];
+    }
+}
+PHP);
+
+        $prose = $this->sourceWithoutComments($fixture);
+
+        foreach (['markFinancialAsPaid', 'markFinancialAsUnpaid'] as $method) {
+            $this->assertStringNotContainsString($method . '(', $prose,
+                'the detector must not see ' . $method . '() in a docblock, a line comment or a '
+                . 'STRING LITERAL. A file that only writes about the method is not a caller, and '
+                . 'reporting it as one asks the reader to verify a call site that does not exist.');
+        }
+
+        file_put_contents($fixture, <<<'PHP'
+<?php
+class RealCaller
+{
+    public function go(App\Services\OrderFinancialService $s, int $id): void
+    {
+        $s->markFinancialAsPaid($id);
+    }
+}
+PHP);
+
+        $this->assertStringContainsString('markFinancialAsPaid(', $this->sourceWithoutComments($fixture),
+            'THE OTHER DIRECTION, and without it the strip above could be satisfied by removing '
+            . 'everything: a real call is bare code and must still be seen.');
+
+        @unlink($fixture);
+    }
+
     public function test_each_wallet_moving_method_has_exactly_one_ownership_verified_caller(): void
     {
         foreach (self::WALLET_MOVING_METHODS as $method) {

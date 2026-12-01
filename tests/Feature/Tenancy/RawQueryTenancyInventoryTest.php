@@ -827,7 +827,16 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            these two censuses at 355e932a6 -- the commit BEFORE the five later merges -- where the
            same 6 cases fail. So the merges did not introduce it and the gap was in the gating,
            not in the code. */
-        $this->assertSame(['app' => 285, 'packages' => 45], $perDir,
+        /* 285 -> 286 on 2026-12-01 [`J39`-b, `wk/money`]: ONE new raw entry point, the
+           `store_id`-predicated `DB::table('store_order_financials')` read in
+           `RefundIntegrityService::amountActuallyPaid()`. `packages` is untouched. The per-table
+           map below moves 17 -> 18 with its UNSCOPED half UNCHANGED at 5, and
+           `ServiceLayerRawQueryInventoryTest` moves 112 -> 113 with `$scoped` 61 -> 62 and
+           `$storeLess` unchanged at 51 -- three censuses agreeing that the delta is scoped, which
+           is more than any one of them says alone. MEASURED ON THE MERGED TREE and not added up
+           from the branches, as every earlier note on this number warns: this one moved on a merge
+           too, and the dev branch's own figure could not have predicted it. */
+        $this->assertSame(['app' => 286, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -988,7 +997,9 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
 /* 323 -> 324 [2026-11-29, `J20` / `GAP-257`]: the one `OrderFinancialService` statement
            counted above. First-party, and it names `store_id`. */
                 /* 328 -> 330 [2026-11-30, `J30`]: the two `audit_logs` reads counted above. */
-        $this->assertSame(330, array_sum($perDir));
+        /* 330 -> 331 [2026-12-01, `J39`-b]: the one `store_order_financials` read counted above,
+           first-party and `store_id`-predicated from the order's own row. */
+        $this->assertSame(331, array_sum($perDir));
     }
 
     /**
@@ -1294,7 +1305,17 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             // not carry it across and `orders` is not in `scoped_models`. Store-aware, so the second number
             // does not move. The same method's statuses (`unpaid`, `pending`) deliberately exclude
             // `partially_paid`: money arrived, so that is a different conversation.
-            'store_order_financials' => [17, 5],
+            // 17 -> 18 on 2026-12-01 [`J39`-b, `wk/money`]: `RefundIntegrityService::
+            // amountActuallyPaid()`'s read of the ledger row that bounds a refund by what the
+            // customer actually paid -- the owner's ruling "never refund more than the eligible
+            // amount actually paid". IT CARRIES `->where('store_id', $storeId)` AND THE SECOND
+            // NUMBER DOES NOT MOVE, which is the assertion that matters: `$storeId` is
+            // `$order->store_id`, from the order `findOrderInCurrentStore()` has already resolved
+            // under `getCurrentStore()`, and never `$request->store_id` -- a predicate built from
+            // caller input is not a tenant check and has produced four defects here. Raw for this
+            // row's stated reason: the table has no model, so the call-site predicate is the only
+            // control that exists.
+            'store_order_financials' => [18, 5],
             // 18 -> 19 AND 17 -> 18 with P1-INV-20: LotteryRefundOwnershipGuard's slug lookup,
             // `DB::table('stores')->where('slug', $slug)->value('id')`.
             //
@@ -1556,7 +1577,12 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // `OrderFinancialService::markFinancialAsPaid()`, which names its table as a literal and so
         // IS attributable -- it lands in the `orders` row above (11 -> 12) with that row's unscoped
         // count unchanged at 1, because the statement carries `->where('store_id', ...)`.
-        $this->assertSame(227, array_sum(array_map(fn ($r) => $r[0], $actual)),
+        // 227 -> 228 [2026-12-01, `J39`-b]: the `store_order_financials` read in
+        // `RefundIntegrityService::amountActuallyPaid()`, which names its table as a LITERAL and
+        // so IS attributable -- it lands in the `store_order_financials` row above (17 -> 18) with
+        // that row's unscoped count unchanged at 5, because the statement carries
+        // `->where('store_id', $storeId)` taken from the order, not from request input.
+        $this->assertSame(228, array_sum(array_map(fn ($r) => $r[0], $actual)),
             'THE FIGURES INSIDE THIS MESSAGE ARE THE 2026-11-02 MEASUREMENT AND ARE NOT RATCHETED; '
             . 'the current totals are the ones ASSERTED above and in the dated notes beside them. '
             . 'That split is itself one of this file\'s findings, recorded rather than tidied away '
