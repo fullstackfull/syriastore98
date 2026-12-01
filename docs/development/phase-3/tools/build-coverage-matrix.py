@@ -75,6 +75,23 @@ STORES = [
 
 NOT_CAPTURED = '(not captured)'
 
+# THE STOREFRONT SURFACES, ENUMERATED, AND MATCHED LONGEST-FIRST.
+#
+# `/product/{slug}` is a PARAMETERISED route, so the harness names its capture
+# `{store}_product_{slug}__{locale}_{appearance}_{viewport}` -- and taking the whole remainder as
+# the surface would put one row in §3 per product photographed, which is an instance and not a
+# surface. Taking the first segment instead is ambiguous the other way: `product-list` becomes
+# `product_list`, and `product` is a prefix of it.
+#
+# So the surfaces are enumerated and matched longest-first: `product_list` wins over `product` for
+# `product_list`, and `product` wins for `product_silk_wall_hanging`, whose remainder is recorded
+# as the INSTANCE rather than discarded. A capture whose surface is not on this list is REPORTED as
+# unparsed, never filed under a guess -- the same safe-set rule as `STORES` above, one level down.
+SURFACES = [
+    'product_list', 'track_order', 'contact_us', 'collections', 'checkout', 'wishlist',
+    'product', 'home', 'cart',
+]
+
 
 def parse_storefront(stem: str):
     """`{store}_{surface}__{locale}[_{appearance}]_{viewport}` — the six storefront directories."""
@@ -93,14 +110,24 @@ def parse_storefront(stem: str):
         return None
 
     for store in sorted(STORES, key=len, reverse=True):
-        if left == store or left.startswith(store + '_'):
-            return {
-                'variant': store,
-                'surface': left[len(store) + 1:] or '(index)',
-                'locale': locale,
-                'appearance': appearance,
-                'viewport': viewport,
-            }
+        if left != store and not left.startswith(store + '_'):
+            continue
+
+        rest = left[len(store) + 1:]
+
+        for surface in sorted(SURFACES, key=len, reverse=True):
+            if rest == surface or rest.startswith(surface + '_'):
+                return {
+                    'variant': store,
+                    'surface': surface,
+                    'instance': rest[len(surface) + 1:] or None,
+                    'locale': locale,
+                    'appearance': appearance,
+                    'viewport': viewport,
+                }
+
+        # A real capture of a surface this list does not know. Reported, not guessed at.
+        return None
 
     return None
 
@@ -177,6 +204,13 @@ DIRECTORIES = {
     'm7-platform-2026-11-15': ('platform', 'M7 public platform site and documentation centre'),
     'p03-b02-theme-editor-shell': ('editor', 'P03-B-02/E-03 theme editor shell, four combinations'),
     'gap104-site-content-2026-11-26': ('site-content', 'GAP-104 official-site content editor'),
+
+    # DECLARED 2026-12-01, THE DAY THE CAPTURES LANDED, AND THE ROUTE THERE IS THE POINT. This
+    # directory appeared and the generator REPORTED it as undeclared and failed its own test,
+    # rather than absorbing it silently or dropping it. Declaring it is the workflow; the report
+    # is what made the declaration necessary.
+    'p03-a03-product-checkout-shots-2026-12-01': (
+        'storefront', 'P03-A-03 product detail and checkout, 2 of 5 fixture stores'),
 }
 
 
@@ -271,13 +305,35 @@ def render(records, unparsed, undeclared, no_captures) -> str:
     w('  field. **They are not light captures** — the appearance was never photographed, and')
     w('  counting them as light is the mistake CLAUDE.md records as how 32 focus-ring failures sat')
     w('  behind a documented pass.')
-    w('- **The storefront capture set is exactly {} surfaces** (§3), and `product` and `checkout`'.format(
-        len({r['surface'] for r in records if r['convention'] == 'storefront'})))
-    w('  are **not among them**. `P03-A-03` measured those two on 2026-12-01 — axe, focus')
-    w('  indicators, tab order — but that work produced HTML captures and run logs, **not')
-    w('  screenshots**. So the two highest-value shopper surfaces are now measured and still')
-    w('  un-photographed, which is a narrower residual than the row originally carried and is not')
-    w('  the same thing as having been captured.')
+    storefront_surfaces = {r['surface'] for r in records if r['convention'] == 'storefront'}
+    high_value = {'product', 'checkout'}
+    photographed = sorted(high_value & storefront_surfaces)
+    unphotographed = sorted(high_value - storefront_surfaces)
+
+    w('- **The storefront capture set is {} surfaces** (§3). `P03-A-03`\'s two highest-value'.format(
+        len(storefront_surfaces)))
+    w('  shopper surfaces, `product` and `checkout`, are the ones that question turned on:')
+
+    if photographed:
+        shots = sum(1 for r in records if r['surface'] in photographed)
+        w('  **{} now photographed** ({}), in {} capture(s).'.format(
+            ', '.join('`%s`' % s for s in photographed), 'both locales x both appearances', shots))
+
+    if unphotographed:
+        w('  **{} still un-photographed** — measured on 2026-12-01 (axe, focus indicators, tab'.format(
+            ', '.join('`%s`' % s for s in unphotographed)))
+        w('  order) but with HTML captures and run logs rather than pictures, which is not the same')
+        w('  thing as having been captured.')
+    else:
+        w('  Nothing in that pair is left un-photographed. Until 2026-12-01 BOTH were: the work')
+        w('  that measured them produced HTML captures and run logs, and "captured" in that row')
+        w('  meant the harness\'s HTML rather than a picture.')
+
+    w('  **THIS BULLET USED TO BE HAND-WRITTEN AND WENT STALE THE SAME DAY.** It asserted the pair')
+    w('  were "not among them" beside a surface count that updated itself, so the moment the')
+    w('  captures landed the document contradicted its own table. A generated document must not')
+    w('  carry hand-written claims about its own data — which is the staleness class this')
+    w('  project closed in the traceability matrix on the same day, reappearing one layer down.')
     w('')
     w('## 2. By evidence set')
     w('')
