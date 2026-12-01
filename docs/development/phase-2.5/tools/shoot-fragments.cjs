@@ -109,6 +109,30 @@ if (ORDER_ENC === null) {
  * unrotated, so this is an ENCODING and not a control -- a recorded security finding, and not
  * this harness's business. What matters here is only that it is the URL FORMAT the screens need.
  */
+/*
+ * APP_KEY HAS TO BE PASSED IN, AND WITHOUT IT THIS HARNESS FAILS IN A WAY THAT READS AS DATA LOSS.
+ *
+ * There is no `.env` in this repository (`.env.testing` is tracked and is what the suite uses), so
+ * a bare `php -r` that boots the framework throws MissingAppKeyException. MEASURED 2026-12-01: the
+ * first unfiltered run died inside `encryptOrderId()`, `ORDER_ENC` fell to null, and the run then
+ * printed "no fixture order resolved, so the {orderEnc} surfaces will report a premise failure" --
+ * which reads like a fixture with no orders rather than a harness with no key.
+ *
+ * The key comes from the TRACKED `.env.testing`, whose APP_KEY is an all-zeros placeholder and not
+ * a secret. Nothing is written and no file is created. `serve-dev.sh` records the same remedy for
+ * the same reason, and this is the second place that needed it.
+ */
+function appKey() {
+  if (process.env.APP_KEY) return process.env.APP_KEY;
+  try {
+    const line = fs.readFileSync(path.join(REPO, '.env.testing'), 'utf8')
+      .split('\n').find(l => l.startsWith('APP_KEY='));
+    return line ? line.slice('APP_KEY='.length).trim() : '';
+  } catch (e) {
+    return '';
+  }
+}
+
 function encryptOrderId(plainId) {
   const php = `
     require '${REPO}/vendor/autoload.php';
@@ -123,6 +147,7 @@ function encryptOrderId(plainId) {
       DB_DATABASE: path.join(REPO, 'database/p2dev.sqlite'),
       CACHE_STORE: 'file',
       SESSION_DRIVER: 'file',
+      APP_KEY: appKey(),
     }),
   }).trim();
 }
@@ -540,6 +565,7 @@ function setState(theme, dir, lang) {
       DB_CONNECTION: process.env.DB_CONNECTION || 'sqlite',
       DB_DATABASE: process.env.DB_DATABASE || path.join(REPO, 'database/p2dev.sqlite'),
       CACHE_STORE: process.env.CACHE_STORE || 'file',
+      APP_KEY: appKey(),
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });

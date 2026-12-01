@@ -42,6 +42,7 @@ usage:
 from __future__ import annotations
 
 import json
+import re
 import sys
 from collections import Counter
 
@@ -59,6 +60,67 @@ def cells_by_surface(doc: dict) -> dict:
     return out
 
 
+"""
+THREE KEY LEVELS, BECAUSE ONE LEVEL ANSWERED THE WRONG QUESTION -- MEASURED, 2026-12-01.
+=================================================================================================
+
+The exact key (tag | accessible name | target) is the right MEASUREMENT and the wrong COMPARATOR.
+Run against the 2026-11-02 tree and today's, it reported 38 of 46 shared surfaces as having lost a
+control. Every one was triaged by hand and NOT ONE was a lost capability. Three distinct reasons,
+each of which the exact key cannot see past:
+
+ 1. AN ENCRYPTED ID IS DIFFERENT ON EVERY RENDER. `Crypt::encrypt()` is AES-CBC with a random IV,
+    so `/order-view/eyJpdiI6...` never matches between two runs -- 32 "lost" order links on
+    /order-grid and 62 on /order-kanban, with the same number "added".
+
+ 2. THE NAME IS SUPPOSED TO HAVE CHANGED. Phase 2.5 gave controls accessible names on purpose:
+    `input:checkbox||field:select-all` became `input:checkbox|Select all rows|field:select-all`,
+    and the pagination arrows went from `icon:ti ti-chevron-left` to `Previous`. Reading the Arabic
+    pass as well means the SAME control also appears under its Arabic name.
+
+ 3. THE ELEMENT TYPE IS SUPPOSED TO HAVE CHANGED. /setting's 21 tabs moved from `<a>` to
+    `<button>` -- the ARIA tab pattern -- with identical names and identical targets. The exact key
+    called all 21 lost and all 21 added.
+
+So the gate is now the CAPABILITY key: the target alone, with an encrypted segment and a numeric id
+normalised and the query string dropped. "Can a merchant still reach X from this screen" is the
+question the requirement asks ("Nothing is removed or hidden without an accessible way to reach
+it"), and the target is what answers it. The other two levels are still reported, because a name
+that moved is worth seeing even when the capability did not.
+
+At the capability level the same two runs reported 7 surfaces, and all 7 were dispositioned from
+source and from live renders: see PHASE-2.5-MERCHANT-ADMIN-SWEEP-2026-12-01.md.
+"""
+
+
+OPAQUE = re.compile(r'[A-Za-z0-9+/_=-]{40,}')
+
+
+def split_key(key: str) -> tuple:
+    parts = key.split('|', 2)
+    while len(parts) < 3:
+        parts.append('')
+    return parts[0], parts[1], parts[2]
+
+
+def normalise_target(target: str) -> str:
+    """Drop the query string, and normalise a per-render encrypted blob and a numeric id."""
+    out = target.split('?')[0]
+    out = OPAQUE.sub('<opaque>', out)
+    return re.sub(r'/\d+(?=/|$)', '/<id>', out)
+
+
+def stable_key(key: str) -> str:
+    """tag + normalised target. Ignores the (deliberately improved, translated) accessible name."""
+    tag, _name, target = split_key(key)
+    return tag + '|' + normalise_target(target)
+
+
+def capability_key(key: str) -> str:
+    """The normalised target alone: what the control DOES, regardless of name or element type."""
+    return normalise_target(split_key(key)[2])
+
+
 def union_keys(cells: dict) -> Counter:
     """
     A control's multiplicity matters: two "Delete" buttons on two rows are two controls. But a
@@ -66,9 +128,14 @@ def union_keys(cells: dict) -> Counter:
     surface is the per-combination MAXIMUM of each key's count, not the sum (which would multiply
     everything by four) and not the intersection (which would drop an RTL-only control).
     """
+    return projected_keys(cells, lambda k: k)
+
+
+def projected_keys(cells: dict, project) -> Counter:
+    """The same per-combination maximum, over keys passed through `project`."""
     best: Counter = Counter()
     for cell in cells.values():
-        c = Counter(cell.get('controlKeys') or [])
+        c = Counter(project(k) for k in (cell.get('controlKeys') or []))
         for k, n in c.items():
             if n > best[k]:
                 best[k] = n
@@ -112,16 +179,33 @@ def main() -> int:
     losses = []
     hidden_everywhere = []
 
+    exact_losses = []
+    name_moves = []
+
     for uri in shared:
         kb, ka = union_keys(b[uri]), union_keys(a[uri])
         nb = sum(kb.values())
         na = sum(ka.values())
-        gone = []
+
+        # Level 1, the raw measurement: reported, never gated. See the module note above.
         for key, n in kb.items():
-            delta = n - ka.get(key, 0)
+            if n - ka.get(key, 0) > 0:
+                exact_losses.append((uri, key, n, ka.get(key, 0)))
+
+        # Level 2: the same control under a different name. Worth seeing; not a capability loss.
+        sb, sa = projected_keys(b[uri], stable_key), projected_keys(a[uri], stable_key)
+        for key, n in sb.items():
+            if n - sa.get(key, 0) > 0:
+                name_moves.append((uri, key, n, sa.get(key, 0)))
+
+        # Level 3, THE GATE: can a merchant still reach the same thing from this screen?
+        cb, ca = projected_keys(b[uri], capability_key), projected_keys(a[uri], capability_key)
+        gone = []
+        for key, n in cb.items():
+            delta = n - ca.get(key, 0)
             if delta > 0:
-                gone.append((key, n, ka.get(key, 0)))
-        added = sorted(k for k in ka if k not in kb)
+                gone.append((key, n, ca.get(key, 0)))
+        added = sorted(k for k in ca if k not in cb)
 
         vis_b = max((c['controls']['page']['visible'] for c in b[uri].values()), default=0)
         vis_a = max((c['controls']['page']['visible'] for c in a[uri].values()), default=0)
@@ -150,14 +234,25 @@ def main() -> int:
     print(f'surfaces only in after     {len(only_after)}' + (('  ' + ' '.join(only_after)) if only_after else ''))
     print(f'controls before (total)    {sum(r[1] for r in rows)}')
     print(f'controls after  (total)    {sum(r[2] for r in rows)}')
-    print(f'surfaces that lost one     {len(losses)}')
+    print(f'surfaces that lost one     {len(losses)}   (CAPABILITY level -- the gate)')
+    print(f'exact-key losses           {len(exact_losses)} on '
+          f'{len({u for u, *_ in exact_losses})} surfaces   (reported, not gated: a per-render'
+          ' encrypted id and a renamed control both land here)')
+    print(f'name-only moves            {len(name_moves)} on '
+          f'{len({u for u, *_ in name_moves})} surfaces   (same tag and target, different name)')
     print(f'present but never painted  {len(hidden_everywhere)}'
           + (('  ' + ' '.join(hidden_everywhere)) if hidden_everywhere else ''))
 
     for uri, gone in losses:
-        print(f'\n  LOST on {uri}:')
+        print(f'\n  CAPABILITY LOST on {uri}:')
         for key, nb, na in gone:
             print(f'      {nb} -> {na}   {key}')
+
+    if '--all-levels' in sys.argv[1:]:
+        for label, rows in (('EXACT-KEY', exact_losses), ('NAME-ONLY', name_moves)):
+            print(f'\n================ {label} differences ================')
+            for uri, key, nb, na in rows:
+                print(f'  {uri:<34} {nb} -> {na}   {key[:100]}')
 
     print('\n' + ('FAIL' if losses else 'PASS'))
     return 1 if losses else 0
