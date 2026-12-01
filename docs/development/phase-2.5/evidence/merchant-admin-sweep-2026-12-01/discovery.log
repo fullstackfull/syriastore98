@@ -1,0 +1,81 @@
+
+=== light-en (theme=light dir=ltr lang=en) ===
+    state: store=1 cust_darklayout=off SITE_RTL=off users.language=en (merchant@example.test, type=admin, current_store=1)
+  KEEP  /Brand-order-sale-reports                "Ecommercego saas - Sales Brand Report"
+  KEEP  /Status-reports                          "Ecommercego saas - Order Status Report"
+  KEEP  /analytics                               "Ecommercego saas - Analytics"
+  KEEP  /app-setting                             "Ecommercego saas - Store Settings"
+  KEEP  /blog                                    "Ecommercego saas - Blogs"
+  KEEP  /blog-category                           "Ecommercego saas - Blog Category"
+  KEEP  /category                                "Ecommercego saas - Category"
+  KEEP  /category-order-sale-reports             "Ecommercego saas - Sales Category Report"
+  KEEP  /contacts                                "Ecommercego saas - Contact-us"
+  KEEP  /coupon                                  "Ecommercego saas - Coupon"
+  KEEP  /customer                                "Ecommercego saas - Customer"
+  KEEP  /customer-grid                           "Ecommercego saas - Customer"
+  KEEP  /customer-segments                       "Ecommercego saas - Customer Segments"
+  KEEP  /customer/create                         "Ecommercego saas - Create Customer"
+  KEEP  /dashboard                               "Ecommercego saas - Dashboard"
+  KEEP  /deliveryboy                             "Ecommercego saas - DeliveryBoy"
+  KEEP  /deliveryboy-list                        "Ecommercego saas - DeliveryBoy"
+  KEEP  /finance                                 "Ecommercego saas - Finance"
+  KEEP  /finance-reports                         "Ecommercego saas - Finance Report"
+  KEEP  /finance/unreconciled-captures           "Ecommercego saas - Payments Awaiting Review"
+  KEEP  /finance/withdrawals                     "Ecommercego saas - Withdrawal Requests"
+  KEEP  /menus                                   "Ecommercego saas - Menus"
+  KEEP  /merchant-announcements                  "Ecommercego saas - Announcements from Store Syria"
+  KEEP  /merchant-help                           "Ecommercego saas - Help"
+  KEEP  /merchant-notifications                  "Ecommercego saas - Notifications"
+  KEEP  /newsletter                              "Ecommercego saas - Newsletters"
+  KEEP  /order                                   "Ecommercego saas - Orders"
+  KEEP  /order-country-reports                   "Ecommercego saas - Top Selling By Country Report"
+  KEEP  /order-grid                              "Ecommercego saas - Order cards"
+  KEEP  /order-kanban                            "Ecommercego saas - Order board"
+  KEEP  /order-reports                           "Ecommercego saas - Sales Report"
+  KEEP  /order-reports-data                      "Ecommercego saas - Sales Report"
+  KEEP  /order/create                            "Ecommercego saas - Create Order"
+  KEEP  /pages                                   "Ecommercego saas - Pages"
+  KEEP  /product                                 "Ecommercego saas - Product"
+  KEEP  /product-attributes                      "Ecommercego saas - Attributes"
+  KEEP  /product-brand                           "Ecommercego saas - Product Brand"
+  KEEP  /product-label                           "Ecommercego saas - Product Label"
+  KEEP  /product-list                            "Ecommercego saas - Product"
+  KEEP  /product-order-sale-reports              "Ecommercego saas - Sales Product Report"
+  KEEP  /product/create                          "Ecommercego saas - Product"
+  KEEP  /profile                                 "Ecommercego saas - Profile"
+  KEEP  /recovery-queue                          "Ecommercego saas - Recovery Queue"
+  KEEP  /reports                                 "Ecommercego saas - Customer Reports"
+  KEEP  /roles                                   "Ecommercego saas - Roles"
+  KEEP  /setting                                 "Ecommercego saas - Settings"
+  KEEP  /shipping                                "Ecommercego saas - Shipping Class"
+  KEEP  /shipping-zone                           "Ecommercego saas - Shipping Zone"
+  KEEP  /stock-report                            "Ecommercego saas - Stock Reports"
+  KEEP  /stock-reports                           "Ecommercego saas - Stock Reports"
+  KEEP  /stores/create                           "Ecommercego saas - Store Create"
+  KEEP  /support-access                          "Ecommercego saas - Support access"
+  KEEP  /support_ticket                          "Ecommercego saas - Support Ticket"
+  KEEP  /taxes                                   "Ecommercego saas - Tax Class"
+  KEEP  /theme-customize                         "Ecommercego saas - Themes"
+  KEEP  /top-all-reports                         "Ecommercego saas - Top Sales Report"
+  KEEP  /user-list                               "Ecommercego saas - Users"
+  KEEP  /users                                   "Ecommercego saas - Users"
+  KEEP  /verification                            "Ecommercego saas - Verification"
+  KEEP  /warehouses                              "Ecommercego saas - Warehouses"
+  KEEP  /warehouses/stock                        "Ecommercego saas - Where your stock is"
+
+================ DISCOVERY ================
+routes probed          251
+merchant page surfaces 61
+excluded               190
+renderer crashes       0
+    101  redirected-to-…
+     41  no-admin-landmark
+     16  not-html(application/json)
+     11  http-500
+     10  http-403
+      6  http-404
+      3  navigation-error
+      1  landmark-rendered-no-text
+      1  http-400
+
+wrote /tmp/claude-0/-home-user/c6def3f0-c3ea-541f-ab65-5c12c5b0bac9/scratchpad/sweep-discover/surfaces.json

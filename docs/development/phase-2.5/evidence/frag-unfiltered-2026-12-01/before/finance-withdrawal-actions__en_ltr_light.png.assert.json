@@ -1,0 +1,30 @@
+{
+  "capture": "finance-withdrawal-actions__en_ltr_light.png",
+  "capturedAt": "2026-12-01T03:50:27.721Z",
+  "claimed": {
+    "surface": "finance-withdrawal-actions",
+    "route": "/finance/withdrawals",
+    "container": "table tbody tr:first-child",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/finance/withdrawals",
+    "search": "",
+    "title": "Ecommercego saas - Withdrawal Requests",
+    "status": 200,
+    "landmarkSelector": "table tbody tr:first-child",
+    "landmarkFound": true,
+    "contentTextLen": 4025,
+    "contentInnerTextLen": 103,
+    "contentHead": "#3 Store #1 250.00 Bank Probe account Store Note: P25PROBE 2026-11-30 21:09 Pending Approve Reject",
+    "visibleControls": 2,
+    "dataSsTheme": null,
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(249, 250, 251)",
+    "debugbarRoots": 0,
+    "contentSha256": "222e22a68545f5a5c1123740aa3af40d"
+  }
+}

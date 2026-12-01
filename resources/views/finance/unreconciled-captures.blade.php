@@ -47,7 +47,7 @@
 
     <div class="card-body">
 
-        <p class="ss-text-muted">
+        <p class="ss-muted">
             {{ __('These payments were collected but no order was recorded against them. They need to be checked with the payment provider before anything is settled.') }}
         </p>
 
@@ -95,7 +95,7 @@
                 </table>
             </div>
 
-            <p class="ss-text-muted mt-3 mb-0">
+            <p class="ss-muted mt-3 mb-0">
                 {{ __('Nothing on this page changes an order, a payment status or stock. Settling one of these requires confirmation from the payment provider.') }}
             </p>
         @endif

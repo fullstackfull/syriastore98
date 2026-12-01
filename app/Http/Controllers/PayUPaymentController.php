@@ -233,6 +233,40 @@ class PayUPaymentController extends Controller
         {
             $requests_data = $request->all();
         }
+
+        /*
+         * P01-D2 -- THE EIGHTH GATEWAY-RETURN WRITER TAKES ITS REPLAY CLAIM.
+         *
+         * `OrderWriteCensus` measures 16 order write sites in this directory, of which 8 are
+         * gateway returns. The other seven call this; THIS FILE IMPORTED THE TRAIT AT :23 AND
+         * USED IT AT :29 AND NEVER CALLED IT, so the import protected nothing -- and the
+         * previous census credited it as guarded for exactly that reason
+         * (`str_contains($source, 'GuardsGatewayReturn')` reads an import, not a call).
+         *
+         * WHY IT IS ADDED WHILE THE HANDLER IS UNREACHABLE. No route on the current table
+         * resolves to this method; the PayU return redirects to `store.payment.status`, i.e.
+         * into `PaymentController::getProductStatus`, which already claims (F94). An
+         * unreachable unguarded writer becomes a reachable one the moment a route is added, and
+         * nothing would announce that -- so the claim goes in now, and
+         * `PayuReturnTakesItsReplayClaimTest` pins BOTH facts separately: the claim is taken,
+         * and no route resolves here. If a route appears, the second case fails and names it.
+         *
+         * REMOVAL WAS CONSIDERED AND IS THE OWNER'S, not engineering's: deleting a payment
+         * handler is not a conservative act, because an unrouted handler may be one somebody
+         * intends to route. The recorded decision is guard it, do not remove it.
+         *
+         * TAKEN HERE, ABOVE EVERY WRITE AND ABOVE THE `Session::forget()` -- the same position
+         * as the seven siblings', so a refusal costs nothing and the state stays available for
+         * a genuine retry. PayU supplies no transaction reference
+         * (`gatewayTransactionReference()` names only khalti, cinetpay and the multi-rail
+         * return), so the claim rests on the stored checkout nonce alone, as it does for
+         * authorizenet, easebuzz, nmi and paiementpro. A state carrying no nonce takes the
+         * documented fallback and is admitted, which is unchanged behaviour.
+         */
+        if (! $this->claimGatewayReturn($request, 'payu', $requests_data)) {
+            return $this->gatewayReturnReplayRefusal();
+        }
+
         $slug = !empty($requests_data['slug']) ? $requests_data['slug'] : '';
         $store = getStore($slug);
 

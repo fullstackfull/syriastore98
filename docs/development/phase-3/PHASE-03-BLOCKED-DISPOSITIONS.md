@@ -57,6 +57,15 @@ The 18 rows are not 18 problems.
 | **A** | 5 | nothing — engineering done or landing on this branch | an integrator, by merging and reconciling |
 | **B** | 4 | content or judgement only a person can supply (legal text, contact details, native-Arabic review, human a11y review, visual acceptance) | **the owner** |
 | **C** | 7 | a product decision with no engineering blocker: the front door, the content-management path, the architectural deviation, SEO's receiving phase, the reorder UI's fate, the review rule | **the owner** |
+
+**`P03-C-02` MOVED FROM C TO A ON 2026-12-01** and the reason is worth keeping: it was filed as a
+decision because the row's `Next action` reads *"decide and implement the front door"*. Measured,
+the decision **could not be expressed in the product at all** — `display_landing` chose between the
+vendored landing page and a login form, and neither is the official site. So there was engineering
+underneath the decision, and it is done: the choice is a switch, the default is unchanged, and the
+decision is still the owner's. The four `03-C` rows are separated properly in
+`PHASE-03-C-FAMILY-DISPOSITIONS.md`, which also corrects the row's second option — *"the LandingPage
+content links to it"* is an **operator content action** that works today, not engineering.
 | **D** | 1 | a live defect, open and named | an engineer |
 | **E** | 1 | a decision register that was never opened, which is the structural cause of several rows above | an integrator + the owner |
 
@@ -394,7 +403,7 @@ Pinned by `tests/Unit/Ui/StorefrontSectionOrderPermutationTest.php`,
 | `P03-D-07` | B | Owner item: human a11y review. Automated coverage is not a pass |
 | `P03-A-02` | B | Owner item: visual acceptance. Plus: recommend declaring harnesses manual-by-design |
 | `P03-C-01` | C | Owner decision. Recommend accepting the deviation |
-| `P03-C-02` | C | Owner decision: the front door. Seven pages are unreachable today |
+| `P03-C-02` | **A** | **Engineering done 2026-12-01** — the choice is now a switch and the default is unchanged; the decision is still the owner's. Its "nothing links to it" half was an operator action all along. See `PHASE-03-C-FAMILY-DISPOSITIONS.md` §2 |
 | `P03-C-05` | C | Owner decision: content management, and where legal text publishes from |
 | `P03-MP-01` | C | Owner decision: receiving phase for `hreflang` and `robots.txt` |
 | `P03-B-06` | C | Owner decision `I18`. Engineering option re-verified as shipping (§6) |

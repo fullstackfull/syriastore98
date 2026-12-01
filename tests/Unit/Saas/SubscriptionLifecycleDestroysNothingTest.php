@@ -178,12 +178,80 @@ final class SubscriptionLifecycleDestroysNothingTest extends TestCase
      * NO SCHEDULED TASK PRUNES BY PLAN LIMIT. `routes/console.php` is the whole schedule — there is
      * no `app/Console/Kernel.php` on Laravel 11 — so this reads the one file that could introduce a
      * recurring deletion nobody drives in a test.
+     *
+     * -------------------------------------------------------------------------------------------
+     *  THIS CASE WAS KEYED ON SIX DANGEROUS WORDS, AND A ONE-LINE MUTATION PROVED IT INSUFFICIENT
+     * -------------------------------------------------------------------------------------------
+     *
+     * The list was `prune`, `cleanup`, `clean-up`, `purge`, `wipe`, `expire`. MEASURED 2026-12-01
+     * by `tests/Support/bin/mutate-downgrade-actor-census.py`: adding
+     * `Schedule::command('subscription:tidy')->daily()` to the schedule left this case **GREEN**,
+     * because `tidy` is not one of the six.
+     *
+     * **AND THE WORD IS IN THIS FILE'S OWN DOCBLOCK.** The paragraph at the top names *"a 'tidy up
+     * after cancellation' job"* as an example of exactly what this guard exists to catch — so the
+     * one spelling the author had already written down is the one the list did not carry. That is
+     * CLAUDE.md's rule in its sharpest form: *a list of dangerous spellings is always short by the
+     * one nobody thought of*, and here they HAD thought of it.
+     *
+     * It is also the rule this file's own docblock states, three paragraphs above, and applies
+     * correctly to `assignPlan()` — *THE SAFE SET IS ENUMERATED, NOT THE DANGEROUS ONE* — and did
+     * not apply here.
+     *
+     * TWO READINGS NOW, AND THE FIRST IS THE AUTHORITATIVE ONE. The safe set: every command the
+     * schedule registers must be DECLARED, so an undeclared one reddens this whatever it is called.
+     * The word list is kept as a cheap second reading — it costs nothing and a second reading of
+     * the same property is not waste — but it is no longer the only thing standing here.
+     *
+     * THE DECLARATION IS READ BY REFLECTION FROM `DowngradeActorCensusTest`, NOT COPIED. That file
+     * enumerates the same set, and for the reason this file already applies to the removal
+     * vocabulary: two copies of a census's subject set drift, and the drift is silent — whichever
+     * file has the shorter list keeps passing while a new command goes unexamined in it. One
+     * declaration, read from both.
      */
     #[Test]
     public function test_the_schedule_runs_no_plan_limit_prune(): void
     {
         $schedule = $this->sourceWithoutComments('routes/console.php');
 
+        /*
+         * READING 1 -- THE SAFE SET. Every registered command must be declared.
+         */
+        $declaration = new \ReflectionClass(DowngradeActorCensusTest::class);
+        $constants = $declaration->getConstants();
+
+        $this->assertArrayHasKey('DECLARED_SCHEDULED_COMMANDS', $constants,
+            'DowngradeActorCensusTest::DECLARED_SCHEDULED_COMMANDS is gone or renamed. It is the '
+            . 'one declaration of the scheduled command set and this case reads it rather than '
+            . 'keeping a second copy; re-point this assertion rather than deleting it.');
+
+        preg_match_all("/Schedule::command\(\s*'([^']+)'/", $schedule, $matches);
+
+        $registered = $matches[1];
+        sort($registered);
+
+        $declared = array_keys($constants['DECLARED_SCHEDULED_COMMANDS']);
+        sort($declared);
+
+        /* PREMISE: the schedule was really read. Zero registered commands would make the
+           comparison below pass against an emptied declaration too. */
+        $this->assertNotEmpty($registered,
+            'no scheduled command was found in routes/console.php. Either the schedule moved or '
+            . 'the pattern stopped matching, and either makes reading 1 vacuous.');
+
+        $this->assertSame($declared, $registered,
+            "The scheduled command set changed.\n\nDeclared: " . implode(', ', $declared)
+            . "\nRegistered: " . implode(', ', $registered) . "\n\n"
+            . "routes/console.php is the whole schedule -- Laravel 11 has no Console/Kernel.php --\n"
+            . "so a recurring deletion nobody drives in a test has to arrive here. EX-011 and\n"
+            . "SAAS-006 forbid pruning merchant content by subscription state: read the new command\n"
+            . 'against them, then declare it in DowngradeActorCensusTest with what it does.');
+
+        /*
+         * READING 2 -- the original word list, kept. It cannot catch an unthought-of spelling, which
+         * is why reading 1 exists; it costs nothing and catches an obvious one earlier, with a
+         * message aimed at the name rather than at the declaration.
+         */
         foreach (['prune', 'cleanup', 'clean-up', 'purge', 'wipe', 'expire'] as $word) {
             $this->assertStringNotContainsString(
                 $word,

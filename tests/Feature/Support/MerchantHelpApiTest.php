@@ -5,6 +5,7 @@ namespace Tests\Feature\Support;
 use App\Models\DeliveryBoy;
 use App\Models\Store;
 use App\Models\User;
+use App\Support\Help\ContextualHelp;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -314,7 +315,36 @@ class MerchantHelpApiTest extends SecurityTestCase
 
         $this->assertSame('products', $response->json('data.surface'));
         $this->assertTrue($response->json('data.known'));
-        $this->assertCount(4, $response->json('data.articles'));
+
+        /*
+         * THE COUNT COMES FROM THE DECLARED SURFACE, NOT FROM A LITERAL, AND THAT IS A CORRECTION
+         * MADE BY THIS TEST GOING RED FOR THE WRONG REASON.
+         *
+         * It asserted `assertCount(4, ...)`. SUPPORT-002 then mapped
+         * `troubleshooting/an-import-or-export-failed` onto the `products` surface -- an article
+         * that already existed in both languages and that no screen pointed at -- and this case
+         * failed, although the endpoint's shape, its locale handling and its urls were all exactly
+         * as before. A literal count made an API-SHAPE test sensitive to editorial content, so
+         * every future article added to any mapped surface would redden it.
+         *
+         * `count(ContextualHelp::SURFACES['products'])` instead, which asserts the thing this case
+         * is about: the endpoint serves THAT SURFACE'S OWN articles, all of them, and does not
+         * drop or duplicate any. A bare count is not enough on its own -- it is satisfied by any
+         * four articles -- so the ids are compared as a set below, which is a strictly stronger
+         * claim than the literal ever made and is still indifferent to how many there are.
+         */
+        $declared = ContextualHelp::SURFACES['products'];
+
+        $this->assertGreaterThan(1, count($declared),
+            'premise: the products surface declares almost nothing, so the comparison below is '
+            . 'vacuous.');
+
+        $this->assertCount(count($declared), $response->json('data.articles'));
+        $this->assertSame(
+            $declared,
+            array_column((array) $response->json('data.articles'), 'id'),
+            'the endpoint did not serve the products surface\'s own articles, in its own order.'
+        );
         $this->assertStringContainsString('/platform/docs/', $response->json('data.articles.0.url'));
     }
 

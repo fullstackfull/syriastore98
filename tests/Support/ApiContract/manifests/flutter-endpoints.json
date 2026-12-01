@@ -154,11 +154,6 @@
             "commented": false
         },
         {
-            "field": "deleteProductUrl",
-            "path": "/deleteproduct",
-            "commented": false
-        },
-        {
             "field": "addProductUrl",
             "path": "/addproduct",
             "commented": false

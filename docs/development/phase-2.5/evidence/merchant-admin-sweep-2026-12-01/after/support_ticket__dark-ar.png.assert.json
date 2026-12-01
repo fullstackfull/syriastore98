@@ -1,0 +1,29 @@
+{
+  "capture": "support_ticket__dark-ar.png",
+  "capturedAt": "2026-12-01T01:49:08.164Z",
+  "claimed": {
+    "surface": "/support_ticket",
+    "theme": "dark",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/support_ticket",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - بطاقة الدعم",
+    "h1": "بطاقة الدعم",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 178,
+    "contentInnerTextLen": 183,
+    "contentHead": "10 25 50 100 إدخالات لكل صفحة هوية التذكرة رقم الطلب العنوان التاريخ المستخدم الوضع الإجراءات لا يوجد شيء هنا بعد تظهر العناصر هنا بعد إضافتها. تظهر 0 إلى 0 من ",
+    "dataSsTheme": "dark",
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/rtl-style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "37cb04557d002b780299282d5e5b5064"
+  }
+}

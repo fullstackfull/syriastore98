@@ -1,0 +1,30 @@
+{
+  "capture": "product-filter-bar__ar_rtl_dark.png",
+  "capturedAt": "2026-12-01T02:50:32.102Z",
+  "claimed": {
+    "surface": "product-filter-bar",
+    "route": "/product",
+    "container": "form[data-ss-product-filters]",
+    "theme": "dark",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/product",
+    "search": "",
+    "title": "Ecommercego saas - المنتج",
+    "status": 200,
+    "landmarkSelector": "form[data-ss-product-filters]",
+    "landmarkFound": true,
+    "contentTextLen": 732,
+    "contentInnerTextLen": 245,
+    "contentHead": "الوضع أي حالة نشط غير نشط المخزون أي مستوى مخزون لم يعد في المخزون مخزون منخفض في المخزون فئة أي فئة Homeware Scarves & Shawls Soaps Textile",
+    "visibleControls": 6,
+    "dataSsTheme": "dark",
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(34, 36, 44)",
+    "debugbarRoots": 0,
+    "contentSha256": "603934342fac17058a658cbe5400c402"
+  }
+}

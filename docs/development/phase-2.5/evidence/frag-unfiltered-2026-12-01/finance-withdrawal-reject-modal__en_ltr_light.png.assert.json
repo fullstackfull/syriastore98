@@ -1,0 +1,30 @@
+{
+  "capture": "finance-withdrawal-reject-modal__en_ltr_light.png",
+  "capturedAt": "2026-12-01T02:46:44.854Z",
+  "claimed": {
+    "surface": "finance-withdrawal-reject-modal",
+    "route": "/finance/withdrawals",
+    "container": ".modal.fade.show .modal-dialog",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/finance/withdrawals",
+    "search": "",
+    "title": "Ecommercego saas - Withdrawal Requests",
+    "status": 200,
+    "landmarkSelector": ".modal.fade.show .modal-dialog",
+    "landmarkFound": true,
+    "contentTextLen": 1584,
+    "contentInnerTextLen": 116,
+    "contentHead": "Reject Withdrawal #3 The amount will be returned to the store available balance. Admin Note Cancel Reject Withdrawal",
+    "visibleControls": 4,
+    "dataSsTheme": null,
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(249, 250, 251)",
+    "debugbarRoots": 0,
+    "contentSha256": "fd7df58721b41528951d3f46e621edca"
+  }
+}

@@ -123,6 +123,7 @@ class HostUtilityCensusPopulationTest extends TestCase
         'platform.operations' => 'OPS-001 database, queue and integration measurements (3056c1dae)',
         'platform.stores.index' => 'ADM-002 Store 360 index (3d72820e6)',
         'platform.stores.show' => 'ADM-002 Store 360 for one store, parameterised (3d72820e6)',
+        'platform.support_access.index' => "SUPPORT-004 (b) / SUPPORT-005 operator support-access request and approval queue -- the half both requirement rows name as missing and put on Phase 06",
     ];
 
     /** @var array<string,mixed>|null */

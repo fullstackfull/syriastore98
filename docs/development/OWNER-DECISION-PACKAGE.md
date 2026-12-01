@@ -1183,7 +1183,20 @@ Both modes run in CI.
 
 Three further values are placeholders — duration (1440 min / 240 emergency), scopes (five, derived
 from existing permission families), approver count (2). The *existence* of a bound is enforced; the
-numbers are yours. Two sub-questions: who may approve (today `null` = any operator but the grantee;
+numbers are yours.
+
+**ONE THING TO KNOW BEFORE YOU SETTLE THE NUMBER `2`, added 2026-12-01 from the independent
+authorization review of the operator queue.** The `emergency` path authorises a cross-tenant reach
+**with no merchant involvement at all** — its entire strength is "two distinct eligible operators,
+neither of them the grantee". So the protection that number buys depends on **how many
+`users.type = 'super admin'` rows exist, and who can mint one.** If the platform runs with two
+operators, "two distinct approvers" is every operator you have; if one operator can create another,
+the bound is self-serviceable.
+
+That is a **pre-existing operator capability which this change neither widens nor narrows** — it is
+not a defect introduced here, and the review found no hole in the queue itself. It is stated because
+the number you are being asked to approve means something different at two operators than at twenty,
+and nothing else in this package says so. Two sub-questions: who may approve (today `null` = any operator but the grantee;
 **there is no support-lead role in `roles` to name, and inventing one would be inventing an org
 chart**), and whether a merchant's staff may consent (today no — tenant root only; narrow is
 reversible, wide is not). All of it is in
@@ -1904,3 +1917,320 @@ is pinned by `RefundSettlementCarriesTheTaxTest::test_pin_a_partial_payout_on_a_
 and `::test_pin_a_storefront_path_whole_return_is_not_a_whole_order_return`, and the reviewer's own
 suggested change for (A) was driven against that pin to confirm it reddens — so answering this
 entry either way is a visible, tested change rather than a quiet one.
+
+## Q. Decisions raised by the 2026-12-01 parallel batch
+
+### J50 — `P06-07`: may merchants configure payment gateways from the Flutter admin app?
+
+**WITHDRAWN IN PART, SAME DAY IT WAS RAISED. Two of this entry's three limbs were my error and are NOT owner
+questions.** I raised `P06-04` and `P06-05` as unanswerable scope, quoting those rows' own words that their
+content is *"unrecoverable"* and *"two words in a derived summary"*. **Those words were true when written and
+stopped being true on 2026-11-16**, when the master plan was recovered into this repository — and I repeated
+them in the same session in which I was reporting that lanes kept catching stale figures of mine. A commerce
+lane found the identical staleness on `P04-CH-01` and that is what prompted me to check my own.
+
+**What the recovered plan actually holds.** Phase 06 has EIGHT sections, each naming its decision family and
+carrying its obligations verbatim:
+
+| section | family | subject |
+|---|---|---|
+| 06-A | `ADM-001`…`002` | Super Admin and Store 360° |
+| 06-B | `SAAS-001`…`007` | plans, trials, invoices, usage limits, grace periods, platform revenue separated from GMV |
+| 06-C | `KYC-001`…`003` | documentation and compliance |
+| 06-D | `OPS-001`…`003` | monitor servers, databases, queues and integrations; real resource measurements; incidents, alerts, diagnostics |
+| 06-E | `MARKET-001`…`005` | marketplace for apps, themes and developers |
+| 06-F | `SUPPORT-001`…`005` | support and help |
+| 06-G | `IAM-001`…`004` | enterprise identity and permissions |
+| 06-H | `CTRL-001`…`004` | feature enablement by plan/store/pilot group, gradual rollout and safe stop, public policies, maintenance announcements, change log |
+
+So *"controls, operations"* is **06-H and 06-D**, and *"platform admin"* is **06-A** — all three specified, none
+inferred. `GAP-174` established this on 2026-11-25 (*"33 ids, 33 texts"*, count-matched) and said plainly that
+`P06-01`…`P06-08` **appear nowhere in the recovered plan** because that numbering is the derived summary's.
+
+**So there is no decision here, there is unexecuted bookkeeping — and `GAP-174`'s own next action already
+specifies it:** re-key the `P06-NN` rows onto the family ids they trace to, so each row names the verbatim text
+it is measured against. Until that is done, two rows read NOT IMPLEMENTED against requirements that are partly
+BUILT: `/platform/resources`, `/platform/operations`, `SuperAdminOperationsController` and
+`SuperAdminIncidentsController` all ship, and `SAAS-007` is already certified against its original. Nothing is
+owed from you for either limb.
+
+One genuine finding falls out of it, and it is a tracking gap rather than a decision: **`OPS-001`…`003` and
+`CTRL-001`…`004` have no rows of their own in the traceability matrix** — their work is tracked under the
+derived `P06-NN` numbering instead. That is the same class as the 20 recovered-and-untracked requirements, and
+it is engineering's to fix by the re-keying above.
+
+---
+
+**WHAT REMAINS FOR YOU, and it is unaffected by any of the above because it is a product decision rather than a
+recovery question.**
+
+`P06-07`: the COD / Stripe / bank-transfer gateway editors in the Flutter admin app are six files, **815 lines,
+100% commented out, 0 live**. Reviving them exposes financial configuration. The deferral to Phase 06 is
+recorded in a Phase 2.5 **engineering** document and no evidence was found that you approved it, so it must not
+be treated as an owner-approved boundary.
+
+**What is needed:** a yes or no on whether merchants configure payment gateways from the Flutter admin app at
+all. If yes, it is a Phase 06 slice with an independent financial review attached. If no, the six files should
+be deleted rather than left commented out, and the Phase 2.5 row re-dispositioned as declined rather than
+deferred.
+
+**This is the largest open scope question in the project and it has never been put to you.** Three Phase 06
+requirements read NOT IMPLEMENTED, and engineering cannot proceed on any of them — not because they are hard,
+but because **their requirement text does not exist.** Measured 2026-12-01 while assigning lanes:
+
+- **`P06-04`** — the requirement is the words *"controls, operations"* in a DERIVED summary. The row's own Gap
+  says so: *"Its content is unrecoverable: 'controls' and 'operations' are two words in a derived summary."*
+  Its `Next action` already says *"Do not infer scope from the WorkDo super-admin surface; get the owner's
+  definition first."*
+- **`P06-05`** — the requirement is the words *"platform admin"*, likewise derived. Measured over all **150**
+  local and remote refs in this clone: `app/Http/Controllers/SuperAdmin/` exists on **0** of them. But the
+  `SuperAdmin/IntegrationController` the Lynomia documents describe **is** on this branch, with **15** routed
+  operations behind `PlatformOperatorOnly` — so an operator surface partly exists and nobody has said whether
+  it is the one this requirement means.
+- **`P06-07`** — COD / Stripe / bank-transfer gateway editors in the Flutter app: six files, 815 lines,
+  **100% commented out, 0 live**. Reviving them exposes financial configuration. The deferral to Phase 06 is
+  recorded in a Phase 2.5 *engineering* document and **no evidence was found that you approved it**, so it must
+  not be treated as an owner-approved boundary.
+
+**What is needed:** for `P06-04` and `P06-05`, a definition of what the operator must be able to do — even a
+few sentences is enough to make them buildable. For `P06-07`, a yes or no on whether merchants configure
+payment gateways from the Flutter admin app at all.
+
+**What will NOT be done meanwhile:** no lane will infer this scope from the vendored WorkDo super-admin
+surface. Building a platform-admin surface from a guess is inventing business rules, which your directive
+forbids, and it would be the most expensive guess available — an operator surface is the one place a mistake
+reaches every tenant at once.
+
+### J51 — `P2.5-I-02`: 80 golden images are captured and asserting nothing, and only you can release them
+
+The Flutter app defines **20 golden surfaces**, four of them whole screens, producing **80 images across four
+configurations**. `.gitignore` carries `test/golden/goldens/*.png` and the directory holds a README and **no
+baseline at all**, so every case takes the not-ready branch and **skips with a printed reason**.
+
+That design is correct — an absent baseline asserts nothing rather than passing vacuously — but it means the
+entire visual-regression layer is inert, and **adding a 21st surface would add one more skip, not one more
+assertion.** The gate is a human reviewing a rendered image and committing it with `git add -f`.
+
+**What is needed:** either review and release a baseline (which turns 80 inert images into 80 live assertions),
+or say that visual regression is not wanted for this app, so the lane stops treating it as owed.
+
+Everything else on `P2.5-I-02` is downstream of that one action. The lane declined to widen coverage and built
+a clipping census instead, which runs today — so no time was spent on count without assertion.
+
+**ONE WARNING BEFORE YOU APPROVE A BASELINE, measured 2026-12-01 and the reason this entry is not a formality.**
+At least one of the 80 images shows a defect the product does **not** have. `ErrorState` is a `CustomScrollView`
+with `SliverFillRemaining(hasScrollBody: false)`, so a box too short for it neither clips nor overflows — it
+**scrolls**, and the retry control goes below the fold. `test/golden/shared_states_golden_test.dart` already
+sets `kErrorStateBox = 300` *because* 210 is too short and its own header says so; but
+`test/screens/component_gallery_capture_test.dart` still passes **210**, so the error-state captures in
+`evidence/flutter-components2-2026-11-10/` show a clipped retry button.
+
+**The product's own call sites are safe** — they use `MediaQuery…height * .5` and `* .6`, and because the
+component's metrics are ScreenUtil-scaled the control stays visible down to 320×480 (measured at four surface
+sizes, with about 6pt of margin at the smallest). So approving that specimen as-is would freeze a defect the
+app does not have into the baseline, which is the same trap as the eight pre-framing-fix candidates.
+
+**What this adds to the decision:** the specimen constant wants correcting to 300 before any baseline is
+approved, or that one image wants excluding from the set you review. Either is small; discovering it after
+approval is not.
+
+### J52 — `P03-A-03`: stylique's brand colour fails contrast, and changing it is a design decision
+
+The storefront accessibility sweep went from **104 axe nodes to 8**, driven, before and after committed. **All
+8 remaining are one colour:** `button.tab-button` at **2.64:1**, `#f8796c` on white — stylique's own
+`--primary-color`. The theme's stylesheet already records it (*"#f8796c as text is 2.64:1 on white — a failure
+M2-B recorded and left open"*) and it is finding 1 of the keyboard measurement's declared remainder, with the
+standing disposition *"needs a visual-design decision"*.
+
+**What is needed:** either a darker brand colour for text use (the bars and fills can keep the current one), or
+an accepted exception recorded against WCAG AA for this theme.
+
+**Engineering will not take this one:** changing a theme's brand colour is not a defect fix, and a lane that
+repainted it to make a number go green would be making a brand decision on your behalf.
+
+### J53 — `P02-G5`: does a merchant's workspace layout follow them between devices?
+
+The collapsed-navigation preference was browser-global in `localStorage`, so on a shared terminal whoever
+collapsed the rail decided it for whoever signed in next. That is fixed: it now lives in the employee's own
+session, keyed by employee id and store id, with no table and nothing rendered into the DOM.
+
+What remains is whether it should **outlive the session** and follow the merchant between devices.
+
+**The argument previously recorded for "device-local by design" is refuted by measurement.** It held that *"a
+merchant who collapses the rail on a laptop has said nothing about their phone"* — but of **38** `.minimenu`
+rules in the shipped stylesheet, the only ones inside a `@media` block are three at `max-width: 1024px` that
+**neutralise** the collapsed layout. Below 1024px the class changes nothing a merchant can see, so the phone
+that argument protected is unaffected either way.
+
+**What is needed:** either authorise a small `merchant_workspace_preferences` table on the same footing as your
+2026-10-27 `merchant_favourite_pages` decision (isolated dev and test only, no production migration), or state
+that workspace layout is device-scoped on some other ground.
+
+**One shortcut is deliberately not offered:** reusing the favourites table. Its `page` column holds a
+navigation *name* and is 64 characters wide in order to make that structural, so storing a layout flag there
+would corrupt the column's meaning.
+
+### J54 — `P03-MP-01`: the platform's URL strategy for locales, and per-tenant SEO files
+
+Two items were standing separately on this row and **they are one decision** — taken apart, each produces work
+the other would redo.
+
+**(a) `hreflang` is NOT IMPLEMENTABLE as the site is currently addressed**, measured 2026-12-01. The locale is
+a **cookie and session** value (`Cookie::queue('LANGUAGE', …)`, `Session::put`) and **no route carries a locale
+segment**, so `/platform/pricing` is both the Arabic and the English page. There is no alternate URL to point
+an `hreflang` at, and emitting tags whose `href` does not vary is worse than omitting them.
+
+**AND THE LARGER FINDING IS NOT ABOUT `hreflang` AT ALL: a crawler carries no cookie, so the Arabic site is
+not separately indexable.** Every crawl sees whichever locale the server defaults to. That is a bilingual
+product's Arabic half being invisible to search, and no row currently carries it.
+
+**(b) `robots.txt` exists — the row's claim that it is missing is stale.** `public/robots.txt` is present and
+allows everything. What it lacks is a `Sitemap:` line, and that **cannot be global**: the sitemap route is
+`{storeSlug}/sitemap.xml`, per tenant, so one root file would advertise a single store's sitemap to the whole
+platform.
+
+**What is needed:** a direction on addressing. Either locales get URL segments (`/ar/...`, `/en/...`), which
+makes `hreflang` expressible and the Arabic site indexable and is the larger change; or the platform accepts
+that its public pages are single-locale to crawlers and the Arabic half is reached only by a visitor who
+switches. The per-tenant `Sitemap:` question follows from whichever is chosen.
+
+**Nothing is being built against either option.** A guess here would be rebuilt by the other answer.
+
+### J55 — `P04-CH-01`: which of section 04-G's five channel obligations are in scope this phase?
+
+**The question is NOT "what does channels mean" — that was answered on 2026-11-16 and the row had not been
+re-read against it.** `MASTER-PRODUCT-PLAN-v1.0-WITH-AMENDMENTS.md` **§04-G** carries five obligations
+verbatim, `CHAN-001`…`CHAN-004` map to them, and **all twelve `EX-*` exclusions are recovered with none
+excluding channels** — `EX-009` and `EX-010` bound *how* an integration may ship, neither removes the
+requirement.
+
+Measured against the code, so the scope question is concrete:
+
+| §04-G obligation | state today |
+|---|---|
+| per-channel visibility, publication and pricing | **nothing** — no channel column or expression anywhere |
+| governed two-way sync with clear data ownership | **one-way only** — the Shopify client exposes only `GET`; there is no outward write to Shopify or Woo, so there is no ownership rule to govern yet |
+| conflict detection | **nothing** in the integration path |
+| external order import without duplication | **implemented for Zid** — acts once per event and keys on the external order id |
+| isolate a not-ready integration | **partial** — per-event catch plus module gating, with no test asserting it |
+
+**What is needed:** which of the five are in scope now. Obligations 3 and 5 need no decision from you — they
+are properties of integrations that already exist and can simply be finished. **Obligations 1 and 2 are the
+ones that need you**: per-channel pricing changes what a merchant is charged, two-way sync decides what a third
+party may overwrite, and each would need its own table.
+
+### J56 — `P04-P9-01`: name five customer journeys
+
+The requirement names journeys **A–F**. Three end-to-end exercises exist and pass (32 tests, 417 assertions),
+and they **over-meet** the acceptance clause *"every journey asserts on state, never on HTTP 200 alone"* — both
+long exercises carry self-tests proving the exercise would catch a regression. Journey **C** is named in the
+execution plan (concurrent oversell) and its MySQL harness re-runs at 14 checks, 0 failures.
+
+**What is unrecoverable is only which letter each covers, and the obvious guess is refuted:** A–F are not the
+plan's `04-A`…`04-F` sections, because Journey C is concurrent oversell, which is **04-B**'s subject and not
+04-C's.
+
+**What is needed:** names for **A, B, D, E and F**. The row reads NOT IMPLEMENTED purely because five letters
+match nothing — not because the work is absent, which is the four-state distinction this project is required to
+keep. **If no names come, the honest disposition is to re-cast the row against the exercises that exist** rather
+than leave it reading as though nothing was built; say so and engineering will do that instead.
+
+### J57 — `P04-COD-01` / `GAP-400`: a COD order can be marked Paid with no cash recorded, and it credits the store wallet
+
+**This is a money path and it is live. It was found by driving a door nobody had driven, and it is NOT fixed,
+for two reasons — the second of which is why it needs you rather than a held-back patch.**
+
+Your 2026-10-24 decision requires a verified cash collection event before a COD order settles. That rule is on
+**both creation doors**, which refuse `cod` + `Paid` with ten cases pinning them. **`OrderController::order_payment_status()`
+carries no such rule** — its request class validates `payment_status` against a *vocabulary* and says nothing
+about the payment type.
+
+**Driven:** a merchant holding `Manage Order` moves a `cod` / `Unpaid` order to `Paid` in one request, with no
+collection event. **And it is not only a column.** The save reaches `OrderObserver::updated()`, a transition to
+`Paid` runs `OrderFinancialService::markFinancialAsPaid()`, and that **credits the store wallet**. The guards
+that method does carry are about cancelled and already-settled orders; **none is about COD.** So a merchant is
+credited for a parcel whose cash nobody has recorded collecting.
+
+**Why no gate was added: your own chosen remedy is unbuildable today.** Settlement is supposed to *require* a
+verified collection event, and **`cod_collection_events` has no migration** — it is still a draft under
+`_gate_f_pending/`, and the fifteen promoted GATE F migrations do not include it. With no table there is **no
+event to require**, so a gate added now could only refuse the transition outright, which would stop a merchant
+recording a genuine collection at all. **That is a worse product than the hole**, so "gate the door" is not a
+smaller option than "build the table" — it is a wrong one until the table exists.
+
+**What is needed — one decision covering both halves:**
+
+- **Either** authorise `cod_collection_events` and the collection-recording surface, at which point this door
+  gets a gate that *requires* an event and the pin is inverted in the same change; **or**
+- **state that COD settlement stays unavailable**, in which case this door is a deliberate escape hatch and
+  should say so in-source rather than being an omission a reader takes for an oversight.
+
+Either way it changes **when a payment is considered received**, which your standing rules reserve, and it will
+go through the independent financial reviewer before integration.
+
+**Pinned, not left to drift.** `CodPaidAfterCreationTest` records the present behaviour behind two premises —
+that the table really has no migration, and that the creation door really *does* carry the guard this one lacks,
+so this is an **asymmetry** and not a uniform absence — plus a control that a non-COD order still passes the
+same door, so a later gate that refuses every payment type reddens it instead of passing. Every message says
+**invert, do not delete.**
+
+### J58 — `INV-006`: does enabling a pre-order imply permitting a backorder?
+
+The write side is built. What is missing is a business rule nobody has stated: when a merchant enables
+pre-orders on a product, does that by itself permit the stock to go negative through an ordinary sale, or are
+the two separate permissions a merchant grants independently?
+
+**Engineering will not choose this.** Either reading is defensible, they produce different merchant-visible
+behaviour on the same screen, and a guess becomes the rule the moment a merchant relies on it.
+
+### J59 — `P2.5` density: 4,293 controls are below the 44px touch target, and 656 of them below WCAG's own 24px floor
+
+Measured 2026-12-01 over the rendered merchant admin, with `APP_DEBUG` off and the debug bar excluded by ancestor.
+**4,293 findings against the 44px floor you set, in 121 distinct control signatures.** Of those, **656 findings in
+15 signatures are also under WCAG 2.5.8's 24×24 AA floor** — `input.select-row` at 152 findings across 11
+surfaces, `a.ss-link` at 92 across 5.
+
+**Nothing has been changed for it**, because raising them makes every merchant table taller. That is a decision
+about what the product feels like to use all day, not an accessibility bug to be silently fixed: a merchant
+working a hundred-row order list has a different interest in row height from a merchant tapping on a phone.
+
+**What is needed:** a direction, with three options costed in
+`PHASE-2.5-OPEN-OWNER-DECISIONS-2026-11-30.md` §8 — raise everything to 44, raise only the 656 that fail the
+WCAG floor, or accept the current density with the measurement recorded. Any of the three is defensible; the
+one thing engineering will not do is pick.
+
+### J60 — `PlanController`: the reserved 53-file decrypt set contains a cheap half that cannot currently be approved
+
+The standing escalation covers 53 files whose `Crypt::decrypt` over caller input sits outside any `try`, so a
+malformed id answers HTTP 500. It is framed as *"a payment-path change at 53 files, 47 of them the identical
+gateway-callback head"* — and that framing is why it has not moved: it offers only an all-or-nothing approval
+on a payment path.
+
+**Measured 2026-12-01, the set is not uniform.** `PlanController::planTrial()` is **not a gateway callback** —
+it is the merchant's own free-trial door, reached from the panel. Converting its 500 into the `'Plan not
+found.'` refusal the same controller already returns **moves no money and changes no payment behaviour.**
+`planPrepareAmount()`, beside it, computes a coupon price and is genuinely a money path.
+
+**What is needed:** permission to fix the panel-door subset separately from the gateway-callback subset. The
+cheap half is a crash becoming an existing refusal; the expensive half stays reserved and reviewed. Nothing has
+been changed, because the set is reserved as a whole and no lane may narrow your reservation on its own.
+
+### J61 — `PRD-002`: what are the business types?
+
+Confirmed unrecoverable, and **checked rather than assumed**: three rows today rested on a "cannot be
+recovered" claim that the 2026-11-16 plan recovery had falsified, so this one was re-tested against the
+recovered plan. It holds. §04-A states the requirement — *«خصائص وقوالب حسب نوع النشاط»*, properties and
+templates by business type — and **nowhere enumerates the types**.
+
+**What is needed:** the list. It is a product-catalogue decision, and no enumeration can be inferred from the
+code without inventing the product's market segmentation.
+
+### J62 — `PRD-005`: what does a "flexible" bundle mean, and how is one priced?
+
+The fixed half of bundle pricing exists. The flexible half is reserved because **bundle pricing changes what a
+customer is charged**, which your standing rules put with you, and because "flexible" admits several pricing
+rules (sum of components, a discount on the sum, a fixed bundle price, or the cheapest-component rule) that
+produce different totals on the same basket.
+
+**What is needed:** which rule, and whether a merchant chooses per bundle. Nothing is built; a guess becomes
+the rule the moment a merchant prices a bundle with it.

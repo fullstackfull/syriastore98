@@ -131,6 +131,26 @@ class CartController extends Controller
     {
         $slug = !empty($request->route('storeSlug')) ? $request->route('storeSlug') : '';
         $store = getStore($slug);
+
+        /*
+         * P4-F009, 2026-12-01: THIS ANSWERED `{"status":1}` FOR A SLUG THAT NAMES NO STORE.
+         *
+         * The finding's point is the ANSWER, not a crash: a caller was told a basket line had been
+         * removed when no store was ever resolved, so it cannot tell "removed" from "there was
+         * nothing to remove here". Driven before this guard: `{"status":1}`.
+         *
+         * Refused rather than silently succeeding, in the same envelope shape as
+         * `cart_list_sidebar()`. The guest arm below deletes through the cart COOKIE and would
+         * otherwise run whatever the slug said, which is the half that made the success envelope
+         * look plausible.
+         */
+        if (empty($store)) {
+            return response()->json([
+                'status' => 0,
+                'message' => __('Something went wrong'),
+            ]);
+        }
+
         if (auth('customers')->guest()) {
             $Carts = Cookie::get('cart');
             $cart = Cart::forGuestCookie($Carts)->where('product_id',$request->product_id)->where('variant_id',$request->variant_id)->delete();
@@ -232,6 +252,28 @@ class CartController extends Controller
     {
         $slug = !empty($slug) ? $slug : '';
         $store = getStore($slug);
+
+        /*
+         * P4-F007, 2026-12-01: AN UNKNOWN SLUG REACHED THE REST OF THIS METHOD AND 500'd.
+         *
+         * `getStore()` answers null for a slug that names no store, and every statement below
+         * assumes it did not -- the store predicate on the product lookup, the `store_id` written
+         * onto the cart row, the activity log. Driven before this guard was added:
+         * `POST /{unknown}/product_cart` answered **HTTP 500**.
+         *
+         * Refused in the shape this file already uses for the same condition in
+         * `cart_list_sidebar()`: a JSON envelope the storefront's own script can read, never an
+         * exception. `CartHandlersOnAnUnknownSlugTest` asserts the status AND that no `carts` row
+         * is written -- an orphaned line for a store that does not exist would be worse than the
+         * crash, because nothing can read it back.
+         */
+        if (empty($store)) {
+            return response()->json([
+                'status' => 0,
+                'message' => __('Something went wrong'),
+            ]);
+        }
+
         $customer = auth('customers')->user();
         $customer_id = $customer->id ?? 0;
 
@@ -717,7 +759,16 @@ foreach ($response->data->product_list as $item) {
     // حساب الوزن الإجمالي
     $totalWeight += ($itemWeight * $item->qty);
 }
-\Log::info("DEBUG SHIPPING: Weight=$totalWeight, Cost={$shippingMethods->cost}");
+    /*
+     * P4-F081, 2026-12-01: a `\Log::info("DEBUG SHIPPING: …")` stood here and ran on EVERY
+     * shipping quote -- from the cart, from the checkout, and on every address change. Removed.
+     *
+     * It is a log-CONTENT question and not a noise one: `CLAUDE.md` records that
+     * `storage/logs/api-*.log` is known to hold plaintext credentials and that a reviewer is told
+     * not to read it, so commerce figures written beside them add to a pile a human may not open.
+     * `tests/Unit/Commerce/NoDebugLoggingOnCommercePathsTest` is why it does not come back -- a
+     * statement left behind by a debugging session is the one kind re-added by the next one.
+     */
     // حساب التكلفة النهائية وتسميتها لتطابق ما يستخدمه النظام
     $shipping_final_price = $totalWeight * $shippingMethods->cost;
     

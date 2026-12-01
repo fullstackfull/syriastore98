@@ -187,6 +187,39 @@ class SuperAdminMenuListener
             'permission' => ''
         ]);
 
+        /*
+         * SUPPORT-004 / SUPPORT-005 — THE THIRD WORK QUEUE, and it sits with the other two for the
+         * reason the note above them gives: these are the only entries in this group that can be
+         * WAITING FOR THE OPERATOR, and a queue an operator has to remember to visit is a queue
+         * that stalls. An emergency request needs other operators' approvals before it does
+         * anything, so the people who must act on it are exactly the people reading this sidebar.
+         *
+         * `35` AND NOT A RENUMBERING. The children are in tens and this belongs between approvals
+         * (30) and revenue (40); `menuTree()`'s comparator is `$a['order'] - $b['order']` returned
+         * to `usort`, so an INTEGER between them sorts correctly while a fractional order would be
+         * cast to int and read as a tie. Nothing pins these values -- grepped; no test and no view
+         * names one -- so inserting is cheaper than moving four siblings.
+         *
+         * `lifebuoy` AND THE ICON NAME WAS CHECKED AGAINST THE STYLESHEET, not against Tabler's
+         * documentation. `menu-tree.blade.php` renders `<i class="ti ti-{{ $node['icon'] }}">` and
+         * the only icon sheet the layout loads is a pinned build of the webfont, which is missing
+         * rules Tabler's own site lists -- two of this group's 33 icon names were absent from it and
+         * rendered with NO GLYPH. `OperatorPlatformNavigationIconsTest` asks the stylesheet; this
+         * name was grepped there first (`.ti-lifebuoy` present, `.ti-user-shield` absent).
+         */
+        $menu->add([
+            'title' => __('Support access'),
+            'icon' => 'lifebuoy',
+            'name' => 'platform-support-access',
+            'parent' => 'platform-command',
+            'order' => 35,
+            'ignore_if' => [],
+            'depend_on' => [],
+            'route' => 'platform.support_access.index',
+            'module' => $module,
+            'permission' => ''
+        ]);
+
         /* Revenue and analytics are adjacent ON PURPOSE and in this order: SAAS-007 is the
            separation of platform revenue (what merchants pay Store Syria) from merchant sales
            (what shoppers pay merchants). Naming them one after the other is where an operator

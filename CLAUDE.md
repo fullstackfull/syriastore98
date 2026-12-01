@@ -155,13 +155,13 @@ while the raw table still held it. Assert through `withoutGlobalScopes()`.
 ## 3. Tests
 
 ```bash
-php artisan test --testsuite=Unit        # 7487 tests +1 skip, ~3 min. CI RUNS THIS AND BLOCKS
+php artisan test --testsuite=Unit        # 7903 tests +1 skip, ~5 min. CI RUNS THIS AND BLOCKS
 php artisan test --testsuite=Contract    # 70 tests — the Flutter API contract. Also blocking
 php artisan test --testsuite=Feature     # 14571 tests, ~32 min. SKIPPED ENTIRELY if Unit is red
 /tenant-check                            # tenancy + security suites (see .claude/commands)
 ```
 
-**Those counts are indicative, measured 2026-11-30 on `0641eea79`; nothing asserts them (§4's per-phase figures ARE ratcheted), so they drift — and they drifted AGAIN by 139, 6 and 156 inside the single session that had just corrected them, which is the honest argument for re-measuring rather than quoting. The Feature suite is not green and is not meant to be.** It has **0 accepted failures and 1
+**Those counts are indicative, Unit re-measured 2026-12-01 on the integrated tree (7903 passed, 1 skipped, 0 failed, 299s) after it had drifted to 7487 against a real 7863 and then 7903 inside one day; nothing asserts them (§4's per-phase figures ARE ratcheted), so they drift — and they drifted AGAIN by 139, 6 and 156 inside the single session that had just corrected them, which is the honest argument for re-measuring rather than quoting. The Feature suite is not green and is not meant to be.** It has **0 accepted failures and 1
 accepted skip** (the failure set emptied 2026-11-25 when GAP-014 closed the registration defect its
 last entry recorded; an empty set is NOT a licence to park the next red test there) (2 until 2026-11-20, 17 until GATE F closed), declared by name in `.github/known-test-outcomes.json`,
 which *requires* a resolved entry to be deleted. The gate asserts the
@@ -199,7 +199,7 @@ Evidence that cannot live in the suite goes in `tests/Support/Security/bin/` as 
 | 03 Storefront | themes, visual editor, shopper experience, checkout UX, SEO, **plus a separately scoped Official Website and a bilingual Documentation Center** | engineering under way on the branch; **20 of 38** requirements verified. Not authorised to merge or release |
 | 04 Commerce | products, multi-warehouse stock, pricing, fulfilment, COD, returns, channels | engineering under way on the branch; **19 of 48** requirements verified. Not authorised to merge or release |
 | 05 Marketing & Analytics | campaigns, loyalty, reports and trustworthy analytics | engineering under way on the branch; counted with 06 below. Not authorised to merge or release |
-| 06 SaaS & Super Admin | SaaS subscriptions, support, controls, operations, platform admin, **plus premium Super Admin UX** | engineering under way on the branch (29 documents under `docs/development/phase-6/`, asserted); **05 and 06 together: 4 of 57** requirements verified. Not authorised to merge or release |
+| 06 SaaS & Super Admin | SaaS subscriptions, support, controls, operations, platform admin, **plus premium Super Admin UX** | engineering under way on the branch (30 documents under `docs/development/phase-6/`, asserted); **05 and 06 together: 4 of 64** requirements verified. Not authorised to merge or release |
 
 This table read "not started" for 03–06 until 2026-11-26, with 48 requirements already verified against 03 and 04 — one "State" column cannot carry §4.1's four states. Figures come from `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md`'s per-phase rows **and are now asserted against them** (`MasterPlanTraceabilityCountsTest::test_the_instruction_file_quotes_the_per_phase_figures`). They were stale on 2026-11-27 — 03 read 36 against a real 38, 04 read 43 against 48, and 05/06 read **1 of 35 against a real 3 of 57**, wrong by 22 recovered requirements. Nothing asserted them, which is the same shape as the eleven docblocks that carried a stale model-caching figure: **a duplicated figure is only safe if something checks it.** **No phase after 02 is authorised to merge or release.** **"Phase 6" names three different things here** (`GAP-181`) — this phase, `docs/discovery/09-DEVELOPMENT-ROADMAP.md` §9's "Arabic & Storefront Experience" (older 0–9 roadmap, subject matter Phase **03**'s), and the Lynomia project's own. A completion report for either of the others is not Phase 06 delivery; all three quoted from source in `docs/development/phase-6/README.md`.
 
@@ -240,7 +240,7 @@ exception; `PHASE-02-COVERAGE-AUDIT-2026-10-25.md` traces which do and which do 
 
 | | |
 |---|---|
-| **the plan, and traceability** (read all four) | **`docs/development/master-plan/`** — base (historical, unchanged), +amendments (consolidated), `DECISION-ID-REGISTER.md` (181 ids, exclusions, reconciliation) — then `docs/development/MASTER-PLAN-{SOURCE-VERIFICATION,REQUIREMENT-TRACEABILITY,GAP-REGISTER}.md`: 379 requirements, **193 verified complete, 186 not, +20 recovered and untracked = 206 open** |
+| **the plan, and traceability** (read all four) | **`docs/development/master-plan/`** — base (historical, unchanged), +amendments (consolidated), `DECISION-ID-REGISTER.md` (181 ids, exclusions, reconciliation) — then `docs/development/MASTER-PLAN-{SOURCE-VERIFICATION,REQUIREMENT-TRACEABILITY,GAP-REGISTER}.md`: 386 requirements, **195 verified complete, 191 not, +20 recovered and untracked = 211 open** |
 | open security findings | `docs/security/P01-SECURITY-WORK-QUEUE.md` |
 | the next work package | `docs/development/phase-1/10-NEXT-WORK-PACKAGES.md` |
 | token lifetime | `docs/security/P01-TOKEN-EXPIRY-PROPOSAL.md` |

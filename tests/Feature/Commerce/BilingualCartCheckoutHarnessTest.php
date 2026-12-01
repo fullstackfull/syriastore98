@@ -585,7 +585,17 @@ class BilingualCartCheckoutHarnessTest extends SecurityTestCase
             'Checkout Page', 'Create an account for faster checkout and to track your orders',
             'Create an account?', 'Customer Information', 'Description', 'Email Address',
             'Enter Your Phone Number', 'Example', 'First Name', 'Last Name', 'Order Notes',
-            'Payment Method', 'Phone Number', 'Ship To A Different Address?', 'Shipping Address',
+            /* `Payment receipt` joined on 2026-12-01, from ANOTHER LANE, and this census is how
+               this file found out -- which is the census working rather than a nuisance. The
+               storefront accessibility work added
+               `<label for="payment-receipt" ...>{{ __('Payment receipt') }}</label>` to the
+               checkout: a file-input label that previously had none, so a screen-reader user met
+               an unnamed control. It arrives already translated in BOTH `ar.json` (إيصال الدفع)
+               and `en.json`, checked rather than assumed, so it is a plain translated key and not
+               a new shadow. Added to the declared set; the translation cases below now cover it
+               for free, which is the point of declaring the set rather than sampling it. */
+            'Payment Method', 'Payment receipt', 'Phone Number', 'Ship To A Different Address?',
+            'Shipping Address',
         ], $this->plainKeysIn('front_end/pages/checkout.blade.php'));
 
         /* `Remove item` likewise -- it was `title="Remove item"`. */

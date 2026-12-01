@@ -47,10 +47,13 @@ Two knobs, both off for the figures here:
 ## Reproducing the axe run — and its four preconditions
 
 ```
-# 1. a dev database. NOTE: `migrate:fresh --seed` FAILS ON SQLITE at DatabaseSeeder --
-#    `stores.theme_id` is `$table->string('theme_id')`, NOT NULL with no default, and the
-#    seeder inserts a store without it. MySQL's lax mode accepts '' and SQLite does not.
-php artisan migrate --force                       # migrations only
+# 1. a dev database. `migrate:fresh --seed` WORKS AGAIN AS OF 2026-12-01 -- it used to fail on
+#    SQLite at DatabaseSeeder (`stores.theme_id` is NOT NULL with no default and the seeder
+#    inserted a store without it; MySQL's lax mode accepted '' and SQLite refused), plus three
+#    MySQL-only `SET FOREIGN_KEY_CHECKS` statements in `Utility`. Both are fixed on dev and
+#    `tests/Feature/Setup/CleanDatabaseSeedsTest` pins it, so the two-step workaround this file
+#    used to carry is no longer needed.
+php artisan migrate:fresh --seed --force
 php artisan tinker --execute="require base_path('database/seed-p2dev.php');"
 php docs/development/phase-3/tools/seed-storefront-fixture.php
 

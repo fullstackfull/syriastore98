@@ -1,0 +1,30 @@
+{
+  "capture": "finance-deduct-balance-modal__en_ltr_light.png",
+  "capturedAt": "2026-12-01T03:50:23.772Z",
+  "claimed": {
+    "surface": "finance-deduct-balance-modal",
+    "route": "/finance",
+    "container": "#deductBalanceModal .modal-dialog",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/finance",
+    "search": "",
+    "title": "Ecommercego saas - Finance",
+    "status": 200,
+    "landmarkSelector": "#deductBalanceModal .modal-dialog",
+    "landmarkFound": true,
+    "contentTextLen": 470,
+    "contentInnerTextLen": 93,
+    "contentHead": "Deduct Balance Available balance: 18,450.00 Amount Reason / Description Cancel Deduct Balance",
+    "visibleControls": 5,
+    "dataSsTheme": null,
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(249, 250, 251)",
+    "debugbarRoots": 0,
+    "contentSha256": "a3c48267c43c0ab52e06ee22d01bf13d"
+  }
+}

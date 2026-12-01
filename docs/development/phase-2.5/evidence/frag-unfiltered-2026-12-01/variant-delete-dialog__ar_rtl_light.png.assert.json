@@ -1,0 +1,30 @@
+{
+  "capture": "variant-delete-dialog__ar_rtl_light.png",
+  "capturedAt": "2026-12-01T02:50:15.100Z",
+  "claimed": {
+    "surface": "variant-delete-dialog",
+    "route": "/product/1/edit",
+    "container": "#ss-variant-delete-dialog",
+    "theme": "light",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/product/1/edit",
+    "search": "",
+    "title": "Ecommercego saas - المنتج",
+    "status": 200,
+    "landmarkSelector": "#ss-variant-delete-dialog",
+    "landmarkFound": true,
+    "contentTextLen": 216,
+    "contentInnerTextLen": 146,
+    "contentHead": "حذف هذا المتغير نهائياً؟ المتغير: S-Natural لا يمكن التراجع عن هذا. سيُفقد السعر والمخزون ورمز المنتج الذي يحمله هذا المتغير. إلغاء احذف نها",
+    "visibleControls": 3,
+    "dataSsTheme": null,
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(249, 250, 251)",
+    "debugbarRoots": 0,
+    "contentSha256": "debf615aa410cad87f12dc91e9e8f901"
+  }
+}

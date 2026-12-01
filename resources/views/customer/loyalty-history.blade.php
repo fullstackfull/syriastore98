@@ -90,7 +90,7 @@
 
                     <div class="d-flex flex-wrap align-items-center gap-4 mb-3">
                         <div>
-                            <span class="d-block ss-text-muted">{{ __('Current points balance') }}</span>
+                            <span class="d-block ss-muted">{{ __('Current points balance') }}</span>
                             <span class="d-block h4 mb-0">
                                 @if ($ssLoyaltyBalance === null)
                                     {{ __('Not available') }}
@@ -102,7 +102,7 @@
 
                         @if ($ssLoyaltyVerdict !== null)
                             <div>
-                                <span class="d-block ss-text-muted">{{ __('Reconciliation') }}</span>
+                                <span class="d-block ss-muted">{{ __('Reconciliation') }}</span>
                                 <span class="d-block">
                                     @if ($ssLoyaltyVerdict->isFinding())
                                         <x-ss.status-badge tone="warning" :label="__('Needs review')" />
@@ -122,7 +122,7 @@
                              installed the ledger today, and reporting it as a problem is how a
                              control gets switched off on its first day.
                         --}}
-                        <p class="ss-text-muted">
+                        <p class="ss-muted">
                             @switch($ssLoyaltyVerdict->status)
                                 @case('no_history')
                                     {{ __('This balance was earned before the points history began, so it cannot be checked against it. New movements will be recorded from now on.') }}
@@ -192,7 +192,7 @@
                                                          balance spent. Saying so is the difference
                                                          between a log and a label.
                                                     --}}
-                                                    <span class="d-block ss-text-muted">{{ __('A redemption was requested on this order') }}</span>
+                                                    <span class="d-block ss-muted">{{ __('A redemption was requested on this order') }}</span>
                                                 @endif
                                             </td>
                                             <td class="ss-table__num ss-num">
@@ -218,7 +218,7 @@
                             </table>
                         </div>
 
-                        <p class="ss-text-muted mt-3 mb-0">
+                        <p class="ss-muted mt-3 mb-0">
                             {{ __('This history is a record only. Nothing on this page changes a customer\'s points balance.') }}
                         </p>
                     @endif

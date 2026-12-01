@@ -1,0 +1,29 @@
+{
+  "capture": "order__dark-en.png",
+  "capturedAt": "2026-12-01T01:45:54.742Z",
+  "claimed": {
+    "surface": "/order",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/order",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Orders",
+    "h1": "Orders",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 549,
+    "contentInnerTextLen": 537,
+    "contentHead": "Needs attention 56 orders are waiting to be confirmed Show them 3 orders are still unpaid Show them Order Status Any status Pending Confirmed Picked Up Shipped ",
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "ba4788a5467c2ec9aa9d32fa54cdc1e3"
+  }
+}

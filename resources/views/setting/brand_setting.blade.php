@@ -158,6 +158,19 @@
                                  :checked="isset($setting['display_landing']) && $setting['display_landing'] == 'on'" />
                 </div>
                 @endif
+
+                {{-- P03-C-02. THE OFFICIAL STORE SYRIA SITE EXISTS AT /platform AND NOTHING SENT A
+                     VISITOR THERE. Before this control the front door had two states -- the
+                     vendored landing page, or the login form -- and neither of them was the
+                     official site, so the owner's decision could not be expressed in the product
+                     at all. OFF is the existing behaviour and is the default. --}}
+                @if (auth()->user()->type == 'super admin')
+                <div class="col-6 col-md-3">
+                    <x-ss.switch name="platform_front_door" id="platform_front_door" value="platform"
+                                 :label="__('Serve the official site at the front door')"
+                                 :checked="isset($setting['platform_front_door']) && $setting['platform_front_door'] == 'platform'" />
+                </div>
+                @endif
                 @if (auth()->user()->type == 'super admin')
                 <div class="col-6 col-md-3">
                     <x-ss.switch name="SIGNUP" id="SIGNUP" value="on"
