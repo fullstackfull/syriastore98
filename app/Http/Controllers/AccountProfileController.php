@@ -187,6 +187,59 @@ class AccountProfileController extends Controller
         }
         $customer->save();
 
+        /*
+         * F1 ON THE DOOR THAT IS ACTUALLY CALLED -- AND THE FIRST ROUND OF THIS FIX MISSED IT.
+         * =========================================================================================
+         *
+         * `password_change()` below was given this revocation first, and an independent review
+         * found that NO VIEW POSTS TO IT: the shipped account page posts here
+         * (`front_end/pages/account.blade.php`, `route('my-account.store', $store->slug)`, with
+         * `old_password`, `new_password` and `new_password_confirmation`), and a repo-wide search
+         * for `customer_password_change` across `resources/views` and all four themes returns zero
+         * hits -- no theme carries a password form at all. So the finding was closed on a dead door
+         * and stayed live on the only one a shopper can reach.
+         *
+         * WHY ANY SESSION MUST GO AT ALL. `Customer` carries `HasApiTokens`, customer tokens are
+         * minted at three sites in `Api\AuthController`, and this project configures NO Sanctum
+         * expiry -- there is no `config/sanctum.php` and `config('sanctum.expiration')` is null --
+         * so a bearer token lives for ever unless a row is deleted. `remember_token` is the second
+         * credential, and Laravel's remember cookie defaults to five years. An attacker holding
+         * either one survived the password change made because of them.
+         *
+         * CREDENTIAL CHANGE, NOT PASSWORD CHANGE, and that distinction is the whole of it. This one
+         * form saves a display name, a phone number, an e-mail and a password:
+         *
+         *   - Revoking on EVERY submission would sign a shopper out of their phone for editing
+         *     their own surname. A control case asserts a profile-only save revokes nothing.
+         *   - Revoking on the PASSWORD alone would leave an attacker who has just moved the
+         *     recovery address holding every session. `email` is the address every recovery flow
+         *     trusts -- this handler's own docblock above calls it exactly that, which is why the
+         *     unique rule is scoped to the store.
+         *
+         * `Customer\Auth\CustomerLoginController::resetPasswordWithOtp()` revokes on any
+         * credential change, so this follows the established precedent rather than inventing a
+         * trigger.
+         *
+         * `wasChanged()` RATHER THAN COMPARING THE REQUEST, because the request is what the caller
+         * typed and this asks what was actually written: re-submitting the same e-mail is not a
+         * credential change, and `$request->filled('new_password')` would be true for a submission
+         * the old-password gate above has already refused. It is read AFTER `save()`, which is
+         * where Eloquent populates it.
+         *
+         * ALL OF THEM GO, as on the sibling door: the caller is a browser on a session cookie, so
+         * there is no in-flight API session to preserve, and a shopper who changes a credential in
+         * a browser SHOULD be signed out of the mobile app. The session making this request
+         * survives -- no `AuthenticateSession` middleware is registered anywhere in this
+         * application, so neither the rotated `remember_token` nor the new hash evicts it.
+         *
+         * Pinned in both directions, including the profile-only control, by
+         * `PasswordChangeRevokesOtherSessionsTest`.
+         */
+        if ($customer->wasChanged('password') || $customer->wasChanged('email')) {
+            $customer->forceFill(['remember_token' => \Illuminate\Support\Str::random(60)])->save();
+            $customer->tokens()->delete();
+        }
+
         return redirect()->back()->with('success', __('Account details saved successfully.'));
     }
 
@@ -306,22 +359,34 @@ class AccountProfileController extends Controller
         }
 
         /*
-         * F2 -- `withoutGlobalScopes()`, AND IT IS NOT DEFENSIVE NOISE: THE WRITE LANDED ZERO ROWS.
+         * F2 -- `withoutGlobalScopes()`, AS DEFENCE IN DEPTH. THE HARM IT WOULD PREVENT IS NOT
+         * REACHABLE ON A REAL REQUEST, AND THE FIRST VERSION OF THIS COMMENT SAID OTHERWISE.
+         * =========================================================================================
          *
-         * `Customer` IS one of the eleven models `config/tenancy.php` really scopes. On a plain
-         * shopper request no tenant resolves and `null_tenant => 'open'` adds no predicate, so the
-         * bare write worked -- but in the DUAL-SESSION case (`web` holding a merchant, `customers`
-         * holding a shopper, which one browser can hold because registration is open and the
-         * guards are separate sessions) `StoreScope` resolves the MERCHANT's store and adds
-         * `store_id IN (...)`. A shopper whose `customers.store_id` is NULL -- which
-         * `shopper($store)` deliberately admits, because imports write that table and such rows are
-         * real -- then matches nothing, the update affects ZERO rows, and the handler answers
-         * "Password update succefully." The shopper's password is unchanged and they are told it
-         * changed.
+         * WHAT IS TRUE. `Customer` IS one of the eleven models `config/tenancy.php` really scopes.
+         * On a plain shopper request no tenant resolves and `null_tenant => 'open'` adds no
+         * predicate; in a DUAL SESSION (`web` holding a merchant, `customers` holding a shopper --
+         * one browser can hold both, because registration is open and the guards are separate
+         * sessions) `StoreScope` resolves the MERCHANT's store and adds `store_id IN (...)`.
          *
-         * This is the convention `ownedAddress()` and `ownedTicket()` already follow in this
-         * controller for the same reason: the row is identified by the signed-in principal, so the
-         * scope can only ever subtract.
+         * WHAT WAS OVERCLAIMED, and the independent review of this change measured it: that a
+         * NULL-`store_id` shopper could therefore be loaded and then fail to update, leaving the
+         * handler reporting success over a zero-row write. It cannot. `EloquentUserProvider::
+         * retrieveById()` goes through `$model->newQuery()`, which APPLIES global scopes, so in
+         * that same dual session the row cannot be RETRIEVED either: `shopper($store)` returns null
+         * and this handler answers "Please login to continue." Retrieval and write share one
+         * predicate set, so there is no principal that can be loaded and then missed.
+         *
+         * The test that covers this reaches the write only because `actingAs()` installs an
+         * in-memory principal with no provider read -- so its mutation shows the line is
+         * load-bearing for the TEST, not that a hole was live. Said plainly here because this
+         * project has corrected an overclaim of exactly this shape twice before.
+         *
+         * SO WHY KEEP IT. It is the convention `ownedAddress()` and `ownedTicket()` already follow
+         * in this controller: the row is identified by the signed-in principal, so a tenant scope
+         * can only ever subtract, and a write that depends on an unrelated guard's session for its
+         * predicate is a defect waiting on a change to the provider. It costs nothing and it makes
+         * the write's reach independent of who else is signed in.
          */
         #Update the new Password
         Customer::withoutGlobalScopes()->whereId($customer->id)->update([

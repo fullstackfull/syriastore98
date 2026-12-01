@@ -8017,6 +8017,33 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
          * NO OBSERVER: `$customer->save()` above is a model save, but the sibling web door's write
          * is a builder `update()` that fires no events at all, so one observer could not cover both
          * doors and would read as if it did.
+         *
+         * -----------------------------------------------------------------------------------------
+         * RECORDED, NOT FIXED: THIS DOOR HAS NO PROOF-OF-KNOWLEDGE REQUIREMENT, AND REVOCATION
+         * SHARPENS THAT.
+         * -----------------------------------------------------------------------------------------
+         *
+         * The validator above is `password => required|string|min:8` and nothing else. There is no
+         * `old_password`, so a caller holding a token can set a new password without proving they
+         * know the current one -- while the WEB doors (`AccountProfileController::store()` and
+         * `::password_change()`) both gate on `Hash::check($request->old_password, …)`.
+         *
+         * THE ASYMMETRY IS PRE-EXISTING and the revocation above does not create it, but it does
+         * change its character: with every other session now evicted, a single stolen token is a
+         * complete account takeover that ALSO locks the owner out of the account they are trying to
+         * recover. That is still better than the alternative -- leaving a captured token alive
+         * through a password change is what F1 is about -- but it is the direction the asymmetry
+         * now points.
+         *
+         * WHY IT IS NOT FIXED HERE. Adding a required `old_password` to a published API endpoint is
+         * a compatibility change and therefore the owner's. MEASURED FIRST, so the decision has a
+         * fact under it: `change-password` appears in NONE of the four Flutter contract manifests
+         * (`flutter-endpoints.json`, `flutter-response-keys-read.json`,
+         * `flutter-order-status-handling.json`, `admin-auth-coverage-baseline.json`) and only in
+         * `server-api-routes.json`, which is the server's own route inventory; the shipped app's
+         * password endpoints are `/updatepassword` and `/deliveryboysReset-password`. No Blade, no
+         * theme and no first-party JS posts here either. So no known client would break -- which is
+         * an argument for the owner to say yes, not a licence for a lane to decide it.
          */
         $presented = \Laravel\Sanctum\PersonalAccessToken::findToken((string) $request->bearerToken());
         $keep = $presented?->getKey();

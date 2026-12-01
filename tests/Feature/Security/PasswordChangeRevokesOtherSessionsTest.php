@@ -9,6 +9,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use PHPUnit\Framework\Attributes\Test;
+use Tests\Support\StripsSourceComments;
 
 /**
  * F1 — A SUCCESSFUL PASSWORD CHANGE REVOKED NOTHING, SO THE ONE REASON TO CHANGE IT DID NOT WORK.
@@ -71,6 +72,7 @@ use PHPUnit\Framework\Attributes\Test;
 final class PasswordChangeRevokesOtherSessionsTest extends SecurityTestCase
 {
     use RefreshDatabase;
+    use StripsSourceComments;
 
     private const OLD_PW = 'old-secret-123';
     private const NEW_PW = 'new-secret-456';
@@ -170,10 +172,19 @@ final class PasswordChangeRevokesOtherSessionsTest extends SecurityTestCase
     #[Test]
     public function test_premise_both_reset_paths_still_revoke_both_credentials(): void
     {
-        $web = (string) file_get_contents(
+        /*
+         * COMMENTS STRIPPED, after the independent review of this change pointed out that these
+         * two greps read raw source. They are honest today and would become green-for-the-wrong-
+         * reason the moment a docblock quotes one of these literals — which is not hypothetical:
+         * both files are heavily commented, both comment the revocation they perform, and the
+         * paragraph in `AuthController` that explains the keep-token rule all but quotes the
+         * expression below. CLAUDE.md records eight instances of a census satisfied by prose about
+         * the thing it measures; this closes a ninth before it fires.
+         */
+        $web = $this->sourceWithoutComments(
             app_path('Http/Controllers/Customer/Auth/CustomerLoginController.php')
         );
-        $api = (string) file_get_contents(app_path('Http/Controllers/Api/AuthController.php'));
+        $api = $this->sourceWithoutComments(app_path('Http/Controllers/Api/AuthController.php'));
 
         $this->assertStringContainsString('$customer->tokens()->delete();', $web,
             'PREMISE: the WEB reset path no longer deletes tokens, so the pattern this fix mirrors '
@@ -184,6 +195,143 @@ final class PasswordChangeRevokesOtherSessionsTest extends SecurityTestCase
             'PREMISE: the API reset path no longer revokes tokens.');
         $this->assertStringContainsString("forceFill(['remember_token' =>", $api,
             'PREMISE: the API reset path no longer rotates remember_token.');
+    }
+
+    /**
+     * The real shopper-facing account form's payload. `resources/views/front_end/pages/account.blade.php`
+     * posts first_name, last_name, email, mobile, a hidden `customer_id` and the three password
+     * boxes; `store()` ignores the posted id and takes the principal from the session.
+     */
+    private function accountForm(Customer $customer, array $overrides = []): array
+    {
+        return array_merge([
+            'customer_id' => $customer->id,
+            'first_name' => $customer->first_name,
+            'last_name' => $customer->last_name,
+            'email' => $customer->email,
+            'mobile' => '0000000',
+        ], $overrides);
+    }
+
+    // =============================================================================================
+    //  THE DOOR A REAL SHOPPER USES — `my-account.store`
+    // =============================================================================================
+    //
+    //  THE FIRST ROUND OF THIS FIX CLOSED A DOOR NOTHING CALLS, and the independent review caught
+    //  it. `password_change()` has no first-party caller — this file's own docblock said so and the
+    //  conclusion drawn from it was the wrong one. The shipped account page posts to
+    //  `AccountProfileController::store()` (`account.blade.php`, `route('my-account.store', …)`,
+    //  with `old_password`, `new_password` and `new_password_confirmation`), and a repo-wide search
+    //  for `customer_password_change` across `resources/views` and all four themes returns zero
+    //  hits: no theme carries a password form at all.
+    //
+    //  So the finding was still live one method along, on the only door a shopper can reach — and
+    //  worse there, because `store()` also writes `email`, which every recovery flow trusts.
+    //
+    //  `store()` IS CREDENTIAL-CHANGE AWARE, NOT PASSWORD-AWARE, and that is the whole shape of the
+    //  fix: the same form saves a phone number, a display name, an e-mail and a password, and only
+    //  the last two are credentials. Revoking on every submission would sign a shopper out of their
+    //  phone for editing their own surname; revoking on the password alone would leave an attacker
+    //  who has just moved the recovery address holding every session. `resetPasswordWithOtp()`
+    //  revokes on any credential change, which is the precedent followed here.
+
+    #[Test]
+    public function test_the_account_form_revokes_every_session_when_the_password_changes(): void
+    {
+        [$store, $customer] = $this->world();
+        $this->threeTokens($customer);
+        $before = $this->rememberToken($customer->id);
+
+        $this->asAShopper($customer)->post("/{$store->slug}/my-account", $this->accountForm($customer, [
+            'old_password' => self::OLD_PW,
+            'new_password' => self::NEW_PW,
+            'new_password_confirmation' => self::NEW_PW,
+        ]));
+
+        $this->assertTrue(Hash::check(self::NEW_PW, $this->storedPassword($customer->id)),
+            'premise: the account form did not change the password, so nothing below is about '
+            . 'revocation. This is the door the shipped product actually posts to.');
+
+        $this->assertSame([], $this->tokenIds($customer),
+            'F1, ON THE DOOR THAT IS ACTUALLY CALLED: the shopper changed their password through '
+            . 'the account page and every API session survived. The first round of this fix closed '
+            . '`password_change()`, which no view posts to.');
+        $this->assertNotSame($before, $this->rememberToken($customer->id),
+            'the remember-me cookie still works after a password change on the real door.');
+    }
+
+    /**
+     * THE E-MAIL IS A CREDENTIAL ON THIS DOOR, which the other one does not even write. A shopper
+     * whose recovery address has just been moved — or whose attacker has just moved it — must not
+     * leave live sessions behind.
+     */
+    #[Test]
+    public function test_the_account_form_revokes_every_session_when_the_email_changes(): void
+    {
+        [$store, $customer] = $this->world();
+        $this->threeTokens($customer);
+        $before = $this->rememberToken($customer->id);
+
+        $this->asAShopper($customer)->post("/{$store->slug}/my-account", $this->accountForm($customer, [
+            'email' => 'moved-' . uniqid() . '@example.test',
+        ]));
+
+        $this->assertSame([], $this->tokenIds($customer),
+            'an E-MAIL change left every session alive. `store()` writes the address every recovery '
+            . 'flow trusts, and `resetPasswordWithOtp()` revokes on any credential change — so a '
+            . 'password-only trigger here leaves whoever moved the address holding their sessions.');
+        $this->assertNotSame($before, $this->rememberToken($customer->id),
+            'an e-mail change left the remember-me cookie alive.');
+    }
+
+    /**
+     * THE CONTROL THAT STOPS THIS BEING A FEATURE NOBODY WANTS. The same form saves a phone number
+     * and a surname. Revoking on every submission would sign a shopper out of their phone for
+     * editing their own name — which is the fix a password-shaped reading of this door produces.
+     */
+    #[Test]
+    public function test_a_profile_only_save_revokes_nothing(): void
+    {
+        [$store, $customer] = $this->world();
+        $this->threeTokens($customer);
+        $before = $this->rememberToken($customer->id);
+
+        $this->asAShopper($customer)->post("/{$store->slug}/my-account", $this->accountForm($customer, [
+            'first_name' => 'Renamed',
+            'mobile' => '1111111',
+            /* same e-mail, no password fields — the common case */
+        ]));
+
+        $this->assertSame('Renamed', (string) Customer::withoutGlobalScopes()->findOrFail($customer->id)->first_name,
+            'premise: the profile save did not happen, so this control proves nothing.');
+
+        $this->assertCount(3, $this->tokenIds($customer),
+            'a PROFILE-ONLY save revoked the shopper\'s sessions. Editing a surname must not sign '
+            . 'anybody out of their phone; revocation belongs to a credential change.');
+        $this->assertSame($before, $this->rememberToken($customer->id),
+            'a profile-only save rotated the remember token.');
+    }
+
+    #[Test]
+    public function test_a_refused_account_form_change_revokes_nothing(): void
+    {
+        [$store, $customer] = $this->world();
+        $this->threeTokens($customer);
+        $before = $this->rememberToken($customer->id);
+
+        $this->asAShopper($customer)->post("/{$store->slug}/my-account", $this->accountForm($customer, [
+            'old_password' => 'not-the-old-password',
+            'new_password' => self::NEW_PW,
+            'new_password_confirmation' => self::NEW_PW,
+        ]));
+
+        $this->assertFalse(Hash::check(self::NEW_PW, $this->storedPassword($customer->id)),
+            'premise: the wrong old password was accepted, which is a worse finding than this case.');
+        $this->assertCount(3, $this->tokenIds($customer),
+            'a REFUSED change on the account form revoked the sessions anyway, so anyone who can '
+            . 'reach the page signs a shopper out of every device by guessing.');
+        $this->assertSame($before, $this->rememberToken($customer->id),
+            'a refused change rotated the remember token.');
     }
 
     // =============================================================================================
@@ -239,6 +387,20 @@ final class PasswordChangeRevokesOtherSessionsTest extends SecurityTestCase
     /**
      * AND THE SHOPPER IS NOT SIGNED OUT OF THE BROWSER THEY ARE USING. This is the half a
      * revocation fix breaks: the point is to end OTHER sessions.
+     *
+     * WHAT THIS CASE CAN AND CANNOT CATCH, because its first version could catch NOTHING. It
+     * asserted `200` on `GET /{slug}/address` — a route declared OUTSIDE the storefront's
+     * `EnsureCustomerAuthenticated` group, which renders for an anonymous visitor with
+     * `$addresses = collect()`. So the assertion held whether or not the shopper was still signed
+     * in. Found by the independent review of this change; it is the "a 302 from a missing row and a
+     * 302 from a gate are opposite facts" trap in its 200-shaped form.
+     *
+     * It now asserts the GUARD, not a status code. And the honest bound: under `actingAs` the
+     * principal is held in memory, so a follow-up request is authenticated without a provider read
+     * either way. **This case can therefore only ever catch an explicit `logout()` or guard
+     * invalidation inside the handler** — which is exactly the mistake a revocation fix makes, and
+     * is why it is kept. It is NOT evidence that a real cookie session survives; that would need a
+     * driven login, and this suite has no storefront-login harness.
      */
     #[Test]
     public function test_the_shoppers_own_browser_session_survives_the_change(): void
@@ -251,12 +413,23 @@ final class PasswordChangeRevokesOtherSessionsTest extends SecurityTestCase
             'new_password_confirmation' => self::NEW_PW,
         ]);
 
-        $after = $this->get("/{$store->slug}/address");
+        $this->assertTrue(auth('customers')->check(),
+            'the handler signed the shopper out of their own session. The revocation must end OTHER '
+            . 'sessions: no `AuthenticateSession` middleware is registered in this application, so '
+            . 'nothing about a rotated remember_token or a new hash should evict this one — only an '
+            . 'explicit logout can, and that is what this asserts.');
 
-        $this->assertSame(200, $after->getStatusCode(),
-            'the shopper was signed out of their own browser by their own successful password '
-            . 'change. No `AuthenticateSession` middleware is registered in this application, so a '
-            . 'rotated remember_token and a new password hash must not evict the live session.');
+        $this->assertSame((int) $customer->id, (int) auth('customers')->id(),
+            'the session is authenticated as somebody else after the change.');
+
+        /* A route INSIDE the authenticated group: it must not land on the login screen. */
+        $inside = $this->get("/{$store->slug}/my-account");
+
+        $this->assertNotSame(
+            route('customer.login', $store->slug),
+            $inside->headers->get('Location'),
+            'the shopper was redirected to the storefront login after changing their own password.'
+        );
     }
 
     // =============================================================================================

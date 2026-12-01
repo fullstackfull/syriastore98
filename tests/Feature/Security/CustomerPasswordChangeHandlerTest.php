@@ -269,9 +269,23 @@ final class CustomerPasswordChangeHandlerTest extends SecurityTestCase
      *
      * In the DUAL-SESSION case it does not. `web` holds a merchant, so `StoreScope` resolves the
      * MERCHANT's store and adds `store_id IN (...)`; a shopper whose `customers.store_id` is NULL
-     * matches nothing, the update affects ZERO rows, and the handler answers *"Password update
-     * succefully."* The shopper's password is unchanged and they are told it changed — which on a
-     * password screen is the worst kind of false success, because the user stops trying.
+     * matches nothing and the update affects ZERO rows while the handler answers *"Password update
+     * succefully."*
+     *
+     * BUT THAT HARM IS NOT REACHABLE ON A REAL REQUEST, AND THIS DOCBLOCK CLAIMED IT WAS. Measured
+     * by the independent review of the change: `EloquentUserProvider::retrieveById()` goes through
+     * `$model->newQuery()`, which APPLIES global scopes, so in the same dual session the row cannot
+     * be RETRIEVED either — `shopper($store)` returns null and the handler answers *"Please login
+     * to continue."* Retrieval and write share one predicate set, so no principal can be loaded and
+     * then missed.
+     *
+     * **THIS CASE REACHES THE WRITE ONLY BECAUSE `actingAs()` INSTALLS AN IN-MEMORY PRINCIPAL WITH
+     * NO PROVIDER READ.** So it, and the mutation that removes the scope call, show the line is
+     * load-bearing for the TEST — they do not show a live hole. The case is kept because the write
+     * should not depend on another guard's session for its predicate, which is the defence-in-depth
+     * reason `ownedAddress()` and `ownedTicket()` carry the same call; it is not kept as evidence of
+     * a reachable defect, and saying so is the correction. This project has made an overclaim of
+     * exactly this shape twice before.
      *
      * A NULL `store_id` IS NOT A CONTRIVED FIXTURE. `shopper($store)` deliberately admits it —
      * `$customer->store_id !== null && …` — because imports write that table and such rows are
@@ -309,8 +323,12 @@ final class CustomerPasswordChangeHandlerTest extends SecurityTestCase
             Hash::check(self::NEW_PW, $this->storedCustomerPassword($customer->id)),
             'F2: the password change affected ZERO ROWS and the handler still reported success. '
             . '`Customer` is scoped, the dual session resolves the merchant\'s store, and a NULL '
-            . '`store_id` matches no `store_id IN (...)`. The write needs `withoutGlobalScopes()`, '
-            . 'as `ownedAddress()` and `ownedTicket()` already do in this controller.'
+            . '`store_id` matches no `store_id IN (...)`. The write carries '
+            . '`withoutGlobalScopes()` as defence in depth, like `ownedAddress()` and '
+            . '`ownedTicket()` in this controller. NOTE, per the docblock: this case reaches the '
+            . 'write only because `actingAs()` installs an in-memory principal — on a real request '
+            . 'the provider read is scoped too and the shopper would be refused at `shopper()`. '
+            . 'A failure here is a defence-in-depth regression, not a live hole.'
         );
     }
 
