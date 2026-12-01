@@ -687,4 +687,131 @@ final class FulfilmentStateMachine
     {
         return is_string($raw) ? $raw : '';
     }
+
+    /*
+     * ============================================================================================
+     * WHICH STATUSES A COURIER MAY NOT SET.  `J21`, owner decision 2026-11-30.
+     * ============================================================================================
+     *
+     * APPENDED, NOT FILED WITH `refusalForShopper()`, for the reason the two blocks above give:
+     * prose citations elsewhere name lines `:26-32`, `:68` and `:273` of THIS file, and CLAUDE.md
+     * records that an absolute line citation goes stale on any insertion above it while only the
+     * ones a test covers say so.
+     *
+     * THE RULING, verbatim from `docs/development/OWNER-DECISION-PACKAGE.md`'s *DECIDED 2026-11-30
+     * (batch six)* table: **"No -- the courier may not declare a return."** The authorising sentence
+     * beside it is *"Remove `return` from the `DeliveryBoy`'s permitted transitions out of
+     * `STATE_SHIPPED`"*, and the reason recorded with it is that *"a return credits stock and
+     * reverses the merchant's entitlement"* while *"no vocabulary rule and no permission applies to
+     * a `DeliveryBoy` on that path -- a third party to the merchant, admitted with no permission at
+     * all, holding a Sanctum token that never expires."*
+     *
+     * THE COST IS THE OWNER'S AND IS ACCEPTED IN THE DECISION ITSELF: *"a genuine doorstep refusal
+     * has no path and the courier must contact the merchant."* And the alternative is forbidden by
+     * the same entry -- *"the 'record it as the courier's claim' option was offered and not taken,
+     * so do not build an intermediate claim state"* -- so nothing anywhere records a courier's
+     * return claim. A refusal is the whole behaviour.
+     *
+     * WHY THIS IS A PRINCIPAL RULE AND NOT AN EDIT TO `PERMITTED`. The decision's `Where` row points
+     * at `PERMITTED[STATE_SHIPPED]`, which does hold `return` -- but that row is the ORDER's
+     * vocabulary and every principal shares it. Deleting `return` from it would have taken the
+     * MERCHANT's return out of SHIPPED, their staff holding `Manage Order` with it, and the platform
+     * operator's too; the owner narrowed the COURIER. So the rule has the same shape
+     * {@see self::refusalForShopper()} already has for the other third-party principal: one
+     * definition here, asked at each door where the principal is known. A model-layer rule reading
+     * `auth()` would read the DEFAULT guard -- `web` -- which is null for a driver (CLAUDE.md §1).
+     *
+     * WHY IT DOES NOT ASK WHICH STATE THE ORDER IS IN. The ruling is "the courier may not declare a
+     * return"; the sentence beside it names the state the question was asked about. A refusal scoped
+     * to `6 -> return` alone is ONE REQUEST from the same row, and this codebase has measured that
+     * composition twice already on the courier webhook (`2 -> 0 -> 1` and `1 -> 0 -> 2`):
+     * `PERMITTED[STATE_SHIPPED]` holds `delivered` and `PERMITTED[STATE_DELIVERED]` holds `return`,
+     * so a driver refused the one-hop version would land `6 -> delivered -> return` instead.
+     * Measured before this rule existed, with the assigned driver's own never-expiring token:
+     *
+     *     POST api/admin/status-change        delivered=return   200 {"status":1}
+     *                                         6 -> 3, return_status 0 -> 1, return_date stamped
+     *     POST api/admin/status-change        delivered=return   200 {"status":1}
+     *                                         1 -> 3, return_status 0 -> 1, return_date stamped
+     *     POST api/{slug}/order-status-change order_status=return 200 {"status":1}
+     *                                         6 -> 3, return_status 0 -> 1, return_date stamped
+     *     POST api/{slug}/product-return                          200 {"status":1}
+     *                                         product_stock 5 -> 7, final_price 100.00 -> 50.00,
+     *                                         return_price 0.00 -> 50.00
+     *
+     * The last of the four is the LINE-level return, and it is the one whose effect is exactly the
+     * two the ruling names as its reason. Both readings are disclosed in the task report rather than
+     * taken silently: the state-scoped sentence would have left three of those four landing.
+     *
+     * A REFUSAL LIST OF ONE WORD, AND NOT THE SAFE-SET INVERSION CLAUDE.md PREFERS. That inversion
+     * exists because a list of dangerous spellings is always short by the one nobody thought of. It
+     * does not apply here and the reason is measurable rather than stylistic: the words are a CLOSED
+     * enumeration on this class ({@see self::governs()}), the writer's `return` arm is reached by
+     * exactly one value -- `$order_status == 'return'` after {@see self::wordOf()} has already
+     * turned every non-string into `''` -- and a default-deny allowlist for the driver would ALSO
+     * refuse `pre_order` and the `PartialPayments` vocabulary, which write `delivered_status` 8 and
+     * 7 through module arms below the writer's six. The owner's decision says nothing about either,
+     * and `ApiOrderFilterStatusCoverageTest` exists because a hand-typed status list had already
+     * hidden those two orders once. `J21CourierReturnVocabularyTest::test_the_only_value_the_writers
+     * _return_arm_matches_is_the_one_that_is_refused` closes what the inversion would have closed,
+     * by driving the arm's own loose comparison over nineteen shapes rather than imagining them.
+     *
+     * WHAT THIS DOES NOT DO. It does not touch `PERMITTED`, `SHOPPER_PERMITTED`, `FORWARD_ONLY`,
+     * `TERMINAL` or any money, stock or date write. It does not change what any status MEANS. It
+     * does not reach the courier WEBHOOK (`Api\DeliverySyriaOrderController`), whose principal is
+     * whoever holds the merchant's `deliverysyria_secret` rather than a `DeliveryBoy` -- extending a
+     * narrowing to a different principal by analogy is what the decision's own *"Why it is yours"*
+     * row reserves to the owner, and that door is reported rather than changed. It adds a refusal of
+     * one word for one principal at the three doors that admit them.
+     */
+
+    /**
+     * The status words a COURIER -- a `DeliveryBoy` carrying the parcel -- may NOT set.
+     *
+     * A refusal list rather than an allowlist, on purpose: the account above says why, and
+     * {@see self::refusalForDriver()} is the only reader.
+     *
+     * @var list<string>
+     */
+    public const DRIVER_FORBIDDEN = [self::RETURNED];
+
+    /**
+     * THE REFUSAL, AND IT IS NOT A NEW STRING ON PURPOSE.
+     *
+     * `resources/lang/en.json` and `ar.json` already carry it, put there by the GAP-277 permission
+     * gate on these same three doors, and it is what `DashboardController::orderPermissionDenied()`
+     * and `ApiController::orderStateChangePermissionDenied()` both answer today for a caller who
+     * may not change an order. A new sentence would have gone out untranslated to every Arabic
+     * driver, which CLAUDE.md puts in the escalate set, and would have made the three doors answer
+     * one ruling in two wordings.
+     *
+     * NOT the shopper's `This action is not available.`: each principal keeps the sentence its own
+     * door already uses, which is the rule `refusalForShopper()` followed when it reused the sibling
+     * shopper door's wording rather than introducing one.
+     */
+    public const MESSAGE_DRIVER_NOT_PERMITTED = 'You do not have permission to perform this action.';
+
+    /**
+     * Why a COURIER may not set this status, or `null` when they may.
+     *
+     * Asked with the RAW posted value and normalised through {@see self::wordOf()} -- the same one
+     * line `Order::order_status_change()` applies before its own branch chain -- so the value judged
+     * here is the value the writer will act on and the two cannot drift. A non-string becomes `''`,
+     * which no arm matches, so it is admitted here and refused by the writer's own "not recognised"
+     * answer rather than by a second sentence for the same refusal.
+     *
+     * It says nothing about the ORDER's own state, and nothing about whether this caller is a
+     * courier: the caller composes it with {@see self::refusalFor()} -- which the shared writer asks
+     * for every door -- and asks it only once the principal is known.
+     *
+     * @param  mixed  $word  the status word, exactly as the request supplied it
+     */
+    public static function refusalForDriver($word): ?string
+    {
+        if (in_array(self::wordOf($word), self::DRIVER_FORBIDDEN, true)) {
+            return (string) __(self::MESSAGE_DRIVER_NOT_PERMITTED);
+        }
+
+        return null;
+    }
 }

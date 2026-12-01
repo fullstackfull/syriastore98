@@ -34,11 +34,18 @@ use Illuminate\Support\Facades\Auth;
  *
  * THE THREE LIMBS, IN THIS ORDER, EACH FOR A MEASURED REASON.
  *
- *   1. THE ASSIGNED DRIVER IS NOT GATED. A `DeliveryBoy` is not a Laratrust subject --
- *      `MerchantPermissions::names()` answers `[]` for anything that is not a `User`, and
- *      `isAbleTo()` on one is a fatal -- and carrying the parcel IS the authorization, recorded in
- *      `orders.deliveryboy_id`. A gate that required a permission of every caller would refuse
- *      every driver on the platform.
+ *   1. THE ASSIGNED DRIVER IS NOT GATED *ON A PERMISSION*. A `DeliveryBoy` is not a Laratrust
+ *      subject -- `MerchantPermissions::names()` answers `[]` for anything that is not a `User`,
+ *      and `isAbleTo()` on one is a fatal -- and carrying the parcel IS the authorization, recorded
+ *      in `orders.deliveryboy_id`. A gate that required a permission of every caller would refuse
+ *      every driver on the platform. The limb now lives in
+ *      {@see self::callerIsAssignedDriver()}, which this method calls: its behaviour is unchanged
+ *      (same guard, same column, same integer comparison), and it is a named method because owner
+ *      decision `J21` needs the same fact at three doors -- see
+ *      {@see self::courierMayNotSay()}. **"NOT GATED" IS NO LONGER THE WHOLE TRUTH AND THIS
+ *      SENTENCE SAYS SO:** since `J21` (2026-11-30) a courier may not say `return`. That is a
+ *      VOCABULARY rule asked at the doors, not a permission asked here, so this method's own answer
+ *      for a driver is exactly what it was.
  *
  *   2. THE STORE'S OWNER IS ADMITTED WITHOUT HOLDING ANYTHING, and that is not an escalation: the
  *      owner is the principal who CREATES the roles and grants the permissions in their own tenant,
@@ -101,9 +108,7 @@ final class OrderStateChangeAuthorization
             return false;
         }
 
-        $boy = auth('deliveryboy')->user();
-
-        if ($boy && (int) ($order->deliveryboy_id ?? 0) === (int) $boy->id) {
+        if (self::callerIsAssignedDriver($order)) {
             return true;
         }
 
@@ -112,6 +117,88 @@ final class OrderStateChangeAuthorization
         }
 
         return MerchantPermissions::allowsAny(Auth::user(), [self::PERMISSION], $order->store_id ?? null);
+    }
+
+    /**
+     * Is the caller the COURIER this order is assigned to?  `J21`.
+     *
+     * EXTRACTED FROM `allows()` RATHER THAN COPIED, and `allows()` now calls this, so there is one
+     * spelling of "the assigned driver" and the authorization limb and the J21 vocabulary gate
+     * cannot come to disagree about who the courier is. Limb 1 of `allows()` is unchanged in
+     * behaviour: same guard, same column, same integer comparison.
+     *
+     * WHY THE DOORS ASK THIS AND NOT `auth('deliveryboy')->user()` ALONE. Owner decision `J21`
+     * refuses a COURIER a return, and the courier of an order is the one named in
+     * `orders.deliveryboy_id` -- the same fact that admits them. A door that asked only "is a
+     * driver signed in" would refuse a driver acting on somebody else's order with the VOCABULARY
+     * message, where the OWNERSHIP refusal is the right answer and the one the resolvers already
+     * give; that ordering is why `Gap277StorefrontOrderStatePermissionTest` asserts a permission
+     * refusal is never `Order not found.`, and the same reasoning runs the other way here.
+     *
+     * Reads the session rather than taking a principal, for the reason `allows()` gives: it cannot
+     * then be asked about somebody other than the caller.
+     *
+     * @param  \App\Models\Order|object|null  $order
+     */
+    public static function callerIsAssignedDriver($order): bool
+    {
+        if (empty($order)) {
+            return false;
+        }
+
+        $boy = auth('deliveryboy')->user();
+
+        return $boy !== null && (int) ($order->deliveryboy_id ?? 0) === (int) $boy->id;
+    }
+
+    /**
+     * MAY THE CALLER, IF THEY ARE THIS ORDER'S COURIER, SAY THIS WORD?  `J21`, owner decision
+     * 2026-11-30: **"No -- the courier may not declare a return."**
+     * =============================================================================================
+     *
+     * One composed predicate, so the three doors that admit a `DeliveryBoy` ask ONE question and
+     * cannot drift. The vocabulary half is {@see FulfilmentStateMachine::refusalForDriver()}, which
+     * carries the ruling, the measured before-figures and why the refusal is not scoped to a single
+     * from-state; the principal half is {@see self::callerIsAssignedDriver()}. This method only
+     * joins them, in this order: a caller who is NOT the order's courier is not judged by a courier
+     * rule at all, so the merchant, their staff and the platform operator are untouched.
+     *
+     * IT ANSWERS "REFUSE", NOT "ADMIT", and that is why it composes into the doors' existing
+     * refusals with `||` rather than adding a branch of its own. Each door already has one `if`
+     * whose body is that door's own established denial -- `orderPermissionDenied()` (403) on
+     * `api/admin/status-change`, `orderStateChangePermissionDenied()` (HTTP 200 `status: 0`, owner
+     * decision H3) on the two storefront doors -- so J21 introduces no new response shape, no new
+     * status code and no new string in either language. **Never a 401:** the shipped Flutter app
+     * force-clears its session on any 401.
+     *
+     * A ONE-LINE REPLACEMENT AT EACH DOOR, AND THAT IS NOT TIDINESS -- IT IS MEASURED. The first
+     * version of this change put a commented guard block in each of the three handlers: 15 lines in
+     * `ApiController::order_status_change`, 25 in `::product_return` and 20 in
+     * `DashboardController::statusChange`. That shifted every line below them, and a repo-wide
+     * census found **104** `ApiController:<n>` / `DashboardController:<n>` citations across 40+
+     * files that would have gone stale -- the observability inventory, four prose citations of the
+     * one shipped writer of the literal `'-'`, two Blade views, nine tests and a dozen other
+     * phases' evidence documents. `CLAUDE.md` records exactly this cost once already
+     * (`Setting.php:29`), and both of these files carry their own note saying an edit was *"kept to
+     * ONE line so no line number in this file moves"*. Folding the predicate into each door's
+     * existing condition is a one-line replacement: **zero net line change in all three files**, so
+     * not one of the 104 citations moves.
+     *
+     * WHERE IT IS ASKED, AND WHY AFTER THE PERMISSION GATE. `||` short-circuits, so a caller who may
+     * not act at all still gets the permission answer, and -- more importantly -- each door's
+     * OWNERSHIP resolver has already run above the condition, so a driver with no claim on the
+     * order still gets that door's `Order not found.` and cannot enumerate ids. The word passed is,
+     * at each door, character for character the expression that door hands the writer, so this
+     * cannot authorise one word while another is written; `product_return` passes
+     * {@see FulfilmentStateMachine::RETURNED} because that handler IS the return.
+     *
+     * @param  \App\Models\Order|object|null  $order
+     * @param  mixed  $word  the status word as the request supplied it, or the act the door performs
+     */
+    public static function courierMayNotSay($order, $word): bool
+    {
+        return self::callerIsAssignedDriver($order)
+            && FulfilmentStateMachine::refusalForDriver($word) !== null;
     }
 
     /**

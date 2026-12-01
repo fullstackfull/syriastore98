@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-`GAP-389` -- MUTATION RUN. The relay checkout's channel gate, all THREE doors, both directions.
+`GAP-389` -- MUTATION RUN. The relay checkout's channel gate, all FOUR doors, both directions.
 
 Each mutation below is a one-line change that SHOULD break a named test. A mutation that SURVIVES
 means the test it is paired with passes for a reason other than the one it claims.
@@ -43,6 +43,30 @@ serves roughly forty rails), so the mutations are different in kind:
   gateway return's writer, so mutation 15 (refuse an enabled store) and mutation 16 (judge a
   NON-relay `payment_type`) are the mutations that matter most: 16 is the one that would break every
   `cod`, `stripe` and `payu` checkout on the platform.
+
+DOOR 4, ADDED 2026-11-30 (mutations 21 to 28). `ApiController::place_order()` -- the storefront
+API's own order writer, behind `api/{slug}/place-order` AND `place-order-guest` -- took real stock
+and the shopper's basket for a channel the store had never enabled. It is an S3 rather than an S1
+because that writer assigns `payment_status = 'Unpaid'` literally and consults no payment-status
+resolver, so no wallet is credited; what moves is INVENTORY.
+
+  THE ANCHOR FOR MUTATION 7 STOPPED BEING UNIQUE WHEN DOOR 4 LANDED, and `mutate.py` reported it as
+  a SURVIVOR with `anchor x2` -- the "proves nothing" outcome rather than a false green, but a lost
+  mutation all the same. Both anchors now carry their own door's comment prefix. Nobody had run this
+  harness on the door-4 tree; running it is what found this.
+
+  WHERE THE GATE SITS IS THE EXPENSIVE PART. `decrementStockOrFail()` runs BEFORE
+  `DB::beginTransaction()` on this handler (`GAP-386`, open and somebody else's), so a gate that
+  refused BELOW the loop would leave exactly the stock loss it exists to prevent. The gate is on the
+  handler's REQUEST VALIDATOR -- its first refusal of all, above the 401, the basket read, the
+  120-second intake claim and the loop -- and mutation 27 takes a `storefront_intake:` claim above
+  it to prove the case that asserts this can actually see a claim left behind. A gate below the
+  claim is a measured defect shape on this very handler (`F276`).
+
+  AND THE PRINCIPAL. `CustomAuth` admits a merchant's or a driver's token with `auth('customers')`
+  null, so mutation 28 is mutation 21 under the wrong-class-principal filter: with the rule detached
+  those callers meet the handler's 401 instead of the channel refusal, which is the ORDERING the
+  case claims.
 
 Run: `python3 tests/Support/bin/mutate-gap389-relay-channel.py` from the repository root.
 """
@@ -115,8 +139,10 @@ MUTATIONS = [
     Mutation(
         name="7. the rule is detached from order-save's validation",
         path=API,
-        old="['required', new \\App\\Rules\\StoreOffersRelayChannel($store->id)]",
-        new="'required'",
+        # The anchor carries ordersave's OWN comment prefix: door 4 attached the identical
+        # expression in the same file, and a bare expression anchor now matches twice.
+        old="['required', new \\App\\Rules\\StoreOffersRelayChannel($store->id)], // GAP-389: a",
+        new="'required', // GAP-389: a",
         test_file=TEST,
         filter='test_order_save_refuses_a_relay_channel_the_store_does_not_offer',
     ),
@@ -228,6 +254,84 @@ MUTATIONS = [
         new="        $this->claimGatewayReturn($request, 'storefront-return', $requests_data);\n        Session::forget('request_data');\n        $ssRelaySlug = $requests_data['slug'] ?? null;",
         test_file=TEST,
         filter='test_a_refused_storefront_return_consumes_neither_the_state_nor_the_claim',
+    ),
+
+    # ---------------------------------------------------------------------------------------------
+    #  DOOR 4 -- the storefront API's own order writer, `api/{slug}/place-order`. STOCK, not money.
+    # ---------------------------------------------------------------------------------------------
+
+    Mutation(
+        name='21. the rule is detached from place-order\'s validation',
+        path=API,
+        old="['required', new \\App\\Rules\\StoreOffersRelayChannel($store->id)], // GAP-389 door 4",
+        new="'required', // GAP-389 door 4",
+        test_file=TEST,
+        filter='test_place_order_takes_no_stock_for_a_relay_channel_the_store_never_enabled',
+    ),
+    Mutation(
+        name='22. the rule stops failing, so place-order refuses nothing',
+        path=RULE,
+        old='if (! RelayChannel::isEnabledFor($channel, $this->storeId)) {',
+        new='if (false) {',
+        test_file=TEST,
+        filter='test_place_order_refuses_the_other_relay_channel_as_well',
+    ),
+    Mutation(
+        name="23. door 4's flag check accepts anything non-empty instead of the literal on",
+        path=CHANNEL,
+        old="return Utility::GetValueByName($flag, $storeId) === 'on';",
+        new='return ! empty(Utility::GetValueByName($flag, $storeId));',
+        test_file=TEST,
+        filter='test_place_order_is_refused_when_the_flag_is_not_the_literal_on',
+    ),
+    Mutation(
+        name='24. the request BODY names the store whose flag place-order reads',
+        path=API,
+        old="new \\App\\Rules\\StoreOffersRelayChannel($store->id)], // GAP-389 door 4",
+        new="new \\App\\Rules\\StoreOffersRelayChannel($request->input('store_id') ?? $store->id)], // GAP-389 door 4",
+        test_file=TEST,
+        filter='test_a_store_id_posted_on_place_order_does_not_choose_the_flag',
+    ),
+    Mutation(
+        # ITS FIRST FORM SURVIVED, AND THE REASON IS THE MUTATION RATHER THAN THE TEST. It mutated
+        # `RelayChannel::flagRefusalFor()`, which is DOORS 1 AND 3's entry point -- doors 2 and 4 go
+        # through the validation rule, which calls `isEnabledFor()` directly and never touches
+        # `flagRefusalFor()` at all. So the mutation changed code that is not on this door's path
+        # and the green run was correct. A mutation aimed at the wrong function reports "survived",
+        # which reads like a vacuous test; check WHICH code the door actually executes first.
+        # `if (true)` here is the same direction as mutation 9 is for door 1: refuse every relay
+        # checkout, enabled stores included -- a control that stops a store selling is the failure
+        # this project names worst, so the acceptance case must be able to see it.
+        name='25. an ENABLED store is refused at place-order too (the mobile checkout stops selling)',
+        path=RULE,
+        old='if (! RelayChannel::isEnabledFor($channel, $this->storeId)) {',
+        new='if (true) {',
+        test_file=TEST,
+        filter='test_place_order_still_takes_a_relay_order_for_an_enabled_store',
+    ),
+    Mutation(
+        name='26. the place-order rule is widened to EVERY payment type (cod, stripe, bank_transfer)',
+        path=RULE,
+        old='            return;\n        }',
+        new='            $channel = RelayChannel::WHATSAPP;\n        }',
+        test_file=TEST,
+        filter='test_place_order_still_takes_an_ordinary_cod_checkout',
+    ),
+    Mutation(
+        name='27. a 120-second intake claim is taken ABOVE the gate, so a refused shopper cannot retry',
+        path=API,
+        old="        ];\n\n        $validator = \\Validator::make($request->all(), $rules);\n\n        if ($validator->fails()) {\n            $messages = $validator->getMessageBag();",
+        new="        ];\n\n        \\Illuminate\\Support\\Facades\\Cache::add('storefront_intake:mutant', self::STOREFRONT_INTAKE_WRITING, now()->addSeconds(self::STOREFRONT_INTAKE_CLAIM_SECONDS));\n\n        $validator = \\Validator::make($request->all(), $rules);\n\n        if ($validator->fails()) {\n            $messages = $validator->getMessageBag();",
+        test_file=TEST,
+        filter='test_a_refused_place_order_consumes_neither_the_intake_claim_nor_the_stock',
+    ),
+    Mutation(
+        name="28. with the rule detached, a merchant's and a driver's token meet the 401 instead of the gate",
+        path=API,
+        old="['required', new \\App\\Rules\\StoreOffersRelayChannel($store->id)], // GAP-389 door 4",
+        new="'required', // GAP-389 door 4",
+        test_file=TEST,
+        filter='test_a_merchant_or_driver_token_takes_no_stock_through_the_place_order_relay_channel',
     ),
 ]
 
