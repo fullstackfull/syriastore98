@@ -58,10 +58,25 @@ const STORES = [
 ];
 /*
  * A STORE FILTER, BECAUSE THE FIXTURE IS NOT REPRODUCIBLE FROM A CLEAN DATABASE AND A NARROWED RUN
- * MUST SAY SO. `seed-storefront-fixture.php` refuses to seed a store whose images are not already
- * at `uploads/<store_id>/p3fixt`, and the committed folders are ids 2, 5 and 6 -- the ids an
- * EARLIER run happened to assign. A clean `migrate` + `seed-p2dev.php` assigns 2, 3, 4, 5, so two
- * of the five stores cannot be seeded without writing into tracked `uploads/` (owner Decision 11).
+ * MUST SAY SO.
+ *
+ * THE REASON CHANGED ON 2026-12-01 AND THE OLD ONE IS KEPT, BECAUSE THE TWO HALVES ARE DIFFERENT
+ * FACTS AND ONLY ONE WAS FIXED. It used to read: *"`seed-storefront-fixture.php` refuses to seed a
+ * store whose images are not already at `uploads/<store_id>/p3fixt`, and the committed folders are
+ * ids 2, 5 and 6 -- the ids an EARLIER run happened to assign."* That MEDIA half is fixed: the
+ * committed tree is keyed by SLUG under `fixtures/media/by-slug/` and staged at
+ * `uploads/<the id that store has in THIS database>/`, so a clean database seeds with no refusals
+ * -- measured 2026-12-01, 31 tiles copied, 0 refusals.
+ *
+ * WHAT IS STILL NOT REPRODUCIBLE IS THE STORE SET, which is what actually bites a reader repeating
+ * a dated measurement. Measured on a clean `migrate:fresh --seed` + `seed-p2dev.php` + this
+ * fixture: the stores created are `my-store` (1), `stylique` (2), `p3fixt-no-theme` (3),
+ * `p3fixt-homs-tech` (4) and `p3fixt-latakia-green` (5), and the seeder prints *"no store with slug
+ * damascus-textiles, skipped"* and the same for `aleppo-soap`. **Those two are `seed-p2dev.php`
+ * artefacts of an earlier container and the first two entries of `STORES` below name them**, so a
+ * five-store run cannot happen in one go here. The three `p3fixt-*` stores all seed, and the two
+ * theme stores carry a catalogue; `p3fixt-no-theme` does not, so it yields no product route and
+ * the run says so under its own heading rather than counting it as a pass.
  *
  * `SS_P3_STORES` is a comma-separated list of slugs to keep. A run that sets it is NOT the published
  * five-store matrix, and the run prints the filter it used for exactly that reason.
