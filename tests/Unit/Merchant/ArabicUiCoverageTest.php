@@ -3,6 +3,7 @@
 namespace Tests\Unit\Merchant;
 
 use PHPUnit\Framework\TestCase;
+use Tests\Support\StripsSourceComments;
 
 /**
  * P2-03-4. Every `__()` string on a Phase 02 merchant surface has an Arabic translation.
@@ -37,6 +38,23 @@ use PHPUnit\Framework\TestCase;
  */
 class ArabicUiCoverageTest extends TestCase
 {
+    /*
+     * COMMENTS ARE STRIPPED BEFORE THE KEYS ARE EXTRACTED, AND THIS TEST WENT RED WITHOUT IT.
+     *
+     * 2026-12-01: `components/ss/choice-group.blade.php` gained a docblock explaining the calling
+     * convention, and the explanation contains the literal example `:hint="__('...')"`. The
+     * extraction below read that as a translation key and demanded an Arabic translation for an
+     * ellipsis. The view is correct, the Arabic file is correct, and the test was wrong -- which is
+     * CLAUDE.md's standing trap, hit again: *a census that reads comments can be satisfied, or
+     * broken, by prose about the thing it measures.* It arrived from another lane's docblock, so
+     * the commit that reddened this was not the commit that touched it.
+     *
+     * The shared trait is used rather than a tenth private copy; `collectKeys()` stopped being
+     * static for exactly that reason, since the trait's reader is an instance method and only
+     * instance methods ever called it.
+     */
+    use StripsSourceComments;
+
     /**
      * Surfaces Phase 02 is responsible for.
      *
@@ -190,15 +208,12 @@ class ArabicUiCoverageTest extends TestCase
      * @param  list<string>|null  $patterns  a subset of SURFACES, or null for all of them
      * @return array<string,string> key => first file it was seen in
      */
-    private static function collectKeys(?array $patterns = null): array
+    private function collectKeys(?array $patterns = null): array
     {
         $keys = [];
         foreach ($patterns ?? self::SURFACES as $pattern) {
             foreach (glob(self::root() . '/' . $pattern) ?: [] as $file) {
-                $source = file_get_contents($file);
-                if ($source === false) {
-                    continue;
-                }
+                $source = $this->sourceWithoutComments($file);
 
                 // `__('...')` and `__("...")`, with escaped quotes allowed inside.
                 preg_match_all(
@@ -273,7 +288,7 @@ class ArabicUiCoverageTest extends TestCase
                 "premise: `{$pattern}` matched no files, so nothing in it is checked for a "
                 . 'translation. Fix the pattern or remove it deliberately.');
 
-            $keys = self::collectKeys([$pattern]);
+            $keys = $this->collectKeys([$pattern]);
             $this->assertNotEmpty($keys,
                 "premise: `{$pattern}` matched " . count($files) . ' file(s) but yielded no '
                 . '`__()` strings, which means the regex no longer matches this surface.');
@@ -283,7 +298,7 @@ class ArabicUiCoverageTest extends TestCase
     public function test_every_phase_02_surface_string_has_an_arabic_translation(): void
     {
         $ar = self::arJson();
-        $keys = self::collectKeys();
+        $keys = $this->collectKeys();
 
         $missing = [];
         foreach ($keys as $key => $file) {
