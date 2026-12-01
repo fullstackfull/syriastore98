@@ -94,33 +94,58 @@ final class SanitisedBarcode extends DNS1D
      */
     public function getBarcodeHTML($code, $type, $w = 2, $h = 30, $color = 'black', $showCode = 0)
     {
-        return parent::getBarcodeHTML($code, $type, $w, $h, self::colour($color), $showCode);
+        return self::escapeThePrintedCode(
+            parent::getBarcodeHTML($code, $type, $w, $h, self::colour($color), $showCode),
+            $code,
+            '</div>'
+        );
     }
 
     /**
      * {@inheritDoc}
      *
-     * `$code` goes through `e()` here and the colour through the same rule. The parent builds an
-     * `<svg>` with the code inside a `<text>` element whenever `$showCode` is truthy, and its
-     * default IS truthy — see the class docblock.
+     * THE CODE IS ESCAPED **AFTER** THE PARENT RUNS, NEVER BEFORE IT, and the distinction is the
+     * whole point of this method. `Milon\Barcode\DNS1D::getBarcodeSVG()` calls
+     * `setBarcode($code, $type)` as its third statement and only afterwards prints the SAME
+     * variable into a `<text>` element. So escaping on the way IN encodes the escaped form into
+     * THE BARS: a scanner reads `A&amp;B` where the merchant entered `A&B`, while the printed label
+     * still looks correct and every escaping assertion still passes. For a charset-restricted type
+     * the extra `&#;` characters can instead make `setBarcode()` return `false`, which the builder
+     * then indexes — a promoted warning, i.e. HTTP 500.
+     *
+     * An independent review found this live on the integration branch after an earlier report had
+     * claimed it fixed; it is fixed here, in both builders, by `escapeThePrintedCode()`. The colour
+     * still goes through `self::colour()` on the way in, which is correct — it is printed, never
+     * encoded.
      */
     public function getBarcodeSVG($code, $type, $w = 2, $h = 30, $color = 'black', $showCode = true, $inline = false)
     {
-        $svg = parent::getBarcodeSVG($code, $type, $w, $h, self::colour($color), $showCode, $inline);
+        return self::escapeThePrintedCode(
+            parent::getBarcodeSVG($code, $type, $w, $h, self::colour($color), $showCode, $inline),
+            $code,
+            '</text>'
+        );
+    }
 
-        if (! $showCode || ! is_string($code) || $code === '' || $code === e($code)) {
-            return $svg;
+    /**
+     * Escape the code where the builder PRINTS it, leaving what it ENCODED alone.
+     *
+     * One helper for both builders because the mistake has two halves and fixing only the one a
+     * caller happens to use would leave the other waiting. The needle is anchored on the `>` that
+     * opens the text node and on the element's own closing tag, so it cannot match the code
+     * wherever else it may appear in the markup; when `$showCode` is falsy the parent prints no
+     * such element, the needle is absent, and this is a no-op.
+     */
+    private static function escapeThePrintedCode(string $markup, mixed $code, string $closingTag): string
+    {
+        if (! is_string($code) || $code === '') {
+            return $markup;
         }
 
-        /*
-         * ONE ANCHORED REPLACEMENT, and the anchor is the closing tag. The parent emits the code
-         * as the whole text content of the only `<text>` element it builds, so `>` + code +
-         * `</text>` is the one place those bytes can appear: the rest of the document is widths,
-         * heights and the colour this class has already judged. `str_replace` works on the bytes
-         * the parent really printed, so it holds even for a code that breaks the markup -- which
-         * is the case this exists for.
-         */
-        return str_replace('>' . $code . '</text>', '>' . e($code) . '</text>', $svg);
+        $printed = '>' . $code . $closingTag;
+        $escaped = '>' . e($code) . $closingTag;
+
+        return $printed === $escaped ? $markup : str_replace($printed, $escaped, $markup);
     }
 
     /** The value as it may be printed inside a CSS declaration, or the default. */

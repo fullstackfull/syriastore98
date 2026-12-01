@@ -195,6 +195,17 @@ run_one verify-cart-quantity-guard-on-mysql \
   "MYSQL_SOCKET=${SOCK}" "MYSQL_HOST=${HOST}" "MYSQL_PORT=${PORT}" \
   "MYSQL_USER=${USER_NAME}" "MYSQL_PASSWORD=${PASS}"
 
+# P4-F074 -- which tax band `ORDER BY priority ASC` actually CHARGES. `tax_methods.priority` is a
+# VARCHAR, and `Tax::tax_methods()` returns every row at the first row's priority, so the sort does
+# not reorder bands, it selects one and excludes the rest. NOT a convenience: it is a money
+# column's ordering, and the suite-level reading of it was WRONG the first time -- bands 1, 2 and 10
+# AGREE under both orderings (`'1' < '10' < '2'`), so a fixture built that way pins nothing. The
+# discriminating pairs are 2/10, 9/10 and 2/100, and this script measures all of them plus what a
+# numeric cast would charge instead. Measured on this container's MariaDB: 14 checks, 0 failed.
+run_one verify-tax-band-priority-ordering-on-mysql \
+  "TAXPRIORITY_MYSQL_SOCKET=${SOCK}" "TAXPRIORITY_MYSQL_HOST=${HOST}" "TAXPRIORITY_MYSQL_PORT=${PORT}" \
+  "TAXPRIORITY_MYSQL_DATABASE=taxpriority_verify" "TAXPRIORITY_MYSQL_USERNAME=${USER_NAME}" "TAXPRIORITY_MYSQL_PASSWORD=${PASS}"
+
 run_one verify-category-product-cascade-on-mysql \
   "CASCADE_MYSQL_SOCKET=${SOCK}" "CASCADE_MYSQL_HOST=${HOST}" "CASCADE_MYSQL_PORT=${PORT}" \
   "CASCADE_MYSQL_DATABASE=cascade_verify" "CASCADE_MYSQL_USERNAME=${USER_NAME}" "CASCADE_MYSQL_PASSWORD=${PASS}"
@@ -987,6 +998,25 @@ run_one verify-theme-analytic-visit-predicate-on-mysql \
 run_one report-theme-setting-retro-validation-on-mysql \
   "RETRO_MYSQL_SOCKET=${SOCK}" "RETRO_MYSQL_HOST=${HOST}" "RETRO_MYSQL_PORT=${PORT}" \
   "RETRO_MYSQL_USERNAME=${USER_NAME}" "RETRO_MYSQL_PASSWORD=${PASS}"
+
+# SAAS-003 / SAAS-006 / EX-011. Both rows were held at `IMPLEMENTED - VERIFICATION INCOMPLETE` for
+# one stated reason: the execution proof that `User::assignPlan()` deletes nothing ran on SQLite,
+# "and a deletion that a MySQL foreign key would cascade is exactly the class of defect SQLite's
+# looser enforcement hides". This drives the downgrade on a real engine and asks that question.
+#
+# ITS SIXTH SECTION IS WHY IT IS NOT A DUPLICATE OF THE SUITE. The first five checks would read
+# identically on SQLite, so the script also DELETES a store and the merchant inside a rolled-back
+# transaction and counts the children: measured on MariaDB 10.11, `store_wallets` and
+# `currency_rates` go 1 -> 0 and deleting the owner takes all three stores with it. That is what
+# makes "no row was removed" a statement about an engine that punishes deletion.
+#
+# It also produced a NARROWING worth keeping: `products`, `orders`, `customers` and
+# `support_tickets` carry NO constraint into `stores` on this schema, so for the merchant's own
+# content the SQLite proof and this one agree. The cascade risk is real for the platform-level
+# child tables and for `stores` itself, which cascades off `users`.
+run_one verify-subscription-downgrade-on-mysql \
+  "SUBDOWN_MYSQL_SOCKET=${SOCK}" "SUBDOWN_MYSQL_HOST=${HOST}" "SUBDOWN_MYSQL_PORT=${PORT}" \
+  "SUBDOWN_MYSQL_DATABASE=subdown_verify" "SUBDOWN_MYSQL_USERNAME=${USER_NAME}" "SUBDOWN_MYSQL_PASSWORD=${PASS}"
 
 
 echo "==========================================================================="

@@ -581,7 +581,7 @@ foreach ($defaultCurrencies as $currency) {
         }
 
         $slug = User::slugs($request->storename);
-
+        $ssAuditOld = ['user_name' => $user->name, 'user_email' => $user->email, 'store_name' => $store->name, 'store_slug' => $store->slug, 'store_email' => $store->email]; // `P2.5-K-04` (owner, 2026-11-30), the THIRD phrase of the decision's own diagnosis -- "Identity change with no permission, no policy and NO AUDIT BASIS." The permission and the policy are the gate at the top of this method; this is the basis, and the previous values are captured here because the five writes below destroy them. Not a new mechanism: `UserController::update()` already records the same two `users` columns through the other identity door. It refuses nothing -- a refused attempt never reaches this line, which `P25K04MerchantIdentityDoorTest::test_a_refused_attempt_records_nothing` asserts, because a log that records refusals says changes happened that did not. ON ONE LINE, IN PLACE OF A BLANK ONE, SO NO LINE NUMBER IN THIS FILE MOVES: 124 `StoreController:<n>` citations across ~40 files were measured against a block version of this change, and CLAUDE.md records that cost once already.
         $store->name = $request->storename;
         $store->slug = $slug;
         $store->email = $request->email;
@@ -590,7 +590,7 @@ foreach ($defaultCurrencies as $currency) {
         $user->name = $request->name;
         $user->email = $request->email;
         $user->update();
-
+        AuditLog::record('store_identity_updated', $store, $ssAuditOld, ['user_id' => $user->id, 'user_name' => $user->name, 'user_email' => $user->email, 'store_name' => $store->name, 'store_slug' => $store->slug, 'store_email' => $store->email]); // `P2.5-K-04`. `audit_logs.store_id` is NULL and that is MEASURED, not assumed -- an earlier draft of this comment claimed the row is "filed under the store the change was made TO". `AuditAttribution::storeOfSubject()` reads `$subject->getAttribute('store_id')` and a `Store` row has no such column, so the subject contributes nothing and the actor branch then answers null on purpose ("the operator is not a tenant"). The row is therefore attributable BY SUBJECT (`subject_type` + `subject_id`) and NOT by a store filter -- a real limit, now asserted rather than described. Left as the shared attribution helper designs it: special-casing `Store` there would change a predicate 18 other call sites read, which is wider than this decision authorises.
         return redirect()->back()->with('success', __('User Successfully Updated!'));
     }
 
@@ -603,23 +603,23 @@ foreach ($defaultCurrencies as $currency) {
      * four different ways -- three of them against a literal that MySQL's collation and PHP's
      * `===` disagree about.
      *
-     * Operator-only, and deliberately no `isAbleTo()` fallback. These methods edit ANY merchant's
-     * store and rewrite that merchant's email address and their storefront's public slug; a
-     * permission-holding non-operator must not reach them, and adding a permission branch would
-     * widen a platform-level surface rather than narrow it.
+     * `P2.5-K-04`, OWNER DECISION 2026-11-30: *"gate the merchant-identity door."* THE ANSWER NOW COMES FROM A POLICY AND REQUIRES A PERMISSION. What stood here was the operator string comparison and nothing else, which the decision names exactly: *"it rewrites a merchant's NAME and EMAIL gated on `type == 'super admin'` alone, and in this codebase that string comparison is the only control on the door. Identity change with no permission, no policy and no audit basis."* Measured through the real route before this change, an operator holding an EMPTY permission set took `users.name`, `users.email`, `stores.name`, `stores.slug` and `stores.email` in one 302 and wrote nothing to `audit_logs`, and `GET /stores/{userId}/edit` answered 200.
+     * {@see \App\Policies\StorePolicy} carries the whole account. The permission is `Edit User` -- the sibling identity door's own ability, not a new name -- and it is asked BEFORE operator status because that is the owner's recorded decision of 2026-11-10, quoted inside `P0-USER-DELETION-CASCADE.md` §8.1: *"Preserve least-privilege authorization ... Do not reorder the policy merely to bypass a permission denial."* `UserPolicy::update()` has the identical first line, so the two identity doors cannot drift, and `Utility::addNewData()` grants that name to the role named `super admin` on every successful login -- the grant part (2) of this same decision affirms.
+     *
+     * WHAT THIS DOCBLOCK USED TO SAY, AND WHY THE REPLACEMENT IS NOT A CONTRADICTION. It said *"Operator-only, and deliberately no `isAbleTo()` fallback ... adding a permission branch would widen a platform-level surface rather than narrow it."* That was, and remains, true of a permission offered as an ALTERNATIVE to operator status. The policy requires BOTH, so the surface is narrower and not wider: `P25K04StoreIdentityPolicyTest::test_a_permission_holding_non_operator_may_not` drives four non-operator types holding `Edit User` and refuses each, and nobody previously refused is now admitted.
      *
      * The comparison is kept byte-identical to what shipped -- `== 'super admin'`, not
      * `UserPolicy::isOperator()` -- because normalising it would admit an actor whose `type` is
      * `'Super Admin'` or carries a trailing space, and who is currently refused here. That would
      * be a broadening, and the owner instruction of 2026-11-11 is "Do not broaden operator
      * permissions." The disagreement between this test and the database's collation is real and is
-     * reported as an owner decision rather than settled here.
+     * reported as an owner decision rather than settled here; it now lives inside the policy, where `test_the_operator_test_is_not_broadened` pins all four spellings so a later cleanup cannot resolve it in the admitting direction. `Gate::forUser(...)->allows()` rather than `authorize()`, so both methods keep answering `redirect()->back()->with('error', ...)` and no caller learns a new response shape; asked of `Store::class` rather than a resolved row, so the question is answered before either method reads anything and the two pre-existing "unresolvable id" refusals keep their own place.
      */
     private function callerMayAdministerStores(): bool
     {
         $actor = auth()->user();
 
-        return $actor && $actor->type == 'super admin';
+        return $actor instanceof User && \Illuminate\Support\Facades\Gate::forUser($actor)->allows(\App\Policies\StorePolicy::ABILITY_ADMINISTER_IDENTITY, Store::class);
     }
 
     /**
