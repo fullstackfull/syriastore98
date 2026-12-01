@@ -384,12 +384,69 @@ final class SearchDoesNotOfferUnpublishedProductsTest extends SecurityTestCase
         $this->assertNotSame([], $unfiltered,
             'premise: the census found something. An empty list would make the bound below vacuous.');
 
-        $this->assertLessThanOrEqual(24, count($unfiltered), sprintf(
+        /*
+         * **THE BOUND MOVED 24 -> 25 ON 2026-12-01, FOR ONE ENTRY, AND THE REASON IS STATED HERE
+         * RATHER THAN IN A COMMIT MESSAGE — `ApiController::tax_guest` (`GAP-412`).**
+         *
+         * `P4-F079` (commit `ae184bfc1`) fixed this endpoint quoting **zero tax for every store,
+         * product and basket**: it built `Tax::TaxCount()`'s argument with no `product_tax_id`, so
+         * `Tax::find(0)` was null and the whole computation was gated off. The fix added a
+         * store-scoped `Product::where('id', …)->where('store_id', …)` whose ONLY purpose is to
+         * read that product's `tax_id` — so this door entered the census population and the bound
+         * reddened. **The census was right to redden: that is what it is for.**
+         *
+         * **IT BELONGS IN THE POPULATION, AND THAT IS MEASURED IN BOTH DIRECTIONS RATHER THAN
+         * ARGUED.** Driven 2026-12-01 by adding `->where('status', 1)` here and re-running:
+         *
+         *     with the predicate      this census PASSES (8 passed) and
+         *                             `GuestTaxEndpointTest` FAILS — a deactivated product is
+         *                             quoted **0.00 tax** instead of 15.00
+         *     without the predicate   tax is correct and this census reads 25
+         *
+         * **So the edit that makes this census green is the edit that reintroduces `P4-F079`**, for
+         * exactly the products a shopper is most likely to meet it on. Moving the number is
+         * normally the forbidden shortcut; here the number is the honest answer and the predicate
+         * is the shortcut.
+         *
+         * **WHAT A SHOPPER SEES, because this is a checkout path.** A product deactivated between
+         * basket and quote is quoted its correct tax, matching what the order writer will charge.
+         * With the predicate the quote would show no tax while `place_order`, `confirm_order` and
+         * `ordersave` — all three themselves in this list — still charged it, so the shopper would
+         * be shown one total and billed another. A quote that disagrees with the charge is worse
+         * than either answer on its own.
+         *
+         * **WHICH DECISION GOVERNS IT: `J36`** (*"which of 26 storefront product reads must filter
+         * `status`, and which must not?"*), whose own framing is the answer — it already records
+         * that *"several of those must NOT filter"* because *"an order that is already placed must
+         * still resolve its product"*. `tax_guest` is the same shape one step earlier, and it is a
+         * **PRICING** reader rather than either of `J36`'s two named categories (discovery /
+         * fulfilment), which is why it is reported to that decision as a third kind rather than
+         * sorted into one. A tax quote must not become the availability gate: that would decide
+         * the owner's question by side effect, in the one place where the symptom is a silently
+         * wrong number rather than a refusal.
+         */
+        $this->assertLessThanOrEqual(25, count($unfiltered), sprintf(
             'MORE storefront readers of `products` now apply no `status` predicate than when this '
-            . 'was measured (24 after the two search doors were fixed). Either a new unfiltered '
-            . 'reader was added, or the census broke. The list: %s',
+            . 'was measured (25: 24 after the two search doors were fixed, plus '
+            . '`ApiController::tax_guest` from the P4-F079 fix — see the note above and `J36`). '
+            . 'Either a new unfiltered reader was added, or the census broke. **Do not raise this '
+            . 'bound to get green.** State the entry and its reason here, as tax_guest does, or '
+            . 'add the predicate and drive what it changes. The list: %s',
             implode(', ', $unfiltered)
         ));
+
+        /*
+         * AND THE REASON IS EXECUTABLE, NOT JUST WRITTEN. If somebody adds the `status` predicate
+         * to `tax_guest`, this reds and sends them to the note above — which is the whole point of
+         * recording a reason AT the entry rather than in a commit nobody will find.
+         */
+        $this->assertContains('ApiController::tax_guest', $unfiltered,
+            '`ApiController::tax_guest` has left the unfiltered population, which means a `status` '
+            . 'predicate was added to it. MEASURED: that makes it quote ZERO tax for a deactivated '
+            . 'product — `P4-F079` reintroduced — while the order writers still charge it. If that '
+            . 'is now the owner\'s decision under `J36`, cite it here, invert '
+            . '`GuestTaxEndpointTest::test_a_deactivated_product_is_still_quoted_its_correct_tax`, '
+            . 'and drop this assertion with the bound. Do not simply delete it.');
 
         foreach (['ApiController::search', 'HomeController::search_products'] as $fixed) {
             $this->assertNotContains($fixed, $unfiltered, sprintf(

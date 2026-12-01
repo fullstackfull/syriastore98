@@ -48,6 +48,22 @@ use Tests\Feature\Security\SecurityTestCase;
  * changing it: it is green on purpose, and a red there is a change somebody made rather than a
  * defect somebody found. The transition halves below are different -- those are fixed.
  *
+ * `P4-F115` IS THE SAME DEFECT UNDER A SECOND ID, AND IT WAS CARRIED AS UNDISPOSED FOR THAT REASON
+ * ALONE. The findings register lists it in the `flutter-contract` domain as *"API cancellation
+ * leaves a prepaid order's wallet credit in place; the web cancel reverses it"*, and
+ * `PHASE-04-FINDINGS-DISPOSITIONS.md` reported it as named NOWHERE but the register -- while the
+ * case below had been driving it, with an oracle, since the `order-lifecycle` id was raised. Read
+ * side by side: same handler (`DashboardController`'s cancel arm), same omission (no
+ * `payment_status` write), same consequence (`OrderObserver::updated()` returns early on
+ * `wasChanged('payment_status')`, so the credit stands), same contrast (the web's `'Unpaid'`).
+ * Nothing in `P4-F115`'s wording is true of anything `P4-F124`'s is not.
+ *
+ * SO THIS IS A DISPOSITION AND NOT A SECOND PIN. No case is added: a second test of one defect
+ * would double the cost of inverting it when the owner decides, which is the opposite of what the
+ * pin is for. What was missing was the id, and the lesson is the dispositions document's own:
+ * **its census reads where an id is NAMED, so a defect driven under one of its two ids reads as
+ * undriven under the other.** `P4-F115` is therefore named here, beside the case that drives it.
+ *
  * THE SECOND FINDING IS NOT A WRONG STATUS VALUE, IT IS LOST STOCK.
  * ----------------------------------------------------------------
  * The API's Return arm writes `return_status = 2` (DashboardController.php:688-724) with no

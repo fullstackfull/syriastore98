@@ -88,7 +88,7 @@ Engineering may not answer any of these, by the standing rule at the top of this
 
 ### 7. Scope and mapping
 
-`J11` is `P06-05` a derived duplicate of `ADM-001` + `ADM-002`? — **rule on the mapping before the scope**, because it may dissolve the requirement · `E4` two recovered requirements whose scope cannot be read from their text · `J36` which of 26 storefront product reads must filter `status` (several **must not**: an order already placed must still resolve its product) · `J38` what "dynamic filters" means · `J10` the theme editor's generated form · `J12` the web and the app disagree in Arabic · `J13` `D-25`'s corrected inputs · `J15` the storefront focus ring · `A1` the disabled-application boundary · `B2` `F1`, and section I's scope questions.
+`J11` is `P06-05` a derived duplicate of `ADM-001` + `ADM-002`? — **rule on the mapping before the scope**, because it may dissolve the requirement · `E4` two recovered requirements whose scope cannot be read from their text · `J36` which of 27 storefront product reads must filter `status` (several **must not**: an order already placed must still resolve its product; a 27th appeared on 2026-12-01 and is a PRICING quote, a third kind) · `J38` what "dynamic filters" means · `J10` the theme editor's generated form · `J12` the web and the app disagree in Arabic · `J13` `D-25`'s corrected inputs · `J15` the storefront focus ring · `A1` the disabled-application boundary · `B2` `F1`, and section I's scope questions.
 
 ### DECIDED 2026-11-30 — eight more approvals, recorded verbatim
 
@@ -1282,7 +1282,7 @@ and that classification records `pending` as **"awaiting the payer OR the operat
 pending plan orders is **not** a count of operator decisions, and separating them means defining an
 operator workflow the one-line recovered text does not state.
 
-### J36 — `CUST-003`: which of 26 storefront product reads must filter `status`, and which must not?
+### J36 — `CUST-003`: which of 27 storefront product reads must filter `status`, and which must not?
 
 Four **search** doors were closed on 2026-11-26 (`GAP-351`) — including a header dropdown that put
 unpublished product names in the source of **every storefront page**. A comment-stripped,
@@ -1292,8 +1292,42 @@ and `wishlist` among them.
 
 **Several of those must NOT filter.** An order that is already placed must still resolve its product
 after the merchant unpublishes it, so a blanket predicate would break fulfilment. The decision is
-which of the 26 are **discovery** surfaces and which are **fulfilment** surfaces. Carried meanwhile
-by a **bounded** assertion, so closing a door cannot redden it — only opening a new one.
+which are **discovery** surfaces and which are **fulfilment** surfaces. Carried meanwhile by a
+**bounded** assertion, so closing a door cannot redden it — only opening a new one.
+
+**UPDATED 2026-12-01 — 26 → 27: A TWENTY-SEVENTH DOOR APPEARED, AND IT IS A THIRD KIND THIS
+QUESTION DOES NOT YET HAVE A CATEGORY FOR.** `Api\ApiController::tax_guest` entered the population
+when `P4-F079` (commit `ae184bfc1`) fixed it quoting **zero tax for every store, product and
+basket** — it built `Tax::TaxCount()`'s argument with no `product_tax_id`, so `Tax::find(0)` was
+null and the computation was gated off. The fix added a store-scoped product read whose only purpose
+is to obtain that product's `tax_id`. The bounded assertion reddened on the integration tip, which
+is the carrier working as designed, and the door was attributed to its commit rather than absorbed.
+
+**IT IS NEITHER DISCOVERY NOR FULFILMENT: IT IS A PRICING QUOTE**, and the two categories above do
+not decide it. Measured in both directions on 2026-12-01 rather than argued:
+
+| | |
+|---|---|
+| **with** `->where('status', 1)` | a product deactivated between basket and quote is quoted **0.00** tax instead of 15.00 — **`P4-F079` reintroduced**, for exactly the products a shopper is most likely to meet it on |
+| **without** it | the quote is correct and matches what the order writer will charge |
+
+**So the edit that makes the census green is the edit that reintroduces the defect.** And the harm is
+not confined to the quote: `place_order`, `confirm_order` and `ordersave` are all themselves in this
+population, so with the predicate a shopper would be **shown one total and billed another** — worse
+than either answer alone. Left unfiltered, recorded at the census entry with that measurement, and
+pinned by `GuestTaxEndpointTest::test_a_deactivated_product_is_still_quoted_its_correct_tax` plus an
+assertion that the door stays in the population, so adding the predicate reds and names the
+consequence. **No engineering choice is being made here by default** — the quote simply must not
+become the availability gate, because that would answer this question by side effect in the one
+place where the symptom is a silently wrong number rather than a refusal.
+
+**THE TWO FIGURES IN THIS QUESTION COUNT DIFFERENT POPULATIONS, AND CONFLATING THEM IS THE OBVIOUS
+MISTAKE, so the reconciliation is written down once, here, rather than repeated.** The **27** is
+every storefront product read with no `status` predicate, on the basis this question was first
+drafted (before `GAP-351`'s fixes). The census's **bound of 25** counts the same rule over the two
+files it walks, *after* those fixes: `26 − 2` (`ApiController::search` and
+`HomeController::search_products`, the two of `GAP-351`'s four doors that live in those files)
+`= 24`, `+ tax_guest = 25`. Neither number is wrong and neither is the other's.
 
 ### J37 — `MKT-005`: activate the existing referral engine, or leave referrals unbuilt?
 

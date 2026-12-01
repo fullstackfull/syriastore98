@@ -269,6 +269,67 @@ final class GuestTaxEndpointTest extends SecurityTestCase
      * which tax group applies — tax is per product and `taxes` has no default-group flag — so this
      * asserts the deliberate answer rather than leaving it to look like the defect persisting.
      */
+    /**
+     * **A PRODUCT DEACTIVATED BETWEEN BASKET AND QUOTE IS STILL QUOTED ITS CORRECT TAX — AND THIS
+     * CASE EXISTS BECAUSE THE `P4-F079` FIX PUT THIS DOOR INTO THE UNFILTERED-READERS CENSUS
+     * (`GAP-412`).**
+     *
+     * `SearchDoesNotOfferUnpublishedProductsTest::test_the_census_of_unfiltered_storefront_readers_is_recorded`
+     * counts every storefront reader of `products` that applies no `where('status', 1)`. The
+     * `P4-F079` fix added one such read here — a store-scoped lookup whose ONLY purpose is to get
+     * the product's `tax_id` — so the population grew by one and the bound reddened. That is the
+     * census doing its job, and it forces this question to be answered rather than absorbed.
+     *
+     * **THE ANSWER IS THAT THIS DOOR BELONGS IN THE POPULATION, AND IT IS MEASURED RATHER THAN
+     * ARGUED.** Adding `->where('status', 1)` here does not make the door safer; it makes it quote
+     * **ZERO TAX** for a deactivated product, because `$taxedProduct` is then null, no
+     * `product_tax_id` reaches `Tax::TaxCount()`, and `Tax::find(0)` gates the whole computation
+     * off. **That is `P4-F079` itself, reintroduced for exactly the products a shopper is most
+     * likely to hit it on.** The mutation is recorded in the census entry; this case pins the
+     * behaviour it protects.
+     *
+     * **WHAT A SHOPPER SEES, stated because it is a checkout path.** A product deactivated after
+     * it was put in the basket is quoted its correct tax, so the figure at checkout matches what
+     * the order writer will charge. With the predicate the quote would show no tax and the order
+     * writers — `place_order`, `confirm_order`, `ordersave`, all three themselves unfiltered —
+     * would still charge it, so the shopper would be shown one total and billed another. **A quote
+     * that disagrees with the charge is worse than either answer.**
+     *
+     * **AND IT IS NOT THIS DOOR'S DECISION TO MAKE.** Whether a deactivated product may be bought
+     * at all is the ORDER WRITERS' rule, and that is the open owner decision the census's own
+     * docblock enumerates — *"whether a product deactivated mid-checkout can still be paid for
+     * (`place_order`, `confirm_order`, `ordersave`)"*. A tax quote is a PRICING reader, not an
+     * availability gate; making it the gate would decide the owner's question by side effect, in
+     * the one place where the symptom is a silently wrong number.
+     */
+    #[Test]
+    public function test_a_deactivated_product_is_still_quoted_its_correct_tax(): void
+    {
+        [$store, $product] = $this->storeTaxedAt(self::RATE_A);
+        $token = $this->shopperTokenIn($store);
+
+        \DB::table('products')->where('id', $product->id)->update(['status' => 0]);
+        (new \App\Models\Product)->flushCache();
+
+        $this->assertSame(0, (int) \DB::table('products')->where('id', $product->id)->value('status'),
+            'premise: the product was not actually deactivated, so this case is vacuous.');
+
+        $response = $this->quote($store, $token, ['product_id' => $product->id]);
+
+        $this->assertSame(1, $response->json('status'),
+            'the endpoint refused the call: ' . (string) $response->getContent());
+
+        $this->assertSame('15.00', (string) $response->json('data.total_tax_price'),
+            'a product deactivated between basket and quote is now quoted ZERO tax, which is '
+            . 'P4-F079 reintroduced — and the order writers would still charge it, so the shopper '
+            . 'is shown one total and billed another. If a status predicate was added here '
+            . 'deliberately, that is the OWNER decision the unfiltered-readers census names, and '
+            . 'this case must be inverted with the decision cited rather than deleted.');
+
+        $this->assertSame('115.00', (string) $response->json('data.final_price'),
+            'the quoted total no longer includes the tax for a deactivated product');
+    }
+
     #[Test]
     public function test_a_call_naming_no_product_still_answers_zero(): void
     {
