@@ -46,10 +46,99 @@ that reading is the owner's.
 ## 2. `P2.5-F-02` / `GAP-078` — does 24 premium-verified of 295 satisfy the premium objective?
 
 **Already in the package: YES — section `E1`.** Raised here only so this list is complete and so
-nobody raises it twice. Nothing new to add except one measurement this workstream took which bears
-on it, and which is in §6 of the sweep report rather than here: the merchant admin's own control
-inventory and contrast state are now measured per surface, so a second premium pass, if the owner
-wants one, can be aimed at named surfaces rather than at a percentage.
+nobody raises it twice. Engineering still takes nothing.
+
+**UPDATED 2026-12-01 — THE DENOMINATOR "295" IS NOT THE ONE THE QUESTION NEEDS, and the measured
+one is smaller and more useful.** The row asks whether **24 of 295 (8.1%)** satisfies the premium
+objective. 295 is the surface INVENTORY, which counts modals, components, parameterised routes,
+module-gated screens and operator screens alongside merchant pages. Measured against the 61
+merchant-admin page surfaces the sweep actually drives and renders:
+
+| | |
+|---|---:|
+| PREMIUM VERIFIED rows in the coverage matrix | 24 |
+| of those, page surfaces among the 61 swept | **8** |
+| the other 16 | 2 modals · 5 components (at pseudo-routes like `/partial/component`) · 4 module-gated lists (`/tag`, `/flash-sale`, `/testimonial`, `/faqs`) · 3 parameterised routes (`/attribute-option/{id?}`, `/coupon/{coupon}`, `/change-store/{id}`) · `/product-question` · `/product.list` · the dashboard KPI region |
+| **so, of the merchant-admin pages that render** | **8 PREMIUM VERIFIED, 53 not** |
+
+Neither 8.1% nor 13% is the answer to the owner's question, which is why **the surfaces are named
+below instead**. Two small data-quality findings fell out of the intersection and are worth a
+line: the matrix's route column holds `/dashboard)` with a stray parenthesis and `/product.list`,
+which is a route NAME rather than a URI.
+
+**THE AIMING LIST.** All 61, ordered by how few controls the screen has — because a thin screen is
+where a composition redesign has the most to change, and "layout, information hierarchy, spacing"
+is what the owner's bar asks for. Exact counts, no percentage, no sample. The `targets under 44px`
+column is the owner's own floor, measured per surface.
+
+| surface | premium verified | page controls (all/visible) | targets under 44px |
+|---|---|---:|---:|
+| `/merchant-announcements` | no | 1/1 | 0 |
+| `/support-access` | no | 1/1 | 0 |
+| `/theme-customize` | no | 1/1 | 0 |
+| `/deliveryboy` | no | 2/2 | 1 |
+| `/finance/unreconciled-captures` | no | 3/3 | 1 |
+| `/recovery-queue` | no | 4/4 | 3 |
+| `/finance-reports` | no | 5/5 | 4 |
+| `/Status-reports` | no | 6/6 | 5 |
+| `/top-all-reports` | no | 6/6 | 5 |
+| `/warehouses/stock` | no | 7/7 | 5 |
+| `/order-country-reports` | no | 8/8 | 7 |
+| `/reports` | no | 8/8 | 7 |
+| `/stores/create` | no | 8/5 | 4 |
+| `/customer-segments` | no | 9/9 | 8 |
+| `/order-reports` | no | 9/9 | 8 |
+| `/order-reports-data` | no | 9/9 | 8 |
+| `/warehouses` | no | 9/9 | 8 |
+| `/customer/create` | no | 11/11 | 9 |
+| `/verification` | no | 11/11 | 10 |
+| `/Brand-order-sale-reports` | no | 12/11 | 10 |
+| `/blog` | no | 12/11 | 10 |
+| `/blog-category` | no | 12/11 | 10 |
+| `/category-order-sale-reports` | no | 12/11 | 10 |
+| `/contacts` | no | 12/11 | 10 |
+| `/menus` | no | 12/11 | 10 |
+| `/pages` | no | 12/11 | 10 |
+| `/product-order-sale-reports` | no | 12/11 | 10 |
+| `/shipping` | no | 12/11 | 10 |
+| `/shipping-zone` | no | 12/11 | 10 |
+| `/support_ticket` | no | 12/11 | 10 |
+| `/deliveryboy-list` | no | 13/12 | 11 |
+| `/analytics` | no | 15/15 | 14 |
+| `/customer-grid` | no | 15/14 | 13 |
+| `/taxes` | no | 17/16 | 15 |
+| `/newsletter` | no | 18/16 | 15 |
+| `/merchant-help` | no | 20/20 | 19 |
+| `/finance/withdrawals` | no | 21/9 | 7 |
+| `/users` | no | 22/10 | 8 |
+| `/coupon` | no | 23/21 | 20 |
+| `/order/create` | no | 27/24 | 21 |
+| `/setting` | no | 28/26 | 10 |
+| `/product-list` | no | 31/20 | 18 |
+| `/customer` | no | 37/35 | 34 |
+| `/app-setting` | no | 38/13 | 7 |
+| `/stock-report` | no | 44/16 | 12 |
+| `/stock-reports` | no | 44/21 | 17 |
+| `/dashboard` | no | 51/40 | 34 |
+| `/product` | no | 65/62 | 61 |
+| `/order-grid` | no | 82/81 | 80 |
+| `/finance` | no | 84/14 | 13 |
+| `/order` | no | 94/91 | 90 |
+| `/order-kanban` | no | 176/175 | 173 |
+| `/product/create` | no | 651/64 | 61 |
+| `/merchant-notifications` | **yes** | 2/1 | 0 |
+| `/profile` | **yes** | 12/11 | 8 |
+| `/product-attributes` | **yes** | 22/21 | 20 |
+| `/product-label` | **yes** | 25/24 | 23 |
+| `/category` | **yes** | 26/25 | 24 |
+| `/product-brand` | **yes** | 28/27 | 26 |
+| `/roles` | **yes** | 30/27 | 26 |
+| `/user-list` | **yes** | 30/29 | 28 |
+
+**What this does and does not settle.** It gives the owner a named, measured list to aim a second
+premium pass at, and it corrects a denominator. It does NOT answer whether 8 of 61 — or 24 of 295 —
+satisfies "Premium Merchant Experience", and nothing here attempts to: that is the judgement `E1`
+carries.
 
 ---
 
