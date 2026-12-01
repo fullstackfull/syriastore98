@@ -98,7 +98,68 @@ branch name does not narrow it.
 >
 > ---
 >
-> ### NEXT EXECUTABLE ACTION (read this first — account transfer of 2026-11-30, EVENING)
+> ### NEXT EXECUTABLE ACTION (read this first — 2026-12-01, EIGHT LANES LIVE)
+>
+> **NOTHING IS LOST AND NOTHING IS WAITING ON A TRANSFER. Eight lanes are working and three independent
+> reviews are in flight. Every lane's work is committed and pushed to its own `claude/wip-*` branch.** The
+> integration branch is `claude/zealous-faraday-lsli57` in both repositories.
+>
+> | | |
+> |---|---|
+> | Laravel dev | `claude/zealous-faraday-lsli57` — Unit **8038 passed, 1 skipped, 0 failed**; Contract **74 passed** |
+> | Flutter dev | `claude/zealous-faraday-lsli57` — analyzer **248** (ceiling, never raise); `flutter test` **2446 passed, 80 skipped, 0 failed** |
+> | requirements | **386 tracked, 198 VERIFIED COMPLETE, 188 not**; project-wide **406 known, 198 verified, 208 not** |
+> | Feature suite | **RED on 2 tests, deliberately undeclared** — `expected_failures` is `{}` and they are NOT parked. They are `J68` and the gate stays red until the owner rules |
+>
+> #### WHAT IS ACTUALLY LEFT, MEASURED RATHER THAN ESTIMATED
+>
+> Of the 188 unverified requirements, the split that matters for assignment is **not** phase but *who owns the
+> residual*. Measured 2026-12-01 over the `Responsible` field of every `PARTIALLY IMPLEMENTED` row:
+>
+> * **45 name no owner and no external party** — engineering-actionable now. The clusters are Phase 05
+>   (~17 rows), Phase 04 (~10), Phase 02 / 2.5 (~11), Phase 03 (4) and Phase 06 (3).
+> * **72 name an owner decision, owner content, owner acceptance, a release review or an external blocker.**
+>
+> **AND THE `IMPLEMENTED - VERIFICATION INCOMPLETE` BLOCK IS NOT THE CHEAP WIN IT LOOKS LIKE.** It stood at 27
+> and is now 24. A lane took four of them and **all four turned out not to be engineering's** — one artefact
+> already existed under a *sibling's* id, one row's `Gap` was wrong in three separate clauses, one was owner
+> acceptance in a single sentence, one was a production read. Expect to spend the effort on **classification**,
+> and classify each residual as one of three things — evidence engineering can produce, human acceptance, or an
+> environment this container cannot provide — rather than labelling it "escalated".
+>
+> #### THE RULE THAT HAS CAUGHT THE MOST PEOPLE THIS WEEK
+>
+> **Never build a brief from a row's `Gap` or `Next action` bullets.** A reconciliation pass rewrites a row's
+> body and leaves its navigational bullets pointing the other way (`GAP-305`). This mis-dispatched lanes **six
+> times** on 2026-12-01 alone, including sending one to build a screen that already existed. Three variants are
+> now on record: a row contradicting itself; the two halves living in **different files**, so a reader of either
+> never learns the other exists; and a stale bullet in a row **nobody opened**, because the work had been
+> dispatched against its sibling — grepping the requirement id finds nothing and only the **artefact path**
+> finds it. Read each row to its end and drive what it names.
+>
+> #### WHAT IS WITH THE OWNER
+>
+> `J1`–`J74` in `docs/development/OWNER-DECISION-PACKAGE.md`; 29 decided. The newest six are `J69` (CI browser
+> harness, **+20% on CI's ~37 min**, hold lifted), `J70` (`SUPPORT-003`, one sentence closes a tracked
+> requirement), `J71` (`MARKET-004(b)` placement), `J72` (retire the derived `P06-NN` rows — a denominator
+> change, not a scope change), `J73` (`newsletters.user_id` writes a column no migration declares; answering it
+> also discharges the suite's **only** declared skip, whose `blocked_on` is literally that column), `J74`
+> (`INV-004`: overselling permitted by default, and the only fix covering all writers is reader-side because
+> five writers are in vendored code that must not be edited).
+>
+> #### STANDING TRAPS ADDED 2026-12-01 — all three cost real time
+>
+> 1. **`php artisan test ... | tail -N` buffers the whole run.** A backgrounded job's output file sits at **0
+>    bytes** until exit, indistinguishable from a hang; one lane watched a suite for 40+ minutes blind and could
+>    start nothing else. **Redirect to a file.**
+> 2. **`pgrep -f 'artisan test'` matches its own watcher**, so a loop built on it never exits and reports
+>    processes that are itself. Wait on the real pid.
+> 3. **CI does not run on these branches.** `ci.yml` triggers on `pull_request` and `push` to `[main, master]`
+>    only, so every guard in it is unreachable from a `claude/*` push — which is how thirty files entered the
+>    root `uploads/` past a guard that works. Anything that must hold on every push belongs in the **Unit**
+>    suite.
+>
+> ### NEXT EXECUTABLE ACTION (read this first — account transfer of 2026-11-30, EVENING; SUPERSEDED by the block above, kept for history)
 >
 > **THE PREVIOUS ACCOUNT HIT ITS WEEKLY API LIMIT WITH EIGHT WORKSTREAMS IN FLIGHT. All eight were
 > terminated mid-task, not at a conclusion. Every one of them is committed and pushed as a single
