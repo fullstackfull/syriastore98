@@ -845,6 +845,77 @@ selection unchanged; the dropdown's field names matching the filter's exactly; a
 both figures with their notes, keeping `total_spend` unchanged, sending `null` rather than 0.00 for
 an unreadable figure, listing no other tenant's customer, and refusing another tenant's store.
 
+### 15.3 Customer lifetime value — which of these two figures answers it
+
+**Computed by.** `App\Support\Metrics\CustomerLedgerMoney::collected()`, over an unbounded
+window. **It is not a new computation**, and that is the answer rather than a limitation of it.
+
+**Why this subsection exists.** `P05-08`'s next action read *define customer lifetime value against
+§2 (collected payments) rather than §1 (GMV), then repoint the surfaces* — and §15 above closed
+with *"Not built, and not inferred: customer lifetime value …"*. Both statements were true at once,
+because they are about different things. What §15 declines to build is a **predicted** or
+**modelled** lifetime value: a forecast of future spend, a discount rate, a churn probability, a
+margin assumption. What `P05-08` asks for is which **recorded** quantity answers the question *what
+is this customer worth* — and that question has a record-based answer this product already computes.
+
+**Definition.** A customer's lifetime value is the money that customer has settled with this store,
+over all time, read from the financial record: §15's `collected` figure with no window. Machine
+key `customer_collected_payments`; the surfaces label it **Payments collected**.
+
+**Source.** §2's, unchanged: `store_order_financials.paid_amount`, dated by `paid_at`, over the
+order set `Customer::ownStoreOrders()` defines, scoped to the customer's own store. §15's inclusion
+rules apply verbatim — `partially_paid` rows are included, and the reversed-but-captured states are
+too, because `paid_amount` survives a reversal by P4-F124's design.
+
+**It is defined against §2 and NOT §1, and the difference is the whole point.** §1 (GMV) is the
+value of the orders a customer placed. It counts cancelled, refunded and never-paid orders in full,
+because owner decision **Option A** forbids a predicate on `orders.payment_status` — see §15 — so
+no filter can turn it into money. It is the figure the surfaces call **Order Value** and the admin
+API calls `total_spend`. **A lifetime value taken from it would be the value of orders, not of a
+customer**, and a shopper who cancelled everything would read as valuable.
+
+**Why `collected` and not `retained`.** §15's table already answers it. `retained` (§6) excludes
+completed reversals, so it answers *what did the business keep* — a question about the business.
+`collected` answers *what did this person pay* — a question about the customer, which is what
+lifetime value is. Both are printed, both are labelled, and neither is ever shown under the other's
+name (§11).
+
+**Inclusion and exclusion.** Every rule is §15's and none is added here. In particular: an order the
+ledger cannot see contributes nothing and is **counted and reported**, not assumed to be zero;
+amounts in more than one currency are listed and never added; and `customer_id <= 0` is refused
+rather than aggregated, because id 0 would return every unattributed order the store ever took,
+presented as one person's lifetime.
+
+**Known limits, stated because `ANA-007` requires it.**
+
+- **It is a history, not a balance.** Money later cancelled or refunded is included. The figure
+  beside it (`retained`) is what survives reversal, and the two differ by exactly the reversed
+  amount.
+- **It reaches back only as far as the financial record does.** `store_order_financials` is not
+  backfilled, so a long-standing shopper whose orders predate it has an **unreadable** figure, not
+  a zero one. The count of orders the record cannot see is in the hint.
+- **No prediction of any kind.** No expected future spend, no discount rate, no churn model, no
+  margin. Each is a business choice, and §11's rule applies: the quantity is supplied and the
+  choice is left to whoever is entitled to make it.
+
+**What changed on the surfaces, and what deliberately did not.** The collected figure now **says in
+words** that it is the lifetime-value figure and that it covers all time
+(`CustomerMoneyTiles::lifetimeValueHint()`), and the sentence under **Order Value**
+(`CustomerMoneyTiles::spendHint()`) now names it, because Order Value is the figure a merchant
+reaches for first. **No value moved.** `total_spend`, the saved segments that filter on it and the
+admin API's `total_spend` key all keep their shipped meaning: repointing them would change which
+customers a live saved segment returns without a merchant being able to see that it had, and the
+API key is a public contract that belongs to the owner. On the admin API the lifetime-value figure
+is already carried as `ledger.payments_collected`, with `ledger.period` reading *all time* and
+`ledger.order_value_note` carrying the caveat for the `total_spend` the app already shows.
+
+**Verification test.** `CustomerMoneySurfacesTest` — `lifetimeValueHint()` naming lifetime value
+and its window; `spendHint()` naming the figure that answers it while keeping its own
+*not money received* clause; the sentence reaching the **rendered** collected tile on a customer
+whose figure is readable (so the hint is on a number and not on a refusal); and the customer
+timeline printing it, driven over HTTP as the merchant who holds `Show Customer` rather than by
+rendering the view with a hand-built variable set.
+
 ## 16. Stock on hand, valued at cost and at retail
 
 **Computed by.** `App\Support\Metrics\StoreInventoryValuation`.
