@@ -1772,10 +1772,26 @@ oversight.
 ### Human acceptance owed on this family
 
 Three views are asserted to declare **no colour at all** (no inline style, no hex, no `rgb()`/`hsl()`,
-none of the host colour classes) and to pin no physical side. **That is a census, not a
-measurement** — nobody has run the compositing contrast harness with `APP_DEBUG` off, and nobody has
-looked at the RTL rendering or at the announcement banner's placement above `@yield('content')` on a
-real dashboard, order list or product form.
+none of the host colour classes) and to pin no physical side. **That was a census, not a
+measurement.**
+
+**The measurement was taken on 2026-12-01 and the contrast half is no longer owed:** `evidence/control-views-contrast-2026-12-01/` — 240 readings over 12 of 12 cells, **0 contrast findings**, tightest text margin 5.049:1 against a 4.5 floor,
+in all four combinations, `APP_DEBUG` off with `.phpdebugbar` roots asserted to be 0 per cell. The
+two RTL combinations are confirmed live rather than mislabelled LTR ones, because the Arabic strings
+are asserted to have really rendered.
+
+**Still owed from a person, and narrowed to exactly this:**
+
+1. **Acceptance itself.** A measurement is not an acceptance, and `P06-08` bars any row in this
+   family from VERIFIED COMPLETE on the register's ordered reading alone.
+2. **The RTL rendering looked at.** Contrast in RTL is measured; whether the *layout* reads well to
+   a person who reads Arabic is not a ratio and was not measured.
+3. **The banner seen above a real merchant's content** on a dashboard, order list or product form.
+   The placement measured is the layout's own insertion point (after the page header, before
+   `@yield('content')`) on the operator's own maintenance screen. Seeing it on those three merchant
+   screens needs the dev fixture seeded with a live announcement, which is held — seeding it would
+   put a banner on all 334 merchant screens in the premium lane's two trees, including the read-only
+   historical before/after baseline.
 
 ---
 
@@ -2464,11 +2480,14 @@ this is a new dependency and new per-run egress, not a tweak to an existing step
 | `seed-p2dev.php` | 28 s |
 | module enable / operator role | 1 s / 2 s |
 | `artisan serve` start | ~5 s |
-| the harness, 37 surfaces × 4 combinations = **148 cells** | 238 s |
-| **total** | **≈ 6–6.5 min** |
+| the harness, 37 surfaces × 4 combinations = **148 cells** | **332 s** |
+| **total** | **≈ 7.3 min** |
 
-Against CI's existing ~37 minutes of test time that is **about +16%, not a doubling** — which is the figure
-that makes this answerable. `npm i` and any browser download on a GitHub runner **cannot be measured from
+Against CI's existing ~37 minutes of test time that is **about +20%, not a doubling** — which is the figure
+that makes this answerable. **This figure was +16% / 238 s until 2026-12-01 and rose when the harness was
+made deterministic:** the fixed sleep it replaced was *cheaper and wrong*, and +94 s is the price of waiting
+on evidence rather than on a clock. Stated rather than quietly resubmitted, because a cost figure that only
+ever falls is a cost figure somebody is managing. `npm i` and any browser download on a GitHub runner **cannot be measured from
 here** and are the only unknown left in that column.
 
 **The 392 MB browser download is probably avoidable, and this was measured too.** The harness calls
@@ -2485,8 +2504,11 @@ is not on this path. The fixture was **destroyed and cold-rebuilt** from the doc
 that, after which the harness measured 12 of 12 cells with 0 premise failures. And the surface list is already
 guarded by `OperatorContrastSurfaceCensusTest`.
 
-**ENGINEERING IS NOT ASKING YOU TO DECIDE THIS YET, BECAUSE A DEFECT WAS FOUND IN THE HARNESS WHILE SCOPING
-IT, AND GATING IT FIRST WOULD BE THE WRONG ORDER.** One surface, `/setting`, is **non-deterministic**: three
+**THE HOLD IS LIFTED AS OF 2026-12-01 — BOTH DEFECTS FOUND WHILE SCOPING THIS ARE CLOSED, AND THE QUESTION IS
+NOW GENUINELY YOURS.** What follows is kept because it is why the question waited, and because the second
+defect was not the one being looked for.
+
+**Defect 1, the one that caused the hold.** One surface, `/setting`, is **non-deterministic**: three
 runs on the *same* engine measured 15 controls twice and **13** the third time. The cause is a fixed-sleep
 race, not a wrong page — `setting/index.blade.php` carries 8 `ajax`/`.load(`/`setTimeout` sites, and the
 harness navigates `waitUntil: 'domcontentloaded'` (which waits for no ajax at all) and then sleeps a fixed
@@ -2494,13 +2516,41 @@ harness navigates `waitUntil: 'domcontentloaded'` (which waits for no ajax at al
 A run can silently examine two fewer controls and still print PASS — *passed having measured less,
 undetectably*, which is one step milder than the `measured 0 of 0 printed PASS` hole and the same family.
 
-A gate whose coverage varies run to run is a gate somebody eventually switches off. So the fix is assigned as
-engineering (it needs no decision) and this question is held until the instrument is deterministic. **If you
-answer yes, the job's first step must be the vacuity premise** — asserting `measured cells == surfaces ×
-combinations`, because `measured 0 of 0` once printed PASS.
+A gate whose coverage varies run to run is a gate somebody eventually switches off, so the fix came first.
+**It is done, and it was not done by lengthening the sleep** — which would have made the symptom rarer and the
+measurement no sounder. Both fixed sleeps are gone; a settler now waits until a signature of the population
+the scan will walk has been **identical four times running** (600 ms of quiet against the old flat 900 ms),
+with a 12 s deadline, and a page still moving at the deadline is a **premise failure whose cell is not
+measured** rather than a cell measured and hoped over. All 148 readings are **byte-identical** to the pre-fix
+baseline, so nothing was re-measured into a different answer: only the determinism changed.
 
-**Status: OPEN — held by engineering, not waiting on you yet.** Nothing is blocked by it: the harness runs on
-demand and its evidence is committed per run.
+**And five green runs were explicitly refused as proof**, because the old code also agreed with itself twice
+before it disagreed. The proof is a page that *will not* settle: a self-contained verifier drives the
+harness's own exported settler against `data:` URLs it builds, so it cannot be made green by the fixture or by
+anything the application renders — 6 of 6, including a page growing for ~2,000 ms (deliberately longer than
+the 900 ms it replaced) which settles on the **final** count, and an endless page refused **by the deadline**
+at 12,135 ms with the moving signature attached as evidence.
+
+**Defect 2 was not the one being looked for, and it is the reason this write-up changed twice.** While adding
+the vacuity premise you would need for a CI job, the lane found that the run's failure total omitted
+**reachability** failures: a surface that stopped being reachable — an HTTP status, or a `redirect()->back()`
+landing on the previous screen, the failure this harness documents most carefully — printed a warning and the
+run still exited **0**. Measured in both directions on a copy with one unreachable surface: pre-fix
+`measured 1 of 2` → **exit 0**; post-fix → **exit 1**. One assertion now closes that, the `measured 0 of 0`
+hole and every future early-`continue` at once: measured cells must **equal** surfaces × combinations, not
+merely reach a floor, because a `>=` lets a surface drop out quietly.
+
+**What the instrument still cannot see, stated so that a yes to this question is not read as more than it
+is.** It proves the DOM stopped changing, **not that it stopped at the right content** — a screen that
+silently renders an empty table settles perfectly. And the settler's signature tracks the scan's population
+through four selectors plus text length; **nothing asserts that correspondence**, so extending the scan to
+count something orthogonal would leave the signature still while the new population moved. The lane named
+that as the weakest joint in its own fix rather than leaving it to be found.
+
+**Status: OPEN — and now genuinely yours.** The hold is lifted: both defects found while scoping it are closed
+and proved by refusal rather than by agreement. Nothing is blocked while you decide — the harness runs on
+demand and its evidence is committed per run; what a CI job would add is the assurance that **somebody ran
+it**, which is the one thing no test in the suite can establish.
 
 ### J70 — `SUPPORT-003`: accept "keep both support desks and fix in place"?
 
@@ -2624,5 +2674,77 @@ about authorization.
 **Requested: (a) which repair for `user_id`, and (b) confirmation that `store_id` should be populated** — it
 is declared, unused, and the discriminator.
 
+**ANSWERING THIS ALSO DISCHARGES THE FEATURE SUITE'S ONLY DECLARED SKIP, which I did not expect and which
+raises its value.** `.github/known-test-outcomes.json` currently declares **zero** expected failures and
+**one** expected skip: `CustomerAccountBoundaryTest::test_an_anonymous_visitor_is_not_gated_out_of_newsletter_signup`,
+whose `blocked_on` field is literally **`newsletters.user_id`**. So the column has been blocking a declared
+test for long enough to be written into the gate, and `GAP-404` is the same defect arriving from the other
+side — found by a lane testing authorization, not schema. **Note the consequence under the gate's own rule:**
+it asserts the declared set in *both* directions, so once the column question is settled and that test starts
+passing, **the entry must be DELETED or CI fails** — a resolved entry left in place is the silent lie that
+record exists to prevent. Whoever implements the answer removes it in the same change.
+
 **Status: OPEN. Not blocking: the authorization defects on that handler are fixed and tested independently of
 this.**
+
+### J74 — `INV-004`: overselling is permitted by default, and the only fix that covers every writer is the reader
+
+**The requirement, verbatim from the recovered plan and with the id corrected.** Line 268, §04-B:
+«**منع البيع فوق المتاح افتراضياً**» — *prevent selling above available **by default*** — is **`INV-004`**.
+Line 270, «الطلب المسبق الاختياري والصريح» — *optional and explicit pre-order* — is **`INV-006`**, the
+**exception** to it. The coordinator's brief conflated the two; they are a default and its exception, which is
+exactly why *"optional and explicit"* is load-bearing rather than decorative.
+
+**The measured state.** `ProductStockService::mustNotOversell()` is
+`($model->stock_order_status ?? null) === 'not_allow'`: **one exact word refuses, and everything else — NULL
+included — permits.** Driven over the real storefront order route, a product with no stored choice sells its
+last unit **twice**: two `orders` rows, `product_stock` at **-1**.
+
+**Your blocking question is answered and it is the good answer: flipping the default removes nothing.**
+- **Merchant web has the opt-in.** Four views carry the three radios (`product/create`, `product/edit`,
+  `attribute_combinations`, `attribute_combinations_edit`), and **every create form ships `not_allow`
+  checked** — pinned, including a case proving an explicit `allow` still round-trips.
+- **The Flutter app does not** — `stock_order_status` is in none of the product form's 17 field keys — **but
+  nothing changes for it today**, because `BackorderPolicy` is wired into `AddProduct()`/`UpdateProduct()`, so
+  app-created products already land `not_allow`. The API accepts the field, so no capability is lost either
+  way.
+
+**THE FINDING THAT DECIDES THE SHAPE OF THE FIX, AND IT IS IN CODE WE MAY NOT EDIT.** A seventh and eighth
+writer family was found in **`packages/workdo/`**: `AuctionProductController` writes `stock_order_status`
+straight from the request at three sites (**NULL** when the key is absent) and as `?: 0` at two more
+(**integer 0**) — both unrecognised by the reader, both therefore permitting oversell, both on the very rows
+`ProductStockService` decrements. The earlier census that found "six sites across two controllers" was over
+`app/` only, and a grep for `use App\Models\Product;` would have missed these because the import is grouped.
+
+**Vendored code must not be edited, so no write-side policy can ever cover those five sites.** That is an
+argument for fixing the **reader's** default which does not depend on anything else being decided.
+
+**What is actually yours to decide, in two parts.**
+
+1. **The reader's default** — make `mustNotOversell()` refuse unless an explicit choice permits, so NULL and
+   `0` mean *refuse* rather than *permit*. This satisfies `INV-004` as written and is the only option that
+   covers the vendored writers. **Recommended.**
+2. **The existing NULL rows** — a behaviour change for any live product currently relying on the permissive
+   default, or a persistent backfill migration. Both are yours; the second needs a production row count this
+   session cannot take. **No count is offered: no production access, and a dev-fixture count would be a number
+   about the fixture.**
+
+**Two things deliberately NOT proposed.** `ORDER_STATUS_PRE_ORDER` is **not** the explicit opt-in — it is a
+label, set from caller-supplied `order_type`, gated only on the module being active and a customer being
+logged in, and read in neither `Cart` nor `ProductStockService`. Wiring it as the opt-in would make **a
+shopper-supplied field the merchant's permission to oversell.** (The module's two tables *are* shaped like
+`INV-006` — a per-store `enable_pre_order` defaulting to `'off'` and a per-product `status` defaulting to `0`
+— and what is missing is the enforcement link, which is `INV-006`'s own business rule and still open.) And
+**not a validator**, because three of the writer keys come from the unbounded
+`stock_order_status_<combination>` family.
+
+**An honest note on the evidence, raised by the lane against its own work.** Two green tests now say different
+things about the same endpoint: a real key-absent `POST /api/admin/addproduct` stores `not_allow`, while the
+oversell pin's premise says NULL *"is the state the shipped Flutter admin app leaves every product it creates
+in"*. Both pass, because the pin **fabricates** the NULL row instead of going through the endpoint. The pin
+still measures something real — the reader permits a stored NULL — but its stated cause was removed when
+`BackorderPolicy` landed. So the live residue is **legacy rows**, which is why part 2 above is a data decision
+and not a default.
+
+**Status: OPEN. Nothing is built; no stock writer has been touched.** Whoever implements part 1 goes through
+independent review as a stock-path change.
