@@ -1,0 +1,30 @@
+{
+  "capture": "order-view-modal__en_ltr_light.png",
+  "capturedAt": "2026-12-01T03:49:45.520Z",
+  "claimed": {
+    "surface": "order-view-modal",
+    "route": "/order",
+    "container": "#commanModel",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/order",
+    "search": "",
+    "title": "Ecommercego saas - Order",
+    "status": 200,
+    "landmarkSelector": "#commanModel",
+    "landmarkFound": true,
+    "contentTextLen": 4533,
+    "contentInnerTextLen": 225,
+    "contentHead": "Order #P25PROBE-55 Shipping Information Name Email City State Country Postal Code Phone Billing Information Name Email City State Country Po",
+    "visibleControls": 5,
+    "dataSsTheme": null,
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(249, 250, 251)",
+    "debugbarRoots": 0,
+    "contentSha256": "faa001c775bcd426423de61149610aa9"
+  }
+}
