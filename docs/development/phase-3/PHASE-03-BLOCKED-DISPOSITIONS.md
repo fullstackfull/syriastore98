@@ -80,7 +80,8 @@ Disposition: **merge, then reconcile the matrix.** No owner decision is needed f
 | **What landed** | `StorefrontKeyboardMeasurementTest::SURFACES` now carries a path **and** a filename label, because `page.product` is `{storeSlug}/product/{product_slug}` and a `/` cannot go in a capture filename. Two surfaces added. Captures: **42** (7 surfaces × 3 themes × 2 locales), driven as **84 pages** (× 2 appearances), **2842 checks, 0 premise failures**. Both axe harnesses now reach the same two surfaces, with the product slug **discovered** per store from that store's own home page rather than hard-coded. |
 | **What it found** | §2.1. Two finding categories that read **zero** across the five surfaces Phase 03 was measuring appear only here. |
 | **What it found, axe** | §2.1b. **104 nodes across 3 critical/serious WCAG A/AA rules, and every one of them on the two surfaces that were never scanned.** |
-| **What is still open** | The axe sweep ran over **2 of 5 fixture stores**, for a fixture-reproducibility reason that is itself a finding (§2.2). Carried as a named residual, not as a pass. The six defects in §2.1b are measured and **not fixed**. |
+| **What was then FIXED** | §2.1c. **104 axe nodes → 8, driven, same command same fixture.** `label` 48 → 0, `button-name` 32 → 0, `color-contrast` 24 → 8, and no untouched rule moved. |
+| **What is still open** | The axe sweep ran over **2 of 5 fixture stores**, for a fixture-reproducibility reason that is itself a finding (§2.2). Carried as a named residual, not as a pass. The remaining **8** nodes are stylique's own brand colour at 2.64:1, a pre-existing failure its stylesheet already declares and a visual-design decision rather than a defect fix. |
 
 #### 2.1 What the two missing surfaces were hiding
 
@@ -172,11 +173,79 @@ The named defects, each measured in all four appearance states:
 | `span.stock_status` "In Stock" at **3.29:1** | product detail, **light only** | `#16a34a` on `#ffffff`, against a 4.5:1 floor. **Dark reads 4.31:1 and passes** — so this is a light-mode defect, and a harness measuring one appearance would have missed it in exactly the direction `GAP-300` records |
 | `button.tab-button` at **2.64:1** | product detail, **light only** | `#f8796c` on `#ffffff` |
 
-**NOTHING HERE IS FIXED.** These are measurements. The two unnamed buttons and three unlabelled
-inputs are a small markup change, but they are on a checkout and a product page, and `P03-A-03`'s
-disposition is to *measure* the surfaces that were never measured — not to change the shopper
-journey on the same branch that first looked at it. They need their own slice, with its own
-before/after and its own review.
+#### 2.1c FIXED, 2026-12-01 — 104 nodes to 8, driven
+
+The second slice. `axe-BEFORE-the-fixes-by-route.txt` and `axe-AFTER-the-fixes.txt` in the evidence
+directory are the same command on the same fixture, before and after.
+
+| rule | before | after | by route |
+|---|---|---|---|
+| `label` (critical) | 48 | **0** | `/checkout` 32 → 0, `/product/{slug}` 16 → 0 |
+| `button-name` (critical) | 32 | **0** | `/product/{slug}` 32 → 0 |
+| `color-contrast` (serious) | 24 | **8** | `/product/{slug}` 24 → 8 |
+| **total** | **104** | **8** | |
+
+**THE ARITHMETIC CLOSES AND THAT IS THE POINT.** The 24 `color-contrast` nodes were 16 `stock_status`
+(2 stores × 2 locales × **4** appearance states) plus 8 `tab-button` (2 × 2 × the **2** light states).
+16 were fixed, 8 remain, and **no rule that was not touched moved at all**.
+
+**THE 8 THAT REMAIN ARE A PRE-EXISTING, ALREADY-DECLARED DESIGN DECISION, not a residue of this
+slice.** Every one is `button.tab-button` at **2.64:1**, `#f8796c` on white — stylique's own
+`--primary-color`. `themes/stylique/assets/css/main-style.css` records it in its own header:
+*"Measured: #f8796c as text is 2.64:1 on white — a failure M2-B recorded and left open."* The same
+colour at the same ratio is finding 1 of `StorefrontKeyboardMeasurementTest`'s declared remainder
+(*"stylique's coral swiper arrow on white → 2.64:1"*), where its disposition is already *"needs a
+visual-design decision"*. **Changing a theme's brand colour is not a defect fix and is not taken
+here.**
+
+**WHAT WAS FIXED, and why each control got the mechanism it did**
+
+| control | fix | why not the other mechanism |
+|---|---|---|
+| the two stepper buttons | `aria-label` through the translator, icons marked `aria-hidden` | They have no text at all, so there is nothing to associate; an invisible name is the only name available |
+| the quantity input | the visible `quantity:` text became a real `<label for>` instead of an `<h3>` | The visible text **was already there and already translated**. Associating it helps a pointer user too — clicking the label now focuses the field — where an `aria-label` would have helped only a screen reader |
+| checkout's *"Create an account?"* | `for` corrected to the control's real id | **There was never a missing label.** It pointed at `create-account`, an id that exists nowhere in the repository, while the sibling view `front_end/common/checkout/checkout_form.blade.php` already wrote the correct form against the same control. One of two copies had drifted |
+| the bank-transfer receipt upload | a new visible translated `<label for>` | It had no label, no id and no placeholder. A file input announces its own button text and nothing about what to choose, so a visible label is what a sighted shopper needed as well |
+| `stock_status` in stock | light `green-700` in the view, dark `#4ade80` in `storefront-appearance.css` | **A single utility cannot satisfy both appearances** — `green-700` is 5.02:1 on white but **2.84:1** on `rgb(38,43,51)`. And the dark value cannot go in the theme stylesheet: the Tailwind runtime JIT injects utilities *after* it, so at equal specificity the utility wins. The appearance layer's `!important` attribute-scoped arms are the only place that paints |
+| `stock_status` out of stock | dark `#f87171` in the appearance layer | **Nothing measured this and it was fixed anyway.** `text-red-600` is 4.83:1 on white (a pass, left alone) but **2.95:1** in dark. axe never saw it because the fixture product was in stock, so that branch never rendered. Fixing the measured twin and leaving its sibling is the failure this project names worst |
+
+**THE CONTRAST FIX IS SCOPED TO THE COMPONENT, DELIBERATELY.** `text-green-600` appears 10 times and
+`text-red-500` 51 times across the storefront views. A blanket override of those utilities in the
+appearance layer would repaint elements nothing in this slice measured, which is the shape of change
+whose effects cannot be accounted for. **The systemic question — whether the storefront's semantic
+colour utilities should be appearance-aware as a family — is recorded here for the owner and not
+answered by a wide `!important`.**
+
+#### 2.1d A CORRECTION TO THIS DOCUMENT'S OWN EARLIER READING, AND TO THE CENSUS THAT FOUND IT
+
+Two figures in the first version of §2.1b were wrong, both in the direction that flatters the
+report, and both are corrected above:
+
+1. **`"In Stock"` was recorded as failing in LIGHT ONLY, at *"3.29:1 light (4.31:1 dark, so
+   light-only)"*. It fails in all four appearance states.** 4.31:1 is below the 4.5:1 floor for
+   normal text, and the dark rows are in the same axe output — they were read as a pass because
+   4.31 looked comfortable. A threshold is a threshold; 4.31 < 4.5.
+2. **A source census of broken `<label for>` associations reported 15; the real figure is 11.** It
+   read only the HTML attribute spelling `id="x"` and missed `'id' => 'x'` inside a `Form::`
+   options array, so four correctly-associated checkout fields were reported as broken. **The
+   browser is what caught it:** axe reported 2 `label` violations on checkout where the census
+   claimed 5, and axe reads the rendered DOM. When a source census and a real browser disagree
+   about the same page, the browser is describing the product. Both spellings are enumerated now,
+   and the test's own docblock carries the lesson.
+
+The 11 real ones were 4 on the NMI card-payment form, 6 on the storefront registration form and 1
+on checkout — **all fixed**, each by giving the input the id its existing label already named, so no
+label text changed and no translation was needed. Note that **axe could not have found most of
+them**: its `label` rule asks whether a control has *any* accessible name, and a `placeholder`
+counts as a weak one — so an input whose label points at nothing but which carries a placeholder is
+not an axe violation, while the label still focuses no field when clicked.
+
+**PINNED SO IT CANNOT COME BACK.** `tests/Unit/Ui/StorefrontAccessibleNamesTest` gained the two
+stepper buttons in its existing icon-only census, a new census asserting every static
+`<label for>` resolves to an id in the same view (75 targets checked, 18 skipped as dynamic and
+**counted**), and a provider for the two fields that had no name at all — which also asserts their
+labels go through the translator, because a label hard-coded in English is the greentic
+`aria-label="Account"` defect in another syntax.
 
 #### 2.2 Two residuals this row keeps, named rather than absorbed
 

@@ -300,6 +300,24 @@ class StorefrontAccessibleNamesTest extends TestCase
                 'themes/techzonix/views/components/product-card.blade.php',
                 'class="wishlist-btn wishbtn-globaly wishlist-btn',
             ],
+
+            /*
+             * THE QUANTITY STEPPER, AND IT WAS MISSING FROM THIS CENSUS UNTIL `P03-A-03` SCANNED
+             * THE PAGE IT IS ON. Both buttons hold a single `<i>` and nothing else, so assistive
+             * technology announced "button" twice with no indication which way either went -- and
+             * with the `<input>` between them unnamed as well (see the label census below), the
+             * whole control was unoperable by a screen reader. axe measured 32 `button-name`
+             * nodes on `/product/{slug}` and **zero** on the four routes the Phase 03 sweep was
+             * scanning, which is why nothing caught it: the surface was never in the sweep.
+             */
+            'quantity decrement, product detail' => [
+                'resources/views/front_end/pages/product-detail.blade.php',
+                'class="quantity-decrement',
+            ],
+            'quantity increment, product detail' => [
+                'resources/views/front_end/pages/product-detail.blade.php',
+                'class="quantity-increment',
+            ],
         ];
     }
 
@@ -371,6 +389,168 @@ class StorefrontAccessibleNamesTest extends TestCase
     }
 
     /** Every Blade view a storefront page can render: the three themes plus the shared fallback. */
+    /* ======================================================================================
+     * 5. A LABEL THAT POINTS AT NOTHING IS NOT A LABEL EITHER
+     * ==================================================================================== */
+
+    /**
+     * EVERY `<label for="x">` RESOLVES TO AN `id="x"` IN THE SAME VIEW.
+     *
+     * `P03-A-03`'s axe sweep reported two unlabelled controls on `/checkout`. The real number of
+     * BROKEN LABEL ASSOCIATIONS on that one view was **five**, and repository-wide **fifteen** --
+     * and the gap between those figures is the whole reason this test is a census rather than
+     * three assertions.
+     *
+     * WHY AXE COULD NOT SEE THEM. axe's `label` rule asks whether a control has ANY accessible
+     * name. A `placeholder` counts as a weak one, so an input whose `<label for>` points at a
+     * non-existent id but which carries a placeholder is **not** an axe violation -- while a
+     * sighted shopper still cannot click the label to focus the field, and a screen-reader user
+     * still hears the placeholder instead of the label. Only the two controls with no placeholder
+     * either showed up in the sweep. A census over the SOURCE finds the class; the browser found
+     * two instances of it.
+     *
+     * THE CORRECT FORM ALREADY EXISTED IN FIRST-PARTY CODE, which is what makes this drift rather
+     * than a design choice: `front_end/common/checkout/checkout_form.blade.php` writes
+     * `<label for="register">` against `id="register"`, and `front_end/pages/checkout.blade.php`
+     * wrote `<label for="create-account">` against the same `id="register"`. One of the two
+     * copies of the same control was simply wrong.
+     *
+     * WHAT IS DELIBERATELY NOT ASSERTED. A `for` whose value is a Blade expression (`{{ $x }}`,
+     * `$loop->index`) cannot be resolved by reading the file, so those are skipped and COUNTED,
+     * and the count is printed. Pretending to check them would be worse than saying how many were
+     * not checked. A wrapping `<label><input></label>` needs no `for` at all and is not a target
+     * here, because this test only judges labels that chose to carry one.
+     */
+    #[Test]
+    public function test_every_static_label_for_resolves_to_an_id_in_the_same_view(): void
+    {
+        $broken = [];
+        $skipped = 0;
+        $checked = 0;
+
+        foreach ($this->storefrontViews() as $file => $body) {
+            $code = self::code($body);
+
+            /*
+             * AN ID HAS TWO SPELLINGS IN A BLADE VIEW, AND THE FIRST DRAFT OF THIS CENSUS KNEW ONE.
+             *
+             * It read only the HTML attribute `id="x"` and reported **15** broken associations.
+             * FOUR WERE FALSE POSITIVES: `front_end/pages/checkout.blade.php` renders its billing
+             * fields through `Form::text(...)` and passes the id inside the options array as
+             * `'id' => 'first-name'`, which this census could not see. The real figure was 11.
+             *
+             * WHAT CAUGHT IT WAS THE BROWSER DISAGREEING WITH THE SOURCE. axe reported **2**
+             * `label` violations on checkout where this census claimed 5, and axe reads the
+             * rendered DOM. When a source census and a real browser disagree about the same page,
+             * the browser is the one describing the product. This is CLAUDE.md §3's rule arriving
+             * from the other direction: a census keyed on the spellings somebody thought of is
+             * short by the one they did not, and here the missing spelling was on the SAFE side,
+             * so it manufactured defects instead of hiding them.
+             *
+             * Both spellings are enumerated now. A third would be a reason to add it, not a reason
+             * to trust this number.
+             */
+            preg_match_all('{\bid\s*=\s*["\']([^"\']+)["\']}', $code, $idMatches);
+            preg_match_all('{[\'"]id[\'"]\s*=>\s*[\'"]([^\'"]+)[\'"]}', $code, $arrayIds);
+            $ids = array_flip(array_merge($idMatches[1] ?? [], $arrayIds[1] ?? []));
+
+            foreach (preg_match_all('{<label[^>]*\bfor\s*=\s*["\']([^"\']+)["\']}', $code, $m)
+                ? $m[1] : [] as $target) {
+
+                /* Unresolvable by reading: a Blade expression or a bare variable. Counted, not judged. */
+                if (str_contains($target, '{{') || str_contains($target, '$')) {
+                    $skipped++;
+                    continue;
+                }
+
+                $checked++;
+
+                if (! isset($ids[$target])) {
+                    $broken[] = $file . ': <label for="' . $target . '"> but no id="' . $target . '"';
+                }
+            }
+        }
+
+        /* A FLOOR, NOT THE FIGURE. Measured 2026-12-01: 74 static targets, 17 dynamic. Set well
+           below so an ordinary edit does not trip it, but high enough that a census which has
+           stopped reading the views says so instead of reporting a reassuring zero. */
+        $this->assertGreaterThan(50, $checked, sprintf(
+            'this census resolved only %d static label targets, so it is not reading the storefront '
+            . 'views it thinks it is. %d were skipped as dynamic.', $checked, $skipped));
+
+        $this->assertSame([], $broken, sprintf(
+            "%d <label for=\"...\"> target(s) name an id that does not exist in the same view, so "
+            . "the label is attached to nothing: clicking it focuses no field and assistive "
+            . "technology does not announce it as that field's name.\n  %s\n\n"
+            . "(%d static targets checked, %d skipped as dynamic Blade expressions.)",
+            count($broken), implode("\n  ", $broken), $checked, $skipped));
+    }
+
+    /**
+     * THE CONTROLS `P03-A-03` FOUND WITH NO NAME AT ALL, each named by the mechanism that suits it.
+     *
+     * Not `aria-label` by reflex. A visible label associated with the control is better for
+     * everyone than an invisible one, so where the view already renders visible text that names
+     * the field, the fix is to ASSOCIATE that text rather than to add a second, invisible name
+     * only a screen reader gets. The quantity field already had a visible "quantity:" beside it;
+     * the bank-transfer receipt input had nothing at all and gets a real visible label.
+     *
+     * @return array<string, array{0: string, 1: string, 2: string}>
+     */
+    public static function unnamedFieldProvider(): array
+    {
+        return [
+            /* The `<input>` between the two stepper buttons. 16 of axe's 48 `label` nodes. */
+            'quantity field, product detail' => [
+                'resources/views/front_end/pages/product-detail.blade.php',
+                'class="quantity w-14',
+                'product-quantity-',
+            ],
+            /*
+             * THE BANK-TRANSFER RECEIPT UPLOAD. This is how a bank-transfer order gets paid for,
+             * and it had no label, no id and no placeholder -- so it was one of only two controls
+             * on checkout that axe could see at all.
+             */
+            'bank transfer receipt upload, checkout' => [
+                'resources/views/front_end/pages/checkout.blade.php',
+                'class="form-input max-w-md mb-3 bank_transfer_receipt"',
+                'payment-receipt',
+            ],
+        ];
+    }
+
+    #[Test]
+    #[DataProvider('unnamedFieldProvider')]
+    public function test_each_named_field_carries_an_id_a_label_points_at(
+        string $file,
+        string $anchor,
+        string $idPrefix
+    ): void {
+        $code = self::code(self::read($file));
+
+        $at = strpos($code, $anchor);
+        $this->assertNotFalse($at, $file . ' no longer contains ' . $anchor
+            . ', so this assertion is vacuous. If the control changed, update unnamedFieldProvider().');
+
+        $open = strrpos(substr($code, 0, $at), '<');
+        $this->assertNotFalse($open, $file . ': could not find the tag that owns ' . $anchor);
+
+        $tag = substr($code, $open, (strpos($code, '>', $at) ?: $at) - $open + 1);
+
+        $this->assertMatchesRegularExpression('{\bid\s*=\s*["\']' . preg_quote($idPrefix, '}') . '}', $tag,
+            $file . ': the control at ' . $anchor . ' carries no id beginning "' . $idPrefix
+            . '", so no <label for> can point at it.' . "\n  tag: "
+            . preg_replace('/\s+/', ' ', trim($tag)));
+
+        /* And the label must exist, point at it, and go through the translator. */
+        $this->assertMatchesRegularExpression(
+            '{<label[^>]*\bfor\s*=\s*["\']' . preg_quote($idPrefix, '}') . '[^"\']*["\'][^>]*>\s*(\{\{|\{!!)}',
+            $code,
+            $file . ': no <label for="' . $idPrefix . '..."> whose text comes from the translator. '
+            . 'A label hard-coded in English is the greentic `aria-label="Account"` defect in '
+            . 'another syntax -- an Arabic shopper hears English.');
+    }
+
     private function storefrontViews(): array
     {
         $out  = [];
