@@ -3141,3 +3141,52 @@ in both languages today, so an operator is not being misled either way.
 
 **Status: OPEN — a scope reading. Nothing is blocked; what is missing is whether three absent observers are
 requirements or extras.**
+
+### J83 — `KYC-002`: how often should the verification-expiry sweep run, and who runs it?
+
+**A cadence, not a mechanism — and the mechanism is finished and tested.** `KYC-002` is «إدارة
+الوثائق الخاصة والمراجعات والتجديد وسجلات الوصول» — *manage private documents, reviews, renewal and
+access logs*. The renewal limb is `KycRenewal::sweep()`, reached by `php artisan kyc:expire`: it
+marks every document and verification record whose expiry date has passed, and writes an access-log
+row for each lapse. It is registered, it is covered by thirteen cases in `KycRenewalTest`, and
+**nothing in this repository ever runs it.**
+
+**WHY NOBODY SIMPLY SCHEDULED IT, AND WHY THAT WAS RIGHT.** The command's own docblock refuses to:
+*"how often a platform runs its compliance housekeeping is an operations decision. Adding a schedule
+entry would also change what every deployment of this branch does on its own."* That is the same
+posture `OPS-003` takes on alert severities and the retention question in `GAP-368` — engineering
+builds the mechanism and declines to invent the policy. This entry is that refusal written down,
+because until now it existed only in a code comment that nothing checked.
+
+**THE PART THAT MAKES THIS NOT URGENT, measured rather than assumed.** A missed sweep cannot GRANT
+anything. `KycVerification::isCurrent()` and `KycDocument::isCurrent()` read the stored DATE, so a
+record whose expiry passed an hour ago is already not current whether or not the command has run —
+and `KycExpirySweepCadenceTest::test_the_sweep_changes_no_entitlement_answer` now drives the three
+shapes a record can have (expired, unexpired, undated) before and after a sweep and asserts the
+answers are identical. Mutating `isCurrent()` to trust the stored status instead of the date reddens
+it. So the sweep is **bookkeeping, not a control**, and that is deliberately the opposite way round
+from the projection pattern elsewhere in this codebase, where a projection the gate trusts is a
+projection whose staleness is an authorization bug.
+
+**WHAT IS THEREFORE ACTUALLY AT STAKE,** so this is a real choice and not a formality: with no
+sweep, a lapsed verification keeps `status = approved` **in the table**, so the operator's review
+queue and every screen that reads the stored status show a merchant as verified after their
+documents have expired, and the lapse never reaches the access log. Entitlement answers are right;
+the operator's picture is wrong, and the audit trail of lapses is empty.
+
+**The three things to decide, each one short.**
+
+1. **Cadence.** Daily is the obvious answer for a date-based sweep — anything finer changes nothing,
+   because the dates are days. Say daily and it is one line.
+2. **Who.** This platform's four own scheduled commands run on the application's scheduler. If
+   compliance housekeeping should instead be run by hand, or by an operator from a screen, say so —
+   there is no such screen today and building one is a different slice.
+3. **Whether the lapse should notify anybody.** The sweep logs; it tells nobody. Who, if anyone,
+   hears that a merchant's verification has lapsed is the same shape of question as `OPS-003`'s
+   severities and may want the same answer.
+
+**Requested disposition: name a cadence.** Answering (1) alone is enough to close the engineering
+half; (2) and (3) can stay open without blocking it.
+
+**Status: OPEN — a cadence decision. Nothing is blocked and no entitlement is wrong; what is wrong
+without it is the operator's view of who is currently verified.**
