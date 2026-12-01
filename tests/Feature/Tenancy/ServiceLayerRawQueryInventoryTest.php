@@ -805,6 +805,39 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
              * store-less set staying put is the evidence that the refund-cap and settled-credit
              * rulings added no cross-tenant reach; the total would have moved either way.
              */
+            /* 114 -> 120 on 2026-12-01 [OPS-001 / `GAP-368`, `wk/saas6`], MEASURED ON THE MERGED
+             * TREE AND NOT ADDED UP: the SIX statements of the integration-failure record -- one
+             * writer in `PlatformIntegrationFailureLog::record()` and five readers in
+             * `SaasOperationsProbe::integrationFailures()` -- and **every one of them is
+             * store-less**, so `$storeLess` moves 51 -> 57 while `$scoped` stays at 63.
+             * `platform_integration_failures` has no `store_id` column at all: the subject is a
+             * third-party integration, which has no tenant. Each of the six is declared with its
+             * reason in STORE_LESS_BY_DESIGN above.
+             *
+             * AND THE NOTE BELOW ARRIVED INDEPENDENTLY FROM THE OTHER DIRECTION, WHICH IS WORTH
+             * KEEPING BOTH OF. This lane found the 113 -> 114 drift by diffing per-file counts
+             * between `c1f89f459` and the dev tip and reported it as "GatewayReference.php 4 -> 5,
+             * undeclared"; the money lane found the same statement and could say WHAT it was and
+             * where its store id comes from. Two censuses of the same delta, agreeing -- which is
+             * the only reason a merge of two figure-moving branches can be trusted at all.
+             */
+            /* 113 -> 114 on 2026-12-01 [`wk/money`, MEASURED ON THE MERGED TREE]: ONE more raw
+             * statement, `GatewayReference::recorded()`'s read of `order_gateway_references`. It
+             * names `store_id` AS A PREDICATE (`->where('store_id', (int) $storeId)`, with
+             * `gateway` and `reference`), and that store id reaches it from
+             * `GuardsGatewayReturn::claimGatewayReturnDurably()`'s `$state['store_id']`, where
+             * `$state` is `Session::get(...)` -- the server-side checkout state, never
+             * `$request->store_id`, which is not a tenant check at all. So it lands in `$scoped`
+             * (62 -> 63) and `$storeLess` is UNCHANGED at 51: 63 + 51 = 114, and the split is the
+             * evidence that the durable-reference read added no cross-tenant reach.
+             *
+             * RAW AND NOT ELOQUENT, DELIBERATELY: `order_gateway_references` has no model, and the
+             * table's whole purpose is the `UNIQUE (store_id, gateway, reference)` key that decides
+             * a replay -- a value that must be read fresh, where a cached pre-write row would let a
+             * replayed gateway return write a second order. `recorded()` also returns false when
+             * the reference is empty, so a caller with nothing to look up reads nothing rather than
+             * reading everything.
+             */
             120,
             $total,
             "The number of raw query-builder statements in app/Services moved. Every one is "

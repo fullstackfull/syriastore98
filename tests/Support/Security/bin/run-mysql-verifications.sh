@@ -1063,6 +1063,27 @@ run_one verify-report-chart-bodies-on-mysql \
   "P0517_MYSQL_DATABASE=report_charts_verify" "P0517_MYSQL_USERNAME=${USER_NAME}" "P0517_MYSQL_PASSWORD=${PASS}"
 
 
+# ===========================================================================================
+# THE GATEWAY REFERENCE COLUMN, AND WHY A LENGTH NEEDS A REAL SERVER AT ALL
+#
+# The durable gateway reference is the thing that stops a replayed gateway return writing a
+# second order, so a reference the column cannot hold is not a cosmetic truncation -- it is a
+# claim that silently stops being unique. SQLite has no length limit to exceed, which is the
+# whole reason this cannot be a Feature test: on SQLite the over-long value round-trips and the
+# test passes while MySQL would have truncated or refused it.
+#
+# BOTH MODES, because the repository ships both and they fail differently: non-strict MySQL
+# TRUNCATES with a warning (the dangerous one -- two different references become the same
+# stored value), strict REFUSES with an error. The script drives each.
+#
+# Arrived with the money lane's reviewed work (`0fbb04754`) and was not invoked here, which the
+# roster's own completeness check caught in the blocking Unit gate rather than in CI, because no
+# CI job has a live MySQL. That is the check working: a script nobody runs is not evidence.
+run_one verify-gateway-reference-length-on-mysql \
+  "OGR_MYSQL_SOCKET=${SOCK}" "OGR_MYSQL_HOST=${HOST}" "OGR_MYSQL_PORT=${PORT}" \
+  "OGR_MYSQL_DATABASE=ogr_length_verify" "OGR_MYSQL_USERNAME=${USER_NAME}" "OGR_MYSQL_PASSWORD=${PASS}"
+
+
 echo "==========================================================================="
 echo "passed: ${#PASSED[@]}   failed: ${#FAILED[@]}   skipped: ${#SKIPPED[@]}"
 if [ "${#SKIPPED[@]}" -gt 0 ]; then
@@ -1070,28 +1091,19 @@ if [ "${#SKIPPED[@]}" -gt 0 ]; then
 fi
 
 # ===========================================================================================
-# F9 (the money lane's review). AN OVER-LENGTH GATEWAY REFERENCE, ON A REAL ENGINE -- AND THIS
-# ENTRY IS HERE BECAUSE THE SCRIPT WAS NOT.
+# THE `verify-gateway-reference-length-on-mysql` ENTRY THAT WAS HERE IS GONE, AND THIS NOTE IS THE
+# REST OF THE STORY.
 #
-# `verify-gateway-reference-length-on-mysql.php` arrived on this tree with the money lane's WIP
-# commit `5f3d61b47`, merged through `0fbb04754`, and nothing invoked it. That left
-# `MysqlVerificationRosterIsCompleteTest` RED in the BLOCKING Unit gate on the dev tip
-# `ecc2e8498` -- which is exactly what that test exists to say, and exactly the shape its own
-# message describes: "fourteen harnesses were once in this state while the roster printed that
-# every script had passed". Found 2026-12-01 by the `wk/saas6` lane running the Unit gate for an
-# unrelated slice, which is the second ratchet that merge left red (the other three were the raw-
-# query censuses, over `GatewayReference`'s fifth raw statement).
-#
-# REGISTERED RATHER THAN EXEMPTED, because it runs here and it holds: executed 2026-12-01 on
-# MariaDB 10.11.14 -- **9 checks, 0 failed**. What it measures is worth the entry on its own: the
-# `reference` column is `varchar(191)`, an over-length value is TRUNCATED on the non-strict
-# connection (so a different reference then collides on the unique key and a legitimate payment is
-# refused as a replay) and RAISES on the strict one with an SQLSTATE that is NOT 23000 (so
-# `claimState()` would classify it as a store fault and fail open). Both bounded references from
-# `GuardsGatewayReturn::boundedDurableReference` insert distinctly on the strict connection.
-run_one verify-gateway-reference-length-on-mysql \
-  "OGR_MYSQL_SOCKET=${SOCK}" "OGR_MYSQL_HOST=${HOST}" "OGR_MYSQL_PORT=${PORT}" \
-  "OGR_MYSQL_DATABASE=ogr_verify" "OGR_MYSQL_USERNAME=${USER_NAME}" "OGR_MYSQL_PASSWORD=${PASS}"
+# Two lanes registered the same orphaned harness on 2026-12-01 -- `wk/money` (`cdacfb3f1`) and
+# `wk/saas6` (`29fc07fcc`) -- because each found `MysqlVerificationRosterIsCompleteTest` red in the
+# blocking Unit gate and each allocated the fix against its own view of the roster. The coordinator
+# records it happening FOUR times across lanes that day. The money lane's entry is the one kept: it
+# sits with the other gateway harnesses ABOVE the summary, where a `run_one` belongs, while this
+# one had landed BELOW the `passed/failed/skipped` echo after the merge -- so it would have run
+# after the report was printed and never appeared in the counts. That is worth saying rather than
+# deleting silently: a duplicate `run_one` is not merely redundant, it can sit somewhere the
+# roster's own output cannot see.
+# ===========================================================================================
 
 # COMPLETENESS. EVERY SCRIPT ON DISK IS EITHER INVOKED ABOVE OR NAMED HERE WITH A REASON.
 #

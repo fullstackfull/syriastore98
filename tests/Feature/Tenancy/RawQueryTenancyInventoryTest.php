@@ -874,6 +874,20 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            all (the subject is a third-party integration, which has no tenant), so all six are in
            the rawly-unscoped set BY DESIGN and each is declared with its reason in
            `ServiceLayerRawQueryInventoryTest::STORE_LESS_BY_DESIGN`. */
+        /* 280 -> 281 on 2026-12-01 [`wk/money`, MEASURED ON THE MERGED TREE]: ONE new raw entry
+           point, `GatewayReference::recorded()`'s read of `order_gateway_references`. It carries
+           `->where('store_id', (int) $storeId)` at the call site, plus `gateway` and `reference`,
+           so it is SCOPED and lands nowhere near the store-less half.
+           WHERE THAT STORE ID COMES FROM IS THE WHOLE QUESTION, and it is not request input: the
+           only caller is `GuardsGatewayReturn::claimGatewayReturnDurably()`, which takes it from
+           `$state['store_id']` where `$state` is `Session::get(...)` -- the server-side checkout
+           state the store itself wrote at initiation. CLAUDE.md's rule is that a predicate built
+           from caller-supplied input (`$request->store_id`) is not a tenant check at all, having
+           produced four separate defects; a session value the server wrote is.
+           `ServiceLayerRawQueryInventoryTest` moves 113 -> 114 with `$storeLess` UNCHANGED at 51,
+           so two censuses agree the delta is scoped -- which is more than either says alone.
+           MEASURED ON THE MERGED TREE and not added up from the branches: it moved on the merge of
+           `0fbb04754`, and neither branch's own figure predicted it. */
         $this->assertSame(['app' => 287, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
@@ -1041,11 +1055,20 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            `app/Models/Utility.php` by `e0133187d`, counted in the per-directory note above. This
            is the same delta read through the other total, which is why both move together; a
            disagreement between them would mean the enumeration itself had changed. */
-        /* 325 -> 332 [2026-12-01, OPS-001 / `GAP-368`]: the SEVEN new `app` entry points read
-           through the other total, which is the same delta and moves for the same reason. Six are
-           the integration-failure record's; the seventh is `GatewayReference.php`'s fifth
-           statement, which arrived with `0fbb04754` and left both of these totals red on the dev
-           tip. The argument for each is in the per-directory note above. */
+        /* 325 -> 326 [2026-12-01, `wk/money`]: the one `order_gateway_references` read counted in
+           the per-directory note above -- `GatewayReference::recorded()`, first-party and
+           `store_id`-predicated from the server-written checkout session state. This is the same
+           delta read through the other total, which is why both move together. */
+        /* 326 -> 332 [2026-12-01, OPS-001 / `GAP-368`]: the SIX new `app` entry points read
+           through the other total, which is the same delta and moves for the same reason -- all six
+           the integration-failure record's. **COMPOSED ON THE MERGE, NOT TAKEN FROM ONE SIDE:** this
+           lane asserted 332 against a base of 325 (reading the `GatewayReference` statement as its
+           own seventh, because that statement was undeclared on the dev tip and this lane had just
+           declared it), and the money lane asserted 326 against the same 325 for that one
+           statement. The two deltas are the same statement counted once each, so the integrated
+           figure is 332 either way -- and it is asserted here because it was MEASURED on the merged
+           tree, which is the only thing CLAUDE.md permits when two figure-moving branches meet. The
+           argument for each site is in the per-directory note above. */
         $this->assertSame(332, array_sum($perDir));
     }
 

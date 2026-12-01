@@ -269,8 +269,10 @@ class BuilderRawQueryVisibilityTest extends TestCase
                readers); the seventh is `GatewayReference.php`'s fifth statement, which arrived with
                the money lane's merge `0fbb04754` and had left BOTH censuses red on the dev tip
                `ecc2e8498` -- located by diffing per-file counts between `c1f89f459` and that tip,
-               not by reading a diff. The two censuses agree again at 287, which is the only thing
-               this premise asserts. */
+               not by reading a diff. The money lane reached 281 from the other side of the same
+               merge -- 280 + that one statement, which it could name as `GatewayReference::recorded()` --
+               so the two diagnoses of the drift agree and 287 is 281 plus this slice's six. The two
+               CENSUSES agree again at 287, which is the only thing this premise asserts. */
             ['app' => 287, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
