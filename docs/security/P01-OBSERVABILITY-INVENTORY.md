@@ -281,13 +281,13 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/OrderController.php:2863` | Customer cancellation endpoint refused a status it does not serve |
 | `app/Http/Controllers/OrderController.php:3081` | Order assignment refused: the delivery boy is not in a store this caller owns |
 | `app/Http/Controllers/OrderController.php:442` | Manual order total did not match its components; the computed total was stored |
-| `app/Http/Controllers/OrderRefundController.php:1161` | Refund restock skipped a line with an unusable quantity |
-| `app/Http/Controllers/OrderRefundController.php:1177` | Refund restock clamped to the units the order lines lost |
-| `app/Http/Controllers/OrderRefundController.php:2057` | Refund settled but the order totals were left unchanged: product_json is unparseable |
-| `app/Http/Controllers/OrderRefundController.php:277` | Refund transition refused: unrecognised current state |
-| `app/Http/Controllers/OrderRefundController.php:299` | Refund transition refused: illegal transition |
-| `app/Http/Controllers/OrderRefundController.php:348` | Refund restock withheld a line from sale: its recorded condition is not resellable |
-| `app/Http/Controllers/OrderRefundController.php:692` | Refund cancellation refused: the record does not match the order |
+| `app/Http/Controllers/OrderRefundController.php:1223` | Refund restock skipped a line with an unusable quantity |
+| `app/Http/Controllers/OrderRefundController.php:1239` | Refund restock clamped to the units the order lines lost |
+| `app/Http/Controllers/OrderRefundController.php:2119` | Refund settled but the order totals were left unchanged: product_json is unparseable |
+| `app/Http/Controllers/OrderRefundController.php:300` | Refund transition refused: unrecognised current state |
+| `app/Http/Controllers/OrderRefundController.php:322` | Refund transition refused: illegal transition |
+| `app/Http/Controllers/OrderRefundController.php:371` | Refund restock withheld a line from sale: its recorded condition is not resellable |
+| `app/Http/Controllers/OrderRefundController.php:754` | Refund cancellation refused: the record does not match the order |
 | `app/Http/Controllers/OtpIntegrationController.php:536` | OTP test refused: the provider address is not a permitted outbound host. |
 | `app/Http/Controllers/OtpIntegrationController.php:632` | OTP test refused: the provider address is not a permitted outbound host. |
 | `app/Http/Controllers/OtpIntegrationController.php:685` | OTP test failed with an exception. |
@@ -470,7 +470,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/RefundIntegrityService.php:918` | Refund entitlement is nil: no recorded amount bounds this refund |
 | `app/Services/RefundIntegrityService.php:1251` | Refund entitlement bounded by the order total: the order records a payment the ledger does not |
 | `app/Services/RefundIntegrityService.php:1599` | Refund tax withheld: the order charge does not decompose into its own components |
-| `app/Services/RefundPolicy.php:171` | A store refund policy could not be read; the action was refused |
+| `app/Services/RefundPolicy.php:200` | A store refund policy could not be read; the action was refused |
 | `app/Services/Reports/ScheduledReportRunner.php:197` | scheduled analytics report: stored recipient differs from the owner address; using the owner |
 | `app/Services/Reports/ScheduledReportRunner.php:247` | scheduled analytics report failed |
 | `app/Services/ReturnInspection.php:155` | A return inspection was refused: the condition verdict is not one this platform knows |
