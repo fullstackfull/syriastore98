@@ -951,7 +951,7 @@ final class VendoredModuleRawPrintContainmentTest extends SecurityTestCase
             'store_id' => $store->id, 'created_at' => now(), 'updated_at' => now(),
         ]);
 
-        /* `Setting` is one of the 79 Cachable models, and the card page reads it through
+        /* `Setting` is Cachable (CLAUDE.md owns the census; do not restate the figure), and the card page reads it through
            `getAdminAllSetting()`; a raw insert without this is served the pre-insert rows. */
         (new \App\Models\Setting())->flushCache();
     }
