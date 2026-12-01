@@ -47,7 +47,13 @@ const OUT_MD = args[1] || path.join(DIR, 'README.md');
    on this box while the field was added, `nproc` 4 against a 1-minute load of 5.43, with another
    lane's suite running. It is NOT a refusal threshold -- that would be a number invented before a
    measurement -- it is a figure a later comparison can point at. */
-const COMPARABILITY_KEYS = ['node', 'php', 'cpus', 'method', 'debugbarInPage', 'loadPerCpu'];
+/* MOVED to `performance-baseline-contract.cjs` on 2026-12-01, when the COMPARATOR needed the same
+   list. Two copies of it is the duplicated-figure trap -- "a duplicated figure is only safe if
+   something checks it" -- and this row's history is made of exactly that. The comment above is kept
+   because it is the ARGUMENT for the list, which belongs wherever a reader meets the list; the
+   values now have one home. `PerformanceBaselineComparisonTest` asserts that neither file
+   re-declares them. */
+const { COMPARABILITY_KEYS } = require('./performance-baseline-contract.cjs');
 
 function n(v) {
     return typeof v === 'number' ? v.toLocaleString('en-US') : String(v);
