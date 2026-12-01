@@ -24,15 +24,15 @@ Measured 2026-12-01 against the register's own confirmed sections.
 
 | disposition | count | what it means |
 |---|---|---|
-| **undisposed** | **33** | named nowhere but the findings register — no test, no matrix row, no gap row |
-| driven by a test | 24 | at least one file under `tests/` names the id |
+| **undisposed** | **32** | named nowhere but the findings register — no test, no matrix row, no gap row |
+| driven by a test | 25 | at least one file under `tests/` names the id |
 | written disposition | 34 | named in the traceability matrix |
 | registered | 3 | named in the gap register |
 | **total confirmed** | **94** | the register's confirmed sections |
 
 ## 1. Undisposed — named nowhere but the register
 
-**33 of 94.** Each needs a disposition: a test that drives it, a matrix row that states what was
+**32 of 94.** Each needs a disposition: a test that drives it, a matrix row that states what was
 decided, or a gap row that registers it as open. Until then the phase has confirmed defects that
 no document accounts for, which is the condition `P04-GOV-01` exists to make visible.
 
@@ -67,7 +67,6 @@ no document accounts for, which is the condition `P04-GOV-01` exists to make vis
 | `P4-F060` | inventory-stock | ProductController::update's choice_no variant upsert creates ProductVariant rows with no store_id — real and uncovered, but two of the claim's supporting citat… |
 | `P4-F079` | tax-shipping | CONFIRMED: Api\ApiController::tax_guest() never passes a tax group to Tax::TaxCount(), so POST /api/{slug}/tax-guest returns zero tax for every store, product … |
 | `P4-F080` | tax-shipping | taxSettings persists an unvalidated caller-supplied tax_id — real and uncovered, but zero impact; the same five lines hide a worse correctness bug |
-| `P4-F093` | refunds-returns | A shopper-initiated refund request reaches the merchant with no notification — but the claim's cited contrast is wrong and the merchant-side half is overstated |
 | `P4-F097` | customer-identity | The storefront address book validates `address_type` as required and then drops it in mass assignment — plus the same bug on `instructions` |
 | `P4-F102` | customer-identity | CONFIRMED (with corrections): `AccountProfileController::password_change`'s else arm dereferences the `web` guard on a `customers`-gated storefront route |
 | `P4-F117` | flutter-contract | Three api/admin commerce handlers concatenate $e->getMessage() into the JSON response body — confirmed, uncovered, and 20 sites not 3 |
@@ -165,7 +164,7 @@ no document accounts for, which is the condition `P04-GOV-01` exists to make vis
 | `P4-F084` | refunds-returns | test | 1 file: `tests/Feature/Commerce/RefundStateMachineTest.php` |
 | `P4-F086` | refunds-returns | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F089` | refunds-returns | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
-| `P4-F093` | refunds-returns | register only | **named nowhere but the register itself** |
+| `P4-F093` | refunds-returns | test | 2 files: `tests/Feature/Commerce/RefundRequestNotifiesMerchantTest.php`, `tests/Support/bin/mutate-p4f093-refund-notification.py` |
 | `P4-F097` | customer-identity | register only | **named nowhere but the register itself** |
 | `P4-F099` | customer-identity | gap | named in `MASTER-PLAN-GAP-REGISTER.md` |
 | `P4-F102` | customer-identity | register only | **named nowhere but the register itself** |

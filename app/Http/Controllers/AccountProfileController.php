@@ -1978,6 +1978,39 @@ public function city_list(Request $request, $slug)
         }
 
         /*
+         * `P4-F093` — TELL THE MERCHANT. Nothing did.
+         *
+         * This handler wrote the `order_refunds` row and returned, so the merchant got no
+         * notification of any kind and found out by opening the refund list on their own
+         * initiative — while `StoreNotificationService::orderCreated()` notifies on the comparable
+         * shopper-initiated event. A refund request is the more urgent of the two: it is a claim on
+         * money the merchant already holds.
+         *
+         * PLACED HERE, AND THE POSITION IS THE WHOLE OF ITS CORRECTNESS:
+         *
+         *   - AFTER the transaction, so a rolled-back request notifies nobody. Inside it, a
+         *     notification would be written and then vanish with the rollback — or worse, survive a
+         *     rollback of the refund and announce a request that does not exist.
+         *   - AFTER the `null` guard, which is the concurrent-update refusal: no row was written,
+         *     so there is nothing to announce.
+         *   - BEFORE the attachment loop, which saves the refund again ONCE PER FILE. A call
+         *     inside that loop, or hung off a model event, would put one bell entry in the
+         *     merchant's feed per uploaded image.
+         *     `RefundRequestNotifiesMerchantTest::test_a_refund_request_with_attachments_still_notifies_once()`
+         *     drives that.
+         *
+         * IT CHANGES NO AMOUNT, NO REFUND STATE, NO ENTITLEMENT AND NO CAP, and the notification
+         * deliberately carries no money figure at all: what a refund request is worth is the open
+         * owner decision `GAP-398` / `J49`, and `RefundIntegrityService` is the only thing that may
+         * answer it. See the service method's own docblock.
+         *
+         * THE RETURN VALUE IS IGNORED ON PURPOSE. The service swallows and logs its own failure,
+         * and a shopper whose refund request was recorded must not be told it failed because a
+         * bell entry could not be written.
+         */
+        app(\App\Services\StoreNotificationService::class)->refundRequested($order_refund, $order);
+
+        /*
          * THE STORE'S OWN ATTACHMENT POLICY, ENFORCED HERE AND NOT ONLY IN BLADE.
          * GAP-140 / P4-F086.
          *

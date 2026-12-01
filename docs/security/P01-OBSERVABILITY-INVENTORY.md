@@ -193,7 +193,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 |---|---|
 | `app/Helper/helper.php:444` | paid download url not issued |
 | `app/Helper/helper.php:687` | an image upload was refused |
-| `app/Http/Controllers/AccountProfileController.php:2014` | A refund request carried attachments to a store that accepts none; nothing was stored |
+| `app/Http/Controllers/AccountProfileController.php:2047` | A refund request carried attachments to a store that accepts none; nothing was stored |
 | `app/Http/Controllers/Api/ApiController.php:10160` | order: refused, basket holds a non-positive quantity |
 | `app/Http/Controllers/Api/ApiController.php:10322` | coupon: refused an implausible discounted total |
 | `app/Http/Controllers/Api/ApiController.php:10394` | ordersave refused: basket names a product this store does not sell |
@@ -491,8 +491,8 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/StockMovement.php:127` | stock movement not recorded |
 | `app/Services/StockMovement.php:214` | stock movement not readable |
 | `app/Services/StockMovement.php:257` | stock movement not attributed |
-| `app/Services/StoreNotificationService.php:311` | No active Firebase devices found for store. |
-| `app/Services/StoreNotificationService.php:493` | Metric threshold alert could not be recorded |
+| `app/Services/StoreNotificationService.php:409` | No active Firebase devices found for store. |
+| `app/Services/StoreNotificationService.php:591` | Metric threshold alert could not be recorded |
 | `app/Services/StoredUpload.php:101` | a stored upload path points outside the uploads directory and was not touched |
 | `app/Services/StoredUpload.php:115` | a stored upload path resolved outside the folder its caller confined it to and was not touched |
 | `app/Services/StoredUpload.php:128` | a stored upload path names a platform default and was not touched |
