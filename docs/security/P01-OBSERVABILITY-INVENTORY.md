@@ -60,8 +60,8 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/Concerns/AppliesCartStockChanges.php:346` | Insufficient stock on an order path that cannot refuse; order kept, stock oversold |
 | `app/Http/Controllers/Concerns/AppliesCartStockChanges.php:437` | Stock compensation could not determine whether the order row survived; assuming it did and leaving the stock consumed. |
 | `app/Http/Controllers/Concerns/AppliesCartStockChanges.php:490` | Stock compensation failed: inventory was consumed and could not be returned. |
-| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php:1229` | Gateway return gave up after the capture was classified: |
-| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php:1279` | Gateway return refused: the basket names a product or variant row that no longer exists. |
+| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php:1289` | Gateway return gave up after the capture was classified: |
+| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php:1339` | Gateway return refused: the basket names a product or variant row that no longer exists. |
 | `app/Http/Controllers/KhaltiPaymnetController.php:1376` | Khalti order written for RECONCILIATION: the gateway could not be asked whether money moved |
 | `app/Http/Controllers/PaymentCallbackController.php:327` | Paytm plan callback: the payment is verified but could not be settled. Nothing was activated and this needs a human. |
 | `app/Http/Controllers/PaymentController.php:1757` | Paymera trigger verified the payment but wrote no order; the capture is unreconciled |
@@ -235,14 +235,14 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/Concerns/AppliesCartStockChanges.php:208` | stock evidence incomplete: fewer movements recorded than stock decrements applied |
 | `app/Http/Controllers/Concerns/AppliesCartStockChanges.php:230` | stock evidence not attributed: stock moved for this request and no row now owns the order |
 | `app/Http/Controllers/Concerns/AppliesCartStockChanges.php:240` | stock evidence not attributed: the attempt threw |
-| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php:1330` | Gateway return refused: basket names a product from another store. |
-| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php:1366` | Gateway return refused: the gateway request could not be built. |
-| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php:1383` | Gateway return refused: basket holds a non-positive quantity. |
-| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php:1471` | Gateway return refused: the stored checkout belongs to another rail. |
+| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php:1390` | Gateway return refused: basket names a product from another store. |
+| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php:1426` | Gateway return refused: the gateway request could not be built. |
+| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php:1443` | Gateway return refused: basket holds a non-positive quantity. |
+| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php:1531` | Gateway return refused: the stored checkout belongs to another rail. |
 | `app/Http/Controllers/Concerns/GuardsGatewayReturn.php:133` | Gateway return refused: no server-stored checkout state. |
 | `app/Http/Controllers/Concerns/GuardsGatewayReturn.php:296` | Gateway return carries no claimable identity; falling back to the session control alone. |
 | `app/Http/Controllers/Concerns/GuardsGatewayReturn.php:310` | Gateway return refused: already claimed. |
-| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php:422` | Gateway return refused: the durable reference is already recorded. |
+| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php:446` | Gateway return refused: the durable reference is already recorded. |
 | `app/Http/Controllers/Concerns/GuardsPlanActivation.php:159` | Plan purchase refused before any write: the provider has no usable credentials. |
 | `app/Http/Controllers/Concerns/GuardsPlanActivation.php:576` | Plan activation refused: this provider reference has already activated a plan. |
 | `app/Http/Controllers/Concerns/GuardsPlanActivation.php:85` | Plan activation refused: provider is disabled pending verification. |
@@ -397,7 +397,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Models/Order.php:1405` | order return refused: the order carries no store_id |
 | `app/Models/Utility.php:2374` | New Order webhook skipped: no store could be resolved for the order |
 | `app/Models/Utility.php:2384` | New Order webhook skipped: the resolved store does not exist |
-| `app/Observers/OrderObserver.php:166` | Gateway capture was not bound to the order it produced. |
+| `app/Observers/OrderObserver.php:175` | Gateway capture was not bound to the order it produced. |
 | `app/Observers/OrderObserver.php:145` | Gateway capture not bound: the order belongs to another store. |
 | `app/Services/CodCollectionService.php:161` | COD collection refused: the event is not verifiable |
 | `app/Services/CodCollectionService.php:176` | COD collection refused: the amount collected does not settle the order |

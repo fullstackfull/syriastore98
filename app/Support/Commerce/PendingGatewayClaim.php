@@ -38,22 +38,31 @@ namespace App\Support\Commerce;
  */
 final class PendingGatewayClaim
 {
-    /** @var array{store_id: int, gateway: string, reference: string}|null */
+    /** @var array{store_id: int, gateway: string, references: array<int, string>}|null */
     private ?array $claim = null;
 
     /**
      * Remember the durable claim this request took, so the order write can bind it.
      *
-     * Called ONLY where `GatewayReference::claimState()` answered `CLAIM_RECORDED` — i.e. where a
-     * row really exists. The three `UNPROTECTED_*` outcomes wrote no row, so there is nothing to
-     * bind and registering them would have the observer bind a reference that is not there.
+     * Called ONLY with the identities `GatewayReference::claimState()` answered `CLAIM_RECORDED`
+     * for — i.e. rows that really exist. The three `UNPROTECTED_*` outcomes wrote no row, so there
+     * is nothing to bind and registering them would have the observer bind a reference that is not
+     * there.
+     *
+     * A LIST, since `B2`: every identity a return can be known by is claimed, because no single
+     * row covers all three replay shapes (the call site in `GuardsGatewayReturn` measures why).
+     * `order_id` carries only a plain index, so several references may point at one order.
      */
-    public function remember(int $storeId, string $gateway, string $reference): void
+    public function remember(int $storeId, string $gateway, array $references): void
     {
+        if ($references === []) {
+            return;
+        }
+
         $this->claim = [
             'store_id' => $storeId,
             'gateway' => $gateway,
-            'reference' => $reference,
+            'references' => array_values(array_unique($references)),
         ];
     }
 
@@ -67,7 +76,7 @@ final class PendingGatewayClaim
      * answer depend on write order. The remaining orders are reachable from the first by their own
      * records; the capture points at one of them, which is what the column can say.
      *
-     * @return array{store_id: int, gateway: string, reference: string}|null
+     * @return array{store_id: int, gateway: string, references: array<int, string>}|null
      */
     public function take(): ?array
     {

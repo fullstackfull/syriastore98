@@ -156,12 +156,21 @@ class OrderObserver
                 return;
             }
 
-            \App\Services\GatewayReference::bind(
-                $claim['store_id'],
-                $claim['gateway'],
-                $claim['reference'],
-                $order->getKey()
-            );
+            /*
+             * EVERY identity, since `B2`: the claim covers each one a return can be known by, and
+             * all of them must point at the order so none is left unbound in
+             * `GatewayReference::unreconciled()` -- the queue D-29.4 requires for captures that
+             * produced NO order. `order_id` carries only a plain index, so several references
+             * pointing at one order is what the schema already allows.
+             */
+            foreach ($claim['references'] as $reference) {
+                \App\Services\GatewayReference::bind(
+                    $claim['store_id'],
+                    $claim['gateway'],
+                    $reference,
+                    $order->getKey()
+                );
+            }
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::warning('Gateway capture was not bound to the order it produced.', [
                 'order_id' => $order->getKey(),

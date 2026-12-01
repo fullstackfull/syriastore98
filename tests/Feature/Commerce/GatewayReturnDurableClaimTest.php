@@ -218,16 +218,27 @@ class GatewayReturnDurableClaimTest extends SecurityTestCase
 
         $rows = DB::table(GatewayReference::TABLE)->where('store_id', $store->id)->get();
 
-        $this->assertCount(1, $rows,
-            $gateway . ': exactly one durable claim per return. None means the writer is still '
-            . 'unwired; more than one means the trait is claiming on more identities than it '
-            . 'refuses on, and the extras would sit in the operator review queue for ever.');
+        /*
+         * ONE ROW PER IDENTITY, which is `B2`'s invariant and is STRONGER than the "exactly one"
+         * this asserted before. Every identity a return can be known by is claimed, because no
+         * single row covers all three replay shapes — so cinetpay (which sends `cpm_trans_id`)
+         * writes TWO, and the four gateways that send no reference write ONE. A count that did not
+         * track the identities would pass with an identity silently dropped, which is the defect
+         * `B2` found.
+         */
+        $expected = count($this->expectedIdentities($gateway));
+
+        $this->assertCount($expected, $rows,
+            $gateway . ': one durable claim PER IDENTITY — ' . $expected . ' expected. Fewer means '
+            . 'an identity is not being claimed, which is how a delivery that omits a field '
+            . 'escaped the backstop (B2). More means the trait is claiming on identities it does '
+            . 'not refuse on, and the extras would sit in the operator review queue for ever.');
 
         Cache::flush();
 
-        $this->assertSame(1, (int) DB::table(GatewayReference::TABLE)->where('store_id', $store->id)->count(),
-            $gateway . ': the row must SURVIVE a cache flush — that is the whole difference '
-            . 'between it and the claim it backs up.');
+        $this->assertSame($expected, (int) DB::table(GatewayReference::TABLE)->where('store_id', $store->id)->count(),
+            $gateway . ': the rows must SURVIVE a cache flush — that is the whole difference '
+            . 'between them and the claim they back up.');
     }
 
     /**
@@ -340,6 +351,170 @@ class GatewayReturnDurableClaimTest extends SecurityTestCase
             . 'replay is most likely.');
         $this->assertStringContainsString(self::REPLAY_REFUSAL, (string) session('error'),
             $gateway . ': and the refusal is still the replay refusal.');
+    }
+
+    /**
+     * `B2` OF THE THIRD INDEPENDENT FINANCIAL REVIEW — ONE ROW KEYED ON A *PREFERENCE* IS BYPASSED
+     * BY OMITTING A FIELD.
+     * ============================================================================================
+     *
+     * The cache claim takes **both** identities as **separate keys**: the checkout nonce AND the
+     * gateway's transaction reference. The durable claim took **one row** keyed on whichever was
+     * available, preferring the gateway reference. So two deliveries of the same return that differ
+     * only in whether that field is present key on DIFFERENT values, and neither recognises the
+     * other.
+     *
+     * MEASURED through the real cinetpay route with the cache flushed: a delivery WITH
+     * `cpm_trans_id` followed by one WITHOUT wrote a **second order**, and the reverse order
+     * likewise. Both same-shape pairs refuse correctly — which is why the first version of this
+     * file missed it entirely: every case it drove used one shape twice.
+     *
+     * **THE TRAIT'S OWN DOCBLOCK ARGUES AGAINST WHAT I BUILT.** It says the two keys *"answer
+     * different questions"* and that the payment key is *"the one the nonce cannot answer"* — a
+     * shopper who completes checkout A, starts checkout B and replays A's return arrives with a
+     * FRESH nonce, and only the payment reference ties the two returns together. One row keyed on a
+     * preference trades away a dimension that same file says is not interchangeable.
+     *
+     * WORSE, IT FAILED IN EXACTLY THE WINDOW IT EXISTS FOR: the cache claim refuses the thinner
+     * delivery while it has not lapsed, so the backstop was strictly weaker than the control it
+     * backs up. Affects khalti (`payload.token`), cinetpay (`cpm_trans_id`) and the multi-rail
+     * `tap_id`.
+     *
+     * THE FIX: before claiming, ASK whether the OTHER identity is already recorded
+     * (`GatewayReference::orderFor()`) and refuse if it is. Two reads, one row, no schema change —
+     * and one row per return, so the operator review queue does not double-count.
+     *
+     * @dataProvider mixedShapeDeliveries
+     */
+    public function test_a_replay_that_changes_which_identity_it_carries_is_still_refused(
+        string $label,
+        bool $firstCarriesReference
+    ): void {
+        [, $store] = $this->tenant();
+        $this->bindConfirmingKhalti();
+        $product = $this->productIn($store);
+
+        $path = '/' . $store->slug . '/get-payment-cinetPay';
+        $state = $this->checkoutState($store, 'cinetpay');
+
+        $withReference = ['responsecode' => 0, 'status' => 'success', 'cpm_trans_id' => 'cinetpay-txn-fixed'];
+        $withoutReference = ['responsecode' => 0, 'status' => 'success'];
+
+        $first = $firstCarriesReference ? $withReference : $withoutReference;
+        $second = $firstCarriesReference ? $withoutReference : $withReference;
+
+        $sid = 'cookie-' . uniqid();
+        $this->seedGuestCart($store, $product, $sid);
+
+        session()->forget('error');
+        $this->withCookie('cart', $sid)
+            ->withSession(['request_data' => $state, 'easebuzz_request_data' => $state])
+            ->post($path, $first);
+
+        $afterFirst = $this->orderCount();
+
+        $this->assertGreaterThan(0, $afterFirst,
+            $label . ': PREMISE — the first delivery wrote an order, or there is nothing to '
+            . 'duplicate. Session error was: ' . json_encode(session('error')));
+
+        /* The cache claim lapses. This is the window the durable claim exists for. */
+        Cache::flush();
+
+        $this->seedGuestCart($store, $product, $sid);
+
+        session()->forget('error');
+        $this->withCookie('cart', $sid)
+            ->withSession(['request_data' => $state, 'easebuzz_request_data' => $state])
+            ->post($path, $second);
+
+        $this->assertSame($afterFirst, $this->orderCount(),
+            $label . ': A REPLAY WROTE A SECOND ORDER BY CHANGING WHICH IDENTITY IT CARRIED. The '
+            . 'durable claim keyed ONE row on a PREFERENCE — the gateway reference if present, '
+            . 'else the checkout nonce — so two deliveries differing only in that field keyed on '
+            . 'different values and neither recognised the other. The cache claim takes BOTH as '
+            . 'separate keys and refuses this, so the backstop was strictly weaker than the '
+            . 'control it backs up, in exactly the window it exists for.');
+
+        $this->assertStringContainsString(self::REPLAY_REFUSAL, (string) session('error'),
+            $label . ': and the refusal must be the replay refusal, not a count that happened not '
+            . 'to move.');
+    }
+
+    /**
+     * THE THIRD REPLAY SHAPE: A FRESH CHECKOUT REPLAYING AN OLD RETURN'S PAYMENT.
+     *
+     * **A MUTATION SURVIVOR WROTE THIS CASE.** `B2b` claims only the LAST identity — the checkout
+     * nonce — and it passed every other case in this file, because a mixed-shape replay shares the
+     * nonce. So "claim the nonce alone" looks sufficient, and it is not: this trait's own docblock
+     * says the payment key is *"the one the nonce cannot answer"*, and this is the shape it means.
+     *
+     * A shopper completes checkout A, STARTS CHECKOUT B — a fresh `checkout_nonce` — and replays
+     * A's return, which carries A's `cpm_trans_id`. The nonce is new, so a nonce-only claim admits
+     * it. Only the gateway reference ties the two returns together.
+     *
+     * That is why every identity is claimed rather than a chosen one: the three shapes
+     * (same-shape, mixed-shape, and this) are not covered by any single row.
+     */
+    public function test_a_fresh_checkout_replaying_an_old_payment_is_refused(): void
+    {
+        [, $store] = $this->tenant();
+        $this->bindConfirmingKhalti();
+        $product = $this->productIn($store);
+
+        $path = '/' . $store->slug . '/get-payment-cinetPay';
+        $body = $this->returnBody('cinetpay');
+
+        /* ---- checkout A: the genuine return ---- */
+        $sid = 'cookie-' . uniqid();
+        $this->seedGuestCart($store, $product, $sid);
+
+        $stateA = $this->checkoutState($store, 'cinetpay');
+
+        session()->forget('error');
+        $this->withCookie('cart', $sid)
+            ->withSession(['request_data' => $stateA, 'easebuzz_request_data' => $stateA])
+            ->post($path, $body);
+
+        $afterFirst = $this->orderCount();
+
+        $this->assertGreaterThan(0, $afterFirst,
+            'PREMISE: checkout A wrote its order. Session error was: ' . json_encode(session('error')));
+
+        Cache::flush();
+
+        /* ---- checkout B: a FRESH nonce, replaying A's payment reference ---- */
+        $stateB = $this->checkoutState($store, 'cinetpay');
+        $stateB['checkout_nonce'] = 'nonce-' . uniqid() . '-second-checkout';
+
+        $this->assertNotSame($stateA['checkout_nonce'], $stateB['checkout_nonce'],
+            'PREMISE: the second checkout really carries a DIFFERENT nonce, or this is the '
+            . 'same-shape case again and the payment identity is never exercised.');
+
+        $this->seedGuestCart($store, $product, $sid);
+
+        session()->forget('error');
+        $this->withCookie('cart', $sid)
+            ->withSession(['request_data' => $stateB, 'easebuzz_request_data' => $stateB])
+            ->post($path, $body);
+
+        $this->assertSame($afterFirst, $this->orderCount(),
+            'A FRESH CHECKOUT REPLAYED AN OLD RETURN\'S PAYMENT AND WROTE A SECOND ORDER. The '
+            . 'nonce is new, so a claim keyed on the nonce alone admits this — only the gateway '
+            . 'reference ties the two returns together, which is what this trait\'s own docblock '
+            . 'means by the payment key being "the one the nonce cannot answer". Every identity '
+            . 'has to be claimed.');
+
+        $this->assertStringContainsString(self::REPLAY_REFUSAL, (string) session('error'),
+            'and the refusal is the replay refusal.');
+    }
+
+    /** @return array<string, array{0: string, 1: bool}> */
+    public static function mixedShapeDeliveries(): array
+    {
+        return [
+            'reference first, then the thinner delivery' => ['reference then nonce', true],
+            'the thinner delivery first, then the reference' => ['nonce then reference', false],
+        ];
     }
 
     /**
@@ -515,9 +690,19 @@ class GatewayReturnDurableClaimTest extends SecurityTestCase
             . 'cross-tenant denial of service: two merchants on a shared gateway account routinely '
             . 'see the same transaction id space. Session error was: ' . json_encode(session('error')));
 
-        $this->assertSame(2, (int) DB::table(GatewayReference::TABLE)->count(),
-            'and there are TWO rows for the one reference, one per store — which is what the '
-            . 'composite unique key exists to allow.');
+        /*
+         * TWO STORES, and each claims BOTH its identities since `B2` — so four rows, not two.
+         * The figure that matters is that the two stores do not collide, which the per-store
+         * counts below say directly rather than through a total.
+         */
+        foreach ([$storeA, $storeB] as $store) {
+            $this->assertSame(
+                count($this->expectedIdentities('cinetpay')),
+                (int) DB::table(GatewayReference::TABLE)->where('store_id', $store->id)->count(),
+                'each store holds its own claims for the one shared reference — which is what the '
+                . 'composite unique key exists to allow.'
+            );
+        }
     }
 
     /**
@@ -554,7 +739,7 @@ class GatewayReturnDurableClaimTest extends SecurityTestCase
 
         /* The holder, filled exactly as the trait fills it — for store A. */
         app(\App\Support\Commerce\PendingGatewayClaim::class)
-            ->remember((int) $storeA->id, 'cinetpay', $reference);
+            ->remember((int) $storeA->id, 'cinetpay', [$reference]);
 
         /* An order in store B. The observer fires on create. */
         $foreign = $this->orderIn($storeB);
@@ -575,7 +760,7 @@ class GatewayReturnDurableClaimTest extends SecurityTestCase
 
         /* ---- the positive control: the right store DOES bind ---- */
         app(\App\Support\Commerce\PendingGatewayClaim::class)
-            ->remember((int) $storeA->id, 'cinetpay', $reference);
+            ->remember((int) $storeA->id, 'cinetpay', [$reference]);
 
         $own = $this->orderIn($storeA);
 
@@ -719,6 +904,16 @@ class GatewayReturnDurableClaimTest extends SecurityTestCase
             $body['cpm_trans_id'] = 'cinetpay-txn-fixed';
         }
 
+        /*
+         * KHALTI'S REFERENCE IS ITS `payload.token`, and omitting it made this fixture claim ONE
+         * identity where the real gateway gives two -- so the per-identity count disagreed for
+         * khalti and the mixed-shape bypass would have gone undriven on that gateway. The body is
+         * made faithful rather than the expectation weakened.
+         */
+        if ($gateway === 'khalti') {
+            $body['payload'] = ['token' => 'khalti-token-fixed'];
+        }
+
         return $body;
     }
 
@@ -747,6 +942,25 @@ class GatewayReturnDurableClaimTest extends SecurityTestCase
         ]);
 
         return (int) $order->getKey();
+    }
+
+    /**
+     * The identities a return on this gateway can be known by, which is how many rows it claims.
+     *
+     * `gatewayTransactionReference()` reads a reference for khalti, cinetpay and the multi-rail
+     * return only; the rest have the server's `checkout_nonce` alone. Driven from the gateway name
+     * rather than hard-coded per case, so adding a reference source to the trait without extending
+     * this list reddens the row-count assertions instead of passing quietly.
+     *
+     * @return array<int, string>
+     */
+    private function expectedIdentities(string $gateway): array
+    {
+        $sendsAReference = in_array($gateway, ['khalti', 'cinetpay'], true);
+
+        return $sendsAReference
+            ? ['the gateway reference', 'the checkout nonce']
+            : ['the checkout nonce'];
     }
 
     private function orderCount(): int

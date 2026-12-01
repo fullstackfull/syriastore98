@@ -385,59 +385,88 @@ trait GuardsGatewayReturn
             return true;
         }
 
-        $reference = $this->durableGatewayReference($request, $gateway, $state);
+        $identities = $this->durableGatewayIdentities($request, $gateway, $state);
 
-        if ($reference === null) {
+        /*
+         * `B2` OF THE THIRD INDEPENDENT FINANCIAL REVIEW — CLAIM *EVERY* IDENTITY, NOT A PREFERRED
+         * ONE.
+         *
+         * The first version keyed ONE row on a PREFERENCE: the gateway's reference if the delivery
+         * carried one, else the checkout nonce. Two deliveries of the same return differing only in
+         * that field therefore keyed on DIFFERENT values and neither recognised the other.
+         * MEASURED through the real cinetpay route with the cache flushed: WITH `cpm_trans_id` then
+         * WITHOUT wrote a SECOND ORDER, and the reverse likewise.
+         *
+         * That made the durable layer STRICTLY WEAKER than the control it backs up -- the cache
+         * claim takes both identities as separate keys and refuses the thinner delivery -- so the
+         * backstop failed in exactly the window it exists for.
+         *
+         * AND A SECOND ATTEMPT AT A ONE-ROW FIX WAS MEASURED AND REJECTED, which is worth
+         * recording because it looks sufficient. Reading the OTHER identity before claiming closes
+         * the "nonce then reference" direction and NOT "reference then nonce": a thinner delivery
+         * carries no alternate to ask about, so there is nothing to check. Choosing the nonce as
+         * the always-present primary closes both of those and reopens the one this trait's own
+         * docblock calls the payment key's whole purpose -- a shopper who completes checkout A,
+         * starts checkout B and replays A's return arrives with a FRESH nonce, and only the
+         * gateway reference ties the two together. No single row covers all three.
+         *
+         * SO EVERY IDENTITY IS CLAIMED, and ANY of them being a replay refuses the return. The
+         * unique key is `(store_id, gateway, reference)`, so the identities cannot collide with
+         * each other; `order_id` carries only a plain index, so two rows may point at one order,
+         * which is why `bindPendingGatewayClaim()` binds all of them.
+         *
+         * THE QUEUE COST IS STATED RATHER THAN HIDDEN: a capture that produces NO order leaves one
+         * `unreconciled()` row per identity instead of one. That is a cosmetic duplicate of the
+         * same capture, not a wrong figure, and it only appears in the case the queue exists to
+         * surface. A successful checkout binds every row, so the queue stays empty --
+         * `test_a_successful_return_leaves_nothing_in_the_operator_review_queue` drives that.
+         */
+        if ($identities['all'] === []) {
             /*
-             * UNREACHABLE BY CONSTRUCTION TODAY, AND KEPT ANYWAY. Stated rather than left for a
-             * reader to work out, because a mutation run found it: making this branch REFUSE
-             * changed no test, and the reason is not weak coverage.
-             *
+             * UNREACHABLE BY CONSTRUCTION TODAY, and kept for the reason its own pin records:
              * `claimGatewayReturn()` returns early when `gatewayReturnClaimKeys()` yields nothing,
-             * before this method is ever called. That helper and `durableGatewayReference()` read
-             * EXACTLY the same two sources — the gateway's transaction reference and the stored
-             * `checkout_nonce` — so if either yields a key, this one yields a reference. A
-             * checkout with no identity at all therefore never reaches here; it fails open one
-             * level up, where the cache claim already logs it.
-             *
-             * The guard stays because the two helpers agreeing is a PROPERTY, not a law: a future
-             * edit that gave the cache claim a third key source would reach this line, and the
-             * fail-open direction is the one a deploy needs (refusing identity-less returns would
-             * lose real orders for money already taken). That agreement is pinned by
-             * `GatewayReplayGuardCensusTest::test_premise_both_claims_key_on_the_same_two_sources`,
-             * so the day they diverge something says so instead of this branch quietly waking up.
+             * and that helper reads the same sources this one does. See
+             * `GatewayReplayGuardCensusTest::test_premise_both_claims_key_on_the_same_two_sources`.
              */
             return true;
         }
 
-        $outcome = \App\Services\GatewayReference::claimState(
-            (int) $storeId,
-            $gateway,
-            $reference,
-            $this->durableGatewayAmount($state),
-            \App\Services\GatewayReference::UNKNOWN
-        );
+        $recorded = [];
 
-        if (\App\Services\GatewayReference::isReplay($outcome)) {
-            Log::warning('Gateway return refused: the durable reference is already recorded.', [
-                'gateway' => $gateway,
-                'store_id' => (int) $storeId,
-                'path' => $request->path(),
-                'ip' => $request->ip(),
-                'reason' => 'P01-D2. order_gateway_references already holds this capture, so this '
-                    . 'return has been seen before even though the cache claim had lapsed. The '
-                    . 'cache claim is 48h; this row has no expiry.',
-            ]);
+        foreach ($identities['all'] as $reference) {
+            $outcome = \App\Services\GatewayReference::claimState(
+                (int) $storeId,
+                $gateway,
+                $reference,
+                $this->durableGatewayAmount($state),
+                \App\Services\GatewayReference::UNKNOWN
+            );
 
-            return false;
+            if (\App\Services\GatewayReference::isReplay($outcome)) {
+                Log::warning('Gateway return refused: the durable reference is already recorded.', [
+                    'gateway' => $gateway,
+                    'store_id' => (int) $storeId,
+                    'path' => $request->path(),
+                    'ip' => $request->ip(),
+                    'reason' => 'P01-D2 / B2. order_gateway_references already holds this capture '
+                        . 'under one of its identities, so this return has been seen before even '
+                        . 'though the cache claim had lapsed. EVERY identity is claimed, so a '
+                        . 'delivery that omits one cannot key on the other and escape.',
+                ]);
+
+                return false;
+            }
+
+            if (\App\Services\GatewayReference::isProtected($outcome)) {
+                $recorded[] = $reference;
+            }
         }
 
-        if (\App\Services\GatewayReference::isProtected($outcome)) {
-            /* A row exists, so there is something for OrderObserver::created() to bind. The three
-               UNPROTECTED_* outcomes wrote no row and must NOT be registered -- the observer would
-               bind a reference that is not there. */
+        if ($recorded !== []) {
+            /* Rows exist, so there is something for `OrderObserver::created()` to bind. The three
+               UNPROTECTED_* outcomes wrote nothing and are not registered. */
             app(\App\Support\Commerce\PendingGatewayClaim::class)
-                ->remember((int) $storeId, $gateway, $reference);
+                ->remember((int) $storeId, $gateway, $recorded);
         }
 
         return true;
@@ -458,21 +487,52 @@ trait GuardsGatewayReturn
      */
     private function durableGatewayReference(Request $request, string $gateway, array $state): ?string
     {
+        return $this->durableGatewayIdentities($request, $gateway, $state)['primary'];
+    }
+
+    /**
+     * EVERY identity this return can be known by — the one it is claimed under, and the others.
+     *
+     * `B2`: the cache claim keys on BOTH the checkout nonce and the gateway's transaction
+     * reference, as separate entries, because this trait's own docblock says they answer different
+     * questions. The durable claim writes ONE row (a second row would double-count in the
+     * operator's review queue), so it claims under the PRIMARY identity and READS the alternates.
+     *
+     * PRIMARY IS THE GATEWAY'S OWN REFERENCE WHERE IT SENDS ONE. That is what
+     * `order_gateway_references` is for, and it is the identity that survives a shopper starting a
+     * second checkout — the nonce does not. The nonce is the fallback, written as
+     * `checkout:<uuid>` so a row keyed on OUR identifier can never be read as a gateway's.
+     *
+     * `all` IS EVERY IDENTITY, and every one of them is CLAIMED -- see the call site for why no
+     * single row covers the three replay shapes. It is a LIST rather than a pair so that adding a
+     * third source -- the shape `F4` of the same review warns about -- extends the claim instead of
+     * silently bypassing it. `primary` is kept only for `durableGatewayReference()`, which the
+     * census and the row-shape assertions read.
+     *
+     * @param  array<string, mixed>  $state
+     * @return array{primary: string|null, all: array<int, string>}
+     */
+    private function durableGatewayIdentities(Request $request, string $gateway, array $state): array
+    {
+        $candidates = [];
+
         $reference = $this->gatewayTransactionReference($request, $gateway);
 
         if ($reference !== null) {
-            return $reference;
+            $candidates[] = $reference;
         }
 
         $nonce = $state[self::CHECKOUT_NONCE_KEY] ?? null;
 
         if (is_string($nonce) && trim($nonce) !== '') {
-            return 'checkout:' . trim($nonce);
+            $candidates[] = 'checkout:' . trim($nonce);
         }
 
-        return null;
+        return [
+            'primary' => $candidates[0] ?? null,
+            'all' => array_values(array_unique($candidates)),
+        ];
     }
-
     /**
      * What the SERVER believes this checkout was worth, for the review queue's row.
      *

@@ -2,7 +2,7 @@
 """
 `P01-D2` / `GAP-009` — MUTATIONS FOR THE DURABLE GATEWAY-RETURN CLAIM.
 
-NINETEEN one-change mutations, 17 CAUGHT and TWO DECLARED SURVIVORS, each applied alone, run, and
+TWENTY-ONE one-change mutations, 19 CAUGHT and TWO DECLARED SURVIVORS, each applied alone, run, and
 reverted byte-for-byte by `tests/Support/bin/mutate.py` (which also restores mtime, because three
 earlier runs in this repository lied for want of that).
 
@@ -73,6 +73,17 @@ WHAT EACH GROUP ATTACKS.
          capture. (M11) registers a binding for the UNPROTECTED outcomes too, where no row was
          written, so the observer binds a reference that does not exist.
 
+  `B2` -- EVERY IDENTITY IS CLAIMED (20-21), and this is the finding the third independent
+         financial review called blocking. The first version keyed ONE row on a PREFERENCE (the
+         gateway reference if present, else the checkout nonce), so two deliveries of the same
+         return differing only in that field keyed on different values and neither recognised the
+         other -- measured, 1 -> 2 orders in BOTH orders, with the cache claim flushed. It was
+         therefore STRICTLY WEAKER than the control it backs up, in exactly the window it exists
+         for. (B2a) claims only the first identity, which is that defect restored. (B2b) claims
+         only the LAST, which is the other one-row choice and fails the opposite direction -- both
+         are driven because a fix for one is not a fix for the other, and a one-row read-the-other
+         remedy was measured and rejected for the same reason.
+
   THE TENANT ON THE BIND (17-19), WHICH CAME OUT OF REVIEWING MY OWN CHANGE RATHER THAN FROM A
          FAILURE. The claim's store is the stored state's; the order's is whatever its handler
          wrote, and `GatewayReference::bind()` predicates on the CLAIM's store so it could not
@@ -133,22 +144,24 @@ CACHE_LOOP_HEAD = """        foreach ($keys as $kind => $key) {
 
 STORE_FROM_STATE = "        $storeId = $state['store_id'] ?? null;"
 
-NONCE_PREFIX = "            return 'checkout:' . trim($nonce);"
+NONCE_PREFIX = "            $candidates[] = 'checkout:' . trim($nonce);"
 
 REPLAY_REFUSAL = """        if (\\App\\Services\\GatewayReference::isReplay($outcome)) {"""
 
 REGISTER = """        if (\\App\\Services\\GatewayReference::isProtected($outcome)) {"""
 
-TABLE_ABSENT_PROCEED = """        if ($reference === null) {"""
+TABLE_ABSENT_PROCEED = """        if ($identities['all'] === []) {"""
 
 CAPTURE_STATE = '            \\App\\Services\\GatewayReference::UNKNOWN'
 
-BIND_CALL = """            \\App\\Services\\GatewayReference::bind(
-                $claim['store_id'],
-                $claim['gateway'],
-                $claim['reference'],
-                $order->getKey()
-            );"""
+BIND_CALL = """            foreach ($claim['references'] as $reference) {
+                \\App\\Services\\GatewayReference::bind(
+                    $claim['store_id'],
+                    $claim['gateway'],
+                    $reference,
+                    $order->getKey()
+                );
+            }"""
 
 STORE_GUARD = "            if ($orderStore === null || (int) $orderStore !== (int) $claim['store_id']) {"
 
@@ -176,13 +189,13 @@ MUTATIONS = [
     ),
     Mutation(
         'M4  the tenant is dropped from the durable key',
-        TRAIT, '            (int) $storeId,\n            $gateway,\n            $reference,',
-        '            1,\n            $gateway,\n            $reference,',
+        TRAIT, '                (int) $storeId,\n                $gateway,\n                $reference,',
+        '                1,\n                $gateway,\n                $reference,',
         BEHAVIOUR, TWO_STORES,
     ),
     Mutation(
         "M5  the `checkout:` prefix is dropped, so our nonce looks like a gateway's reference",
-        TRAIT, NONCE_PREFIX, '            return trim($nonce);',
+        TRAIT, NONCE_PREFIX, '            $candidates[] = trim($nonce);',
         BEHAVIOUR, 'test_the_stored_row_records_an_unverified_capture_and_says_whose_key_it_is',
     ),
 
@@ -287,6 +300,20 @@ MUTATIONS = [
         OBSERVER, STORE_GUARD,
         "            if ($orderStore === null || (int) $orderStore === (int) $claim['store_id']) {",
         BEHAVIOUR, 'test_a_capture_is_not_bound_to_an_order_in_another_store',
+    ),
+
+    # ---- `B2`: EVERY IDENTITY --------------------------------------------------------------
+    Mutation(
+        'B2a only the FIRST identity is claimed (the shipped defect restored)',
+        TRAIT, "        foreach ($identities['all'] as $reference) {",
+        "        foreach (array_slice($identities['all'], 0, 1) as $reference) {",
+        BEHAVIOUR, 'test_a_replay_that_changes_which_identity_it_carries_is_still_refused',
+    ),
+    Mutation(
+        'B2b only the LAST identity (the nonce) is claimed -- the cross-checkout shape',
+        TRAIT, "        foreach ($identities['all'] as $reference) {",
+        "        foreach (array_slice($identities['all'], -1) as $reference) {",
+        BEHAVIOUR, 'test_a_fresh_checkout_replaying_an_old_payment_is_refused',
     ),
 ]
 

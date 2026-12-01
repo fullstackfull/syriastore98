@@ -498,15 +498,16 @@ class GatewayReplayGuardCensusTest extends TestCase
      * This asserts the WIRING, which is what was absent and what a later edit could quietly undo.
      */
     /**
-     * WHICH GUARDED RETURNS THE DURABLE CLAIM COVERS — **SIX OF THE SEVEN**, AND THE SEVENTH IS
+     * WHICH GUARDED RETURNS THE DURABLE CLAIM COVERS — **SEVEN OF THE EIGHT**, AND THE EIGHTH IS
      * NAMED.
      * ============================================================================================
      *
      * `P01-D2`'s own next action was to *name the writers covered*, so this census answers it
      * rather than leaving a reader to infer it from a trait.
      *
-     * COVERED (6): every guarded return that calls `claimGatewayReturn()` with its default
-     * `$durable = true` — authorizenet, cinetpay, easebuzz, khalti, paiementpro and the shared
+     * COVERED (7): every guarded return that calls `claimGatewayReturn()` with its default
+     * `$durable = true` — authorizenet, cinetpay, easebuzz, khalti, paiementpro, **payu** (guarded
+     * by the `ana` lane after this slice was written) and the shared
      * storefront return. They take the durable claim without a single line of their own, because
      * it is wired in the trait.
      *
@@ -526,6 +527,22 @@ class GatewayReplayGuardCensusTest extends TestCase
      */
     public function test_the_durable_claim_covers_every_guarded_return_but_the_one_that_releases(): void
     {
+        /*
+         * `F3` OF THE THIRD INDEPENDENT FINANCIAL REVIEW — THIS HUNTED A DANGEROUS SPELLING AND
+         * MISSED THREE, WHICH IS THE FAILURE CLAUDE.md NAMES EXPLICITLY.
+         *
+         * It matched `/claimGatewayReturn\(\s*\$request\s*,[^)]*,\s*false\s*\)/`. Measured, three
+         * ways to opt out slipped past it: `durable: false` as a NAMED ARGUMENT, a `$durable`
+         * VARIABLE holding false, and `…, $this->state(), false)` — the last because `[^)]*`
+         * cannot cross the `)` of an inner call. A list of dangerous spellings is always short by
+         * the one nobody thought of.
+         *
+         * SO THE SAFE SHAPE IS ENUMERATED INSTEAD: a guarded return must call
+         * `claimGatewayReturn()` with exactly THREE arguments. Anything else — a fourth positional,
+         * a named argument, a variable, a spread — is an opt-out by default, whatever it is spelled
+         * like, and lands in the list below. Argument counting is done by walking the parentheses,
+         * so an inner call's own commas and brackets cannot be miscounted.
+         */
         $optedOut = [];
 
         foreach (array_keys(self::SITES) as $key) {
@@ -533,16 +550,14 @@ class GatewayReplayGuardCensusTest extends TestCase
 
             $body = $this->sourceWithoutComments('app/Http/Controllers/' . $file);
 
-            if (! str_contains($body, 'claimGatewayReturn(')) {
-                continue;
-            }
-
-            /* The fourth argument is the opt-out; its presence at all is what is counted. */
-            if (preg_match('/claimGatewayReturn\(\s*\$request\s*,[^)]*,\s*false\s*\)/', $body) === 1) {
-                $optedOut[] = $file;
+            foreach ($this->claimGatewayReturnArgumentCounts($body) as $count) {
+                if ($count !== 3) {
+                    $optedOut[] = $file;
+                }
             }
         }
 
+        $optedOut = array_values(array_unique($optedOut));
         sort($optedOut);
 
         $this->assertSame(
@@ -583,9 +598,17 @@ class GatewayReplayGuardCensusTest extends TestCase
             $claiming[] = $file;
         }
 
-        $this->assertCount(7, array_unique($claiming),
-            'PREMISE: seven guarded returns, or the six-of-seven claim above is arithmetic about '
-            . 'the wrong population. Measured guarded sites: ' . implode(', ', array_unique($claiming)));
+        /*
+         * EIGHT SINCE THE `ana` LANE GUARDED PayU, which is why this is counted from `self::SITES`
+         * rather than written down: `PayUPaymentController::getProductStatus` was this census's one
+         * UNGUARDED writer and now calls `claimGatewayReturn()` in the three-argument form, so it
+         * takes the durable claim with the rest. The coverage claim is therefore SEVEN OF EIGHT,
+         * not six of seven, and it moved without this workstream touching that file -- which is
+         * exactly the drift a counted premise catches and a written-down figure does not.
+         */
+        $this->assertCount(8, array_unique($claiming),
+            'PREMISE: the guarded population is what the coverage claim above is arithmetic over. '
+            . 'Measured guarded sites: ' . implode(', ', array_unique($claiming)));
     }
 
     /**
@@ -610,35 +633,140 @@ class GatewayReplayGuardCensusTest extends TestCase
     {
         $trait = $this->sourceWithoutComments('app/Http/Controllers/Concerns/GuardsGatewayReturn.php');
 
+        /*
+         * `F4` OF THE THIRD INDEPENDENT FINANCIAL REVIEW — THIS DID NOT CATCH THE DIVERGENCE IT
+         * NAMES, AND THAT WAS MEASURED.
+         *
+         * It asserted TWO HARD-CODED BOOLEANS — "does each method mention the nonce" and "does
+         * each mention `gatewayTransactionReference()`" — so a THIRD key source added to the cache
+         * claim left both booleans `true` on both sides and the case stayed GREEN while the dead
+         * fail-open branch became live. The whole argument for declaring mutation `M12` a safe
+         * survivor rests on this case, so a census that cannot see the divergence makes that
+         * survivor unjustified.
+         *
+         * IT NOW COMPARES THE SET, discovered rather than enumerated: every `self::` constant and
+         * every `$this->` call each helper reads. A new source appears in one set and not the
+         * other, and the sets stop matching — which is the question, rather than a list of the two
+         * sources somebody thought of in 2026.
+         */
         $sources = [];
 
-        foreach (['gatewayReturnClaimKeys', 'durableGatewayReference'] as $method) {
+        foreach (['gatewayReturnClaimKeys', 'durableGatewayIdentities'] as $method) {
             $body = $this->methodBodyByBraces($trait, $method);
 
             $this->assertNotSame('', $body,
                 'PREMISE: ' . $method . '() must still exist, or this census measures nothing and '
                 . 'the unreachability argument behind mutation M12 is unverified.');
 
-            $sources[$method] = [
-                'nonce' => str_contains($body, 'self::CHECKOUT_NONCE_KEY'),
-                'reference' => str_contains($body, 'gatewayTransactionReference('),
-            ];
+            preg_match_all('/self::([A-Z_]+)|\$this->(\w+)\(/', $body, $found);
+
+            $read = array_values(array_unique(array_filter(array_merge($found[1], $found[2]))));
+            sort($read);
+
+            $sources[$method] = $read;
         }
 
+        $this->assertNotEmpty($sources['gatewayReturnClaimKeys'],
+            'PREMISE: the scan found at least one source in the cache claim\'s key builder, or it '
+            . 'is matching nothing and both comparisons below are vacuous.');
+
         $this->assertSame(
-            ['nonce' => true, 'reference' => true],
             $sources['gatewayReturnClaimKeys'],
-            'the CACHE claim keys on the nonce and the gateway reference'
+            $sources['durableGatewayIdentities'],
+            "THE TWO CLAIMS HAVE DIVERGED, AND THE SET IS WHAT SAYS SO.\n\n"
+            . 'While they read the same sources, a checkout with no identity never reaches the '
+            . 'durable claim at all — it fails open one level up, where the cache claim logs it. '
+            . 'Once they differ, `claimGatewayReturnDurably()`\'s empty-identity branch becomes '
+            . 'LIVE and nothing has ever driven it, and mutation `M12`\'s declared-survivor '
+            . "argument stops holding.\n\n"
+            . '  cache claim reads:   ' . implode(', ', $sources['gatewayReturnClaimKeys']) . "\n"
+            . '  durable claim reads: ' . implode(', ', $sources['durableGatewayIdentities'])
         );
-        $this->assertSame(
-            $sources['gatewayReturnClaimKeys'],
-            $sources['durableGatewayReference'],
-            'THE TWO CLAIMS HAVE DIVERGED. While they read the same two sources, a checkout with '
-            . 'no identity never reaches the durable claim at all — it fails open one level up, '
-            . 'where the cache claim logs it. Once they differ, `claimGatewayReturnDurably()`\'s '
-            . '"no identity" branch becomes LIVE and nothing has ever driven it. Read that branch '
-            . 'before changing either helper, and give it a case.'
-        );
+
+        /* And the count is stated, so "both empty" cannot satisfy the comparison. */
+        $this->assertGreaterThanOrEqual(2, count($sources['gatewayReturnClaimKeys']),
+            'both claims read at least the nonce and the gateway reference; a set of one means a '
+            . 'source was dropped from BOTH, which the comparison above cannot see');
+    }
+
+    /**
+     * How many arguments each `claimGatewayReturn(...)` call in this source passes.
+     *
+     * WALKS THE PARENTHESES rather than matching a pattern, which is `F3`'s whole lesson: the
+     * regex it replaces could not cross an inner call's `)`, so `…, $this->state(), false)` read
+     * as a three-argument call. Depth-aware counting cannot be fooled that way, and it is blind to
+     * HOW a fourth argument is spelled — positional, named or a variable — because it counts
+     * top-level commas and nothing else.
+     *
+     * Strings are not stripped first: a `claimGatewayReturn(` inside one would be odd, and a
+     * parenthesis inside a string argument would be miscounted. Nothing in this family does either,
+     * and {@see test_premise_the_argument_counter_is_not_fooled_by_an_inner_call()} drives the
+     * shapes that exist.
+     *
+     * @return array<int, int> one count per call site, in source order
+     */
+    private function claimGatewayReturnArgumentCounts(string $source): array
+    {
+        $counts = [];
+        $needle = 'claimGatewayReturn(';
+        $at = 0;
+
+        while (($at = strpos($source, $needle, $at)) !== false) {
+            $i = $at + strlen($needle);
+            $depth = 1;
+            $commas = 0;
+            $sawSomething = false;
+            $length = strlen($source);
+
+            for (; $i < $length && $depth > 0; $i++) {
+                $c = $source[$i];
+
+                if ($c === '(' || $c === '[') {
+                    $depth++;
+                } elseif ($c === ')' || $c === ']') {
+                    $depth--;
+                } elseif ($c === ',' && $depth === 1) {
+                    $commas++;
+                }
+
+                if ($depth === 1 && ! ctype_space($c) && $c !== ',') {
+                    $sawSomething = true;
+                }
+            }
+
+            $counts[] = $sawSomething ? $commas + 1 : 0;
+            $at += strlen($needle);
+        }
+
+        return $counts;
+    }
+
+    /**
+     * THE ARGUMENT COUNTER IS NOT FOOLED BY AN INNER CALL — the three shapes `F3` measured as
+     * missed, plus the safe one.
+     *
+     * Driven on a fixture, because the point is the counter and not this codebase's current call
+     * sites: the review MEASURED that a named argument, a variable and an inner call all escaped
+     * the regex this replaces, and a counter that still missed one of them would leave the opt-out
+     * census asserting nothing while reading green.
+     */
+    public function test_premise_the_argument_counter_is_not_fooled_by_an_inner_call(): void
+    {
+        $cases = [
+            'the safe three-argument form' => ["\$this->claimGatewayReturn(\$request, 'nmi', \$state)", 3],
+            'a fourth positional' => ["\$this->claimGatewayReturn(\$request, 'nmi', \$state, false)", 4],
+            'a NAMED argument' => ["\$this->claimGatewayReturn(\$request, 'nmi', \$state, durable: false)", 4],
+            'a VARIABLE' => ["\$this->claimGatewayReturn(\$request, 'nmi', \$state, \$durable)", 4],
+            'an INNER CALL before the opt-out' => ["\$this->claimGatewayReturn(\$request, 'nmi', \$this->state(1, 2), false)", 4],
+            'an inner call in the safe form' => ["\$this->claimGatewayReturn(\$request, 'nmi', \$this->state(1, 2))", 3],
+            'an array argument with commas' => ["\$this->claimGatewayReturn(\$request, 'nmi', ['a' => 1, 'b' => 2])", 3],
+        ];
+
+        foreach ($cases as $why => [$code, $expected]) {
+            $this->assertSame([$expected], $this->claimGatewayReturnArgumentCounts($code),
+                $why . ': the counter read the wrong number of arguments, so the opt-out census '
+                . 'above is measuring something other than what it claims. Code: ' . $code);
+        }
     }
 
     /**
