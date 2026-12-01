@@ -751,13 +751,33 @@ final class UnescapedOutputCensusTest extends TestCase
         // 1357 -> 1358 -> 1359 ON SUCCESSIVE INTEGRATIONS (2026-11-30, then 2026-12-01). TWICE NOW
         // a merge has added a Blade file and this ratchet is what said so, which is the point of
         // it: the figure is quoted in two documents and a figure nothing checks drifts (CLAUDE.md
-        // §4's eleven stale docblocks). Both moves were in the safe direction and both were
-        // CHECKED rather than assumed -- `resources/views/support_access/consent.blade.php` (the
-        // J30 consent screen, `ws/p9-kyc`) and then `resources/views/components/ss/`
-        // `support-access-link.blade.php` (SUPPORT-004's entry point for it) each hold ZERO raw
-        // prints, which is why `scannableFiles` (497), `sites` (2357) and the whole disposition
-        // distribution did NOT move. A new Blade file carrying a raw print would have moved all
-        // three, and the inventory-completeness test above would have named it.
+        // §4's eleven stale docblocks). This comment is the UNION of two lanes' accounts of the
+        // same two moves, kept whole because each records something the other does not.
+        //
+        // 1358 -> 1359 ON 2026-12-01, and the integrator records the cause as THEIR OWN COMMIT:
+        // `ed8e7f501` (SUPPORT-004's navigation entry point) added
+        // `resources/views/components/ss/support-access-link.blade.php` and did not bump this
+        // figure, so the DEV BRANCH CARRIED A RED RATCHET from that commit until another
+        // workstream's focused run reported it; fixed on the dev branch at `fb54cb187`. The figure
+        // lives in FOUR places this one test asserts -- this `assertSame`, the `foreach` of
+        // figure => meaning below, the class docblock as `1,359`, and the summary table row in
+        // `docs/security/J43-OUTPUT-ESCAPING-CENSUS.md` -- and the test names the next one each
+        // round, which is worth knowing before moving a figure here. Both lanes reached 1359
+        // independently; this merge is additive and lowers nothing.
+        //
+        // 1357 -> 1358 ON INTEGRATION, 2026-11-30. This test arrived on `ws/p8-j48`, whose base
+        // predates the merge of `ws/p9-kyc` (998fa4a71, the J30 consent screen), so the figure was
+        // correct on the branch and one short against the integrated tree. The ratchet is what
+        // said so.
+        //
+        // BOTH MOVES ARE IN THE SAFE DIRECTION AND BOTH WERE CHECKED, NOT ASSUMED:
+        // `resources/views/support_access/consent.blade.php` (the J30 consent screen) and
+        // `resources/views/components/ss/support-access-link.blade.php` (the entry point for it,
+        // whose only interpolations are `route()` and `__()` inside attributes, all escaped) each
+        // hold ZERO raw prints. That is why `scannableFiles` (497), `sites` (2357), the 378
+        // needing a disposition, the 1979 safe by shape and the whole disposition distribution did
+        // NOT move. A new Blade file carrying a raw print would have moved all three, and the
+        // inventory-completeness test above would have named it.
         $this->assertSame(1359, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure');
         $this->assertSame(497, count(Census::scannableFiles($this->root())),
