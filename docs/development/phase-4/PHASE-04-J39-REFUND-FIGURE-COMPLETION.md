@@ -958,6 +958,37 @@ sits between the name and the parenthesis. Pinned in both directions on a fixtur
 mutation-proved: comments-only CAUGHT, and stripping `T_STRING` as well (so a real call is lost too)
 CAUGHT.
 
+### Three things the self-review checked by reading, because the answer was not obvious
+
+* **FIX 2 is TIGHTER than the scope it is reconciling with, not looser.** `UserPolicy::isOperator()`
+  normalises with `strtolower(rtrim($type, ' '))` — right-trim of SPACE only — while
+  `StoreScope::isSuperAdmin()` uses `strtolower(trim(...))`, which also removes tabs, newlines and
+  leading whitespace. So `isOperator()` admits strictly fewer rows, and it admits exactly what
+  MySQL's PAD SPACE comparison treats as equal to the literal: a trailing space is ignored by the
+  engine, a leading one is not, and neither is a tab. The fix therefore closes the gap in the
+  fail-closed direction and widens nothing beyond the collation.
+  **The residual, stated rather than left to be found:** a `users.type` padded with a TAB would
+  still be given unscoped reads by `StoreScope` and refused by this gate. That asymmetry is
+  pre-existing, is now far narrower than the raw `===` left it, and lives in `StoreScope` being
+  looser than the database rather than in this gate being stricter. Not changed here.
+
+* **FIX 1 refuses nobody who could legitimately reach `show()`.** The route is
+  `Route::resource('refund-request')->only(['index', 'show'])`, and the only navigation entry point
+  to `show()` is the refund list itself: `OrderRefundDataTable` renders
+  `order/refund-action.blade.php`, whose anchor is the single `route('refund-request.show', …)` in
+  the application, and that datatable has exactly one consumer — `index()`, which has required
+  `Manage Order Refund Request` since `P4-F089`. So any principal who could arrive at the screen
+  already holds the permission the guard now asks for; the journey is consistent rather than newly
+  broken. (A screen reachable only by typing the URI is not a delivered journey here — that defect
+  has shipped twice — and the inverse applies to a refusal: a gate that locks a user out of a
+  screen their own menu offers would be the defect.)
+
+* **`J39`-b's ledger read takes its tenancy from the ORDER, never from the caller.**
+  `boundedByWhatWasPaid()`'s `$storeId` is `$order->store_id`, and at the settlement door that
+  `$order` is `findOrderInCurrentStore($id)` — `where('store_id', getCurrentStore())`. Nothing on
+  that path reads `$request->store_id`, which would not be a tenant check at all: it only compares
+  the caller's own two values, and that pattern has produced four separate defects in this codebase.
+
 **THIS BRANCH IS NOT CLEARED FOR INTEGRATION BY THIS SECTION.** The owner's constraint is that it
 may not be integrated until its defects are corrected **and a fresh independent review has passed
 it**. This records the correction; the review is the coordinator's to arrange.
