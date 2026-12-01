@@ -3030,3 +3030,51 @@ separator made every capture its own surface and inflated the denominator. **A s
 reported as `unreadable` — a finding about the census — rather than counted as zero.**
 
 **Status: OPEN. Nothing is blocked; the ratchet holds the forward half either way.**
+
+### J81 — the merchant's Top Category and Top Brand cards rank by revenue INCLUDING cancelled orders. Extend `J48`, or not?
+
+**One sentence answers this, and it is the cheapest open analytics decision in Phase 05.** It is yours rather than
+engineering's for a reason recorded in your own `J48` entry, quoted below.
+
+**What ships.** `resources/views/order/brand_category_chart.blade.php` renders "By Sales" cards for Top Category
+and Top Brand, fed by `TopSellersByRevenue::compute()` through `HomeController`. Read with comments stripped,
+`revenueByProduct()`'s order set is exactly:
+
+```
+DB::table('orders')->where('store_id', $storeId)  [+ created_at >= $from]  [+ created_at < $to]
+```
+
+**Zero `payment_status`, `order_status` or `delivery_status` predicates.** So those two cards rank by revenue
+**including cancelled orders**.
+
+**Why that is a decision and not a bug.** `J48` — your ruling — says *"exclude cancelled orders while retaining
+valid orders regardless of payment status."* It names **Popular Coupon and Popular Plan**, the operator's two
+ranking cards. **It does not name the merchant's cards.** So the merchant's ranking is **broader than the only
+ranking rule you have ever approved**, and nobody has asked whether that is intended.
+
+**Engineering did not narrow it, and the precedent for not narrowing it is `J48`'s own register entry:**
+
+> Four earlier slices met this same shape and **not one narrowed a figure on engineering's authority** — `F257`
+> escalated, `e967e3788` relabelled, `P5-R7` disclosed, `D-N31` still open — *"extending a decision to a figure
+> it does not name is exactly how a rule gets invented."*
+
+Writing the missing definition would have required either stating *"every order, cancelled included"* as the
+rule, which no approval covers, or narrowing it, which that precedent forbids. **This entry is the fourth
+non-inventing move: disclosure.**
+
+**The two options, and both are one sentence.**
+1. **Extend `J48` to the merchant's cards** — cancelled orders excluded, payment status still ignored. Makes the
+   merchant's ranking agree with the operator's.
+2. **Decline, and the current behaviour is the rule** — in which case it gets written down as a definition and
+   stops being an absence.
+
+**What this corrects in the record, so the figure is not re-litigated.** `P05-03`'s next action says its clause
+(c) is *"DISCHARGED — do not redo"* and `P05-04` says those figures *"have no DEFINITION"*. **Measured, neither is
+right.** Of the ten figures (c) named, **six are defined** (`/analytics` Orders, Page views, Buyers, Devices,
+Referrers, Channel); `total_spend` is **treated** with a caveat and tenancy but given no inclusion-rule section;
+`aov` has **one mention**, inside that sentence; and **Top Category and Top Brand have zero mentions in the whole
+document.** The precise residual is **Top Category, Top Brand and `aov`** — and `aov` probably rides with
+`total_spend`'s open attribution question rather than needing its own answer.
+
+**Status: OPEN. Nothing is blocked** — the cards ship and are tenant-scoped; what is missing is whether their
+ranking rule is the one you approved.
