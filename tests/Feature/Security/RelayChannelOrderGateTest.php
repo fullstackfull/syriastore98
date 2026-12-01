@@ -76,7 +76,8 @@ use Tests\Support\StripsSourceComments;
  * WHAT IS ASSERTED, AND WHY IT IS THE WHOLE SET RATHER THAN A STATUS CODE.
  * ------------------------------------------------------------------------------------------------
  * `ApiResponser::error()` answers HTTP **200** with `{status: 0}`, and `whatsapp()`'s own success
- * payload is HTTP 200 too, so a status code cannot tell a refusal from a sale on doors 1 and 2 —
+ * payload is HTTP 200 too, so a status code cannot tell a refusal from a sale on doors 1, 2 and 4
+ * (`place_order()` holds about a dozen other HTTP-200 refusals and its success is HTTP 200) —
  * and on door 3 it is worse: that handler's SUCCESS is a **302**, and so are a missing stored
  * state, a cancel marker, an unfinished payment and a replayed claim. Every case therefore reads
  * the ORDER ROW, the STOCK COLUMN, `store_order_financials` and `store_wallets` together, and keys
@@ -102,10 +103,14 @@ use Tests\Support\StripsSourceComments;
  * `place_order()`**, it is closed below, and it is published with its fix under the same owner
  * decision that governed doors 1 to 3. The withholding has been lifted, not forgotten.
  *
- * A LOWER-SEVERITY WRITER IN THE SAME FAMILY REMAINS OUTSIDE THIS FILE, at the severity stated in
- * the `GAP-389` row. **So a green run of this file is still not evidence that the family is
- * closed** — see the `GAP-389` row of `docs/development/MASTER-PLAN-GAP-REGISTER.md` and
- * `docs/security/P01-SECURITY-WORK-QUEUE.md`, which also carries the census of what WAS read.
+ * WHAT REMAINS OPEN IN THE FAMILY IS ONE S4, AND IT IS NOT A WRITER OUTSIDE THIS FILE — an earlier
+ * form of this paragraph said it was, which was true only while door 4 was withheld. It is
+ * `PaymentController::whatsapp()`'s own validator: its `fails()` branch calls `Utility::error()`
+ * with no `return`, so it has never refused anything. That is a NON-refusal inside door 1's
+ * writer, which this file does drive, and the channel gate now refuses above it; it is recorded,
+ * measured and deliberately not fixed. **So a green run of this file is still not evidence that
+ * the family is closed** — see the `GAP-389` row of `docs/development/MASTER-PLAN-GAP-REGISTER.md`
+ * and `docs/security/P01-SECURITY-WORK-QUEUE.md`, which also carries the census of what WAS read.
  *
  * AND THIS FILE IS NOT THE PRINCIPAL BOUNDARY. `CustomAuth` admits a merchant's or a driver's token
  * with `auth('customers')` null, so a customer-token probe cannot speak for either; door 4 drives
