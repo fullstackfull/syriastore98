@@ -1,0 +1,29 @@
+{
+  "capture": "app_setting__dark-en.png",
+  "capturedAt": "2026-12-01T01:45:30.940Z",
+  "claimed": {
+    "surface": "/app-setting",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/app-setting",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Store Settings",
+    "h1": "Store Settings",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 996,
+    "contentInnerTextLen": 241,
+    "contentHead": "Store Settings SEO Settings Custom Settings Checkout Settings Shipping Label Settings Store Settings Store Name Store Email Store Slug Store Language English Re",
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "dd10ce125fd804da09e433d66d6ff12f"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "capture": "theme_customize__light-ar.png",
+  "capturedAt": "2026-12-01T01:47:52.218Z",
+  "claimed": {
+    "surface": "/theme-customize",
+    "theme": "light",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/theme-customize",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - الموضوعات",
+    "h1": "الموضوعات",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 107,
+    "contentInnerTextLen": 107,
+    "contentHead": "لا توجد قوالب متاحة لا يوجد قالب واجهة متجر مثبَّت في باقتك بعد. تواصل مع الدعم إن كنت تتوقع وجود قالب هنا.",
+    "dataSsTheme": null,
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-rtl.css",
+    "debugbarRoots": 0,
+    "contentSha256": "e09cf84eb268dda9cae8e3065b98a413"
+  }
+}

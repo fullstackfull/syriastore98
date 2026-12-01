@@ -1,0 +1,29 @@
+{
+  "capture": "Status_reports__dark-ar.png",
+  "capturedAt": "2026-12-01T01:48:04.938Z",
+  "claimed": {
+    "surface": "/Status-reports",
+    "theme": "dark",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/Status-reports",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - تقرير حالة الطلب",
+    "h1": "تقرير حالة الطلب",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 656,
+    "contentInnerTextLen": 502,
+    "contentHead": "الفترة كل الفترات آخر 7 يوم آخر 30 يوم آخر 90 يوم آخر 365 يوم هذا الشهر (ديسمبر 2026) الشهر الماضي (نوفمبر 2026) هذه السنة (2026) فترة أختارها من إلى تطبيق يُست",
+    "dataSsTheme": "dark",
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/rtl-style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "01cfb535b221138daae4162c6644d1ea"
+  }
+}

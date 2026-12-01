@@ -184,8 +184,23 @@ def main() -> int:
 
     for uri in shared:
         kb, ka = union_keys(b[uri]), union_keys(a[uri])
-        nb = sum(kb.values())
-        na = sum(ka.values())
+
+        # THE PER-SURFACE TOTAL IS A PER-COMBINATION COUNT, NOT THE UNION OF KEYS.
+        #
+        # The union exists so a control present in only SOME combinations still counts for the
+        # loss analysis -- an RTL-only control must not read as absent. As a TOTAL it is wrong, and
+        # measurably so: a control's key carries its accessible NAME, so the same button appears
+        # once under "Move" and once under "نقل", and a run covering four combinations reported
+        # /dashboard at 93 controls where every single cell measured 51. The before run covers one
+        # combination (the 2026-11-02 tree has no server-side dark theme and did not derive its
+        # direction from the user's language, so its ar and dark cells all failed their premises),
+        # so the union would have compared 53 against a doubled 93.
+        #
+        # `controls.page.all` is a count of NODES on one render, which is language-independent, and
+        # the maximum across combinations is the right reading of "how many controls does this
+        # surface have".
+        nb = max((c['controls']['page']['all'] for c in b[uri].values()), default=0)
+        na = max((c['controls']['page']['all'] for c in a[uri].values()), default=0)
 
         # Level 1, the raw measurement: reported, never gated. See the module note above.
         for key, n in kb.items():

@@ -1,0 +1,29 @@
+{
+  "capture": "product_create__light-ar.png",
+  "capturedAt": "2026-12-01T01:47:37.000Z",
+  "claimed": {
+    "surface": "/product/create",
+    "theme": "light",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/product/create",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - المنتج",
+    "h1": "المنتج",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 2230,
+    "contentInnerTextLen": 940,
+    "contentHead": "المعلومات الرئيسية الاسم* فئة* حدد الفئة العلامات* handmade damascus cotton خيارات متقدمة السعر* سعر البيع السعر المخفّض الذي يدفعه العملاء. يجب أن يكون أقل من ",
+    "dataSsTheme": null,
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-rtl.css",
+    "debugbarRoots": 0,
+    "contentSha256": "eeae6ee8dd96585ec89aa3f4b7fa7c29"
+  }
+}

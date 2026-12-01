@@ -1,0 +1,29 @@
+{
+  "capture": "stock_reports__light-en.png",
+  "capturedAt": "2026-12-01T01:45:09.582Z",
+  "claimed": {
+    "surface": "/stock-reports",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/stock-reports",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Stock Reports",
+    "h1": "Stock Reports",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 1232,
+    "contentInnerTextLen": 585,
+    "contentHead": "Low In Stock Out Of Stock Most Stocked Most Stocked Products 10 25 50 100 Entries Per Page Product Name Category Stock Status Stock Quntity Action Linen Tea Tow",
+    "dataSsTheme": null,
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style.css",
+    "debugbarRoots": 0,
+    "contentSha256": "13ae1b9cec3205981e512fc210b8cb75"
+  }
+}

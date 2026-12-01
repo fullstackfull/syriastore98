@@ -1,0 +1,30 @@
+{
+  "capture": "stock-most-rows__ar_rtl_light.png",
+  "capturedAt": "2026-12-01T02:49:04.253Z",
+  "claimed": {
+    "surface": "stock-most-rows",
+    "route": "/stock-reports",
+    "container": "#most-stocked-table",
+    "theme": "light",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/stock-reports",
+    "search": "",
+    "title": "Ecommercego saas - تقارير المخزون",
+    "status": 200,
+    "landmarkSelector": "#most-stocked-table",
+    "landmarkFound": true,
+    "contentTextLen": 696,
+    "contentInnerTextLen": 491,
+    "contentHead": "اسم المنتج فئة حالة المخزون كمية المخزون الإجراءات Linen Tea Towel Set Textiles في المخزون 120 Woven Panel No. 04 Homeware في المخزون 16 Wov",
+    "visibleControls": 10,
+    "dataSsTheme": null,
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(249, 250, 251)",
+    "debugbarRoots": 0,
+    "contentSha256": "a075bd7377eff314bb236db5747b05a1"
+  }
+}

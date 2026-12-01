@@ -1,0 +1,29 @@
+{
+  "capture": "profile__dark-ar.png",
+  "capturedAt": "2026-12-01T01:48:56.266Z",
+  "claimed": {
+    "surface": "/profile",
+    "theme": "dark",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/profile",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - ملف تعريف",
+    "h1": "ملف تعريف",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 190,
+    "contentInnerTextLen": 190,
+    "contentHead": "معلومات شخصية تغيير كلمة المرور معلومات شخصية الصورة اختر ملف هنا الاسم البريد الإلكتروني رقم الهاتف المحمول تغيير كلمة المرور كلمة المرور الحالية كلمة مرور جدي",
+    "dataSsTheme": "dark",
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/rtl-style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "c58afeac80292b4bdd813a16faf140ae"
+  }
+}

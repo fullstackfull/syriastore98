@@ -1,0 +1,30 @@
+{
+  "capture": "finance-withdrawal-actions__ar_rtl_dark.png",
+  "capturedAt": "2026-12-01T02:51:02.330Z",
+  "claimed": {
+    "surface": "finance-withdrawal-actions",
+    "route": "/finance/withdrawals",
+    "container": "table tbody tr:first-child",
+    "theme": "dark",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/finance/withdrawals",
+    "search": "",
+    "title": "Ecommercego saas - طلبات السحب",
+    "status": 200,
+    "landmarkSelector": "table tbody tr:first-child",
+    "landmarkFound": true,
+    "contentTextLen": 4103,
+    "contentInnerTextLen": 102,
+    "contentHead": "#3 Store #1 250.00 Bank Probe account ملاحظة المتجر: P25PROBE 2026-11-30 21:09 معلق الموافقة رفض",
+    "visibleControls": 2,
+    "dataSsTheme": "dark",
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(34, 36, 44)",
+    "debugbarRoots": 0,
+    "contentSha256": "0797fbb9b1856f72f2b2676f2de17f1d"
+  }
+}

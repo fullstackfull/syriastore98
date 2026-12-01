@@ -1,0 +1,411 @@
+surface                                      before    after   vis-b   vis-a   lost  added
+/Brand-order-sale-reports                        12       12      11      11      0      0
+/Status-reports                                   2        6       2       6      0      4
+/blog                                            11       12      11      11      0      1
+/blog-category                                   11       12      11      11      0      1
+/category                                        25       26      25      25      0      1
+/category-order-sale-reports                     12       12      11      11      0      0
+/contacts                                        11       12      11      11      0      1
+/coupon                                          10       23      10      21      0     10
+/customer                                        35       37      35      35      1      3
+/customer-grid                                   17       15      17      14      2      2
+/customer/create                                 11       11      10      11      0      0
+/dashboard                                       53       51      43      40      3      2
+/deliveryboy-list                                12       13      12      12      0      1
+/finance                                         67       84      13      14      0      3
+/finance/unreconciled-captures                    3        3       3       3      0      0
+/finance/withdrawals                             21       21       9       9      0      0
+/menus                                           11       12      11      11      0      1
+/merchant-notifications                           2        2       1       1      0      0
+/newsletter                                      11       18      11      16      0      7
+/order                                           92       94      91      91      0      1
+/order-country-reports                            4        8       4       8      0      4
+/order-grid                                      90       82      90      81      1      8
+/order-kanban                                   196      176     196     175      3      2
+/order-reports                                    9        9       9       9      0      0
+/order-reports-data                               9        9       9       9      0      0
+/order/create                                    27       27      24      24      1      1
+/pages                                           11       12      11      11      0      1
+/product                                         63       65      62      62      0      1
+/product-attributes                              21       22      21      21      0      1
+/product-brand                                   27       28      27      27      0      1
+/product-label                                   24       25      24      24      0      1
+/product-order-sale-reports                      12       12      11      11      0      0
+/product/create                                 651      651      64      64      0      0
+/profile                                         12       12      11      11      0      0
+/reports                                          8        8       8       8      0      0
+/roles                                           29       30      27      27      0      1
+/setting                                         28       28      26      26      0      0
+/shipping                                        11       12      11      11      0      1
+/shipping-zone                                   11       12      11      11      0      1
+/stock-report                                    31       44      16      16      0      0
+/stock-reports                                   31       44       8      21      0      0
+/stores/create                                    8        8       5       5      0      0
+/support_ticket                                  11       12      11      11      0      1
+/taxes                                           16       17      16      16      0      1
+/user-list                                       11       30      11      29      0      6
+/users                                           22       22      10      10      1      1
+
+================ RESULT ================
+surfaces on both sides     46
+surfaces only in before    0
+surfaces only in after     15  /analytics /app-setting /customer-segments /deliveryboy /finance-reports /merchant-announcements /merchant-help /product-list /recovery-queue /support-access /theme-customize /top-all-reports /verification /warehouses /warehouses/stock
+controls before (total)    1802
+controls after  (total)    1881
+surfaces that lost one     7   (CAPABILITY level -- the gate)
+exact-key losses           282 on 38 surfaces   (reported, not gated: a per-render encrypted id and a renamed control both land here)
+name-only moves            39 on 14 surfaces   (same tag and target, different name)
+present but never painted  0
+
+  CAPABILITY LOST on /customer:
+      1 -> 0   /customer
+
+  CAPABILITY LOST on /customer-grid:
+      1 -> 0   /customer-grid
+      3 -> 0   /customer/<id>
+
+  CAPABILITY LOST on /dashboard:
+      12 -> 10   /order
+      7 -> 6   /product
+      1 -> 0   /storage/uploads/profile/avatar.png
+
+  CAPABILITY LOST on /order-grid:
+      17 -> 1   a
+
+  CAPABILITY LOST on /order-kanban:
+      62 -> 56   <opaque>
+      62 -> 0   field:order_status
+      62 -> 54   submit
+
+  CAPABILITY LOST on /order/create:
+      1 -> 0   text
+
+  CAPABILITY LOST on /users:
+      3 -> 0   /storage/uploads/profile/avatar.png
+
+================ EXACT-KEY differences ================
+  /Brand-order-sale-reports          1 -> 0   a|Export|toggle:tooltip
+  /blog                              1 -> 0   a|icon:ti ti-chevron-left|a
+  /blog                              1 -> 0   a|icon:ti ti-chevron-right|a
+  /blog                              1 -> 0   input:checkbox||field:select-all
+  /blog-category                     1 -> 0   a|icon:ti ti-chevron-left|a
+  /blog-category                     1 -> 0   a|icon:ti ti-chevron-right|a
+  /blog-category                     1 -> 0   input:checkbox||field:select-all
+  /category                          1 -> 0   a|icon:ti ti-chevron-left|a
+  /category                          1 -> 0   a|icon:ti ti-chevron-right|a
+  /category                          4 -> 0   input:checkbox||checkbox
+  /category                          1 -> 0   input:checkbox||field:select-all
+  /category-order-sale-reports       1 -> 0   a|Export|toggle:tooltip
+  /contacts                          1 -> 0   a|icon:ti ti-chevron-left|a
+  /contacts                          1 -> 0   a|icon:ti ti-chevron-right|a
+  /contacts                          1 -> 0   input:checkbox||field:select-all
+  /coupon                            1 -> 0   input:checkbox||field:select-all
+  /customer                          1 -> 0   a|Reset|/customer
+  /customer                          1 -> 0   a|icon:ti ti-chevron-left|a
+  /customer                          1 -> 0   a|icon:ti ti-chevron-right|a
+  /customer                          3 -> 0   input:checkbox||checkbox
+  /customer                          1 -> 0   input:checkbox||field:select-all
+  /customer                          1 -> 0   select|Select Customer FieldsNameEmailLast activeAOVNo. of OrdersTo|field:field_name
+  /customer-grid                     1 -> 0   a|0|/customer/2
+  /customer-grid                     1 -> 0   a|0|/customer/3
+  /customer-grid                     1 -> 0   a|55|/customer/1
+  /customer-grid                     1 -> 0   a|Reset|/customer-grid
+  /customer-grid                     1 -> 0   a|Show|/customer-timeline/1
+  /customer-grid                     1 -> 0   a|Show|/customer-timeline/2
+  /customer-grid                     1 -> 0   a|Show|/customer-timeline/3
+  /customer-grid                     1 -> 0   select|Select Customer FieldsNameEmailLast activeAOVNo. of OrdersTo|field:field_name
+  /customer/create                   1 -> 0   input:submit|Create Customer|submit
+  /dashboard                         1 -> 0   a|Order Return (0)|/order
+  /dashboard                         1 -> 0   a|Picked Up (0)|/order
+  /dashboard                         1 -> 0   a|icon:ti ti-share|field:socialShareButton
+  /dashboard                         2 -> 0   a|images|/product
+  /dashboard                         1 -> 0   a|user-image|/storage/uploads/profile/avatar.png
+  /dashboard                         1 -> 0   a||/product
+  /deliveryboy-list                  1 -> 0   a|icon:ti ti-chevron-left|a
+  /deliveryboy-list                  1 -> 0   a|icon:ti ti-chevron-right|a
+  /deliveryboy-list                  1 -> 0   input:checkbox||field:select-all
+  /finance                           1 -> 0   a|Go to page 2|/finance
+  /finance                           1 -> 0   a|Go to page 3|/finance
+  /finance                           1 -> 0   a|Go to page 4|/finance
+  /finance                           1 -> 0   a|Go to page 5|/finance
+  /finance                           2 -> 1   a|pagination.next|/finance
+  /finance                           3 -> 0   button||button
+  /finance                           15 -> 0   select|Not Received Received|field:payment_status
+  /finance/withdrawals               3 -> 0   button||button
+  /menus                             1 -> 0   a|icon:ti ti-chevron-left|a
+  /menus                             1 -> 0   a|icon:ti ti-chevron-right|a
+  /menus                             1 -> 0   input:checkbox||field:select-all
+  /newsletter                        1 -> 0   a|icon:ti ti-chevron-left|a
+  /newsletter                        1 -> 0   a|icon:ti ti-chevron-right|a
+  /newsletter                        1 -> 0   input:checkbox||field:select-all
+  /order                             1 -> 0   a|Edit order P25PROBE-46|/order-view/eyJpdiI6IlgwVi9zcW05bHAyZWJ6WnpRZjBoM0E9PSIsInZhbHVlIjoiVTd2TUZ
+  /order                             1 -> 0   a|Edit order P25PROBE-47|/order-view/eyJpdiI6ImVTRmFvWkUvNmJaQ2hUWkhaZzlLMEE9PSIsInZhbHVlIjoiNW5jSUl
+  /order                             1 -> 0   a|Edit order P25PROBE-48|/order-view/eyJpdiI6IndMVmx2WUpQbUhlWFZKSGY2d29MY3c9PSIsInZhbHVlIjoiUXJrNVU
+  /order                             1 -> 0   a|Edit order P25PROBE-49|/order-view/eyJpdiI6Im0rcWY3cHF2MXN3NVhRL05QSUpkaVE9PSIsInZhbHVlIjoid25NNkV
+  /order                             1 -> 0   a|Edit order P25PROBE-50|/order-view/eyJpdiI6IkpGelRTK2hMRGtNQmY3cEt2TkpVSkE9PSIsInZhbHVlIjoiWXhQdHl
+  /order                             1 -> 0   a|Edit order P25PROBE-51|/order-view/eyJpdiI6IjI5ZWxSM3lRVmhOSys5dno0Nzd6N2c9PSIsInZhbHVlIjoiWFdQbkp
+  /order                             1 -> 0   a|Edit order P25PROBE-52|/order-view/eyJpdiI6InFvZGF3eW5rc1M0ZEp0MTZWWGlhNGc9PSIsInZhbHVlIjoiNWJZQVA
+  /order                             1 -> 0   a|Edit order P25PROBE-53|/order-view/eyJpdiI6ImFrNFNlbDF6ajYrRkVNV3BXUUdDb2c9PSIsInZhbHVlIjoiSGpDMGt
+  /order                             1 -> 0   a|Edit order P25PROBE-54|/order-view/eyJpdiI6Ikt2WFJhalVHZHhSNWhrbXVqNHdzNnc9PSIsInZhbHVlIjoiNTZ5Rys
+  /order                             1 -> 0   a|Edit order P25PROBE-55|/order-view/eyJpdiI6InhqMTBCZGI1UXlVeklWL3oyQmE1NVE9PSIsInZhbHVlIjoiak9LbVl
+  /order                             1 -> 0   a|Invoice ID|/order-view/eyJpdiI6Ii9Wc1pEYmxpT3RhMkRDenhSeHFPYUE9PSIsInZhbHVlIjoiTVlEQnJRWTR0b0pnbU9
+  /order                             1 -> 0   a|Invoice ID|/order-view/eyJpdiI6IjVweU1UUHhFdDRaclRuSWtVK3RFdGc9PSIsInZhbHVlIjoiYUZrVFFtajBJbXJqcWU
+  /order                             1 -> 0   a|Invoice ID|/order-view/eyJpdiI6IjlMY2RBOElSazE2ajlZNDJvb1JUQUE9PSIsInZhbHVlIjoidjJKZlJGTG94RWdYWTh
+  /order                             1 -> 0   a|Invoice ID|/order-view/eyJpdiI6IkFxVVJwcFNFSTFkMEZlZ1M5anBkdHc9PSIsInZhbHVlIjoicWJaRmNvKzVYTDBVVzl
+  /order                             1 -> 0   a|Invoice ID|/order-view/eyJpdiI6IkRKMVBTVkZRK3hqZmlaSytzNnA0cXc9PSIsInZhbHVlIjoidXZqbWhZbFAzTXdlWjN
+  /order                             1 -> 0   a|Invoice ID|/order-view/eyJpdiI6IkZJeUNGUHRCUWxxSDZ1OGZwa25nVlE9PSIsInZhbHVlIjoiM3VLZm5oTnNWa2FWVW5
+  /order                             1 -> 0   a|Invoice ID|/order-view/eyJpdiI6Ill3VnlQWnFSMkc3UGtsMi9wekU1TVE9PSIsInZhbHVlIjoibXVlWUl0c2FnSCt0d2Z
+  /order                             1 -> 0   a|Invoice ID|/order-view/eyJpdiI6ImFURXRJM3U0b0tnMzRNWXlscFJxMGc9PSIsInZhbHVlIjoiZlR1NDluM2tFYk1QYkl
+  /order                             1 -> 0   a|Invoice ID|/order-view/eyJpdiI6ImFpWUo0cjRmYkhndzNvMTBWMEY2UEE9PSIsInZhbHVlIjoiK2w4RWgyMWk5QkRVc0R
+  /order                             1 -> 0   a|Invoice ID|/order-view/eyJpdiI6InQ0SGsrUE93dktGM0gxV2RxVmY4dUE9PSIsInZhbHVlIjoic0VrNVFDOThUb0tPazN
+  /order                             1 -> 0   a|Show order P25PROBE-46|popup:/orders/order_view/eyJpdiI6Ik1WQkhqcDlUQWFUR0pPdFpKUHlXR1E9PSIsInZhbH
+  /order                             1 -> 0   a|Show order P25PROBE-47|popup:/orders/order_view/eyJpdiI6InE2cUZtZktxRDRmUVFaZVZycmZQUnc9PSIsInZhbH
+  /order                             1 -> 0   a|Show order P25PROBE-48|popup:/orders/order_view/eyJpdiI6ImNpazlwWXpDdWUrazU4R0pGejlubFE9PSIsInZhbH
+  /order                             1 -> 0   a|Show order P25PROBE-49|popup:/orders/order_view/eyJpdiI6IlRNQjA1eEhJMmpGK0RkV0NwWExZaUE9PSIsInZhbH
+  /order                             1 -> 0   a|Show order P25PROBE-50|popup:/orders/order_view/eyJpdiI6IlplUWRiRFhGa0sySTA4SnRkcjdBOXc9PSIsInZhbH
+  /order                             1 -> 0   a|Show order P25PROBE-51|popup:/orders/order_view/eyJpdiI6InFmT1dXZ0FNMFFtalBQSGJCMmpqY1E9PSIsInZhbH
+  /order                             1 -> 0   a|Show order P25PROBE-52|popup:/orders/order_view/eyJpdiI6IktpQjFsaFg4RFVBeE9RdWFSYlVRaGc9PSIsInZhbH
+  /order                             1 -> 0   a|Show order P25PROBE-53|popup:/orders/order_view/eyJpdiI6IlhDSDE5UzNWMUQ0VUFxcFRWN1JKWVE9PSIsInZhbH
+  /order                             1 -> 0   a|Show order P25PROBE-54|popup:/orders/order_view/eyJpdiI6IjFsR3ZaZU9XQy84ZFRHZTlaTUxGWXc9PSIsInZhbH
+  /order                             1 -> 0   a|Show order P25PROBE-55|popup:/orders/order_view/eyJpdiI6ImlHdjRpNzBZTzlGLzRrdFJIMzcrZWc9PSIsInZhbH
+  /order                             1 -> 0   a|icon:ti ti-chevron-left|a
+  /order                             1 -> 0   a|icon:ti ti-chevron-right|a
+  /order                             10 -> 0   input:checkbox||checkbox
+  /order                             1 -> 0   input:checkbox||field:select-all
+  /order-grid                        1 -> 0   a|Edit|/order-view/eyJpdiI6IjNQbkZjM2dna3BXMkNxUzBGMis3aVE9PSIsInZhbHVlIjoidVowNFB3UnViUjFHUTdYTmVsL
+  /order-grid                        1 -> 0   a|Edit|/order-view/eyJpdiI6IjRxay9oTlVvQWYzMndYbHlPZ3hnSXc9PSIsInZhbHVlIjoiL0h3d0pmNXlBZzkvelJieVhrO
+  /order-grid                        1 -> 0   a|Edit|/order-view/eyJpdiI6IjZJOWd1OElYUjZraEYzNnIxRlBvM1E9PSIsInZhbHVlIjoib05SSE5FZXZlcXF1cVBjOEtze
+  /order-grid                        1 -> 0   a|Edit|/order-view/eyJpdiI6IjdCYk1oNWR3NEIyenlMeTMwY3JOSGc9PSIsInZhbHVlIjoiMzBjTnRwVU01Qys0eThBYzdCY
+  /order-grid                        1 -> 0   a|Edit|/order-view/eyJpdiI6Ijh3S21wZTFMc1dha3FsVzA1am9mNVE9PSIsInZhbHVlIjoiSUU2TE4rMHhHZi9PdEliZXJHY
+  /order-grid                        1 -> 0   a|Edit|/order-view/eyJpdiI6Ikh2Z3Jva1hEMlpmYXhTano0ZWJUcnc9PSIsInZhbHVlIjoidjc0UEFldzc2VXhOQTJNUFR3a
+  /order-grid                        1 -> 0   a|Edit|/order-view/eyJpdiI6IlZhd0JFWlhLbEhzN0xvQlR5b0tGQkE9PSIsInZhbHVlIjoiZFNSeW5ad1lmTGt6NnlFYytBa
+  /order-grid                        1 -> 0   a|Edit|/order-view/eyJpdiI6ImgyYkNmNDhYbDhoS25kREEzWTV0NWc9PSIsInZhbHVlIjoiMHhXK3U2UXlpWCtXOE5icDQ2N
+  /order-grid                        1 -> 0   a|Edit|/order-view/eyJpdiI6InFYYWs2QW1HOW81Q3l0ZU1xWVJwTEE9PSIsInZhbHVlIjoicFowQ1FrTGNZbXZ6SlAwcGVCS
+  /order-grid                        1 -> 0   a|Edit|/order-view/eyJpdiI6InNqaEVId0ttWlJRK1dFQW9TUkRuYUE9PSIsInZhbHVlIjoiWm1nY2IzRlh2aklxQWFGUWE1V
+  /order-grid                        1 -> 0   a|Edit|/order-view/eyJpdiI6InNxSUtNZFNjWHI3ZXRKbUZ0ZFg0YWc9PSIsInZhbHVlIjoiMG1XOE1xMFV6eHhOUTY2R3ZZb
+  /order-grid                        1 -> 0   a|Edit|/order-view/eyJpdiI6InRmTVllaGsyRWp6SjJGZVByaU11SGc9PSIsInZhbHVlIjoiZzFXaUxaTkx6N2R2UEptZjZNe
+  /order-grid                        1 -> 0   a|Edit|/order-view/eyJpdiI6InVLYTdrdTNia2dITTVMU1NMR1hMK3c9PSIsInZhbHVlIjoieXczaFRudU9Fa2FSOVhwZ0c1Q
+  /order-grid                        1 -> 0   a|Edit|/order-view/eyJpdiI6InlkSGdsWDFZRVlzNmE1S210eEhoK0E9PSIsInZhbHVlIjoiMHNNeXJ4U25LS0w4UTUrWTc3Z
+  /order-grid                        1 -> 0   a|Edit|/order-view/eyJpdiI6InlnUTNBcFhEVlZUQUE1NEpWTDYwQWc9PSIsInZhbHVlIjoiSktjTHRlbktseUZpUHFmWk00L
+  /order-grid                        1 -> 0   a|Edit|/order-view/eyJpdiI6InpxWXg0Sm5vVjJ3c3JLSW9aSlRRWkE9PSIsInZhbHVlIjoiL3djVDlDOXBCZS9ENU9DKzVoa
+  /order-grid                        1 -> 0   a|Invoice ID|/order-view/eyJpdiI6IjdIU0xhRmNLQkV6cGVkR3Ava0tmcWc9PSIsInZhbHVlIjoiblhtcVRHWWJ6UVloeVp
+  /order-grid                        1 -> 0   a|Invoice ID|/order-view/eyJpdiI6IjlMbTZxNVYwYW5yVEpEY2hGcURpbVE9PSIsInZhbHVlIjoiOE1OMHA4bk5Va0hIcDQ
+  /order-grid                        1 -> 0   a|Invoice ID|/order-view/eyJpdiI6Ik12STJxSVdTOS9KUzgrRFNDSXVKdVE9PSIsInZhbHVlIjoiQ2FpYXNOdklmQm1NQzZ
+  /order-grid                        1 -> 0   a|Invoice ID|/order-view/eyJpdiI6IkE0bWNRcFdvS0RzUVZMREErcmVmZ0E9PSIsInZhbHVlIjoiVjlrU2djb3FvTlVpTVN
+  /order-grid                        1 -> 0   a|Invoice ID|/order-view/eyJpdiI6IkJudVRvcjdESnUwbHBiUjFoOWJMekE9PSIsInZhbHVlIjoiRUxDYUM4S0wxbUhoaWk
+  /order-grid                        1 -> 0   a|Invoice ID|/order-view/eyJpdiI6IkNhY2hlWlpUUDREalI2U05XUnpudGc9PSIsInZhbHVlIjoiS0pWeVhyVkdpbHlaaGZ
+  /order-grid                        1 -> 0   a|Invoice ID|/order-view/eyJpdiI6IkVwWE82aFBiNllUY3RrSjNWd3o3cWc9PSIsInZhbHVlIjoiWEJrRjNhdW90TnU2WS8
+  /order-grid                        1 -> 0   a|Invoice ID|/order-view/eyJpdiI6IkdvdDhVc05obFNOZlpJOW1hcGhyYXc9PSIsInZhbHVlIjoiR0FpcHROMm4wTE1mMWJ
+  /order-grid                        1 -> 0   a|Invoice ID|/order-view/eyJpdiI6IkoyRWN1QzlWYmtTYVZucWpJMGF5VWc9PSIsInZhbHVlIjoiNkdOK2FsQTg5RFZDUHV
+  /order-grid                        1 -> 0   a|Invoice ID|/order-view/eyJpdiI6IlAwUjF6Z2s2S2hyLzJYTDI1RnpzOUE9PSIsInZhbHVlIjoiVkg2N2wvcjY1SUFhayt
+  /order-grid                        1 -> 0   a|Invoice ID|/order-view/eyJpdiI6IlV5S0xGYW9mRFpJVWdsMW9mTmh0OWc9PSIsInZhbHVlIjoicDV5Q05rOVZSQU5vZUV
+  /order-grid                        1 -> 0   a|Invoice ID|/order-view/eyJpdiI6IldENy9xaDk3RU9RZ0dFNnRXcUlnTVE9PSIsInZhbHVlIjoiWU9GZzcyNVpTRnlsc2J
+  /order-grid                        1 -> 0   a|Invoice ID|/order-view/eyJpdiI6Im9kU21JbVBjSzJCUXpYWFBaNDA5VlE9PSIsInZhbHVlIjoidjg4ZXFIU2lzam5GSWN
+  /order-grid                        1 -> 0   a|Invoice ID|/order-view/eyJpdiI6ImhBTWpRVmdoTDRJQmRrMHA5OXdrZVE9PSIsInZhbHVlIjoidHlPU2V3d013ZjM3OS8
+  /order-grid                        1 -> 0   a|Invoice ID|/order-view/eyJpdiI6InYxQ2RtOU9PSklxdnl2REM0MnRBMVE9PSIsInZhbHVlIjoiTUROUkNJeHU2OWk3dHg
+  /order-grid                        1 -> 0   a|Invoice ID|/order-view/eyJpdiI6IndBbGFnY24zTzZ3SDBFbzA5QUxtVFE9PSIsInZhbHVlIjoiengycWJRU1lKYVpwL00
+  /order-grid                        16 -> 0   a|Pending|a
+  /order-grid                        1 -> 0   a|Show|popup:/orders/order_view/eyJpdiI6IjJnT1djcHJhUXZSN1Bqd2YvMVV0VVE9PSIsInZhbHVlIjoiSkZmOFVCNFJZ
+  /order-grid                        1 -> 0   a|Show|popup:/orders/order_view/eyJpdiI6IjVqQk5EeXhIUUUrWFUxRGtqdThFbkE9PSIsInZhbHVlIjoiakZEVzZkWm4w
+  /order-grid                        1 -> 0   a|Show|popup:/orders/order_view/eyJpdiI6Ik5lV3J3SWk4d3VrMGlidkZ6RVliRXc9PSIsInZhbHVlIjoiMjFLQ3QxSWRm
+  /order-grid                        1 -> 0   a|Show|popup:/orders/order_view/eyJpdiI6IkIybXM4U25CMUNkYmhIellDeE5nc1E9PSIsInZhbHVlIjoiRlBWZW1jcmVx
+  /order-grid                        1 -> 0   a|Show|popup:/orders/order_view/eyJpdiI6IkQrbVdrUXNCcXlPQ1kzZDVRL1g5d0E9PSIsInZhbHVlIjoiN3dNc2FKcERD
+  /order-grid                        1 -> 0   a|Show|popup:/orders/order_view/eyJpdiI6IkZXRGdpSHNkd1k0dEtvWndvVmhxWUE9PSIsInZhbHVlIjoiYjBnZU9XZU9C
+  /order-grid                        1 -> 0   a|Show|popup:/orders/order_view/eyJpdiI6IlJValhyeWNVNmNwNVBTbklMeDBzSGc9PSIsInZhbHVlIjoiVnVqVHZKcCtx
+  /order-grid                        1 -> 0   a|Show|popup:/orders/order_view/eyJpdiI6IlRPV1F3K3UyWFBRcGZZK1JFbHQ2V0E9PSIsInZhbHVlIjoiN2ZzNE5vYXd0
+  /order-grid                        1 -> 0   a|Show|popup:/orders/order_view/eyJpdiI6IllBaWlzaWU0WmMva3prdlNORUg0R0E9PSIsInZhbHVlIjoiOEF3SEJEeElk
+  /order-grid                        1 -> 0   a|Show|popup:/orders/order_view/eyJpdiI6Im5XNVFHZEhjZ1RweGVsVTNvajJYd1E9PSIsInZhbHVlIjoiaGdTLzV4Titz
+  /order-grid                        1 -> 0   a|Show|popup:/orders/order_view/eyJpdiI6Im83SzhwMTFEZ3YxR1pzRkh4YUZBYVE9PSIsInZhbHVlIjoiYll1d2R5QUJ4
+  /order-grid                        1 -> 0   a|Show|popup:/orders/order_view/eyJpdiI6Im9lcUlwa0c1V2FxUmJqTnJCd3NtVXc9PSIsInZhbHVlIjoidWYrWmtCVXAz
+  /order-grid                        1 -> 0   a|Show|popup:/orders/order_view/eyJpdiI6ImFoTGtvWm5QTURkbEtIalM5VjgrcWc9PSIsInZhbHVlIjoiMjJ3NWgrelRQ
+  /order-grid                        1 -> 0   a|Show|popup:/orders/order_view/eyJpdiI6ImhxZXkzcm5ldW53NVA0alFkS0JWY0E9PSIsInZhbHVlIjoicDdlcXNZQWd6
+  /order-grid                        1 -> 0   a|Show|popup:/orders/order_view/eyJpdiI6ImttL0R5M1FWKytkUERYMW8yY3pVTkE9PSIsInZhbHVlIjoibmpWTCtMVzVF
+  /order-grid                        1 -> 0   a|Show|popup:/orders/order_view/eyJpdiI6InFuVzhYNk9HNnZPYy9kUHRrWFFOZ0E9PSIsInZhbHVlIjoibEZRb3RDT0NY
+  /order-grid                        1 -> 0   a||a
+  /order-grid                        16 -> 0   button|Delete|toggle:tooltip
+  /order-kanban                      1 -> 0   a|#ORD-2041|/order-view/eyJpdiI6IklQU3R5czZ2ZnRobHFUUm9DOHhpMnc9PSIsInZhbHVlIjoiTDYwUytBV0lzMFVkWFFQ
+  /order-kanban                      1 -> 0   a|#ORD-2042|/order-view/eyJpdiI6IlB3QjRvTXZwcXRibHZjZitSQzZzS0E9PSIsInZhbHVlIjoiaWxWamg5WDcramdRcjFU
+  /order-kanban                      1 -> 0   a|#ORD-2043|/order-view/eyJpdiI6IjlqSDFuTzlpdU01MWU1RXZpWGpYc3c9PSIsInZhbHVlIjoiZHhIMmJ1L3NpMFdnVHJ0
+  /order-kanban                      1 -> 0   a|#ORD-2044|/order-view/eyJpdiI6InV5MkxGMmlkQ3BKYTh6YjA0SGNDYmc9PSIsInZhbHVlIjoiQ2dJS2cyeklKK2hOQ3Vo
+  /order-kanban                      1 -> 0   a|#ORD-2045|/order-view/eyJpdiI6ImllZEJEbWdQdFBkdUwyYktvYUZtR3c9PSIsInZhbHVlIjoiWlVsU0t1WXNlRGFWWHdB
+  /order-kanban                      1 -> 0   a|#ORD-2046|/order-view/eyJpdiI6IkZxUGJLZk1tMXRmcHorK0taVW1jTFE9PSIsInZhbHVlIjoiV1FtTG13bUFrRjRCbzBr
+  /order-kanban                      1 -> 0   a|#ORD-2047|/order-view/eyJpdiI6IlBFcGtRN1psaUx4THRvaysxbkNYdXc9PSIsInZhbHVlIjoiQ3BiUmUzaWJ0ZEpOaVB5
+  /order-kanban                      1 -> 0   a|#P25PROBE-10|/order-view/eyJpdiI6Ims5QUtGZ08rQ2ZJbjlCakorb0gvNUE9PSIsInZhbHVlIjoiTHZUT0x1czJYWWNtc
+  /order-kanban                      1 -> 0   a|#P25PROBE-11|/order-view/eyJpdiI6Ik83Ukx6UHk3R0p2b3I1S1ZxVC8rdlE9PSIsInZhbHVlIjoiSW4vT1liN3FHcDB6W
+  /order-kanban                      1 -> 0   a|#P25PROBE-12|/order-view/eyJpdiI6ImlLc3NZZkxtOUxOeTVmRjdldERuUmc9PSIsInZhbHVlIjoiRy8zbEdyT1pSV0U4U
+  /order-kanban                      1 -> 0   a|#P25PROBE-13|/order-view/eyJpdiI6IklvRm9lVmh3ajBFc2wraVlWL2pwK1E9PSIsInZhbHVlIjoiSFlkcklldm5SV21vN
+  /order-kanban                      1 -> 0   a|#P25PROBE-14|/order-view/eyJpdiI6ImxKVG5wNXhIQ3cwR2NzVHBrZ1B1b2c9PSIsInZhbHVlIjoiYlk4Ry8yT1F2QWRPR
+  /order-kanban                      1 -> 0   a|#P25PROBE-15|/order-view/eyJpdiI6IllWSE0vVkdRTWZpdXdxTE9DZ0ZiNHc9PSIsInZhbHVlIjoiam5EZElXRGxhbzR5S
+  /order-kanban                      1 -> 0   a|#P25PROBE-16|/order-view/eyJpdiI6IklyNy9vdmQ1WHVZY3FpNkVxVUlFL2c9PSIsInZhbHVlIjoiMWlnTWZpUGlFekU5b
+  /order-kanban                      1 -> 0   a|#P25PROBE-17|/order-view/eyJpdiI6ImoycVBBNGxNK3FOdGJzNElDS0J5cVE9PSIsInZhbHVlIjoiZXFEdVhXRStuRWFHS
+  /order-kanban                      1 -> 0   a|#P25PROBE-18|/order-view/eyJpdiI6IjU4SHZYVXp1T1UyUjZLNGJFMHZRM3c9PSIsInZhbHVlIjoiRE1CUjRZOXhNNUYwY
+  /order-kanban                      1 -> 0   a|#P25PROBE-19|/order-view/eyJpdiI6Im4vQzlZQWFWQ3NVR2tHYmxSV3hJelE9PSIsInZhbHVlIjoiaGpYZEdFY1h2RmdKU
+  /order-kanban                      1 -> 0   a|#P25PROBE-1|/order-view/eyJpdiI6IlJWTEpOanR3ZnZpbC9TYkppalBzMnc9PSIsInZhbHVlIjoiVFVKak10dmxLNVBsen
+  /order-kanban                      1 -> 0   a|#P25PROBE-20|/order-view/eyJpdiI6IjNEZE9RdjZldjlFaVFYaFAxbFFaNUE9PSIsInZhbHVlIjoiUjdMLzJ4ZlY2TUFjU
+  /order-kanban                      1 -> 0   a|#P25PROBE-21|/order-view/eyJpdiI6Ii9vbjRwVDFod05wK0tuMnNUTENsb3c9PSIsInZhbHVlIjoiTmFnNFFVSnhnQ0tlN
+  /order-kanban                      1 -> 0   a|#P25PROBE-22|/order-view/eyJpdiI6ImQrTFhRNnU4TGgycXh5SDVEcFlDWmc9PSIsInZhbHVlIjoiT3FvbVNFSWx3cVFhN
+  /order-kanban                      1 -> 0   a|#P25PROBE-23|/order-view/eyJpdiI6IlVNajZXRnlDa0svNXRYaUw5QlVXZEE9PSIsInZhbHVlIjoiMXNuQWRiMzFMZE5GN
+  /order-kanban                      1 -> 0   a|#P25PROBE-24|/order-view/eyJpdiI6IlhWZVpBN3ljSjlzSUNVRFhJOFRjS2c9PSIsInZhbHVlIjoiNTMvTlpjWldOazc4e
+  /order-kanban                      1 -> 0   a|#P25PROBE-25|/order-view/eyJpdiI6InZMTlB5S3dqQlhRNXJuUlBvb05LQmc9PSIsInZhbHVlIjoiSkJOa0xxRDNUK3IvQ
+  /order-kanban                      1 -> 0   a|#P25PROBE-26|/order-view/eyJpdiI6InhrNlVyazB3UnJROUNYbTB5VFM4VWc9PSIsInZhbHVlIjoiSFVZT0Zla05GeVZPK
+  /order-kanban                      1 -> 0   a|#P25PROBE-27|/order-view/eyJpdiI6InRKR1hEa3ppSkpLelM4bjdwOCs3eHc9PSIsInZhbHVlIjoiakxUTkNkcHB6c0ZRN
+  /order-kanban                      1 -> 0   a|#P25PROBE-28|/order-view/eyJpdiI6IjJhbkpSVjV5eDBycjBTSUdoSlVYS2c9PSIsInZhbHVlIjoiMytZVWV6eHk3c055N
+  /order-kanban                      1 -> 0   a|#P25PROBE-29|/order-view/eyJpdiI6InloWW1hazZjUFd1TWE2cFoyWXBicnc9PSIsInZhbHVlIjoidkZlOW0ra1lWSTRYY
+  /order-kanban                      1 -> 0   a|#P25PROBE-2|/order-view/eyJpdiI6IkQvN2dRSjY4U2g5WVRad1o1dVcrM0E9PSIsInZhbHVlIjoiU01zWk5NeXJubFZ1WX
+  /order-kanban                      1 -> 0   a|#P25PROBE-30|/order-view/eyJpdiI6ImFxd016U0xZUktLZ2VLQitkYjRKaUE9PSIsInZhbHVlIjoidmJqV2xqd09GVEMwT
+  /order-kanban                      1 -> 0   a|#P25PROBE-31|/order-view/eyJpdiI6InJ5dUNzTkdwM0c3d3NMdzlZbk5lRnc9PSIsInZhbHVlIjoibzRPNllsL0dXdExPQ
+  /order-kanban                      1 -> 0   a|#P25PROBE-32|/order-view/eyJpdiI6ImF2bkJncW1SVkd0cnBaUitKQ0NwTWc9PSIsInZhbHVlIjoiK09vdUE3T0wySEVaL
+  /order-kanban                      1 -> 0   a|#P25PROBE-33|/order-view/eyJpdiI6InpjeE5KUnZUOXBJUS9sVVd6Szd2bEE9PSIsInZhbHVlIjoiQzVUSHRrOWNsbi9rO
+  /order-kanban                      1 -> 0   a|#P25PROBE-34|/order-view/eyJpdiI6IklrbFdXUy9hdE5PNHladkhtUHhGSGc9PSIsInZhbHVlIjoiV1ZaZGxTdTkyU085V
+  /order-kanban                      1 -> 0   a|#P25PROBE-35|/order-view/eyJpdiI6IlZOKzMyOE5ld25MODBzaUdVM1dZcEE9PSIsInZhbHVlIjoiSWpvb0dQYlFKOWM3Z
+  /order-kanban                      1 -> 0   a|#P25PROBE-36|/order-view/eyJpdiI6IktpdFpEVTZyTVpGNG85Nm9MWXdaeFE9PSIsInZhbHVlIjoiQ1pET0FVa1k2TzA1Q
+  /order-kanban                      1 -> 0   a|#P25PROBE-37|/order-view/eyJpdiI6Ilg0YWo2cFYzSEd4aE4zd04zdDgyQVE9PSIsInZhbHVlIjoiRkk0ZjVYZTlKWklwO
+  /order-kanban                      1 -> 0   a|#P25PROBE-38|/order-view/eyJpdiI6IkRGdEdpTm1FVXlWWmlUSkJuNmh4NkE9PSIsInZhbHVlIjoiR2Z0RVFzbXphUmovQ
+  /order-kanban                      1 -> 0   a|#P25PROBE-39|/order-view/eyJpdiI6InJyWWRiQ0NYMGVxMjBWQ05UeXptMmc9PSIsInZhbHVlIjoidXNtOHZ6MG9EYmFnb
+  /order-kanban                      1 -> 0   a|#P25PROBE-3|/order-view/eyJpdiI6IlZ4NVljSGdtZUR4emZaZjM1YURUb2c9PSIsInZhbHVlIjoiNE0zTTFWU0RwdExoME
+  /order-kanban                      1 -> 0   a|#P25PROBE-40|/order-view/eyJpdiI6IkRpZTM0c05LZEdNY0lVMVpRQUlYd3c9PSIsInZhbHVlIjoicGErdE83RVQ3RTJsV
+  /order-kanban                      1 -> 0   a|#P25PROBE-41|/order-view/eyJpdiI6Ikc1aU1oM0VLQzAvR25aQW80d2lkWEE9PSIsInZhbHVlIjoiM2gwTUlEcy94aWI4W
+  /order-kanban                      1 -> 0   a|#P25PROBE-42|/order-view/eyJpdiI6IjViQjZkUFFKQXlvYlRGSmVSbUluYlE9PSIsInZhbHVlIjoiQ3ppYmhYN1lmNjBZb
+  /order-kanban                      1 -> 0   a|#P25PROBE-43|/order-view/eyJpdiI6IkV0V1F3TDdDL1ovTExQemR2clB4MUE9PSIsInZhbHVlIjoiUEp2R1ZYN3JISk9Kb
+  /order-kanban                      1 -> 0   a|#P25PROBE-44|/order-view/eyJpdiI6Ikk2Wko3bVlyTGgycjdsaUF4Q09qNWc9PSIsInZhbHVlIjoiTHNadjdIbXBWemNHQ
+  /order-kanban                      1 -> 0   a|#P25PROBE-45|/order-view/eyJpdiI6ImZlK2xMUitlNDlNdXprdXdyS2lCa3c9PSIsInZhbHVlIjoibjRjMWI4TkpkMnhvd
+  /order-kanban                      1 -> 0   a|#P25PROBE-46|/order-view/eyJpdiI6Ii9YbmJPMDhqTXNOUXg5UEFhQkhtR2c9PSIsInZhbHVlIjoiWXE2andOT2MyenVqe
+  /order-kanban                      1 -> 0   a|#P25PROBE-47|/order-view/eyJpdiI6IlJKRjJjcVdKbkV0YmVCc3BTcG5Odnc9PSIsInZhbHVlIjoiblEwVkc1UzNUMEJxN
+  /order-kanban                      1 -> 0   a|#P25PROBE-48|/order-view/eyJpdiI6ImErckd2R2dSaysxbTVkcHE1RDlXb3c9PSIsInZhbHVlIjoiQ3VWam91UVF0dVp3S
+  /order-kanban                      1 -> 0   a|#P25PROBE-49|/order-view/eyJpdiI6IkdSMlVQL0U0UjhXeko0TU1EUlg2eEE9PSIsInZhbHVlIjoieGxoSk94MG9DTis2V
+  /order-kanban                      1 -> 0   a|#P25PROBE-4|/order-view/eyJpdiI6InE2UHZHM3VmdmZwelpjRmw5eUs0Q0E9PSIsInZhbHVlIjoiUkhmVDZhbmtRMVBGRT
+  /order-kanban                      1 -> 0   a|#P25PROBE-50|/order-view/eyJpdiI6InlQM2JUQUZ5eXBReEtjMnlJaG5QRUE9PSIsInZhbHVlIjoiVTI3Wng0d1dKdm10b
+  /order-kanban                      1 -> 0   a|#P25PROBE-51|/order-view/eyJpdiI6IlZXNi9RSjVGT21FbGwrUzVMdlV4RWc9PSIsInZhbHVlIjoidFkvNXJURnJaSGdmO
+  /order-kanban                      1 -> 0   a|#P25PROBE-52|/order-view/eyJpdiI6InBqRXdoNVJqb3RBRW5sNng4V1UrNlE9PSIsInZhbHVlIjoiWlVsLzV2ejRDOHdNM
+  /order-kanban                      1 -> 0   a|#P25PROBE-53|/order-view/eyJpdiI6IlV1a2IzanJhSTRuMVZzeTl1U3VlZEE9PSIsInZhbHVlIjoiaDZMNHRUb1VlOVRjW
+  /order-kanban                      1 -> 0   a|#P25PROBE-54|/order-view/eyJpdiI6IktLNUxKRjBMeTdCV0pvclhYWVp6ekE9PSIsInZhbHVlIjoiZU9nbk1FTUZ0a213T
+  /order-kanban                      1 -> 0   a|#P25PROBE-55|/order-view/eyJpdiI6InJvNlEwRkdVV3orblNNeGpkU3IyQXc9PSIsInZhbHVlIjoiSkJrdGhJNlVFMW1pK
+  /order-kanban                      1 -> 0   a|#P25PROBE-5|/order-view/eyJpdiI6Imx4YVlJOTdWbW8rZW9kaDFkZkdaRmc9PSIsInZhbHVlIjoiQTN6R1J6b2hzMDVLNF
+  /order-kanban                      1 -> 0   a|#P25PROBE-6|/order-view/eyJpdiI6Im5VcyswNlUzK0JFUW4zS0xFeWtMSFE9PSIsInZhbHVlIjoiTU92RmtFbm5FdlNXa2
+  /order-kanban                      1 -> 0   a|#P25PROBE-7|/order-view/eyJpdiI6ImMzSnNMR3BlSzJ5R2VhckJJZjVpVFE9PSIsInZhbHVlIjoiWU5SMUo5aWwrN0RXY3
+  /order-kanban                      1 -> 0   a|#P25PROBE-8|/order-view/eyJpdiI6IkZpTmpEU2xtSTJDbFVNZXo4bExlekE9PSIsInZhbHVlIjoicllEQXd5SU1ndUh4NX
+  /order-kanban                      1 -> 0   a|#P25PROBE-9|/order-view/eyJpdiI6ImJaMWI3V0lDZUZaZ3BaUWRQSHpsRHc9PSIsInZhbHVlIjoiVWVTNkgxTnJnM3R4Vk
+  /order-kanban                      62 -> 54   button|Move|submit
+  /order-kanban                      1 -> 0   select|Move to… Confirmed Picked Up Delivered|field:order_status
+  /order-kanban                      59 -> 0   select|Move to… Confirmed Picked Up Shipped Delivered|field:order_status
+  /order-kanban                      1 -> 0   select|Move to… Confirmed Picked Up Shipped|field:order_status
+  /order-kanban                      1 -> 0   select|Move to… Picked Up Shipped Delivered|field:order_status
+  /order-reports                     1 -> 0   a|Export|toggle:tooltip
+  /order-reports-data                1 -> 0   a|Export|toggle:tooltip
+  /order/create                      1 -> 0   button|icon:ti ti-trash|button
+  /order/create                      1 -> 0   input:text||text
+  /pages                             1 -> 0   a|icon:ti ti-chevron-left|a
+  /pages                             1 -> 0   a|icon:ti ti-chevron-right|a
+  /pages                             1 -> 0   input:checkbox||field:select-all
+  /product                           1 -> 0   a|Add New Product|/product/create
+  /product                           1 -> 0   a|icon:ti ti-chevron-left|a
+  /product                           1 -> 0   a|icon:ti ti-chevron-right|a
+  /product                           10 -> 0   input:checkbox||checkbox
+  /product                           1 -> 0   input:checkbox||field:select-all
+  /product-attributes                1 -> 0   a|icon:ti ti-chevron-left|a
+  /product-attributes                1 -> 0   a|icon:ti ti-chevron-right|a
+  /product-attributes                2 -> 0   input:checkbox||checkbox
+  /product-attributes                1 -> 0   input:checkbox||field:select-all
+  /product-brand                     1 -> 0   a|icon:ti ti-chevron-left|a
+  /product-brand                     1 -> 0   a|icon:ti ti-chevron-right|a
+  /product-brand                     3 -> 0   input:checkbox||checkbox
+  /product-brand                     1 -> 0   input:checkbox||field:select-all
+  /product-label                     1 -> 0   a|icon:ti ti-chevron-left|a
+  /product-label                     1 -> 0   a|icon:ti ti-chevron-right|a
+  /product-label                     3 -> 0   input:checkbox||checkbox
+  /product-label                     1 -> 0   input:checkbox||field:select-all
+  /product-order-sale-reports        1 -> 0   a|Export|toggle:tooltip
+  /roles                             1 -> 0   a|icon:ti ti-chevron-left|a
+  /roles                             1 -> 0   a|icon:ti ti-chevron-right|a
+  /roles                             4 -> 0   input:checkbox||checkbox
+  /roles                             1 -> 0   input:checkbox||field:select-all
+  /setting                           1 -> 0   a|Brand Settings|field:pills-brand-tab
+  /setting                           1 -> 0   a|Currency Settings|field:pills-currency-tab
+  /setting                           1 -> 0   a|Delivery Syria|field:pills-delivery-tab
+  /setting                           1 -> 0   a|Email Notification Settings|field:pills-email_notify-tab
+  /setting                           1 -> 0   a|Email Settings|field:pills-home-tab
+  /setting                           1 -> 0   a|LYNOMIA OTP|field:pills-otp-tab
+  /setting                           1 -> 0   a|Loyality Program Settings|field:pills-loyality_pro-tab
+  /setting                           1 -> 0   a|PWA Settings|field:pills-pwa-tab
+  /setting                           1 -> 0   a|Payment Settings|field:pills-payment-tab
+  /setting                           1 -> 0   a|Pixel Fields Settings|field:pills-pixel_field-tab
+  /setting                           1 -> 0   a|Refund Settings|field:pills-refund-tab
+  /setting                           1 -> 0   a|Shopify Settings|field:pills-shopify-tab
+  /setting                           1 -> 0   a|Stock Settings|field:pills-stock-tab
+  /setting                           1 -> 0   a|System Settings|field:pills-system-tab
+  /setting                           1 -> 0   a|Tax Option Settings|field:pills-tax_opt-tab
+  /setting                           1 -> 0   a|Twilio Settings|field:pills-twilio-tab
+  /setting                           1 -> 0   a|Webhook Settings|field:pills-webhook-tab
+  /setting                           1 -> 0   a|WhatsApp Business API|field:pills-whatsapp_notify-tab
+  /setting                           1 -> 0   a|Whatsapp Message Settings|field:pills-contact-tab
+  /setting                           1 -> 0   a|Whatsapp Settings|field:pills-whatsapp-tab
+  /setting                           1 -> 0   a|Woocommerce Settings|field:pills-woocom-tab
+  /shipping                          1 -> 0   a|icon:ti ti-chevron-left|a
+  /shipping                          1 -> 0   a|icon:ti ti-chevron-right|a
+  /shipping                          1 -> 0   input:checkbox||field:select-all
+  /shipping-zone                     1 -> 0   a|icon:ti ti-chevron-left|a
+  /shipping-zone                     1 -> 0   a|icon:ti ti-chevron-right|a
+  /shipping-zone                     1 -> 0   input:checkbox||field:select-all
+  /stock-report                      2 -> 0   a|icon:ti ti-chevron-left|a
+  /stock-report                      2 -> 0   a|icon:ti ti-chevron-right|a
+  /stock-reports                     2 -> 0   a|icon:ti ti-chevron-left|a
+  /stock-reports                     2 -> 0   a|icon:ti ti-chevron-right|a
+  /support_ticket                    1 -> 0   a|icon:ti ti-chevron-left|a
+  /support_ticket                    1 -> 0   a|icon:ti ti-chevron-right|a
+  /support_ticket                    1 -> 0   input:checkbox||field:select-all
+  /taxes                             1 -> 0   a|icon:ti ti-chevron-left|a
+  /taxes                             1 -> 0   a|icon:ti ti-chevron-right|a
+  /taxes                             1 -> 0   input:checkbox||checkbox
+  /taxes                             1 -> 0   input:checkbox||field:select-all
+  /user-list                         1 -> 0   input:checkbox||field:select-all
+  /users                             1 -> 0   a|Login Disable|/user-enable-login/eyJpdiI6IkcyQ1RRaGxtTnovbEV1eEpuTkZtamc9PSIsInZhbHVlIjoicWNoOW80S
+  /users                             1 -> 0   a|Login Disable|/user-enable-login/eyJpdiI6IkpZZml3RWxyakFWSmlUQThDOXpjWlE9PSIsInZhbHVlIjoiM3Bic3NPR
+  /users                             1 -> 0   a|Login Enable|/user-enable-login/eyJpdiI6ImEyVTV5KzdsbmNnVGFRRkluWEFBMXc9PSIsInZhbHVlIjoiMjJjbFUraF
+  /users                             1 -> 0   a|Reset Password|popup:/store-reset-password/eyJpdiI6Ik01ZHNlVWordDhxc3k0MmJadGZ2YXc9PSIsInZhbHVlIjo
+  /users                             1 -> 0   a|Reset Password|popup:/store-reset-password/eyJpdiI6InFIMWhDalNDMDhWSlBQSU5UeEgvVGc9PSIsInZhbHVlIjo
+  /users                             1 -> 0   a|Reset Password|popup:/store-reset-password/eyJpdiI6InhTcUtxQzYyTDlYeWZMUnJZSzlRZ2c9PSIsInZhbHVlIjo
+  /users                             3 -> 0   a||/storage/uploads/profile/avatar.png
+  /users                             3 -> 0   button|icon:feather icon-more-vertical|toggle:dropdown
+
+================ NAME-ONLY differences ================
+  /Brand-order-sale-reports          1 -> 0   a|toggle:tooltip
+  /category-order-sale-reports       1 -> 0   a|toggle:tooltip
+  /customer                          1 -> 0   a|/customer
+  /customer-grid                     3 -> 0   a|/customer/<id>
+  /customer-grid                     1 -> 0   a|/customer-grid
+  /customer/create                   1 -> 0   input:submit|submit
+  /dashboard                         12 -> 10   a|/order
+  /dashboard                         7 -> 6   a|/product
+  /dashboard                         1 -> 0   a|/storage/uploads/profile/avatar.png
+  /order-grid                        17 -> 1   a|a
+  /order-kanban                      62 -> 56   a|<opaque>
+  /order-kanban                      62 -> 54   button|submit
+  /order-kanban                      62 -> 0   select|field:order_status
+  /order-reports                     1 -> 0   a|toggle:tooltip
+  /order-reports-data                1 -> 0   a|toggle:tooltip
+  /order/create                      1 -> 0   input:text|text
+  /product-order-sale-reports        1 -> 0   a|toggle:tooltip
+  /setting                           1 -> 0   a|field:pills-brand-tab
+  /setting                           1 -> 0   a|field:pills-currency-tab
+  /setting                           1 -> 0   a|field:pills-delivery-tab
+  /setting                           1 -> 0   a|field:pills-email_notify-tab
+  /setting                           1 -> 0   a|field:pills-home-tab
+  /setting                           1 -> 0   a|field:pills-otp-tab
+  /setting                           1 -> 0   a|field:pills-loyality_pro-tab
+  /setting                           1 -> 0   a|field:pills-pwa-tab
+  /setting                           1 -> 0   a|field:pills-payment-tab
+  /setting                           1 -> 0   a|field:pills-pixel_field-tab
+  /setting                           1 -> 0   a|field:pills-refund-tab
+  /setting                           1 -> 0   a|field:pills-shopify-tab
+  /setting                           1 -> 0   a|field:pills-stock-tab
+  /setting                           1 -> 0   a|field:pills-system-tab
+  /setting                           1 -> 0   a|field:pills-tax_opt-tab
+  /setting                           1 -> 0   a|field:pills-twilio-tab
+  /setting                           1 -> 0   a|field:pills-webhook-tab
+  /setting                           1 -> 0   a|field:pills-whatsapp_notify-tab
+  /setting                           1 -> 0   a|field:pills-contact-tab
+  /setting                           1 -> 0   a|field:pills-whatsapp-tab
+  /setting                           1 -> 0   a|field:pills-woocom-tab
+  /users                             3 -> 0   a|/storage/uploads/profile/avatar.png
+
+FAIL

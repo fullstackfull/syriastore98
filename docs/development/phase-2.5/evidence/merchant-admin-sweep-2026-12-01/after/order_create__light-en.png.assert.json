@@ -1,0 +1,29 @@
+{
+  "capture": "order_create__light-en.png",
+  "capturedAt": "2026-12-01T01:44:50.663Z",
+  "claimed": {
+    "surface": "/order/create",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/order/create",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Create Order",
+    "h1": "Create Order",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 1568,
+    "contentInnerTextLen": 1567,
+    "contentHead": "Order Information Customer* Select Customer Layla Haddad (layla.haddad@example.test) Omar Khalil (omar.khalil@example.test) Select an option Payment Type* Selec",
+    "dataSsTheme": null,
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style.css",
+    "debugbarRoots": 0,
+    "contentSha256": "2ddfc84b5f391a86d1f365651cb057b1"
+  }
+}

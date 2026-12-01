@@ -1,0 +1,29 @@
+{
+  "capture": "customer_grid__dark-en.png",
+  "capturedAt": "2026-12-01T01:45:39.647Z",
+  "claimed": {
+    "surface": "/customer-grid",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/customer-grid",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Customer",
+    "h1": "Customer",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 364,
+    "contentInnerTextLen": 322,
+    "contentHead": "Field Select Customer Fields Name Email Last active AOV No. of Orders Total Spend Payments Collected Net Retained Apply filters LH Layla Haddad layla.haddad@exa",
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "a011649685defa142e5b6acd09f40172"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "capture": "merchant_notifications__dark-ar.png",
+  "capturedAt": "2026-12-01T01:48:33.117Z",
+  "claimed": {
+    "surface": "/merchant-notifications",
+    "theme": "dark",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/merchant-notifications",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - الإخطارات",
+    "h1": "الإخطارات",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 82,
+    "contentInnerTextLen": 63,
+    "contentHead": "لا إشعارات بعد ستظهر هنا الطلبات الجديدة والمدفوعات عند حدوثها.",
+    "dataSsTheme": "dark",
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/rtl-style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "2bf90e39f13bd4d224f114675a727c29"
+  }
+}
