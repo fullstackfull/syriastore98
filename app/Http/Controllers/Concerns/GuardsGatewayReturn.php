@@ -243,11 +243,17 @@ trait GuardsGatewayReturn
      *   starts checkout B and replays A's return, arrives with a FRESH nonce, and only the
      *   payment reference ties the two returns together.
      *
-     * THE PAYMENT KEY COVERS TWO OF THE SIX, AND THE OTHER FOUR ARE A FINDING, NOT AN OMISSION.
-     * See gatewayTransactionReference(): only khalti and cinetpay read a transaction reference
-     * from their own return at all. The remaining four decide on a request field or on nothing,
-     * which is the unverified-payment exposure already recorded as an owner blocker -- for those,
-     * a replayed return is not the first problem.
+     * THE PAYMENT KEY COVERS THREE OF THE EIGHT, AND THE OTHER FIVE ARE A FINDING, NOT AN
+     * OMISSION. (It read "two of the six" until 2026-12-01 -- written when six returns were
+     * guarded and before `GAP-285` taught the reader the multi-rail `tap_id`, so BOTH terms had
+     * moved. The figure is asserted now, in
+     * `GatewayReplayGuardCensusTest::test_the_gateways_that_supply_a_transaction_reference_are_the_three_named_here`,
+     * because this is the third place the same arithmetic went stale.)
+     *
+     * See {@see gatewayTransactionIdentity()}: khalti, cinetpay and the multi-rail return read a
+     * transaction reference from their own return. The remaining five decide on a request field or
+     * on nothing, which is the unverified-payment exposure already recorded as an owner blocker --
+     * for those, a replayed return is not the first problem.
      *
      * FAIL-CLOSED ON A PARTIAL CLAIM, deliberately. If the checkout key is taken and the payment
      * key is already held, the checkout key is NOT released: this checkout is spent either way,
@@ -271,11 +277,54 @@ trait GuardsGatewayReturn
      * returns on real payments; they fall back to the session control that has always been there,
      * and the fallback is logged so the window is measurable rather than invisible.
      *
+     * `$durable = false` IS FOR ONE CALLER AND ONE REASON, AND IT IS A REAL RESIDUAL, NOT A
+     * SWITCH. `P01-D2`'s durable claim has NO RELEASE: owner decision **D-29.4** forbids releasing
+     * a replay claim unsafely, `GatewayReference` has no `release()` method, and
+     * `UnreconciledCaptureReviewTest::test_the_service_still_offers_no_way_to_settle_a_capture`
+     * asserts that absence by name. But `releaseGatewayReturnClaim()` has exactly ONE call site in
+     * all of `app/` — `NMIPayController`'s DECLINED-CARD branch, which puts the stored state back
+     * so a mistyped CVV does not kill the checkout. NMI takes its claim BEFORE the charge, so a
+     * durable row there would survive the release and refuse the shopper's genuine retry.
+     * MEASURED: `UnguardedOrderWriterTrustBoundaryTest::test_a_declined_card_leaves_the_checkout_retryable`
+     * went red on exactly that, which is how this parameter came to exist. So NMI keeps the cache
+     * claim alone — its status quo, no regression — and is named as the one guarded return the
+     * durable claim does not cover.
+     *
      * @param  array<string, mixed>  $state  the server-stored checkout state
+     * @param  bool  $durable  false ONLY on a path that may release its claim; see above
      * @return bool  true if this return may proceed; false if it is a replay
      */
-    protected function claimGatewayReturn(Request $request, string $gateway, array $state): bool
+    protected function claimGatewayReturn(Request $request, string $gateway, array $state, bool $durable = true): bool
     {
+        $this->gatewayReturnRefusalReason = self::REFUSED_REPLAY;
+
+        $identity = $this->gatewayTransactionIdentity($request, $gateway);
+
+        if ($identity['unusable']) {
+            /*
+             * `B2` OF THE FOURTH REVIEW. This gateway SENDS a transaction reference and this
+             * delivery did not carry a usable one -- absent, the wrong type, or nothing but
+             * padding. Read as "no identity" that fell back to the checkout nonce alone, which a
+             * FRESH checkout supplies afresh, so replaying an old payment with the field dropped
+             * or sent as `cpm_trans_id[]=x` wrote a second order. Refused BEFORE any claim is
+             * taken, so neither layer records anything for a return that is not going to proceed.
+             */
+            $this->gatewayReturnRefusalReason = self::REFUSED_IDENTITY_UNUSABLE;
+
+            Log::warning('Gateway return refused: the payment identity is absent or unusable.', [
+                'gateway' => $gateway,
+                'path' => $request->path(),
+                'ip' => $request->ip(),
+                'reason' => 'P01-D2 / B2. This gateway sends a transaction reference and this '
+                    . 'delivery carried none that can be used as a key, so the claim would have '
+                    . 'rested on the checkout nonce alone -- which a fresh checkout replaying an '
+                    . 'old payment supplies afresh. Refusing is the detectable direction; failing '
+                    . 'open here produces a second order and a second stock decrement.',
+            ]);
+
+            return false;
+        }
+
         $keys = $this->gatewayReturnClaimKeys($request, $gateway, $state);
 
         if ($keys === []) {
@@ -304,7 +353,341 @@ trait GuardsGatewayReturn
             return false;
         }
 
+        return $durable
+            ? $this->claimGatewayReturnDurably($request, $gateway, $state)
+            : true;
+    }
+
+    /**
+     * `P01-D2` — THE SAME CLAIM, IN THE DATABASE, BECAUSE A CACHE CLAIM HAS A LIFETIME.
+     * =============================================================================================
+     *
+     * The cache claim above is a real control and is deliberately left exactly where it is: FIRST,
+     * unchanged, and still the thing that answers most replays. What it cannot do is outlive its
+     * own TTL. `GATEWAY_RETURN_CLAIM_TTL` is 48 hours, in a store `CACHE_STORE` can flush, evict
+     * or lose to a redeploy — and once the key is gone the replay met NOTHING.
+     *
+     * MEASURED, not argued. `GatewayReturnDurableClaimTest` drives the four gateway returns whose
+     * writer is reachable in this environment: a genuine return, then `Cache::flush()`, then the
+     * same return with its state supplied again — the shape a gateway's own webhook re-delivery or
+     * an operator re-driving a stuck return takes. Before this method existed **all four wrote a
+     * SECOND ORDER.** That is `P01-D2`'s criterion — *"replay of a gateway return cannot produce a
+     * second order or a second charge"* — and `GAP-009`'s own next action was to name which writers
+     * the claim actually covers.
+     *
+     * THE IDENTITY IS THE ONE THE CACHE CLAIM ALREADY USES, which is the whole argument for this
+     * being the approved requirement rather than a new rule: `App\Services\GatewayReference` is
+     * what `P01-D2` names as its implementation, and this makes the EXISTING control durable rather
+     * than inventing a second one. Preference order, and it matters:
+     *
+     *   1. the gateway's own transaction reference, where the gateway sends one — khalti, cinetpay
+     *      and the multi-rail return. This is what `order_gateway_references` is FOR: it binds a
+     *      gateway capture to an order, and the capture's own id is the honest key.
+     *   2. otherwise the server's `checkout_nonce`, stamped once per checkout by
+     *      `PaymentService::process()` and inherited by every branch — written as
+     *      `checkout:<uuid>` so a row keyed on OUR identifier can never be mistaken for a row
+     *      keyed on a gateway's. The prefix is the whole reason a reader can tell them apart.
+     *
+     * ONE ROW PER IDENTITY, NOT ONE PER RETURN -- AND THIS PARAGRAPH SAID THE OPPOSITE UNTIL
+     * `B2` OF THE THIRD REVIEW. It said "one row per return, not one per key", on the argument that
+     * two rows would make `GatewayReference::unreconciled()` double-count one capture. The argument
+     * is sound about the queue and wrong about the control: keying one row on a PREFERENCE made the
+     * durable layer refuse strictly fewer replays than the cache claim it backs up. Every identity
+     * is claimed; the queue cost is paid and stated at the call site.
+     *
+     * FAIL-OPEN ON EVERYTHING EXCEPT A REPLAY, and the three shapes are not the same. The table
+     * absent (the production state by owner decision, the migration being a no-op there), an
+     * unusable store or reference, and a store fault all answer *proceed* — `claimState()` logs the
+     * first and third itself. Only `CLAIM_REPLAY` refuses, and only `CLAIM_RECORDED` registers a
+     * binding, because the other three wrote no row for the observer to bind.
+     *
+     * NOTHING HERE MOVES MONEY OR STOCK. `capture_state` stays `UNKNOWN`: this method knows a
+     * return ARRIVED, not that a capture succeeded, and owner decision **D-29.4** — *"a merchant's
+     * statement alone is not payment proof"* — reserves that judgement to the verification path.
+     * No `payment_status`, no stock, no claim release, no refund.
+     *
+     * @param  array<string, mixed>  $state  the server-stored checkout state
+     * @return bool  true if this return may proceed; false if the database recognises it as a replay
+     */
+    private function claimGatewayReturnDurably(Request $request, string $gateway, array $state): bool
+    {
+        $storeId = $state['store_id'] ?? null;
+
+        if (! is_numeric($storeId) || (int) $storeId <= 0) {
+            /*
+             * No store in the stored state. `GatewayReference::usable()` would refuse this anyway
+             * and answer CLAIM_UNPROTECTED_UNUSABLE_INPUT, so the outcome is identical -- but
+             * returning here keeps the reason readable instead of relying on a service's internal
+             * guard to express it.
+             */
+            return true;
+        }
+
+        $identities = $this->durableGatewayIdentities($request, $gateway, $state);
+
+        /*
+         * `B2` OF THE THIRD INDEPENDENT FINANCIAL REVIEW — CLAIM *EVERY* IDENTITY, NOT A PREFERRED
+         * ONE.
+         *
+         * The first version keyed ONE row on a PREFERENCE: the gateway's reference if the delivery
+         * carried one, else the checkout nonce. Two deliveries of the same return differing only in
+         * that field therefore keyed on DIFFERENT values and neither recognised the other.
+         * MEASURED through the real cinetpay route with the cache flushed: WITH `cpm_trans_id` then
+         * WITHOUT wrote a SECOND ORDER, and the reverse likewise.
+         *
+         * That made the durable layer STRICTLY WEAKER than the control it backs up -- the cache
+         * claim takes both identities as separate keys and refuses the thinner delivery -- so the
+         * backstop failed in exactly the window it exists for.
+         *
+         * AND A SECOND ATTEMPT AT A ONE-ROW FIX WAS MEASURED AND REJECTED, which is worth
+         * recording because it looks sufficient. Reading the OTHER identity before claiming closes
+         * the "nonce then reference" direction and NOT "reference then nonce": a thinner delivery
+         * carries no alternate to ask about, so there is nothing to check. Choosing the nonce as
+         * the always-present primary closes both of those and reopens the one this trait's own
+         * docblock calls the payment key's whole purpose -- a shopper who completes checkout A,
+         * starts checkout B and replays A's return arrives with a FRESH nonce, and only the
+         * gateway reference ties the two together. No single row covers all three.
+         *
+         * SO EVERY IDENTITY IS CLAIMED, and ANY of them being a replay refuses the return. The
+         * unique key is `(store_id, gateway, reference)`, so the identities cannot collide with
+         * each other; `order_id` carries only a plain index, so two rows may point at one order,
+         * which is why `bindPendingGatewayClaim()` binds all of them.
+         *
+         * THE QUEUE COST IS STATED RATHER THAN HIDDEN: a capture that produces NO order leaves one
+         * `unreconciled()` row per identity instead of one. That is a cosmetic duplicate of the
+         * same capture, not a wrong figure, and it only appears in the case the queue exists to
+         * surface. A successful checkout binds every row, so the queue stays empty --
+         * `test_a_successful_return_leaves_nothing_in_the_operator_review_queue` drives that.
+         */
+        if ($identities['all'] === []) {
+            /*
+             * UNREACHABLE BY CONSTRUCTION TODAY, and kept for the reason its own pin records:
+             * `claimGatewayReturn()` returns early when `gatewayReturnClaimKeys()` yields nothing,
+             * and that helper reads the same sources this one does. See
+             * `GatewayReplayGuardCensusTest::test_premise_both_claims_key_on_the_same_two_sources`.
+             */
+            return true;
+        }
+
+        /*
+         * FINDING 4 OF THE FOURTH REVIEW -- READ EVERY IDENTITY BEFORE INSERTING ANY.
+         * ---------------------------------------------------------------------------------------
+         * INTRODUCED BY THE B2 FIX, which is why it is recorded here rather than quietly removed.
+         * Claiming every identity in one pass meant the loop INSERTED rows for the identities
+         * before the replay it then refused on -- and `$recorded` is discarded on that return, so
+         * `remember()` never ran, `bindPendingGatewayClaim()` had nothing to bind, and the row sat
+         * in `GatewayReference::unreconciled()` FOR EVER. There is no `settle()` by owner decision
+         * D-29.4, so nothing could clear it. Any shopper who can complete one checkout could
+         * create unbounded orphan rows, one per attempt, each DISPLAYING an attacker-chosen string
+         * on the merchant's reconciliation screen.
+         *
+         * THIS IS B3'S SHAPE AND NOT B3'S CAUSE. B3 (owner decision `J67`) arises from one
+         * legitimate partial-payment branch and is bounded by it; this was shopper-driven and
+         * unbounded.
+         *
+         * A READ-ONLY PASS, NOT A TRANSACTION. Cheaper, and it needs no savepoint on a path that
+         * may already be inside one. IT IS NOT A SUBSTITUTE FOR CLAIMING EVERY IDENTITY -- the
+         * shape this trait's call-site docblock records measuring and rejecting -- it is only an
+         * ordering change: the claims below are unchanged and the insert's own unique violation
+         * remains the authority on what is a replay.
+         *
+         * THE RESIDUAL, since a read then an insert is not atomic: two returns racing on the same
+         * reference can both read clean, and the loser then meets `CLAIM_REPLAY` at the insert
+         * below and leaves the rows it had already written. That is at most one orphan per genuine
+         * concurrent race, against one per attacker attempt before this pass existed, and it is
+         * the same window the cache claim has always had.
+         */
+        foreach ($identities['all'] as $reference) {
+            if (! \App\Services\GatewayReference::recorded((int) $storeId, $gateway, $reference)) {
+                continue;
+            }
+
+            Log::warning('Gateway return refused: a durable reference for this capture is already recorded.', [
+                'gateway' => $gateway,
+                'store_id' => (int) $storeId,
+                'path' => $request->path(),
+                'ip' => $request->ip(),
+                'reason' => 'P01-D2 / finding 4. Every identity is READ before any is written, so '
+                    . 'a refused replay writes nothing and leaves no unbindable row in the '
+                    . 'operator review queue.',
+            ]);
+
+            return false;
+        }
+
+        $recorded = [];
+
+        foreach ($identities['all'] as $reference) {
+            $outcome = \App\Services\GatewayReference::claimState(
+                (int) $storeId,
+                $gateway,
+                $reference,
+                $this->durableGatewayAmount($state),
+                \App\Services\GatewayReference::UNKNOWN
+            );
+
+            if (\App\Services\GatewayReference::isReplay($outcome)) {
+                Log::warning('Gateway return refused: the durable reference is already recorded.', [
+                    'gateway' => $gateway,
+                    'store_id' => (int) $storeId,
+                    'path' => $request->path(),
+                    'ip' => $request->ip(),
+                    'reason' => 'P01-D2 / B2. order_gateway_references already holds this capture '
+                        . 'under one of its identities, so this return has been seen before even '
+                        . 'though the cache claim had lapsed. EVERY identity is claimed, so a '
+                        . 'delivery that omits one cannot key on the other and escape.',
+                ]);
+
+                return false;
+            }
+
+            if (\App\Services\GatewayReference::isProtected($outcome)) {
+                $recorded[] = $reference;
+            }
+        }
+
+        if ($recorded !== []) {
+            /* Rows exist, so there is something for `OrderObserver::created()` to bind. The three
+               UNPROTECTED_* outcomes wrote nothing and are not registered. */
+            app(\App\Support\Commerce\PendingGatewayClaim::class)
+                ->remember((int) $storeId, $gateway, $recorded);
+        }
+
         return true;
+    }
+
+    /**
+     * The identity the durable row is keyed on: the gateway's reference, else our own nonce.
+     *
+     * THE PREFIX ON THE NONCE IS NOT COSMETIC. `order_gateway_references.reference` means "the
+     * gateway's reference for this capture" wherever a gateway supplies one, and four of the seven
+     * guarded returns supply none (see {@see gatewayTransactionReference()} -- that is a recorded
+     * finding about those gateways, not an omission here). Writing a bare UUID into the same column
+     * would leave a reader unable to tell a Khalti token from a Store Syria checkout id, in a table
+     * an operator reads to chase unreconciled money. `checkout:` says which it is, in the value, so
+     * no schema change and no second column is needed to keep the two honest.
+     *
+     * @param  array<string, mixed>  $state
+     */
+    private function durableGatewayReference(Request $request, string $gateway, array $state): ?string
+    {
+        return $this->durableGatewayIdentities($request, $gateway, $state)['primary'];
+    }
+
+    /**
+     * EVERY identity this return can be known by — the one it is claimed under, and the others.
+     *
+     * `B2`: the cache claim keys on BOTH the checkout nonce and the gateway's transaction
+     * reference, as separate entries, because this trait's own docblock says they answer different
+     * questions. THE DURABLE CLAIM NOW DOES THE SAME -- a row per identity, every one of them
+     * claimed. (This paragraph used to end "so it claims under the PRIMARY identity and READS the
+     * alternates", which is the one-row design `B2` measured and refuted; it is corrected rather
+     * than deleted because the superseded reasoning is what a reader will otherwise re-invent.)
+     *
+     * PRIMARY IS THE GATEWAY'S OWN REFERENCE WHERE IT SENDS ONE. That is what
+     * `order_gateway_references` is for, and it is the identity that survives a shopper starting a
+     * second checkout — the nonce does not. The nonce is the fallback, written as
+     * `checkout:<uuid>` so a row keyed on OUR identifier can never be read as a gateway's.
+     *
+     * `all` IS EVERY IDENTITY, and every one of them is CLAIMED -- see the call site for why no
+     * single row covers the three replay shapes. It is a LIST rather than a pair so that adding a
+     * third source -- the shape `F4` of the same review warns about -- extends the claim instead of
+     * silently bypassing it. `primary` is kept only for `durableGatewayReference()`, which the
+     * census and the row-shape assertions read.
+     *
+     * @param  array<string, mixed>  $state
+     * @return array{primary: string|null, all: array<int, string>}
+     */
+    private function durableGatewayIdentities(Request $request, string $gateway, array $state): array
+    {
+        $candidates = [];
+
+        $reference = $this->gatewayTransactionReference($request, $gateway);
+
+        if ($reference !== null) {
+            $candidates[] = $this->boundedDurableReference($reference);
+        }
+
+        $nonce = $state[self::CHECKOUT_NONCE_KEY] ?? null;
+
+        if (is_string($nonce) && trim($nonce) !== '') {
+            $candidates[] = $this->boundedDurableReference('checkout:' . trim($nonce));
+        }
+
+        return [
+            'primary' => $candidates[0] ?? null,
+            'all' => array_values(array_unique($candidates)),
+        ];
+    }
+    /**
+     * `F9` — A REQUEST-DERIVED REFERENCE THAT CANNOT OVERFLOW `varchar(191)`.
+     *
+     * `order_gateway_references.reference` is `varchar(191)` and these values come from the
+     * REQUEST (`cpm_trans_id`, `payload.token`, `tap_id`). Unbounded, an over-length value behaves
+     * differently on each connection and both are bad:
+     *
+     *   - `mysql` (`strict => false`): it TRUNCATES, so two distinct references sharing their first
+     *     191 characters collide on the unique key and a LEGITIMATE payment is refused as a replay.
+     *   - `mariadb` (`strict => true`, **and production is MariaDB**): the insert raises a
+     *     `QueryException` whose SQLSTATE is not `23000`, which `GatewayReference::claimState()`
+     *     classifies as `CLAIM_UNPROTECTED_STORE_FAULT` and **fails open** -- so a shopper could
+     *     switch the durable claim off for their own return by sending a long reference.
+     *
+     * The cache claim has neither property because it `sha1()`s its input, so without this the
+     * durable layer was weaker than the control it backs up, at the CALLER's choosing.
+     *
+     * NOT A BLANKET HASH, AND THAT IS THE DESIGN DECISION. `StoreFinanceController` SHOWS this
+     * column to the merchant so they can reconcile a capture against the gateway's own dashboard;
+     * hashing every reference would close this hole and take that away. A reference that fits is
+     * therefore stored VERBATIM, and only one that does not is replaced by a `sha1:`-prefixed
+     * digest -- deterministic, so a replay of the same long reference still collides correctly, and
+     * collision-resistant, so two different long references do not. The prefix means an operator
+     * sees a digest rather than wondering why a value looks cut.
+     *
+     * BOUNDED IN BYTES, NOT CHARACTERS. `varchar(191)` counts CHARACTERS under utf8mb4 while
+     * `strlen()` counts BYTES, and bytes are always >= characters -- so a byte-length within the
+     * limit guarantees the value fits whatever the column's charset turns out to be. It may digest
+     * an exotic multi-byte reference that would have fitted, which costs readability for a value no
+     * gateway sends and never truncates or throws.
+     *
+     * WHAT IS NOT COVERED, stated rather than implied: `GatewayReference::claim()` itself is still
+     * unbounded for any other caller. Today every production caller is this trait, so the gateway
+     * return path is bounded; bounding the service would widen the change beyond this slice and is
+     * recorded as the next step.
+     */
+    private function boundedDurableReference(string $reference): string
+    {
+        /* 191 is the column, and this project's established ceiling for an indexed string. */
+        if (strlen($reference) <= 191) {
+            return $reference;
+        }
+
+        Log::warning('Gateway reference exceeded the column and was recorded as a digest.', [
+            'bytes' => strlen($reference),
+            'reason' => 'F9. reference is varchar(191) and this value is request-derived. '
+                . 'Truncating would collide two distinct references and refuse a legitimate '
+                . 'payment; throwing would be classified as a store fault and fail the claim '
+                . 'OPEN. A deterministic digest does neither.',
+        ]);
+
+        return 'sha1:' . sha1($reference);
+    }
+
+    /**
+     * What the SERVER believes this checkout was worth, for the review queue's row.
+     *
+     * `cartlist_final_price` from the stored state -- never a posted amount, which is the defect
+     * this whole trait exists to close. It is recorded so an operator chasing an unreconciled
+     * capture has a figure to chase it with; nothing reads it as a total, and `GatewayReference`
+     * has no method that could.
+     *
+     * @param  array<string, mixed>  $state
+     */
+    private function durableGatewayAmount(array $state): ?string
+    {
+        $amount = $state['cartlist_final_price'] ?? null;
+
+        return is_numeric($amount) ? (string) $amount : null;
     }
 
     /**
@@ -397,33 +780,247 @@ trait GuardsGatewayReturn
      *
      *   storefront  `tap_id` -- GAP-285; getProductStatus() hands exactly this to Tap's getCharge().
      *
-     * THE OTHER THREE SUPPLY NOTHING, and that is a finding rather than a gap in this census.
-     * authorizenet, easebuzz and paiementpro read no transaction identifier from their return at
-     * all -- paiementpro branches on `responsecode`, which says only "the browser claims this
-     * succeeded", the unverified-payment exposure already recorded as an owner blocker.
-     * A missing field yields NULL and therefore no key, so a gateway that stops sending one loses
-     * the payment key and keeps the checkout key. It never produces a WRONG key.
+     * THE REST SUPPLY NOTHING, and that is a finding rather than a gap in this census. THE FIGURE
+     * IS MEANINGLESS WITHOUT ITS DENOMINATOR, which is how the previous wording -- "the other
+     * three" -- went stale: it was written when six returns were guarded and the census now
+     * asserts EIGHT. Measured against that census, and asserted by
+     * `GatewayReplayGuardCensusTest::test_the_gateways_that_supply_a_transaction_reference_are_the_three_named_here`
+     * so it cannot drift again:
+     *
+     *   FOUR of the SEVEN returns the durable claim covers supply nothing -- authorizenet,
+     *   easebuzz, paiementpro and payu -- and so does `nmi`, the eighth guarded return the durable
+     *   claim deliberately does not cover. FIVE of the EIGHT in all.
+     *
+     * paiementpro branches on `responsecode`, which says only "the browser claims this succeeded",
+     * the unverified-payment exposure already recorded as an owner blocker.
+     *
+     * For those five nothing is expected, so nothing is unusable: they key on the checkout nonce
+     * exactly as before. For the three that DO send one, a field that is absent, the wrong type or
+     * empty once padded is `unusable` and REFUSES the return -- see
+     * {@see gatewayTransactionIdentity()} for why that posture changed and what it costs.
      */
     private function gatewayTransactionReference(Request $request, string $gateway): ?string
     {
-        $raw = null;
+        return $this->gatewayTransactionIdentity($request, $gateway)['reference'];
+    }
+
+    /**
+     * `B2` OF THE FOURTH INDEPENDENT FINANCIAL REVIEW — THE SAME READ, BUT IT CAN NOW SAY *"THAT
+     * FIELD IS NOT AN IDENTITY"* INSTEAD OF *"THERE IS NO IDENTITY"*.
+     * =============================================================================================
+     *
+     * The accessor above is kept, unchanged in meaning, because the census and three docblocks name
+     * it. This method is the single read it delegates to, so the field is read in ONE place --
+     * `F4` of the third review is the shape where a second reader drifts from the first.
+     *
+     * TWO THINGS THE OLD READ GOT WRONG, and they fail for different reasons.
+     *
+     * A RESPELLING. It trimmed `" \t\n\r\0\x0B"` -- PHP's `trim()` default -- and the value was
+     * then used VERBATIM as the durable unique key and hashed for the cache key. A FORM FEED is not
+     * in that set; neither is a non-breaking space, a zero-width space or a byte-order mark. So on
+     * the one replay shape the nonce cannot answer -- a fresh checkout replaying an old payment --
+     * a padded respelling of the same reference keyed on a different value and met nothing.
+     *
+     *   MEASURED, and the review's prediction was REFUTED for this half: all five respellings
+     *   (leading and trailing form feed, trailing NBSP, trailing ZWSP, leading BOM) were ALREADY
+     *   refused, because Laravel's `TrimStrings` is GLOBAL middleware (index 5 of the stack) and
+     *   `Str::trim()` strips `\s` plus `Str::INVISIBLE_CHARACTERS` from both ends -- recursing into
+     *   arrays, so khalti's nested `payload.token` is normalised too.
+     *
+     *   IT IS NORMALISED HERE ANYWAY, and that is the point of doing it: the guard must not depend
+     *   on a middleware it does not own. `TrimStrings` can be removed from `bootstrap/app.php`,
+     *   skipped with `TrimStrings::skipWhen()`, or exempted per-attribute with `TrimStrings::except()`
+     *   -- any of which would silently reopen this, because the only tests that covered it drove the
+     *   full middleware stack. `GatewayIdentityNormalisationTest` drives THIS method directly, with
+     *   no middleware, so the guard's own normalisation is what is measured.
+     *
+     * A TYPE, AND IT IS THE ONLY THING THIS FIX REFUSES. `is_string`/`is_int` are both false for
+     * an array, and the method answered `null` --
+     * *"this return carries no payment identity"* -- so the claim fell back to the checkout nonce,
+     * which a FRESH checkout supplies afresh. An attacker therefore switched the payment identity
+     * off for their own replay by sending `cpm_trans_id[]=x`. **That is what is fixed:** a field
+     * that is PRESENT and not a usable scalar is `unusable: true`, and `claimGatewayReturn()`
+     * refuses the return.
+     *
+     * ---------------------------------------------------------------------------------------------
+     * AN ABSENT FIELD IS *NOT* UNUSABLE, AND THE FIRST VERSION OF THIS FIX MADE IT SO. THAT WOULD
+     * HAVE REFUSED LIVE PAYMENTS.
+     *
+     * The review's root cause reads "the field is absent or oddly typed", and treating absence as
+     * a refusal does close one more bypass -- omit `cpm_trans_id` on a fresh checkout and the claim
+     * rests on the fresh nonce alone. It was implemented, and then MEASURED against the suite,
+     * which is what found this:
+     *
+     *   `self::MULTI_RAIL_RETURN` IS A RAIL, NOT A GATEWAY. `PaymentController::getProductStatus()`
+     *   claims under the single label `storefront-return` and serves **PhonePe (:3460), toyyibpay
+     *   (:3485), Tap (:3496) and benefit (:3608)**. `tap_id` is present only on the Tap and benefit
+     *   deliveries. So "this rail sends a reference, therefore a delivery without one is not its
+     *   own" is FALSE for that label, and refusing on absence would have refused **every PhonePe
+     *   and toyyibpay payment in production**.
+     *
+     *   That distinction was already recorded, by the handler whose docblock warned against
+     *   "teaching `gatewayTransactionReference()` about `tap_id`" because the method "is keyed on
+     *   the GATEWAY (`storefront-return`), not the payment type" (`PaymentController` around the
+     *   Tap branch). The warning was right and this fix nearly walked into it.
+     *
+     *   AND FOR cinetpay -- the one label where absence IS anomalous, since the field is minted by
+     *   this platform per payment (`PaymentService::process()`'s cinetpay branch, `transaction_id`)
+     *   and echoed back -- refusing buys nothing an attacker does not already have:
+     *   `CinetPayController::getProductStatus()` asks no gateway whether money moved, so the same
+     *   caller can mint an order on a fresh checkout without replaying anything. That is the
+     *   UNVERIFIED-PAYMENT exposure already carried as an owner blocker, and it subsumes the
+     *   omission bypass today.
+     *
+     * SO THE OMISSION BYPASS IS LEFT OPEN AND RECORDED, which is the honest disposition rather than
+     * the comfortable one: a FRESH checkout that replays an old payment with the reference field
+     * OMITTED is still admitted, keyed on its fresh nonce.
+     * `GatewayReturnDurableClaimTest::test_pin_a_fresh_checkout_that_omits_the_payment_identity_is_still_admitted`
+     * PINS it -- a pin records what IS -- and its failure message says to invert it rather than
+     * resync it. The closure that works is not a key at all: store the reference this platform
+     * mints at initiation in the checkout state, and compare it on return. That binds a return to
+     * its own checkout, costs nothing on a rail that sends no reference, and is a change to the
+     * INITIATION path, so it is named as the next action and not smuggled in here.
+     *
+     * KHALTI AND Tap ARE UNAFFECTED EITHER WAY, which is worth knowing before weighing the above:
+     * both handlers hand the reference to the gateway's own verification (`verifyPayment()`,
+     * `getCharge()`), so a delivery without it already failed and wrote no order.
+     *
+     * A BLANK VALUE AND MALFORMED UTF-8 ARE *ABSENT*, NOT UNUSABLE, and the first of those was
+     * measured wrong before it was measured right: refusing a blank `tap_id` reddened
+     * `BenefitChargeClaimTest::test_a_blank_charge_id_is_treated_as_absent`, whose docblock records
+     * that "twenty-odd rails reach this handler without a `tap_id`" -- so a blank is what those
+     * rails send. Malformed UTF-8 takes the same answer, and safely: `preg_replace` with `/u`
+     * reduces it to `''`, no key is taken, and the bytes never reach the `utf8mb4` insert that
+     * MariaDB (production, `strict => true`) would refuse as a `QueryException` --
+     * `CLAIM_UNPROTECTED_STORE_FAULT`, which FAILS OPEN. Degrading to "no reference" closes that
+     * door without refusing anything.
+     *
+     * SO THE WHOLE BEHAVIOURAL FOOTPRINT OF THIS FIX IS TWO THINGS: the key is NORMALISED (no
+     * change for any well-formed value), and a reference field that is PRESENT and NOT A SCALAR is
+     * refused -- a delivery no gateway makes and the one the review demonstrated. Everything else
+     * answers exactly as it did.
+     *
+     * @return array{reference: string|null, unusable: bool}
+     */
+    private function gatewayTransactionIdentity(Request $request, string $gateway): array
+    {
+        $absent = ['reference' => null, 'unusable' => false];
+        $unusable = ['reference' => null, 'unusable' => true];
 
         if ($gateway === 'khalti') {
             $payload = $request->input('payload');
+
+            /*
+             * Khalti's token is NESTED, so the wrapper has its own malformed shape: a `payload`
+             * that is present and is not an array is a delivery khalti does not make, and it is
+             * refused for the same reason `cpm_trans_id[]=x` is. A payload that IS an array but
+             * carries no token falls through to the null check below and is ABSENT -- khalti's own
+             * handler hands the token to `verifyPayment()`, so such a delivery already wrote no
+             * order, and refusing it here would add nothing.
+             */
+            if ($payload !== null && ! is_array($payload)) {
+                return $unusable;
+            }
+
             $raw = is_array($payload) ? ($payload['token'] ?? null) : null;
         } elseif ($gateway === 'cinetpay') {
             $raw = $request->input('cpm_trans_id');
         } elseif ($gateway === self::MULTI_RAIL_RETURN) { // GAP-285; see BenefitChargeClaimTest
             $raw = $request->input('tap_id');
+        } else {
+            /* This rail sends no transaction identifier at all -- a recorded finding about those
+               gateways, not a missing field. Nothing is expected, so nothing is unusable. */
+            return $absent;
+        }
+
+        /*
+         * NULL IS ABSENT, AND "ABSENT" INCLUDES "BLANK", BECAUSE TWO GLOBAL MIDDLEWARES SAY SO.
+         * `TrimStrings` reduces `'   '` to `''` and `ConvertEmptyStringsToNull` then makes it
+         * `null` -- both are in the kernel's GLOBAL stack (indexes 5 and 6, measured) -- so a
+         * blank field arrives here as a PRESENT key with a NULL value. An earlier version of this
+         * guard tested `$request->has($field)` to tell absent from blank and refused the blank
+         * one; `BenefitChargeClaimTest::test_a_blank_charge_id_is_treated_as_absent` reddened on
+         * it, because `has()` is true for a null value. Testing the VALUE rather than the key is
+         * both simpler and the thing that is actually true.
+         *
+         * See the docblock: refusing a blank or absent reference would refuse the twenty-odd rails
+         * that reach the shared `storefront-return` handler without one.
+         */
+        if ($raw === null) {
+            return $absent;
         }
 
         if (! is_string($raw) && ! is_int($raw)) {
-            return null;
+            return $unusable;
         }
 
-        $raw = trim((string) $raw);
+        $normalised = $this->normalisedGatewayIdentity((string) $raw);
 
-        return $raw === '' ? null : $raw;
+        /*
+         * BLANK IS ABSENT, NOT UNUSABLE -- and a refusal here was MEASURED WRONG by
+         * `BenefitChargeClaimTest::test_a_blank_charge_id_is_treated_as_absent`, whose own
+         * docblock says "twenty-odd rails reach this handler without a `tap_id`". A blank value
+         * is what those rails send, so refusing it refuses them. It mints no key either, which is
+         * the half that test already pinned: an empty reference shared by every rail would make
+         * the platform refuse its own second order.
+         *
+         * The same answer covers malformed UTF-8, which `normalisedGatewayIdentity()` reduces to
+         * `''`: no key is taken, so the bytes never reach the `utf8mb4` insert that would classify
+         * as `CLAIM_UNPROTECTED_STORE_FAULT` and fail open. Degrading to "no reference" is the
+         * safe direction for both.
+         *
+         * AND THROUGH THE FULL MIDDLEWARE STACK, MALFORMED UTF-8 IS THE *ONLY* WAY TO REACH THIS
+         * LINE WITH AN EMPTY VALUE -- `TrimStrings` strips the padding and
+         * `ConvertEmptyStringsToNull` turns what is left into `null`, which returned above. A
+         * mutation that makes this branch refuse therefore cannot be caught by any test that goes
+         * through the kernel, which is why `GatewayIdentityNormalisationTest` drives the method
+         * directly and the roster's blank-refusal mutant is pointed there.
+         */
+        return $normalised === ''
+            ? $absent
+            : ['reference' => $normalised, 'unusable' => false];
+    }
+
+    /**
+     * The padding that may surround an identity without changing which payment it names.
+     *
+     * ENUMERATES THE SAFE-TO-STRIP SET rather than hunting for dangerous spellings, which is this
+     * project's rule for exactly this reason: a list of hostile spellings is always short by the
+     * one nobody thought of -- `\x0C` was the one here. `\s` under `/u` covers the ASCII
+     * whitespace including the form feed and the vertical tab; the rest is Laravel's own
+     * `Str::INVISIBLE_CHARACTERS`, copied rather than referenced so that a framework rename is a
+     * RED TEST (`GatewayIdentityNormalisationTest::test_the_padding_class_still_covers_laravels_own`)
+     * and not a fatal on a payment path. The remaining C0 controls and `\x7F` are added because a
+     * control byte cannot be part of a gateway's identifier and can pad one.
+     */
+    private const IDENTITY_PADDING = '\x{0000}-\x{0020}\x{007F}'
+        . '\x{00A0}\x{00AD}\x{034F}\x{061C}\x{115F}\x{1160}\x{17B4}\x{17B5}\x{180E}'
+        . '\x{2000}\x{2001}\x{2002}\x{2003}\x{2004}\x{2005}\x{2006}\x{2007}\x{2008}\x{2009}\x{200A}'
+        . '\x{200B}\x{200C}\x{200D}\x{200E}\x{200F}\x{202F}\x{205F}'
+        . '\x{2060}\x{2061}\x{2062}\x{2063}\x{2064}\x{2065}'
+        . '\x{206A}\x{206B}\x{206C}\x{206D}\x{206E}\x{206F}'
+        . '\x{3000}\x{2800}\x{3164}\x{FEFF}\x{FFA0}'
+        . '\x{1D159}\x{1D173}\x{1D174}\x{1D175}\x{1D176}\x{1D177}\x{1D178}\x{1D179}\x{1D17A}'
+        . '\x{E0020}';
+
+    /**
+     * The identity with its padding removed, or `''` when nothing usable is left.
+     *
+     * ONLY THE EDGES. An interior character is part of the value: stripping one would change which
+     * payment the identity names, and the stored value is SHOWN to the merchant on the
+     * reconciliation screen (`StoreFinanceController`), so it stays what the gateway sent minus
+     * padding. The key and the displayed value are therefore the same string, which is what makes
+     * the screen reconcilable against the gateway's own dashboard.
+     */
+    private function normalisedGatewayIdentity(string $raw): string
+    {
+        $pattern = '/^[' . self::IDENTITY_PADDING . ']+|[' . self::IDENTITY_PADDING . ']+$/u';
+
+        /* null on malformed UTF-8; see the posture note above -- that is "unusable", not "trim it the
+           other way", because such bytes cannot be stored in the column the key lives in. */
+        $trimmed = preg_replace($pattern, '', $raw);
+
+        return is_string($trimmed) ? $trimmed : '';
     }
 
     /**
@@ -439,11 +1036,40 @@ trait GuardsGatewayReturn
      */
     protected function gatewayReturnReplayRefusal()
     {
+        if ($this->gatewayReturnRefusalReason === self::REFUSED_IDENTITY_UNUSABLE) {
+            return redirect()->back()->with(
+                'error',
+                __('We could not confirm this payment with the payment provider, so no order was created. Please contact the store before paying again — do not retry the payment.')
+            );
+        }
+
         return redirect()->back()->with(
             'error',
             __('This payment has already been recorded against an order. No second order was created — please check your order history before paying again.')
         );
     }
+
+    private const REFUSED_REPLAY = 'replay';
+
+    private const REFUSED_IDENTITY_UNUSABLE = 'identity_unusable';
+
+    /**
+     * WHY the last `claimGatewayReturn()` on this request refused, so that the ONE shopper-facing
+     * refusal every handler already calls can say the true thing.
+     *
+     * NOT A HANDLER CHANGE, DELIBERATELY. All nine call sites are the same two lines --
+     * `if (! $this->claimGatewayReturn(...)) { return $this->gatewayReturnReplayRefusal(); }` --
+     * and widening the bool contract would mean editing nine payment handlers, four of which are
+     * out of this slice's scope. The field is set immediately before the handler reads it, within
+     * one request, and `gatewayReturnReplayRefusal()` has no caller that is not preceded by a
+     * refused claim (measured: nine sites, all of that shape).
+     *
+     * IT DEFAULTS TO THE REPLAY WORDING, so a future caller that refuses for some third reason
+     * gets today's message rather than a wrong one.
+     *
+     * @var string
+     */
+    private $gatewayReturnRefusalReason = self::REFUSED_REPLAY;
 
     /** @var \App\Services\PaymentVerificationService|null */
     private $gatewayReturnVerifier;

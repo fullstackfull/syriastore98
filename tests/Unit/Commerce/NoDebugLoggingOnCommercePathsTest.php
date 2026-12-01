@@ -118,7 +118,16 @@ final class NoDebugLoggingOnCommercePathsTest extends TestCase
             . 'REDACTED on purpose -- it logs `terminal_id_present` and `terminal_id_length`, never '
             . "the terminal id, which is the same shape as the Delivery Syria entry above. Pinned "
             . 'by `PaymentPathLoggingTest::test_the_paymera_payload_log_carries_no_credential`. It '
-            . 'replaced the `PAYMERA DEBUG - Final Payload:` site this census reported',
+            . 'replaced the `PAYMERA DEBUG - Final Payload:` site this census reported'
+            . '. `GAP-402` carries the residual that remains: an unredacted gateway ERROR '
+            . 'message, which also reaches the payer'
+            . ' -- AND MEASURED, BECAUSE IT DECIDES WHICH GATE YOU RELY ON: `KNOWN` membership '
+            . 'exempts a message at ANY level, so dropping this call back to `Log::debug` is NOT '
+            . 'caught here. It is caught by '
+            . '`PaymentPathLoggingTest::test_no_payment_path_logs_a_failure_below_the_observability_floor`, '
+            . 'which bounds the LEVEL rather than allow-listing the message. The two censuses are '
+            . 'complementary and neither is sufficient alone: this one catches an UNDECLARED call, '
+            . 'that one catches a DECLARED call at the wrong level. Both directions mutation-proved.',
     ];
 
     /**

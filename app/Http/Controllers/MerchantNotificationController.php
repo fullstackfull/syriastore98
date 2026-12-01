@@ -95,6 +95,20 @@ class MerchantNotificationController extends Controller
          */
         'payment_needs_attention' => 'Manage Order',
         /*
+         * `P4-F093`. A shopper has asked to return items from an order.
+         *
+         * `Manage Order Refund Request` AND NOT `Manage Order`, for the same reason
+         * `payment_needs_attention` records for its own choice: this notification is a CLAIM
+         * AGAINST THE MERCHANT'S MONEY, and the permission that governs acting on it is the refund
+         * one. Gating it on `Manage Order` would route a refund claim to staff who cannot open the
+         * refund list, through the bell -- the permission routed around rather than enforced.
+         *
+         * The permission name is the one `index()` and `canManageRefunds()` already use, and
+         * unlike the finance names it IS created by `Utility::addNewData()`, so this gate works on
+         * a database built from source.
+         */
+        'refund_requested' => 'Manage Order Refund Request',
+        /*
          * ANA-009. A figure of the merchant's own has fallen below a floor the merchant set.
          *
          * `Manage Reports` AND NOT `Manage Order`, which is the opposite choice from the row above

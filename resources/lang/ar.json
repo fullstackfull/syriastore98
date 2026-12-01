@@ -5558,5 +5558,8 @@
     "Requests to reach a merchant's data. A support request waits for that merchant's own consent; emergency access waits for other operators, and nobody can approve their own.": "طلبات الوصول إلى بيانات تاجر. طلب الدعم ينتظر موافقة التاجر نفسه، والوصول في حالات الطوارئ ينتظر مشغّلين آخرين، ولا يمكن لأحد الموافقة على طلبه الخاص.",
     "Order status changed.": "تم تغيير حالة الطلب.",
     "Select a store before creating an order.": "اختر متجراً قبل إنشاء الطلب.",
-    "That account belongs to a different store. Please sign in with this store's own account.": "هذا الحساب يتبع متجرًا آخر. الرجاء تسجيل الدخول بحساب هذا المتجر."
+    "That account belongs to a different store. Please sign in with this store's own account.": "هذا الحساب يتبع متجرًا آخر. الرجاء تسجيل الدخول بحساب هذا المتجر.",
+    "Refund requested": "طلب استرداد جديد",
+    "A customer has asked to return items from order #:order_id.": "طلب أحد العملاء إرجاع منتجات من الطلب رقم #:order_id.",
+    "Payment reference": "مرجع الدفعة"
 }

@@ -1679,7 +1679,7 @@ The ruling was option 1, *"behind a census proving every affected surface escape
 removing the strip"*. The census was executed first, and **`App\Http\Middleware\XSS` is unchanged**,
 because its answer is no: `tests/Unit/Security/UnescapedOutputCensusTest` reads every raw print in
 the three rendered view trees and both spellings — **2,357 sites, 1,979 safe by shape, 378
-dispositioned, 142 that render typed input without escaping it.**
+dispositioned, 141 that render typed input without escaping it.**
 
 **Zero of the 142 are accidents.** Six were, and all six are closed with a failing test first. Four
 by `tests/Feature/Security/StorefrontFreeTextEscapingTest`: two shipped themes printed a **shopper's**
@@ -2377,39 +2377,55 @@ The check itself must compare the `response_keys_read` **block alone** — not t
 `_generated_at` and `_source_commit` change on every regeneration, which would be red every run and
 ignored within a week.
 
-### J67 — `P01-D2`: a successful partial payment would land permanently in the merchant's review queue
+### J67 — `P01-D2` / `GAP-407`: a part-payment settled online leaves a "needs follow-up" note the merchant cannot clear
 
-**Raised by the independent financial review that REFUSED the `P01-D2` branch. Nothing is integrated and
-nothing is built; this is the one of its three blocking findings that is a decision rather than a defect.**
+**ONE QUESTION, MEASURED, AND DELIBERATELY NOT DECIDED BY ENGINEERING.** Raised 2026-12-01 by the
+**third** independent financial review of the gateway replay claim. *(The id `J67` was allocated by
+the integration coordinator; `J63`–`J66` belong to other lanes in flight, so there is no missing
+text here.)*
 
-The durable gateway-return claim is taken **above** the partial-payment settlement branch in every handler
-that has one. That branch settles a balance on an **existing** order and writes no new `Order`, so the
-capture is never bound to one. Measured both ways with a real module fixture:
+---
 
-| | result |
+**WHAT A SHOPPER DOES.** They owe a balance on an order they already placed — a part payment — and
+they pay it online. The gateway sends them back to the site, the balance is marked settled, and
+they are done. **No new order is created, because there is no new order: they are finishing an old
+one.**
+
+**WHAT THE MERCHANT NOW SEES, since the replay protection shipped.** The platform records every
+payment that comes back from a gateway, so the same payment cannot be counted twice. It then ties
+that record to the order it paid for. A part payment has no new order to tie it to, so the record
+stays untied — and an untied payment is what the platform shows the merchant as **"needs follow-up"**
+on their finance screen.
+
+So every online part payment now adds a note to that list. **The merchant has no way to tick it
+off**, because by your earlier decision **D-29.4** the platform may not mark a payment settled on
+its own — that was deliberate, to stop the system declaring money received without proof.
+
+Measured on a real part payment: the balance **was** settled, no order was written, and the
+follow-up list went from **0 to 1**. Before the replay protection it stayed at 0, because nothing
+was being recorded at all.
+
+---
+
+**WHY ENGINEERING HAS NOT CHOSEN.** The three ways out are all decisions rather than fixes:
+
+| | what it would mean |
 |---|---|
-| with the change | success, partial row `On Hold`, orders 0 → 0, **1 unreconciled row**, `capture_state = unknown` |
-| without it | identical success, **0 rows, queue 0** |
+| **Leave it** | Every online part payment needs a merchant to look at it. That may be RIGHT — the money arrived from an unverified return, against a balance, with no order — but it is a new routine task for the merchant, on every part payment. |
+| **Tie it to the original order** | Tidy, and it would say the payment produced that order, which it did not. The record would be wrong in a ledger. |
+| **Let the platform tick it off** | Needs the platform to mark a payment settled by itself — the one thing **D-29.4** forbids, and the absence of that ability is asserted in the test suite by name. |
 
-So **every partial payment taken through a guarded gateway return would add a permanent *"Payments
-collected with no order recorded against them — Needs follow-up"* row that the merchant cannot clear**,
-because the service has no settle method, by decision D-29.4.
+**What is being asked:** should an online part payment appear on the merchant's follow-up list?
 
-**It may be the right behaviour.** An unverified partial settlement is exactly the exposure `P01-ORD-02 §5`
-records, and a merchant seeing it in a review queue is arguably better than not seeing it. That is precisely
-why engineering must not choose: D-29.4 says a new exceptional financial authorisation needs its own
-decision, and this would create a standing one.
+If yes, nothing changes and the answer is recorded. If no, the third option is what it takes, and
+that is an exception to D-29.4 that only you can grant.
 
-**What is needed — one of two:**
-- **skip the durable claim** when the stored state is a pending partial payment (read from server state,
-  never from the request), so the queue keeps meaning *"money with no order"*; or
-- **accept the rows** and say so on the screen, which means the queue's wording and the merchant's
-  expectation both change.
+---
 
-**The suite cannot see this either way** — reaching it needs an `add_on_managers` row, the module's own
-migrations and a real partial-payment record, which is why it took a reviewer building that fixture to find
-it. Whichever you choose, it gets a test with that fixture or a `tests/Support/Security/bin/` script, so the
-answer does not decay.
+**The behaviour is PINNED while this is open** —
+`PartialPaymentCaptureQueueTest::test_pin_a_settled_partial_payment_leaves_an_unclearable_queue_row`
+— so it cannot change without this entry being answered. Answering it either way is a visible,
+tested change. Full measurement: `GAP-407` (renumbered from `GAP-403` at integration; another lane had already taken that id).
 
 ### J68 — `StorePolicy::administerIdentity` locks the platform operator out of the door it exists for
 

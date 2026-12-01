@@ -105,7 +105,7 @@ contains exactly five `recordVerification()` call sites, naming four payment typ
 |---|---|
 | `app/Http/Controllers/PaymentController.php:733` | `paymera` |
 | `app/Http/Controllers/PaymentController.php:1689` | `paymera` |
-| `app/Http/Controllers/NMIPayController.php:348` | `nmi` |
+| `app/Http/Controllers/NMIPayController.php:366` | `nmi` |
 | `app/Http/Controllers/KhaltiPaymnetController.php:1055` | `khalti` |
 | `app/Http/Controllers/AuthorizeNetPaymnetController.php:1206` | `authorizenet` |
 
@@ -190,7 +190,7 @@ Column notes, so nothing here is read as more than it is:
 | 22 | `mollie` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `mollie` keys |
 | 23 | `myfatoorah` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | MyFatoorahController.php:115 provider call, answer discarded | UnverifiedGatewayStaysPendingTest | first-party: provider answer discarded |
 | 24 | `nepalste` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `nepalste` keys |
-| 25 | `nmi` | gateway | C | VERIFIED | `NMIPayController.php:348` | yes | `NMIPayController.php:322` | — | UnguardedOrderWriterTrustBoundaryTest:404 | live nmi_api_private_key (provider half only) |
+| 25 | `nmi` | gateway | C | VERIFIED | `NMIPayController.php:366` | yes | `NMIPayController.php:340` | — | UnguardedOrderWriterTrustBoundaryTest:404 | live nmi_api_private_key (provider half only) |
 | 26 | `other_payment` | not selectable | — | NO GATEWAY | `Models/Setting.php:124` | no | `—` | — | RetiredProviderSurfaceTest:243 | — |
 | 27 | `ozow` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | OzowController.php:302 request field only | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `ozow` keys |
 | 28 | `paddle` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `paddle` keys |

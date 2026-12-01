@@ -29,7 +29,7 @@ use Tests\TestCase;
  * SAFE set, because a list of dangerous spellings is always short by the one nobody thought of --
  * and it is why `{!! $review->description !!}` could not hide behind "it looks like the others".
  *
- * **1,979 of the 2,357 raw-print sites are safe by shape. 378 are named here**, out of 1,360 Blade
+ * **1,979 of the 2,356 raw-print sites are safe by shape. 377 are named here**, out of 1,360 Blade
  * files of which 497 hold a raw print at all. That is the same order as the two earlier partial
  * censuses recorded in `docs/security/P01-SECURITY-WORK-QUEUE.md` -- P1-SEC-75 §f counted the `{!!`
  * lines, and P1-SEC-80 read *"the 405 lines left after the plainly server-made shapes were
@@ -63,7 +63,7 @@ use Tests\TestCase;
  *      plus two vendored `SkipCart` views. The attribute name is merchant- or staff-written through
  *      the panel; the readers are shoppers.
  *
- * WHAT IS LEFT, AND IT IS NOT AN ESCAPING BUG. The 142 sites that still render typed input without
+ * WHAT IS LEFT, AND IT IS NOT AN ESCAPING BUG. The 141 sites that still render typed input without
  * escaping it are three design decisions rather than accidents: `R` is the rich-text feature (a
  * product description, a page's content, a blog post, an e-mail template), `C` is code the merchant
  * or operator supplies on purpose (custom CSS and JS, a pixel snippet, a chat widget), and `M` is a
@@ -456,7 +456,19 @@ final class UnescapedOutputCensusTest extends TestCase
         'themes/stylique/views/components/product-card.blade.php :: \\App\\Models\\Product::getProductPrice($product, $store)' => 'V',
         'themes/stylique/views/components/product-card.blade.php :: \\App\\Models\\Product::productSalesPage( $store->slug, $product->id, false)' => 'V',
         'themes/stylique/views/components/product-card.blade.php :: storefront_webp_source($product->cover_image_path, \\App\\Support\\Storefront\\StorefrontImageSizes::PRODUCT_CARD, $product->store_id)' => 'E',
-        'themes/stylique/views/front_end/layouts/app.blade.php :: $admin_css' => 'C',
+        /*
+         * `$admin_css` IS GONE FROM THIS LAYOUT AND ITS ROW IS REMOVED WITH IT -- P01-OWN-12 /
+         * owner decision D10. stylique carried TWO `storecss` print sites: `$storecss`, reading
+         * the route-resolved store (the row below), and `$admin_css`, reading
+         * `GetValueByName('storecss', getCurrentStore())`, which answers for whoever is LOOKING at
+         * the page. The second printed a merchant's or the operator's OWN store CSS into whatever
+         * storefront they were viewing -- measured -- so it was deleted rather than repaired,
+         * because repairing it would have printed the same CSS twice. The remaining `$storecss`
+         * row is the same setting, read from the page's store. This census is what noticed: it
+         * asserts the site list in BOTH directions, so a removed print has to be accounted for
+         * here. greentic and techzonix keep both of their rows -- their single site per name was
+         * repaired in place, not removed.
+         */
         'themes/stylique/views/front_end/layouts/app.blade.php :: $admin_js' => 'C',
         'themes/stylique/views/front_end/layouts/app.blade.php :: $message' => 'F',
         'themes/stylique/views/front_end/layouts/app.blade.php :: $script' => 'C',
@@ -572,7 +584,7 @@ final class UnescapedOutputCensusTest extends TestCase
     }
 
     /**
-     * The premise of the `Form::`/`Html::` safe shape, which covers 1,883 of the 2,357 sites, so an
+     * The premise of the `Form::`/`Html::` safe shape, which covers 1,883 of the 2,356 sites, so an
      * error here would be the single biggest one available. Executed against the real facade.
      */
     public function test_the_form_builder_escapes_what_it_prints(): void
@@ -752,7 +764,7 @@ final class UnescapedOutputCensusTest extends TestCase
         // `resources/views/superadmin/support_access_queue.blade.php`, the OPERATOR half of
         // SUPPORT-004/SUPPORT-005 -- the request and approval queue both rows name as the missing
         // piece. CHECKED AND NOT ASSUMED: it holds ZERO raw prints (every interpolation is `{{ }}`,
-        // `route()` or `__()`), so `scannableFiles` (497), `sites` (2357), the 378 needing a
+        // `route()` or `__()`), so `scannableFiles` (497), `sites` (2356), the 377 needing a
         // disposition and the 1979 safe by shape did NOT move -- only the file count. This lane
         // bumped the figure in all four of its places in the same commit, which the two rounds
         // below record as the step that was missed.
@@ -783,7 +795,7 @@ final class UnescapedOutputCensusTest extends TestCase
         // `resources/views/support_access/consent.blade.php` (the J30 consent screen) and
         // `resources/views/components/ss/support-access-link.blade.php` (the entry point for it,
         // whose only interpolations are `route()` and `__()` inside attributes, all escaped) each
-        // hold ZERO raw prints. That is why `scannableFiles` (497), `sites` (2357), the 378
+        // hold ZERO raw prints. That is why `scannableFiles` (497), `sites` (2356), the 377
         // needing a disposition, the 1979 safe by shape and the whole disposition distribution did
         // NOT move. A new Blade file carrying a raw print would have moved all three, and the
         // inventory-completeness test above would have named it.
@@ -791,9 +803,9 @@ final class UnescapedOutputCensusTest extends TestCase
             'the number of Blade files changed. Update the docblock figure');
         $this->assertSame(497, count(Census::scannableFiles($this->root())),
             'the number of Blade files holding a raw print changed. Update the docblock figure');
-        $this->assertSame(2357, count($sites),
+        $this->assertSame(2356, count($sites),
             'the number of raw-print sites changed. Update the docblock figure and read the new ones');
-        $this->assertSame(378, count($unsafe),
+        $this->assertSame(377, count($unsafe),
             'the number of sites needing a disposition changed. Update the docblock figure');
         $this->assertSame(1979, count($sites) - count($unsafe), 'safe-by-shape vs named');
 
@@ -832,7 +844,7 @@ final class UnescapedOutputCensusTest extends TestCase
         $docblock = substr($source, 0, (int) strpos($source, 'final class'));
         $report   = file_get_contents($this->root() . '/docs/security/J43-OUTPUT-ESCAPING-CENSUS.md');
 
-        foreach ([1360 => 'Blade files', 497 => 'holding a raw print', 2357 => 'raw-print sites', 378 => 'needing a disposition', 1979 => 'safe by shape'] as $figure => $what) {
+        foreach ([1360 => 'Blade files', 497 => 'holding a raw print', 2356 => 'raw-print sites', 377 => 'needing a disposition', 1979 => 'safe by shape'] as $figure => $what) {
             $spelled = number_format($figure);
 
             $this->assertStringContainsString($spelled, $docblock,
@@ -852,7 +864,7 @@ final class UnescapedOutputCensusTest extends TestCase
         ksort($byCode);
 
         $this->assertSame(
-            ['C' => 60, 'E' => 46, 'F' => 10, 'J' => 30, 'L' => 30, 'M' => 63, 'R' => 19, 'S' => 15, 'T' => 71, 'V' => 34],
+            ['C' => 59, 'E' => 46, 'F' => 10, 'J' => 30, 'L' => 30, 'M' => 63, 'R' => 19, 'S' => 15, 'T' => 71, 'V' => 34],
             $byCode,
             'the disposition distribution changed. If a site was re-dispositioned, say why in the '
             . 'entry or in NOTES and update the J43 report, which quotes these figures'
@@ -886,7 +898,7 @@ final class UnescapedOutputCensusTest extends TestCase
         $counts = array_map('count', $blocking);
 
         $this->assertSame(
-            ['C' => 60, 'M' => 63, 'R' => 19],
+            ['C' => 59, 'M' => 63, 'R' => 19],
             $counts,
             'the set of surfaces that render typed input without escaping it has changed. If it '
             . 'GREW, something new prints input raw -- read it before anything else. If it SHRANK: '
@@ -901,7 +913,7 @@ final class UnescapedOutputCensusTest extends TestCase
             . 'from App\\Http\\Middleware\\XSS, invert XssStripMutatesMerchantProseTest, and delete '
             . 'the five ->withoutMiddleware(\'xss\') exemptions in routes/web.php');
 
-        $this->assertSame(142, array_sum($counts),
+        $this->assertSame(141, array_sum($counts),
             'the number of such sites changed; the J43 report and GAP-370 quote this figure');
     }
 

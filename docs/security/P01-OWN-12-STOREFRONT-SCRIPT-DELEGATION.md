@@ -28,14 +28,37 @@ Four setting names, written from the Store Setting screen, are rendered **unesca
 | `google_analytic` | an analytics id, rendered into a script context |
 | `fbpixel_code` | a pixel snippet |
 
-Rendered at:
+**TWO OF THE FOUR NAMES REACH NO PAGE AT ALL, measured 2026-12-01 and stated here because it
+narrows what is actually delegated.** `google_analytic` and `fbpixel_code` are validated and
+stored, and the only storefront sites that print them are `front_end/jQueryRoute.blade.php`'s
+`$google_analytic` and `$fbpixel_code` — view variables **no controller, composer or layout ever
+sets**. Measured: both stored on a store, both absent from its rendered page, while `storejs` was
+present on the same page. (`$pixelScript` on the storefront comes from the vendored `LandingPage`
+and `Marketing` modules' own `pixels` tables, not from these settings.) So the live delegation is
+`storejs` and `storecss`.
 
-```
-resources/views/front_end/layouts/app.blade.php:49     {!! $storecss ?? '' !!}
-resources/views/front_end/jQueryRoute.blade.php:136-138 @if(isset($storejs)) {!! $storejs !!}
-resources/views/layouts/app.blade.php:134              {!! isset($setting['storecss']) ... !!}
-resources/views/layouts/app.blade.php:178              {!! isset($setting['storejs']) ... !!}
-```
+Rendered at — **by anchor, not by line number. This list carried four line citations until
+2026-12-01 and every one of them was stale** (`jQueryRoute` was cited at 136-138 against a real
+167-169, and the admin layout at 134/178 against 348/393), which is the drift CLAUDE.md records for
+absolute line citations and the reason the convention is to cite the thing a grep can find. It also
+named only four sites and **missed the six that actually run**:
+
+| file | anchor | what it renders |
+|---|---|---|
+| `themes/stylique/views/front_end/layouts/app.blade.php` | `$storecss` | the visited store's CSS (`Setting::where('store_id', $store->id)`) |
+| `themes/stylique/views/front_end/layouts/app.blade.php` | `$admin_js` | the visited store's JS |
+| `themes/greentic/views/front_end/layouts/app.blade.php` | `$admin_css`, `$admin_js` | the visited store's CSS and JS |
+| `themes/techzonix/views/front_end/layouts/app.blade.php` | `$admin_css`, `$admin_js` | the visited store's CSS and JS |
+| `resources/views/layouts/app.blade.php` | `$setting['storecss']`, `$setting['storejs']` | the **admin** panel's own, sourced by `users.type` — see §2.3 |
+
+Two further sites are **dead and deliberately left so**: `front_end/jQueryRoute.blade.php`'s
+`@if(isset($storejs))` and the `resources/views` fallback layout's `{!! $storecss ?? '' !!}` read
+view variables nothing sets. An unset variable renders nothing, which is the safe direction, and
+`config('theme.active')` means no store reaches the fallback copy at all
+(`StorefrontSeoMetaPerStoreTest` measured which copy serves which store). The site list is
+ratcheted by `Own12ScriptDelegationConditionsTest::test_d10_c6_the_delegation_risk_document_exists_and_its_render_sites_resolve`,
+which checks every anchor above against the file named beside it, so a moved render breaks a test
+rather than rotting here.
 
 `{!! !!}` is Blade's *unescaped* echo. These are not sanitised and are not meant to be — a store
 script that was escaped would not run, which is the point of the field. The `xss` middleware strips
@@ -65,11 +88,50 @@ to a secret"* and the **whole request was refused**. CSRF is off under the tests
 posted one and nothing caught it. `SettingsRestrictedWriteTest::test_an_honest_browser_post_with_a_csrf_token_still_saves_for_staff_holding_manage_store_setting`
 exists because of that, and it is why this condition is listed as checked rather than assumed.
 
-### 2.3 "prevent crossing into another merchant's or the operator's origin" — **holds, by two
-different mechanisms, and the second one is not obvious**
+### 2.3 "prevent crossing into another merchant's or the operator's origin" — **DID NOT HOLD ON THE
+STOREFRONT. Found 2026-12-01, fixed, and measured in both directions**
 
-The storefront renders the **visited store's** rows, so a merchant's script runs on their own
-storefront only.
+**This section used to say, in one sentence and with nothing behind it: "The storefront renders the
+visited store's rows, so a merchant's script runs on their own storefront only." That was false for
+every principal holding a panel session**, which is the condition this whole section exists to
+check. What follows is what was measured, on all three installed themes.
+
+The three theme layouts resolved the store with
+`Utility::GetValueByName('storejs', getCurrentStore())`. `getCurrentStore()` reads `current_store`
+off the **default (`web`) guard**; storefront routes are inside the `web` middleware group and the
+session cookie path is `/`, so any merchant, staff member or operator with a live panel session is
+a populated web-guard principal on **every** storefront request, including other merchants'.
+`GetValueByName`'s own fallback to `getRouteStoreId()` fires only when `getCurrentStore()` is
+**empty** — which is why an anonymous shopper was served correctly and the defect was invisible to
+anyone who tested only one principal.
+
+| viewer | page | `storejs` rendered |
+|---|---|---|
+| anonymous shopper | store B's | store B's — correct |
+| shopper signed in on the `customers` guard | store B's | store B's — correct |
+| **merchant A, holding a panel session** | store B's | **store A's, and store B's not at all** |
+| **the operator, with merchant A's store selected** | store B's | **store A's, and store B's not at all** |
+
+So one merchant's script ran inside a page served under another merchant's slug, and — the half
+that matters for D10's wording — inside a page loaded by the **operator's** browser while the
+operator held an operator session. The operator selects a merchant's store as a matter of course,
+which is what makes `getCurrentStore()` answer with a merchant's store id for them.
+
+**THE FIX, and it narrows nothing.** The three layouts now pass `$store->id` — the store the
+storefront controller already resolved from the route slug, which every one of them already
+dereferences for the PWA manifest — so the rendered script is a property of the **page**, not of
+the viewer. Every `Manage Store Setting` holder still edits their own store's script and it still
+runs on their own storefront. stylique carried **two** `storecss` sites, one already correct
+(`Setting::where('store_id', $store->id)`) and one via `getCurrentStore()`; the second was deleted
+rather than repaired, because repairing it would have rendered the same CSS twice.
+`UnescapedOutputCensusTest` enumerates every `{!! !!}` site in both directions and is what required
+that removal to be accounted for.
+
+**The identical trap, avoided the identical way, is already on the record for the SEO meta tags**
+(`StorefrontSeoMetaPerStoreTest`, whose docblock spells out the `getCurrentStore()` hazard and
+passes `$store->id` for the same reason). This was the same defect in the two names that carry
+executable script rather than metadata, and nothing had looked for it because this document said it
+did not exist.
 
 The **admin** layout is the one worth reading, because it renders the same two names unescaped and
 chooses its source from `users.type` (`resources/views/layouts/app.blade.php:1-8`):
@@ -97,7 +159,7 @@ before them, a store-less read fell back to `created_by = 1` and a writer could 
 panel's script field is therefore effectively the operator's, not the merchant's, for every
 principal except the merchant themselves.
 
-### 2.4 "no access to server-side secrets" — **holds for the write path**
+### 2.4 "no access to server-side secrets" — **holds, on both halves**
 
 The script runs in the **browser**. It has whatever the page has, which is the shopper's session
 cookie for that storefront and anything the page already prints — not the server's configuration.
@@ -106,6 +168,24 @@ and SMTP credentials out of the names a `Manage Store Setting` holder may write;
 holding only that permission cannot write `MAIL_PASSWORD`, `stripe_secret_key` or `domains`.
 
 ### 2.5 "document the delegation risk" — **this document**
+
+### 2.6 What each condition is verified BY
+
+Prose is not a verification, which is how 2.3 came to be wrong for as long as it was. Every
+condition above is now a property of the code with a named test behind it, in
+`tests/Feature/Security/Own12ScriptDelegationConditionsTest` unless stated otherwise:
+
+| condition | verified by |
+|---|---|
+| tenant ownership | `test_d10_c1_the_script_write_takes_its_store_from_the_session_and_never_from_the_request` (merchant A posts `storejs` naming store B in four request keys; the row lands on A and B's is untouched, read through `withoutGlobalScopes()`) and `test_d10_c1_every_setting_write_files_its_row_under_the_session_store` (every `Setting::putForStore()` in `ThemeSettings` passes `getCurrentStore()`, read by walking the call's parentheses) |
+| authentication | `test_d10_c2_the_script_writer_route_is_behind_the_auth_middleware` (the route's **gathered** middleware), `test_d10_c2_the_handlers_own_predicate_refuses_an_unauthenticated_principal` (the predicate called directly, because a handler check behind an authenticating middleware is invisible to an HTTP test) and `test_d10_c2_an_unauthenticated_post_writes_nothing_and_is_sent_to_the_login_screen` (keyed on the **landed path**, since the handler's own refusal is also a 302) |
+| CSRF | `test_d10_c3_every_store_setting_writer_route_carries_the_csrf_middleware`, over all four Store Setting writers. Asserted as the route's gathered middleware and **not** by posting without a token, because `ValidateCsrfToken::handle()` self-disables under `runningUnitTests()` — no test in this suite can be refused for a missing token. The other direction, that a real `_token` still saves, is `SettingsRestrictedWriteTest::test_an_honest_browser_post_with_a_csrf_token_still_saves_for_staff_holding_manage_store_setting` |
+| no crossing into another origin | `test_d10_c4_each_stores_own_script_renders_on_its_own_storefront`, `..._a_merchant_browsing_another_store_carries_only_that_stores_script`, `..._the_operator_browsing_a_storefront_carries_only_that_stores_script` (all three per installed theme), `..._a_signed_in_shopper_of_one_store_sees_only_the_visited_stores_script`, `..._a_merchants_script_never_reaches_the_operators_settings_bag` (both directions) and `..._no_storefront_layout_resolves_the_store_script_from_the_viewer` (a comment-stripped census over `themes/*/views/front_end/layouts/app.blade.php`, so a fourth installed theme is covered without being driven) |
+| no server-side secrets | `test_d10_c5_a_script_write_cannot_carry_a_change_to_a_secret_name` (all-or-nothing: the secret is refused and the script is not saved either) and `test_d10_c5_the_storefront_page_that_carries_the_script_carries_no_stored_secret` |
+| documented delegation risk | this document, ratcheted by `test_d10_c6_the_delegation_risk_document_exists_and_its_render_sites_resolve` |
+
+And one premise case, `test_d10_premise_the_delegation_is_still_in_force`, so that none of the above
+can pass vacuously against a delegation somebody has narrowed — which is the one thing D10 forbids.
 
 ---
 

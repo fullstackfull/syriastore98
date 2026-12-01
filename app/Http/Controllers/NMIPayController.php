@@ -319,7 +319,25 @@ class NMIPayController extends Controller
          * the shopper's real attempt was then refused as a replay. An independent review caught
          * it. The claim belongs exactly where the money does.
          */
-        if (! $this->claimGatewayReturn($request, 'nmi', $requests_data)) {
+        /*
+         * `P01-D2`. CACHE CLAIM ONLY, AND THE REASON IS THE DECLINED CARD BELOW.
+         *
+         * Every other guarded return also takes a DURABLE claim in `order_gateway_references`, so
+         * a replay survives the cache claim's 48-hour TTL. This handler must not: it claims BEFORE
+         * the charge, and this method's own DECLINE branch releases the claim so a mistyped CVV
+         * does not kill the checkout. The durable claim has no release — owner decision D-29.4
+         * forbids one and `GatewayReference` has no such method — so a durable row taken here
+         * would outlive the release and refuse the shopper's genuine retry.
+         *
+         * MEASURED, not reasoned: with the durable claim on, the retry after a decline never
+         * reached the gateway at all and `UnguardedOrderWriterTrustBoundaryTest::
+         * test_a_declined_card_leaves_the_checkout_retryable` went red.
+         *
+         * SO THIS IS A NAMED RESIDUAL: NMI is the one guarded return whose replay protection is
+         * still the cache claim alone. Closing it needs a SECOND claim taken after a successful
+         * charge, which is a separate slice and a separate review.
+         */
+        if (! $this->claimGatewayReturn($request, 'nmi', $requests_data, false)) {
             return $this->gatewayReturnReplayRefusal();
         }
 
