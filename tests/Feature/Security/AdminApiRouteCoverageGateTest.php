@@ -62,31 +62,6 @@ class AdminApiRouteCoverageGateTest extends TestCase
 {
     use StripsSourceComments;
 
-    /**
-     * Live `api/admin/` paths that NO file under `tests/` names. Measured 2026-12-01.
-     *
-     * Nine are reads or notification endpoints that the four behavioural censuses were never scoped
-     * over; `wallet/transactions` is the money-adjacent one and `product-brand-status` /
-     * `product-label-status` are writes that flip catalogue visibility. **The list may only shrink.**
-     *
-     * @var list<string>
-     */
-    private const UNDRIVEN = [
-        'announcements',
-        'getCitiesByState',
-        'getStatesByCountry',
-        'getloyalitysetting',
-        'help-topics',
-        'notifications',
-        'notifications/mark-all-as-read',
-        'product-brand-popular',
-        'product-brand-status',
-        'product-label-status',
-        'reviewlist',
-        'staticsdata',
-        'wallet/transactions',
-    ];
-
     /** Distinct paths under `api/admin/`, from the booted router rather than from `routes/api.php` as text. */
     private function livePaths(): array
     {
@@ -105,13 +80,13 @@ class AdminApiRouteCoverageGateTest extends TestCase
     }
 
     /**
-     * Every `api/admin/<path>` a test file names, with the files that name it.
+     * Test sources, by relative path, with comments stripped.
      *
-     * @return array<string, list<string>>
+     * @return array<string,string>
      */
-    private function namedByTests(): array
+    private function testSources(): array
     {
-        $named = [];
+        $sources = [];
         $root = dirname(__DIR__, 2);
 
         foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator(
@@ -122,70 +97,91 @@ class AdminApiRouteCoverageGateTest extends TestCase
 
             $relative = str_replace(dirname($root) . '/', '', $file->getPathname());
 
-            if (! str_contains((string) file_get_contents($file->getPathname()), '/api/admin/')) {
+            /* This file must not count as a driver of the routes it DISCUSSES. Excluded by name
+             * rather than by comment-stripping, because the names below are in code (a declared
+             * list), not in prose — stripping cannot reach them and an exclusion must. */
+            if (str_contains($relative, 'AdminApiRouteCoverageGateTest')) {
                 continue;
             }
 
-            /* Comments out first — see the class docblock, which records that this is insurance
-             * rather than the thing that makes the gate work (measured: disabling it leaves the
-             * gate green, because prose names a route as a bare word rather than as a full path).
-             * The trait takes a path relative to the repository root, not source text. */
-            $source = $this->sourceWithoutComments($relative);
+            $sources[$relative] = $this->sourceWithoutComments($relative);
+        }
 
-            preg_match_all('#/api/admin/([A-Za-z0-9_\-/{}]*)#', $source, $matches);
+        return $sources;
+    }
 
-            foreach ($matches[1] as $path) {
-                $path = rtrim($path, '/');
+    /**
+     * Which test file names this admin path, if any.
+     *
+     * **THE MATCH IS ON A STRING-LITERAL BOUNDARY, NOT ON THE `/api/admin/` PREFIX, AND THE FIRST
+     * VERSION OF THIS FILE GOT THAT WRONG IN A WAY THAT PRODUCED A FALSE RESIDUAL OF THIRTEEN
+     * ROUTES.** It extracted `/api/admin/<path>` literals — and `AdminApiRouteBehaviouralCensus2Test`
+     * names its whole data table WITHOUT the prefix (`'notifications' => ['GET', 'notifications']`,
+     * `['staticsdata', 'GATED', 403, …]`), while `AdminApiWithinTenantPermissionTest` passes bare
+     * relative paths to a `read()` helper (`'product-label-status?store_id=' . …`). So an entire
+     * census's coverage was invisible, and this gate reported thirteen routes as driven by nothing
+     * when every one of them is driven.
+     *
+     * That was the SAFE-SET rule applied to the wrong axis: enumerating "a path written with the
+     * `/api/admin/` prefix" as the safe spelling is a dangerous-spellings list wearing a safe-set
+     * costume, and it was short by exactly the spellings nobody thought of. The boundary match below
+     * accepts any quoted or path-separated occurrence, so a new harness's style cannot hide coverage.
+     */
+    private function driverOf(string $path, array $sources): ?string
+    {
+        $stem = (string) preg_replace('#/\{[^}]+\}$#', '', $path);
 
-                if ($path !== '') {
-                    $named[$path][] = $relative;
+        foreach ([$path, $stem] as $candidate) {
+            $pattern = '#[\'"/]' . preg_quote($candidate, '#') . '(?:[\'"?]|/\'|\\\')#';
+
+            foreach ($sources as $name => $source) {
+                if (preg_match($pattern, $source) === 1) {
+                    return $name;
                 }
             }
         }
 
-        return $named;
-    }
-
-    /** A live path counts as driven when it, or its parameterless stem, is named. */
-    private function isDriven(string $path, array $named): bool
-    {
-        if (isset($named[$path])) {
-            return true;
-        }
-
-        /* `deletereview/{id}` is driven as `'/api/admin/deletereview/' . $id`, so the literal in the
-         * test is the stem. Four of the censuses' routes are built that way. */
-        $stem = (string) preg_replace('#/\{[^}]+\}$#', '', $path);
-
-        return $stem !== $path && isset($named[$stem]);
+        return null;
     }
 
     /* --------------------------------------------------------------------------------------- */
+
+    /**
+     * Live `api/admin/` paths that NO file under `tests/` names. Measured 2026-12-01: **none**.
+     *
+     * The list exists so that a route added later with nothing driving it is a red build rather than
+     * a silent gap. **It began life with thirteen entries, every one of them a false positive of
+     * this file's own first extraction** — see {@see driverOf()}. An entry here must carry the date
+     * and the reason, and {@see test_nothing_on_the_undriven_list_is_actually_driven()} removes it
+     * again the moment something drives the route.
+     *
+     * @var list<string>
+     */
+    private const UNDRIVEN = [];
 
     #[Test]
     public function test_premise_the_router_and_the_test_tree_were_both_really_read(): void
     {
         $live = $this->livePaths();
-        $named = $this->namedByTests();
+        $sources = $this->testSources();
 
         $this->assertGreaterThan(100, count($live),
             'premise: only ' . count($live) . ' `api/admin/` paths resolved from the router, so the '
             . 'coverage figures below are against a population that was not really enumerated.');
 
-        $this->assertGreaterThan(50, count($named),
-            'premise: only ' . count($named) . ' admin paths were found named anywhere under '
-            . '`tests/`, which means the extraction stopped matching rather than that coverage '
-            . 'collapsed.');
+        $this->assertGreaterThan(500, count($sources),
+            'premise: only ' . count($sources) . ' test files were read, so "nothing names this '
+            . 'route" would be a statement about the walk rather than about coverage.');
     }
 
     #[Test]
-    public function test_every_admin_api_route_is_driven_by_some_test_or_declared_undriven(): void
+    public function test_every_admin_api_route_is_named_by_some_test_or_declared_undriven(): void
     {
-        $named = $this->namedByTests();
+        $sources = $this->testSources();
         $undeclared = [];
 
         foreach ($this->livePaths() as $path) {
-            if ($this->isDriven($path, $named) || in_array($path, self::UNDRIVEN, true)) {
+            if ($this->driverOf($path, $sources) !== null || in_array($path, self::UNDRIVEN, true)) {
                 continue;
             }
 
@@ -193,71 +189,62 @@ class AdminApiRouteCoverageGateTest extends TestCase
         }
 
         $this->assertSame([], $undeclared, sprintf(
-            "These `api/admin/` routes are driven by NO file under `tests/` and are not on this "
-            . "file's declared list:\n  %s\n\n"
+            "These `api/admin/` routes are named by NO file under `tests/`:\n  %s\n\n"
             . "`P04-P7-01` asks for its authorization claim to be established BEHAVIOURALLY, and a "
             . "route nothing sends a request to has no behavioural verdict at all — gated or not. "
-            . "Either drive it (the pattern is `AdminApiRouteBehaviouralCensus1Test`: an "
-            . "unpermissioned staff member of the owning store, the owner as the positive control, "
-            . "and a foreign-tenant control) or add it to UNDRIVEN with the date and the reason.",
+            . "Drive it (the pattern is `AdminApiRouteBehaviouralCensus1Test`: an unpermissioned "
+            . "staff member of the owning store, the owner as the positive control, and a "
+            . "foreign-tenant control) or add it to UNDRIVEN with the date and the reason.",
             implode("\n  ", $undeclared)));
     }
 
-    /**
-     * The declared list may only shrink, and only by a route gaining a driver or ceasing to exist.
-     *
-     * Without this, the list would be a place to park a route instead of driving it — and a stale
-     * entry would quietly excuse a route somebody HAS since covered.
-     */
     #[Test]
     public function test_nothing_on_the_undriven_list_is_actually_driven(): void
     {
-        $named = $this->namedByTests();
+        $sources = $this->testSources();
         $covered = [];
 
         foreach (self::UNDRIVEN as $path) {
-            if ($this->isDriven($path, $named)) {
-                $covered[] = $path . ' (now driven by ' . implode(', ', array_unique(
-                    $named[$path] ?? $named[(string) preg_replace('#/\{[^}]+\}$#', '', $path)] ?? [])) . ')';
+            $driver = $this->driverOf($path, $sources);
+
+            if ($driver !== null) {
+                $covered[] = $path . ' (named by ' . $driver . ')';
             }
         }
 
-        $this->assertSame([], $covered, "These paths are on the UNDRIVEN list and something now "
-            . "drives them. Remove each one — the list is the residual of `P04-P7-01`'s \"every\" "
-            . "clause and it is only honest while it shrinks:\n  " . implode("\n  ", $covered));
+        $this->assertSame([], $covered, "These paths are declared undriven and something names "
+            . "them. Remove each one — the list is only honest while it shrinks:\n  "
+            . implode("\n  ", $covered));
     }
 
     #[Test]
     public function test_nothing_on_the_undriven_list_has_stopped_being_a_route(): void
     {
-        $live = $this->livePaths();
-        $gone = array_values(array_diff(self::UNDRIVEN, $live));
+        $gone = array_values(array_diff(self::UNDRIVEN, $this->livePaths()));
 
-        $this->assertSame([], $gone, 'These paths are declared undriven and are no longer `api/admin/` '
-            . 'routes at all, so the list is now excusing something that does not exist: '
+        $this->assertSame([], $gone, 'These paths are declared undriven and are no longer '
+            . '`api/admin/` routes at all, so the list is excusing something that does not exist: '
             . implode(', ', $gone) . '. Remove them.');
     }
 
     /**
-     * And the figure this row will be judged on, derived rather than typed.
+     * And the coverage figure itself, derived rather than typed.
      *
-     * A coverage count in prose is a duplicated figure, and `CLAUDE.md`'s rule is that a duplicated
-     * figure is only safe if something derives it. The assertion is an inequality so that adding a
-     * driven route does not redden the gate — but the list above is exact, so the two together pin
-     * the ratio from both sides.
+     * `assertSame` on both halves, so the declared list is exactly the residual: a route that stops
+     * being named without being declared reddens the case above, and a stale declaration reddens
+     * the two before it.
      */
     #[Test]
-    public function test_the_undriven_count_is_the_whole_of_the_residual(): void
+    public function test_the_coverage_figure_is_derived(): void
     {
         $live = $this->livePaths();
-        $named = $this->namedByTests();
+        $sources = $this->testSources();
 
-        $driven = count(array_filter($live, fn (string $p): bool => $this->isDriven($p, $named)));
+        $named = count(array_filter($live, fn (string $p): bool => $this->driverOf($p, $sources) !== null));
 
-        $this->assertSame(count($live) - $driven, count(self::UNDRIVEN), sprintf(
-            "The residual moved: %d of %d `api/admin/` paths are driven, so %d are not, and the "
-            . "declared list holds %d. The two must agree exactly, or the list has stopped being "
-            . "the whole residual.",
-            $driven, count($live), count($live) - $driven, count(self::UNDRIVEN)));
+        $this->assertSame(count($live) - $named, count(self::UNDRIVEN), sprintf(
+            'Coverage moved: %d of %d `api/admin/` paths are named by a test, so %d are not, and '
+            . 'the declared list holds %d. The two must agree exactly.',
+            $named, count($live), count($live) - $named, count(self::UNDRIVEN)));
     }
 }
