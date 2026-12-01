@@ -4630,8 +4630,9 @@ it cannot drift silently the way a prose figure does.
 - **Actual behaviour:** The restock half was closed under P4-4, which also CORRECTED the finding ('both return arms write return_status = 1, not 2'). The transition-guard half of F105 is not closed — see P04-P4-03.
 - **Implementation:** commits 227425d7, 4f804baf
 - **Evidence:** tests/Feature/Commerce/ApiOrderStatusTransitionTest.php, DeliverySyriaReturnRestockTest.php
-- **Gap:** No from-state transition rules on the shared writer.
-- **Responsible:** Phase 04 engineering
+- **Gap:** No from-state transition rules on the shared writer. **THE SHARED-WRITER CLAUSE IS CLOSED, AND IT WAS DRIVEN RATHER THAN READ (2026-12-01).** This `Gap` says *"no from-state transition rules on the shared writer"*. `Order::order_status_change()` calls **`refuseIllegalTransition()` before any arm writes**, with `FulfilmentStateMachine::wordOf()` normalising first so the value the machine judges is the value every arm acts on. **Disarmed in place as `if (false && …)` — one line, so none of the four externally cited line numbers in that file moved — and 22 cases went red**, including *a cancelled order cannot be marked delivered*, *a delivered order cannot be cancelled through the admin api*, and *premise the web refuses cancel from delivered*. Restored byte-identical; both files green. **So the guard is live AND heavily asserted rather than merely present.** The row's own named tests: 32 passed, 356 assertions.
+- **AND THIS ROW IS THE INSTANCE THAT REFUTED THE PER-FIELD READING RULE.** Its `Next action` — one phrase, *"Covered by `P04-P4-03`"* — is **accurate**; this `Gap`, a sentence of substance, was **false**. So the field to distrust is the one carrying the most **content**, not a particular column: whichever field a maintenance pass happens to open is the one that gets revised, and length is what makes a field expensive to revise.
+- **Responsible:** Phase 04 engineering — **CORRECTED 2026-12-01: NOT `Phase 04 engineering`. The residual is the owner's, through the delegate** (`P04-P4-03`): `H4` for `GAP-255`, and a scope view on whether a courier may declare goods returned. Engineering's half of this requirement is closed and asserted by 22 cases.
 - **Next action:** Covered by P04-P4-03.
 
 ### `P04-GOV-01` — Governance of Phase 04 closure

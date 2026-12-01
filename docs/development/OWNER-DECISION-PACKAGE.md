@@ -2840,9 +2840,20 @@ So this is **not** a security trade-off; it is a question about what the shopper
 2 without a ruling**, because an e-mail-keyed bridge between tenants is policy, not implementation, and the
 standing rule says engineering does not invent it.
 
-**Status: OPEN. Nothing is blocked** — shape 1 ships and is correct about the defect it closed. What is at risk
-is consistency: the two shapes will keep diverging, and the next person to copy one of them will copy whichever
-file they happened to open.
+**NARROWED 2026-12-01 BY AN INDEPENDENT REVIEW, AND IT MAY NOT NEED YOU AT ALL. The two shapes are not in conflict — they are the correct answers to two different situations, and nobody had written down the rule that distinguishes them.** A reviewer asked to judge this gave four reasons, in descending order of weight:
+
+1. **A resolved cart row would be INVISIBLE to the shopper who created it.** The basket is read back by the **session** id (`Cart::forCustomer(auth('customers')->id())`). Resolve store-A's session onto store-B's row and the line is written under B's id — the shopper cannot see, change or delete it, **and checkout can still pick it up.** A comment thread has no such asymmetry: it is fetched per store.
+2. **The cart is a money path.** `processOrder()` carries `carts.customer_id` onto an order. Writing a basket under an identity the session does not hold is worse on a payment path than refusing it; a comment has no financial consequence.
+3. **The first-party cart door already refuses, and that was reviewed.** The module guard now makes the module door agree with it — otherwise *the same button* would behave one way on `product_cart` and another on `frequently_product_cart`.
+4. **The resolve was justified by facts specific to its own module, and those facts do not hold on the cart.** That widget is rendered on the basis of an e-mail match, so the module's own UI asserts *"you are signed in here"*, and its send AJAX has **no `error` callback** — a 403 showed the shopper literally nothing. The cart slider **does** have an `error` callback, so a refusal there is legible.
+
+**So engineering now has a principled rule rather than a coin-toss: resolve where the module's own UI declares the shopper present and the row is non-financial and read per store; REFUSE where the row is money and is read back by session id.** Both shapes ship, each in its right place, and each docblock will point at the other so the next reader meets a rule instead of a disagreement.
+
+**WHAT IS LEFT FOR YOU IS SMALLER AND IS A PRODUCT CHOICE, NOT AN ARCHITECTURE ONE:** option 3 above — whether a refused two-store shopper should be *told why* and offered the sign-in for the store they are browsing. Today they get a generic failure toast. That is the only part of this entry that still needs an answer, and nothing waits on it.
+
+**One real inconsistency found while settling this, recorded rather than fixed:** the comment guard is in fact **stricter** about a NULL `store_id` than the cart guard — `(int) null === 0` never equals a store id, so a legacy row falls through to its e-mail lookup. Harmless today, and it belongs with the owed `customers WHERE store_id IS NULL` count rather than with this decision.
+
+**Status: OPEN but much reduced** — the architecture question is answered by engineering on the four grounds above; what remains is whether the refusal should explain itself to the shopper.
 
 ### J77 — `P2.5-B-02`: accept the existing merchant-admin captures, or re-capture? The terms have changed
 
@@ -2902,3 +2913,44 @@ lowering of the bar.
 
 **Status: OPEN, and cheaper to answer than it was.** Nothing is blocked; the floor is in the suite and the
 seven are named in the evidence record.
+
+### J78 — `P03-A-02(b)`: do the ten Phase 03 browser harnesses become CI gates, or are they manual-by-design?
+
+**This question already has an answer written into `ci.yml` for the equivalent harness one phase earlier, by you.**
+It is put again because the Phase 03 set needs **strictly more** than the one that precedent covers, and because a
+measured basis now exists that the row did not have.
+
+**The precedent, quoted from `ci.yml`:** *"**THE BROWSER HALF IS DELIBERATELY NOT HERE** … it needs Playwright,
+Chromium and eight rendered fixtures. **Adding that to every run is a dependency and a runtime decision for the
+owner**, not something to slip into a security sprint. **It stays a documented manual run.**"*
+
+**The measured state, re-checked 2026-12-01.** `.cjs` appears in `.github/workflows/` **exactly once, and it is a
+comment**. **Ten** Phase 03 harnesses exist and **none** is referenced by any workflow.
+
+**AND THE BASIS IS STRONGER THAN THE ROW KNEW: NEITHER TOOL IS A DEPENDENCY OF THIS REPOSITORY.**
+- `package.json`'s `devDependencies` are the eight Vite/Tailwind entries — **neither `playwright` nor `axe-core`** —
+  and `git ls-files` matches **0** files for either.
+- `playwright` resolves to **`/opt/node-tools/node_modules/playwright`**, *outside the repository*: a container-level
+  install.
+- **`axe-core` is not installed in this container at all**; the recipe is `npm install --no-save axe-core@4.10.2`.
+- Three of the ten need axe; all ten need playwright **and a live server**.
+
+**So every Phase 03 browser figure in this repository rests on a tool that is not part of this project.** A fresh
+clone elsewhere reproduces none of it without those two installs plus the seeded multi-store fixture, a free port,
+two dev symlinks and `APP_DEBUG=false`. That is a fact about the evidence base, not an argument for either option.
+
+**Engineering's recommendation: declare them manual-by-design on your own precedent**, recording the two undeclared
+tools as the reason. **No `ci.yml` change has been made** and none will be without this answer.
+
+**One thing the recommendation does NOT say, and it matters for how you read the Phase 03 evidence:
+manual-by-design is not "unverified".** Nine of the ten assert their own premises and **refuse rather than report a
+reassuring zero** — which is how one sweep found **104** accessibility nodes on surfaces an earlier run had never
+visited. What manual-by-design actually costs is **regeneration**: nothing re-runs them when a token changes, which
+is the precise failure the `ci.yml` comment above was written about for the other harness.
+
+**Related and already with you: `J69`** asks the same question for the Phase 06 contrast harness, with a measured
++20% on CI's ~37 minutes. **If you answer one, say whether the answer governs both** — they are the same class of
+tool with the same two missing dependencies, and a different answer for each would be a defensible choice but needs
+saying, because the next lane will otherwise apply whichever precedent it finds first.
+
+**Status: OPEN. Nothing is blocked** — the harnesses run on demand and their evidence is committed per run.
