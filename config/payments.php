@@ -602,7 +602,14 @@ return [
      * payments on live integrations.
      */
     'plan_activation_provider_verified' => [
-        'TapPaymnetController'          => '->status != "CAPTURED"',
+        // CORRECTED 2026-12-01: this read '->status != "CAPTURED"' and that spelling no longer
+        // exists in the handler. `GAP-440` inverted the test into a fail-closed `$verified` flag
+        // set only on `== "CAPTURED"`, so the marker named code that was gone -- in a file whose
+        // own docblock says the value exists "so that losing the verification shows up as a lie in
+        // this file rather than as silence". Nothing caught it: the posture test asserts only that
+        // the key is present and non-empty, and the inventory test greps the controller for the
+        // bare needle 'CAPTURED', which both spellings satisfy.
+        'TapPaymnetController'          => '== "CAPTURED"',
         'CashfreeController'            => '$info->payment_status == "SUCCESS"',
         'BenefitPaymentController'      => 'outbound GET api.tap.company/v2/charges/{tap_id}, gates on $data->gateway->response->code',
         'PaynowController'              => '$this->paynowgetstatus()',

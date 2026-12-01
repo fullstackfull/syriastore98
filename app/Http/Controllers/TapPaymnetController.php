@@ -148,8 +148,22 @@ class TapPaymnetController extends Controller
      *      header explains why no blind amount comparison is added (a verified provider may post
      *      minor units, and refusing real payments is worse), so this is a known deferral rather
      *      than an oversight — but it is now the sharpest thing left here.
-     *   2. **THE CHARGE IS NOT CLAIMED, so it is re-presentable.** That is `GAP-440`'s replay half
-     *      for this rail, which waits on owner question `B1` and is NOT addressed by this change.
+     *   2. ~~**THE CHARGE IS NOT CLAIMED, so it is re-presentable.** That is `GAP-440`'s replay
+     *      half for this rail, which waits on owner question `B1`.~~ **CLOSED 2026-12-01, AND THE
+     *      REASON THIS BULLET GAVE FOR LEAVING IT OPEN WAS FALSE.** Two independent reviews of
+     *      this fix refuted it separately, both by reading `GuardsPlanActivation`:
+     *      `refusePlanActivationReplay()`'s refusal arms never call `assignPlan()` at all, and its
+     *      same-buyer arm calls it only `if (! $alreadyHoldsIt)` -- so no arm of that guard can
+     *      reset or extend an expiry. `B1` asks whether a NEW genuine purchase should accumulate
+     *      remaining entitlement rather than reset it; the guard permits no new purchase at all,
+     *      so `B1` was never implicated. The real blocker was narrower, was in THIS file, and was
+     *      not the owner's: `$order->txn_id = time()` was overwritten by `$order->txn_id = ''`
+     *      three lines later, so no reference was recorded for any guard to key on. Both halves
+     *      are now done -- the guard above the outbound call, and the charge id recorded below --
+     *      the same two-part repair `BenefitPaymentController`'s own comment records having
+     *      needed. Mutation-proved both ways: with the guard removed 4 of
+     *      `PlanActivationReplayGuardTest`'s Tap cases fail, and with the reference discarded
+     *      again its recording census fails.
      *
      * The positive path also still cannot be exercised from this environment, because `getCharge()`
      * is a live cURL on an object constructed inside the method.
@@ -161,6 +175,28 @@ class TapPaymnetController extends Controller
             $verified = false;
             $tapChargeId = $request->tap_id;
             $tapSecretKey = isset($payment_setting['tap_secret_key']) ? $payment_setting['tap_secret_key'] : '';
+
+            $plan = Plan::find($request->plan);
+            $user = \Auth::user();
+
+            /*
+             * ONE CHARGE, ONE ACTIVATION -- and ABOVE the outbound call, which is the trait's own
+             * documented rule for three reasons: a known-spent reference should not cost a network
+             * call, nothing in the reference's meaning depends on the verification, and a guard
+             * placed AFTER the call cannot be driven from a container no payment provider is
+             * reachable from. `PlanActivationReplayGuardTest`'s first version passed 12 of 12
+             * against unguarded code for exactly that reason.
+             *
+             * The guard is keyed on `plan_orders.txn_id`, so it is only as good as the reference
+             * the success path records -- see the `txn_id` write below, which used to be ''.
+             */
+            if (is_string($tapChargeId) && $tapChargeId !== '') {
+                $tapReplay = $this->refusePlanActivationReplay('Tap', $tapChargeId, $plan, $user);
+
+                if ($tapReplay !== null) {
+                    return $tapReplay;
+                }
+            }
 
             if (is_string($tapChargeId) && $tapChargeId !== '' && $tapSecretKey) {
                 $tapPay       = new Payment(['tap_secret_key' => $tapSecretKey]);
@@ -178,7 +214,7 @@ class TapPaymnetController extends Controller
             $currency = isset($payment_setting['CURRENCY_NAME']) ? $payment_setting['CURRENCY_NAME'] : 'USD';
             $orderID = strtoupper(str_replace('.', '', uniqid('', true)));
 
-            $plan = Plan::find($request->plan);
+            // `$plan` and `$user` are resolved above the replay guard, which needs both.
             $coupanCode = $request->coupon_code;
             // Server-owned: was `$request->amount`. See GuardsPlanActivation.
             //
@@ -188,13 +224,22 @@ class TapPaymnetController extends Controller
             // skipped it entirely and activated a paid plan for nothing. The refusal above now
             // makes the claim true as far as it goes.
             //
-            // AS FAR AS IT GOES. The charge is verified CAPTURED and bound to NEITHER this plan nor
-            // this amount, and it is not claimed, so it is re-presentable. No amount-mismatch
-            // refusal is added because the unit Tap posts back cannot be established from this
-            // environment; the substitution and replay residuals are named in the method's
-            // docblock and carried by `GAP-440`.
+            // AS FAR AS IT GOES. The charge is verified CAPTURED and bound to NEITHER this plan
+            // nor this amount. The REPLAY half is closed as of 2026-12-01 (the guard above the
+            // outbound call, and the `txn_id` write below), so what is left is SUBSTITUTION: a
+            // merchant who really pays for the cheapest plan can present that CAPTURED charge
+            // once and name the dearest.
+            //
+            // NO AMOUNT-MISMATCH REFUSAL IS ADDED, AND THE REASON THIS COMMENT USED TO GIVE WAS
+            // WRONG. It said "the unit Tap posts back cannot be established from this
+            // environment". An independent review refuted that from inside this same file:
+            // `planPayWithTap()` sends 'amount' => $price in major units from the same
+            // computation, so the unit IS known here. The honest reason to defer is different and
+            // narrower -- a verified provider may apply its own per-currency rounding, and a BHD
+            // store carries 3 decimals (`J23`), so a blind comparison can refuse a payment that
+            // really moved, which is worse than the substitution. That makes it an owner-facing
+            // money decision, not an unknowable. Carried by `GAP-440` and `J23`.
             $getAmount = $plan ? $this->serverOwnedPlanPrice($plan, $coupanCode) : 0;
-            $user = \Auth::user();
 
             $order = new PlanOrder();
             $order->order_id = $orderID;
@@ -206,10 +251,18 @@ class TapPaymnetController extends Controller
             $order->plan_id = $plan->id ?? '';
             $order->price = $getAmount;
             $order->price_currency = $currency;
-            $order->txn_id = time();
             $order->payment_type = __('Tap');
             $order->payment_status = 'success';
-            $order->txn_id = '';
+            /*
+             * THE CHARGE ID, RECORDED. This was `$order->txn_id = time()` and then
+             * `$order->txn_id = ''` three lines later -- so the Tap charge was discarded, a
+             * verified activation left no audit link to the payment that bought it, and
+             * `refusePlanActivationReplay()` above had nothing to key on. The identical defect is
+             * recorded in `BenefitPaymentController`'s own comment ("`txn_id` was recorded as ''
+             * so the replay left nothing to find afterwards"); this is the same repair, and it is
+             * what makes the guard load-bearing rather than decorative.
+             */
+            $order->txn_id = (string) $tapChargeId;
             $order->receipt = '';
             $order->user_id = $user->id;
             $order->save();

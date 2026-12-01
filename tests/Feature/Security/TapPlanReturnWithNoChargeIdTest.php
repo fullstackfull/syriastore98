@@ -91,8 +91,31 @@ class TapPlanReturnWithNoChargeIdTest extends PlanPaymentTestCase
     public function test_a_tap_plan_return_with_no_charge_id_activates_nothing(): void
     {
         $this->seedPlatformCurrencyButNoTapKey();
-        $merchant = $this->makeMerchant(['plan_id' => 1, 'plan_expire_date' => null]);
+
+        /*
+         * THE SENTINEL PLAN EXISTS SO THE ENTITLEMENT ASSERTION BELOW CAN FAIL AT ALL.
+         *
+         * Corrected 2026-12-01 after an independent review of this file. It used to read
+         * `makeMerchant(['plan_id' => 1])` and then create the paid plan -- and nothing seeds
+         * `plans` (no migration inserts a row, `TestCase` sets no `$seed`, so `RefreshDatabase`
+         * never runs `PlansTableSeeder`), so `Plan::create()` took id **1**. The request then
+         * named `plan=1` and the assertion compared `users.plan_id` against `1`: the sentinel WAS
+         * the value under test, so it held whether the entitlement was granted or refused --
+         * including on the MySQL engine where this commit's own harness says it IS granted.
+         *
+         * Seeding a distinct free plan first pushes the paid plan to a different id, so the two
+         * values are now genuinely different and the assertion has a direction.
+         */
+        $freePlan = $this->makePlan('0');
+        $merchant = $this->makeMerchant(['plan_id' => $freePlan->id, 'plan_expire_date' => null]);
         $plan = $this->paidPlan();
+
+        $this->assertNotSame(
+            (int) $freePlan->id,
+            (int) $plan->id,
+            'premise: the plan the merchant starts on and the plan being bought must be different '
+            . 'rows, or the entitlement assertion below cannot fail.'
+        );
 
         $this->assertGreaterThan(
             0,
@@ -135,12 +158,14 @@ class TapPlanReturnWithNoChargeIdTest extends PlanPaymentTestCase
          * one.
          */
         $this->assertSame(
-            1,
+            (int) $freePlan->id,
             (int) DB::table('users')->where('id', $merchant->id)->value('plan_id'),
-            'the merchant was moved off the free plan. NOTE: on SQLite this assertion is weak — the '
-            . 'pre-fix handler threw on a MySQL-only coupon predicate before reaching assignPlan(). '
-            . 'If it fails, the entitlement was granted on an engine where that throw did not '
-            . 'happen, which is strictly worse than the row count above.'
+            'the merchant was moved off the free plan onto the paid one they never paid for. NOTE: '
+            . 'on SQLite this assertion is weak for a SECOND, independent reason — the pre-fix '
+            . 'handler threw on a MySQL-only coupon predicate before reaching assignPlan(). If it '
+            . 'fails, the entitlement was granted on an engine where that throw did not happen, '
+            . 'which is strictly worse than the row count above. It can now at least FAIL, which '
+            . 'it could not before 2026-12-01.'
         );
     }
 
@@ -156,8 +181,31 @@ class TapPlanReturnWithNoChargeIdTest extends PlanPaymentTestCase
     public function test_the_refusal_is_the_handlers_own_and_names_a_reason(): void
     {
         $this->seedPlatformCurrencyButNoTapKey();
-        $merchant = $this->makeMerchant(['plan_id' => 1, 'plan_expire_date' => null]);
+
+        /*
+         * THE SENTINEL PLAN EXISTS SO THE ENTITLEMENT ASSERTION BELOW CAN FAIL AT ALL.
+         *
+         * Corrected 2026-12-01 after an independent review of this file. It used to read
+         * `makeMerchant(['plan_id' => 1])` and then create the paid plan -- and nothing seeds
+         * `plans` (no migration inserts a row, `TestCase` sets no `$seed`, so `RefreshDatabase`
+         * never runs `PlansTableSeeder`), so `Plan::create()` took id **1**. The request then
+         * named `plan=1` and the assertion compared `users.plan_id` against `1`: the sentinel WAS
+         * the value under test, so it held whether the entitlement was granted or refused --
+         * including on the MySQL engine where this commit's own harness says it IS granted.
+         *
+         * Seeding a distinct free plan first pushes the paid plan to a different id, so the two
+         * values are now genuinely different and the assertion has a direction.
+         */
+        $freePlan = $this->makePlan('0');
+        $merchant = $this->makeMerchant(['plan_id' => $freePlan->id, 'plan_expire_date' => null]);
         $plan = $this->paidPlan();
+
+        $this->assertNotSame(
+            (int) $freePlan->id,
+            (int) $plan->id,
+            'premise: the plan the merchant starts on and the plan being bought must be different '
+            . 'rows, or the entitlement assertion below cannot fail.'
+        );
 
         $response = $this->actingAs($merchant)->get(
             route('plan.get.tap.status', ['plan' => $plan->id])
@@ -193,19 +241,31 @@ class TapPlanReturnWithNoChargeIdTest extends PlanPaymentTestCase
      * ("a handler-level check behind an abort()ing middleware is invisible to an HTTP test", and
      * "hitting a route path that does not exist, so the 404 satisfies the assertion").
      *
-     * Driven as a POSITIVE: the same merchant on the same route, asking for a FREE plan, is served.
-     * A free plan activation is not the defect — nobody is owed money for it — so this is the one
-     * arm that both proves the door is open and takes nothing away.
+     * REWRITTEN 2026-12-01 AFTER AN INDEPENDENT REVIEW, AND THE OLD VERSION WAS WRONG IN BOTH
+     * HALVES — its prose AND its assertions.
+     *
+     * It said: *"Driven as a POSITIVE: the same merchant on the same route, asking for a FREE plan,
+     * is served."* That became FALSE the moment the fix landed. The refusal returns above
+     * `Plan::find()`, so price is never consulted and a free plan is refused too. And it asserted
+     * only `!== 404` and `!== 403`, which an `auth` or `verified` middleware 302 also satisfies —
+     * so the case passed while the handler was never entered, which is the precise defect class
+     * its own docblock quotes CLAUDE.md about.
+     *
+     * It now asserts the only thing that really establishes entry: the handler's OWN refusal
+     * constant in the session. That string is emitted nowhere else in `app/` (asserted below), so
+     * reading it back means this handler ran. A 404, a middleware bounce, an unrelated throw and a
+     * success all fail it.
      */
     #[Test]
     public function test_premise_the_route_is_reachable_by_this_merchant(): void
     {
         $this->seedPlatformCurrencyButNoTapKey();
-        $merchant = $this->makeMerchant(['plan_id' => 1, 'plan_expire_date' => null]);
 
         $free = $this->makePlan('0');
         $free->duration = 'Month';
         $free->save();
+
+        $merchant = $this->makeMerchant(['plan_id' => $free->id, 'plan_expire_date' => null]);
 
         $response = $this->actingAs($merchant)->get(
             route('plan.get.tap.status', ['plan' => $free->id])
@@ -223,6 +283,53 @@ class TapPlanReturnWithNoChargeIdTest extends PlanPaymentTestCase
             'premise: the middleware refused this merchant before the handler ran, so the cases '
             . 'above measure the gate and not the handler. Check the updater gate '
             . '(SecurityTestCase::satisfyUpdaterGate) and the `verified` middleware.'
+        );
+
+        /*
+         * THE ACTUAL PREMISE. Only `TapPaymnetController::planGetTapStatus()` can put this string
+         * in the session, so reading it back proves the handler was entered -- which neither of
+         * the two assertions above can do on their own.
+         */
+        $this->assertSame(
+            __(\App\Http\Controllers\TapPaymnetController::UNVERIFIABLE_TAP_RETURN),
+            session('error'),
+            'premise: the handler was never entered. The two assertions above are satisfied by any '
+            . 'middleware 302, so without this one the cases above could all be measuring a bounce '
+            . 'rather than the control they name.'
+        );
+    }
+
+    /**
+     * AND THE PREMISE ABOVE IS ONLY A PREMISE IF THAT STRING IS THIS HANDLER'S ALONE.
+     *
+     * If any other handler could flash it, reading it back would stop proving which code ran.
+     * Measured over `app/` rather than asserted.
+     */
+    #[Test]
+    public function test_the_refusal_constant_is_emitted_by_nothing_else_in_the_application(): void
+    {
+        $emitters = [];
+
+        $directory = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator(base_path('app')));
+
+        foreach ($directory as $file) {
+            if (! $file->isFile() || $file->getExtension() !== 'php') {
+                continue;
+            }
+
+            $contents = (string) file_get_contents($file->getPathname());
+
+            if (str_contains($contents, \App\Http\Controllers\TapPaymnetController::UNVERIFIABLE_TAP_RETURN)) {
+                $emitters[] = str_replace(base_path() . '/', '', $file->getPathname());
+            }
+        }
+
+        $this->assertSame(
+            ['app/Http/Controllers/TapPaymnetController.php'],
+            $emitters,
+            'the refusal string is written in more than one place in app/, so keying a premise or a '
+            . 'refusal assertion on it no longer identifies which handler ran. Found in: '
+            . implode(', ', $emitters)
         );
     }
 
@@ -242,11 +349,34 @@ class TapPlanReturnWithNoChargeIdTest extends PlanPaymentTestCase
 
         $response = $this->get(route('plan.get.tap.status', ['plan' => $plan->id]));
 
-        $this->assertTrue(
-            in_array($response->status(), [301, 302], true),
-            'an unauthenticated visitor was not redirected away from the Tap plan return, so this '
-            . 'defect is reachable anonymously and GAP-440 understates it. Measured status: '
-            . $response->status() . '.'
+        /*
+         * STRENGTHENED 2026-12-01: THE OLD ASSERTION COULD NOT FAIL, and its docblock claimed a
+         * measurement it never took.
+         *
+         * It accepted any 301/302. Post-fix BOTH worlds answer exactly that: with `auth` present a
+         * visitor is redirected to login; with `auth` REMOVED the handler runs, `$verified` is
+         * false, and the refusal is also a 302. So the case could not distinguish the control from
+         * its absence -- and its docblock said *"asserted against the real route table rather than
+         * trusted"* while nothing in the method read the route table. Nothing else pinned `auth`
+         * here either: `UnauthenticatedRouteBoundaryTest` filters on a controller list that does
+         * not name `TapPaymnetController`, and `StateChangingGetInventoryTest` allowlists the path
+         * with no middleware assertion. Both halves are now asserted: WHERE it was sent, and WHAT
+         * the route table really carries.
+         */
+        $response->assertRedirect(route('login'));
+
+        $middleware = \Illuminate\Support\Facades\Route::getRoutes()
+            ->getByName('plan.get.tap.status')
+            ->gatherMiddleware();
+
+        $this->assertContains(
+            'auth',
+            $middleware,
+            'plan.get.tap.status does not carry `auth` in the REAL route table, so this door is '
+            . 'anonymous and GAP-440 understates the finding. A later declaration for the same '
+            . 'method+URI replaces an earlier one and silently drops its middleware, which is why '
+            . 'this is measured rather than read off routes/web.php. Gathered: '
+            . implode(', ', array_map('strval', $middleware))
         );
 
         $this->assertSame(

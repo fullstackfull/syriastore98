@@ -503,13 +503,21 @@ class PlanReturnReplayCensusTest extends TestCase
             . 'single-use, and a replay would be a NEW charge rather than a second activation off '
             . 'one payment.'],
 
-        'TapPaymnetController.php::planGetTapStatus' => [self::REPLAYABLE_UNGUARDED, null,
-            'route plan.get.tap.status — `GAP-326`, the member that was already on the register. '
-            . '`isset($request->tap_id)` then `getCharge()` then `!= "CAPTURED"` then activate, '
-            . 'with no claim on the charge id. order_id is MINTED (`uniqid()`), so nothing — not '
-            . 'even the unique key that refuses Powertranz — stands between one captured charge '
-            . 'and unlimited activations. Its storefront twin was `GAP-285` and is closed. The fix '
-            . 'waits on owner question `B1`, not on effort.'],
+        'TapPaymnetController.php::planGetTapStatus' => [self::REPLAY_GUARDED, 'refusePlanActivationReplay',
+            'MOVED OUT OF REPLAYABLE-UNGUARDED 2026-12-01, BY THIS CENSUS ASKING FOR IT. `GAP-440` '
+            . 'closed the free-activation arm first (the verification sat inside '
+            . '`isset($request->tap_id)`, so deleting one query parameter skipped it); the replay '
+            . 'half was then closed the same day and this row was red until it moved, which is '
+            . 'the guarded/unguarded cross-assertion doing its job. The entry that stood here '
+            . 'said "The fix waits on owner question `B1`, not on effort" -- and TWO independent '
+            . 'reviews refuted that by reading the trait: `refusePlanActivationReplay()`\'s '
+            . 'refusal arms never call `assignPlan()`, and its same-buyer arm calls it only '
+            . '`if (! $alreadyHoldsIt)`, so no arm can reset or extend an expiry and `B1` was '
+            . 'never implicated. The real blocker was `$order->txn_id = time()` being overwritten '
+            . 'by `$order->txn_id = \'\'`, so no reference was recorded for a guard to key on. '
+            . 'Closed by PlanActivationReplayGuardTest; `$request->tap_id` is in hand before the '
+            . 'outbound charges lookup. STILL OPEN and NOT claimed here: the charge is bound to '
+            . 'neither the plan nor the amount, so substitution survives -- `GAP-440` and `J23`.'],
 
         'ToyyibpayController.php::toyyibpayPlanGetPayment' => [self::FAIL_CLOSED, 'assertPlanActivationEnabled',
             'config/payments.php `toyyibpay`; three write sites in one method.'],
@@ -595,13 +603,19 @@ class PlanReturnReplayCensusTest extends TestCase
      * expected list until it is green.
      */
     #[Test]
-    public function test_the_unguarded_replayable_family_is_exactly_the_four_rails_gap_440_names(): void
+    public function test_the_unguarded_replayable_family_is_exactly_the_three_rails_gap_440_now_names(): void
     {
+        /*
+         * FOUR -> THREE ON 2026-12-01, AND THIS CASE IS WHY. Tap was guarded that day and this
+         * assertion went red naming it, which is the behaviour its own docblock asks for: move the
+         * entry, amend `GAP-440`, do not edit the list until it is green. The entry moved to
+         * REPLAY_GUARDED with the symbol it calls, so Tap leaving here is the guarded/unguarded
+         * cross-assertion agreeing with the code rather than a narrowed expectation.
+         */
         $this->assertSame(
             [
                 'CinetPayController.php::return_url',
                 'KhaltiPaymnetController.php::planGetKhaltiStatus',
-                'TapPaymnetController.php::planGetTapStatus',
                 'XenditPaymentController.php::planGetXenditStatus',
             ],
             $this->railsIn(self::REPLAYABLE_UNGUARDED),
@@ -637,7 +651,11 @@ class PlanReturnReplayCensusTest extends TestCase
         $free = [
             'CinetPayController.php::return_url' => '$order->order_id = $orderID',
             'KhaltiPaymnetController.php::planGetKhaltiStatus' => '$order->order_id = $orderID',
-            'TapPaymnetController.php::planGetTapStatus' => '$order->order_id = $orderID',
+            // Tap left this family on 2026-12-01 when it was guarded. Its `order_id` is STILL a
+            // minted `uniqid()` -- that did not change and is not what closed it; what closed it
+            // is that `txn_id` now carries the charge id and the guard keys on that. Recorded
+            // because "the unique key cannot refuse it" remains true of Tap and is no longer
+            // sufficient to make it replayable.
             'XenditPaymentController.php::planGetXenditStatus' => '$order->order_id       = $request->orderId',
         ];
 
@@ -887,7 +905,9 @@ class PlanReturnReplayCensusTest extends TestCase
             'KhaltiPaymnetController.php' => [
                 'ApiResponser', 'AppliesCartStockChanges', 'GuardsGatewayReturn',
             ],
-            'TapPaymnetController.php' => ['GuardsPlanActivation'],
+            // Tap's entry was removed on 2026-12-01 when the rail was guarded and left this
+            // family. The premise assertion below is what required the removal: this map must
+            // cover EXACTLY the family's files, so a stale entry is as loud as a missing one.
             'XenditPaymentController.php' => ['GuardsPlanActivation'],
         ];
 

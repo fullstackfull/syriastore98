@@ -92,6 +92,23 @@ class PlanActivationReplayGuardTest extends PlanPaymentTestCase
              */
             'Cashfree' => ['cashfreePayment.success', 'Cashfree', 'query:order_id'],
             'Mollie'   => ['plan.mollie', 'Mollie', 'session:mollie_payment_id'],
+
+            /*
+             * TAP ADDED 2026-12-01, and it is the FOURTH rail rather than a new case shape.
+             *
+             * `GAP-440` closed Tap's FREE-ACTIVATION arm (the verification sat inside
+             * `isset($request->tap_id)`, so deleting one query parameter skipped it). The replay
+             * half was left open and recorded as *"waits on owner question `B1`"* -- and TWO
+             * independent reviews of that fix refuted that reason by reading this very trait:
+             * `refusePlanActivationReplay()`'s refusal arms never call `assignPlan()` at all, and
+             * its same-buyer arm calls it only `if (! $alreadyHoldsIt)`, so no arm can reset or
+             * extend an expiry. `B1` is a property of `assignPlan()` on a NEW genuine purchase and
+             * is not implicated. The real blocker was narrower and was in the handler, not with
+             * the owner: `$order->txn_id = time()` was overwritten by `$order->txn_id = ''` three
+             * lines later, so no reference was recorded for any guard to key on -- the identical
+             * defect `BenefitPaymentController`'s own comment records having had.
+             */
+            'Tap'      => ['plan.get.tap.status', 'Tap', 'query:tap_id'],
         ];
     }
 
@@ -101,6 +118,10 @@ class PlanActivationReplayGuardTest extends PlanPaymentTestCase
             'benefit_secret_key' => 'sk_test_not_a_real_key',
             'mollie_api_key'     => 'test_not_a_real_key',
             'cashfree_mode'      => 'sandbox',
+            // Tap's replay guard runs ABOVE the outbound call, so a replay is refused with or
+            // without this key. It is seeded so the FIRST-arrival case gets past the key check and
+            // actually reaches the verification it is supposed to fail at.
+            'tap_secret_key'     => 'sk_test_not_a_real_key',
         ]);
     }
 
@@ -117,7 +138,18 @@ class PlanActivationReplayGuardTest extends PlanPaymentTestCase
             return $test->get(route($route, Crypt::encrypt($planId)));
         }
 
-        return $test->get(route($route, [$field => $reference, 'plan_id' => $planId]));
+        return $test->get(route($route, [$field => $reference, self::planParameterFor($route) => $planId]));
+    }
+
+    /**
+     * WHICH QUERY PARAMETER CARRIES THE PLAN, PER RAIL. Not cosmetic: `TapPaymnetController`
+     * reads `$request->plan` while the others read `plan_id`, and passing the wrong name gives
+     * `Plan::find(null)` -- a NULL plan, which makes the guard's `$samePlan` false and would have
+     * turned every Tap case here into a pass that measured nothing.
+     */
+    private static function planParameterFor(string $route): string
+    {
+        return $route === 'plan.get.tap.status' ? 'plan' : 'plan_id';
     }
 
     /**
@@ -317,6 +349,11 @@ class PlanActivationReplayGuardTest extends PlanPaymentTestCase
             'Cashfree' => 'نقدية',
             'Mollie' => '(مولي)',
             'Benefit' => 'الميزة',
+            // Read off `GuardsPlanActivation::HISTORICAL_SPELLINGS`, not invented: the trait
+            // already carried `'Tap' => ['اضغط']` before this rail was guarded, and `ar.json` no
+            // longer carries a `Tap` key at all -- which is exactly what "historical" means here,
+            // a spelling the language files dropped while `plan_orders` rows still hold it.
+            'Tap' => 'اضغط',
         ];
 
         $this->assertArrayHasKey(
@@ -683,12 +720,60 @@ class PlanActivationReplayGuardTest extends PlanPaymentTestCase
      */
     public function test_each_guarded_handler_records_the_very_reference_it_keys_on(): void
     {
-        $handlers = [
-            'app/Http/Controllers/BenefitPaymentController.php' => 'Benefit',
-            'app/Http/Controllers/CashfreeController.php' => 'Cashfree',
-            'app/Http/Controllers/MolliePaymentController.php' => 'Mollie',
-            'app/Http/Controllers/PaytmPaymentController.php' => 'Paytm',
-        ];
+        /*
+         * THE HANDLER SET IS DERIVED, NOT LISTED -- CHANGED 2026-12-01 BECAUSE THE LIST HAD
+         * ALREADY GONE WRONG IN THE DIRECTION THAT MATTERS.
+         *
+         * It was four hard-coded paths. `TapPaymnetController` was guarded on 2026-12-01 and was
+         * NOT added, so this census -- the one assertion whose whole job is "the guard is keyed on
+         * a value the handler really records" -- did not look at the new rail. MEASURED: with the
+         * Tap guard in place and `$order->txn_id` put back to `''`, the entire file stayed green
+         * at 23 passed. The guard was decorative and nothing said so.
+         *
+         * That is CLAUDE.md's two-axis census trap on the RECOGNISER axis: the safe set was right
+         * ("a handler that records the reference it keys on") and the recogniser was a known list,
+         * which is always short by the rail nobody thought of. Inverted: every controller that
+         * CALLS the guard is in scope by default, so the next rail arrives already measured and a
+         * new `refusePlanActivationReplay()` call cannot be added without this running on it.
+         */
+        $handlers = [];
+
+        foreach ((array) glob(base_path('app/Http/Controllers/*.php')) as $path) {
+            $relative = 'app/Http/Controllers/' . basename((string) $path);
+            $tokens = $this->codeTokensOf($relative);
+
+            foreach ($tokens as $i => $token) {
+                if (! is_array($token) || $token[0] !== T_STRING || $token[1] !== 'refusePlanActivationReplay') {
+                    continue;
+                }
+
+                // The canonical provider is the call's first argument, a constant string.
+                for ($j = $i + 1; $j < count($tokens); $j++) {
+                    if ($tokens[$j] === ')') {
+                        break;
+                    }
+
+                    if (is_array($tokens[$j]) && $tokens[$j][0] === T_CONSTANT_ENCAPSED_STRING) {
+                        $handlers[$relative] = trim($tokens[$j][1], "'\"");
+                        break 2;
+                    }
+                }
+            }
+        }
+
+        /*
+         * PREMISE, so a scanner that finds nothing cannot read as "every handler is correct".
+         * The four that were hard-coded here must still be found, and Tap must now be among them.
+         */
+        foreach (['Benefit', 'Cashfree', 'Mollie', 'Paytm', 'Tap'] as $expected) {
+            $this->assertContains(
+                $expected,
+                array_values($handlers),
+                $expected . ' calls refusePlanActivationReplay() but this census did not discover '
+                . 'it, so the scan below is measuring less than it claims. Either the call moved '
+                . 'out of app/Http/Controllers/*.php or the token walk is broken.'
+            );
+        }
 
         foreach ($handlers as $file => $provider) {
             $tokens = $this->codeTokensOf($file);
