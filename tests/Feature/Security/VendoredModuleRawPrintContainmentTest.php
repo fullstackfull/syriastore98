@@ -935,6 +935,21 @@ final class VendoredModuleRawPrintContainmentTest extends SecurityTestCase
 
             $body = $this->cardPage($store->slug)->getContent();
 
+            /*
+             * AND THE OTHER PAGE DIRECTION, said rather than implied. The Arabic case above pins
+             * the fix in RTL by asserting `dir="rtl"`; these rows run with `SITE_RTL` unset, which
+             * the view renders as `dir=""`. Two of the three values carry Arabic text inside an
+             * LTR page, which is what a Syrian shop's sub-title actually looks like. The premise is
+             * asserted so that "both directions" is a measurement and not a reader's inference --
+             * if a later change made RTL the default, this case would silently stop being the LTR
+             * half of the pair.
+             */
+            $this->assertStringContainsString('dir=""', $body,
+                "{$what}: premise -- the card page did not render left-to-right, so this is no "
+                . 'longer the LTR half of the pair the Arabic case completes.');
+            $this->assertStringNotContainsString('dir="rtl"', $body,
+                "{$what}: premise -- the card page rendered RTL.");
+
             $this->assertSame($value, $this->subTitleText($body, $store),
                 "{$what}: the card page shows something other than what the merchant typed -- which "
                 . 'for these values means the sub-title was escaped twice, or stripped.');
@@ -951,7 +966,8 @@ final class VendoredModuleRawPrintContainmentTest extends SecurityTestCase
             'store_id' => $store->id, 'created_at' => now(), 'updated_at' => now(),
         ]);
 
-        /* `Setting` is Cachable (CLAUDE.md owns the census; do not restate the figure), and the card page reads it through
+        /* `Setting` carries `Cachable` (CLAUDE.md's model-caching paragraph is the census; no
+           figure is restated here), and the card page reads it through
            `getAdminAllSetting()`; a raw insert without this is served the pre-insert rows. */
         (new \App\Models\Setting())->flushCache();
     }
@@ -1016,5 +1032,62 @@ final class VendoredModuleRawPrintContainmentTest extends SecurityTestCase
                 "{$what}: a stored `barcode_color` of `{$stored}` no longer paints the bars `{$painted}`."
             );
         }
+    }
+
+    /**
+     * The SVG builder escapes the code it PRINTS without changing the code it ENCODES.
+     *
+     * THIS CASE EXISTS BECAUSE THE FIX WAS WRONG FIRST, and the error was the one this whole task
+     * is about: not escaping too little, but corrupting legitimate merchant data. As written on
+     * 2026-11-30 the override passed `e($code)` INTO `parent::getBarcodeSVG()`, and the package
+     * calls `setBarcode($code, $type)` before it prints the code -- so a product code containing
+     * `&` would have had `&amp;` encoded into its BARS. A scanner would then read a code the
+     * merchant never entered, silently, on a page that looks right.
+     *
+     * TWO HALVES, and the second is the one that catches the original mistake:
+     *
+     *   1. the `<text>` element carries the ESCAPED code, so a code cannot close the element or
+     *      open a new one -- the sink the override exists for (`$showCode` DEFAULTS TO TRUE here,
+     *      unlike the HTML builder);
+     *   2. the `<rect>` bars are byte-identical to what the PACKAGE'S OWN class builds from the
+     *      unescaped code. That is the oracle: it is the package, not a restatement of what this
+     *      class does, so it holds even if both were wrong in the same direction.
+     *
+     * Nothing in this repository calls `getBarcodeSVG()` today -- which is exactly why it needs a
+     * test: there is no caller whose output would have shown the defect.
+     */
+    public function test_the_svg_builder_escapes_the_printed_code_and_leaves_the_encoded_one_alone(): void
+    {
+        $code = 'A&B<C"D';
+
+        $ours = app('DNS1D')->getBarcodeSVG($code, 'C128', 2, 30, 'green', true);
+
+        $this->assertInstanceOf(\App\Support\Html\SanitisedBarcode::class, app('DNS1D'),
+            'premise: the container no longer resolves the first-party subclass, so this measures '
+            . 'the package and not the fix.');
+
+        /* 1. THE PRINTED CODE IS ESCAPED. */
+        $this->assertStringContainsString('>' . e($code) . '</text>', $ours,
+            'the SVG prints the code into its `<text>` element unescaped, so a stored code could '
+            . 'close that element.');
+        $this->assertStringNotContainsString('>' . $code . '</text>', $ours,
+            'the raw code is still in the text element.');
+
+        /* 2. THE ENCODED CODE IS UNTOUCHED -- measured against the PACKAGE'S own output. */
+        $theirs = (new \Milon\Barcode\DNS1D())->getBarcodeSVG($code, 'C128', 2, 30, 'green', true);
+
+        $bars = static function (string $svg): array {
+            preg_match_all('/<rect [^>]*\/>/', $svg, $matches);
+
+            return $matches[0];
+        };
+
+        $this->assertNotEmpty($bars($theirs),
+            'premise: the package built no bars, so comparing them proves nothing.');
+
+        $this->assertSame($bars($theirs), $bars($ours),
+            'the bars this class builds differ from the ones the package builds for the same code, '
+            . 'so the code that gets ENCODED is not the code the merchant stored. That is the '
+            . 'defect this case was written for: escaping on the way IN corrupts the barcode.');
     }
 }
