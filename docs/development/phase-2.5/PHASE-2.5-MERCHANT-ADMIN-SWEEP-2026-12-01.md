@@ -286,6 +286,36 @@ keeping both harnesses rather than either.
 
 ---
 
+## 6a. A regression the forward merge brought in, and the wrong cause it reported
+
+Merging `origin/claude/zealous-faraday-lsli57` forward turned two Ui tests red on a layout that
+still carried all fourteen of its attributes. **Both messages were wrong and both tests were right
+to fail.**
+
+    ToastContrastTest        "layouts/app.blade.php no longer carries `data-ss-admin` on <body>"
+    DataTableEmptyStateTest  "the labels are not on the <body> tag … all 19 tables silently fall
+                              back to the library's English"
+
+`P02-G5` had added, inside the opening tag,
+`data-ss-rail="{{ app(\App\Services\WorkspacePreferences::class)->get(…::RAIL) }}"`. **`->get`
+contains a `>`**, so a census of the shape `/<body[^>]*\sdata-ss-…/` cannot cross it and the 13
+attributes declared after it became unreachable. Measured on both versions, the attribute present
+in both: pre-merge `174668c5a` **MATCH**, post-merge `95de83b7e` **NO MATCH**.
+
+The call is now resolved in the layout's own `@php` block, which removes the hazard class rather
+than patching the two regexes that happened to notice. **The layout is not this lane's and the
+change is not this lane's** — the dev branch carries the two red tests, and the MSITES lane may
+also be in that file; the integrator is told so in the commit.
+
+The failure is silent in the direction that matters: a census that cannot reach an attribute
+reports it ABSENT, which sends the next reader to the wrong file, and a census nobody has written
+yet never sees the attribute at all. It is the markup sibling of CLAUDE.md's
+eight-times-recorded comment-census failure — which then happened again inside the new test's own
+premise, satisfied by this repair's own prose about `<body>`, and was fixed by asserting the
+property instead of a string.
+
+---
+
 ## 7. The ratchets this leaves behind
 
 | test | what it pins |
@@ -295,6 +325,7 @@ keeping both harnesses rather than either.
 | `tests/Unit/Ui/OrderStatusBadgeOwnsItsColourPairTest.php` | the `.btn-info` override yields to `.ss-badge` on all four selectors; the badge tones pair their own fg and fill; the sunken-surface rule is present in BOTH the LTR and RTL host sheets; "Edit Order" uses a paired button |
 | `tests/Unit/Ui/CaptureAssertionVerdictTest.php` | 21 cases over the capture comparator, including both directions of the two fragment rules |
 | `tests/Unit/Ui/DeliveryBoyEmptyStateTest.php`, `MutedTextClassExistsTest.php` | the 2026-11-30 pair, now with a committed mutation script each |
+| `tests/Unit/Ui/BodyTagCarriesNoBlockingAngleBracketTest.php` | no `>` inside either merchant layout's opening `<body>` tag, AND that the plain `[^>]*` census still reaches the last attribute on it |
 
 Mutation scripts, each run one mutation at a time with its result recorded honestly:
 
@@ -302,6 +333,9 @@ Mutation scripts, each run one mutation at a time with its result recorded hones
     tests/Support/bin/mutate-p25-admin-paginator-view.py                10, ALL CAUGHT
     tests/Support/bin/mutate-p25-admin-accessible-names.py              11, ALL CAUGHT
     tests/Support/bin/mutate-p25-order-status-colour-pair.py              9, ALL CAUGHT
+    tests/Support/bin/mutate-p25-body-tag-angle-bracket.py                6, ALL CAUGHT
+                                                                       (+3 recorded as not
+                                                                        catchable by design)
 
 Three mutations SURVIVED a first draft and in each case the ASSERTION was tightened, never the
 mutation weakened: a per-file "names some muted class" check that another site satisfied; an
