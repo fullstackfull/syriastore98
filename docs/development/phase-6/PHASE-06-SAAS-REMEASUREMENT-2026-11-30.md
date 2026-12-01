@@ -279,7 +279,31 @@ predicate remains. The operator dashboard already states this on screen.
 `PlanOrder::total_orders()` did **not**: it was a bare `PlanOrder::count()` with nothing in the
 method saying what it counts, beside two cards whose basis is documented. That asymmetry is the gap,
 and it is closed by giving it the **same stated basis in the same class**, so the three cards cannot
-drift apart. The figures are in §7 below.
+drift apart.
+
+**The before/after figures, measured on one fixture of nine purchases spread across the eight
+`payment_status` spellings the application writes** (`tests/Feature/Saas/TotalPlanOrdersBasisTest.php`):
+
+| basis | `Total Plan Orders` |
+|---|---|
+| **before** — `PlanOrder::count()` | **9** |
+| **after** — `OperatorPlanRankings::totalPlanOrders()` | **9** |
+| rejected: settled purchases only | 4 — a **56% understatement** of how many subscriptions the platform has sold |
+| rejected: `is_refund = 0` | 8 |
+
+The **before** figure was taken by reverting the delegation and re-running the case, not inferred.
+So the change is **a no-op on the number and not a no-op on the product**: the basis is stated once
+instead of absent in one method of three, and the two bases `J48` rejected are *driven*, so the size
+of the disagreement a later narrowing would create is on the record rather than available to be
+rediscovered. `J48`'s own measurement is why that matters — 5 coupons and 30 redemptions, where
+narrowing to settled purchases printed a **different** coupon, took the leader 12 → 5, moved **all
+five** positions, and made a coupon with 7 redemptions disappear.
+
+**And the screen says what it counts.** `resources/views/superadmin/dashboard.blade.php` prints the
+basis for all three cards in both languages, pinned by
+`OperatorDashboardDisclosureNamesItsCardsTest`; a mutant replacing that disclosure with
+*"Platform subscription figures."* reddens. **6 of 6 mutants caught**
+(`tests/Support/bin/mutate-adm001-total-plan-orders.py`).
 
 ---
 
@@ -331,86 +355,61 @@ production access is authorised or implied.
 
 ---
 
-## 7a. `SUPPORT-004` — the consent screen had no way in, and now has one
+## 7a. `SUPPORT-004` — this lane's entry point is DISCARDED; the coordinator's shipped
 
-**The defect, measured on the integration base.** `routes/web.php` registers `support-access.index`
-onto `SupportAccessConsentController@index` and **no file in the application named it** — a grep of
-`app/Listeners/` and `resources/views/superadmin/` for `support-access` returned zero, so the only
-way to open the screen was to type its uri. `tests/Feature/Ui/DeliveredScreenReachabilityTest`
-failed one case naming exactly that controller: an **undeclared Feature failure on the base**, since
-the commit that introduced the screen is an ancestor of it.
+**Status: not this lane's delivery.** While this pass was running, the coordinator published the
+SUPPORT-004 navigation entry point as `ed8e7f501` — `x-ss.support-access-link`, gated on
+`SupportAccessConsent::permits()`, invoked once from `resources/views/partision/header.blade.php`,
+with `tests/Feature/Support/SupportAccessConsentEntryPointTest.php` behind it. This lane had built a
+parallel version of the same control. **On the coordinator's instruction it was discarded at the
+merge rather than merged**, so the header carries ONE link and one component, and
+`tests/Support/bin/mutate-support004-entry-point.py` was dropped with it. The merge commit records
+the resolution. Nothing below is a claim that this lane delivered that screen's entry point.
 
-**This is the third instance of one shape here** — after `merchant.announcements` (SUPPORT-002) and
-"the KYC shape" — so it is fixed with a real entry point, never an allowance.
-`SELF_CONTAINED_ALLOWANCE` is untouched.
+**Two findings from this lane's pass survive the discard, because they are properties of the
+CENSUSES rather than of either implementation.** Both were re-checked against the merged version,
+and both still hold.
 
-**Which chrome, and why it is read off the handler rather than chosen.** Putting a merchant's
-consent control in the operator's sidebar would be the wrong half of the product, so the answer
-comes from the predicate the screen enforces. `SupportAccessConsent::permits()` is
-`UserPolicy::merchantTenantRoot($user) === $user->id` — the **tenant root only**. The operator is
-refused, and the controller states why in the line that settles it: *"an operator who could consent
-would be self-authorising, which is the state this requirement exists to end."* Staff are refused
-too. **So: the merchant panel header**, beside SUPPORT-002's two links, following
-`x-ss.announcements-link` rather than inventing a third pattern.
+### 7a.1 `DeliveredScreenReachabilityTest` cannot, by itself, prove a reachability fix
 
-**The gate is the screen's own predicate, not a fresh one** — the one difference from the
-announcements link, whose screen admits every merchant principal. A staff member who saw this
-control would get a 403 from it, so link and screen are keyed on one function and move together.
-`Auth::guard('web')` explicitly, because `CustomAuth` can leave the default guard on `customers` or
-`deliveryboy`.
+`test_every_delivered_feature_has_an_entry_point_from_outside_itself()` asks whether **a file
+outside the feature's own surfaces names one of its routes**. The component file
+`resources/views/components/ss/support-access-link.blade.php` names `route('support-access.index')`
+and sits outside `SupportAccessConsentController`'s surfaces — so **the census is satisfied by the
+component's existence alone, whether or not any layout renders it.**
 
-**Enforcement is untouched.** The component never reads `support_access.enforce`, a census asserts
-that, and a separate case asserts the value still ships `false`.
+**Measured by execution against the MERGED control**, not against this lane's discarded one, and
+not by reading — `tests/Support/bin/mutate-support004-census-limitation.py`. One mutation (remove
+`<x-ss.support-access-link />` from the header, leave the component file in place, so the control
+exists and nothing renders it), driven against both tests:
 
-**Evidence.** `tests/Feature/Support/SupportAccessConsentEntryPointTest.php` — 8 cases: the landed
-path as a premise, the entry point present for the tenant root, the accessible name **and** the
-document direction in both languages, absent for staff (with the tenant root of the same tenant as
-a control), absent for the operator, the gate read off the source, no colour declared, and
-enforcement unchanged. `DeliveredScreenReachabilityTest` is 5 passed / 337 assertions, green
-**because the screen is reachable**. Reverting the component and the header line turns the two red
-again: **5 failed**.
+```
+SURVIVED  DeliveredScreenReachabilityTest::test_every_delivered_feature_has_an_entry_point_from_outside_itself
+          ->  Tests: 1 passed (2 assertions)
+CAUGHT    SupportAccessConsentEntryPointTest::test_the_tenant_root_is_offered_the_consent_screen_from_the_dashboard
+          ->  Tests: 2 failed (4 assertions)
+```
 
-**6 of 7 mutants caught, and the survivor is a finding about a census rather than about this
-control.** With the header line removed, `DeliveredScreenReachabilityTest`'s entry-point case still
-**passes** — because the component *file* names `route('support-access.index')` and sits outside the
-feature's directory, so that census counts it whether or not anything renders it. **That census
-therefore cannot, by itself, prove reachability**: it asks "does a file outside this feature name
-one of its screens", which is the right question for finding the defect and the wrong one for
-proving the fix. The earlier revert removed *both* files and it did fail, which is what made this
-visible; a one-file revert would have read as "still green, fix unnecessary". The test that can
-prove it is the entry-point test, which renders the real chrome for the real principal, and the
-same mutation against it is **caught**. Both are kept and nothing is weakened; the mutation list
-records which of the two is load-bearing. **Reported to the integrator as a standing limitation of
-that census.**
+The survivor **is the finding**, not a regression, and the script says so in its own header so a
+later reader cannot mistake it for one. The day that line reads `CAUGHT`, the census has gained the
+ability to see renderers and the script is obsolete.
 
-**One further mutation survived first and the TEST was corrected rather than the mutation
-weakened:** the bilingual-name case looked for `Support access` loose in the chrome, and the
-`title` attribute carries those same words in both languages — so it could not tell "has an
-accessible name" from "has a tooltip". It now asserts the whole `aria-label="…"` attribute with the
-longer string only that attribute carries, and drives the tooltip separately. Caught on re-run.
+That is the right question for **finding** the defect and the wrong one for **proving** the fix. The
+test that can prove it is the entry-point test, which renders the real chrome for the real
+principal. **Reported to the integrator as a standing limitation of that census**; nothing is
+weakened and both tests are kept.
 
-**The contrast harness could not be run here, and that is said rather than claimed.**
-`measure-lynomia-merchant-live.cjs` needs `database/p2dev.sqlite`, a server on `:8899` and
-Playwright's Chromium; in this container neither the dev database nor `node_modules/playwright`
-exists and ~650 MB of RAM was free — the condition that had already OOM-killed a MySQL roster. What
-is asserted instead is the property that carries the inherited result: the control adds **no**
-`style`, colour literal, custom property or `!important`, does not touch
-`public/css/store-syria-ds.css`, and uses exactly the classes of the two sibling controls two lines
-above it (`li.dash-h-item` + `a.dash-head-link h-100`) — the header `SUPPORT-004`'s row records as
-measured at **0 contrast findings** in all four combinations with `APP_DEBUG` off. Both text
-directions are driven in the suite (`dir="rtl"` / `dir="ltr"` asserted with the control present).
+### 7a.2 `HeaderIconOnlyTooltipNamesTest` does not cover header *components*
 
-**One new key pair only**, in both `ar.json` and `en.json`: `Support access to your store` /
-`وصول الدعم إلى متجرك`. `Support access` was already in both files as `وصول الدعم`, and is the same
-noun the consent screen's own heading uses, so the merchant reads one word for one thing.
-
-**A blind spot found while checking the censuses, reported and not changed.**
 `HeaderIconOnlyTooltipNamesTest::test_the_aria_label_and_the_title_do_not_drift` requires `title`
-and `aria-label` to be identical on an icon-only tooltip control — but it reads **only**
-`resources/views/partision/header.blade.php`, so neither this control nor the existing
-`x-ss.announcements-link` (which also uses a longer `aria-label` than its `title`, deliberately) is
-in its scope. Following the sibling's convention was the instruction; the census not covering
-components is a separate question for whoever owns it.
+and `aria-label` to be identical on an icon-only tooltip control — but the only **markup** it scans
+is `resources/views/partision/header.blade.php` (measured: its `header()` helper opens that one path
+and nothing else; the test's other reads are `resources/lang/{en,ar}.json` and the vendored
+`bootstrap.min.js`, neither a view). So neither the merged `x-ss.support-access-link` nor the
+existing `x-ss.announcements-link` is in its scope, and both deliberately carry an `aria-label` **longer** than their `title` — which is the
+convention the Store Link control in that same partial records as the measured one, since `title`
+alone is not a reliable accessible name here. The controls are correct; **the census not covering
+components is a separate question for whoever owns it**, and is reported rather than changed.
 
 ---
 
