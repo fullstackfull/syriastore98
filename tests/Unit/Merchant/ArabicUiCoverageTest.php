@@ -200,6 +200,35 @@ class ArabicUiCoverageTest extends TestCase
                     continue;
                 }
 
+                /*
+                 * COMMENTS STRIPPED FIRST, AND THIS CENSUS WAS RED ON THE INTEGRATION BRANCH
+                 * BECAUSE OF IT.
+                 *
+                 * MEASURED 2026-12-01: `components/ss/choice-group.blade.php`'s `{{-- --}}`
+                 * docblock explains the call form a caller must use -- *"`:hint="__('...')"` is
+                 * the only correct shape"* -- and this census scraped the literal `...` out of
+                 * that sentence and demanded an Arabic translation for an ellipsis. A gate about
+                 * translation keys, broken by prose about translation keys.
+                 *
+                 * `CLAUDE.md` records this failure mode and the remedy. Blade first, because
+                 * `{{-- --}}` can legally contain PHP comment syntax; then PHP block and line
+                 * comments, so an `__('x')` written inside a block or line comment in a view's `@php` block cannot
+                 * fabricate a key either.
+                 *
+                 * THE WRONG FIX WAS AVAILABLE AND IS WORTH NAMING: adding `"..."` to
+                 * `resources/lang/ar.json`. That would have made the gate green by translating an
+                 * ellipsis, and the next docblock to mention `__('...')` would have been free.
+                 *
+                 * THE CONTROL ALREADY EXISTS AND IS WHY NO NEW ONE IS ADDED:
+                 * `test_every_surface_is_scanned_and_yields_strings()` asserts PER SURFACE that
+                 * the glob matches files AND that they yield `__()` strings. A stripper that ate
+                 * too much would make this census find nothing and pass for every surface, and
+                 * that case is what refuses it.
+                 */
+                $source = (string) preg_replace('/\{\{--.*?--\}\}/s', '', $source);
+                $source = (string) preg_replace('#/\*.*?\*/#s', '', $source);
+                $source = (string) preg_replace('#^\s*//.*$#m', '', $source);
+
                 // `__('...')` and `__("...")`, with escaped quotes allowed inside.
                 preg_match_all(
                     '/__\(\s*\'((?:[^\'\\\\]|\\\\.)*)\'\s*[,)]|__\(\s*"((?:[^"\\\\]|\\\\.)*)"\s*[,)]/',
