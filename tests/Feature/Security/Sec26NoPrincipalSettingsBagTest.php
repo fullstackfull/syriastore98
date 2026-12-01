@@ -54,7 +54,7 @@ use Tests\Support\StripsSourceComments;
  * That makes the pricing instance **latent**, and saying so is the difference between a correct
  * report and an overclaim — the reviewer checklist's own words. The HELPER-level defect is live for
  * any other caller that reaches that state; the dead page is its own finding and is recorded as
- * `GAP-410`.
+ * `GAP-480` (raised as `GAP-410`, renumbered the same day after an id collision).
  *
  * -------------------------------------------------------------------------------------------------
  * 3. WHY THIS PINS RATHER THAN FIXES, which is the row's own reasoning and not caution
@@ -173,7 +173,7 @@ final class Sec26NoPrincipalSettingsBagTest extends SecurityTestCase
 
     /**
      * THE PUBLIC ROUTE THAT REACHES IT IS DEAD, AND BOTH HALVES ARE ASSERTED SEPARATELY so that
-     * neither failure can be read as the other. `GAP-410`.
+     * neither failure can be read as the other. `GAP-480`.
      */
     public function test_the_one_public_route_that_reaches_that_branch_is_a_500_for_everybody(): void
     {
