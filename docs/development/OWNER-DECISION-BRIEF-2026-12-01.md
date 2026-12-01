@@ -109,7 +109,7 @@ Phase 2.5's residual is almost entirely "a person must look", and no measurement
 
 | ID | Exact question | Options | Recommended | Blocks |
 |---|---|---|---|---|
-| `J51` | 80 golden images are captured and **asserting nothing**. Only the owner can release them as the baseline. | (a) release as baseline (b) re-capture first (c) leave unasserted | **(a)** — they were captured under the conditions recorded; leaving them unasserted means the next visual regression is invisible | RELEASE |
+| `J51` | **80 golden images over 20 surfaces** are capturable and **asserting nothing**: the suite's 80 skips are all golden cases, skipping because no reviewed baseline exists. Only the owner can release them as the baseline. | (a) release as baseline (b) re-capture first (c) leave unasserted | **(a)** — the capture pipeline was executed end to end on 2026-12-01 (`flutter test --tags golden --update-goldens`, exit 0, 80 PNGs written; with baselines present the compare run is 91 passed / 0 skipped against 80 skipped without). Leaving them unasserted means the next visual regression is invisible. The images were then **deleted**, because releasing a baseline is this decision. | RELEASE |
 | `J77` | `P2.5-B-02`: accept the existing merchant-admin captures, or re-capture? **The terms have changed** since they were taken. | (a) accept as-is (b) re-capture under current terms | **(b)** if the changed terms affect what the captures show; the entry states what changed | RELEASE |
 | `J79` | `P2.5-F-03`: the "no emojis as interface icons" rule has **one conditional exception**. Record it, or drop the flag? | (a) record the exception (b) drop the rule's flag | **(a)** — an unrecorded exception is how a rule decays | RELEASE |
 | `J80` | `P2.5-G-03`: 85 evidence directories **cannot** be made to satisfy the rule. Is "satisfied going forward" satisfied? | (a) accept going-forward (b) require retrofit | **(a)** — retrofitting 85 historical directories buys nothing a reader needs | RELEASE |
@@ -138,6 +138,21 @@ Cheapest value in the package.
 | `J112` | `P03-MP-01(a)`: `hreflang` for Arabic and English, when **one URL serves both languages**. The store's language is a **cookie**, so every alternate would point at the same URL and a crawler with no cookie sees only the default. | Three of its four options **change a published public URL contract**, which is why engineering may not pick. Renumbered today from `J82` at integration (id collision). |
 | `J113` | `P03-MP-01(b)`: `robots.txt` sits at the **shared host root** across every store and the platform's own site, so `{slug}/robots.txt` is a path no crawler requests. | Same renumber. Either answer is one sentence. |
 | `J110`/`J111` | Whether "replay of a gateway return" covers **subscription** purchases as well as storefront orders (`J110`); and which remedy for a merchant who pays for a legacy-duration plan, gets **no expiry**, and is downgraded at next login (`J111`, `GAP-441`). | `J110` settles the scope of a control that is otherwise applied by inference. `J111` is a live money defect with a named, bounded population. |
+
+---
+
+## E.1 · One figure in this brief was corrected after it was written
+
+**`J51` said "80 golden images" when it was first written, and the surface count was the part that
+mattered.** Measured 2026-12-01 on the Flutter repository: the committed
+`test/golden/goldens/README.md` promised *"the eight PNG files"* and carried a two-surface table,
+while the suite renders **80 images over 20 surfaces**. That README is the only route-1 artefact a
+PERSON reads, and its step 2 is *"look at every image"* — so **a reviewer who stopped after the
+eight they were promised would have shipped seventy-two unreviewed**. The README is corrected and
+guarded by a test that was driven RED against the stale set first.
+
+Recorded here rather than silently fixed, because the understated figure had already reached this
+brief: the size of what `J51` asks you to review is ten times what the artefact described.
 
 ---
 
