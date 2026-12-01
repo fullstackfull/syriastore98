@@ -4,6 +4,7 @@ namespace Tests\Unit\Saas;
 
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\ScansPhpMethods;
 use Tests\Support\StripsSourceComments;
 
 /**
@@ -75,6 +76,7 @@ use Tests\Support\StripsSourceComments;
  */
 final class DowngradeActorCensusTest extends TestCase
 {
+    use ScansPhpMethods;
     use StripsSourceComments;
 
     /**
@@ -154,125 +156,6 @@ final class DowngradeActorCensusTest extends TestCase
         'marketing:detect-recovery-candidates' => 'app/Console/Commands/DetectRecoveryCandidates.php',
     ];
 
-    private function root(): string
-    {
-        return dirname(__DIR__, 3);
-    }
-
-    /**
-     * Every method in a file, as `name => body`, cut with PHP's own tokeniser.
-     *
-     * Comments are dropped BY TOKEN TYPE, so prose about a limit or a removal cannot be counted.
-     * An abstract or interface method (no brace) is skipped. A closure is skipped: it has no
-     * `T_STRING` name before its `(`, and attributing one to the enclosing method would be
-     * wrong — a closure that deleted something would be found inside the enclosing body anyway,
-     * because the body text runs to the enclosing method's own closing brace.
-     *
-     * @return array<int, array{name: string, body: string}>
-     */
-    private function methodsIn(string $relative): array
-    {
-        $path = $this->root() . '/' . $relative;
-
-        $this->assertFileExists($path, 'the census names a file that is not there: ' . $relative);
-
-        $tokens = token_get_all((string) file_get_contents($path));
-        $count = count($tokens);
-        $methods = [];
-
-        for ($i = 0; $i < $count; $i++) {
-            if (! is_array($tokens[$i]) || $tokens[$i][0] !== T_FUNCTION) {
-                continue;
-            }
-
-            $name = null;
-
-            for ($j = $i + 1; $j < $count; $j++) {
-                if (is_array($tokens[$j]) && $tokens[$j][0] === T_STRING) {
-                    $name = $tokens[$j][1];
-                    break;
-                }
-
-                if ($tokens[$j] === '(') {
-                    break;
-                }
-            }
-
-            if ($name === null) {
-                continue;
-            }
-
-            $depth = 0;
-            $start = -1;
-            $end = -1;
-
-            for ($j = $i + 1; $j < $count; $j++) {
-                if ($tokens[$j] === '{') {
-                    if ($start < 0) {
-                        $start = $j;
-                    }
-
-                    $depth++;
-                } elseif ($tokens[$j] === '}') {
-                    $depth--;
-
-                    if ($depth === 0) {
-                        $end = $j;
-                        break;
-                    }
-                } elseif ($tokens[$j] === ';' && $start < 0) {
-                    break;
-                }
-            }
-
-            if ($start < 0 || $end < 0) {
-                continue;
-            }
-
-            $body = '';
-
-            for ($k = $start; $k <= $end; $k++) {
-                $token = $tokens[$k];
-
-                if (is_array($token)) {
-                    if ($token[0] === T_COMMENT || $token[0] === T_DOC_COMMENT) {
-                        continue;
-                    }
-
-                    $body .= $token[1];
-                } else {
-                    $body .= $token;
-                }
-            }
-
-            $methods[] = ['name' => $name, 'body' => $body];
-            $i = $end;
-        }
-
-        return $methods;
-    }
-
-    /** @return list<string> every `.php` under `app/`, relative to the repository root */
-    private function applicationFiles(): array
-    {
-        $files = [];
-        $root = $this->root() . '/app';
-
-        $iterator = new \RecursiveIteratorIterator(
-            new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS)
-        );
-
-        foreach ($iterator as $entry) {
-            if ($entry->isFile() && $entry->getExtension() === 'php') {
-                $files[] = 'app' . substr($entry->getPathname(), strlen($root));
-            }
-        }
-
-        sort($files);
-
-        return $files;
-    }
-
     /**
      * Every method in `app/` that reads a plan limit, as `Class::method => body`.
      *
@@ -280,20 +163,7 @@ final class DowngradeActorCensusTest extends TestCase
      */
     private function limitReadingMethods(): array
     {
-        $found = [];
-
-        foreach ($this->applicationFiles() as $relative) {
-            $class = basename($relative, '.php');
-
-            foreach ($this->methodsIn($relative) as $method) {
-                foreach (self::LIMIT_COLUMNS as $column) {
-                    if (str_contains($method['body'], $column)) {
-                        $found[$class . '::' . $method['name']] = $method['body'];
-                        break;
-                    }
-                }
-            }
-        }
+        $found = $this->methodsNaming(self::LIMIT_COLUMNS);
 
         return $found;
     }
@@ -501,7 +371,7 @@ final class DowngradeActorCensusTest extends TestCase
         $subjects = [];
 
         foreach (['app/Observers', 'app/Listeners'] as $directory) {
-            $full = $this->root() . '/' . $directory;
+            $full = $this->repositoryRoot() . '/' . $directory;
 
             $this->assertDirectoryExists($full);
 
