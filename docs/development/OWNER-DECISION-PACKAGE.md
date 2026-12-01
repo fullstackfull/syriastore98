@@ -2360,3 +2360,37 @@ option would pre-empt the decision.
 The check itself must compare the `response_keys_read` **block alone** — not the whole file, whose
 `_generated_at` and `_source_commit` change on every regeneration, which would be red every run and
 ignored within a week.
+
+### J67 — `P01-D2`: a successful partial payment would land permanently in the merchant's review queue
+
+**Raised by the independent financial review that REFUSED the `P01-D2` branch. Nothing is integrated and
+nothing is built; this is the one of its three blocking findings that is a decision rather than a defect.**
+
+The durable gateway-return claim is taken **above** the partial-payment settlement branch in every handler
+that has one. That branch settles a balance on an **existing** order and writes no new `Order`, so the
+capture is never bound to one. Measured both ways with a real module fixture:
+
+| | result |
+|---|---|
+| with the change | success, partial row `On Hold`, orders 0 → 0, **1 unreconciled row**, `capture_state = unknown` |
+| without it | identical success, **0 rows, queue 0** |
+
+So **every partial payment taken through a guarded gateway return would add a permanent *"Payments
+collected with no order recorded against them — Needs follow-up"* row that the merchant cannot clear**,
+because the service has no settle method, by decision D-29.4.
+
+**It may be the right behaviour.** An unverified partial settlement is exactly the exposure `P01-ORD-02 §5`
+records, and a merchant seeing it in a review queue is arguably better than not seeing it. That is precisely
+why engineering must not choose: D-29.4 says a new exceptional financial authorisation needs its own
+decision, and this would create a standing one.
+
+**What is needed — one of two:**
+- **skip the durable claim** when the stored state is a pending partial payment (read from server state,
+  never from the request), so the queue keeps meaning *"money with no order"*; or
+- **accept the rows** and say so on the screen, which means the queue's wording and the merchant's
+  expectation both change.
+
+**The suite cannot see this either way** — reaching it needs an `add_on_managers` row, the module's own
+migrations and a real partial-payment record, which is why it took a reviewer building that fixture to find
+it. Whichever you choose, it gets a test with that fixture or a `tests/Support/Security/bin/` script, so the
+answer does not decay.
