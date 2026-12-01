@@ -756,6 +756,291 @@ class GatewayReplayGuardCensusTest extends TestCase
     }
 
     /**
+     * `F3` AGAIN, FROM THE FOURTH REVIEW — ARITY ALONE SAYS NOTHING ABOUT *WHAT* IS CLAIMED.
+     * ============================================================================================
+     *
+     * The opt-out census above asserts that every guarded return calls `claimGatewayReturn()` with
+     * exactly three arguments, which closes the four spellings of `$durable = false`. It is blind
+     * to the third argument's CONTENT, and the review named three shapes that pass it green while
+     * the control is worthless:
+     *
+     *   `claimGatewayReturn($request, 'cinetpay', $request->all())` — three arguments, and both
+     *       identities are then ATTACKER-CHOSEN: the checkout nonce the cache claim keys on, and
+     *       the `store_id` the durable row is filed under.
+     *   `claimGatewayReturn($request, 'cinetpay', [])` — three arguments, no nonce, no store, so
+     *       the durable claim returns early and the cache claim keys on the gateway reference
+     *       alone. A silent downgrade to half a control.
+     *   a wrong rail label — three arguments, and the claim is namespaced to a gateway this
+     *       handler is not, so it collides with nothing it should.
+     *
+     * SO THE SAFE SHAPE IS ENUMERATED, as it was for the arity: the third argument must be a BARE
+     * VARIABLE that the SAME METHOD assigns from `$this->storedCheckoutState(`, which is the one
+     * reader of the server-stored state and the thing this whole trait exists to make
+     * authoritative. Anything else — a literal, a call, `$request->all()`, a variable assigned from
+     * somewhere else — is a violation by default, whatever it is spelled like.
+     *
+     * ---------------------------------------------------------------------------------------------
+     * ONE VIOLATION TODAY, AND IT IS NAMED RATHER THAN EXCLUDED.
+     *
+     * `PayUPaymentController::getProductStatus` assigns `$requests_data = Session::get('request_data')`
+     * and then `$requests_data = $request->all()` when that is null — the exact
+     * session-with-request-fallback shape this trait was written to remove, still in place because
+     * the handler was guarded by another lane and its state reader was not changed. So PayU's claim
+     * rests on a nonce and a store the caller may supply.
+     *
+     * WHY IT IS NOT FIXED HERE. The handler is UNREACHABLE — no route on the current table resolves
+     * to it, which `PayuReturnTakesItsReplayClaimTest` asserts separately — so the exposure is
+     * latent, and the file belongs to the lane that guarded it, whose recorded instruction is to
+     * GUARD it and not remove it. Changing another lane's payment handler to satisfy a census this
+     * lane wrote is how two workstreams produce one defect.
+     *
+     * The exception is asserted EXACTLY and in both directions, so it cannot spread and cannot
+     * rot: a second violation fails this case, and so does PayU being fixed.
+     */
+    public function test_the_state_the_claim_is_keyed_on_is_the_stored_checkout_state(): void
+    {
+        $violations = [];
+        $checked = 0;
+
+        foreach (self::SITES as $key => [$bucket]) {
+            if ($bucket !== self::GUARDED) {
+                continue;
+            }
+
+            [$file, $method] = explode('::', $key, 2);
+
+            $body = $this->methodBodyByBraces(
+                $this->sourceWithoutComments('app/Http/Controllers/' . $file),
+                $method
+            );
+
+            $this->assertNotSame('', $body,
+                $key . ': the method could not be located, so this census read nothing for it.');
+
+            foreach ($this->claimGatewayReturnStateArguments($body) as $argument) {
+                $checked++;
+
+                if (preg_match('/^\$[A-Za-z_][A-Za-z0-9_]*$/', $argument) !== 1) {
+                    $violations[$key] = $argument;
+
+                    continue;
+                }
+
+                $assignment = $argument . ' = $this->storedCheckoutState(';
+
+                if (! str_contains($body, $assignment)) {
+                    $violations[$key] = $argument . ' (not assigned from storedCheckoutState() here)';
+                }
+            }
+        }
+
+        $this->assertGreaterThanOrEqual(8, $checked,
+            'PREMISE: fewer than eight third arguments were read, so this census is arithmetic '
+            . 'over the wrong population. Read: ' . $checked);
+
+        $this->assertSame(
+            ['PayUPaymentController.php::getProductStatus' => '$requests_data (not assigned from storedCheckoutState() here)'],
+            $violations,
+            "THE STATE A REPLAY CLAIM IS KEYED ON MUST BE THE SERVER-STORED CHECKOUT STATE.\n\n"
+            . "A three-argument call says nothing about what the third argument IS. Handing it "
+            . "\$request->all() keeps the arity and makes both identities attacker-chosen; handing "
+            . "it [] downgrades the claim to the gateway reference alone and logs a fallback "
+            . "nobody reads.\n\n"
+            . "If an entry was ADDED: read storedCheckoutState() and assign from it. If PayU was "
+            . "FIXED, delete it from this expectation and say so — the exception exists only "
+            . "because that handler is unreachable and belongs to another lane.\n  "
+            . json_encode($violations)
+        );
+    }
+
+    /**
+     * The THIRD argument of each `claimGatewayReturn(...)` call in this source, verbatim.
+     *
+     * The same parenthesis walk as the argument counter, for the same reason: splitting on commas
+     * would break `$this->state(1, 2)` and `['a' => 1, 'b' => 2]` into the wrong arguments, and
+     * both shapes exist in this family. Depth-aware, so an inner call's commas are not boundaries.
+     *
+     * @return array<int, string> one third-argument text per call site, in source order
+     */
+    private function claimGatewayReturnStateArguments(string $source): array
+    {
+        $arguments = [];
+        $needle = 'claimGatewayReturn(';
+        $at = 0;
+
+        while (($at = strpos($source, $needle, $at)) !== false) {
+            $i = $at + strlen($needle);
+            $depth = 1;
+            $current = '';
+            $parts = [];
+            $length = strlen($source);
+
+            for (; $i < $length && $depth > 0; $i++) {
+                $c = $source[$i];
+
+                if ($c === '(' || $c === '[') {
+                    $depth++;
+                } elseif ($c === ')' || $c === ']') {
+                    $depth--;
+
+                    if ($depth === 0) {
+                        break;
+                    }
+                } elseif ($c === ',' && $depth === 1) {
+                    $parts[] = $current;
+                    $current = '';
+
+                    continue;
+                }
+
+                $current .= $c;
+            }
+
+            $parts[] = $current;
+
+            $arguments[] = trim($parts[2] ?? '');
+            $at += strlen($needle);
+        }
+
+        return $arguments;
+    }
+
+    /**
+     * THE THIRD-ARGUMENT READER IS NOT FOOLED BY AN INNER CALL EITHER — driven on a fixture,
+     * because a reader that returned `''` for every site would make the census above read green
+     * against nothing.
+     */
+    public function test_premise_the_third_argument_reader_survives_inner_commas(): void
+    {
+        $cases = [
+            'a bare variable' => ["\$this->claimGatewayReturn(\$request, 'nmi', \$requests_data)", '$requests_data'],
+            'a fourth argument after it' => ["\$this->claimGatewayReturn(\$request, 'nmi', \$requests_data, false)", '$requests_data'],
+            'an inner call with commas' => ["\$this->claimGatewayReturn(\$request, 'nmi', \$this->state(1, 2))", '$this->state(1, 2)'],
+            'an array with commas' => ["\$this->claimGatewayReturn(\$request, 'nmi', ['a' => 1, 'b' => 2])", "['a' => 1, 'b' => 2]"],
+            'request->all()' => ["\$this->claimGatewayReturn(\$request, 'nmi', \$request->all())", '$request->all()'],
+            'an empty array' => ["\$this->claimGatewayReturn(\$request, 'nmi', [])", '[]'],
+        ];
+
+        foreach ($cases as $why => [$code, $expected]) {
+            $this->assertSame([$expected], $this->claimGatewayReturnStateArguments($code),
+                $why . ': the third argument was read as something else, so the census above is '
+                . 'measuring the wrong text. Code: ' . $code);
+        }
+    }
+
+    /**
+     * THE RAIL LABEL IS THE HANDLER'S OWN — the third shape arity cannot see.
+     *
+     * The claim is namespaced by gateway (`gateway-return-claim:payment:<gateway>:…` in the cache,
+     * and `(store_id, gateway, reference)` in the durable row), so a handler claiming under
+     * another handler's label collides with nothing it should and refuses nothing. Each guarded
+     * site must pass a SINGLE-QUOTED LITERAL, and it must be the one this census already names
+     * for that file.
+     */
+    public function test_each_guarded_return_claims_under_its_own_rail_label(): void
+    {
+        $expected = [
+            'AuthorizeNetPaymnetController.php::getOrderPaymentStatus' => 'authorizenet',
+            'CinetPayController.php::getProductStatus' => 'cinetpay',
+            'EasebuzzController.php::getProductStatus' => 'easebuzz',
+            'KhaltiPaymnetController.php::getOrderPaymentStatus' => 'khalti',
+            'NMIPayController.php::getNMIProductStatus' => 'nmi',
+            'PaiementProPaymentController.php::getProductStatus' => 'paiementpro',
+            'PaymentController.php::getProductStatus' => 'storefront-return',
+            'PayUPaymentController.php::getProductStatus' => 'payu',
+        ];
+
+        $guarded = array_keys(array_filter(self::SITES, fn ($site) => $site[0] === self::GUARDED));
+        sort($guarded);
+        $declared = array_keys($expected);
+        sort($declared);
+
+        $this->assertSame($declared, $guarded,
+            'the guarded population and the rail labels declared here have diverged, so one of '
+            . 'them is unmeasured. Add the new site and its label together.');
+
+        foreach ($expected as $key => $label) {
+            [$file, $method] = explode('::', $key, 2);
+
+            $body = $this->methodBodyByBraces(
+                $this->sourceWithoutComments('app/Http/Controllers/' . $file),
+                $method
+            );
+
+            $this->assertStringContainsString("claimGatewayReturn(\$request, '" . $label . "',", $body,
+                $key . " does not claim under its own rail label '" . $label . "'. The claim is "
+                . 'namespaced by gateway in both layers, so a wrong or computed label collides '
+                . 'with nothing and refuses nothing.');
+        }
+    }
+
+    /**
+     * WHICH GATEWAYS SUPPLY A TRANSACTION REFERENCE — THREE OF THE EIGHT, AND THE FIGURE IS
+     * ASSERTED BECAUSE IT WENT STALE ONCE.
+     *
+     * `gatewayTransactionReference()`'s docblock said *"the other three supply nothing"*. It was
+     * written when SIX returns were guarded; the census now asserts EIGHT, so the remainder is
+     * FIVE and the sentence was wrong by two without anything noticing — the same shape as the
+     * eleven docblocks that carried a stale model-caching figure. A duplicated figure is only safe
+     * if something checks it.
+     *
+     * Measured from the trait's own branches, so the three cannot drift from the code either.
+     */
+    public function test_the_gateways_that_supply_a_transaction_reference_are_the_three_named_here(): void
+    {
+        $trait = $this->sourceWithoutComments('app/Http/Controllers/Concerns/GuardsGatewayReturn.php');
+
+        $body = $this->methodBodyByBraces($trait, 'gatewayTransactionIdentity');
+
+        $this->assertNotSame('', $body,
+            'GuardsGatewayReturn::gatewayTransactionIdentity() is gone, so the reference-supplying '
+            . 'set cannot be read from the code.');
+
+        foreach (["\$request->input('cpm_trans_id')", "\$request->input('tap_id')", "'token'"] as $read) {
+            $this->assertStringContainsString($read, $body,
+                'the reader no longer reads ' . $read . ', so one of the three gateways that '
+                . 'supplies a transaction reference has lost it.');
+        }
+
+        $supplying = ['khalti', 'cinetpay', 'storefront-return'];
+
+        $guarded = array_map(
+            fn ($key) => $key,
+            array_keys(array_filter(self::SITES, fn ($site) => $site[0] === self::GUARDED))
+        );
+
+        $this->assertCount(8, $guarded,
+            'PREMISE: the denominator. The remainder below is arithmetic over the guarded set.');
+
+        $this->assertCount(3, $supplying);
+
+        /*
+         * READ RAW, NOT COMMENT-STRIPPED, AND THAT IS THE WHOLE POINT OF THIS BLOCK. `C4` of
+         * mutate-b2-identity-and-finding4.py restates the stale figure in the docblock and SURVIVED,
+         * because every assertion above goes through `sourceWithoutComments()` -- so the one thing
+         * that actually went stale was the one thing invisible to the census guarding it. The rule
+         * this project records is: strip comments when prose would satisfy a census about CODE, and
+         * read raw when the prose IS the subject.
+         */
+        $raw = (string) file_get_contents(base_path('app/Http/Controllers/Concerns/GuardsGatewayReturn.php'));
+
+        $this->assertStringNotContainsStringIgnoringCase('THE OTHER THREE SUPPLY NOTHING', $raw,
+            'gatewayTransactionReference()\'s docblock has gone back to "the other three supply '
+            . 'nothing". It was written when SIX returns were guarded; EIGHT are now, so the '
+            . 'remainder is FIVE. State the denominator or state nothing.');
+
+        $this->assertStringContainsString('FIVE of the EIGHT in all', $raw,
+            'the docblock no longer states the figure this case asserts, so the two can drift '
+            . 'apart again without anything saying so.');
+
+        $this->assertSame(5, count($guarded) - count($supplying),
+            'FIVE of the EIGHT guarded returns supply no transaction reference — four that the '
+            . 'durable claim covers (authorizenet, easebuzz, paiementpro, payu) plus nmi, which it '
+            . 'does not. If this arithmetic has moved, gatewayTransactionIdentity()\'s docblock '
+            . 'states the figure and must move with it.');
+    }
+
+    /**
      * THE ARGUMENT COUNTER IS NOT FOOLED BY AN INNER CALL — the three shapes `F3` measured as
      * missed, plus the safe one.
      *

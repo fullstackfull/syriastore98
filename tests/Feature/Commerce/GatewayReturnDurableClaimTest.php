@@ -68,6 +68,15 @@ class GatewayReturnDurableClaimTest extends SecurityTestCase
     private const REPLAY_REFUSAL = 'This payment has already been recorded against an order';
 
     /**
+     * The OTHER refusal `claimGatewayReturn()` can give, added by `B2` of the fourth review: this
+     * gateway sends a transaction reference and this delivery carried none that can be used as a
+     * key. A separate wording because it is a separate fact -- telling a shopper whose payment was
+     * never confirmed that they "already have an order" is false, and a test that accepted either
+     * string could not tell the two refusals apart.
+     */
+    private const UNUSABLE_IDENTITY_REFUSAL = 'We could not confirm this payment with the payment provider';
+
+    /**
      * The returns whose ORDER WRITER is reachable in this environment, via the guest cart cookie.
      *
      * The same four, and for the same reasons, as
@@ -570,6 +579,19 @@ class GatewayReturnDurableClaimTest extends SecurityTestCase
      * (`GatewayReference::orderFor()`) and refuse if it is. Two reads, one row, no schema change —
      * and one row per return, so the operator review queue does not double-count.
      *
+     * ---------------------------------------------------------------------------------------------
+     * TOUCHED BY `B2` OF THE *FOURTH* REVIEW AND THEN PUT BACK, which is worth recording because
+     * the round trip is the evidence.
+     *
+     * The B2 fix first treated an ABSENT reference field on cinetpay as *"this return is not this
+     * gateway's"* and refused it, which made the thinner delivery here unable to write an order at
+     * all and this case unrepresentable. Measuring that against the suite found the reason it is
+     * wrong: `self::MULTI_RAIL_RETURN` is a RAIL serving PhonePe, toyyibpay, Tap and benefit, and
+     * only the last two carry `tap_id` -- so refusing on absence would have refused every PhonePe
+     * and toyyibpay payment in production. Absence is admitted again, this case behaves as it
+     * always did, and the omission bypass is PINNED separately rather than closed. See
+     * `GuardsGatewayReturn::gatewayTransactionIdentity()`'s docblock for the measurement.
+     *
      * @dataProvider mixedShapeDeliveries
      */
     public function test_a_replay_that_changes_which_identity_it_carries_is_still_refused(
@@ -624,6 +646,115 @@ class GatewayReturnDurableClaimTest extends SecurityTestCase
         $this->assertStringContainsString(self::REPLAY_REFUSAL, (string) session('error'),
             $label . ': and the refusal must be the replay refusal, not a count that happened not '
             . 'to move.');
+    }
+
+    /**
+     * FINDING 4 OF THE FOURTH REVIEW — A REFUSED REPLAY MUST LEAVE NOTHING BEHIND.
+     * ============================================================================================
+     *
+     * **THE B2 FIX INTRODUCED THIS, which is why the case is here and not in a separate file.**
+     * Claiming every identity in one pass inserted a row for each identity BEFORE the replay it
+     * then refused on — and the refusal discards `$recorded`, so `remember()` never ran,
+     * `OrderObserver` had nothing to bind, and the row stayed unbound in
+     * `GatewayReference::unreconciled()`. There is no `settle()` by owner decision **D-29.4** and
+     * no release, so nothing could ever clear it: one permanent row in the merchant's
+     * reconciliation screen PER ATTEMPT, each displaying an attacker-chosen string.
+     *
+     * It is the same shape as `B3` (owner decision `J67`) and not the same cause: B3 comes from one
+     * legitimate partial-payment branch and is bounded by it, while this was shopper-driven and
+     * unbounded — any shopper who can complete one checkout could mint rows with N distinct
+     * `cpm_trans_id` values.
+     *
+     * THE ORACLE IS THE UNBOUND COUNT, not the total. A genuine checkout legitimately leaves one
+     * BOUND row per identity; the defect is an UNBINDABLE one. Asserting the total would pass the
+     * day the binding broke, and asserting zero rows would fail on the correct behaviour.
+     *
+     * DRIVEN TEN TIMES, because "unbounded, one per attempt" is the claim: a single replay would
+     * leave one row and a reader could not tell a leak from an off-by-one.
+     *
+     * THE SHAPE MATTERS AND THE FIRST VERSION OF THIS CASE HAD THE WRONG ONE. **A MUTATION RUN
+     * FOUND IT:** `Q1`, `Q2` and `Q3` of `mutate-b2-identity-and-finding4.py` all SURVIVED against
+     * a replay that carried the SAME `cpm_trans_id` as the genuine return, because the gateway
+     * reference is the FIRST identity claimed -- so the replay was detected on identity zero and
+     * nothing had been inserted yet. The orphan needs the replay to be detected on a LATER
+     * identity than the first, which is the attacker's cheapest shape anyway: replay the SAME
+     * checkout (so the nonce collides) with a FRESH invented reference each time (so identity zero
+     * does not). Without the pre-pass each attempt inserts a row for the invented reference and
+     * then refuses on the nonce, and that row -- displaying a string the attacker chose -- can
+     * never be bound or cleared.
+     */
+    public function test_a_refused_replay_leaves_no_unbindable_row_in_the_review_queue(): void
+    {
+        [, $store] = $this->tenant();
+        $this->bindConfirmingKhalti();
+        $product = $this->productIn($store);
+
+        $path = '/' . $store->slug . '/get-payment-cinetPay';
+        $sid = 'cookie-' . uniqid();
+
+        /* ---- the genuine checkout ---- */
+        $stateA = $this->checkoutState($store, 'cinetpay');
+        $this->seedGuestCart($store, $product, $sid);
+
+        session()->forget('error');
+        $this->withCookie('cart', $sid)
+            ->withSession(['request_data' => $stateA, 'easebuzz_request_data' => $stateA])
+            ->post($path, $this->returnBody('cinetpay'));
+
+        $afterFirst = $this->orderCount();
+
+        $this->assertGreaterThan(0, $afterFirst,
+            'PREMISE: the genuine checkout wrote its order. Session error was: ' . json_encode(session('error')));
+
+        $unboundAfterGenuine = $this->unboundReferenceRows($store);
+
+        $this->assertSame(0, $unboundAfterGenuine,
+            'PREMISE: a SUCCESSFUL return leaves nothing unbound, or the oracle below is measuring '
+            . 'the wrong thing. Every identity claimed must have been bound by OrderObserver.');
+
+        $boundAfterGenuine = (int) DB::table(GatewayReference::TABLE)->where('store_id', $store->id)->count();
+
+        /*
+         * ---- ten refused replays of the SAME checkout, each with a FRESH invented reference ----
+         * The nonce collides (identity one) and the reference does not (identity zero), so the
+         * refusal is reached only AFTER a row would have been written for the invented value.
+         */
+        for ($attempt = 1; $attempt <= 10; $attempt++) {
+            Cache::flush();
+
+            $this->seedGuestCart($store, $product, $sid);
+
+            session()->forget('error');
+            $this->withCookie('cart', $sid)
+                ->withSession(['request_data' => $stateA, 'easebuzz_request_data' => $stateA])
+                ->post($path, ['responsecode' => 0, 'status' => 'success',
+                    'cpm_trans_id' => 'attacker-chosen-' . $attempt . '-' . uniqid()]);
+
+            $this->assertSame($afterFirst, $this->orderCount(),
+                "attempt {$attempt}: the replay wrote an order, so this case is no longer measuring "
+                . 'what a REFUSED replay leaves behind. Session error was: '
+                . json_encode(session('error')));
+        }
+
+        $this->assertSame(0, $this->unboundReferenceRows($store),
+            'A REFUSED REPLAY LEFT AN UNBINDABLE ROW IN THE OPERATOR REVIEW QUEUE, once per '
+            . 'attempt. Every identity must be READ before any is written: a refusal that has '
+            . 'already inserted a row can never bind it (no order exists), and D-29.4 leaves no '
+            . 'settle() and no release, so the row is permanent.');
+
+        $this->assertSame($boundAfterGenuine,
+            (int) DB::table(GatewayReference::TABLE)->where('store_id', $store->id)->count(),
+            'ten refused replays changed the number of reference rows at all. A refusal writes '
+            . 'nothing.');
+    }
+
+    /** Rows for this store that no order claims — what `GatewayReference::unreconciled()` surfaces. */
+    private function unboundReferenceRows($store): int
+    {
+        return (int) DB::table(GatewayReference::TABLE)
+            ->where('store_id', $store->id)
+            ->whereNull('order_id')
+            ->count();
     }
 
     /**
@@ -692,6 +823,229 @@ class GatewayReturnDurableClaimTest extends SecurityTestCase
 
         $this->assertStringContainsString(self::REPLAY_REFUSAL, (string) session('error'),
             'and the refusal is the replay refusal.');
+    }
+
+    /**
+     * `B2` OF THE FOURTH INDEPENDENT FINANCIAL REVIEW — THE SAME PAYMENT, RESPELLED.
+     *
+     * The case above is the control: a fresh checkout replaying checkout A's payment is refused
+     * because the gateway reference ties the two returns together. This is that case with ONE
+     * change — the second delivery respells, or omits, the field the reference is read from.
+     *
+     * `cpm_trans_id` is the right field to attack and that is not an accident: on the RETURN path
+     * `CinetPayController::getProductStatus()` never reads it for anything (only `notify_url`, the
+     * server-to-server half, does), so it exists on this request solely to feed the replay claim
+     * and nothing re-verifies it.
+     *
+     * TWO SHAPES, AND THEY FAIL FOR DIFFERENT REASONS:
+     *
+     *   A RESPELLING. `gatewayTransactionReference()` trimmed `" \t\n\r\0\x0B"` — PHP's default
+     *   set — and `durableGatewayIdentities()` then stored the result VERBATIM as the unique key
+     *   and hashed it for the cache key. A FORM FEED is not in that set; neither is a non-breaking
+     *   space nor a zero-width space. So the respelling keyed on a different value, matched
+     *   nothing, and both layers answered CLAIM_RECORDED.
+     *
+     *   A TYPE. `is_string`/`is_int` are both false for an array, and an absent field is null, so
+     *   either made the method answer `null` — "this return carries no payment identity" — and the
+     *   claim fell back to the fresh nonce alone. That is the `$withoutReference` fixture moved to
+     *   the SECOND post, and this file already proves that fixture writes an order.
+     *
+     * The root cause the fix addresses is one sentence: the guard refused only when the attacker
+     * VOLUNTEERED the identity that incriminates them, and it read "the field is absent or oddly
+     * typed" as "this return has no identity, proceed" rather than "this return is not this
+     * gateway's, refuse".
+     *
+     * KEYED ON A FORM FEED, NOT ON LETTER CASE. The `reference` unique index is case-INSENSITIVE on
+     * MariaDB (production) and case-SENSITIVE on SQLite (this suite), so a case-variation case
+     * would read the opposite way here from the way it behaves in production. A form feed, an NBSP
+     * and a ZWSP are byte-distinct on both.
+     *
+     * (`@dataProvider` and not `#[DataProvider]`: this file does not import the attribute class, so
+     * an attribute here resolves to `Tests\Feature\Commerce\DataProvider`, is SILENTLY IGNORED,
+     * and the case runs once with no data. It was caught only by an ArgumentCountError -- a test
+     * taking no arguments would have run once and passed for the wrong reason.)
+     *
+     * @dataProvider respelledPaymentIdentities
+     *
+     * @param  mixed  $respelling  the second delivery's `cpm_trans_id`, or self::OMIT_THE_FIELD
+     * @param  string  $refusal  the wording this shape must be refused with
+     */
+    public function test_a_fresh_checkout_cannot_escape_the_payment_identity_by_respelling_it(string $label, $respelling, string $refusal): void
+    {
+        [, $store] = $this->tenant();
+        $this->bindConfirmingKhalti();
+        $product = $this->productIn($store);
+
+        $path = '/' . $store->slug . '/get-payment-cinetPay';
+
+        /* ---- checkout A: the genuine return, carrying the reference verbatim ---- */
+        $sid = 'cookie-' . uniqid();
+        $this->seedGuestCart($store, $product, $sid);
+        $stateA = $this->checkoutState($store, 'cinetpay');
+
+        session()->forget('error');
+        $this->withCookie('cart', $sid)
+            ->withSession(['request_data' => $stateA, 'easebuzz_request_data' => $stateA])
+            ->post($path, $this->returnBody('cinetpay'));
+
+        $afterFirst = $this->orderCount();
+
+        $this->assertGreaterThan(0, $afterFirst,
+            'PREMISE: checkout A wrote its order. Session error was: ' . json_encode(session('error')));
+
+        Cache::flush();
+
+        /* ---- checkout B: a fresh nonce, and A's payment identity RESPELLED ---- */
+        $second = $this->returnBody('cinetpay');
+
+        if ($respelling === self::OMIT_THE_FIELD) {
+            unset($second['cpm_trans_id']);
+        } else {
+            $second['cpm_trans_id'] = $respelling;
+        }
+
+        $this->assertNotSame($this->returnBody('cinetpay'), $second,
+            'PREMISE: the second delivery really differs from the first, or this is the plain '
+            . 'fresh-checkout case again under another name.');
+
+        $stateB = $this->checkoutState($store, 'cinetpay');
+        $stateB['checkout_nonce'] = 'nonce-' . uniqid() . '-second-checkout';
+
+        $this->seedGuestCart($store, $product, $sid);
+
+        session()->forget('error');
+        $this->withCookie('cart', $sid)
+            ->withSession(['request_data' => $stateB, 'easebuzz_request_data' => $stateB])
+            ->post($path, $second);
+
+        $this->assertSame($afterFirst, $this->orderCount(),
+            $label . ': A FRESH CHECKOUT REPLAYED CHECKOUT A\'S PAYMENT AND WROTE A SECOND ORDER by '
+            . 'respelling or dropping the one field that ties the two returns together. The '
+            . 'identity the claim is keyed on must be NORMALISED before it is used as a key, and a '
+            . 'field that is present but unusable must refuse the return rather than be read as '
+            . '"this return has no identity".');
+
+        $this->assertStringContainsString($refusal, (string) session('error'),
+            $label . ': refused, but with the WRONG refusal -- a count that happened not to move is '
+            . 'not evidence, and the two refusals state opposite facts to the shopper. Session '
+            . 'error was: ' . json_encode(session('error')));
+    }
+
+    /**
+     * The sentinel for "the second delivery omits the field entirely", which no value can express.
+     * Used by the PIN below rather than by the guard's provider -- see that case for why.
+     */
+    private const OMIT_THE_FIELD = '__own_sentinel_omit_the_field__';
+
+    /**
+     * THE EXPECTED REFUSAL IS PART OF EACH CASE, not a single string every case accepts.
+     *
+     * The five PADDED respellings normalise to the reference checkout A already claimed, so they
+     * are REPLAYS and get the replay wording. The two UNUSABLE ones never produce a key at all, so
+     * they get the unusable wording. A test that accepted either string would pass if the two
+     * refusals were ever swapped -- which would tell a shopper whose payment was never confirmed
+     * that they already have an order, or the reverse.
+     *
+     * @return array<string, array{0: string, 1: mixed, 2: string}>
+     */
+    public static function respelledPaymentIdentities(): array
+    {
+        return [
+            'a trailing form feed' => ['a trailing form feed', "cinetpay-txn-fixed\x0C", self::REPLAY_REFUSAL],
+            'a leading form feed' => ['a leading form feed', "\x0Ccinetpay-txn-fixed", self::REPLAY_REFUSAL],
+            'a trailing non-breaking space' => ['a trailing non-breaking space', "cinetpay-txn-fixed\u{00A0}", self::REPLAY_REFUSAL],
+            'a trailing zero-width space' => ['a trailing zero-width space', "cinetpay-txn-fixed\u{200B}", self::REPLAY_REFUSAL],
+            'a leading byte-order mark' => ['a leading byte-order mark', "\u{FEFF}cinetpay-txn-fixed", self::REPLAY_REFUSAL],
+            'an array where a string belongs' => ['an array where a string belongs', ['cinetpay-txn-fixed'], self::UNUSABLE_IDENTITY_REFUSAL],
+            /*
+             * NEITHER `the field omitted entirely` NOR A BLANK VALUE IS HERE, and that is a
+             * disposition with two measurements behind it rather than an oversight. An ABSENT or
+             * BLANK field is admitted -- refusing either would refuse live payments on the shared
+             * `storefront-return` label, which serves PhonePe, toyyibpay, Tap and benefit and
+             * whose blank case `BenefitChargeClaimTest::test_a_blank_charge_id_is_treated_as_absent`
+             * already pinned ("twenty-odd rails reach this handler without a `tap_id`"). So those
+             * shapes still write a second order, and
+             * test_pin_a_fresh_checkout_that_omits_the_payment_identity_is_still_admitted PINS
+             * that rather than hiding it. The ONE shape this guard refuses is a reference field
+             * that is PRESENT and NOT A SCALAR -- a delivery no gateway makes.
+             */
+        ];
+    }
+
+    /**
+     * A PIN, NOT A GUARD — `B2`'S REMAINING BYPASS, LEFT OPEN DELIBERATELY AND MEASURED.
+     * ============================================================================================
+     *
+     * A fresh checkout replaying an old payment with the reference field **omitted entirely** is
+     * still admitted: the claim rests on the fresh checkout nonce, and nothing ties the delivery to
+     * the payment it is replaying.
+     *
+     * WHY THIS IS NOT CLOSED HERE, and the reason is measured rather than cautious. Refusing a
+     * return for lacking its reference field was implemented first and then withdrawn:
+     * `self::MULTI_RAIL_RETURN` is a RAIL, not a gateway -- `PaymentController::getProductStatus()`
+     * claims under the one label `storefront-return` and serves PhonePe, toyyibpay, Tap and
+     * benefit, and only the last two carry `tap_id`. So refusing on absence would have refused
+     * **every PhonePe and toyyibpay payment in production**. The handler's own docblock had warned
+     * against exactly this, on the grounds that the reader is keyed on the GATEWAY and not the
+     * payment type.
+     *
+     * AND ON cinetpay, THE ONE LABEL WHERE ABSENCE IS ANOMALOUS, refusing buys nothing the caller
+     * does not already have: that handler asks no gateway whether money moved, so the same caller
+     * can mint an order on a fresh checkout without replaying anything. That is the
+     * unverified-payment exposure already carried as an owner blocker, and it subsumes this.
+     *
+     * WHAT WOULD CLOSE IT is not a key: store the reference this platform mints at initiation
+     * (`PaymentService::process()`'s cinetpay branch) in the checkout state and compare it on
+     * return. That binds a return to its own checkout, costs nothing on a rail that sends no
+     * reference, and is a change to the INITIATION path.
+     *
+     * **IF THIS CASE FAILS, INVERT IT — DO NOT RESYNC IT.** A pin records what IS. A failure means
+     * the omission has been closed, which is the outcome to want: delete this case and move the
+     * `the field omitted entirely` row back into `respelledPaymentIdentities()`.
+     */
+    public function test_pin_a_fresh_checkout_that_omits_the_payment_identity_is_still_admitted(): void
+    {
+        [, $store] = $this->tenant();
+        $this->bindConfirmingKhalti();
+        $product = $this->productIn($store);
+
+        $path = '/' . $store->slug . '/get-payment-cinetPay';
+        $sid = 'cookie-' . uniqid();
+
+        $stateA = $this->checkoutState($store, 'cinetpay');
+        $this->seedGuestCart($store, $product, $sid);
+
+        session()->forget('error');
+        $this->withCookie('cart', $sid)
+            ->withSession(['request_data' => $stateA, 'easebuzz_request_data' => $stateA])
+            ->post($path, $this->returnBody('cinetpay'));
+
+        $afterFirst = $this->orderCount();
+
+        $this->assertGreaterThan(0, $afterFirst,
+            'PREMISE: checkout A wrote its order. Session error was: ' . json_encode(session('error')));
+
+        Cache::flush();
+
+        $stateB = $this->checkoutState($store, 'cinetpay');
+        $stateB['checkout_nonce'] = 'nonce-' . uniqid() . '-second-checkout';
+
+        $this->seedGuestCart($store, $product, $sid);
+
+        session()->forget('error');
+        $this->withCookie('cart', $sid)
+            ->withSession(['request_data' => $stateB, 'easebuzz_request_data' => $stateB])
+            ->post($path, ['responsecode' => 0, 'status' => 'success']);   // no `cpm_trans_id`
+
+        /* A BLANK value is the same shape under another spelling, and is admitted for the same
+           reason -- BenefitChargeClaimTest pinned it for the shared rail. */
+
+        $this->assertGreaterThan($afterFirst, $this->orderCount(),
+            'THE OMISSION BYPASS IS CLOSED — which is the outcome to want. INVERT this pin rather '
+            . 'than resyncing it: delete this case and move the `the field omitted entirely` row '
+            . 'back into respelledPaymentIdentities(), where it belongs once absence refuses. '
+            . 'Check first that the shared `storefront-return` rail still admits a delivery with '
+            . 'no `tap_id`, because PhonePe and toyyibpay payments arrive that way.');
     }
 
     /** @return array<string, array{0: string, 1: bool}> */
