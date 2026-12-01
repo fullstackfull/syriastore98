@@ -1150,6 +1150,27 @@ run_one verify-coupon-redemption-coverage-on-mysql \
   "SEC13_MYSQL_DATABASE=coupon_coverage_verify" "SEC13_MYSQL_USERNAME=${USER_NAME}" "SEC13_MYSQL_PASSWORD=${PASS}"
 
 
+# ===========================================================================================
+# THE GATEWAY REFERENCE COLUMN, AND WHY A LENGTH NEEDS A REAL SERVER AT ALL
+#
+# The durable gateway reference is the thing that stops a replayed gateway return writing a
+# second order, so a reference the column cannot hold is not a cosmetic truncation -- it is a
+# claim that silently stops being unique. SQLite has no length limit to exceed, which is the
+# whole reason this cannot be a Feature test: on SQLite the over-long value round-trips and the
+# test passes while MySQL would have truncated or refused it.
+#
+# BOTH MODES, because the repository ships both and they fail differently: non-strict MySQL
+# TRUNCATES with a warning (the dangerous one -- two different references become the same
+# stored value), strict REFUSES with an error. The script drives each.
+#
+# Arrived with the money lane's reviewed work (`0fbb04754`) and was not invoked here, which the
+# roster's own completeness check caught in the blocking Unit gate rather than in CI, because no
+# CI job has a live MySQL. That is the check working: a script nobody runs is not evidence.
+run_one verify-gateway-reference-length-on-mysql \
+  "OGR_MYSQL_SOCKET=${SOCK}" "OGR_MYSQL_HOST=${HOST}" "OGR_MYSQL_PORT=${PORT}" \
+  "OGR_MYSQL_DATABASE=ogr_length_verify" "OGR_MYSQL_USERNAME=${USER_NAME}" "OGR_MYSQL_PASSWORD=${PASS}"
+
+
 echo "==========================================================================="
 echo "passed: ${#PASSED[@]}   failed: ${#FAILED[@]}   skipped: ${#SKIPPED[@]}"
 if [ "${#SKIPPED[@]}" -gt 0 ]; then
