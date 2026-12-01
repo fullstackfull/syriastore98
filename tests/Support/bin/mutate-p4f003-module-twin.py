@@ -126,6 +126,44 @@ MUTATIONS = [
         test_file=TEST,
         filter='test_this_stores_own_shopper_can_still_cart',
     ),
+
+    # THE CENSUS THAT REPLACED THE DETECTOR THE FALLBACK REMOVED. Three mutants, because it fails
+    # in two directions and must not be satisfiable by prose.
+    Mutation(
+        name='census: a deny() reason with no MESSAGES row (the four the fallback uncovered)',
+        path=GUARD,
+        old="        'qty' => 'Enter a whole quantity of one or more.',",
+        new="        'qty-renamed' => 'Enter a whole quantity of one or more.',",
+        test_file=TEST,
+        filter='test_every_deny_reason_has_a_message_and_every_message_is_used',
+    ),
+    Mutation(
+        name='census: a MESSAGES row no deny() uses (the other direction)',
+        path=GUARD,
+        old="        'store' => 'This store could not be found.',",
+        new="        'store' => 'This store could not be found.',\n        'never-used' => 'Nothing names this row.',",
+        test_file=TEST,
+        filter='test_every_deny_reason_has_a_message_and_every_message_is_used',
+    ),
+    # AND IT MUST NOT BE SATISFIABLE BY PROSE -- AND THE FIRST VERSION OF THIS MUTANT DID NOT
+    # PROVE THAT. It renamed a row and left a comment naming the old reason, and it failed EITHER
+    # WAY: unstripped, the comment put 'variant' in the used set while the table said
+    # 'variant-renamed', so the census failed on `missing` for the wrong reason. A mutant that
+    # fails with and without the thing under test measures nothing -- the second of the three ways
+    # a mutation run lies, and the same error as asserting over two equal sets.
+    #
+    # THIS ONE PASSES WITHOUT STRIPPING AND FAILS WITH IT, which is the only shape that proves the
+    # strip does work: a row whose reason appears ONLY in a comment. Unstripped, the comment puts
+    # it in the used set, the table has it, both diffs are empty and the census is GREEN over a
+    # wording no `deny()` can ever reach. Stripped, it is an unused row and the census says so.
+    Mutation(
+        name='census: a row reachable only from PROSE (passes unstripped, must fail stripped)',
+        path=GUARD,
+        old="        'store' => 'This store could not be found.',",
+        new="        // a note mentioning deny('ghost') in prose only\n        'ghost' => 'Nothing in code names this row.',\n        'store' => 'This store could not be found.',",
+        test_file=TEST,
+        filter='test_every_deny_reason_has_a_message_and_every_message_is_used',
+    ),
 ]
 
 if __name__ == '__main__':

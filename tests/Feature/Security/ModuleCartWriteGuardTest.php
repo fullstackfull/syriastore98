@@ -10,6 +10,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
+use Tests\Support\StripsSourceComments;
 
 /**
  * P1-INV-06 / #32 -- the two vendored "frequently bought together" cart writers.
@@ -60,6 +61,7 @@ use Illuminate\Support\Facades\Route;
 class ModuleCartWriteGuardTest extends SecurityTestCase
 {
     use RefreshDatabase;
+    use StripsSourceComments;
 
     /** The two lowercased action names the guard keys on. */
     private const ACTIONS = [
@@ -594,10 +596,17 @@ class ModuleCartWriteGuardTest extends SecurityTestCase
      * widening mutations, because a 500 is not a 403 either, but they did NOT establish what
      * their names promise: that this shopper can still cart.
      *
-     * So the control now posts `variant_id => 0` AND ASSERTS THE ROW, which is the only assertion
-     * a crash cannot satisfy. Found by independent review, and kept honest by the mutation
-     * `own-shopper control: drop variant_id` in `tests/Support/bin/mutate-p4f003-module-twin.py`,
-     * which restores the vacuous form and shows the row assertion fail.
+     * SO THE CONTROL POSTS AN OWNED VARIANT AND ASSERTS THE ROW, which is the only assertion a
+     * crash cannot satisfy. **Not `variant_id => 0`** — an earlier version of this sentence said
+     * so and was wrong by the time it was written: `0` is refused by the handler's own
+     * "Please Select a variant in a product." and writes nothing, which `ownedVariant()`'s own
+     * docblock measures a few hundred lines above. The fix for a vacuous control cannot be
+     * another value that proves nothing.
+     *
+     * Found by independent review, and kept honest by the mutation
+     * `own-shopper control: post variant_id 0 instead of an owned variant` in
+     * `tests/Support/bin/mutate-p4f003-module-twin.py`, which restores exactly that vacuous form
+     * and shows the row assertion fail.
      *
      * THE ROW IS ASSERTED ON THE FREQUENTLY-PRODUCT LEG ONLY, and that is not a convenience:
      * BoostSales has no reachable customer branch, so a signed-in customer gets an empty HTTP 200
@@ -807,19 +816,6 @@ class ModuleCartWriteGuardTest extends SecurityTestCase
     }
 
     /**
-     * F2a -- THE GUARD READ `input()`; THE HANDLERS READ `all()`. A FILE SKIPPED IT ENTIRELY.
-     *
-     * `all()` is `array_replace_recursive($this->input(), $this->allFiles())`, so a file is in
-     * `all()` and NOT in `input()`. A multipart POST with a file field named `enable_product[0]`
-     * and no text field of that name gave the guard null, took the empty-selection early return,
-     * and ran NO check at all while the handler saw a truthy array.
-     *
-     * MEASURED BEFORE THE FIX: 200, and NO cart row -- the handler then uses the UploadedFile as
-     * a product id and finds nothing. So this was a bypassed control rather than a live
-     * cross-tenant write, and this test asserts the CONTROL (a 403), not the empty table, because
-     * the empty table held either way. That is the first of the four vacuous-pass traps.
-     */
-    /**
      * THE F2a ASYMMETRY, FIXED FOR TWO KEYS OUT OF FIVE — and this file's own sentence convicted it.
      * =============================================================================================
      *
@@ -920,6 +916,19 @@ class ModuleCartWriteGuardTest extends SecurityTestCase
         }
     }
 
+    /**
+     * F2a -- THE GUARD READ `input()`; THE HANDLERS READ `all()`. A FILE SKIPPED IT ENTIRELY.
+     *
+     * `all()` is `array_replace_recursive($this->input(), $this->allFiles())`, so a file is in
+     * `all()` and NOT in `input()`. A multipart POST with a file field named `enable_product[0]`
+     * and no text field of that name gave the guard null, took the empty-selection early return,
+     * and ran NO check at all while the handler saw a truthy array.
+     *
+     * MEASURED BEFORE THE FIX: 200, and NO cart row -- the handler then uses the UploadedFile as
+     * a product id and finds nothing. So this was a bypassed control rather than a live
+     * cross-tenant write, and this test asserts the CONTROL (a 403), not the empty table, because
+     * the empty table held either way. That is the first of the four vacuous-pass traps.
+     */
     public function test_a_file_named_enable_product_does_not_skip_the_guard(): void
     {
         $this->enableModules();
@@ -982,5 +991,88 @@ class ModuleCartWriteGuardTest extends SecurityTestCase
 
         $this->assertNotSame('', trim($frequently->getContent()),
             'FrequentlyProduct answered nothing, so the asymmetry this test records is gone.');
+    }
+
+    /**
+     * EVERY `deny()` REASON HAS A WORDING, AND EVERY WORDING IS USED — a source census, because
+     * the `?? 'Permission denied.'` fallback took away the detector that used to cover this.
+     * =============================================================================================
+     *
+     * Before the fallback, a `deny()` reason with no row in `MESSAGES` was an undefined key and
+     * `__(null)` — an HTTP **500**, which four existing `assertSame(403, …)` cases caught by
+     * accident. With the fallback it degrades to a correct 403 and **every test stays green**,
+     * while a mis-clicking shopper is told *"Permission denied."* for a missing quantity. The
+     * security property is untouched; the **UI** property was traded away for four of the five
+     * reasons — `'store'`, `'products'`, `'variant'`, `'qty'` — because only `'customer-store'`
+     * has a wording assertion. That is exactly the live defect the `MESSAGES` comment cites
+     * `LotterySettingProductOwnershipGuard` for.
+     *
+     * A CENSUS RATHER THAN FOUR MORE HTTP ASSERTIONS, for a reason worth stating: four cases would
+     * cover four reasons and would not cover the sixth reason somebody adds next year. This
+     * covers every reason that exists and every reason that will exist, and it fails in **both**
+     * directions — a `deny()` with no row, and a row no `deny()` uses (a wording that can never
+     * be shown is dead, and usually means a reason was renamed on one side only).
+     *
+     * COMMENTS ARE STRIPPED, AND THIS IS THE WORST VARIANT OF THAT TRAP RATHER THAN THE ORDINARY
+     * ONE. The guard's own prose contains the literals `deny('variant')` and `deny('qty')`, and
+     * **both name reasons that already have rows** — so an unstripped census gives the same answer
+     * today, passes, and silently starts measuring prose. It would then break, or worse stop
+     * catching a real omission, on a future comment edit that has nothing to do with the table.
+     * Measured both ways while writing this: stripped and unstripped currently yield the identical
+     * five reasons, which is precisely why the unstripped version is dangerous rather than wrong
+     * — it would pass today and nobody would learn otherwise until a prose edit.
+     *
+     * AND THE STRIP IS PROVED LOAD-BEARING BY MEASUREMENT, not by argument. The mutant
+     * `census: a row reachable only from PROSE` adds a `MESSAGES` row whose reason appears only
+     * inside a comment. Run against this census as written: **CAUGHT**. Run against the same
+     * census with `sourceWithoutComments()` swapped for `file_get_contents()`: **SURVIVED, 1
+     * passed** — green over a wording no `deny()` can ever reach. That pair is the only shape that
+     * proves a strip does work; an earlier version of that mutant renamed a row and left a comment
+     * naming the old reason, and it failed with OR without stripping, so it measured nothing.
+     */
+    public function test_every_deny_reason_has_a_message_and_every_message_is_used(): void
+    {
+        $source = $this->sourceWithoutComments('app/Http/Middleware/ModuleCartWriteGuard.php');
+
+        preg_match_all('/deny\(\s*\'([a-z-]+)\'\s*\)/', $source, $calls);
+        $used = array_values(array_unique($calls[1]));
+
+        /* The table's own literal keys, read from the const block rather than from the class, so
+           a renamed constant cannot make this census silently measure nothing. */
+        $tableAt = strpos($source, 'private const MESSAGES = [');
+        $this->assertNotFalse($tableAt, 'the MESSAGES table has been renamed or removed');
+
+        $table = substr($source, $tableAt, strpos($source, '];', $tableAt) - $tableAt);
+        preg_match_all('/\'([a-z-]+)\'\s*=>/', $table, $rows);
+        $declared = array_values(array_unique($rows[1]));
+
+        /* PREMISES. A census that finds nothing passes, and that is the shape that makes a ratchet
+           decoration — so both populations are asserted non-trivial before they are compared. */
+        $this->assertGreaterThanOrEqual(5, count($used),
+            'the census found fewer `deny()` calls than the guard has reasons, so the parse has '
+            . 'drifted from the source and every comparison below is vacuous');
+
+        $this->assertGreaterThanOrEqual(5, count($declared),
+            'the census read fewer rows than the MESSAGES table holds, so the table slice is wrong');
+
+        $missing = array_values(array_diff($used, $declared));
+
+        $this->assertSame([], $missing, sprintf(
+            'these `deny()` reasons have no row in `MESSAGES`: %s. Each now falls through to the '
+            . '`?? \'Permission denied.\'` fallback — a correct 403 with the wrong words, which no '
+            . 'status or row assertion can see. Telling a shopper "Permission denied." for an '
+            . 'ordinary input mistake is the defect that table\'s own comment cites '
+            . '`LotterySettingProductOwnershipGuard` for.',
+            implode(', ', $missing)
+        ));
+
+        $unused = array_values(array_diff($declared, $used));
+
+        $this->assertSame([], $unused, sprintf(
+            'these `MESSAGES` rows are never shown, because no `deny()` names them: %s. A wording '
+            . 'that cannot be reached is dead, and the usual cause is a reason renamed on one side '
+            . 'only — which also leaves the other side falling through to the fallback.',
+            implode(', ', $unused)
+        ));
     }
 }

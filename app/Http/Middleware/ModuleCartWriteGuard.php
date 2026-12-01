@@ -451,11 +451,28 @@ class ModuleCartWriteGuard
          *
          * It is a separate key so the reason stays greppable in this table.
          *
-         * AND IT MUST HAVE AN ENTRY AT ALL: `deny()` does `__(self::MESSAGES[$reason])`, so a
-         * reason with no row here is an undefined key and `__(null)` — an HTTP 500 instead of a
-         * refusal. The first version of this change denied with a key that was not in this table
-         * and answered 500; its own test caught it, which is the whole argument for asserting the
-         * refusal's STATUS rather than only the absence of the row.
+         * AND IT MUST STILL HAVE AN ENTRY, THOUGH NO LONGER BECAUSE A MISSING ONE CRASHES.
+         *
+         * This paragraph used to read: a reason with no row here is an undefined key and
+         * `__(null)` — an HTTP 500 instead of a refusal. **That was true and is now false**, and
+         * it is corrected rather than deleted because this is the sentence a future author reads
+         * while ADDING a reason — the exact person whose mistake it had started to mis-describe.
+         * `deny()` now carries `?? 'Permission denied.'`, so a missing row degrades to a correct
+         * 403 with the WRONG WORDS: the request is refused, every status and row assertion stays
+         * green, and a mis-clicking shopper is told "Permission denied." for a missing quantity —
+         * the live UI defect this table cites `LotterySettingProductOwnershipGuard` for.
+         *
+         * So the detector moved rather than vanished: `ModuleCartWriteGuardTest::
+         * test_every_deny_reason_has_a_message_and_every_message_is_used()` is a source census
+         * over this table and every `deny()` literal, failing in both directions. It replaced four
+         * accidental 500-detectors with one deliberate check, and it covers the sixth reason
+         * somebody adds without anybody editing a test.
+         *
+         * The history is still worth keeping: the first version of the `customer-store` limb
+         * denied with a key that was not in this table and answered 500, and its own test caught
+         * it — which was the argument for asserting the refusal's STATUS and not merely the
+         * absence of a row. After the fallback, status is no longer sufficient, and the wording is
+         * asserted too.
          */
         'customer-store' => 'These products are not available in this store.',
     ];
