@@ -2902,3 +2902,44 @@ lowering of the bar.
 
 **Status: OPEN, and cheaper to answer than it was.** Nothing is blocked; the floor is in the suite and the
 seven are named in the evidence record.
+
+### J78 — `P03-A-02(b)`: do the ten Phase 03 browser harnesses become CI gates, or are they manual-by-design?
+
+**This question already has an answer written into `ci.yml` for the equivalent harness one phase earlier, by you.**
+It is put again because the Phase 03 set needs **strictly more** than the one that precedent covers, and because a
+measured basis now exists that the row did not have.
+
+**The precedent, quoted from `ci.yml`:** *"**THE BROWSER HALF IS DELIBERATELY NOT HERE** … it needs Playwright,
+Chromium and eight rendered fixtures. **Adding that to every run is a dependency and a runtime decision for the
+owner**, not something to slip into a security sprint. **It stays a documented manual run.**"*
+
+**The measured state, re-checked 2026-12-01.** `.cjs` appears in `.github/workflows/` **exactly once, and it is a
+comment**. **Ten** Phase 03 harnesses exist and **none** is referenced by any workflow.
+
+**AND THE BASIS IS STRONGER THAN THE ROW KNEW: NEITHER TOOL IS A DEPENDENCY OF THIS REPOSITORY.**
+- `package.json`'s `devDependencies` are the eight Vite/Tailwind entries — **neither `playwright` nor `axe-core`** —
+  and `git ls-files` matches **0** files for either.
+- `playwright` resolves to **`/opt/node-tools/node_modules/playwright`**, *outside the repository*: a container-level
+  install.
+- **`axe-core` is not installed in this container at all**; the recipe is `npm install --no-save axe-core@4.10.2`.
+- Three of the ten need axe; all ten need playwright **and a live server**.
+
+**So every Phase 03 browser figure in this repository rests on a tool that is not part of this project.** A fresh
+clone elsewhere reproduces none of it without those two installs plus the seeded multi-store fixture, a free port,
+two dev symlinks and `APP_DEBUG=false`. That is a fact about the evidence base, not an argument for either option.
+
+**Engineering's recommendation: declare them manual-by-design on your own precedent**, recording the two undeclared
+tools as the reason. **No `ci.yml` change has been made** and none will be without this answer.
+
+**One thing the recommendation does NOT say, and it matters for how you read the Phase 03 evidence:
+manual-by-design is not "unverified".** Nine of the ten assert their own premises and **refuse rather than report a
+reassuring zero** — which is how one sweep found **104** accessibility nodes on surfaces an earlier run had never
+visited. What manual-by-design actually costs is **regeneration**: nothing re-runs them when a token changes, which
+is the precise failure the `ci.yml` comment above was written about for the other harness.
+
+**Related and already with you: `J69`** asks the same question for the Phase 06 contrast harness, with a measured
++20% on CI's ~37 minutes. **If you answer one, say whether the answer governs both** — they are the same class of
+tool with the same two missing dependencies, and a different answer for each would be a defensible choice but needs
+saying, because the next lane will otherwise apply whichever precedent it finds first.
+
+**Status: OPEN. Nothing is blocked** — the harnesses run on demand and their evidence is committed per run.

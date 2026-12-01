@@ -134,10 +134,22 @@ branch name does not narrow it.
 > lane doing the work revises, while **`Responsible` is written once at triage and then read by coordinators
 > forever.** In every instance the body and the `Next action` agreed and the `Responsible` was the outlier.
 >
-> So the reading order is: **`Next action` first** as the best available summary, **then the body**, and treat
-> **`Responsible` as a triage artefact rather than an assignment.** Three rows were corrected on 2026-12-01 whose
-> next actions began *"Owner, not engineering"* while their `Responsible` named a later engineering slice — which is
-> how a coordinator ends up assigning work that belongs to the owner.
+> **CORRECTED WITHIN THE HOUR, AND THE CORRECTION IS WORSE NEWS THAN THE RULE IT REPLACES.** A ninth instance
+> refuted the per-field reading: `P04-FL-02`'s `Next action` is **accurate** — it is one phrase, *"Covered by
+> `P04-P4-03`"*, cheap to keep true — while its **`Gap`** is a sentence of substance and **false**. So it is not
+> `Responsible` that is unreliable, nor `Next action` that is reliable.
+>
+> **THE RULE IS: whichever field a maintenance pass happens to OPEN is the one that gets revised, and the field most
+> worth distrusting is the one carrying the most CONTENT — not a particular column.** That cannot be fixed by
+> reading one column first. It also explains the earlier eight: `Responsible` is short and should be cheap to
+> maintain, but nobody opens it, because the content lives elsewhere.
+>
+> **So: drive what a row names, whichever field names it.** Treat a long, specific, confident bullet as the one most
+> likely to be stale, because length is what makes a field expensive to revise. And the counter-example is in the
+> same matrix section as the instance that produced this rule — `P04-P4-03` re-measured **all three** clauses of its
+> own `Gap`, found every one stale, named the test that closed each, and opens its next action with *"Nothing
+> engineering may take."* **A self-auditing row beside a stale one is the proof that this is about passes, not
+> sections** — the pattern is not per-section, which was the first thing checked.
 >
 > #### THE RULE THAT HAS CAUGHT THE MOST PEOPLE THIS WEEK
 >
