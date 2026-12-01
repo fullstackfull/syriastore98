@@ -1,0 +1,29 @@
+{
+  "capture": "blog__dark-ar.png",
+  "capturedAt": "2026-12-01T10:12:41.077Z",
+  "claimed": {
+    "surface": "/blog",
+    "theme": "dark",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/blog",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - المدونات",
+    "h1": "المدونات",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 167,
+    "contentInnerTextLen": 171,
+    "contentHead": "10 25 50 100 إدخالات لكل صفحة صورة الغلاف فئة العنوان المعرّف وصف مختصر الإجراءات لا يوجد شيء هنا بعد تظهر العناصر هنا بعد إضافتها. تظهر 0 إلى 0 من 0 إدخالات ال",
+    "dataSsTheme": "dark",
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/rtl-style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "10600efae47eead7008cb33213836279"
+  }
+}

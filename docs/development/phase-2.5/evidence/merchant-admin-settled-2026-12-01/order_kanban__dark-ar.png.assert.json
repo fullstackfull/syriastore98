@@ -1,0 +1,29 @@
+{
+  "capture": "order_kanban__dark-ar.png",
+  "capturedAt": "2026-12-01T10:13:28.958Z",
+  "claimed": {
+    "surface": "/order-kanban",
+    "theme": "dark",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/order-kanban",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - لوحة الطلبات",
+    "h1": "لوحة الطلبات",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 6795,
+    "contentInnerTextLen": 6763,
+    "contentHead": "حالة الطلب أي حالة معلق مؤكَّد تم التقاطها تم شحنها تم تسليمها إلغاء مُرتجع مدفوع جزئياً طلب مسبق المرتجعات الكل بانتظار القرار حالة الدفع أي حالة دفع مقبوض غير",
+    "dataSsTheme": "dark",
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/rtl-style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "ff9b158829cd797d23292da2588e2327"
+  }
+}

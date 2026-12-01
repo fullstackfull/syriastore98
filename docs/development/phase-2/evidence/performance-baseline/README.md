@@ -23,6 +23,7 @@ node docs/development/phase-2/tools/render-performance-baseline-readme.cjs
 - **node** v22.23.5 · **php** 8.3.6 · **cpus** 4
 - **method** median of 3 runs after discarding 1 warm-up navigation; CLS is the worst of the 3
 - **debugbar in the rendered page** no
+- **machine load while measuring** **unrecorded** — several lanes work this repository at once in separate worktrees, so a run taken under another lane's test suite is not comparable with a quiet one, and this run cannot say which it was
 
 > cloud sandbox, php artisan serve, SQLite fixture, no opcache warm, no gzip, no HTTP/2, no CDN. Absolute values are NOT production figures; they are a same-hardware starting point for comparison.
 
@@ -42,10 +43,13 @@ baselines, because each of them moves the numbers more than this phase's code do
 - `environment.cpus` — this run: `4`
 - `environment.method` — this run: `median of 3 runs after discarding 1 warm-up navigation; CLS is the worst of the 3`
 - `environment.debugbarInPage` — this run: `false`
+- `environment.loadPerCpu` — this run: **unrecorded**
 
-**The 2026-11-01 run recorded none of the last two**, so a difference between it and any
-later run is not yet evidence of anything. That is the honest state of §6: the baseline
-exists, the harness is repeatable, and the comparison is owed to the next run.
+**This run does not record `loadPerCpu`**, so a
+difference between it and another run is not yet evidence of anything on that field.
+The 2026-11-01 run recorded neither `debugbarInPage` nor `branch`, which is why those two
+exist at all. That is the honest state of §6: the baseline exists, the harness is
+repeatable, and the comparison is owed to the next run.
 
 ## Timings, in milliseconds
 

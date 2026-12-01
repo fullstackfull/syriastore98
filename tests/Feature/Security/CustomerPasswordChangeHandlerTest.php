@@ -53,6 +53,25 @@ use PHPUnit\Framework\Attributes\Test;
  * refused for a shopper whose row belongs to another store, which the old customer arm never asked.
  * The route is left in place rather than deleted: it is routed, and a 500 or a silent cross-guard
  * write is a worse answer than a working password change.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * T3, FROM THE INDEPENDENT REVIEW: WHY THERE IS NO MERCHANT-TOKEN OR DRIVER-TOKEN CASE HERE
+ * -------------------------------------------------------------------------------------------------
+ *
+ * CLAUDE.md's standing rule is that a customer-token probe cannot test the `custom.auth` trap, so a
+ * handler shaped `if (! auth('customers')->user())` must be driven with a MERCHANT and a DRIVER
+ * token as well. Those cases are absent from this file deliberately, and their absence is not
+ * missing coverage: **no Sanctum token authenticates on `routes/customer.php` at all.** This route
+ * lives in the storefront's `EnsureCustomerAuthenticated` group, which asks about a session guard;
+ * `custom.auth` — the middleware that logs a token's owner into whichever guard matches its
+ * tokenable class — guards `routes/api.php`, not this file. So a merchant's bearer token cannot
+ * reach this handler to take any branch, and a test driving one would prove only that the route
+ * refuses an unauthenticated browser.
+ *
+ * THE REACHABLE ANALOGUE IS THE DUAL-SESSION BROWSER, and it is driven: `web` holding a merchant
+ * and `customers` holding a shopper, which one browser legitimately holds because registration is
+ * open and the two guards are separate sessions. That is the shape that made the old `else` arm
+ * rewrite the MERCHANT's `users` row, and it is what `asAShopper()` exists to set up honestly.
  */
 final class CustomerPasswordChangeHandlerTest extends SecurityTestCase
 {
@@ -218,7 +237,99 @@ final class CustomerPasswordChangeHandlerTest extends SecurityTestCase
 
             $this->assertSame($before, $this->storedUserPassword($merchant->id),
                 sprintf('a posted `type` of "%s" reached the `users` write.', $type));
+
+            /*
+             * T5, FROM THE INDEPENDENT REVIEW: THIS CASE READ STRONGER THAN IT WAS. It asserted
+             * only that the `users` row was untouched, so a change that DROPPED the old-password
+             * gate entirely would not have reddened it -- the shopper's own password would have
+             * been rewritten using the merchant's password as proof and the `users` row would still
+             * have been clean. `M4` in the mutation harness covers that, but a reader of this case
+             * alone would have believed it covered more than it did.
+             */
+            $this->assertFalse(
+                Hash::check(self::NEW_PW, $this->storedCustomerPassword($customer->id)),
+                sprintf(
+                    'with `type` = "%s" the shopper\'s password was rewritten using the MERCHANT\'s '
+                    . 'password as proof of knowledge, so the old-password gate is not being '
+                    . 'applied to the principal the handler acts on.',
+                    $type
+                )
+            );
         }
+    }
+
+    /**
+     * F2 — THE WRITE LANDED ZERO ROWS AND THE HANDLER STILL SAID IT HAD WORKED.
+     * =============================================================================================
+     *
+     * Raised by the same independent review. `Customer` IS one of the eleven models
+     * `config/tenancy.php` really scopes. On a plain shopper request no tenant resolves and
+     * `null_tenant => 'open'` adds no predicate, so the bare `Customer::whereId()->update()`
+     * worked — which is why every other case in this file passed over it.
+     *
+     * In the DUAL-SESSION case it does not. `web` holds a merchant, so `StoreScope` resolves the
+     * MERCHANT's store and adds `store_id IN (...)`; a shopper whose `customers.store_id` is NULL
+     * matches nothing and the update affects ZERO rows while the handler answers *"Password update
+     * succefully."*
+     *
+     * BUT THAT HARM IS NOT REACHABLE ON A REAL REQUEST, AND THIS DOCBLOCK CLAIMED IT WAS. Measured
+     * by the independent review of the change: `EloquentUserProvider::retrieveById()` goes through
+     * `$model->newQuery()`, which APPLIES global scopes, so in the same dual session the row cannot
+     * be RETRIEVED either — `shopper($store)` returns null and the handler answers *"Please login
+     * to continue."* Retrieval and write share one predicate set, so no principal can be loaded and
+     * then missed.
+     *
+     * **THIS CASE REACHES THE WRITE ONLY BECAUSE `actingAs()` INSTALLS AN IN-MEMORY PRINCIPAL WITH
+     * NO PROVIDER READ.** So it, and the mutation that removes the scope call, show the line is
+     * load-bearing for the TEST — they do not show a live hole. The case is kept because the write
+     * should not depend on another guard's session for its predicate, which is the defence-in-depth
+     * reason `ownedAddress()` and `ownedTicket()` carry the same call; it is not kept as evidence of
+     * a reachable defect, and saying so is the correction. This project has made an overclaim of
+     * exactly this shape twice before.
+     *
+     * A NULL `store_id` IS NOT A CONTRIVED FIXTURE. `shopper($store)` deliberately admits it —
+     * `$customer->store_id !== null && …` — because imports write that table and such rows are
+     * real, and `Api\ApiController::change_password()` carries the same allowance with the same
+     * recorded reason.
+     *
+     * The fix is `withoutGlobalScopes()` on that one write, the convention `ownedAddress()` and
+     * `ownedTicket()` already follow in this controller: the row is identified by the signed-in
+     * principal, so the scope can only ever subtract.
+     */
+    #[Test]
+    public function test_a_shopper_whose_row_carries_no_store_still_has_their_password_changed(): void
+    {
+        [$merchant, $store] = $this->makeTenant();
+        $merchant->forceFill(['password' => bcrypt(self::MERCHANT_PW)])->save();
+
+        $customer = $this->makeCustomerIn($store);
+        /* Raw, because the point is the row's own `store_id`, not what Eloquent would scope to. */
+        \Illuminate\Support\Facades\DB::table('customers')
+            ->where('id', $customer->id)->update(['store_id' => null]);
+        $customer = Customer::withoutGlobalScopes()->findOrFail($customer->id);
+
+        $this->assertNull($customer->store_id, 'premise: the fixture row carries no store.');
+
+        /* The dual session is what makes the scope resolve a tenant at all. */
+        $this->actingAs($merchant, 'web');
+        $this->asAShopper($customer)
+            ->post("/{$store->slug}/customer_password_change", [
+                'old_password' => self::SHOPPER_PW,
+                'new_password' => self::NEW_PW,
+                'new_password_confirmation' => self::NEW_PW,
+            ]);
+
+        $this->assertTrue(
+            Hash::check(self::NEW_PW, $this->storedCustomerPassword($customer->id)),
+            'F2: the password change affected ZERO ROWS and the handler still reported success. '
+            . '`Customer` is scoped, the dual session resolves the merchant\'s store, and a NULL '
+            . '`store_id` matches no `store_id IN (...)`. The write carries '
+            . '`withoutGlobalScopes()` as defence in depth, like `ownedAddress()` and '
+            . '`ownedTicket()` in this controller. NOTE, per the docblock: this case reaches the '
+            . 'write only because `actingAs()` installs an in-memory principal — on a real request '
+            . 'the provider read is scoped too and the shopper would be refused at `shopper()`. '
+            . 'A failure here is a defence-in-depth regression, not a live hole.'
+        );
     }
 
     // =============================================================================================

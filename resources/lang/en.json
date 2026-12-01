@@ -5592,5 +5592,6 @@
     "Your refusal has been recorded. This request cannot now be approved.": "Your refusal has been recorded. This request cannot now be approved.",
     "Requests to reach a merchant's data. A support request waits for that merchant's own consent; emergency access waits for other operators, and nobody can approve their own.": "Requests to reach a merchant's data. A support request waits for that merchant's own consent; emergency access waits for other operators, and nobody can approve their own.",
     "Order status changed.": "Order status changed.",
+    "Select a store before creating an order.": "Select a store before creating an order.",
     "That account belongs to a different store. Please sign in with this store's own account.": "That account belongs to a different store. Please sign in with this store's own account."
 }

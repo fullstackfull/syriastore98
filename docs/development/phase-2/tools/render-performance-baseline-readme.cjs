@@ -39,8 +39,15 @@ const IN_JSON = args[0] || path.join(DIR, 'baseline.json');
 const OUT_MD = args[1] || path.join(DIR, 'README.md');
 
 /* The fields that must match before two runs may be compared. Not a style choice: the debugbar
-   alone moved every figure on this harness by roughly an order of magnitude. */
-const COMPARABILITY_KEYS = ['node', 'php', 'cpus', 'method', 'debugbarInPage'];
+   alone moved every figure on this harness by roughly an order of magnitude.
+
+   `loadPerCpu` joined the list on 2026-12-01 and it is the one the row's own next action was
+   missing. The other five can all match while the two runs measure machines under entirely
+   different load, because `cpus` counts cores that exist rather than cores that are free: measured
+   on this box while the field was added, `nproc` 4 against a 1-minute load of 5.43, with another
+   lane's suite running. It is NOT a refusal threshold -- that would be a number invented before a
+   measurement -- it is a figure a later comparison can point at. */
+const COMPARABILITY_KEYS = ['node', 'php', 'cpus', 'method', 'debugbarInPage', 'loadPerCpu'];
 
 function n(v) {
     return typeof v === 'number' ? v.toLocaleString('en-US') : String(v);
@@ -92,6 +99,17 @@ function render(baseline) {
             ? '**unrecorded** — this run cannot be compared with one that records it'
             : (env.debugbarInPage ? '**yes**, so these figures include it' : 'no')
     }`);
+    lines.push(`- **machine load while measuring** ${
+        env.loadPerCpu === undefined || env.loadPerCpu === null
+            ? '**unrecorded** — several lanes work this repository at once in separate worktrees, '
+              + 'so a run taken under another lane\'s test suite is not comparable with a quiet '
+              + 'one, and this run cannot say which it was'
+            : `**${env.loadPerCpu}× the core count**${
+                Array.isArray(env.loadavg)
+                    ? ` (1/5/15-minute averages ${env.loadavg.map((v) => Number(v).toFixed(2)).join(' / ')})`
+                    : ''
+            }${env.loadPerCpu > 1 ? ' — **above 1.0, so this machine was oversubscribed while measuring**' : ''}`
+    }`);
     lines.push('');
     lines.push(`> ${env.note || ''}`);
     lines.push('');
@@ -112,9 +130,26 @@ function render(baseline) {
         }`);
     }
     lines.push('');
-    lines.push('**The 2026-11-01 run recorded none of the last two**, so a difference between it and any');
-    lines.push('later run is not yet evidence of anything. That is the honest state of §6: the baseline');
-    lines.push('exists, the harness is repeatable, and the comparison is owed to the next run.');
+
+    /* DERIVED, not typed. This sentence read "the 2026-11-01 run recorded none of the last two"
+       until 2026-12-01, when a sixth comparability key was added and "the last two" silently
+       became a different pair -- and the sentence then also failed to say that THIS run is
+       missing one. A prose claim about which fields are present is a duplicated figure, and
+       CLAUDE.md's rule is that a duplicated figure is only safe if something derives or checks
+       it. So it is computed from the data file every time. */
+    const missing = COMPARABILITY_KEYS.filter((k) => env[k] === undefined || env[k] === null);
+
+    if (missing.length === 0) {
+        lines.push('**This run records every field a comparison needs**, so the next run measured the');
+        lines.push('same way can be compared with it directly.');
+    } else {
+        lines.push(`**This run does not record ${missing.map((k) => `\`${k}\``).join(' or ')}**, so a`);
+        lines.push('difference between it and another run is not yet evidence of anything on that field.');
+    }
+
+    lines.push('The 2026-11-01 run recorded neither `debugbarInPage` nor `branch`, which is why those two');
+    lines.push('exist at all. That is the honest state of §6: the baseline exists, the harness is');
+    lines.push('repeatable, and the comparison is owed to the next run.');
     lines.push('');
     lines.push('## Timings, in milliseconds');
     lines.push('');

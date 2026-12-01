@@ -244,6 +244,29 @@ function median(xs) {
                changes the numbers, and it is observed where it lands. */
             debugbarInPage,
             branch: gitOutput(['rev-parse', '--abbrev-ref', 'HEAD']),
+
+            /* P02-XC-01, 2026-12-01 (second pass) -- THE THIRD FIELD THAT DECIDES COMPARABILITY,
+               AND THE ROW'S MATCH-LIST WAS SHORT BY IT.
+               The row's next action says to compare the next run against this one "checking
+               `environment.debugbarInPage`, `node`, `php`, `cpus` and `method` match first".
+               Every one of those five can match while the two runs measure machines under
+               completely different load: `cpus` is how many cores exist, not how many are free.
+               This repository is worked by several lanes at once in separate worktrees, and
+               `CLAUDE.md` section 3 records six concurrent test processes on this box as an
+               ordinary state. MEASURED while adding this field: `nproc` 4, `/proc/loadavg`
+               5.43 5.88 6.03 -- oversubscribed by about half, with another lane's suite running.
+               A run taken then would satisfy all five checks and still be dominated by
+               contention.
+               The row's own history is the proof that this matters more than any code change
+               here: dashboard LTR LCP read 4,224 ms on 2026-11-01 and 360 ms on 2026-12-01, and
+               the row was right to refuse to call that an improvement.
+               Recorded as the raw 1/5/15-minute averages plus the ratio to core count, so a
+               later comparison can say "these two runs are not comparable" with a number rather
+               than a feeling. Nothing here REFUSES a run -- a refusal threshold would be a
+               number invented before a measurement, which is exactly what this row exists to
+               stop. */
+            loadavg: require('os').loadavg(),
+            loadPerCpu: Number((require('os').loadavg()[0] / require('os').cpus().length).toFixed(2)),
         },
         screens: results,
     };

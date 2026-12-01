@@ -1,0 +1,29 @@
+{
+  "capture": "customer__light-en.png",
+  "capturedAt": "2026-12-01T10:07:03.315Z",
+  "claimed": {
+    "surface": "/customer",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/customer",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Customer",
+    "h1": "Customer",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 592,
+    "contentInnerTextLen": 576,
+    "contentHead": "Field Select Customer Fields Name Email Last active AOV No. of Orders Total Spend Payments Collected Net Retained Apply filters 10 25 50 100 Entries Per Page Cu",
+    "dataSsTheme": null,
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style.css",
+    "debugbarRoots": 0,
+    "contentSha256": "d3ba66a19e38b5005cf4194165c2f60b"
+  }
+}

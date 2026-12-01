@@ -127,6 +127,42 @@ branch name does not narrow it.
 > and classify each residual as one of three things — evidence engineering can produce, human acceptance, or an
 > environment this container cannot provide — rather than labelling it "escalated".
 >
+> #### HOW TO READ A ROW, IN ORDER — THE FIELDS ARE NOT EQUALLY MAINTAINED
+>
+> **`Responsible` and `Next action` are maintained by different passes, and only one of them gets revised.** Measured
+> across eleven instances on 2026-12-01: the `Next action` is the **more** maintained field, because it is what the
+> lane doing the work revises, while **`Responsible` is written once at triage and then read by coordinators
+> forever.** In every instance the body and the `Next action` agreed and the `Responsible` was the outlier.
+>
+> **CORRECTED WITHIN THE HOUR, AND THE CORRECTION IS WORSE NEWS THAN THE RULE IT REPLACES.** A ninth instance
+> refuted the per-field reading: `P04-FL-02`'s `Next action` is **accurate** — it is one phrase, *"Covered by
+> `P04-P4-03`"*, cheap to keep true — while its **`Gap`** is a sentence of substance and **false**. So it is not
+> `Responsible` that is unreliable, nor `Next action` that is reliable.
+>
+> **THE RULE IS: whichever field a maintenance pass happens to OPEN is the one that gets revised, and the field most
+> worth distrusting is the one carrying the most CONTENT — not a particular column.** That cannot be fixed by
+> reading one column first. It also explains the earlier eight: `Responsible` is short and should be cheap to
+> maintain, but nobody opens it, because the content lives elsewhere.
+>
+> **AND THE SUSPECT SET IS MUCH SMALLER THAN "the whole matrix", because a careful pass is already ratcheted.**
+> Fourteen rows are in `tests/Unit/Governance/DischargedNextActionsStayDischargedTest` — `P02-G5`, `P02-XC-01`,
+> `P02-XC-02`, `P04-EV-02`, `P04-GOV-01`, `P04-P1-02`, `P04-P1-03`, `P04-P1-05`, `P04-P2-02`, `P04-P6-04`,
+> `P04-P7-01`, `P04-P8-02`, `P04-P8-03`, `P04-P9-01` — so their discharged sentences cannot be restored silently by
+> a merge. **Treat those fourteen as the MAINTAINED set and the rest as suspect**, which is a far smaller re-drive
+> than a phase.
+>
+> **One known hole in that gate, and it is where a live residual was hiding.** It reads only the **final**
+> `Next action` bullet — deliberately, because each discharge entry *quotes* the sentence it replaced and a
+> whole-row search would fire on the entry that discharges it. **A row can carry TWO `Next action` bullets**
+> (`P04-P7-01` does), in which case the gate covers the later one and cannot see the live earlier one.
+>
+> **So: drive what a row names, whichever field names it.** Treat a long, specific, confident bullet as the one most
+> likely to be stale, because length is what makes a field expensive to revise. And the counter-example is in the
+> same matrix section as the instance that produced this rule — `P04-P4-03` re-measured **all three** clauses of its
+> own `Gap`, found every one stale, named the test that closed each, and opens its next action with *"Nothing
+> engineering may take."* **A self-auditing row beside a stale one is the proof that this is about passes, not
+> sections** — the pattern is not per-section, which was the first thing checked.
+>
 > #### THE RULE THAT HAS CAUGHT THE MOST PEOPLE THIS WEEK
 >
 > **Never build a brief from a row's `Gap` or `Next action` bullets.** A reconciliation pass rewrites a row's
@@ -256,7 +292,7 @@ branch name does not narrow it.
 >
 > 386 tracked requirements: **198 verified complete, 117 partial, 7 not implemented**, plus 20
 > recovered-and-untracked. Phase 03 **19 of 38**; Phase 04 **19 of 48**; Phases 05+06 **4 of 57**.
-> Gap register **403 rows**. `resources/lang`: ar **5558**, en **5593**. Tracked `uploads/`: **443**
+> Gap register **406 rows**. `resources/lang`: ar **5559**, en **5594**. Tracked `uploads/`: **443**
 > — check this first after any suite run, and never `git add -A`.
 >
 > ---
@@ -642,7 +678,7 @@ branch name does not narrow it.
 > report deferring something is not an owner deferral.**
 >
 > **Current figures (gate-enforced): 406 known requirements, 198 verified complete, 208 not.** The
-> register holds **403** rows. Remaining: NOT IMPLEMENTED 7, PARTIALLY IMPLEMENTED 117.
+> register holds **406** rows. Remaining: NOT IMPLEMENTED 7, PARTIALLY IMPLEMENTED 117.
 >
 > > **THE ROW COUNT WAS STALE AT 279 AND NOTHING ASSERTED IT — corrected 2026-11-26, and now
 > > gate-enforced.** The register's own header carries the figure and `GapRegisterConsistencyTest`
