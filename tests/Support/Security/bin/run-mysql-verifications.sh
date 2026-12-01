@@ -1097,12 +1097,46 @@ run_one verify-report-chart-bodies-on-mysql \
 # TRUNCATES with a warning (the dangerous one -- two different references become the same
 # stored value), strict REFUSES with an error. The script drives each.
 #
-# Arrived with the money lane's reviewed work (`0fbb04754`) and was not invoked here, which the
-# roster's own completeness check caught in the blocking Unit gate rather than in CI, because no
-# CI job has a live MySQL. That is the check working: a script nobody runs is not evidence.
-run_one verify-gateway-reference-length-on-mysql \
-  "OGR_MYSQL_SOCKET=${SOCK}" "OGR_MYSQL_HOST=${HOST}" "OGR_MYSQL_PORT=${PORT}" \
-  "OGR_MYSQL_DATABASE=ogr_length_verify" "OGR_MYSQL_USERNAME=${USER_NAME}" "OGR_MYSQL_PASSWORD=${PASS}"
+# ITS `run_one` LIVED HERE TOO UNTIL 2026-12-01 AND THE MERGE MADE THAT A DUPLICATE, NOT A
+# CONFLICT. Two lanes added the IDENTICAL invocation -- same stem, same throwaway database name --
+# at two different places in this file, so git merged both cleanly and the harness was invoked
+# TWICE. Nothing said so: `MysqlVerificationRosterIsCompleteTest` asked set membership ("is every
+# harness invoked or exempt"), which a second copy satisfies rather than violates. The call is now
+# in ONE place, near the sibling it belongs with, and the gate has gained
+# `test_no_harness_is_invoked_more_than_once` so the next identical merge reddens instead of
+# doubling a run. See the invocation above, around the OGR block.
+
+# GAP-409. THE PREMISE OF A REFUTATION, WHICH IS WHY IT HAS TO RUN ON A REAL ENGINE.
+#
+# `PlanReturnReplayCensusTest` puts `PowertranzPaymentController::planGetPowertranzStatus` OUTSIDE
+# the replayable plan-return family, and the whole reason is that it stores the provider's own
+# `OrderIdentifier` in `plan_orders.order_id`, which is UNIQUE -- so a replay collides on the key.
+# A refuted money finding is exactly the kind of claim that must not rest on reading a migration:
+# CLAUDE.md's rule is that the migrations are not the schema, and this project has already attached
+# and withdrawn a caveat over inferring a column's type from `$table->float()`'s wording.
+#
+# It measures the index from `SHOW INDEX`, the duplicate refusal (1062) in BOTH strict and
+# non-strict sessions so the refusal is the index rather than the session's sql_mode, that the key
+# folds case under utf8mb4_unicode_ci -- the one result that could have gone the other way, since a
+# case-sensitive collation would let a replay evade the index by changing a letter -- and, as the
+# control, that two DIFFERENT identifiers both land. Its last section inserts the kind of value each
+# of GAP-409's five rails really writes, twice, and measures that both rows land: the engine does
+# NOT save them, which is the finding rather than the refutation.
+#
+# Two things SQLite had hidden surfaced in writing it, both as red runs: `plan_orders.user_id` is a
+# real foreign key (errno 150, then 1452), and `txn_id` has no default (1364).
+#
+# IT IS NOT THE SAME HARNESS AS `verify-plan-order-id-uniqueness-on-mysql` TWO HUNDRED LINES UP, and
+# this slice very nearly made it so: that file already existed, wired here on 2026-11-29 for GAP-231
+# with 5 checks, and this one was initially written straight over it under that name. The brand-new
+# duplicate-invocation gate caught it on its FIRST run, by reporting this stem twice. Both are kept
+# -- GAP-231 asks "is the column unique" so a join may be used instead of EXISTS; this asks whether
+# the index really refuses a replayed plan return, in both sql_modes, with case folding, and with
+# the five minted-id rails as a control.
+run_one verify-plan-return-replay-key-on-mysql \
+  "REPLAYKEY_MYSQL_SOCKET=${SOCK}" "REPLAYKEY_MYSQL_HOST=${HOST}" "REPLAYKEY_MYSQL_PORT=${PORT}" \
+  "REPLAYKEY_MYSQL_DATABASE=replaykey_verify" "REPLAYKEY_MYSQL_USERNAME=${USER_NAME}" \
+  "REPLAYKEY_MYSQL_PASSWORD=${PASS}"
 
 
 echo "==========================================================================="
