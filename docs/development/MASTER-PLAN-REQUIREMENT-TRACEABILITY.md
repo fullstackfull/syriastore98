@@ -27,10 +27,10 @@
 
 ## Totals
 
-**379 requirements recovered. 192 VERIFIED COMPLETE. 187 are not.**
+**379 requirements recovered. 193 VERIFIED COMPLETE. 186 are not.**
 
 **Plus 20 recovered on 2026-11-16** and held in the gap register at `COVERAGE NOT ASSESSED`, so the
-project-wide figure is **399 known requirements, 192 verified complete, 207 not.** *(181/189 until 2026-11-26, when `P05-24` was promoted.)* It read 368/198
+project-wide figure is **399 known requirements, 193 verified complete, 206 not.** *(181/189 until 2026-11-26, when `P05-24` was promoted.)* It read 368/198
 until 2026-11-24, when `ADM-001` (the platform command dashboard) and `ADM-002` (Store 360°) were
 found tracked nowhere and became `GAP-231`/`GAP-232`: the 2026-11-16 recovery carried twenty
 never-tracked requirements, not the eighteen first counted.

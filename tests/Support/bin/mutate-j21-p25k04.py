@@ -12,8 +12,8 @@ a "simplify the gate", a "tidy the ordering", a "use the normalised operator hel
 
 Run from the repository root:  python3 tests/Support/bin/mutate-j21-p25k04.py
 
-TWO DECLARED SURVIVORS OUT OF 26, both EQUIVALENT MUTANTS rather than test gaps, measured rather
-than argued. They are kept in the list so a later reader meets the finding instead of re-deriving
+THREE DECLARED SURVIVORS OUT OF 33, all three EQUIVALENT MUTANTS rather than test gaps, measured
+rather than argued. They are kept in the list so a later reader meets the finding instead of re-deriving
 it. A THIRD survivor was a BADLY PLACED MUTATION rather than either -- `P25K04/11` injected its
 record after the store lookup, which a refused caller never reaches, so it could only ever have
 written on success; it is re-placed inside the refusal branch and is now CAUGHT. A mutation that
@@ -40,6 +40,26 @@ here rather than quietly fixed.
           answering FALSE for everybody, which reads as a working gate while being a lockout. The
           test is pinning "a StorePolicy resolves for Store", which is the property that matters;
           which of the two mechanisms provides it is not.
+
+  J21/15  Dropping `! $actor instanceof \\App\\Models\\User` from `DashboardController::
+          updateStatus`, leaving the `Gate::forUser()` call alone. UNREACHABLE AS A REFUSAL under
+          the layer above it, and that is MEASURED rather than reasoned from the shape: the handler
+          takes its actor from `\\Auth::user()`, and `getCurrentStore()` -- the check eleven lines
+          earlier, whose refusal this door's own J21 case asserts by name -- evaluates
+          `auth()->user()`, the SAME expression on the SAME guard. Driven through the booted
+          container: `auth.defaults.guard` is `web`, `auth.guards.web.provider` is `users`, and that
+          provider's model is `App\\Models\\User`, so the default guard can only ever answer a
+          `User` or null; and `getCurrentStore()` returns non-empty only inside `if ($user)`.
+          Therefore layer 1 passing IMPLIES `$actor instanceof User`, and no principal exists for
+          whom the `instanceof` limb is the refusing condition while the store still resolves.
+          THIS SURVIVOR IS NOT J21's AND IS NOT A GAP IN THESE TESTS: the limb predates this branch
+          (absent from the J21 diff, present on `355e932a6`) and its value is against a later
+          REORDERING -- if the `getCurrentStore()` check ever moved below it, or `$actor` ever came
+          from a different guard, it becomes the only thing between a `DeliveryBoy` and a
+          `TypeError` inside `OrderPolicy::updateStatus(User $user, ...)`. It is left in place and
+          declared, because a survivor recorded as "equivalent" without the measurement is
+          indistinguishable from one nobody looked at. Its SIBLING `J21/14`, which moves the
+          REACHABLE layer, is CAUGHT.
 """
 
 from __future__ import annotations
@@ -356,6 +376,54 @@ MUTATIONS = [
             "Create User",""",
         test_file=POLICY,
         filter='test_the_grant_that_stays_is_untouched',
+    ),
+    # =============================================================================================
+    # The DIRECT-CALL cases -- `GAP-307`.  A handler check behind an `abort()`ing middleware is
+    # invisible to an HTTP test, so these five put each gate back and watch the case that invokes
+    # the handler with NO middleware in the path -- and the last of each pair proves that case's own
+    # control is not vacuous, since a handler that refused everybody would satisfy the hostile half.
+    # =============================================================================================
+    Mutation(
+        name='J21/16 the gate is removed from `DashboardController::statusChange` -- the DIRECT call notices',
+        path=DASH,
+        old="if (! $this->callerMayChangeOrderState($order) || \\App\\Support\\Orders\\OrderStateChangeAuthorization::courierMayNotSay($order, $request->delivered)) {",
+        new="if (! $this->callerMayChangeOrderState($order)) {",
+        test_file=DOORS,
+        filter='test_the_handlers_themselves_refuse_a_courier_when_called_directly',
+    ),
+    Mutation(
+        name='J21/17 the forbidden list is emptied -- the DIRECT call notices at all three handlers',
+        path=SM,
+        old='public const DRIVER_FORBIDDEN = [self::RETURNED];',
+        new='public const DRIVER_FORBIDDEN = [];',
+        test_file=DOORS,
+        filter='test_the_handlers_themselves_refuse_a_courier_when_called_directly',
+    ),
+    Mutation(
+        name='J21/18 the direct-call CONTROL is not vacuous (the driver loses `delivered` too)',
+        path=SM,
+        old='public const DRIVER_FORBIDDEN = [self::RETURNED];',
+        new='public const DRIVER_FORBIDDEN = [self::RETURNED, self::DELIVERED];',
+        test_file=DOORS,
+        filter='test_the_direct_call_still_admits_the_words_it_should',
+    ),
+    Mutation(
+        name='P25K04/14 the PERMISSION limb is dropped -- the DIRECT call notices',
+        path=STOREPOLICY,
+        old="""        if (! $actor->isAbleTo(self::PERMISSION)) {
+            return false;
+        }""",
+        new='        /* mutated: the permission limb removed */',
+        test_file=IDENTITY,
+        filter='test_the_handlers_themselves_refuse_when_called_directly',
+    ),
+    Mutation(
+        name='P25K04/15 the direct-call CONTROL is not vacuous (the policy refuses everybody)',
+        path=STOREPOLICY,
+        old="        return $actor->type == 'super admin';",
+        new='        return false;',
+        test_file=IDENTITY,
+        filter='test_the_handlers_themselves_refuse_when_called_directly',
     ),
 ]
 

@@ -461,4 +461,93 @@ class P25K04MerchantIdentityDoorTest extends SecurityTestCase
             . 'set merchant B\'s address to merchant C\'s existing one and silently re-point a '
             . 'password-recovery flow at the wrong row');
     }
+    // =============================================================================================
+    //  THE HANDLERS, CALLED DIRECTLY -- the `GAP-307` discipline
+    // =============================================================================================
+
+    /**
+     * `test_the_premise_the_doors_authorization_is_in_the_handler` above reads the booted router and
+     * asserts that these two routes carry no `abort()`ing authorization middleware, so it notices
+     * one ARRIVING. THIS case asks the other half of the question: it invokes both handlers with no
+     * middleware in the path at all, so the refusal observed can only be the handler's own.
+     *
+     * That is the `GAP-307` discipline. `PlanController::planDisable` ADMITTED a `Customer` typed
+     * `super admin` behind a gate whose HTTP tests were all green, because the middleware answered
+     * 403 and the handler never ran -- the route returned 403 whether or not the handler checked
+     * anything. Two independent instances on 2026-11-26.
+     *
+     * AND THE REFUSAL IS KEYED ON SOMETHING THAT DISTINGUISHES IT, WHICH MATTERS MORE HERE THAN
+     * USUAL: `edit()`'s own unresolvable-id branch answers `redirect()->back()->with('error',
+     * __('Permission denied.'))` -- the SAME status AND the SAME sentence as the gate. So the
+     * reason string alone cannot tell the two apart, and this case separates them structurally
+     * instead: the merchant and the store both EXIST (asserted from the raw tables first, so the
+     * not-found branch cannot fire), and the permitted operator is driven through the identical
+     * call and gets a VIEW rather than a redirect. A refusal that came from the missing-row branch
+     * would refuse the permitted operator too.
+     */
+    public function test_the_handlers_themselves_refuse_when_called_directly(): void
+    {
+        [$merchant, $store] = $this->merchantWithStore();
+        $operator = $this->makePlatformAdmin();
+
+        $this->assertSame([], $operator->allPermissions()->pluck('name')->all(),
+            'Premise: this operator must hold nothing, or the case is not measuring the permission.');
+        $this->assertNotNull(DB::table('users')->where('id', $merchant->id)->first(),
+            'Premise: the merchant row must EXIST, or `edit()`\'s unresolvable-id branch answers '
+            . 'with the identical 302 and the identical `Permission denied.` sentence and this '
+            . 'case cannot tell the two refusals apart.');
+        $this->assertNotNull(DB::table('stores')->where('id', $store->id)->first(),
+            'Premise: the store row must EXIST, for the same reason, at `update()`.');
+
+        $userBefore = $this->userRow($merchant);
+        $storeBefore = $this->storeRow($store);
+
+        $controller = app(\App\Http\Controllers\StoreController::class);
+        $because = 'P2.5-K-04, called directly: the handler admitted an operator holding NO '
+            . 'permission when invoked without its middleware, so the HTTP cases above are '
+            . 'photographing something else -- the `GAP-307` failure mode';
+
+        $this->actingAs($operator);
+
+        /* 1 -- the WRITE door. */
+        $written = $controller->update(new \Illuminate\Http\Request([
+            'name' => self::ATTEMPTED_NAME,
+            'storename' => self::ATTEMPTED_STORE_NAME,
+            'email' => 'p25k04-direct-' . $this->uniqueFixtureRef() . '@example.test',
+        ]), $store->id);
+
+        $this->assertInstanceOf(\Illuminate\Http\RedirectResponse::class, $written,
+            $because . ' -- `update()` did not answer with a redirect at all.');
+        $this->assertSame(__('Permission denied.'), $written->getSession()->get('error'),
+            $because . ' -- the refusal did not carry this door\'s own reason.');
+        $this->assertTheIdentityDidNotMove($merchant, $store, $userBefore, $storeBefore, $because);
+        $this->assertSame(0, DB::table('audit_logs')->count(),
+            $because . ' -- a refused attempt wrote an audit row, which records a change that did '
+            . 'not happen.');
+
+        /* 2 -- the READ door, which the decision names beside it. */
+        $read = $controller->edit($merchant->id);
+
+        $this->assertInstanceOf(\Illuminate\Http\RedirectResponse::class, $read,
+            $because . ' -- `edit()` returned ' . get_debug_type($read) . ' rather than a refusal, '
+            . 'so it rendered the identity form for an operator holding nothing.');
+        $this->assertSame(__('Permission denied.'), $read->getSession()->get('error'),
+            $because . ' -- the refusal did not carry this door\'s own reason.');
+
+        /* 3 -- THE CONTROL, and it is what separates the gate from the missing-row branch: the
+           SAME direct call, the SAME existing rows, an operator who holds `Edit User`. */
+        $permitted = $this->grantEditUser($this->makePlatformAdmin());
+        $this->actingAs($permitted);
+
+        $allowed = $controller->edit($merchant->id);
+
+        $this->assertNotInstanceOf(\Illuminate\Http\RedirectResponse::class, $allowed,
+            'Called directly, `edit()` refused an operator HOLDING `Edit User` as well, so the two '
+            . 'refusals above are not the gate -- they are the unresolvable-id branch, or a handler '
+            . 'that refuses everybody. The owner\'s part (2) is explicit that an operator who '
+            . 'cannot manage users cannot run the platform.');
+        $this->assertInstanceOf(\Illuminate\View\View::class, $allowed,
+            'Called directly, `edit()` answered ' . get_debug_type($allowed) . ' for a permitted '
+            . 'operator rather than the identity form.');
+    }
 }

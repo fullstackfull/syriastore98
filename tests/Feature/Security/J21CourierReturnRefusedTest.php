@@ -589,4 +589,145 @@ class J21CourierReturnRefusedTest extends SecurityTestCase
             . 'separate rules for separate principals and each keeps its own already-translated '
             . 'sentence.');
     }
+    // =============================================================================================
+    //  THE HANDLERS, CALLED DIRECTLY -- the `GAP-307` discipline
+    // =============================================================================================
+
+    /**
+     * EVERY CASE ABOVE DRIVES HTTP, AND AN HTTP CASE CANNOT SEE A HANDLER CHECK THAT A MIDDLEWARE
+     * ANSWERS FIRST.
+     *
+     * `PlanController::planDisable` ADMITTED a `Customer` typed `super admin` -- 200, plan disabled
+     * -- behind a gate whose HTTP tests were all green, because the middleware answered 403 and the
+     * handler was never reached, so the route returned 403 whether or not the handler checked
+     * anything (`GAP-307`, two independent instances on 2026-11-26). These three doors carry
+     * `custom.auth`, which `abort()`s a request with no bearer token BEFORE the handler runs. So
+     * the J21 gate is asked for here with NO middleware in the path at all: the controller is
+     * resolved from the container and its method invoked, which is the only way to observe that the
+     * refusal is the HANDLER's own.
+     *
+     * AND IT IS A DIFFERENT QUESTION FROM `J21CourierReturnDoorCensusTest::test_the_premise_the_
+     * doors_authorization_is_in_the_handler`, not a duplicate of it: that case reads the booted
+     * router and asserts WHICH middleware the routes carry, so it notices an `abort()`ing gate
+     * ARRIVING. This one does not care what the stack is, because there is no stack.
+     *
+     * The driver is put into the `deliveryboy` guard directly, which is what `custom.auth` does for
+     * a `DeliveryBoy`-tokenable token -- and `auth('customers')` stays null throughout, which is
+     * the trap a customer-token probe cannot reach.
+     */
+    public function test_the_handlers_themselves_refuse_a_courier_when_called_directly(): void
+    {
+        [$merchant, $store, $driver, $product] = $this->tenantWithDriver();
+
+        $this->actingAs($driver, 'deliveryboy');
+
+        $this->assertNull(auth('customers')->user(),
+            'Premise: `auth(\'customers\')` must be null for a driver, or this case is driving the '
+            . 'shopper branch and not the courier one.');
+        $this->assertNotNull(auth('deliveryboy')->user(),
+            'Premise: the driver is not in the `deliveryboy` guard, so `callerIsAssignedDriver()` '
+            . 'answers false and every refusal below would hold for the wrong reason.');
+
+        $api = app(\App\Http\Controllers\Api\ApiController::class);
+        $dashboard = app(\App\Http\Controllers\Api\DashboardController::class);
+
+        /* 1 -- `DashboardController::statusChange`, invoked with no middleware in the path. */
+        $wordOrder = $this->assignTo($this->orderAt($store, $product, SM::STATE_SHIPPED), $driver);
+        $because = 'J21, called directly: `DashboardController::statusChange` admitted a courier\'s '
+            . '`return` when invoked without its middleware, so the HTTP case for this door is '
+            . 'photographing something else -- the `GAP-307` failure mode';
+
+        $response = $dashboard->statusChange(new \Illuminate\Http\Request([
+            'id' => $wordOrder->id,
+            'delivered' => SM::RETURNED,
+        ]));
+
+        $this->assertSame(403, $response->getStatusCode(), $because . '. Body: ' . $response->getContent());
+        $body = json_decode((string) $response->getContent(), true) ?: [];
+        $this->assertNotSame(self::NOT_YOURS, (string) ($body['message'] ?? ''),
+            $because . ' -- the answer was the OWNERSHIP refusal, so the handler never reached the '
+            . 'vocabulary gate and a 403 here would mean the opposite of what it looks like.');
+        $this->assertSame(self::REFUSED, (string) ($body['message'] ?? ''), $because . '.');
+        $this->assertTheReturnDidNotHappen($wordOrder, $product, SM::STATE_SHIPPED, 5, $because);
+
+        /* 2 -- `ApiController::order_status_change`, the storefront word door. */
+        $storefrontOrder = $this->assignTo($this->orderAt($store, $product, SM::STATE_SHIPPED), $driver);
+        $because = 'J21, called directly: `ApiController::order_status_change` admitted a courier\'s '
+            . '`return` when invoked without its middleware';
+
+        $response = $api->order_status_change(new \Illuminate\Http\Request([
+            'order_id' => $storefrontOrder->id,
+            'order_status' => SM::RETURNED,
+        ]), $store->slug);
+
+        $body = json_decode((string) $response->getContent(), true) ?: [];
+        $this->assertSame(0, (int) ($body['status'] ?? -1), $because . '. Body: ' . $response->getContent());
+        $this->assertNotSame(self::NOT_YOURS, (string) ($body['message'] ?? ''),
+            $because . ' -- the OWNERSHIP refusal answered, so the gate was never reached.');
+        $this->assertSame(self::REFUSED, (string) ($body['message'] ?? ''), $because . '.');
+        $this->assertTheReturnDidNotHappen($storefrontOrder, $product, SM::STATE_SHIPPED, 5, $because);
+
+        /* 3 -- `ApiController::product_return`, the LINE-level return and the expensive one. */
+        $lineOrder = $this->assignTo($this->orderAt($store, $product, SM::STATE_DELIVERED), $driver);
+        $because = 'J21, called directly: `ApiController::product_return` credited stock and '
+            . 'reduced the merchant\'s entitlement on a courier\'s word when invoked without its '
+            . 'middleware -- the two effects the ruling names as its reason';
+
+        $response = $api->product_return(new \Illuminate\Http\Request([
+            'order_id' => $lineOrder->id,
+            'product_id' => $product->id,
+            'variant_id' => 0,
+        ]), $store->slug);
+
+        $body = json_decode((string) $response->getContent(), true) ?: [];
+        $this->assertSame(0, (int) ($body['status'] ?? -1), $because . '. Body: ' . $response->getContent());
+        $this->assertNotSame(self::NOT_YOURS, (string) ($body['message'] ?? ''),
+            $because . ' -- the OWNERSHIP refusal answered, so the gate was never reached.');
+        $this->assertSame(self::REFUSED, (string) ($body['message'] ?? ''), $because . '.');
+        $this->assertTheReturnDidNotHappen($lineOrder, $product, SM::STATE_DELIVERED, 5, $because);
+    }
+
+    /**
+     * AND THE DIRECT CALL HAS ITS CONTROL TOO: the same three handlers, invoked the same way, admit
+     * the DRIVER'S OWN LEGITIMATE WORD and the MERCHANT'S return.
+     *
+     * Without this, a handler that refused everybody when called directly -- a container resolution
+     * failure, a guard that answers for nobody outside an HTTP request -- would satisfy every
+     * assertion in the case above while proving nothing about J21.
+     */
+    public function test_the_direct_call_still_admits_the_words_it_should(): void
+    {
+        [$merchant, $store, $driver, $product] = $this->tenantWithDriver();
+
+        $dashboard = app(\App\Http\Controllers\Api\DashboardController::class);
+
+        /* The driver's own DELIVERED, which J21 does not touch. */
+        $this->actingAs($driver, 'deliveryboy');
+        $progress = $this->assignTo($this->orderAt($store, $product, SM::STATE_SHIPPED), $driver);
+
+        $response = $dashboard->statusChange(new \Illuminate\Http\Request([
+            'id' => $progress->id,
+            'delivered' => SM::DELIVERED,
+        ]));
+
+        $this->assertSame(SM::STATE_DELIVERED, (int) $this->row($progress)->delivered_status,
+            'Called directly, the handler refused the assigned driver a DELIVERED. Carrying the '
+            . 'parcel IS the authorization and J21 removes ONE word, so the refusals in the case '
+            . 'above would be a handler that refuses everybody. Body: ' . $response->getContent());
+
+        /* And the merchant's RETURN, which J21 must leave alone. */
+        auth('deliveryboy')->logout();
+        $this->actingAs(User::find($merchant->id), 'web');
+        $merchantOrder = $this->orderAt($store, $product, SM::STATE_SHIPPED);
+
+        $response = $dashboard->statusChange(new \Illuminate\Http\Request([
+            'id' => $merchantOrder->id,
+            'delivered' => SM::RETURNED,
+        ]));
+
+        $this->assertSame(SM::STATE_RETURN, (int) $this->row($merchantOrder)->delivered_status,
+            'Called directly, the handler refused the STORE OWNER a RETURN. J21 narrows the '
+            . 'COURIER; a rule that reaches a `User` is wrong in the direction that breaks the '
+            . 'product. Body: ' . $response->getContent());
+    }
 }
