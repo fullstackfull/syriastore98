@@ -471,3 +471,70 @@ consecutive runs — which is **not** the evidence; the refusal case above is.
   Nothing asserts that correspondence, and it is the weakest joint in this fix.
 - **Whether anybody ran the harness at all.** Unchanged: `OperatorContrastSurfaceCensusTest` proves
   every operator screen is on the list, and nothing proves a run happened. That is `J69`.
+
+---
+
+## Fourth addendum: the floor — a negative, pinned, and added anyway
+
+The premium lane hit the same race in a different harness and measured something this lane's run
+could not show: `/customer` read **16, 37, 16** controls across three identical runs — two of three
+measured an **empty grid**, the 21 missing controls being the ajax table's whole payload. In a
+before/after inventory that reports a **21-control capability loss that does not exist**.
+
+**And their first repair was structurally the one shipped here** — *"unchanged across two
+consecutive samples"* — and made things worse: `/setting` went from a stable 28 to a stable **25**,
+because the condition was satisfied *before the ajax started* and returned sooner than the sleep it
+replaced. Their generalisation is the correction this settler needed:
+
+> **Stability is not completion. A quiescence test with no floor measures the quiet before the
+> work.**
+
+### The measurement, and it is a negative
+
+A `900 ms` floor was added behind an env flag and the readings compared with and without it:
+
+| surface | no floor (3 samples) | 900 ms floor (3 samples) |
+|---|---|---|
+| `/setting` | `0/15`, `0/15`, `0/15` | `0/15`, `0/15`, `0/15` |
+| `/users` | `0/2` ×3 | `0/2` ×3 |
+| `/stores` | `0/5` ×3 | `0/5` ×3 |
+| `/countries` | `0/0` ×3 | `0/0` ×3 |
+| `/currency` | `0/0` ×3 | `0/0` ×3 |
+
+**30 runs, identical.** And the whole 148-cell list came back **byte-identical** both ways — and
+identical to the original fixed-sleep baseline. Cost is **within run-to-run variance** on this
+shared container: **332 s** without the floor, **295 s** with it, **274 s** on the final
+unconditional run, **238 s** for the original sleep. The floor is not measurably expensive.
+
+### So why it was added anyway
+
+Because that negative is **observational** — a property of what today's pages do, not of the
+instrument — and the mechanism is not covered without it.
+
+The four-sample requirement is **600 ms of continuous quiet measured from the last change**. An ajax
+that *starts* more than 600 ms after `domcontentloaded` completes the streak **before it begins**.
+That is precisely the failure the premium lane measured, on **`/setting`** — a surface on *this*
+harness's list, and the same eight-ajax-site view. The floor is what makes *"nothing has happened
+yet"* and *"nothing is happening any more"* different answers.
+
+**Not an env flag.** It was one while the measurement was taken and is now a constant: a floor
+somebody can switch off is a floor that will be switched off on the run that needed it.
+
+### What was deliberately not copied
+
+The premium lane's condition also counts `xhr`/`fetch` **in flight**, and **they report that arm
+inert** on all eight of their surfaces — disabling it alone changes no reading — keeping it only for
+an XHR slower than 750 ms. Adding machinery here that its own authors measured as inert, on
+surfaces where the floor plus 600 ms of quiet already spans the window, would read as load-bearing
+while asserting nothing.
+
+**Recorded as a known gap instead:** an XHR that starts after 900 ms *and* outlasts the remaining
+quiet window would still be missed, and the honest fix for that is their in-flight count — not a
+bigger number here.
+
+### What this does not change
+
+Nothing about `J69`: the per-run figure moves within noise, the two defects it was held on remain
+closed, and whether a CI job exists is still the owner's. And the weakest joint named in the second
+addendum is unchanged — the signature tracks `SCAN`'s population through four selectors plus text
+length, with nothing asserting that correspondence.

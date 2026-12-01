@@ -372,11 +372,56 @@ function setState(combo) {
  * `.ss-btn` straight off selectors, so if the element count, those three counts and the
  * visible text length are all still, the set `SCAN` examines is still too.
  *
+ * -------------------------------------------------------------------------------------------------
+ *  THE FLOOR, AND WHY IT IS HERE DESPITE CHANGING NO READING
+ * -------------------------------------------------------------------------------------------------
+ *
+ * `STABILITY IS NOT COMPLETION. A QUIESCENCE TEST WITH NO FLOOR MEASURES THE QUIET BEFORE THE
+ * WORK.` That sentence is the premium lane's, from hitting the same race in
+ * `measure-merchant-admin-sweep.cjs`, and it is the one correction this settler needed. Their
+ * surface was worse than `/setting`: `/customer` read 16, 37, 16 controls across three identical
+ * runs -- two of three measured an EMPTY GRID, the 21 missing controls being the ajax table's
+ * whole payload. In a before/after inventory that reports a 21-control capability loss that does
+ * not exist.
+ *
+ * AND THEIR FIRST REPAIR WAS STRUCTURALLY THIS ONE -- "unchanged across two consecutive samples"
+ * -- AND MADE THINGS WORSE: it took `/setting` from a stable 28 to a stable 25, because the
+ * condition was satisfied before the ajax even started and returned sooner than the sleep it
+ * replaced. A quiet window measured from the last change cannot distinguish "finished" from "not
+ * begun".
+ *
+ * MEASURED HERE BEFORE ADDING IT, and the measurement is a NEGATIVE: with a 900 ms floor and
+ * without it, `/setting`, `/users`, `/stores`, `/countries` and `/currency` read identically over
+ * THREE samples each (30 runs), and the whole 148-cell list came back byte-identical. Cost is
+ * within run-to-run variance on this container -- 295 s with the floor, 332 s without, 238 s for
+ * the original fixed sleep.
+ *
+ * SO WHY KEEP IT. Because that negative is OBSERVATIONAL -- a property of what today's pages do,
+ * not of the instrument -- and the mechanism is not covered without it. The four-sample
+ * requirement is 600 ms of CONTINUOUS QUIET measured from the last change, so an ajax that STARTS
+ * more than 600 ms after `domcontentloaded` completes the streak before it begins. That is exactly
+ * the failure the premium lane measured, on `/setting`, which is on THIS harness's list and is the
+ * same eight-ajax-site view. The floor is what makes "nothing has happened yet" and "nothing is
+ * happening any more" different answers.
+ *
+ * NOT AN ENV FLAG. It was one while the measurement above was taken and is now a constant: a floor
+ * somebody can switch off is a floor that will be switched off on the run that needed it.
+ *
+ * AND THE IN-FLIGHT-REQUEST ARM IS DELIBERATELY NOT COPIED. The premium lane's condition also
+ * counts `xhr`/`fetch` in flight, and they report that arm INERT on all eight of their surfaces --
+ * disabling it alone changes no reading -- keeping it only for an XHR slower than 750 ms. Adding
+ * machinery here that its own authors measured as inert, on surfaces where this floor plus 600 ms
+ * of quiet already spans the window, would read as load-bearing while asserting nothing. Recorded
+ * as a known gap instead: an XHR that starts after 900 ms AND takes longer than the remaining
+ * quiet window would still be missed, and the honest fix for that is their in-flight count, not a
+ * bigger number here.
+ *
  * AND IT REFUSES RATHER THAN GUESSING. If the signature is still moving at the deadline the
  * caller pushes a PREMISE FAILURE and does not measure the cell. A moving page measured
  * anyway is the thing this exists to prevent, so "measure it and hope" is not an option
  * here -- `premiseFailures` counts toward the exit code.
  */
+const SETTLE_FLOOR_MS = 900;        /* see THE FLOOR below -- not optional, and not an env flag */
 const SETTLE_POLL_MS = 150;
 const SETTLE_STABLE_READS = 4;      /* 4 identical reads = 600 ms of quiet, cf. the old 900 ms */
 const SETTLE_TIMEOUT_MS = 12000;
@@ -395,6 +440,7 @@ const makeSettler = (page) => async (rootSelector) => {
     ].join('/');
   }, rootSelector);
 
+  const floorUntil = Date.now() + SETTLE_FLOOR_MS;
   const deadline = Date.now() + SETTLE_TIMEOUT_MS;
   const seen = [];
   let last = null;
@@ -406,7 +452,7 @@ const makeSettler = (page) => async (rootSelector) => {
     repeats = now === last ? repeats + 1 : 0;
     last = now;
 
-    if (repeats >= SETTLE_STABLE_READS - 1) {
+    if (repeats >= SETTLE_STABLE_READS - 1 && Date.now() >= floorUntil) {
       return { settled: true, signature: now, polls: seen.length };
     }
 
