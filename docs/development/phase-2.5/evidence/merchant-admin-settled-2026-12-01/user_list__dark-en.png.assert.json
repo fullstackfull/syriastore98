@@ -1,0 +1,29 @@
+{
+  "capture": "user_list__dark-en.png",
+  "capturedAt": "2026-12-01T10:10:18.055Z",
+  "claimed": {
+    "surface": "/user-list",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/user-list",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Users",
+    "h1": "Users",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 222,
+    "contentInnerTextLen": 228,
+    "contentHead": "10 25 50 100 Entries Per Page Avatar Name Email Role Action Jad Mansour staff.jad@example.test staff Lina Khoury staff.lina@example.test staff Rami Haddad staff",
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "92f5cf89b96e064b2f7ced4e63ff92c8"
+  }
+}

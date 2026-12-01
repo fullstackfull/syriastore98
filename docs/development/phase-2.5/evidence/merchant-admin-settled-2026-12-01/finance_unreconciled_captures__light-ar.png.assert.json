@@ -1,0 +1,29 @@
+{
+  "capture": "finance_unreconciled_captures__light-ar.png",
+  "capturedAt": "2026-12-01T10:11:07.173Z",
+  "claimed": {
+    "surface": "/finance/unreconciled-captures",
+    "theme": "light",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/finance/unreconciled-captures",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - مدفوعات بانتظار المراجعة",
+    "h1": "مدفوعات بانتظار المراجعة",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 176,
+    "contentInnerTextLen": 176,
+    "contentHead": "مدفوعات بانتظار المراجعة العودة إلى المالية تم تحصيل هذه المدفوعات دون تسجيل أي طلب مقابلها، ويجب التحقق منها مع مزوّد الدفع قبل تسوية أي شيء. لا توجد مدفوعات ب",
+    "dataSsTheme": null,
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-rtl.css",
+    "debugbarRoots": 0,
+    "contentSha256": "48196aefa4e2b8ad321d85dc6e22281e"
+  }
+}

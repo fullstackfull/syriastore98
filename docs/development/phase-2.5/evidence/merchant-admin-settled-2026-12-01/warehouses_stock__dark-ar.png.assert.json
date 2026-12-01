@@ -1,0 +1,29 @@
+{
+  "capture": "warehouses_stock__dark-ar.png",
+  "capturedAt": "2026-12-01T10:14:36.314Z",
+  "claimed": {
+    "surface": "/warehouses/stock",
+    "theme": "dark",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/warehouses/stock",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - مكان مخزونك",
+    "h1": "مكان مخزونك",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 2169,
+    "contentInnerTextLen": 2169,
+    "contentHead": "هذا سجل لمكان وحداتك. لا يغيّر عددها، وهو ليس ما يحدّد إمكانية بيع شيء ما. لا توجد لديك مستودعات بعد، لذلك كل مخزونك متوفر دون مكان محدّد. إضافة مستودع منتجاتك ",
+    "dataSsTheme": "dark",
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/rtl-style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "b7ed93f328c0b09e293dcb9ec95d940d"
+  }
+}

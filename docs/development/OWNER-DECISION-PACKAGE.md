@@ -2636,7 +2636,16 @@ measures **57** `platform/` route declarations and **four** host controllers.
 separate matter and stays open on its own question (whether merchants configure payment gateways from the
 Flutter app — financial configuration, which the standing rules reserve to you).
 
-**Status: OPEN — recommendation is option 1.**
+**AMENDED 2026-12-01, AND THE AMENDMENT MATTERS MORE THAN THE ORIGINAL QUESTION — I ALMOST ASKED YOU TO RETIRE A ROW THAT IS THE ONLY TRACKING OF A PLAN REQUIREMENT.** This entry was written against `P06-04` and `P06-05`. A lane then checked the other three rows that carry **the same heading**, *"Phase 06 — scope (derived)"*, and found:
+
+* **`P06-02` and `P06-03` ARE derived duplicates**, so they join the question. `P06-02`'s content is `SAAS-001`…`SAAS-007`, all seven with their own rows — and **one of them is already VERIFIED COMPLETE**, so the derived row's single `PARTIALLY IMPLEMENTED` cannot be made to agree with a set that has no single status. `P06-03`'s own body says *"'SUPPORT' IS DEFINED AND THIS BULLET WAS LEFT BEHIND BY THIS ROW'S OWN RECONCILIATION BLOCK"*.
+* **`P06-06` IS NOT DERIVED, and must NOT be retired.** Its heading says `(derived)` and its `Source` cites only `CLAUDE.md` §4 and `PROJECT-STATE` — but a **verbatim recovered source exists**: `MASTER-PRODUCT-PLAN-v1.0-WITH-AMENDMENTS.md` **Addendum C, "Premium Super Admin as Phase 06 acceptance scope"**, requiring *"comprehensive premium UI/UX for ALL Super Admin screens"* and *"actual screen-by-screen review, screenshots, defect fixes and retesting"*, and stating that it **is part of Phase 06's acceptance criteria**.
+
+**It cannot be re-keyed the way `P06-04`/`P06-05` can.** Those point at families of verbatim per-id texts (`CTRL-001`…`004`, `OPS-001`…`003`, `ADM-001`/`002`). **Addendum C has no decision id at all** — the nearest family, `UX-001`…`UX-014`, is family-level content only, is **Phase 02**, and has **zero** rows in this matrix. **So `P06-06` is the sole tracking of Addendum C**, and retiring it as derived would be the silent scope reduction §4.1 forbids. Its heading is being corrected; the `(derived)` label is precisely what made this easy to miss, and it very nearly worked.
+
+**So the question is now: retire `P06-04`, `P06-05`, `P06-02` and `P06-03` — FOUR rows, not two — and keep `P06-06`.** The denominator would fall from 386 to 382, each retired row kept as a redirect naming the ids that replaced it.
+
+**Status: OPEN — recommendation is option 1, narrowed to the four.**
 
 ### J73 — `GAP-404`: the newsletter insert writes a column no migration declares, and ignores the one it does
 
@@ -2784,3 +2793,110 @@ and it will be corrected to that whichever way you answer.
 
 **Status: OPEN. Nothing is blocked** — the work exists and is tested; what is missing is the authority behind
 three choices, and an overrule of decision 1 is the only one that would cost rework.
+
+### J76 — a shopper with accounts at two stores: refuse, or resolve? Two in-tree controls now openly disagree
+
+**This is not a bug report. Both behaviours are deliberate, both are defensible, and they are now implemented
+side by side on the same platform — so whichever lane next touches a storefront write will settle a product
+question by accident unless you settle it on purpose.**
+
+**The situation.** The `customers` session cookie is per-host and storefronts are path-prefixed on one host, so
+a shopper signed in at store B is signed in on the `customers` guard while browsing store A. Registration is
+open, so holding accounts at two stores is ordinary, not exotic.
+
+**Shape 1 — COMPARE AND REFUSE.** `ApiController::resolveStoreCustomer()`, and now the web add-to-cart writer
+and four API twins: the principal's `store_id` is compared with the resolved store and a mismatch is refused.
+This closed a real defect — a store-B shopper could persist a `carts` row in store A carrying their own
+`customer_id`, which checkout then carried onto an order in store A.
+**Consequence:** that person **cannot add to store A's basket at all**, ever, while signed in with B's row.
+
+**Shape 2 — RESOLVE.** `ModuleStorefrontInputGuard::shopperComment()` deliberately **resolves the same person's
+row in the slug store by e-mail**, on the stated ground that *"one person legitimately holds a row at A and at
+B"* and that refusing *"denies a journey the platform itself offers"*.
+**Consequence:** the same person is served, under their store-A identity.
+
+**Both are in the tree today, on the same platform, for the same situation.** The second was written with the
+journey in mind; the first was written with the cross-tenant write in mind. Neither author was wrong about
+their own problem.
+
+**What is NOT in question.** The cross-tenant write must not happen — a basket row in store A must never carry
+a store-B `customer_id`. Shape 2 satisfies that too, by resolving to the A row rather than writing the B one.
+So this is **not** a security trade-off; it is a question about what the shopper experiences.
+
+**The options.**
+1. **Refuse everywhere** (what the newest code does): simplest, and the five scoped API siblings already agree
+   with it. Cost: a shopper with two accounts meets a dead add-to-cart button on the store they are not signed
+   in to, with no explanation that would help them.
+2. **Resolve everywhere**, on the `shopperComment()` precedent: the journey works. Cost: an e-mail match
+   becomes an identity bridge between two stores' customer records, which is a privacy-relevant linkage and a
+   bigger change than it looks — it is also adjacent to `J-SLACK`/`P4-F101`'s open question about whether a
+   verified e-mail may adopt an existing account.
+3. **Refuse, but tell the shopper** — a refusal that names the reason and offers the store-A sign-in. More work
+   than either, and the only option that treats the shopper as a person rather than as a predicate.
+
+**Engineering's reading: option 3 if you want the journey, option 1 if you want it closed** — and **not option
+2 without a ruling**, because an e-mail-keyed bridge between tenants is policy, not implementation, and the
+standing rule says engineering does not invent it.
+
+**Status: OPEN. Nothing is blocked** — shape 1 ships and is correct about the defect it closed. What is at risk
+is consistency: the two shapes will keep diverging, and the next person to copy one of them will copy whichever
+file they happened to open.
+
+### J77 — `P2.5-B-02`: accept the existing merchant-admin captures, or re-capture? The terms have changed
+
+**This was a blind choice this morning and it is an enumerated one now.** It is a standard-of-evidence
+question, which is why it is yours: engineering can measure what is wrong with the evidence and cannot decide
+how good the evidence has to be.
+
+**The question.** 244 committed capture cells (61 merchant-admin surfaces × 4 combinations of theme and
+language) back the Phase 2.5 verified rows. Should they be accepted as they stand, or re-captured under the
+per-capture assertion?
+
+**WHY THE OLD FRAMING WAS WRONG, and this is the part worth your attention.** It was put as *re-capture and be
+safe* versus *accept and carry risk*. Then a browser harness turned out to be reading some surfaces **before
+their ajax had finished**, and the decisive measurement was that **an under-populated capture PASSES the
+per-capture assertion**: its landmark text was 288 characters against a settled 576, and route, title, theme,
+direction and landmark were all correct. **Every check the gate applied was satisfied by a photograph of an
+empty grid.** So re-capturing under the assertion *as it stood* would not have caught this class at all, and
+the money was better spent on a content floor — which now exists, compares each cell against its own settled
+reading, and is asymmetric (content missing fails, content added does not).
+
+**What the floor found, named rather than estimated. SEVEN of the 244 committed cells are short:**
+
+| cell | committed | settled | short by |
+|---|---:|---:|---|
+| `stock_reports__dark-en` | 160 | 585 | **72.6%** |
+| `product__dark-en` | 384 | 1052 | 63.5% |
+| `category__light-ar` | 96 | 250 | 61.6% |
+| `order__dark-en` | 537 | 1331 | 59.7% |
+| `menus__light-ar` | 71 | 149 | 52.3% |
+| `support_ticket__light-en` | 92 | 174 | 47.1% |
+| `support_ticket__dark-en` | 92 | 174 | 47.1% |
+
+A race hits a **strict subset** of a surface's four cells, because it is timing — every other cell on those
+six surfaces is identical to the character. A settled sweep produced **244 of 244 cells with 0 unsettled**, and
+two independent runs hours apart agree to the character on every cell they share.
+
+**And four more refusals are a legitimate content GAIN, not a defect** — `merchant_help` grew by exactly 101 in
+both English cells and exactly 86 in both Arabic ones, traced to the commit that wired four published
+troubleshooting articles onto that screen. **Timing cannot produce a locale-consistent pair.** That
+discriminator is recorded as a triage rule for a human and **deliberately not encoded in the comparator**,
+because a rule that guessed at cause would be wrong in exactly the cases that matter.
+
+**So the choice is now:**
+1. **Accept the existing captures, with the seven named cells re-captured** (recommended). The settled readings
+   for all 244 already exist; the seven PNGs regenerate from one command. This is no longer accepting an
+   unquantified risk — it is accepting 237 cells that are confirmed correct and fixing seven that are
+   confirmed wrong.
+2. **Re-capture all 244.** Thorough, and now demonstrably *not* what makes the evidence trustworthy — the floor
+   is. Cost: one full sweep plus 42 MB of PNGs.
+3. **Accept all 244 as they stand.** Defensible only if you are content that seven cells photograph a screen
+   mid-load; the readings are in the repository either way.
+
+**A standing condition to know whichever you choose:** a baseline is only as current as its last settled
+sweep, so a surface that gains content needs the builder re-run — and the builder **raises** a short stored
+reading while **refusing a lower one by name**, so that re-run is a human decision rather than an automatic
+lowering of the bar.
+
+**Status: OPEN, and cheaper to answer than it was.** Nothing is blocked; the floor is in the suite and the
+seven are named in the evidence record.

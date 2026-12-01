@@ -1,0 +1,29 @@
+{
+  "capture": "finance_reports__light-en.png",
+  "capturedAt": "2026-12-01T10:07:18.502Z",
+  "claimed": {
+    "surface": "/finance-reports",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/finance-reports",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Finance Report",
+    "h1": "Finance Report",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 1484,
+    "contentInnerTextLen": 1484,
+    "contentHead": "Period All time last 7 days last 30 days last 90 days last 365 days this month (December 2026) last month (November 2026) this year (2026) a period I choose Fro",
+    "dataSsTheme": null,
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style.css",
+    "debugbarRoots": 0,
+    "contentSha256": "bcacd32cf8aa9e226c1fa84b05d68d28"
+  }
+}

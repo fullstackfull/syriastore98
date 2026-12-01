@@ -156,10 +156,16 @@ __pycache__/
 # `docs/development/phase-3/tools/seed-storefront-fixture.php` copies them here when a developer
 # seeds. Note `public/uploads` is a SYMLINK to this same directory (see the top of this file), so
 # these rules cover both spellings of the destination.
+#
+# THE STORE-ID RULES WERE `/uploads/{2,5,6}/p3fixt/` UNTIL 2026-12-01 AND THAT WAS THE SAME DEFECT
+# THE SEEDER HAD. Those three ids are what a particular developer's database happened to issue. A
+# clean `migrate` + `db:seed` gives stores 1 and 2 and the fixture then creates 3/4/5, so seeding a
+# fresh environment wrote `uploads/4/p3fixt/` -- untracked, NOT ignored, and one `git add -A` away
+# from being committed back into the served root. Measured: `git status` reported `?? uploads/4/`.
+# The seeder now resolves a store SLUG to whatever id it has, so the destination id is
+# database-dependent by design and an enumeration of ids cannot cover it. One segment wildcard does.
 /uploads/p3fixt/
-/uploads/2/p3fixt/
-/uploads/5/p3fixt/
-/uploads/6/p3fixt/
+/uploads/*/p3fixt/
 
 # GAP-274. The two store folders the image-variant tests write REAL files into.
 #

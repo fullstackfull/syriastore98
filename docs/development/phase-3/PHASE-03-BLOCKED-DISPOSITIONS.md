@@ -258,14 +258,29 @@ labels go through the translator, because a label hard-coded in English is the g
 
 #### 2.2 Two residuals this row keeps, named rather than absorbed
 
-1. **The axe sweep covered 2 of 5 fixture stores.** `seed-storefront-fixture.php` refuses to seed a
-   store whose images are not already at `uploads/<store_id>/p3fixt`, and the committed folders are
-   ids **2, 5 and 6** — the ids an *earlier* run happened to assign. A clean `migrate` +
-   `seed-p2dev.php` assigns **2, 3, 4, 5**, so two stores cannot be seeded without writing into
-   tracked `uploads/`, which owner Decision 11 protects. **So the phase-3 storefront fixture is not
-   reproducible from a clean database.** That is a finding about the evidence base of every Phase 03
-   browser figure, not just this one. `SS_P3_STORES` now narrows the run and **prints that it did**,
-   so a narrowed figure cannot be mistaken for the five-store matrix.
+1. **The axe sweep covered 2 of 5 fixture stores. THE FIXTURE HALF IS FIXED (2026-12-01); THE
+   CAPTURE SET STANDS AS DATED.** `seed-storefront-fixture.php` used to refuse a store whose images
+   were not already at `uploads/<store_id>/p3fixt`, against a committed tree keyed **2, 5 and 6** —
+   the ids an *earlier* run happened to assign. Driven on a clean database: `migrate` + `db:seed`
+   issues **1 `my-store`** and **2 `stylique`**, the fixture creates **3, 4, 5**, the seeder refused
+   at *"store `p3fixt-homs-tech` (id 4) needs its images at `uploads/4/p3fixt`"*, and **`aleppo-soap`
+   does not exist on a clean database at all** — so one of the two stores this sweep covered is a
+   `seed-p2dev.php` artefact.
+
+   The committed source is now keyed by **slug** and staged at `uploads/<resolved id>/`, which leaves
+   the **stored** path id-keyed exactly as `StoredPathPolicy` (P1-SEC-28) requires and adds nothing
+   to the tracked `uploads/` tree, so owner Decision 11 is untouched. `.gitignore` moved from three
+   ids to `/uploads/*/p3fixt/`, because seeding a clean environment had left `?? uploads/4/`
+   untracked and **unignored**. Driven after: 26 tiles copied, 0 refusals, both theme stores seeded.
+   Pinned by `StorefrontFixtureMediaIsNotServedTest` (6 cases) and
+   `tests/Support/bin/mutate-p03-a03-fixture-slug-keying.py` — 6 mutations, 6 caught.
+
+   **The captures in `evidence/p03-a03-product-checkout-2026-12-01/` are NOT reproducible
+   store-for-store**, and deliberately not regenerated: they name `damascus-textiles` and
+   `aleppo-soap`, and a reader reproducing the run now gets the `p3fixt-*` stores. Rewriting which
+   stores a dated measurement was about would be inventing a measurement. `SS_P3_STORES` narrows the
+   run and **prints that it did**, so a narrowed figure still cannot be mistaken for the five-store
+   matrix.
 2. **Checkout's order summary is not in any capture, and cannot be.**
    `public/assets/js/front-theme.js` replaces `.checkout_page_cart` wholesale from an AJAX response,
    and the server-rendered panel is **0 bytes of inner HTML** — measured. So the capture covers the
