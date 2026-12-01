@@ -2748,3 +2748,39 @@ and not a default.
 
 **Status: OPEN. Nothing is built; no stock writer has been touched.** Whoever implements part 1 goes through
 independent review as a stock-path change.
+
+### J75 — `P03-M0-01`: three Phase 03 decisions were taken by engineering during execution, and the plan says they are yours
+
+**Engineering can produce the RECORD and never the RULING, which is why this is here rather than closed.** The
+plan's §M0 says these *"are not engineering choices"* and *"should be taken before the first commit"*. All
+three were in fact taken **during** execution, by engineering, and no document written afterwards can undo
+either the timing or the authority. The provenance of each — what was actually decided, on what basis, and
+what an overrule would cost — is recorded in `docs/development/phase-3/PHASE-03-DECISION-PROVENANCE.md`.
+**No `D-` id has been minted**: the register runs to `D-42`, `D-43` is reserved and unwritten, and an id
+there would assert that somebody decided.
+
+**Decision 1 — is dark mode in or out of Phase 03's scope? Taken as IN.**
+The only owner trace is M2's *"as the owner approved"* — which approves the **per-viewer, per-store storage
+shape**, not in-versus-out. That is real evidence you knew about dark mode, and it is not an answer to the
+question §M0 asked.
+**Cost of overruling: roughly half of Phase 03's rendered evidence is four-combination** — 84 keyboard pages,
+16 `P03-A-03` captures, 20 editor cells. §M0 warned in terms that taking this decision late *"invalidates
+every capture made before it"*, and that warning has now come true in the direction it predicted.
+
+**Decision 2 — reuse the module publish machinery, or not? Taken as NO.**
+On a measured basis rather than a preference: `composer.json` carries no `Workdo\` PSR-4 entry, so a
+first-party view naming a module class is fatal wherever the module is off — *"i.e. all test runs"*. **This is
+the likeliest straight ratification of the three.**
+
+**Decision 3 — what indexes documentation search? AND THIS ONE IS NOT A MENU CHOICE.**
+The question listed three options. What was built is **none of them**: PHP ranking over a file-built cached
+index, chosen on a measured Arabic-orthography argument. M6 itself records that the brief **allowed** a
+database-backed search. So this is a larger ask than ratifying one of three — it is accepting an approach the
+question did not contain, and the row never said so.
+
+**Requested: ratify all three, or name which you overrule.** On the evidence, `P03-M0-01`'s `Responsible`
+should read **owner (ratify all three); phase 03 only if one is overruled** rather than `phase 03 (unclosed)`,
+and it will be corrected to that whichever way you answer.
+
+**Status: OPEN. Nothing is blocked** — the work exists and is tested; what is missing is the authority behind
+three choices, and an overrule of decision 1 is the only one that would cost rework.
