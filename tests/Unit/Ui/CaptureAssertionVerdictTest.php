@@ -294,6 +294,167 @@ class CaptureAssertionVerdictTest extends TestCase
         $this->assertStringContainsString('capture-name-mismatch', implode(' ', $verdict));
     }
 
+    /*
+     * -------------------------------------------------------------------------------------------
+     * `content-shrank` -- THE RULE THE 2026-12-01 MEASUREMENT FORCED, DRIVEN ON THE REAL NUMBERS.
+     *
+     * Every figure below is a reading, not an invention: `/customer` really produced 288 and 576,
+     * `/dashboard` 2136 and 2346, `/support_ticket` 92 and 174, `/users` 170 every time.
+     * -------------------------------------------------------------------------------------------
+     */
+
+    /** Settled readings for the cells these cases use. `evidence/sweep-determinism-2026-12-01/`. */
+    private const MEASURED_BASELINE = [
+        'customer__light-en.png' => 576,
+        'dashboard__light-en.png' => 2346,
+        'support_ticket__light-en.png' => 174,
+        'users__light-en.png' => 170,
+        'product_list__dark-ar.png' => 9013,
+    ];
+
+    /** @param array<string,int>|null $baseline */
+    private function verdict(array $sidecar, ?array $baseline = null): array
+    {
+        return CaptureAssertionVerdict::of($sidecar, null, $baseline ?? self::MEASURED_BASELINE);
+    }
+
+    /**
+     * THE CASE THE WHOLE RULE EXISTS FOR, and the one the gate admitted before it.
+     */
+    public function test_the_under_populated_customer_capture_that_used_to_pass_is_now_refused(): void
+    {
+        $racy = $this->good([
+            'capture' => 'customer__light-en.png',
+            'claimed' => ['surface' => '/customer', 'theme' => 'light', 'dir' => 'ltr', 'lang' => 'en'],
+            'observed' => [
+                'route' => '/customer',
+                'contentInnerTextLen' => 288,
+                'contentTextLen' => 1120,
+                'dataSsTheme' => null,
+                'htmlDir' => 'ltr',
+                'htmlLang' => 'en',
+            ],
+        ]);
+
+        /* FIRST, THE FACT THAT MADE THIS NECESSARY: with no baseline every other rule passes it. */
+        $this->assertSame([], CaptureAssertionVerdict::of($racy),
+            'The premise of this whole rule is that the comparator USED to admit this capture. If '
+            . 'it is now refused for some other reason, the 288-against-576 reading is no longer '
+            . 'the thing being demonstrated and this test proves nothing about the floor.');
+
+        $findings = $this->verdict($racy);
+
+        $this->assertCount(1, $findings);
+        $this->assertStringStartsWith('content-shrank:', $findings[0]);
+        $this->assertStringContainsString('288 characters', $findings[0]);
+        $this->assertStringContainsString('produced 576', $findings[0]);
+        $this->assertStringContainsString('50.0% short', $findings[0]);
+    }
+
+    /**
+     * AND A FLOOR THAT FAILS EVERYTHING IS AS USELESS AS ONE THAT FAILS NOTHING. The settled
+     * reading of the same cell must pass, and so must the whole settled set.
+     */
+    public function test_every_settled_reading_passes_the_floor_it_seeded(): void
+    {
+        foreach (self::MEASURED_BASELINE as $capture => $settled) {
+            $findings = $this->verdict($this->good([
+                'capture' => $capture,
+                'observed' => ['contentInnerTextLen' => $settled],
+            ]));
+
+            $this->assertSame([], $findings, sprintf(
+                'The settled reading for %s (%d characters) is refused by the floor it seeded: %s',
+                $capture,
+                $settled,
+                implode(' | ', $findings)
+            ));
+        }
+    }
+
+    /**
+     * THE SMALLEST DEFECT ACTUALLY OBSERVED must be caught, or the gate is tuned to the easy case.
+     * `/dashboard` read 2136 against a settled 2346 -- 8.95% -- and its CONTROL count was stable
+     * at 51 throughout, so a control-count check passed it and only the text length saw it.
+     */
+    public function test_the_smallest_observed_shortfall_is_still_caught(): void
+    {
+        $findings = $this->verdict($this->good([
+            'capture' => 'dashboard__light-en.png',
+            'observed' => ['contentInnerTextLen' => 2136],
+        ]));
+
+        $this->assertCount(1, $findings);
+        $this->assertStringStartsWith('content-shrank:', $findings[0]);
+        $this->assertStringContainsString('210 fewer', $findings[0]);
+    }
+
+    /** Content ADDED is ordinary work, and `/support_ticket` growing 92 -> 174 is the real case. */
+    public function test_a_capture_longer_than_its_baseline_is_never_a_finding(): void
+    {
+        $this->assertSame([], $this->verdict($this->good([
+            'capture' => 'support_ticket__light-en.png',
+            'observed' => ['contentInnerTextLen' => 174 * 3],
+        ])), 'A reading above the baseline is content added, not content missing.');
+    }
+
+    /**
+     * THE ABSOLUTE FLOOR IS WHAT KEEPS A SHORT SURFACE USABLE. `/users` renders 170 characters, so
+     * five per cent of it is eight -- and a changed digit or a pluralisation can cross that. Both
+     * thresholds must be exceeded, so an eight-character drop on that surface is not a finding and
+     * a twenty-character one is.
+     */
+    public function test_a_tiny_drop_on_a_short_surface_is_not_a_finding_but_a_real_one_is(): void
+    {
+        /*
+         * 11 CHARACTERS, NOT 8, AND THE DIFFERENCE IS WHY THIS TEST NOW PROVES ANYTHING.
+         *
+         * The first draft used 162 -- an 8-character drop on a 170-character surface -- which is
+         * below BOTH thresholds (16 absolute, 9 at five per cent). So the fraction arm refused it
+         * on its own and the absolute floor was never under test: two mutants that gutted the
+         * absolute floor, setting it to one character and turning the `&&` into an `||`, both
+         * SURVIVED. 159 is the discriminating case: 11 lost clears the fraction arm (>= 9) and not
+         * the absolute one (>= 16), so this assertion now passes only while BOTH are required.
+         */
+        $this->assertSame([], $this->verdict($this->good([
+            'capture' => 'users__light-en.png',
+            'observed' => ['contentInnerTextLen' => 159],
+        ])), 'An 11-character drop on a 170-character surface clears the 5% arm but not the '
+            . '16-character one, and both are required.');
+
+        $this->assertStringStartsWith('content-shrank:', $this->verdict($this->good([
+            'capture' => 'users__light-en.png',
+            'observed' => ['contentInnerTextLen' => 150],
+        ]))[0]);
+    }
+
+    /**
+     * A CELL WITH NO BASELINE IS AN ABSENCE, NOT A VERDICT -- in either direction. Inventing a
+     * finding would redden every new surface on the day it is added; passing it silently would let
+     * the coverage rot, which is why the caller counts and prints these instead.
+     */
+    public function test_a_cell_with_no_baseline_entry_is_neither_passed_nor_failed_by_this_rule(): void
+    {
+        $unknown = $this->good([
+            'capture' => 'a_surface_nobody_has_measured__light-en.png',
+            'observed' => ['contentInnerTextLen' => 3],
+        ]);
+
+        $this->assertSame([], $this->verdict($unknown),
+            'A cell absent from the baseline must not be refused by the floor.');
+        $this->assertSame([], CaptureAssertionVerdict::of($unknown, null, null),
+            'And passing no baseline at all must leave the comparator exactly as it was.');
+    }
+
+    /** A zero or negative baseline reading is not an expectation; `empty-content` owns zero. */
+    public function test_a_baseline_of_zero_is_not_treated_as_an_expectation(): void
+    {
+        $this->assertSame([], $this->verdict(
+            $this->good(['capture' => 'z.png', 'observed' => ['contentInnerTextLen' => 400]]),
+            ['z.png' => 0]
+        ));
+    }
+
     public function test_every_rule_the_comparator_applies_is_reachable(): void
     {
         $reasons = CaptureAssertionVerdict::reasons();
@@ -301,6 +462,7 @@ class CaptureAssertionVerdictTest extends TestCase
         $this->assertSame([
             'bad-status',
             'capture-name-mismatch',
+            'content-shrank',
             'debug-bar',
             'dir-mismatch',
             'empty-content',
@@ -315,6 +477,7 @@ class CaptureAssertionVerdictTest extends TestCase
         $drivenHere = [];
         foreach ([
             $this->good(['observed' => ['status' => 500]]),
+            $this->good(['capture' => 'customer__light-en.png', 'observed' => ['contentInnerTextLen' => 288]]),
             $this->good(['observed' => ['debugbarRoots' => 1]]),
             $this->good(['observed' => ['htmlDir' => 'ltr']]),
             $this->good(['observed' => ['contentInnerTextLen' => 0]]),
@@ -325,7 +488,7 @@ class CaptureAssertionVerdictTest extends TestCase
             $this->good(['observed' => ['dataSsTheme' => null]]),
             $this->good(['observed' => ['route' => '/dashboard']]),
         ] as $sidecar) {
-            foreach (CaptureAssertionVerdict::of($sidecar) as $finding) {
+            foreach (CaptureAssertionVerdict::of($sidecar, null, self::MEASURED_BASELINE) as $finding) {
                 $drivenHere[] = strtok($finding, ':');
             }
         }
