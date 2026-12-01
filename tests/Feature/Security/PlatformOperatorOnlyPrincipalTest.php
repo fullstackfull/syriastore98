@@ -33,9 +33,11 @@ use PHPUnit\Framework\Attributes\Test;
  * each round the only reliable step was running this test and reading its number.
  *
  * A FIFTH, `CTRL-001`/`002`/`003`, arrived the same way and from the same base of 37: four
- * `platform/feature-control` routes and two `platform/maintenance` ones, declared as 43. IT IS NOW
- * 57, MEASURED BY RUNNING THIS TEST, which reported `platform/` at 29 against the 23 standing
- * here. The arithmetic would have reached the same number this time; it is still not where the
+ * `platform/feature-control` routes and two `platform/maintenance` ones, declared as 43. That
+ * reconciled to 57, MEASURED BY RUNNING THIS TEST, which reported `platform/` at 29 against the
+ * 23 standing here. IT IS NOW 62: `SUPPORT-005`/`SUPPORT-004` added the operator's five
+ * support-access desk routes, taking `platform/` from 29 to 34, and that figure too was read off
+ * this test's own failure rather than added up. The arithmetic would have reached the same number this time; it is still not where the
  * number came from, because four earlier rounds established that arithmetic over two diffs cannot
  * see a branch that did not conflict.
  *
@@ -43,21 +45,22 @@ use PHPUnit\Framework\Attributes\Test;
  * written out so the arithmetic is checkable from the file rather than trusted:
  *
  *     LynomiaChat super-admin group   15
- *     platform/* operator screens     29   (the file said "three", then 9, then 11/12/14/17/23)
+ *     platform/* operator screens     34   (the file said "three", then 9, then 11/12/14/17/23/29)
  *     plan-coupon                      7
  *     plan.order.refund, plan.disable,
  *       order.approve, order.reject    4
  *     zid/{storeId}/*                  2
  *                                     --
- *                                     57
+ *                                     62
  *
  * The figure grew with the Lynomia group and with the `platform/*` screens that `GAP-192`,
  * `GAP-195`, `GAP-107`, `GAP-232` (Store 360's two), `IAM-003` (three `platform/approvals`),
  * `KYC-002` (three `platform/verification`), `OPS-001`/`OPS-003` (`platform/operations` plus five
  * `platform/incidents`) and `CTRL-001`/`002`/`003` (four `platform/feature-control` plus two
- * `platform/maintenance`) added. Nothing behaved wrongly at 14; a reader's threat model was
+ * `platform/maintenance`) and `SUPPORT-005`/`SUPPORT-004` (the operator's five
+ * `platform/support-access` desk routes) added. Nothing behaved wrongly at 14; a reader's threat model was
  * understated by 43 routes, which is why
- * `test_premise_the_measured_blast_radius_is_still_57`
+ * `test_premise_the_measured_blast_radius_is_still_62`
  * asserts the partition instead of leaving the number in prose where it went stale once already.
  *
  * AND THE RATCHET DID ITS JOB AGAIN: the `CTRL` change did not have to remember this file. It
@@ -123,10 +126,13 @@ class PlatformOperatorOnlyPrincipalTest extends SecurityTestCase
         'super-admin/lynomia' => 15,
         // 9, then +2 Store 360 (`ADM-002`), +3 `platform/approvals` (`IAM-003`),
         // +3 `platform/verification` (`KYC-002`), +6 operations/incidents (`OPS-001`/`OPS-003`),
-        // +6 feature-control x4 and maintenance x2 (`CTRL-001`/`002`/`003`)
-        // -- five branches off one base of 9, so the merged value is the union of all five.
+        // +6 feature-control x4 and maintenance x2 (`CTRL-001`/`002`/`003`),
+        // +5 the operator support-access desk (`SUPPORT-005`/`SUPPORT-004`: index, request,
+        //    approve, decline, end)
+        // -- five branches off one base of 9, plus one later slice; the merged value is the
+        // union of all of them.
         // MEASURED each time, never computed: the integrator's arithmetic was wrong twice.
-        'platform/' => 29,
+        'platform/' => 34,
         'plan-coupon' => 7,
         'plan/order actions' => 4,
         'zid/' => 2,
@@ -171,7 +177,7 @@ class PlatformOperatorOnlyPrincipalTest extends SecurityTestCase
     /**
      * THE FIGURE THIS FILE AND THE MIDDLEWARE BOTH GOT WRONG, now asserted instead of stated.
      *
-     * Both said 14, then 37, then 39/40/43 on four separate branches. IT IS 57, measured by
+     * Both said 14, then 37, then 39/40/43 on four separate branches, then 57. IT IS 62, measured by
      * running this test against the booted route table -- and this sentence said "It is 39" while
      * the assertion below said 51, which is the drift a figure in prose always has and the reason
      * the number is in the method's NAME as well. A count living only in prose is exactly what
@@ -190,7 +196,7 @@ class PlatformOperatorOnlyPrincipalTest extends SecurityTestCase
      * the platform's operational history and is recorded in the middleware's own docblock.
      */
     #[Test]
-    public function test_premise_the_measured_blast_radius_is_still_57(): void
+    public function test_premise_the_measured_blast_radius_is_still_62(): void
     {
         $measured = $this->measuredGroups();
 
@@ -206,9 +212,9 @@ class PlatformOperatorOnlyPrincipalTest extends SecurityTestCase
         );
 
         $this->assertSame(
-            57,
+            62,
             array_sum($measured),
-            'the group counts no longer sum to the 57 this file documents.'
+            'the group counts no longer sum to the 62 this file documents.'
         );
     }
 

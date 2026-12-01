@@ -96,7 +96,7 @@ class PlatformOperatorOnly
          * (`app/Policies/UserPolicy.php:239`) -- and `customers` HAS a `type` column, with
          * `'type'` in `Customer::$fillable` (`app/Models/Customer.php:35`). So a `Customer` row
          * whose `type` read `super admin` passed this middleware, which is the ONLY check on
-         * 57 routes. THIS SAID "14 ... AND THE THREE `platform/*` SCREENS" UNTIL 2026-11-26, when
+         * 62 routes. THIS SAID "14 ... AND THE THREE `platform/*` SCREENS" UNTIL 2026-11-26, when
          * it was measured at 37. FIVE WORKSTREAMS THEN ADDED TO THIS GATE INDEPENDENTLY, FROM
          * THAT SAME BASE, AND EACH CORRECTLY UPDATED THIS TABLE TO ITS OWN TOTAL: `ADM-002` added
          * Store 360's `platform/stores` and `platform/stores/{store}` and wrote 39; `IAM-003`
@@ -112,7 +112,7 @@ class PlatformOperatorOnly
          * conflicting. The ratchet measured 45 and refused it. The number is written out as a partition
          * because a count living only in prose is exactly what went stale here -- measured from
          * the booted route table, and asserted in both directions by
-         * `PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_57`,
+         * `PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_62`,
          * so the next route that joins the
          * gate reddens a test instead of quietly making this comment wrong again:
          *
@@ -120,12 +120,12 @@ class PlatformOperatorOnly
          *     platform/* operator screens (NOT three: analytics x2, documentation
          *       x2, resources, revenue, site-content x3, stores x2,
          *       approvals x3, verification x3, operations, incidents x5,
-         *       feature-control x4, maintenance x2)                              29
+         *       feature-control x4, maintenance x2, support-access x5)           34
          *     plan-coupon                                                         7
          *     plan.order.refund, plan.disable, order.approve, order.reject        4
          *     zid/{storeId}/*                                                     2
          *                                                                       ---
-         *                                                                        57
+         *                                                                        62
          *
          * AND THE SIX `OPS-001`/`OPS-003` ROUTES CHANGED WHAT A BYPASS WOULD COST, which is worth
          * saying exactly where the blast radius is counted. Restored on 2026-11-27 from
@@ -151,6 +151,20 @@ class PlatformOperatorOnly
          * first on this gate that change platform configuration rather than read it", which was
          * true from its base of 37 and is not after OPS-003 landed first; the distinction that
          * survives is CONFIGURATION against HISTORY, not first against later.
+         *
+         * AND `SUPPORT-005`/`SUPPORT-004`'S FIVE SUPPORT-ACCESS DESK ROUTES ARE A THIRD CATEGORY,
+         * which is why this paragraph stands beside the two above rather than replacing either.
+         * `platform/support-access` is where an operator ASKS to reach a merchant's data, and where
+         * another operator approves or refuses an emergency request that does not ask the merchant
+         * at all. Three of the five WRITE, and what they write is an AUTHORISATION rather than a
+         * configuration or a history entry: a non-`User` principal getting through would not have
+         * read a number or flipped a switch -- it would have supplied one of the N approvals that
+         * stand in for the merchant's consent. `PlatformSupportAccessController` repeats the test in
+         * all five actions and
+         * `SupportAccessOperatorDeskTest::test_every_action_refuses_a_non_operator_with_the_route_gate_removed`
+         * drives each of them directly, against a merchant AND against a `Customer` typed
+         * `super admin`, asserting EXACTLY 403 and that neither the approval table nor the grant's
+         * own columns moved.
          *
          * `PlatformFeatureControlController` and `PlatformMaintenanceController` each repeat the
          * test in every action (`refuseAnyoneButTheOperator()`, copied character-for-character

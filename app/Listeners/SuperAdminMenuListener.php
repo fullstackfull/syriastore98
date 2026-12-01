@@ -352,6 +352,48 @@ class SuperAdminMenuListener
             'permission' => ''
         ]);
 
+        /*
+         * `SUPPORT-005` / `SUPPORT-004` — THE OPERATOR'S SUPPORT-ACCESS DESK, AND THIS ENTRY IS
+         * NOT OPTIONAL TRIMMING.
+         *
+         * `GET platform/support-access` is a parameterless one-segment `platform/*` screen behind
+         * `PlatformOperatorOnly`, so it joins `OperatorPlatformNavigationTest`'s COMPUTED census by
+         * itself and reddens it until it is named here. That mechanism is the whole point of the
+         * census — it has already caught four screens from four different workstreams shipping
+         * reachable only by typing the uri — and `ADM-001`'s reading is the reason: a built screen
+         * nobody can find is not delivered.
+         *
+         * `ORDER 130, NOT 7.` The `platform-command` orders on this branch run 1..6 then 110 and
+         * 120, and `NAV-004` renumbered the first six to 10..100 on another. 130 is free in both,
+         * so this entry composes with that change as a union rather than colliding with it, which
+         * is the lesson the 110/120 pair above records.
+         *
+         * NO PERMISSION NAME, like every other entry in this group, and that is the correct gate
+         * rather than a shortcut: `Menu::permits()` would consult `isAbleTo()`, which REFUSES the
+         * platform operator for a name they have not been granted, so a permission here could HIDE
+         * a screen the operator may certainly open. `getMenu()` fires `SuperAdminMenuEvent` only
+         * for the operator, so the event itself is the gate —
+         * `OperatorPlatformNavigationTest::test_the_platform_entries_carry_no_permission_name` and
+         * `::test_no_platform_screen_leaks_into_a_merchant_navigation` assert both halves of that.
+         *
+         * `key` AND NOT `shield` OR `alert-triangle`: the subject, not a state. A shield reads as
+         * "you are protected" and a warning triangle as "something is wrong right now"; neither is
+         * true of a queue that is usually empty. The label carries the meaning, for the reason
+         * `NAV-004` gives about the incident log's glyph.
+         */
+        $menu->add([
+            'title' => __('Support access'),
+            'icon' => 'key',
+            'name' => 'platform-support-access',
+            'parent' => 'platform-command',
+            'order' => 130,
+            'ignore_if' => [],
+            'depend_on' => [],
+            'route' => 'platform.support_access.index',
+            'module' => $module,
+            'permission' => ''
+        ]);
+
         $menu->add([
             'title' => __('Users'),
             'icon' => 'user',

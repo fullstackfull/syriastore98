@@ -1578,6 +1578,79 @@ Route::get(
         ->name('platform.approvals.reject');
 
     /*
+     * `SUPPORT-005` / `SUPPORT-004` — THE OPERATOR'S SUPPORT-ACCESS DESK: ASK, APPROVE, DECLINE, END.
+     *
+     * THE ONE PIECE BOTH REQUIREMENT ROWS NAME AS OUTSTANDING ENGINEERING. `SUPPORT-005`'s next
+     * action: *"Still to build: the operator approval screen -- `SupportAccessGrants::decide()` is
+     * callable and nothing calls it from a surface."* So the N-approver rule that makes
+     * «موافقات أعلى» mean more than one person was enforced in code and reachable only from a
+     * test. `SUPPORT-004`'s gap (b) names the request half, whose absence is also why
+     * `SupportAccessConsentController` ships with no merchant "request access" control.
+     *
+     * DECLARED HERE, BESIDE `platform/approvals`, `platform/stores` AND `platform/revenue`, and
+     * taking the same gate for the same reason: `PlatformOperatorOnly` and NOT a permission name. A
+     * merchant creates their own roles through the product, so a permission is substantially
+     * self-assignable, while the subject here is reaching into a merchant's data. `isAbleTo()`
+     * alone would also refuse the platform operator outright — there is no super-admin bypass in
+     * this codebase — so a permission gate would be wrong in both directions at once. The emergency
+     * APPROVER may additionally be required to hold one (`support_access.emergency.approver_permission`,
+     * an owner question, shipped `null`); that is asked inside
+     * `SupportAccessGate::approverIsEligible()`, where the operator limb comes first.
+     *
+     * Inside the same `auth` group as its neighbours, so an anonymous caller is redirected to sign
+     * in by `auth` — which runs first — rather than told 403 by the operator check; and 403 and
+     * never 401 for a signed-in non-operator, because repo B maps any 401 to a forced logout.
+     *
+     * THE HANDLERS CHECK AGAIN. `PlatformSupportAccessController::refuseAnyoneButTheOperator()`
+     * repeats the test in all five actions, for `GAP-307`'s measured reason: a handler-level check
+     * behind an `abort()`ing middleware is invisible to an HTTP test, so without the handler's own
+     * clause every HTTP refusal case in this feature would be green against a handler that checked
+     * nothing. `SupportAccessOperatorDeskTest::test_every_action_refuses_a_non_operator_with_the_route_gate_removed`
+     * calls all five directly.
+     *
+     * NO ROUTE-MODEL BINDING ON `{grant}`, for the reason `platform/approvals/{approval}` gives
+     * above AND one of its own: `SubstituteBindings` is `web`-group middleware and runs BEFORE this
+     * route's `PlatformOperatorOnly`, so a bound model that did not exist would answer 404 ahead of
+     * the gate; and `SupportAccessGrant` carries no `StoreScope` (the usual reader is the operator,
+     * for whom a scope would be wrong), so a binding would resolve every tenant's grants and make
+     * the authorization a separate statement somebody could forget.
+     *
+     * `platform/support-access/request` IS A LITERAL SEGMENT AND SITS ABOVE THE `{grant}` ROUTES ON
+     * PURPOSE. Laravel matches in declaration order, and the writers below are all POST
+     * `platform/support-access/{grant}/<verb>` — two segments after the prefix — so there is no
+     * collision today. Declaring it first keeps it that way if a one-segment `{grant}` POST is ever
+     * added.
+     *
+     * THESE FIVE ROUTES TAKE THE GATE'S MEASURED BLAST RADIUS FROM 57 TO 62, all five inside the
+     * existing `platform/` bucket (29 → 34). `PlatformOperatorOnlyPrincipalTest::GROUP_SIZES` and
+     * the partition table in `PlatformOperatorOnly`'s own docblock are updated in the same change —
+     * that test fails in both directions precisely so this cannot be forgotten. And `GET
+     * platform/support-access` is a parameterless one-segment `platform/*` screen, so it joins
+     * `OperatorPlatformNavigationTest`'s computed census BY ITSELF and reddens it until there is a
+     * navigation entry: that is how `ADM-001`'s "a built screen nobody can find is not delivered"
+     * is enforced, and the entry is in `SuperAdminMenuListener` in this same change.
+     */
+    Route::get('platform/support-access', [\App\Http\Controllers\PlatformSupportAccessController::class, 'index'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.support_access.index');
+
+    Route::post('platform/support-access/request', [\App\Http\Controllers\PlatformSupportAccessController::class, 'store'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.support_access.request');
+
+    Route::post('platform/support-access/{grant}/approve', [\App\Http\Controllers\PlatformSupportAccessController::class, 'approve'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.support_access.approve');
+
+    Route::post('platform/support-access/{grant}/decline', [\App\Http\Controllers\PlatformSupportAccessController::class, 'decline'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.support_access.decline');
+
+    Route::post('platform/support-access/{grant}/end', [\App\Http\Controllers\PlatformSupportAccessController::class, 'end'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.support_access.end');
+
+    /*
      * GAP-104 / P03-C-05 — THE OFFICIAL WEBSITE'S CONTENT EDITOR, for the platform operator only.
      *
      * The public site is `platform/...`, registered in the unauthenticated group near the top of
