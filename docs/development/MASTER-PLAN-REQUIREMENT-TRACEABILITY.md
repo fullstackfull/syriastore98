@@ -1891,12 +1891,12 @@ it cannot drift silently the way a prose figure does.
 - **Source:** `docs/development/phase-2/PHASE-02-MASTER-EXECUTION-PROMPT.md §5 Workstream D (audit: MISSING on 2026-10-25; same gap as I2)`
 - **Owner decisions:** None found.
 - **Expected behaviour:** Help attached to the field it is about via aria-describedby, in both languages, on the merchant's forms.
-- **Actual behaviour:** Measured here: resources/views/components/ss/field-help.blade.php is used by exactly three forms — product/create.blade.php, product/edit.blade.php and customer/create.blade.php. The ledger row P2-06-10 says so itself: 'DONE on the product editor; the other screens remain.'
+- **Actual behaviour:** Measured here: resources/views/components/ss/field-help.blade.php is used by exactly three forms — product/create.blade.php, product/edit.blade.php and customer/create.blade.php. The ledger row P2-06-10 says so itself: 'DONE on the product editor; the other screens remain.' **RE-MEASURED 2026-12-01 AND THE FIGURE WAS WRONG BY 18: `x-ss.field-help` is used by 21 VIEWS, not three, and `x-ss.choice-group` by 9, not 'only the product screens'.** This row's own figure was taken on 2026-10-25 and nothing re-measured it. `tests/Unit/Ui/MerchantGuidanceCoverageTest` now ratchets both floors upward and re-measures the "has none" list **in both directions**, so a screen regaining this row's claim does so by **regression** and says so.
 - **Implementation:** resources/views/components/ss/field-help.blade.php; product/{create,edit}, customer/create
 - **Evidence:** tests/Feature/Merchant/ContextualFieldHelpTest.php
-- **Gap:** Every other merchant form (orders, categories, attributes, staff, settings, shipping, taxes, coupons) has no contextual field help. No owner decision defers this.
+- **Gap:** Every other merchant form (orders, categories, attributes, staff, settings, shipping, taxes, coupons) has no contextual field help. No owner decision defers this. **FIVE OF THE EIGHT NAMED DIRECTORIES ARE WRONG, measured 2026-12-01:** orders (4 views), settings (6), shipping (4), staff/users (2) and taxes (`tax_opt_setting`) all carry field help. **The real residual is four — categories, coupons, attributes, attribute_option** — and a brief built from the eight would have sent a lane to add help to screens that have it.
 - **Responsible:** Phase 2.5 or a later merchant-experience slice
-- **Next action:** Either extend field-help to the remaining merchant forms or obtain an explicit owner decision scoping it to the product and customer forms.
+- **Next action:** Either extend field-help to the remaining merchant forms or obtain an explicit owner decision scoping it to the product and customer forms. **AND THE OWNER HALF IS ALREADY TRACKED ELSEWHERE — do not raise it again.** This bullet's *"or obtain an explicit owner decision scoping it"* is the same question `SUPPORT-002`'s `Next action` already asks: *"how many merchant screens must carry contextual help — and nothing else."* So four Phase 02 rows have been waiting on a question a Phase 06 row asks, and the answer belongs in one place. Engineering has done what it can without it: a coverage **floor** is ratchetable, a coverage **target** is not, and no target was set.
 
 ### `P02-E1` — E — Order Management Experience
 
@@ -2417,12 +2417,12 @@ it cannot drift silently the way a prose figure does.
 - **Source:** `docs/development/phase-2/PHASE-02-MASTER-EXECUTION-PROMPT.md §5 Workstream I (audit: MISSING on 2026-10-25; same gap as D9)`
 - **Owner decisions:** None found.
 - **Expected behaviour:** Help attached to the field via aria-describedby, in both languages, across the merchant's forms.
-- **Actual behaviour:** Same measurement as P02-D9: three forms only (product create, product edit, customer create).
+- **Actual behaviour:** Same measurement as P02-D9: three forms only (product create, product edit, customer create). **RE-MEASURED 2026-12-01 AND THE FIGURE WAS WRONG BY 18: `x-ss.field-help` is used by 21 VIEWS, not three, and `x-ss.choice-group` by 9, not 'only the product screens'.** This row's own figure was taken on 2026-10-25 and nothing re-measured it. `tests/Unit/Ui/MerchantGuidanceCoverageTest` now ratchets both floors upward and re-measures the "has none" list **in both directions**, so a screen regaining this row's claim does so by **regression** and says so.
 - **Implementation:** resources/views/components/ss/field-help.blade.php
 - **Evidence:** tests/Feature/Merchant/ContextualFieldHelpTest.php; grep of resources/views for x-ss.field-help (3 consumers)
-- **Gap:** The ledger row P2-06-10 says it: 'DONE on the product editor; the other screens remain.' No owner decision scopes it there.
+- **Gap:** The ledger row P2-06-10 says it: 'DONE on the product editor; the other screens remain.' No owner decision scopes it there. **FIVE OF THE EIGHT NAMED DIRECTORIES ARE WRONG, measured 2026-12-01:** orders (4 views), settings (6), shipping (4), staff/users (2) and taxes (`tax_opt_setting`) all carry field help. **The real residual is four — categories, coupons, attributes, attribute_option** — and a brief built from the eight would have sent a lane to add help to screens that have it.
 - **Responsible:** Phase 2.5 or a later merchant-experience slice
-- **Next action:** Decide explicitly: extend to the remaining merchant forms, or record an owner-approved scope limit.
+- **Next action:** Decide explicitly: extend to the remaining merchant forms, or record an owner-approved scope limit. **AND THE OWNER HALF IS ALREADY TRACKED ELSEWHERE — do not raise it again.** This bullet's *"or obtain an explicit owner decision scoping it"* is the same question `SUPPORT-002`'s `Next action` already asks: *"how many merchant screens must carry contextual help — and nothing else."* So four Phase 02 rows have been waiting on a question a Phase 06 row asks, and the answer belongs in one place. Engineering has done what it can without it: a coverage **floor** is ratchetable, a coverage **target** is not, and no target was set.
 
 ### `P02-I3` — I — Onboarding and Contextual Help
 
@@ -2445,12 +2445,12 @@ it cannot drift silently the way a prose figure does.
 - **Source:** `docs/development/phase-2/PHASE-02-MASTER-EXECUTION-PROMPT.md §5 Workstream I (audit: MISSING on 2026-10-25)`
 - **Owner decisions:** None found.
 - **Expected behaviour:** Short instructions wherever a merchant must choose.
-- **Actual behaviour:** Measured here: resources/views/components/ss/choice-group.blade.php is used only by the product screens (create, edit, attribute_combinations, attribute_combinations_data, attribute_combinations_edit). Ledger P2-06-12 says 'DONE on the product editor's two choice groups; other screens' choice groups remain.'
+- **Actual behaviour:** Measured here: resources/views/components/ss/choice-group.blade.php is used only by the product screens (create, edit, attribute_combinations, attribute_combinations_data, attribute_combinations_edit). Ledger P2-06-12 says 'DONE on the product editor's two choice groups; other screens' choice groups remain.' **RE-MEASURED 2026-12-01 AND THE FIGURE WAS WRONG BY 18: `x-ss.field-help` is used by 21 VIEWS, not three, and `x-ss.choice-group` by 9, not 'only the product screens'.** This row's own figure was taken on 2026-10-25 and nothing re-measured it. `tests/Unit/Ui/MerchantGuidanceCoverageTest` now ratchets both floors upward and re-measures the "has none" list **in both directions**, so a screen regaining this row's claim does so by **regression** and says so.
 - **Implementation:** resources/views/components/ss/choice-group.blade.php
 - **Evidence:** tests/Feature/Merchant/ChoiceGroupGuidanceTest.php; grep of resources/views for x-ss.choice-group
-- **Gap:** Choice groups on orders, settings, shipping, staff and the rest carry no task-oriented instruction.
+- **Gap:** Choice groups on orders, settings, shipping, staff and the rest carry no task-oriented instruction. **MEASURED 2026-12-01: 9 views carry `x-ss.choice-group`, and the residual is NINE NAMED MERCHANT VIEWS, not "orders, settings, shipping, staff and the rest":** `AppSetting/index`, `order/create`, `order/edit`, `product/show`, `setting/brand_setting`, `setting/currency_setting`, `setting/storage_setting`, `setting/tax_opt_setting`, `theme_customize/customize`. **Three of the nine already explain themselves in a comment; six are silent.** The ratchet enumerates them the safe way round — a view with a grouped choice is a residual **by default** unless it is on the component — so an unthought-of grouping syntax is caught.
 - **Responsible:** Phase 2.5 or a later slice
-- **Next action:** Extend or obtain an explicit scope decision; do not let the ledger's DONE-with-a-caveat read as complete.
+- **Next action:** Extend or obtain an explicit scope decision; do not let the ledger's DONE-with-a-caveat read as complete. **AND THE OWNER HALF IS ALREADY TRACKED ELSEWHERE — do not raise it again.** This bullet's *"or obtain an explicit owner decision scoping it"* is the same question `SUPPORT-002`'s `Next action` already asks: *"how many merchant screens must carry contextual help — and nothing else."* So four Phase 02 rows have been waiting on a question a Phase 06 row asks, and the answer belongs in one place. Engineering has done what it can without it: a coverage **floor** is ratchetable, a coverage **target** is not, and no target was set.
 
 ### `P02-I5` — I — Onboarding and Contextual Help
 
@@ -2465,7 +2465,7 @@ it cannot drift silently the way a prose figure does.
 - **Evidence:** tests/Feature/Merchant/ChoiceGroupGuidanceTest.php, ContextualFieldHelpTest.php; tests/Unit/Ui/TransientFeedbackContractTest.php
 - **Gap:** Tied to I2/I4: accessible guidance exists only on the surfaces that have guidance at all.
 - **Responsible:** Phase 2.5 or a later slice
-- **Next action:** Resolve with I2 and I4 as one coverage decision.
+- **Next action:** Resolve with I2 and I4 as one coverage decision. **AND THE OWNER HALF IS ALREADY TRACKED ELSEWHERE — do not raise it again.** This bullet's *"or obtain an explicit owner decision scoping it"* is the same question `SUPPORT-002`'s `Next action` already asks: *"how many merchant screens must carry contextual help — and nothing else."* So four Phase 02 rows have been waiting on a question a Phase 06 row asks, and the answer belongs in one place. Engineering has done what it can without it: a coverage **floor** is ratchetable, a coverage **target** is not, and no target was set.
 
 ### `P02-I6` — I — Onboarding and Contextual Help
 
