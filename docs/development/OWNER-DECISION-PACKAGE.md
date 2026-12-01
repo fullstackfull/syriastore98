@@ -2784,3 +2784,51 @@ and it will be corrected to that whichever way you answer.
 
 **Status: OPEN. Nothing is blocked** — the work exists and is tested; what is missing is the authority behind
 three choices, and an overrule of decision 1 is the only one that would cost rework.
+
+### J76 — a shopper with accounts at two stores: refuse, or resolve? Two in-tree controls now openly disagree
+
+**This is not a bug report. Both behaviours are deliberate, both are defensible, and they are now implemented
+side by side on the same platform — so whichever lane next touches a storefront write will settle a product
+question by accident unless you settle it on purpose.**
+
+**The situation.** The `customers` session cookie is per-host and storefronts are path-prefixed on one host, so
+a shopper signed in at store B is signed in on the `customers` guard while browsing store A. Registration is
+open, so holding accounts at two stores is ordinary, not exotic.
+
+**Shape 1 — COMPARE AND REFUSE.** `ApiController::resolveStoreCustomer()`, and now the web add-to-cart writer
+and four API twins: the principal's `store_id` is compared with the resolved store and a mismatch is refused.
+This closed a real defect — a store-B shopper could persist a `carts` row in store A carrying their own
+`customer_id`, which checkout then carried onto an order in store A.
+**Consequence:** that person **cannot add to store A's basket at all**, ever, while signed in with B's row.
+
+**Shape 2 — RESOLVE.** `ModuleStorefrontInputGuard::shopperComment()` deliberately **resolves the same person's
+row in the slug store by e-mail**, on the stated ground that *"one person legitimately holds a row at A and at
+B"* and that refusing *"denies a journey the platform itself offers"*.
+**Consequence:** the same person is served, under their store-A identity.
+
+**Both are in the tree today, on the same platform, for the same situation.** The second was written with the
+journey in mind; the first was written with the cross-tenant write in mind. Neither author was wrong about
+their own problem.
+
+**What is NOT in question.** The cross-tenant write must not happen — a basket row in store A must never carry
+a store-B `customer_id`. Shape 2 satisfies that too, by resolving to the A row rather than writing the B one.
+So this is **not** a security trade-off; it is a question about what the shopper experiences.
+
+**The options.**
+1. **Refuse everywhere** (what the newest code does): simplest, and the five scoped API siblings already agree
+   with it. Cost: a shopper with two accounts meets a dead add-to-cart button on the store they are not signed
+   in to, with no explanation that would help them.
+2. **Resolve everywhere**, on the `shopperComment()` precedent: the journey works. Cost: an e-mail match
+   becomes an identity bridge between two stores' customer records, which is a privacy-relevant linkage and a
+   bigger change than it looks — it is also adjacent to `J-SLACK`/`P4-F101`'s open question about whether a
+   verified e-mail may adopt an existing account.
+3. **Refuse, but tell the shopper** — a refusal that names the reason and offers the store-A sign-in. More work
+   than either, and the only option that treats the shopper as a person rather than as a predicate.
+
+**Engineering's reading: option 3 if you want the journey, option 1 if you want it closed** — and **not option
+2 without a ruling**, because an e-mail-keyed bridge between tenants is policy, not implementation, and the
+standing rule says engineering does not invent it.
+
+**Status: OPEN. Nothing is blocked** — shape 1 ships and is correct about the defect it closed. What is at risk
+is consistency: the two shapes will keep diverging, and the next person to copy one of them will copy whichever
+file they happened to open.
