@@ -3095,7 +3095,9 @@ document.** The precise residual is **Top Category, Top Brand and `aov`** — an
 **Status: OPEN. Nothing is blocked** — the cards ship and are tenant-scoped; what is missing is whether their
 ranking rule is the one you approved.
 
-### J82 — `GAP-381`: should a marketing email carry its unsubscribe link BEFORE enforcement is switched on?
+### J83 — `GAP-381`: should a marketing email carry its unsubscribe link BEFORE enforcement is switched on?
+
+*(Lodged as `J82` on 2026-12-01 and renumbered the same day: the saas6 lane had already taken `J82` for a different question — whether «مراقبة … التكاملات» obliges a failure record for mail and SMS and for the payment legs after the start. Renumbered by the integrator, who records it as the FIFTH id collision of the day across this file and the gap register and as the expected cost of parallel allocation rather than anybody's mistake.)*
 
 **One sentence answers this. It changes nothing engineering has built — only the condition under which the link
 appears — and nothing is blocked on it.**
