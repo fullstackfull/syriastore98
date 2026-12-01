@@ -59,12 +59,60 @@ That is the argument for the unfiltered run on its own: the 23 surfaces whose re
 overwritten were not merely unrecorded, they were unmeasured against the CURRENT code, and two of
 them were failing.
 
+## A FRAGMENT BEFORE/AFTER, added 2026-12-01 — `before/`
+
+The `P2.5-F-04` row's next action asked whether a before/after inventory of the FRAGMENT surfaces
+was wanted as well. **It is possible, it is here, and the expectation going in was wrong.** The
+guess was that most container selectors would not exist on the 2026-11-02 tree because Phase 2.5
+added them. Measured: **26 of 29 fragment surfaces capture on that tree**, because the containers
+are mostly host and Bootstrap selectors rather than Phase-2.5 additions. Running it was cheaper
+than reasoning about it, and the reasoning was wrong.
+
+| | before (`20c3ad1fc`, 2026-11-02) | after (this branch) |
+|---|---:|---:|
+| surfaces captured | **26** of 29 | **27** of 29 |
+| contrast findings | **84** | **0** |
+| nameless-control findings | **168** | **0** |
+| `latin` findings (fixture product data) | 244 | 34 |
+| premise findings | 12 | 9 |
+
+The before side's contrast findings cluster just under the floor — `4.46:1`, `4.41:1` on the
+finance alert boxes, `4.26:1` on three `.btn-danger` submits, `4.13:1` on the preview panel's
+definition terms — which is the family a reviewer's eye passes and a harness does not.
+
+**THIS IS NOT A CONTROL INVENTORY.** `shoot-fragments.cjs` records findings, not `controlKeys`, so
+there is no before/after count of controls per fragment and none is claimed. What this is: an
+accessibility and contrast before/after over 26 fragment surfaces.
+
+### AND IT IS THE BEST DEMONSTRATION SO FAR THAT `P2.5-B-02` WORKS ON REAL EVIDENCE
+
+The first before run produced all four combinations — 104 captures — and the capture-assertion gate
+**refused 78 of them**, with the reason:
+
+    52  theme-mismatch: claims dark, data-ss-theme read null
+    52  lang-mismatch:  claims ar, the document read en
+    52  dir-mismatch:   claims rtl, the document read ltr
+
+The 2026-11-02 tree has no server-side dark theme and does not derive direction from the user's
+language, so three of its four "combinations" are the same light LTR English render under three
+other filenames. **A matrix whose gate is file existence would have accepted all 104 as
+four-combination proof** — which is exactly the failure `P2.5-B-02` was built for, caught here on
+evidence nobody had suspected.
+
+So `before/` keeps the **26** captures that are what they say they are, and the 78 refusals are
+recorded here and in `before/run.log` rather than in the directory. `measurements.json` is the full
+unfiltered record of all four passes either way.
+
 ## Reproducing
 
 ```bash
 PORT=8931 docs/development/phase-2.5/tools/serve-dev.sh      # leave running
 node docs/development/phase-2.5/tools/shoot-fragments.cjs --base http://127.0.0.1:8931 --out <dir>
 php  docs/development/phase-2.5/tools/verify-capture-assertions.php <dir>
+
+# the BEFORE side, against the read-only 2026-11-02 checkout on its own port
+node docs/development/phase-2.5/tools/shoot-fragments.cjs \
+     --base http://127.0.0.1:8932 --repo /home/user/wt/prem --out before
 ```
 
 The two seeding scripts the 2026-11-10 README names were **not** re-run: the fixture already holds

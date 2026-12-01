@@ -24,16 +24,20 @@ class PixelFieldsController extends Controller
      * predicate anywhere in the application and must not become visible here.
      *
      * THERE IS DELIBERATELY NO PERMISSION CHECK ADDED ALONGSIDE THIS, and that is a judgement
-     * worth stating. `Route::resource('pixel-setting', ...)` at routes/web.php:685 is ungated on
-     * every one of its seven methods.
+     * worth stating. `Route::resource('pixel-setting', PixelFieldsController::class)` in
+     * routes/web.php is ungated on every one of its seven methods: measured from the route table,
+     * the stack is `web | Authenticate | XSS | SetLocate | EmailIsVerified` and carries no
+     * `permission:` entry. (This cited `routes/web.php:685`; the declaration is at 766 today, so
+     * the line was stale by 81 -- cite the DECLARATION, which a grep finds and which cannot
+     * drift.)
      *
      * AN EARLIER VERSION OF THIS COMMENT SAID NO PIXEL PERMISSION EXISTS. THAT WAS FALSE, and the
      * tenant-authz review caught it: `business pixel settings` is seeded at
      * `packages/workdo/Marketing/src/database/seeders/PermissionTableSeeder.php:46`. The decision
      * not to gate on it survives the correction for a better reason than the one I had written:
      *
-     *   1. It is a MODULE permission, and routes/web.php:685 is a first-party resource route, not
-     *      a Marketing surface.
+     *   1. It is a MODULE permission, and the `pixel-setting` resource route is a first-party
+     *      one, not a Marketing surface.
      *   2. `Utility::addNewData()` never grants it -- it is absent from `$companyNewPermission`
      *      (verified by grep over app/Models/Utility.php) -- and the Marketing seeder's own grant
      *      sits inside an `if (!$table)` guard, so on any install where the row already exists the

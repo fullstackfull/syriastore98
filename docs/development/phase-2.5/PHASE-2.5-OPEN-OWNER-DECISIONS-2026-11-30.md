@@ -41,15 +41,109 @@ judgement nobody has made, and it is the whole question.
 **Engineering takes none of these**, because (a) and (c) each read the owner's rule differently and
 that reading is the owner's.
 
+**RE-READ AT HEAD, 2026-12-01, and still exactly true:** `flagType: 'emoji'` is still in
+`order_country_Report.blade.php`'s `svgMap` options and the map element still carries
+`aria-hidden="true"`. The question has not been overtaken by a change; it is still live and still
+the owner's.
+
 ---
 
 ## 2. `P2.5-F-02` / `GAP-078` — does 24 premium-verified of 295 satisfy the premium objective?
 
 **Already in the package: YES — section `E1`.** Raised here only so this list is complete and so
-nobody raises it twice. Nothing new to add except one measurement this workstream took which bears
-on it, and which is in §6 of the sweep report rather than here: the merchant admin's own control
-inventory and contrast state are now measured per surface, so a second premium pass, if the owner
-wants one, can be aimed at named surfaces rather than at a percentage.
+nobody raises it twice. Engineering still takes nothing.
+
+**UPDATED 2026-12-01 — THE DENOMINATOR "295" IS NOT THE ONE THE QUESTION NEEDS, and the measured
+one is smaller and more useful.** The row asks whether **24 of 295 (8.1%)** satisfies the premium
+objective. 295 is the surface INVENTORY, which counts modals, components, parameterised routes,
+module-gated screens and operator screens alongside merchant pages. Measured against the 61
+merchant-admin page surfaces the sweep actually drives and renders:
+
+| | |
+|---|---:|
+| PREMIUM VERIFIED rows in the coverage matrix | 24 |
+| of those, page surfaces among the 61 swept | **8** |
+| the other 16 | 2 modals · 5 components (at pseudo-routes like `/partial/component`) · 4 module-gated lists (`/tag`, `/flash-sale`, `/testimonial`, `/faqs`) · 3 parameterised routes (`/attribute-option/{id?}`, `/coupon/{coupon}`, `/change-store/{id}`) · `/product-question` · `/product.list` · the dashboard KPI region |
+| **so, of the merchant-admin pages that render** | **8 PREMIUM VERIFIED, 53 not** |
+
+Neither 8.1% nor 13% is the answer to the owner's question, which is why **the surfaces are named
+below instead**. Two small data-quality findings fell out of the intersection and are worth a
+line: the matrix's route column holds `/dashboard)` with a stray parenthesis and `/product.list`,
+which is a route NAME rather than a URI.
+
+**THE AIMING LIST.** All 61, ordered by how few controls the screen has — because a thin screen is
+where a composition redesign has the most to change, and "layout, information hierarchy, spacing"
+is what the owner's bar asks for. Exact counts, no percentage, no sample. The `targets under 44px`
+column is the owner's own floor, measured per surface.
+
+| surface | premium verified | page controls (all/visible) | targets under 44px |
+|---|---|---:|---:|
+| `/merchant-announcements` | no | 1/1 | 0 |
+| `/support-access` | no | 1/1 | 0 |
+| `/theme-customize` | no | 1/1 | 0 |
+| `/deliveryboy` | no | 2/2 | 1 |
+| `/finance/unreconciled-captures` | no | 3/3 | 1 |
+| `/recovery-queue` | no | 4/4 | 3 |
+| `/finance-reports` | no | 5/5 | 4 |
+| `/Status-reports` | no | 6/6 | 5 |
+| `/top-all-reports` | no | 6/6 | 5 |
+| `/warehouses/stock` | no | 7/7 | 5 |
+| `/order-country-reports` | no | 8/8 | 7 |
+| `/reports` | no | 8/8 | 7 |
+| `/stores/create` | no | 8/5 | 4 |
+| `/customer-segments` | no | 9/9 | 8 |
+| `/order-reports` | no | 9/9 | 8 |
+| `/order-reports-data` | no | 9/9 | 8 |
+| `/warehouses` | no | 9/9 | 8 |
+| `/customer/create` | no | 11/11 | 9 |
+| `/verification` | no | 11/11 | 10 |
+| `/Brand-order-sale-reports` | no | 12/11 | 10 |
+| `/blog` | no | 12/11 | 10 |
+| `/blog-category` | no | 12/11 | 10 |
+| `/category-order-sale-reports` | no | 12/11 | 10 |
+| `/contacts` | no | 12/11 | 10 |
+| `/menus` | no | 12/11 | 10 |
+| `/pages` | no | 12/11 | 10 |
+| `/product-order-sale-reports` | no | 12/11 | 10 |
+| `/shipping` | no | 12/11 | 10 |
+| `/shipping-zone` | no | 12/11 | 10 |
+| `/support_ticket` | no | 12/11 | 10 |
+| `/deliveryboy-list` | no | 13/12 | 11 |
+| `/analytics` | no | 15/15 | 14 |
+| `/customer-grid` | no | 15/14 | 13 |
+| `/taxes` | no | 17/16 | 15 |
+| `/newsletter` | no | 18/16 | 15 |
+| `/merchant-help` | no | 20/20 | 19 |
+| `/finance/withdrawals` | no | 21/9 | 7 |
+| `/users` | no | 22/10 | 8 |
+| `/coupon` | no | 23/21 | 20 |
+| `/order/create` | no | 27/24 | 21 |
+| `/setting` | no | 28/26 | 10 |
+| `/product-list` | no | 31/20 | 18 |
+| `/customer` | no | 37/35 | 34 |
+| `/app-setting` | no | 38/13 | 7 |
+| `/stock-report` | no | 44/16 | 12 |
+| `/stock-reports` | no | 44/21 | 17 |
+| `/dashboard` | no | 51/40 | 34 |
+| `/product` | no | 65/62 | 61 |
+| `/order-grid` | no | 82/81 | 80 |
+| `/finance` | no | 84/14 | 13 |
+| `/order` | no | 94/91 | 90 |
+| `/order-kanban` | no | 176/175 | 173 |
+| `/product/create` | no | 651/64 | 61 |
+| `/merchant-notifications` | **yes** | 2/1 | 0 |
+| `/profile` | **yes** | 12/11 | 8 |
+| `/product-attributes` | **yes** | 22/21 | 20 |
+| `/product-label` | **yes** | 25/24 | 23 |
+| `/category` | **yes** | 26/25 | 24 |
+| `/product-brand` | **yes** | 28/27 | 26 |
+| `/roles` | **yes** | 30/27 | 26 |
+| `/user-list` | **yes** | 30/29 | 28 |
+
+**What this does and does not settle.** It gives the owner a named, measured list to aim a second
+premium pass at, and it corrects a denominator. It does NOT answer whether 8 of 61 — or 24 of 295 —
+satisfies "Premium Merchant Experience", and nothing here attempts to: that is the judgement `E1`
+carries.
 
 ---
 
@@ -68,7 +162,11 @@ Three records disagree and all three are in the repository:
 
 **What is needed:** the owner's visual acceptance recorded as a dated decision-register entry
 **quoting the owner**, and `PHASE-2.5-OWNER-VISUAL-CORRECTIONS.md §6` amended so the two documents
-agree. Engineering cannot write either, because the thing missing is the owner's own words — and a
+agree.
+
+**RE-CHECKED 2026-12-01:** still nothing. `grep -rn "D-43"` over the Phase 2.5 decision register
+returns nothing, and no verbatim 2026-11-12 owner directive appears in the register or in
+`OWNER-DECISION-PACKAGE.md`. Not overtaken by events; still blocked on the owner's own words. Engineering cannot write either, because the thing missing is the owner's own words — and a
 workstream typing them would defeat the control rather than satisfy it, which is the same shape as
 `E3`'s security attestation.
 
@@ -90,6 +188,25 @@ working baseline checkout of the Phase-02-accepted tree served beside the curren
 `measure-merchant-admin-sweep.cjs` drives either — so this is a decision about what the owner wants
 to see, not about feasibility.
 
+**UPDATED 2026-12-01 — FOUR OF THE THIRTEEN ARE NOW DONE, so the question is smaller and better
+informed.** `evidence/h04-premium-before-after-2026-12-01/`: Brand list, Product label list, Own
+profile and Notifications, before and after, 8 captures each with its sidecar, the capture gate
+PASS, and the measurements beside the pixels — contrast findings **20 in 7 groups → 0**, nameless
+controls **16 → 0**. Two constraints the owner should know before choosing:
+
+1. **One combination, not four.** The 2026-11-02 tree had no server-side dark theme and did not
+   derive direction from the user's language, so `light-en` is the only combination that EXISTS on
+   the before side. No decision can produce a dark or Arabic "before" for it.
+2. **The other nine cannot be page-captured, for four different reasons** — HTTP 500 on the before
+   tree (Product list); four WorkDo module surfaces the dev fixture holds no activation for (FAQ,
+   Tag, Flash sale, Testimonial); two modals; two components. Full per-surface account in the
+   evidence README.
+
+So the remaining decision is three concrete questions rather than one open-ended one: should the
+fixture activate the four module surfaces; are the two modals and two components wanted through
+the modal and fragment harnesses; and is HTTP 500 on the before tree an acceptable answer for
+Product list?
+
 ---
 
 ## 5. `P2.5-A-04` — the merge to both mains has no cited authority
@@ -103,13 +220,17 @@ as engineering prose. **What is needed:** that directive's text, so it can be re
 This is the silent-drift failure the register exists to prevent, and it can only be closed by the
 owner supplying or confirming the words.
 
+**RE-CHECKED 2026-12-01: the register still ends at D-42 and no D-43 exists.** Measured, not
+carried forward — the integrator's standing warning is that a stale row bullet is what makes a
+closed item look open, and the reverse is just as possible.
+
 ---
 
 ## 6. Rows this workstream did not touch, and why
 
 | row | why not |
 |---|---|
-| `P2.5-E-02`, `P2.5-E-03`, `P2.5-E-07` | D-42 follow-up repairs whose remaining limb is a decision, not a measurement. |
+| ~~`P2.5-E-02`, `P2.5-E-03`, `P2.5-E-07`~~ | **THIS LINE WAS WRONG AND THIS WORKSTREAM WROTE IT.** Read on 2026-12-01, all three have a MEASUREMENT as their remaining limb, not a decision — E-03's next action was literally "run the two finance money test classes", E-02's was "find or produce the D-42.2 closure record", and E-07's is "run GAP-167's census over every `getCurrentStore()` caller". Classifying them here without reading their rows is the same stale-bullet failure the integrator reports six times in a day. **E-02 and E-03 are now VERIFIED COMPLETE** by measurement (see the traceability rows and `tests/Unit/Security/D422SettingsWriterAndReportTest.php`, `tests/Unit/Ui/MoneyDisplayOnlyBoundaryTest.php`), and **E-07's census is DONE** — 4 financial write paths in D-42.7's scope, all four fail closed, 9 more money methods outside its mechanism, none unguarded on the fallback, D-42.7's stop condition not triggered (`PHASE-2.5-E-07-FINANCIAL-WRITER-CENSUS.md`). **What is left of E-07 is only the GAP-218 audience half** — whether the operator should be ADMITTED to the abandoned-cart show and send legs with an explicit selection, rather than merely refused without one — and that one genuinely is the owner's, carried in the package through `GAP-218`. |
 | `P2.5-I-02` (`GAP-270`) | Flutter evidence. The Flutter workstream owns it; the package carries it as `J12`. |
 | `J15` / `GAP-300` | the storefront focus ring. A separate workstream owns the storefront, and `GAP-300` is already in the package. |
 | `P2.5-B-01`'s DUPLICATE state, `P2.5-B-03`'s three unmeasured out-of-scope rows | owner-scope questions outside this workstream's lane; recorded here so they are not mistaken for closed. |
@@ -160,3 +281,29 @@ of the `a.ss-link` population and none of the checkboxes. So the options are:
 
 **Nothing was changed for this.** The figures are exact counts, not a percentage and not a sample,
 and they are reported rather than silently fixed or silently dropped.
+
+---
+
+## 9. NEW, 2026-12-01 — two FIXTURE decisions that keep re-reading as product findings
+
+Neither is a product defect and neither is engineering's to take unilaterally, because the dev
+fixture database is shared: `/home/user/wt/prem-before/database/p2dev.sqlite` is a SYMLINK to the
+current tree's, so a permission or activation change moves what EVERY lane's harness run measures.
+
+**(a) The dev merchant does not hold `Show Customer`.** Measured in the fixture: `Show Customer` 0
+rows, `Manage Customer` 1. So `/customer-grid`'s cart link — which is inside
+`@permission('Show Customer')` — renders for nobody in any harness run, and the control inventory
+reports it as a capability LOSS against the 2026-11-02 tree, where the same link was ungated. The
+loss is a permission gate working correctly; the inventory is right to flag it and the explanation
+has to be repeated every time. **Either** grant the fixture merchant `Show Customer`, so the
+inventory stops flagging a gate as a loss, **or** accept that every future inventory carries the
+same footnote.
+
+**(b) Four module surfaces are unreachable for the dev merchant.** FlashSale, Testimonial, Tag and
+FAQ hold no activation, so `/flash-sale`, `/testimonial`, `/tag` and `/faqs` redirect — which is
+why four of `P2.5-H-04`'s thirteen CHANGED surfaces cannot be page-captured. **Either** activate
+the four for the fixture merchant, which makes them capturable and brings four more surfaces into
+every sweep, **or** accept that those four premium surfaces have no pixel before/after.
+
+Both are one command. Both change the baseline every other measurement is taken against, which is
+the only reason they are here rather than done.
