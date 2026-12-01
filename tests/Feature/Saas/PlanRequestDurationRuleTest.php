@@ -373,4 +373,68 @@ final class PlanRequestDurationRuleTest extends SecurityTestCase
             . '`users.requested_plan`, and the merchant can now request nothing at all.'
         );
     }
+
+    /**
+     * `GAP-354`'s SHAPE ONE STEP EARLIER: the id never decrypts at all.
+     *
+     * `userRequest()` opens with `Crypt::decrypt($plan_id)` over a PATH SEGMENT, outside any
+     * try/catch. A segment that is not a valid payload makes that call throw
+     * `DecryptException` — so the door answers HTTP 500 for a typed, truncated, pasted or
+     * half-copied link, before the plan is looked up and before the three-word rule above can
+     * refuse anything.
+     *
+     * CLAUDE.md records the reason this is not merely untidy: `APP_KEY` is in git history and
+     * unrotated, so `Crypt::encrypt()` here is an ENCODING rather than a control and the
+     * ciphertext in this url need not have come from a link. The container's encrypter is
+     * `ObjectFreeEncrypter`, which is what keeps a tampered payload a refusal rather than a
+     * deserialization door — so the exposure is the 500 and the stack trace behind it, not
+     * object injection. This case pins the 500 closed and the two facts that bound it.
+     *
+     * THE REFUSAL IS THE SAME ONE A MISSING ROW GETS, deliberately. A separate message for
+     * "that is not a real id" would tell an unauthenticated prober which of their guesses
+     * decoded, which is a distinction the merchant has no use for and an attacker does.
+     */
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function test_a_plan_id_that_does_not_decrypt_is_refused_rather_than_crashing(): void
+    {
+        [$merchant] = $this->makeTenant();
+
+        foreach (['not-a-ciphertext', '', 'eyJpdiI6IjAwMCJ9'] as $garbage) {
+            $response = $this->actingAs($merchant->fresh())
+                ->get('/request-send/' . $garbage);
+
+            $this->assertNotSame(
+                500,
+                $response->getStatusCode(),
+                sprintf(
+                    'THE PLAN-REQUEST DOOR ANSWERS HTTP 500 FOR A PLAN ID THAT DOES NOT DECRYPT '
+                    . '(%s). `Crypt::decrypt()` runs over a path segment with nothing catching '
+                    . '`DecryptException`, so this is reached before the plan lookup and before '
+                    . 'the duration rule. APP_KEY is in git history, so the ciphertext in this '
+                    . 'url need not have come from a link.',
+                    $garbage === '' ? '(empty)' : $garbage
+                )
+            );
+
+            $this->assertSame(
+                0,
+                PlanRequest::query()->where('user_id', $merchant->id)->count(),
+                'a plan request was recorded for an id that does not even decrypt'
+            );
+        }
+
+        /* AND THE FAILED ATTEMPTS MUST NOT HAVE LOCKED THE MERCHANT OUT -- the same property the
+         * missing-row case drives, for the same reason: `requested_plan != 0` refuses the next
+         * request. */
+        $good = $this->makePlan(['duration' => 'Month']);
+
+        $this->actingAs($merchant->fresh())
+            ->get(route('send.request', Crypt::encrypt($good->id)));
+
+        $this->assertSame(
+            ['Month'],
+            $this->storedDurations($merchant->id),
+            'THE UNDECRYPTABLE ATTEMPTS LOCKED THE MERCHANT OUT of requesting any plan at all.'
+        );
+    }
 }

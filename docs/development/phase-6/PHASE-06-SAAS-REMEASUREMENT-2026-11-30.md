@@ -178,6 +178,41 @@ One adjacent measurement, recorded because it almost produced a false reading: t
 `'bank_transfer'` matches nothing. A test driving the constant would have fallen through to `-` and
 "proved" the fall-through arm twice while never reaching the branch it was named for.
 
+### 3.1 `GAP-354`'s shape ONE STEP EARLIER, closed at this door and OPEN at 53 others
+
+Found on 2026-12-01 while reviewing this lane's own change, and fixed here because this lane owns
+the handler. `PlanRequestController::userRequest()` opened with
+`Crypt::decrypt($plan_id)` over a **path segment**, outside any `try`. A segment that is not a valid
+payload throws `DecryptException`, so the door answered **HTTP 500** — measured on three inputs
+(`not-a-ciphertext`, the empty segment, and a truncated payload) — *before* the plan lookup and
+before `H1`'s three-word rule could refuse anything. That is `GAP-354`'s shape one step earlier than
+the missing-row arm §3 already closed.
+
+Closed: the decrypt is guarded and answers the **same** refusal a missing row gets, deliberately, so
+a prober cannot learn which of their guesses decoded; nothing is written, so `users.requested_plan`
+stays at zero and a failed attempt cannot lock the merchant out of requesting any plan at all.
+`PlanRequestDurationRuleTest::test_a_plan_id_that_does_not_decrypt_is_refused_rather_than_crashing`
+failed first (`Failed asserting that 500 is not identical to 500`), then passed; the mutation set is
+**8 of 8 caught** with **one measured equivalent mutant recorded rather than chased** — swallowing
+the exception into `$planID = null` reaches the same arm and emits the same refusal, so there is
+nothing for a test to distinguish and the early return is kept for clarity, not for behaviour.
+
+**AND THE CENSUS IS THE FINDING.** `Crypt::decrypt` appears at **84 sites across 56 files** in
+`app/Http/Controllers/`, and **79 of the 84 take caller-supplied input** — 47 of them the identical
+`Crypt::decrypt($request->plan_id)` at the head of a plan-payment gateway controller. Only **3 of
+the 56 files name `DecryptException` at all**: `OrderController`, `YookassaController` and, now,
+`PlanRequestController`. So the remaining **53 files answer HTTP 500 for a malformed id**, and
+CLAUDE.md's note applies to every one of them — `APP_KEY` is in git history and unrotated, so the
+ciphertext in those urls is an **encoding, not a control**, and need not have come from a link.
+What keeps a tampered payload a refusal rather than a deserialization door is the container's
+`ObjectFreeEncrypter`, so the exposure is the 500 and the trace behind it, not object injection.
+
+**NOT FIXED HERE, AND ESCALATED** (§8 row 5). Those 53 are the payment callbacks
+`ReactivationFunnelTest` enumerates as 63 of the 71 doors into `User::assignPlan()`; changing how a
+payment callback behaves on a malformed id is a payment-path change, which the standing brief says
+to escalate rather than decide. The figures above are stated so the sweep can be scoped rather than
+rediscovered.
+
 ---
 
 ## 4. `SAAS-003` / `SAAS-006` — the downgrade path on a real MySQL
@@ -421,6 +456,7 @@ components is a separate question for whoever owns it**, and is reported rather 
 | 2 | **`SUPPORT-005`'s «بصلاحيات أعلى».** Does it mean platform-level capabilities an emergency responder holds and ordinary support does not — and if so, which? | An org chart. There is no platform support role or permission to name, and nothing above `full` within a tenant (§7). |
 | 3 | **`SAAS-005`'s two suspension doors.** Should `StoreController::changeStatus` and `UserController::UserUnable` consult `max_stores` before switching a store back on? | A business rule about what a merchant may do with their own storefront. The present behaviour is the safe direction for `SAAS-005` and is pinned (§5). |
 | 4 | **`SAAS-001`'s one judgement call, reversible in a line.** A merchant can no longer *request* a plan whose stored billing period predates `H1`'s vocabulary. The conservative direction — it refuses a request the platform cannot price — and the operator's remedy is `H1`'s own edit form. | A change to who may request what. Named in `PlanRequestDurationRuleTest` so the branch is one line away. |
+| 5 | **The 53 remaining `Crypt::decrypt` doors.** Should the plan-payment gateway controllers refuse a malformed encrypted plan id instead of answering HTTP 500 — and with which response, given a gateway is often the caller? | A payment-path change at 53 files, 47 of them the identical gateway-callback head. Measured and scoped in §3.1; this lane closed only the door it owns. |
 
 Already decided and **not** re-asked here: `J27` (14 days, implemented), `J32` (approved and armed),
 `J48` (mirror `F257`), `H1` (the three duration words), `I17` (never select the subject; floor at

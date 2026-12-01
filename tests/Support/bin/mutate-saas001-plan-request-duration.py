@@ -78,6 +78,33 @@ MUTATIONS = [
         test_file=TEST,
         filter='test_a_spelling_the_revenue_figure_cannot_read_is_refused_however_the_engine_would_match_it',
     ),
+    Mutation(
+        name='the decrypt guard is removed, so an undecryptable id crashes again',
+        path=CONTROLLER,
+        old="""            try {
+                $planID = \\Illuminate\\Support\\Facades\\Crypt::decrypt($plan_id);
+            } catch (\\Illuminate\\Contracts\\Encryption\\DecryptException $e) {
+                return redirect()->back()->with('error', __('That plan is no longer available.'));
+            }""",
+        new="            $planID = \\Illuminate\\Support\\Facades\\Crypt::decrypt($plan_id);",
+        test_file=TEST,
+        filter='test_a_plan_id_that_does_not_decrypt_is_refused_rather_than_crashing',
+    ),
 ]
+
+# ---------------------------------------------------------------------------------------------
+# ONE MUTANT WAS MEASURED, FOUND BEHAVIOURALLY EQUIVALENT, AND IS RECORDED HERE RATHER THAN
+# CHASED. Replacing the guard's early return with a swallow --
+#
+#     } catch (DecryptException $e) { $planID = null; }
+#
+# -- SURVIVED: `Tests: 1 passed (7 assertions)`. That is NOT a hole in the test. `!empty(null)` is
+# false, so control reaches the same `$plan === null` arm and emits the same refusal, with the
+# same untouched `users.requested_plan`; the only difference is one wasted `Plan::find(null)`.
+# The outcomes are identical, so there is nothing for a test to distinguish, and strengthening
+# the case to kill it would mean asserting the SHAPE of the handler instead of its behaviour --
+# which is how a test starts passing for the wrong reason. The early return is kept because it is
+# clearer, not because it is observably different. Measured 2026-12-01.
+# ---------------------------------------------------------------------------------------------
 
 sys.exit(run(MUTATIONS))

@@ -64,7 +64,32 @@ class PlanRequestController extends Controller
     {
         $objUser = auth()->user();
         if ($objUser->requested_plan == 0) {
-            $planID = \Illuminate\Support\Facades\Crypt::decrypt($plan_id);
+            /*
+             * `GAP-354`'s SHAPE ONE STEP EARLIER THAN THE MISSING ROW BELOW. `$plan_id` is a PATH
+             * SEGMENT, and `Crypt::decrypt()` throws `DecryptException` on anything that is not a
+             * valid payload — a truncated, pasted or half-copied link, or a typed one. Uncaught,
+             * that answered HTTP 500 before the plan was looked up and before the duration rule
+             * could refuse anything; measured, with three inputs, in
+             * `PlanRequestDurationRuleTest::test_a_plan_id_that_does_not_decrypt_is_refused_rather_than_crashing`.
+             *
+             * CLAUDE.md records why this is not merely untidy: `APP_KEY` is in git history and
+             * unrotated, so the ciphertext in this url is an ENCODING rather than a control and
+             * need not have come from a link at all. What keeps a tampered payload a refusal
+             * rather than a deserialization door is the container's `ObjectFreeEncrypter`, so the
+             * exposure here was the 500 and the trace behind it.
+             *
+             * THE SAME REFUSAL AS A MISSING ROW, DELIBERATELY. A distinct message for "that is not
+             * a real id" would tell a prober which of their guesses decoded — a distinction the
+             * merchant has no use for. And NOTHING is written: `users.requested_plan` is left at
+             * zero, because a failed attempt that stamped it would lock the merchant out of
+             * requesting any plan at all.
+             */
+            try {
+                $planID = \Illuminate\Support\Facades\Crypt::decrypt($plan_id);
+            } catch (\Illuminate\Contracts\Encryption\DecryptException $e) {
+                return redirect()->back()->with('error', __('That plan is no longer available.'));
+            }
+
             $plan = Plan::find($planID);
 
             if (!empty($planID) && $plan !== null && $this->periodIsBillable($plan)) {
