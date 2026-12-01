@@ -25,8 +25,8 @@ Measured 2026-12-01 against the register's own confirmed sections.
 | disposition | count | what it means |
 |---|---|---|
 | **undisposed** | **14** | named nowhere but the findings register — no test, no matrix row, no gap row |
-| driven by a test | 39 | at least one file under `tests/` names the id |
-| written disposition | 38 | named in the traceability matrix |
+| driven by a test | 40 | at least one file under `tests/` names the id |
+| written disposition | 37 | named in the traceability matrix |
 | registered | 3 | named in the gap register |
 | **total confirmed** | **94** | the register's confirmed sections |
 
@@ -106,7 +106,7 @@ no document accounts for, which is the condition `P04-GOV-01` exists to make vis
 | `P4-F087` | refunds-returns | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F094` | customer-identity | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F098` | customer-identity | test | 2 files: `tests/Feature/Commerce/StorefrontAddressLabelTest.php`, `tests/Support/bin/mutate-p04-address-label-and-instructions.py` |
-| `P4-F101` | customer-identity | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
+| `P4-F101` | customer-identity | test | 1 file: `tests/Support/bin/mutate-social-login-cross-store.py` |
 | `P4-F106` | flutter-contract | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F108` | flutter-contract | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F109` | flutter-contract | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
