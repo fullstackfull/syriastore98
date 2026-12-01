@@ -387,7 +387,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Middleware/LotteryDrawOwnershipGuard.php:260` | lottery draw refused |
 | `app/Http/Middleware/ModuleOrderMutationGuard.php:378` | module order mutation refused |
 | `app/Http/Middleware/ModuleResourceOwnershipGuard.php:701` | module resource mutation refused |
-| `app/Http/Middleware/RefuseCrossStoreCustomerSession.php:207` | refused a storefront sign-in that resolved a customer of another store |
+| `app/Http/Middleware/RefuseCrossStoreCustomerSession.php:221` | refused a storefront sign-in that resolved a customer of another store |
 | `app/Http/Middleware/ThemeDraftAccess.php:56` | Theme draft access refused. |
 | `app/Http/Middleware/ThemeEditorAccess.php:59` | Theme editor access refused. |
 | `app/Models/Cart.php:1532` | flat-rate shipping refused a cart line naming another store |

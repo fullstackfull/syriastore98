@@ -28,6 +28,16 @@ THREE WAYS A MUTATION RUN LIES, all three measured in this repository and all th
     against correct source, and in the opposite direction a mutation would look CAUGHT when the
     test never saw it. The mtime is restored and `view:clear` is run after any Blade mutation.
 
+ 4. AN EXPECTED SURVIVOR AND A REAL ONE WERE FILED IN THE SAME LIST. Some mutations are genuinely
+    equivalent and are kept to RECORD that, with the reasoning beside them. Before 2026-12-01 the
+    harness had no way to say so: those scripts' exit code was permanently 1, and a real survivor
+    sat in the same line as the by-design ones, where nobody would see it arrive. That is the same
+    conflation this file already warns about for unmatched anchors -- and it is how five stale
+    anchors got filed among the survivors of `mutate-social-login-cross-store.py` and went
+    unnoticed. Declare `expected='survives'` and the harness checks the set in BOTH directions:
+    an unexpected survivor fails, and so does a declared survivor that is now CAUGHT, because that
+    means the equivalence argument written beside it no longer holds and should be re-read.
+
 Usage: a caller imports `run()` and passes a list of Mutation tuples. There is deliberately no CLI:
 a mutation list is written for one change and is not a reusable fixture.
 """
@@ -50,6 +60,10 @@ class Mutation:
     test_file: str
     # The METHOD name, not the Pest display name. `test_foo_bar`, never `foo bar`.
     filter: str
+    # 'caught' (the default, and what almost every mutation wants) or 'survives' for a mutation
+    # that is DELIBERATELY equivalent -- see the fourth way a run lies, below. Existing callers
+    # that omit it keep their previous behaviour exactly.
+    expected: str = 'caught'
 
 
 def _is_view(path: str) -> bool:
@@ -59,8 +73,12 @@ def _is_view(path: str) -> bool:
 def run(mutations: list[Mutation], timeout: int = 900) -> int:
     """Apply each mutation, run its test, restore, and report. Returns a process exit code."""
     survivors: list[str] = []
+    wrongly_caught: list[str] = []
 
     for m in mutations:
+        if m.expected not in ('caught', 'survives'):
+            raise ValueError(f'{m.name}: expected must be "caught" or "survives", got {m.expected!r}')
+
         src = open(m.path).read()
         occurrences = src.count(m.old)
 
@@ -99,15 +117,34 @@ def run(mutations: list[Mutation], timeout: int = 900) -> int:
             continue
 
         caught = result.returncode != 0
-        print(f'  {"CAUGHT  " if caught else "SURVIVED"} {m.name}  ->  {summary[0].strip()}')
 
-        if not caught:
-            survivors.append(m.name)
+        if m.expected == 'survives':
+            label = 'WRONGLY-CAUGHT' if caught else 'survives (declared)'
+            if caught:
+                wrongly_caught.append(m.name)
+        else:
+            label = 'CAUGHT  ' if caught else 'SURVIVED'
+            if not caught:
+                survivors.append(m.name)
+
+        print(f'  {label} {m.name}  ->  {summary[0].strip()}')
 
     print()
-    print('ALL CAUGHT' if not survivors else 'SURVIVORS: ' + '; '.join(survivors))
 
-    return 1 if survivors else 0
+    if not survivors and not wrongly_caught:
+        declared = sum(1 for m in mutations if m.expected == 'survives')
+        # Output stays byte-identical for the scripts that declare nothing -- 83 of the 84 callers
+        # at the time this field was added -- so this change cannot alter what they print.
+        print('ALL CAUGHT' if not declared
+              else f'ALL AS DECLARED ({declared} declared survivor(s), every other mutation caught)')
+    else:
+        if survivors:
+            print('SURVIVORS: ' + '; '.join(survivors))
+        if wrongly_caught:
+            print('DECLARED SURVIVORS THAT ARE NOW CAUGHT -- re-read the equivalence argument '
+                  'beside each, do not just flip the flag: ' + '; '.join(wrongly_caught))
+
+    return 1 if (survivors or wrongly_caught) else 0
 
 
 if __name__ == '__main__':

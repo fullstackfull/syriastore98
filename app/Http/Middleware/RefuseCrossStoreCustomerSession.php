@@ -103,8 +103,22 @@ class RefuseCrossStoreCustomerSession
         /*
          * BEFORE: WHICH shopper was on the guard, not WHETHER one was.
          *
-         * `id()` rather than `user()` so a pre-existing session is read and discarded rather than
-         * hydrated as a model.
+         * THE HYDRATION IS WANTED, AND THIS COMMENT ONCE DENIED IT. It used to read "`id()` rather
+         * than `user()` so a pre-existing session is read and discarded rather than hydrated as a
+         * model" -- which is false twice over. `SessionGuard::id()` CALLS `user()`, twice:
+         * `return $this->user() ? $this->user()->getAuthIdentifier() : $this->session->get(...)`.
+         * There is no non-hydrating read here to choose.
+         *
+         * AND THAT MATTERS, WHICH IS WHY IT IS WRITTEN DOWN RATHER THAN DELETED. `user()` is what
+         * resolves the REMEMBER-ME RECALLER (`if (is_null($this->user) && ! is_null($recaller =
+         * $this->recaller()))`), and remember-me is live on the `customers` guard. So a remembered
+         * shopper's id is already in `$before`, the identity comparison below sees no change, and
+         * the control stays inert for them -- correctly.
+         *
+         * If somebody "corrects" this comment by switching to a raw session read, a shopper holding
+         * a store-C recaller who merely loads a store-B page gets `$before = null` and
+         * `$after = <store-C id>` -- a sign-in that never happened -- and this control logs them
+         * out of a session they were entitled to. Read the guard, not the session.
          */
         $before = Auth::guard('customers')->id();
 

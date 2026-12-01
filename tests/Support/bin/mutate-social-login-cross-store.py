@@ -116,6 +116,7 @@ MUTATIONS = [
         }""",
         test_file=TEST,
         filter=GITHUB,
+        expected='survives',
     ),
 
     # ---- THE PRESERVATION ARMS: run the comparison backwards -----------------------------------
@@ -169,6 +170,7 @@ MUTATIONS = [
         new='        if ($before !== null) {',
         test_file=TEST,
         filter=GOOGLE,
+        expected='survives',
     ),
 
     # ---- F2: fail open on an unknown slug ----------------------------------------------------
@@ -241,6 +243,37 @@ MUTATIONS = [
         new='',
         test_file=TEST,
         filter=SLACK,
+    ),
+    # ---- A3: the slug pin must now catch a change to the REAL HELPER -------------------------
+    # Until 2026-12-01 this test compared the control against a copy of the rule written in the
+    # test itself, so a change to `getRouteStoreId()` could not redden anything. This mutant is
+    # the proof of that repair: it edits the HELPER, not the control, and must be caught.
+    Mutation(
+        name='A3-the-project-helper-changes-and-the-control-does-not',
+        path='app/Helper/helper.php',
+        old="            $slug = in_array($segments[0] ?? '', ['{slug}', '{slug?}'], true) ? $route->parameter('slug') : null;",
+        new="            $slug = $route->parameter('slug');",
+        test_file=TEST,
+        filter='test_the_slug_rule_agrees_with_the_project_helper',
+    ),
+
+    # ---- A4: the false-logout direction -------------------------------------------------------
+    # NOTE WHICH MUTATION THIS HAD TO BE. F1's own mutant (identity -> presence) does NOT redden
+    # the browsing case: with `$before` non-null it returns early, which is MORE lenient, not less.
+    # The edit that produces a false logout is dropping the early return altogether -- the shopper
+    # then reaches the slug branch, an unknown slug resolves to no store, and the control logs out
+    # a session that performed no sign-in. Only one of the three URLs in that case is sensitive to
+    # it (the unknown slug); the panel route and the root return at F2's absent-slug branch, which
+    # is exactly why the case drives three different reasons for "no store".
+    Mutation(
+        name='A4-the-identity-clause-is-dropped-and-browsers-are-logged-out',
+        path=GUARD,
+        old="""        if ($after === null || (string) $after === (string) $before) {
+            return $response;
+        }""",
+        new='',
+        test_file=TEST,
+        filter='test_a_shopper_browsing_is_not_logged_out_when_no_sign_in_happened',
     ),
 ]
 

@@ -266,7 +266,7 @@ final class SocialLoginCrossStoreAdoptionTest extends SecurityTestCase
      * host control says something else entirely. So this refuses exactly those two sentences and
      * nothing else, and it cannot be satisfied by any redirect target.
      */
-    private function assertReachedTheLookup($response, Store $store): void
+    private function assertReachedTheLookup($response): void
     {
         $flash = (string) ($response->getSession()?->get('error') ?? '');
 
@@ -295,13 +295,138 @@ final class SocialLoginCrossStoreAdoptionTest extends SecurityTestCase
     }
 
     /**
+     * A SHOPPER WHO DID NOT SIGN IN ON THIS REQUEST IS LEFT ALONE -- THE FALSE-LOGOUT DIRECTION.
+     *
+     * This is the OTHER half of F1 and it had no test at all. The control fires on a CHANGE of
+     * `customers`-guard identity across the request, so a shopper who was already signed in and
+     * merely browses is untouched. Nothing asserted that, because the only case driving the
+     * fail-closed branch drives a SIGN-IN -- so an edit that dropped the identity clause would
+     * reopen the F1 adoption bypass AND start logging legitimate shoppers out, and only the F1
+     * case would have said so, naming the adoption rather than the lockout.
+     *
+     * -------------------------------------------------------------------------------------------
+     *  THE FIRST VERSION OF THIS CASE WAS VACUOUS, AND ITS OWN MUTANT SAID SO.
+     * -------------------------------------------------------------------------------------------
+     *
+     * It drove `/no-such-store-slug/`, `/login` and `/`, and passed -- but
+     * `A4-the-identity-clause-is-dropped-and-browsers-are-logged-out` SURVIVED. Measured: there is
+     * **no bare `{slug}` route**, so the unknown-slug URL was a 404 and group middleware never ran
+     * at all, while `/login` and `/` carry no slug and return at the absent-slug branch before the
+     * comparison. The case asserted a shopper was not logged out by a control that had not
+     * executed. The reason is worth keeping: the premise that counts 81 slug-first routes STRIPS a
+     * leading `api` segment, so those are `api/{slug}/...` API routes -- and the base `web` group,
+     * where this middleware actually runs, has **zero** slug-first GET routes. Storefront slug
+     * routes arrive from the add-on MODULES.
+     *
+     * So this drives a module route, with Socialite stubbed to THROW, which is what makes "no
+     * sign-in happened on this request" deterministic rather than incidental. The two legs are the
+     * two reasons the slug branch is reached with a live session: a slug naming ANOTHER store (the
+     * realistic case -- a store-A shopper opening store B's page) and a slug naming no store at
+     * all (F2's branch).
+     */
+    #[Test]
+    public function test_a_shopper_browsing_is_not_logged_out_when_no_sign_in_happened(): void
+    {
+        $this->loadSocialModule('SignInWithSlack', 'slack.callback');
+
+        [, $storeA] = $this->makeTenant();
+        [, $storeB] = $this->makeTenant();
+        $this->writeProviderSettings($storeB, [
+            'slack_client_id' => 'id',
+            'slack_client_secret' => 'secret',
+            'slack_redirect' => 'https://example.test/cb',
+        ]);
+
+        $shopper = $this->makeCustomer((int) $storeA->id, ['email' => 'browsing@example.test']);
+
+        /* A provider that THROWS: the module's own `catch` runs and nobody is signed in. */
+        $provider = \Mockery::mock(\Laravel\Socialite\Contracts\Provider::class);
+        $provider->shouldReceive('stateless')->andReturnSelf();
+        $provider->shouldReceive('user')->andThrow(new \RuntimeException('no provider in a test'));
+        Socialite::shouldReceive('driver')->with('slack')->andReturn($provider);
+
+        foreach ([
+            "another store's slug" => $storeB->slug,
+            'a slug that names no store' => 'no-such-store-slug-4k2b',
+        ] as $what => $slug) {
+            $this->asAShopper(Customer::withoutGlobalScope(StoreScope::class)->find($shopper));
+
+            $this->assertSame($shopper, (int) auth('customers')->id(),
+                'PREMISE FAILED (' . $what . '): the shopper is not signed in before the request.');
+
+            $response = $this->get('/' . $slug . '/auth/slack/call-back');
+
+            /* PREMISE: the route MATCHED, so the `web` group -- and this control -- actually ran.
+               A 404 here is how the first version of this case proved nothing. */
+            $this->assertNotSame(404, $response->getStatusCode(),
+                'PREMISE FAILED (' . $what . '): no route matched, so group middleware never ran '
+                . 'and this leg cannot see a false logout.');
+            $this->assertNotSame(500, $response->getStatusCode(),
+                'the control crashed the request for ' . $what . '.');
+
+            $this->assertSame(
+                $shopper,
+                (int) (auth('customers')->id() ?? 0),
+                'FALSE LOGOUT on ' . $what . ': the shopper performed no sign-in on this request, '
+                . 'so the control must return at the identity comparison before it reads a slug. '
+                . 'If this fails, that clause has been weakened or dropped -- which also reopens '
+                . 'the F1 adoption bypass, and that case names the adoption, not this lockout.'
+            );
+        }
+    }
+
+    /**
+     * A SHOPPER SESSION WITH THE DEFAULT GUARD LEFT WHERE THE PRODUCT LEAVES IT.
+     *
+     * `actingAs($c, 'customers')` alone makes `customers` the DEFAULT guard for the rest of the
+     * test, which is the hiding trap CLAUDE.md names: `auth()->user()` and `getCurrentStore()`
+     * then answer for the shopper, where in production they read `web` and answer null. Benign in
+     * these cases -- the control names its guard explicitly on every read -- but a test's
+     * principal set should match production's, so the shopper sits BESIDE a `web` default exactly
+     * as a real visitor holding both sessions does.
+     */
+    private function asAShopper(Customer $customer): self
+    {
+        $this->actingAs($customer, 'customers');
+        $this->app['auth']->shouldUse('web');
+
+        return $this;
+    }
+
+    /**
      * THE SLUG RULE IN THE CONTROL AGREES WITH THE PROJECT HELPER, ACROSS THE WHOLE ROUTE TABLE.
      *
      * `RefuseCrossStoreCustomerSession::routeStoreSlug()` duplicates `getRouteStoreId()`'s
      * extraction rule, because the control needs "no slug parameter" and "slug names no store"
      * apart while the helper collapses both into null. A duplicated rule drifts, so this pins it:
-     * for every route in the booted table, the control's answer is non-null exactly when the
-     * helper's own rule would read a slug from it.
+     * for every route in the booted table, the control's answer is non-null exactly when the REAL
+     * HELPER resolves a store from that route.
+     *
+     * -------------------------------------------------------------------------------------------
+     *  IT USED TO COMPARE THE CONTROL AGAINST A THIRD COPY, AND SO GUARDED THE WRONG PAIR.
+     * -------------------------------------------------------------------------------------------
+     *
+     * Until 2026-12-01 this test never called `getRouteStoreId()`. It re-implemented the rule
+     * inline and compared the control to THAT -- so two copies had become three, and the sentence
+     * above ("this pins it") was not what was asserted: had the helper changed, this test would
+     * have stayed green while the control drifted silently. An independent review found it. The
+     * loop now binds the request into the container and calls the real function, which is the only
+     * version of this test that can fail for the reason it claims. (The two implementations were
+     * verified character-for-character identical at the time of the fix, including the `api`
+     * segment strip and the `storeSlug`-before-`slug` order -- so the repair changes no verdict
+     * today; it changes which future change is caught.)
+     *
+     * ONE CAVEAT THIS DOES NOT COVER, STATED RATHER THAN IMPLIED: both premises below are
+     * satisfiable from `routes/api.php`'s `{slug}` block alone, so they establish that the route
+     * table contains enough `{slug}` routes for the comparison to mean something -- NOT that the
+     * `web` group, where this middleware actually runs, has that distribution.
+     *
+     * AND THAT GAP IS NOT HYPOTHETICAL -- IT IS MEASURED, BY THE CASE BELOW. The base `web` group
+     * has **zero** slug-first GET routes; every one of the 81 counted here is `api/{slug}/...`,
+     * which this loop sees only because it strips a leading `api` segment exactly as the helper
+     * does. Storefront slug routes come from the add-on MODULES. That is why
+     * `test_a_shopper_browsing_is_not_logged_out_when_no_sign_in_happened` loads a module instead
+     * of driving a bare slug URL, and why its first version proved nothing.
      *
      * AND IT IS WHY THE RULE IS NOT `$route->parameter('slug')`: measured here, **126 routes carry
      * a `{slug}` parameter and 45 do not have it first** -- add-on, product and page slugs. Under
@@ -317,9 +442,27 @@ final class SocialLoginCrossStoreAdoptionTest extends SecurityTestCase
         $control->setAccessible(true);
         $middleware = new \App\Http\Middleware\RefuseCrossStoreCustomerSession();
 
+        /*
+         * TWO REAL STORES, so the helper's own `Store::where('slug', ...)` can answer non-null.
+         * `getRouteStoreId()` returns an id, not a slug, so "the helper read a slug" is only
+         * observable when the slug it reads names a store that exists. Set through Eloquent and
+         * not `DB::table()`: `Store` is one of the `Cachable` models, and a builder write that
+         * never reaches the model layer would leave the helper's own read serving the pre-write
+         * row -- the stale-read hazard CLAUDE.md records, which would make this pin answer about
+         * a slug no store has.
+         */
+        [, $slugStore] = $this->makeTenant();
+        $slugStore->slug = 'a-slug';
+        $slugStore->save();
+
+        [, $storeSlugStore] = $this->makeTenant();
+        $storeSlugStore->slug = 'a-store-slug';
+        $storeSlugStore->save();
+
         $withSlugParam = 0;
         $slugNotFirst = 0;
         $disagreements = [];
+        $helperAgreedSomewhere = 0;
 
         foreach (\Illuminate\Support\Facades\Route::getRoutes() as $route) {
             $segments = explode('/', ltrim($route->uri(), '/'));
@@ -339,9 +482,6 @@ final class SocialLoginCrossStoreAdoptionTest extends SecurityTestCase
                 }
             }
 
-            /* The helper's own rule: `storeSlug` anywhere, or `slug` as the first segment. */
-            $helperWouldRead = $hasStoreSlugParam
-                || ($hasSlugParam && in_array($segments[0] ?? '', ['{slug}', '{slug?}'], true));
 
             /* The control reads the ROUTE only -- never the request's own path -- so one constant
              * request serves every route here. Building one per route URI instead was a harness
@@ -360,11 +500,25 @@ final class SocialLoginCrossStoreAdoptionTest extends SecurityTestCase
 
             $request->setRouteResolver(fn () => $bound);
 
+            /*
+             * THE REAL HELPER, NOT A RE-IMPLEMENTATION OF ITS RULE. `getRouteStoreId()` reads
+             * `request()` out of the container, so the request has to be bound there the way the
+             * framework binds it. This is the entire point of the fix: comparing the control to a
+             * copy of the rule written here made TWO copies into THREE and pinned the wrong pair --
+             * the helper could change and this test would stay green while the control drifted.
+             */
+            $this->app->instance('request', $request);
+            $helperRead = getRouteStoreId() !== null;
+
             $controlSaw = $control->invoke($middleware, $request) !== null;
 
-            if ($controlSaw !== $helperWouldRead) {
+            if ($helperRead) {
+                $helperAgreedSomewhere++;
+            }
+
+            if ($controlSaw !== $helperRead) {
                 $disagreements[] = $route->uri() . ' (control: ' . var_export($controlSaw, true)
-                    . ', helper rule: ' . var_export($helperWouldRead, true) . ')';
+                    . ', helper: ' . var_export($helperRead, true) . ')';
             }
         }
 
@@ -375,6 +529,11 @@ final class SocialLoginCrossStoreAdoptionTest extends SecurityTestCase
             'PREMISE FAILED: no route has {slug} in a non-first position, so the rule this pins '
             . 'would be equivalent to a raw parameter read and the control could be simplified. '
             . 'Found ' . $slugNotFirst . ' of ' . $withSlugParam . '.');
+
+        $this->assertGreaterThan(50, $helperAgreedSomewhere,
+            'PREMISE FAILED: the real helper resolved a store on almost no route, so "they agree" '
+            . 'would be two implementations both answering null everywhere and this comparison '
+            . 'would pass with the control gutted. Found ' . $helperAgreedSomewhere . '.');
 
         $this->assertSame([], array_slice($disagreements, 0, 10),
             "The control's slug rule has drifted from `getRouteStoreId()`'s. It is a deliberate "
@@ -478,7 +637,7 @@ final class SocialLoginCrossStoreAdoptionTest extends SecurityTestCase
 
         $response = $this->get('/' . $storeB->slug . '/auth/google/call-back');
 
-        $this->assertReachedTheLookup($response, $storeB);
+        $this->assertReachedTheLookup($response);
         $this->assertNotAdopted($foreign, $storeB);
     }
 
@@ -544,7 +703,7 @@ final class SocialLoginCrossStoreAdoptionTest extends SecurityTestCase
 
         $response = $this->get('/' . $storeB->slug . '/auth/google/call-back');
 
-        $this->assertReachedTheLookup($response, $storeB);
+        $this->assertReachedTheLookup($response);
 
         $created = Customer::withoutGlobalScope(StoreScope::class)
             ->where('social_id', 'brand-new-sub')->first();
@@ -592,7 +751,7 @@ final class SocialLoginCrossStoreAdoptionTest extends SecurityTestCase
 
         $response = $this->get('/' . $storeB->slug . '/auth/github/callback');
 
-        $this->assertReachedTheLookup($response, $storeB);
+        $this->assertReachedTheLookup($response);
         $this->assertNotAdopted($foreign, $storeB);
     }
 
@@ -632,7 +791,7 @@ final class SocialLoginCrossStoreAdoptionTest extends SecurityTestCase
 
         $response = $this->get('/' . $storeB->slug . '/auth/slack/call-back');
 
-        $this->assertReachedTheLookup($response, $storeB);
+        $this->assertReachedTheLookup($response);
         $this->assertNotAdopted($foreign, $storeB);
 
         $row = DB::table('customers')->where('id', $foreign)->first();
@@ -666,7 +825,7 @@ final class SocialLoginCrossStoreAdoptionTest extends SecurityTestCase
 
         $response = $this->get('/' . $storeB->slug . '/auth/slack/call-back');
 
-        $this->assertReachedTheLookup($response, $storeB);
+        $this->assertReachedTheLookup($response);
         $this->assertNotNull(auth('customers')->user(),
             'the shopper whose own store row carries this email was refused.');
         $this->assertSame($mine, (int) auth('customers')->user()->id);
@@ -723,7 +882,7 @@ final class SocialLoginCrossStoreAdoptionTest extends SecurityTestCase
 
         $response = $this->get('/' . $storeB->slug . '/auth/slack/call-back');
 
-        $this->assertReachedTheLookup($response, $storeB);
+        $this->assertReachedTheLookup($response);
 
         $principal = auth('customers')->user();
 
@@ -787,7 +946,7 @@ final class SocialLoginCrossStoreAdoptionTest extends SecurityTestCase
            either the victim's row or the store under test. */
         $own = $this->makeCustomer((int) $storeC->id, ['email' => 'attacker@example.test']);
 
-        $this->be(Customer::withoutGlobalScope(StoreScope::class)->find($own), 'customers');
+        $this->asAShopper(Customer::withoutGlobalScope(StoreScope::class)->find($own));
 
         $this->assertSame($own, (int) auth('customers')->id(),
             'PREMISE FAILED: the attacker is not signed in, so this case drives the same path as '
@@ -797,7 +956,7 @@ final class SocialLoginCrossStoreAdoptionTest extends SecurityTestCase
 
         $response = $this->get('/' . $storeB->slug . '/auth/google/call-back');
 
-        $this->assertReachedTheLookup($response, $storeB);
+        $this->assertReachedTheLookup($response);
         $this->assertNotAdopted($foreign, $storeB);
     }
 
@@ -837,6 +996,18 @@ final class SocialLoginCrossStoreAdoptionTest extends SecurityTestCase
 
         $this->assertNotSame(500, $response->getStatusCode(),
             'an unknown slug crashed the request rather than being refused.');
+
+        /*
+         * WITHOUT THIS LINE THIS CASE CAN ASSERT NOTHING AT ALL. Everything below sits inside
+         * `if ($principal !== null)`, and the control's whole job here is to log that principal
+         * OUT -- so once the fix works the block is SKIPPED and the case passes having checked
+         * only "not a 500". It kills its mutant today purely because the path happens to reach
+         * Slack's lookup; a renamed settings key, a Socialite signature change or an earlier
+         * `catch` would turn it into a test that CANNOT fail, silently. The premise is satisfiable
+         * on the refusal arm because this control's own flash says `belongs to a different store`,
+         * which is the positive answer the helper was converted to ask for.
+         */
+        $this->assertReachedTheLookup($response);
 
         $principal = auth('customers')->user();
 
