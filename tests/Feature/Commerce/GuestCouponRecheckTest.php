@@ -104,8 +104,20 @@ use Tests\Feature\Security\SecurityTestCase;
  * Four properties were checked against the `tenant-authz-reviewer` checklist and are recorded
  * because each could have made this change wrong:
  *
- *  1. `$store` is `getStore($slug)` — **route-derived**, not `$request->store_id`, so the coupon
- *     lookup's tenant predicate is a real one.
+ *  1. `$store` IS A REAL TENANT PREDICATE, **BUT NOT FOR THE REASON THIS LINE FIRST GAVE, AND THE
+ *     WRONG REASON WAS THE DANGEROUS HALF** (corrected by the independent review). It said
+ *     *"`getStore($slug)` — route-derived"*. It is not: the line immediately above the assignment
+ *     is `$slug = !empty($requests_data['slug']) ? $requests_data['slug'] : '';`, so the store is
+ *     resolved from **request input**. A later reader checking *"is `$store` server-derived?"*
+ *     would find exactly that and conclude the opposite of the truth.
+ *
+ *     What makes it sound is two things upstream, both of which must be named or the claim is
+ *     unverifiable: `PaymentController::processBillingInfo()` **merges the ROUTE store's own slug
+ *     over the body's** (`'slug' => $store->slug`) before `processPayment()` dispatches, so on the
+ *     reachable path the value in `$requests_data` is the route's; and `basketHasForeignProduct()`
+ *     independently refuses a basket naming another store's product, so a slug that somehow
+ *     survived would still not price a foreign basket. **Two controls, neither of which is
+ *     "`getStore()` reads the route".**
  *  2. `$requests_data['cartlist']` is **server-built**: `prepareFinalRequestData()` puts
  *     `getCartData()`'s own array in it and `Request::merge()` overwrites the key, so a posted
  *     `cartlist[coupon_info][coupon_id]` cannot survive. The `Coupon::find()` two lines on is
@@ -677,6 +689,122 @@ final class GuestCouponRecheckTest extends SecurityTestCase
             'the recorded discount number is no longer the coupon\'s own `discount_amount`, so '
             . 'the GAP-409 fix changed a financial-adjacent record on every APPLIED coupon — which '
             . 'it had no business doing. Its only business was refusing a FOREIGN coupon.');
+    }
+
+    /**
+     * **THE IDENTITY FIELDS ON THE CALLER-SUPPLIED BRANCH — AND THIS IS A MONEY PATH, NOT TIDYING.**
+     *
+     * Raised by the independent review, which pointed out that I had **under-claimed my own
+     * change**: moving `coupon_name`, `coupon_code`, `coupon_discount_type` and
+     * `coupon_discount_number` to the resolved row was described in source as *"for READABILITY,
+     * not for correctness"*. It is not. **`coupon_discount_type` and `coupon_discount_number` are
+     * inputs to the refund arithmetic** — `Order::returnedAmountOf()` and the return writer read
+     * them — so before the change an anonymous visitor could post
+     * `coupon_discount_type=percentage` with any `coupon_discount_number` beside their OWN store's
+     * `coupon_id` and change what a later return subtracts from `final_price`.
+     *
+     * **AND NOTHING FAILED IF THOSE FOUR LINES REVERTED**, which is why this case exists: the
+     * applied-branch case drives the branch where row and request AGREE, and the foreign-coupon
+     * case never reaches the assignments at all. So the half with the refund consequence had no
+     * test. This is it: an own-store `coupon_id` with junk identity fields beside it, and the
+     * stored row must carry the RESOLVED values.
+     */
+    #[Test]
+    public function test_posted_identity_fields_cannot_steer_the_recorded_coupon(): void
+    {
+        [, $store, $product] = $this->tenant();
+        $own = $this->coupon($store, 'F064REAL', null);
+
+        $cookie = $this->basket($store, $product);
+
+        /* No `coupon_code`, so `coupon_info` is the CALLER'S — the branch `GAP-409` is about. */
+        $response = $this->checkout($store, $cookie, $this->billing(
+            'f064-identity-' . $this->uniqueFixtureRef() . '@example.test'
+        ) + ['coupon_info' => [
+            'coupon_id' => $own,
+            'coupon_name' => 'FORGED-NAME',
+            'coupon_code' => 'FORGED-CODE',
+            'coupon_discount_type' => 'percentage',
+            'coupon_discount_number' => 99.00,
+            'coupon_discount_amount' => 0,
+            'coupon_final_amount' => 0,
+        ]]);
+
+        $this->assertNotSame(500, $response->status());
+
+        $orderId = (int) DB::table('orders')->where('store_id', $store->id)
+            ->orderByDesc('id')->value('id');
+        $detail = DB::table('order_coupon_details')->where('order_id', $orderId)->first();
+
+        $this->assertNotNull($detail,
+            'premise: no `order_coupon_details` row was written for an own-store coupon id, so '
+            . 'this case cannot see the fields it is about.');
+
+        $this->assertSame('F064REAL', (string) $detail->coupon_name,
+            "the caller's forged coupon NAME was recorded against this store's order");
+        $this->assertSame('F064REAL', (string) $detail->coupon_code,
+            "the caller's forged coupon CODE was recorded");
+        $this->assertSame('flat', (string) $detail->coupon_discount_type,
+            'the caller set the recorded DISCOUNT TYPE. That is an input to the refund arithmetic '
+            . '(`Order::returnedAmountOf()` and the return writer), so a posted `percentage` '
+            . 'changes what a later return subtracts from `final_price` — a money path, not a '
+            . 'label.');
+        $this->assertEqualsWithDelta(10.0, (float) $detail->coupon_discount_number, 0.005,
+            'the caller set the recorded DISCOUNT NUMBER, the other input to that arithmetic');
+    }
+
+    /**
+     * `GAP-411` — **THE ROUTE IS CLOSED AND THE HARM IS NOT: AN OWN-STORE COUPON IS RECORDED WITH
+     * NO ELIGIBILITY CHECK AT ALL.** Raised by the independent review of the `GAP-409` fix.
+     *
+     * That fix checks OWNERSHIP, not ELIGIBILITY. The guest cap runs only when a `coupon_code` is
+     * posted, so on the no-code branch the resolved coupon is written with **no check of `status`,
+     * `coupon_expiry_date`, `coupon_limit`, `minimum_spend` or the flash-sale rule**. So an
+     * anonymous visitor can still drive **their own store's** coupon to exhausted one COD order at
+     * a time — and, the targeted half, **one single request carrying a named shopper's address in
+     * `billing_info` permanently consumes that shopper's per-user allowance**, because
+     * `PerUsesCouponCount()` matches on the billing e-mail.
+     *
+     * **Those are the same two consequences `GAP-409`'s row attributes to the CROSS-TENANT route.**
+     * A reader comparing that row's "WHAT IT COST" paragraph against the fixed code would conclude
+     * the cost is gone. It is not; only the cross-tenant half is.
+     *
+     * **PINNED, NOT FIXED.** Refusing an ineligible coupon here means running the eligibility rules
+     * on a branch where no discount was granted — i.e. deciding what a `user_coupons` row MEANS
+     * when nothing was discounted, which is `P4-F134`/`P4-F135`'s settled subject on the applied
+     * branch and an unasked question on this one. **INVERT this case when that is decided; do not
+     * delete it**, and do not "fix" it by deleting the write, which would lose the redemption on
+     * the applied branch.
+     */
+    #[Test]
+    public function test_pin_an_own_store_coupon_is_recorded_with_no_eligibility_check(): void
+    {
+        [, $store, $product] = $this->tenant();
+
+        /* EXPIRED and switched OFF — ineligible twice over. */
+        $id = $this->coupon($store, 'F064INELIGIBLE', 1);
+        DB::table('coupons')->where('id', $id)->update([
+            'coupon_expiry_date' => now()->subYear()->toDateString(),
+            'status' => 0,
+        ]);
+
+        $cookie = $this->basket($store, $product);
+
+        $response = $this->checkout($store, $cookie, $this->billing(
+            'f064-inelig-' . $this->uniqueFixtureRef() . '@example.test'
+        ) + ['coupon_info' => ['coupon_id' => $id]]);
+
+        $this->assertNotSame(500, $response->status());
+
+        $this->assertSame(1, (int) DB::table('user_coupons')->where('coupon_id', $id)->count(),
+            'an EXPIRED, DEACTIVATED coupon is no longer recorded as redeemed on the no-code '
+            . 'branch. That is the better behaviour and this case pins the worse one — INVERT it '
+            . 'and record the decision in GAP-411 rather than deleting it. Do not close it by '
+            . 'removing the write: that loses the redemption on the APPLIED branch, which is '
+            . 'P4-F134.');
+
+        /* And the shopper still paid full price, so the harm is the ALLOWANCE and not the money. */
+        $this->assertLastOrderIsFullPrice($store, 'ineligible coupon on the no-code branch');
     }
 
     // ────────────────────────────────────────────────────────────────────────────── controls

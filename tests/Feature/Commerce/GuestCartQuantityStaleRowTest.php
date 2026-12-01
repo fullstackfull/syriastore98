@@ -276,6 +276,18 @@ class GuestCartQuantityStaleRowTest extends SecurityTestCase
             'the message differs between an existing and a non-existent variant id, which is the '
             . 'same oracle in the body rather than the status line'
         );
+
+        /*
+         * AND THE SHARED MESSAGE IS ASSERTED ABSOLUTELY, NOT ONLY AGAINST ITS TWIN — a convention
+         * note from the independent review. Comparing the two responses to EACH OTHER would pass
+         * vacuously if `change-cart` broke entirely and answered the same thing to everything. The
+         * paired control below rescues it, but an assertion that stands on its own is better than
+         * one that depends on its neighbour.
+         */
+        $this->assertSame('Product not found.', (string) $absent->json('data.message'),
+            'the basket-miss answer is no longer "Product not found.", so the two responses above '
+            . 'may be identical for the wrong reason: '
+            . substr((string) $absent->getContent(), 0, 200));
     }
 
     /**
@@ -336,6 +348,12 @@ class GuestCartQuantityStaleRowTest extends SecurityTestCase
             . 'every store and learn which are variant products — the same oracle the variant '
             . 'branch had, over the other table'
         );
+
+        /* Absolute, for the reason given in the variant case above. */
+        $this->assertSame('Product not found.', (string) $absent->json('data.message'),
+            'the basket-miss answer is no longer "Product not found.", so the comparison above '
+            . 'may hold for the wrong reason: '
+            . substr((string) $absent->getContent(), 0, 200));
     }
 
     /**
@@ -401,6 +419,42 @@ class GuestCartQuantityStaleRowTest extends SecurityTestCase
             . 'chosen, and the reason this is not a blanket refusal');
         $this->assertFalse(DB::table('carts')->where('id', $row->id)->exists(),
             'the row survived a remove that reported success');
+    }
+
+    /**
+     * **THE ONE THING THE `GAP-409`-SIBLING MOVE REALLY DID CHANGE ABOUT WHAT IS PERMITTED, AND IT
+     * HAD NO TEST.** Raised by the independent review, which caught the source note DENYING a real
+     * behaviour change.
+     *
+     * Before the variant-choice refusal was deferred, it sat above everything — so a `remove` on a
+     * variant-product line carrying `variant_id = 0` **could never clear that line**: the shopper
+     * was told to choose a variant and had no way to delete the row instead. Now `remove` reaches
+     * the delete, which is the same rule the sibling `P4-F006` guard already applies, for the same
+     * reason: a shopper must be able to clear a line that cannot be priced.
+     *
+     * It is asserted rather than described, because "now it can" was a claim in a comment.
+     */
+    #[Test]
+    public function test_a_guest_can_clear_a_variant_product_line_that_names_no_variant(): void
+    {
+        [, $store] = $this->tenant();
+        $basket = $this->identifier('f006-rmnovar-');
+
+        $product = $this->productIn($store, true);
+        $this->variantFor($product, $store);
+        $row = $this->guestLine($store, $product, $basket, 0);
+
+        $response = $this->changeCart($store, $basket, [
+            'cart_id' => $row->id, 'product_id' => $product->id,
+            'variant_id' => 0, 'quantity_type' => 'remove',
+        ]);
+
+        $this->assertNotSame(500, $response->status());
+        $this->assertSame(1, (int) $response->json('status'),
+            'the line could not be removed: ' . substr((string) $response->getContent(), 0, 250));
+        $this->assertFalse(DB::table('carts')->where('id', $row->id)->exists(),
+            'a variant-product line naming no variant still cannot be cleared, so the shopper is '
+            . 'stuck with it — which is what the deferral was partly for');
     }
 
     // ──────────────────────────────────────────────────────────────────────────────────── controls

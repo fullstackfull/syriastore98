@@ -3421,8 +3421,25 @@ $products_weight_array[] = [
                      * `$coupon->coupon_type ?? 'percentage'`, `SetNumber($coupon->discount_amount
                      * ?? 0)`.
                      *
-                     * **THE FORMATTING IS COPIED FOR READABILITY, NOT FOR CORRECTNESS, AND THAT
-                     * DISTINCTION WAS MEASURED RATHER THAN GUESSED — IN BOTH DIRECTIONS.** The
+                     * **THESE FOUR FIELDS CLOSE A MONEY PATH, AND AN EARLIER VERSION OF THIS NOTE
+                     * CALLED THE CHANGE TIDYING. IT IS NOT** — corrected by the independent
+                     * review, which pointed out that I had UNDER-claimed my own fix.
+                     * `coupon_discount_type` and `coupon_discount_number` are **inputs to the
+                     * REFUND ARITHMETIC**: `Order::returnedAmountOf()` reads the number and
+                     * branches on `$detail->coupon_discount_type == 'percentage'` to compute
+                     * `$returned * number / 100`, and the return writer does the same. So before
+                     * this change an anonymous visitor could post
+                     * `coupon_discount_type=percentage` with any `coupon_discount_number` beside
+                     * their OWN store's `coupon_id` -- no cross-tenant step needed -- and change
+                     * what a later return subtracts from `final_price`. **And nothing failed when
+                     * these four lines were reverted**, because the applied-branch case drives the
+                     * branch where row and request agree and the foreign-coupon case never reaches
+                     * the assignments;
+                     * `GuestCouponRecheckTest::test_posted_identity_fields_cannot_steer_the_recorded_coupon`
+                     * is what closes that, and reverting them now reds three cases.
+                     *
+                     * **THE FORMATTING, SEPARATELY, IS COPIED FOR READABILITY AND NOT FOR
+                     * CORRECTNESS — MEASURED IN BOTH DIRECTIONS.** The
                      * first version of this fix read the RAW columns, and I suspected that changed
                      * the record, because `coupon_info['coupon_discount_number']` is
                      * `SetNumber(...)`. **It does not.**
@@ -3509,7 +3526,12 @@ $products_weight_array[] = [
                    resolves to nothing. */
                 $coupon_data = $requests_data['cartlist']['coupon_info'] ?? null;
                 $coupon_data = (array) (is_object($coupon_data) ? (array) $coupon_data : $coupon_data);
-                $Coupon = !empty($coupon_data['coupon_id']) ? Coupon::find($coupon_data['coupon_id']) : null;
+                /* `GAP-410`. THE MIRROR ARM, AND IT WAS MY OWN BLIND SPOT: the `P4-F064` fix added
+                   the id guard here and NOT the store predicate, so the `GAP-409` hole stayed open
+                   on the `cartlist` branch of the same method. Same shape, same remedy. */
+                $Coupon = !empty($coupon_data['coupon_id'])
+                    ? Coupon::where('id', $coupon_data['coupon_id'])->where('store_id', $store->id)->first()
+                    : null;
                 if ($Coupon) {
                     // coupon stock decrease end
 

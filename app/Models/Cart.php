@@ -990,7 +990,17 @@ class Cart extends Model
                          * MOVE it rather than to equalise the text: deferred to below the basket
                          * lookup, so a real shopper -- who has the row -- still gets told what to
                          * do, and a caller who has no row gets the same answer as for any other id.
-                         * Nothing about what is PERMITTED changes.
+                         *
+                         * **ONE THING ABOUT WHAT IS PERMITTED DOES CHANGE, IN THE RIGHT DIRECTION,
+                         * AND AN EARLIER VERSION OF THIS NOTE DENIED IT** -- corrected by the
+                         * independent review, because an over-claimed safety costs the next reader
+                         * exactly what an over-claimed hazard does. Before the move this `return`
+                         * was above everything, so a `remove` on a variant-product line carrying
+                         * `variant_id = 0` **could never clear that line at all**: the shopper was
+                         * told to choose a variant and had no way to delete the row instead. Now
+                         * `remove` reaches the delete, which is the same rule the sibling
+                         * `P4-F006` guard already applies for the same reason -- a shopper must be
+                         * able to clear a line that cannot be priced.
                          */
                         $ssNeedsVariantChoice = true;
                     }
