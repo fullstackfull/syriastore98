@@ -3094,3 +3094,41 @@ document.** The precise residual is **Top Category, Top Brand and `aov`** — an
 
 **Status: OPEN. Nothing is blocked** — the cards ship and are tenant-scoped; what is missing is whether their
 ranking rule is the one you approved.
+
+### J82 — `GAP-381`: should a marketing email carry its unsubscribe link BEFORE enforcement is switched on?
+
+**One sentence answers this. It changes nothing engineering has built — only the condition under which the link
+appears — and nothing is blocked on it.**
+
+**What was wrong, and is now fixed.** `UnsubscribeTokens::issue()` is the only producer of an unsubscribe token
+and therefore the only way a link can be built, and it had **zero callers**. The page, the storefront route, the
+rate-limited redemption and the consent ledger were all real and tested, and **nothing a recipient could click
+reached any of them** (`GAP-381`). `App\Services\Marketing\StampUnsubscribeLinkOnMail` is now wired to the same
+`MessageSending` seam as the consent gate and stamps a per-recipient link into the body and the `List-Unsubscribe`
+header of every marketing email, driven end to end by `UnsubscribeLinkInMailTest` (14 tests, 49 assertions; 8 of 8 mutants
+caught).
+
+**The condition engineering chose, and why.** The stamper is inert while `MARKETING_CONSENT_ENFORCEMENT` is `off`
+— the shipped default, and production today. The reason is not the enforcement question but a schema one:
+**issuing a token WRITES to `marketing_unsubscribe_tokens`**, and an environment whose gate is `off` is by
+definition one the three D8 migrations have not been applied to. Your own rollout (`PHASE-05-MKT-008-ENFORCEMENT-DESIGN.md`
+§8) applies them at **step 4** and sets `report` at **step 5**, so `mode !== off` is exactly the precondition an
+issue needs, and no second switch was invented to say the same thing.
+
+**Why it is nevertheless your call.** That proxy conflates two things you may want separately. **Carrying an
+unsubscribe link is a courtesy to the recipient; holding a send is enforcement.** `UnsubscribeController`'s own
+rule already says the first is not gated by the second — *"honouring an unsubscribe is not an enforcement
+decision: the withdrawal is recorded whatever the send gate's mode is"* — and by that logic the LINK should not be
+gated by it either. Engineering did not extend that rule from redemption to issuance, because issuance writes and
+redemption does not.
+
+**The two options.**
+1. **Keep it as built** — links appear when enforcement moves to `report`, i.e. your step 5. Simplest; one
+   condition; and a recipient who unsubscribes in `report` mode is recorded but still receives mail until step 6,
+   which is a consequence worth knowing either way.
+2. **Decouple it** — links appear as soon as the consent tables exist (step 4), whatever the enforcement mode.
+   This is a small change (a cached schema check, or a third configuration value) and it means the product honours
+   withdrawal requests a stage earlier, before any send is held.
+
+**Status: OPEN. Nothing is blocked.** Option 1 is what ships; the engineering half of `GAP-381` is closed either
+way, and what remains in both options is your own step 4/5 authorisation, which no engineering change can supply.
