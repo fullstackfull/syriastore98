@@ -321,8 +321,22 @@ $report = function (string $engine, array $measured) use ($fixture): void {
 // ----------------------------------------------------------------------------------------------
 
 $database = 'ss_probe_coupon_' . bin2hex(random_bytes(4));
-$user = getenv('SS_PROBE_USER') ?: 'ssprobe';
-$pass = getenv('SS_PROBE_PASS') ?: 'ssprobe';
+/*
+ * A SOCKET IS NOW ACCEPTED, AND WITHOUT IT THIS SCRIPT COULD NOT MEASURE ANYTHING IN A CONTAINER
+ * THAT HAS A PERFECTLY GOOD SERVER. The docblock above explains why these probes use a TCP
+ * `ssprobe` account rather than root: MariaDB's root authenticates over the unix socket, which
+ * PDO over 127.0.0.1 cannot satisfy. That reasoning is right and the conclusion was wrong -- the
+ * answer is to PASS THE SOCKET, not to require a second account that nothing in this repository
+ * creates. Measured 2026-12-01: with no `ssprobe` user this script printed its PRECONDITION NOT
+ * MET banner on a running 10.11.14-MariaDB; with SS_PROBE_SOCKET it measures.
+ *
+ * `SS_PROBE_SOCKET` (or `DB_SOCKET`) switches to the socket and defaults the account to root with
+ * an empty password, which is what socket authentication means. `SS_PROBE_USER`/`SS_PROBE_PASS`
+ * still override, and with no socket the old TCP `ssprobe` default is untouched.
+ */
+$ssProbeSocket = getenv('SS_PROBE_SOCKET') ?: (getenv('DB_SOCKET') ?: '');
+$user = getenv('SS_PROBE_USER') ?: ($ssProbeSocket !== '' ? 'root' : 'ssprobe');
+$pass = getenv('SS_PROBE_PASS') !== false ? getenv('SS_PROBE_PASS') : ($ssProbeSocket !== '' ? '' : 'ssprobe');
 
 Config::set('cache.default', 'array');
 Config::set('database.connections.probe', [
@@ -330,6 +344,7 @@ Config::set('database.connections.probe', [
     'host' => '127.0.0.1',
     'port' => 3306,
     'database' => null,
+    'unix_socket' => $ssProbeSocket,
     'username' => $user,
     'password' => $pass,
     'charset' => 'utf8mb4',

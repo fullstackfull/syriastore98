@@ -56,6 +56,7 @@ final class CaptureAssertionVerdict
             'no-landmark',
             'no-title',
             'theme-mismatch',
+            'theme-pair-divergence',
             'wrong-route',
         ];
     }
@@ -338,4 +339,121 @@ final class CaptureAssertionVerdict
 
         return $findings;
     }
+    /**
+     * THE PER-SURFACE FLOOR THAT NEEDS NO BASELINE -- `P2.5-B-02`'s remaining gap.
+     * =============================================================================================
+     *
+     * `content-shrank` compares a cell against a SETTLED EARLIER RUN, so it covers captures taken
+     * from now on and leaves two populations unchecked: the 2,558 captures already in the matrix,
+     * which carry no sidecar at all, and the first capture of any new surface. For those, the only
+     * available threshold is `empty-content`'s zero -- and the measured defect this whole rule
+     * family exists for passed that comfortably: `/customer` was photographed with its ajax grid
+     * EMPTY, read `contentInnerTextLen: 288` against the populated 576, and satisfied every check
+     * the comparator made. Route, title, theme, direction and landmark were all correct.
+     *
+     * THE FLOOR IS THE SURFACE'S OWN FOUR CELLS, AND THE PREMISE WAS MEASURED BEFORE THE RULE WAS
+     * WRITTEN -- over the 244 committed sidecars of `merchant-admin-sweep-2026-12-01`:
+     *
+     *     THEME pairs (light vs dark, same locale): 117 of 122 IDENTICAL TO THE CHARACTER
+     *     LOCALE pairs (en vs ar, same theme):        4 of 122 identical
+     *
+     * Theme does not change content length; locale does. So a divergence inside a THEME pair cannot
+     * be a locale effect, and -- both cells coming from the same run on the same tree -- cannot be
+     * a source change either. That confound is precisely what the baseline rule has to triage by
+     * hand, and the docblock above forbids encoding that triage. This rule has no cause to guess:
+     * it reports that two renders which should be the same length are not.
+     *
+     * IT REPRODUCES THE BASELINE RULE'S RACE FINDINGS WITH NO BASELINE. The five divergent theme
+     * pairs in that sweep are exactly the five races `content-shrank` names from baseline
+     * comparison -- `order`, `product`, `stock_reports` short in `dark-en`; `category` and `menus`
+     * in `light-ar`. Five of five.
+     *
+     * WHY THE LOCALE PAIR IS NOT COMPARED, stated because it looks like a free extra check: only 4
+     * of 122 locale pairs are identical and legitimate divergence reaches 73.6% (`stock_reports`,
+     * 160 against 606). Comparing them would refuse nearly every surface in the evidence base,
+     * which is how a gate gets switched off rather than fixed.
+     *
+     * THE THRESHOLD IS BOUNDED FROM BOTH SIDES BY THE SAME READINGS. Legitimate variation: **0**
+     * (117 of 122 identical). Smallest real defect: **78 characters / 52.3%** (`menus light-ar`, 71
+     * against 149). It reuses `content-shrank`'s 5% AND 16 characters, which sits inside that
+     * window with room at both ends and is nearly five times more sensitive than the smallest
+     * defect observed. Both limbs must be exceeded, so a changed digit on a short surface cannot
+     * fire it.
+     *
+     * NOT ASYMMETRIC, UNLIKE `content-shrank`, AND THE REASON IS THE SHAPE OF THE EVIDENCE. There
+     * the baseline is privileged -- it is the settled reading, so only a FALL is a finding and
+     * growth is ordinary work. Here neither cell is privileged: both come from the same run, and
+     * which of the two is wrong is not knowable from the lengths. So the finding names both
+     * readings and says they disagree, leaving the triage to the reader with the information in
+     * front of them. Measured consequence: `category` and `menus` are reported with the LIGHT cell
+     * short, `order`, `product` and `stock_reports` with the DARK cell short, and an asymmetric
+     * rule would have had to choose a direction and missed one group or the other.
+     *
+     * A HALF PAIR IS AN ABSENCE. A surface captured in one theme only has nothing to compare, and
+     * inventing a finding would redden every single-combination fragment -- the same disposition
+     * `content-shrank` takes for an unbaselined cell.
+     *
+     * PURE, like the rest of this class: it takes the lengths, not the files.
+     *
+     * @param  array<string, int>  $lengths  capture file name => `observed.contentInnerTextLen`,
+     *                                       for every cell the caller holds. Names are parsed as
+     *                                       `<surface>__<theme>-<lang>.png`; anything that does not
+     *                                       match that shape is left alone rather than guessed at.
+     * @return string[]  findings, each prefixed with `theme-pair-divergence`
+     */
+    public static function acrossThemePairs(array $lengths): array
+    {
+        $cells = [];
+
+        foreach ($lengths as $capture => $length) {
+            if (! is_int($length)) {
+                continue;
+            }
+
+            if (! preg_match('/^(.+)__(light|dark)-([a-z]{2})\.png$/', (string) $capture, $m)) {
+                continue;
+            }
+
+            $cells[$m[1] . '|' . $m[3]][$m[2]] = ['capture' => (string) $capture, 'len' => $length];
+        }
+
+        ksort($cells);
+        $findings = [];
+
+        foreach ($cells as $key => $pair) {
+            if (! isset($pair['light'], $pair['dark'])) {
+                continue;   // a half pair is an absence, not a pass and not a finding
+            }
+
+            $light = $pair['light']['len'];
+            $dark = $pair['dark']['len'];
+            $high = max($light, $dark);
+            $lost = abs($light - $dark);
+
+            if ($high <= 0 || $lost <= self::SHRINK_ABSOLUTE) {
+                continue;
+            }
+
+            if ($lost / $high <= self::SHRINK_FRACTION) {
+                continue;
+            }
+
+            [$surface, $lang] = explode('|', (string) $key, 2);
+
+            $findings[] = sprintf(
+                'theme-pair-divergence: %s [%s] renders %d characters light and %d dark '
+                . '(%d apart, %.1f%%) -- theme does not change content length, so one of the two '
+                . 'cells is under-populated; re-take both and compare',
+                $surface,
+                $lang,
+                $light,
+                $dark,
+                $lost,
+                $lost / $high * 100
+            );
+        }
+
+        return $findings;
+    }
+
 }

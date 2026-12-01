@@ -80,9 +80,22 @@ if (! str_contains($database, 'f234') && ! str_contains($database, 'verify')) {
 /* The socket is tried before TCP for the reason verify-coupon-code-matching-on-mysql.php records:
    a stock Ubuntu MySQL/MariaDB authenticates root through auth_socket, so TCP is refused with
    "Access denied" even when the credentials are right. */
+/*
+ * AUTO-DISCOVERY IS SKIPPED WHEN THE CALLER NAMED A HOST. Laravel's `MySqlConnector::hasSocket()`
+ * is `isset && ! empty`, and `getDsn()` then ignores `host` and `port` ENTIRELY -- so without this
+ * guard, `F234_MYSQL_HOST=other-server` on a box that happens to have a local socket connected LOCALLY,
+ * created and dropped its database there, and reported a measurement of the local server while the
+ * operator believed they had measured the remote one. Found by an independent review on 2026-12-01
+ * in two sibling scripts and swept across every script that shares the shape. The direction is safe
+ * -- it cannot reach a remote production by accident, only fail to leave the box -- which is why
+ * this is a correctness fix rather than an alarm. An explicit socket still wins; an explicit host
+ * now suppresses the guess; with neither, the guess stands, which is what keeps these runnable with
+ * no environment at all.
+ */
 $socket = getenv('F234_MYSQL_SOCKET');
+$hostWasNamed = getenv('F234_MYSQL_HOST') !== false && getenv('F234_MYSQL_HOST') !== '';
 
-if ($socket === false) {
+if ($socket === false && ! $hostWasNamed) {
     foreach (['/var/run/mysqld/mysqld.sock', '/tmp/mysql.sock', '/var/lib/mysql/mysql.sock'] as $candidate) {
         if (file_exists($candidate)) {
             $socket = $candidate;

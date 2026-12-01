@@ -102,8 +102,21 @@ if (! preg_match('/verify/i', $database)) {
     exit(2);
 }
 
+/*
+ * AUTO-DISCOVERY IS SKIPPED WHEN THE CALLER NAMED A HOST. Laravel's `MySqlConnector::hasSocket()`
+ * is `isset && ! empty`, and `getDsn()` then ignores `host` and `port` ENTIRELY -- so without this
+ * guard, `FRESH_MYSQL_HOST=other-server` on a box that happens to have a local socket connected LOCALLY,
+ * created and dropped its database there, and reported a measurement of the local server while the
+ * operator believed they had measured the remote one. Found by an independent review on 2026-12-01
+ * in two sibling scripts and swept across every script that shares the shape. The direction is safe
+ * -- it cannot reach a remote production by accident, only fail to leave the box -- which is why
+ * this is a correctness fix rather than an alarm. An explicit socket still wins; an explicit host
+ * now suppresses the guess; with neither, the guess stands, which is what keeps these runnable with
+ * no environment at all.
+ */
 $socket = getenv('FRESH_MYSQL_SOCKET');
-if ($socket === false) {
+$hostWasNamed = getenv('FRESH_MYSQL_HOST') !== false && getenv('FRESH_MYSQL_HOST') !== '';
+if ($socket === false && ! $hostWasNamed) {
     foreach (['/run/mysqld/mysqld.sock', '/var/run/mysqld/mysqld.sock', '/tmp/mysql.sock'] as $candidate) {
         if (file_exists($candidate)) { $socket = $candidate; break; }
     }
@@ -411,31 +424,87 @@ try {
 
     echo "\n4. A window the ledger cannot vouch for the whole of\n";
 
-    /* 64.00 collected TODAY, which is inside the span the ledger will still be able to vouch for,
-       and 140.00 collected earlier this month, which is not. An unrowed order YESTERDAY then moves
-       the verified start to today, so the requested month can no longer be answered in full.
+    /* THE SCENARIO: a payment the ledger cannot vouch for, an unrowed order that moves the verified
+       start past it, and a payment after that start. A tile that ignored the clamp would read the
+       sum of both payments; one that dropped the window entirely would read the store's whole
+       collection; one that clamped correctly reads only the later payment.
 
        THE ZERO THIS SCENARIO ORIGINALLY MEASURED WAS CORRECT, and the assertion was wrong. With no
        payment inside the clamped span the honest answer IS 0.00 -- over the NARROWER period, which
        the tile names. D1 Option A forbids printing a zero for a period that was not read, not
-       printing a true zero for one that was. So the scenario now seeds money inside the clamp and
-       checks the figure is that money: a tile that ignored the clamp would read 204.00, one that
-       dropped the window entirely would read 1,203.00, and one that clamped correctly reads 64.00. */
-    $ledgerOrder(2, $today->copy(), 300.00, $today->copy(), 64.00);
-    $preLedgerOrder(2, $today->copy()->subDay(), 10.00);
+       printing a true zero for one that was. So the scenario seeds money inside the clamp and
+       checks the figure is that money.
 
-    $answer = $render('order_reports_chart', ['chart_data' => 'this-month']);
+       -----------------------------------------------------------------------------------------
+       THIS SECTION WAS CALENDAR-DEPENDENT AND WENT RED ON THE FIRST OF A MONTH -- 2026-12-01.
+       -----------------------------------------------------------------------------------------
+       It read `chart_data=this-month` against store 2, whose "earlier this month" payment is
+       seeded at `startOfMonth()+3` and whose unrowed order was placed `$today->subDay()`. On
+       2026-12-01 BOTH anchors left the window: `startOfMonth()+3` is 4 December, in the FUTURE,
+       and "yesterday" is 30 November, in the PREVIOUS month -- so nothing inside the requested
+       month was unrowed, the ledger could vouch for the whole of it, and there was no clamp to
+       observe. The four assertions below then failed against CORRECT product behaviour: the tile
+       answered `This month (December 2026)` / `204.00 USD`, which is the right answer to the
+       question the fixture had accidentally asked.
+       MEASURED: 22 checks / 4 failed on 2026-12-01, against 22 / 0 in the roster run of
+       2026-11-30 -- the same commit, the same server, a different date. A harness whose verdict
+       depends on the day of the month is worse than no harness, because the required run reads as
+       a product regression and the next reader chases a defect that is not there. This is the
+       date-boundary class CLAUDE.md records 18 sites of in `ReportController` itself.
+
+       THE FIX MOVES THE SCENARIO OFF THE CALENDAR, and it cannot be done by shifting the dates:
+       on day 1 there is no elapsed part of the month at all, so no choice of offsets inside
+       `this-month` can seed "before the clamp". It needs an EXPLICIT window, and a store of its
+       own so the other sections' rows cannot drift into it -- store 2's month-anchored 140.00
+       falls inside a trailing-7-day window on days 4 to 10 and outside it on the rest, which is
+       the same bug with a narrower calendar. Store 3 carries only this scenario's three orders,
+       and every date is relative to today, so the arithmetic is identical on every date. */
+    DB::table('stores')->insert([
+        'id' => 3, 'name' => 'Clamp store', 'slug' => 'clamp-store', 'email' => 'clamp@example.test',
+        'theme_id' => 'stylique', 'created_by' => $owner->id,
+        'created_at' => now(), 'updated_at' => now(),
+    ]);
+    DB::table('settings')->insert([
+        'store_id' => 3, 'name' => 'defult_currancy', 'value' => 'USD',
+        'created_by' => $owner->id, 'created_at' => now(), 'updated_at' => now(),
+    ]);
+    $owner->current_store = 3;
+    $owner->save();
+
+    $windowFrom = $today->copy()->subDays(6)->startOfDay();
+    $windowTo = $today->copy()->startOfDay();
+
+    // Before the clamp: 140.00, which the ledger will not be able to vouch for.
+    $ledgerOrder(3, $today->copy()->subDays(5), 500.00, $today->copy()->subDays(5), 140.00);
+    // The unrowed order. `LedgerCoverage` starts the verified period the day AFTER the latest of
+    // these, so the verified start is `today - 3 days`.
+    $preLedgerOrder(3, $today->copy()->subDays(4), 10.00);
+    // Inside the clamp: 64.00.
+    $ledgerOrder(3, $today->copy()->subDays(1), 300.00, $today->copy()->subDays(1), 64.00);
+
+    $requestedRange = $windowFrom->toDateString() . ' to ' . $windowTo->toDateString();
+    $answer = $render('order_reports_chart', ['Date' => $requestedRange]);
     $tile = paymentsTile($answer['html']);
 
     if ($tile === null) {
         check('the clamped case still rendered a tile', false, 'no tile at all');
     } else {
-        $requestedLabel = 'This month (' . Carbon::now()->format('F Y') . ')';
-        $clampedFrom = $today->copy()->locale('en')->translatedFormat('j F Y');
+        /* The requested label for a `Date` range is `chartPeriodLabels()`'s `d M Y – d M Y`; a
+           CLAMPED one is `FinanceLedgerFigures::span()`'s `j F Y to j F Y`. Two different
+           spellings, so "the tile is not labelled with what was asked for" is observable. */
+        $requestedLabel = $windowFrom->copy()->format('d M Y') . ' – ' . $windowTo->copy()->format('d M Y');
+        $clampedFrom = $today->copy()->subDays(3)->locale('en')->translatedFormat('j F Y');
 
+        /*
+         * UNFALSIFIABLE ON ITS OWN, and an independent review said so: a tile that failed to render
+         * a period at all, or rendered any unrelated string, also satisfies `!==`. It is sound only
+         * as a PAIR with the positive clamp check below, which names the exact date the tile must
+         * carry -- so the pair is stated here rather than left for a reader to notice, and the
+         * negative limb now also requires a non-empty label.
+         */
         check(
-            'the tile is NOT labelled with the requested month it cannot cover',
-            $tile['period'] !== $requestedLabel,
+            'the tile is NOT labelled with the requested window it cannot cover (negative limb of a PAIR -- the positive one is next)',
+            $tile['period'] !== '' && $tile['period'] !== $requestedLabel,
             "got '{$tile['period']}'"
         );
         check(

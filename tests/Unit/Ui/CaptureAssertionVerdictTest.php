@@ -455,6 +455,143 @@ class CaptureAssertionVerdictTest extends TestCase
         ));
     }
 
+    // ----------------------------------------------------------------- the theme-pair floor
+
+    /**
+     * `P2.5-B-02`'s GAP: A SURFACE WITH NO BASELINE ENTRY GETS NO UNDER-POPULATION CHECK AT ALL.
+     *
+     * `content-shrank` needs an external baseline from a settled run. That covers captures taken
+     * from now on, and the row says plainly what it does not cover: *"the 2,558 captures already in
+     * the matrix were taken before it and carry no sidecar"*, so the 249-surfaces-verified claim
+     * still rests on file existence for its EXISTING captures. A first capture of a new surface has
+     * nothing to compare against either. Against zero — which is all `empty-content` can do — an
+     * under-populated capture passes: `/customer` was photographed with its ajax grid EMPTY and
+     * read 288 against the populated 576, and **every check the comparator made was satisfied**.
+     *
+     * THE FLOOR THAT NEEDS NO BASELINE IS THE SURFACE'S OWN FOUR CELLS, and the premise was
+     * measured over the 244 committed sidecars of the 2026-12-01 sweep before any of this was
+     * written:
+     *
+     *   THEME pairs (light vs dark, same locale): **117 of 122 identical to the character.**
+     *   LOCALE pairs (en vs ar, same theme):      only **4 of 122** identical.
+     *
+     * So theme does not change content length and locale does. A divergence inside a theme pair
+     * therefore cannot be a locale effect, and — both cells coming from the SAME run on the SAME
+     * tree — cannot be a source change either, which is the confound the baseline rule has to
+     * triage by hand. That makes it the one cross-cell comparison with no cause to guess, and the
+     * comparator's own docblock is explicit that guessing cause is forbidden here.
+     *
+     * AND IT REPRODUCES THE KNOWN RESULT WITHOUT THE BASELINE. The five divergent theme pairs in
+     * that sweep are exactly the five races the `content-shrank` docblock already names from
+     * baseline comparison — `order`, `product` and `stock_reports` short in `dark-en`; `category`
+     * and `menus` in `light-ar`. Five of five, found with no settled run to compare against.
+     */
+    public function test_a_cell_far_below_its_own_theme_pair_is_refused_without_any_baseline(): void
+    {
+        $findings = CaptureAssertionVerdict::acrossThemePairs([
+            'customer__light-en.png' => 576,
+            'customer__dark-en.png' => 288,
+            'customer__light-ar.png' => 611,
+            'customer__dark-ar.png' => 611,
+        ]);
+
+        $this->assertCount(1, $findings, 'exactly one of the two theme pairs diverges');
+        $this->assertStringStartsWith('theme-pair-divergence:', $findings[0]);
+        $this->assertStringContainsString('customer', $findings[0]);
+        $this->assertStringContainsString('288', $findings[0],
+            'the finding must carry both readings, or a reader cannot tell which cell to re-take');
+        $this->assertStringContainsString('576', $findings[0]);
+    }
+
+    /**
+     * THE LOCALE PAIR IS NOT COMPARED, and this is the assertion that keeps the rule usable.
+     *
+     * Measured: only 4 of 122 locale pairs are identical, and legitimate divergences reach 73.6%
+     * (`stock_reports`, 160 against 606). A rule that compared `en` against `ar` would refuse
+     * almost every surface in the evidence base — which is how a gate gets switched off.
+     */
+    public function test_a_locale_difference_is_not_a_finding_however_large(): void
+    {
+        $this->assertSame([], CaptureAssertionVerdict::acrossThemePairs([
+            'stock_reports__light-en.png' => 160,
+            'stock_reports__dark-en.png' => 160,
+            'stock_reports__light-ar.png' => 606,
+            'stock_reports__dark-ar.png' => 606,
+        ]), 'en against ar is a legitimate difference and must never be compared');
+    }
+
+    /**
+     * THE THRESHOLD IS BOUNDED FROM BOTH SIDES BY THE SAME READINGS, not picked.
+     *
+     *   legitimate variation, lower bound: **0** — 117 of 122 theme pairs identical to the char;
+     *   smallest real defect, upper bound: **78 characters / 52.3%** (`menus light-ar`, 71 vs 149).
+     *
+     * The gate reuses `content-shrank`'s 5% AND 16 characters, which sits inside that window with
+     * room at both ends: nearly five times more sensitive than the smallest defect observed, and
+     * above the zero that legitimate variation actually shows. Both limbs must be exceeded, so a
+     * changed digit on a 170-character surface cannot fire it.
+     */
+    public function test_a_small_divergence_inside_the_measured_tolerance_is_not_a_finding(): void
+    {
+        $this->assertSame([], CaptureAssertionVerdict::acrossThemePairs([
+            'tiny__light-en.png' => 170,
+            'tiny__dark-en.png' => 162,
+        ]), '8 characters on a 170-character surface is inside both limbs');
+
+        $this->assertSame([], CaptureAssertionVerdict::acrossThemePairs([
+            'big__light-en.png' => 7000,
+            'big__dark-en.png' => 6900,
+        ]), '100 characters on a 7,000-character board is 1.4% -- under the fraction limb');
+    }
+
+    /**
+     * A HALF PAIR IS AN ABSENCE, NOT A PASS AND NOT A FINDING -- the rule `content-shrank` already
+     * takes for an unbaselined cell. A surface captured in one theme only has nothing to compare,
+     * and inventing a finding would redden every single-combination fragment.
+     */
+    public function test_a_surface_with_only_one_theme_is_not_judged(): void
+    {
+        $this->assertSame([], CaptureAssertionVerdict::acrossThemePairs([
+            'only__light-en.png' => 20,
+        ]));
+    }
+
+    /**
+     * THE POSITIVE CONTROL OVER THE REAL EVIDENCE BASE, so this rule cannot pass by going quiet.
+     *
+     * Every assertion above is built from a hand fixture. This one feeds the rule the five
+     * divergent theme pairs measured in the committed 2026-12-01 sweep and requires all five to be
+     * named -- so a recogniser that stopped parsing capture names, or a threshold edited upwards,
+     * fails here rather than reporting a clean evidence base.
+     */
+    public function test_the_five_measured_races_in_the_committed_sweep_are_all_named(): void
+    {
+        $findings = CaptureAssertionVerdict::acrossThemePairs([
+            'order__light-en.png' => 1331,        'order__dark-en.png' => 537,
+            'product__light-en.png' => 1052,      'product__dark-en.png' => 384,
+            'stock_reports__light-en.png' => 585, 'stock_reports__dark-en.png' => 160,
+            'category__light-ar.png' => 96,       'category__dark-ar.png' => 250,
+            'menus__light-ar.png' => 71,          'menus__dark-ar.png' => 149,
+            // and a settled surface from the same sweep, which must NOT be named
+            'warehouses_stock__light-en.png' => 2357,
+            'warehouses_stock__dark-en.png' => 2357,
+        ]);
+
+        $this->assertCount(5, $findings, 'five divergent pairs, and the settled one is not among them');
+
+        foreach (['order', 'product', 'stock_reports', 'category', 'menus'] as $surface) {
+            $this->assertNotEmpty(
+                array_filter($findings, fn ($f) => str_contains($f, $surface)),
+                "the measured race on `{$surface}` is not reported, so this rule has stopped biting"
+            );
+        }
+
+        $this->assertEmpty(
+            array_filter($findings, fn ($f) => str_contains($f, 'warehouses_stock')),
+            'a surface whose theme pair is identical to the character was reported'
+        );
+    }
+
     public function test_every_rule_the_comparator_applies_is_reachable(): void
     {
         $reasons = CaptureAssertionVerdict::reasons();
@@ -471,6 +608,7 @@ class CaptureAssertionVerdictTest extends TestCase
             'no-landmark',
             'no-title',
             'theme-mismatch',
+            'theme-pair-divergence',
             'wrong-route',
         ], $reasons, 'a reason nothing in this file drives is a rule nobody has shown to bite');
 
@@ -493,6 +631,21 @@ class CaptureAssertionVerdictTest extends TestCase
             }
         }
         $drivenHere[] = 'capture-name-mismatch';
+
+        /*
+         * `theme-pair-divergence` IS DRIVEN THROUGH ITS OWN ENTRY POINT, and it is listed here
+         * rather than exempted. The comparator now has two: `of()` judges one sidecar, and
+         * `acrossThemePairs()` judges a surface's cells against each other -- which is the only way
+         * to check under-population with no baseline, and so cannot be reached from a single
+         * sidecar. Adding it to this census rather than carving it out is the point: a reason that
+         * no test drives is a rule nobody has shown to bite, whichever method emits it.
+         */
+        foreach (CaptureAssertionVerdict::acrossThemePairs([
+            'customer__light-en.png' => 576,
+            'customer__dark-en.png' => 288,
+        ]) as $finding) {
+            $drivenHere[] = strtok($finding, ':');
+        }
 
         $this->assertSame($reasons, array_values(array_unique(array_intersect($reasons, array_unique($drivenHere)))));
     }

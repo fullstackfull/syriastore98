@@ -79,22 +79,68 @@ class MysqlVerificationRosterIsCompleteTest extends TestCase
     private const RUNNER = 'tests/Support/Security/bin/run-mysql-verifications.sh';
     private const BIN = 'tests/Support/Security/bin';
 
+    /**
+     * A WHOLE script name, and the trailing boundary is the entire point.
+     *
+     * THIS MATCHED BY SUBSTRING UNTIL 2026-12-01 AND WOULD THEREFORE ACCEPT A REGISTRATION OF A
+     * SCRIPT THAT DOES NOT EXIST. The pattern was `"?([\w-]+-on-mysql)"?`, anchored on the SUFFIX,
+     * so `run_one verify-sec13-migration-on-mysql-REVERTED` still captured
+     * `verify-sec13-migration-on-mysql` — the real harness read as registered while the runner
+     * invoked a file that is not there. Found by the support lane, whose first revert of this very
+     * test PASSED for exactly that reason: renaming an entry left the harness name inside the new
+     * one. A census that cannot be broken by renaming its subject is not measuring the subject.
+     *
+     * So the token is captured WHOLE — bounded by whitespace, a quote, a backslash continuation or
+     * end of line — and then validated against the names actually on disk. Both halves are needed:
+     * exact matching alone would still credit `run_one verify-typo-on-mysql`, and the disk check
+     * alone would still be fooled by the suffix anchor.
+     */
+    private const NAME_TOKEN = '"?([A-Za-z0-9._-]+?)"?(?=[\s\\"\x27]|$)';
+
     private function root(): string
     {
         return dirname(__DIR__, 3);
     }
 
-    /** The runner's lines with comment-only lines removed — see the class docblock. */
-    private function runnerCodeLines(): array
+    /**
+     * The runner's lines with comment-only lines removed — see the class docblock.
+     *
+     * `$content` lets a test feed the parser a MUTATED copy of the runner without touching disk,
+     * which is how the substring defect below is proved in both directions. A census whose own
+     * recogniser has never been put to a known-bad input is a census nobody has tested.
+     */
+    private function runnerCodeLines(?string $content = null): array
     {
-        $path = $this->root() . '/' . self::RUNNER;
+        if ($content === null) {
+            $path = $this->root() . '/' . self::RUNNER;
 
-        $this->assertFileExists($path, 'the MySQL verification runner is gone');
+            $this->assertFileExists($path, 'the MySQL verification runner is gone');
+
+            $content = (string) file_get_contents($path);
+        }
 
         return array_values(array_filter(
-            explode("\n", (string) file_get_contents($path)),
+            explode("\n", $content),
             static fn ($line) => ! preg_match('/^\s*#/', $line)
         ));
+    }
+
+    /**
+     * EVERY script in `bin/`, not only the `*-on-mysql.php` ones — this is the SAFE SET the parser
+     * validates its tokens against.
+     *
+     * The roster legitimately invokes two `measure-*` probes, so "the names on disk" is wider than
+     * "the harnesses this test requires to be registered". Keeping the two sets apart is what lets
+     * the reverse direction (does every invoked name EXIST?) be checked without flagging those two.
+     */
+    private function scriptsOnDisk(): array
+    {
+        $found = glob($this->root() . '/' . self::BIN . '/*.php') ?: [];
+
+        return array_map(
+            static fn ($path) => preg_replace('/\.php$/', '', basename($path)),
+            $found
+        );
     }
 
     /** Harness stems on disk, e.g. `verify-sec13-migration-on-mysql`. */
@@ -114,9 +160,9 @@ class MysqlVerificationRosterIsCompleteTest extends TestCase
      * Returns [invoked, exempt]. `invoked` covers an explicit `run_one <stem>` and membership of a
      * `for label in ... do` list; `exempt` is the named array whose entries each carry a reason.
      */
-    private function accountedFor(): array
+    private function accountedFor(?string $content = null): array
     {
-        $lines = $this->runnerCodeLines();
+        $lines = $this->runnerCodeLines($content);
 
         $invoked = [];
         $exempt = [];
@@ -124,16 +170,40 @@ class MysqlVerificationRosterIsCompleteTest extends TestCase
         $inExemptArray = false;
 
         foreach ($lines as $line) {
-            if (preg_match('/^\s*run_one\s+"?([\w-]+-on-mysql)"?/', $line, $m)) {
+            if (preg_match('/^\s*run_one\s+' . self::NAME_TOKEN . '/', $line, $m)) {
                 $invoked[] = $m[1];
             }
 
-            if (preg_match('/^\s*for\s+label\s+in\b/', $line)) {
-                $inLoopList = true;
+            /*
+             * TWO `for label in` FORMS, AND READING ONLY THE MULTI-LINE ONE LET SHELL KEYWORDS IN.
+             *
+             * The runner has a continuation-style list (`for label in \` then one name per line
+             * then `do`) and a ONE-LINE form (`for label in a b; do`). The one-line form set the
+             * "inside a list" flag and no following `do` line ever cleared it, so every subsequent
+             * line's first token was read as a script name — the parser reported `run_one`, `done`,
+             * `echo`, `fi`, `declare`, `exit` and four more as registered scripts. That was
+             * harmless while the capture was loose and became visible the moment the reverse
+             * direction asked whether each name EXISTS, which is the argument for having the
+             * reverse direction at all: it caught a defect in its own parser on the first run.
+             */
+            if (preg_match('/^\s*for\s+label\s+in\b(.*)$/', $line, $forMatch)) {
+                $tail = $forMatch[1];
+
+                if (preg_match('/\bdo\b/', $tail)) {
+                    // One-line form: the names are on this line, between `in` and `; do`.
+                    $names = preg_split('/\s+/', trim(preg_replace('/;?\s*\bdo\b.*$/', '', $tail)) ?? '');
+                    foreach ((array) $names as $name) {
+                        if ($name !== '' && ! str_contains($name, '$')) {
+                            $invoked[] = trim($name, '"\'');
+                        }
+                    }
+                } else {
+                    $inLoopList = true;
+                }
             } elseif ($inLoopList) {
                 if (preg_match('/^\s*do\b/', $line)) {
                     $inLoopList = false;
-                } elseif (preg_match('/([\w-]+-on-mysql)/', $line, $m)) {
+                } elseif (preg_match('/^\s*' . self::NAME_TOKEN . '/', $line, $m)) {
                     $invoked[] = $m[1];
                 }
             }
@@ -146,7 +216,7 @@ class MysqlVerificationRosterIsCompleteTest extends TestCase
             if ($inExemptArray) {
                 if (preg_match('/^\s*\)/', $line)) {
                     $inExemptArray = false;
-                } elseif (preg_match('/([\w-]+-on-mysql)/', $line, $m)) {
+                } elseif (preg_match('/^\s*' . self::NAME_TOKEN . '/', $line, $m)) {
                     $exempt[] = $m[1];
                 }
             }
@@ -222,6 +292,118 @@ class MysqlVerificationRosterIsCompleteTest extends TestCase
      * actually happened rather than against a parse of its own text. Both halves are wanted, and
      * removing either should be a deliberate act rather than a silent one.
      */
+    /**
+     * THE REVERSE DIRECTION, WHICH NOTHING CHECKED: does every name the runner invokes EXIST?
+     *
+     * The original census asked one question — is every harness on disk accounted for — and a
+     * census with one direction is half a census. A `run_one` naming a file that is not there was
+     * accepted silently, and the only thing that would notice is a human reading a FAIL in a run
+     * nobody is obliged to make.
+     *
+     * THE SAFE SET IS THE NAMES ON DISK, enumerated, and every token in the runner is checked
+     * against it — rather than hunting for shapes that look like typos, which would be short by the
+     * one nobody thought of. Note the safe set is every `*.php` in `bin/`, not only the
+     * `*-on-mysql.php` ones, because the roster legitimately invokes two `measure-*` probes.
+     */
+    #[Test]
+    public function test_every_name_the_runner_invokes_is_a_script_that_exists(): void
+    {
+        [$invoked, $exempt] = $this->accountedFor();
+        $onDisk = $this->scriptsOnDisk();
+
+        $this->assertNotEmpty($invoked, 'the parser found no invocations at all, so it is measuring nothing');
+
+        $phantom = array_values(array_diff(array_merge($invoked, $exempt), $onDisk));
+
+        $this->assertSame(
+            [],
+            $phantom,
+            "The runner names " . count($phantom) . " script(s) that are not on disk: "
+            . implode(', ', $phantom) . ". A registration of a file that does not exist is worse "
+            . 'than no registration: the roster reports a FAIL that reads like a broken harness, '
+            . 'and this census reported the real harness as covered.'
+        );
+
+        /*
+         * AND THE INSTRUMENT IS PROVED, NOT ASSUMED. An empty-diff assertion passes identically
+         * when the parser has gone quiet — which is how this file's other four tests stayed green
+         * through the substring defect. So a phantom name is injected in memory and must be
+         * reported. This is the storefront lane's lesson borrowed: a positive control that shows
+         * the instrument has not merely stopped looking.
+         */
+        $withPhantom = str_replace(
+            'run_one verify-sec13-migration-on-mysql',
+            "run_one verify-no-such-harness-on-mysql\nrun_one verify-sec13-migration-on-mysql",
+            (string) file_get_contents($this->root() . '/' . self::RUNNER)
+        );
+        [$injected] = $this->accountedFor($withPhantom);
+
+        $this->assertContains(
+            'verify-no-such-harness-on-mysql',
+            $injected,
+            'the parser did not even see an injected registration, so the empty diff above may '
+            . 'mean it is reading nothing rather than finding nothing'
+        );
+        $this->assertNotContains(
+            'verify-no-such-harness-on-mysql',
+            $onDisk,
+            'PREMISE: the phantom name must not accidentally be a real script'
+        );
+    }
+
+    /**
+     * THE POSITIVE CONTROL FOR THE RECOGNISER ITSELF — the check that would have caught the defect.
+     *
+     * Every assertion above is of the form "nothing is wrong", and all of them passed while the
+     * recogniser was matching by substring. So the recogniser is fed a KNOWN-BAD runner in memory
+     * and must report the harness as unaccounted-for. Without this, making the match loose again is
+     * a silent change: every other test in this file stays green.
+     *
+     * The mutation is the real one the support lane hit: rename a `run_one` entry by appending to
+     * it. The old suffix-anchored pattern captured the original name out of the longer one.
+     */
+    #[Test]
+    public function test_renaming_a_run_one_entry_makes_its_harness_unaccounted_for(): void
+    {
+        $runner = (string) file_get_contents($this->root() . '/' . self::RUNNER);
+        $victim = 'verify-sec13-migration-on-mysql';
+
+        $this->assertStringContainsString(
+            "run_one {$victim}",
+            $runner,
+            'PREMISE: the entry this control mutates is not in the runner any more, so the control '
+            . 'proves nothing. Point it at an entry that is.'
+        );
+
+        [$before] = $this->accountedFor($runner);
+        $this->assertContains(
+            $victim,
+            $before,
+            'PREMISE: the parser does not credit this harness even unmutated, so a negative result '
+            . 'below would mean nothing.'
+        );
+
+        $mutated = str_replace("run_one {$victim}", "run_one {$victim}-REVERTED", $runner);
+        $this->assertNotSame($runner, $mutated, 'the mutation did not apply');
+
+        [$after] = $this->accountedFor($mutated);
+
+        $this->assertNotContains(
+            $victim,
+            $after,
+            "Renaming `run_one {$victim}` to `{$victim}-REVERTED` left the parser still crediting "
+            . "`{$victim}`. That is the substring defect: the harness reads as registered while the "
+            . 'runner invokes a file that does not exist. The capture must be a WHOLE token.'
+        );
+
+        $this->assertContains(
+            $victim . '-REVERTED',
+            $after,
+            'the parser should read the mutated token as its own name — if it captured nothing at '
+            . 'all, the first assertion would pass for the wrong reason.'
+        );
+    }
+
     #[Test]
     public function test_the_runner_still_carries_its_own_completeness_guard(): void
     {
