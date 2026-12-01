@@ -31,6 +31,16 @@ class ViewServiceProvider extends ConcreteViewServiceProvider
          */
         View::composer(\App\View\Composers\CampaignsTenantFilterScope::VIEWS, \App\View\Composers\CampaignsTenantFilterScope::class);
 
+        /*
+         * J43 -- `Marketing/card/theme2/index.blade.php` is the ONE of the twenty-one card themes
+         * that prints `$store->industry` with `{!! !!}`; `GET cards/{slug}` carries no
+         * authentication, so a merchant's sub-title reached an anonymous visitor as markup
+         * (measured). Registered by NAME for the same reason as the line above: the `marketing::`
+         * namespace exists only while the module is loaded. See the composer for why this is not an
+         * override view and why `e()` rather than the sanitizer.
+         */
+        View::composer(\App\View\Composers\MarketingCardStoreText::VIEWS, \App\View\Composers\MarketingCardStoreText::class);
+
         View::composer(['front_end.layouts.app', 'main_file', 'front_end.pages.*', 'front_end.Auth.*'], function ($view) {
             // PHASE 03 M0 -- THE GUARD BELOW USED TO SIT FOUR LINES FURTHER DOWN, AND SO HAD NEVER
             // ONCE EXECUTED.

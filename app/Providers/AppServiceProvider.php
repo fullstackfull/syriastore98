@@ -79,6 +79,21 @@ class AppServiceProvider extends ServiceProvider
             $this->app->bind($vendored, $hostOverride);
         }
 
+        /*
+         * J43. `Milon\Barcode\DNS1D::getBarcodeHTML()` interpolates its `$color` argument into
+         * `style="background-color:…"` with no escaping, and `ProductBarCode` hands it the stored
+         * `barcode_color` setting at two sites: the STOREFRONT CART (via
+         * `front_end/hooks/cart_table_body.blade.php`, read by anonymous shoppers) and the
+         * merchant's own barcode list (a `rawColumns` cell). Neither is editable -- the view and the
+         * DataTable are both vendored and the markup is built in the package -- so this replaces the
+         * package's own `'DNS1D'` singleton with the subclass that judges the colour where the
+         * markup is built. Package providers register before app providers, which is what makes this
+         * the binding that wins (the same mechanism as `larabug` and `shetabit-visitor` below).
+         */
+        $this->app->singleton('DNS1D', function () {
+            return new \App\Support\Html\SanitisedBarcode();
+        });
+
         $this->app->singleton('module', function ($app) {
             return new Module();
         });

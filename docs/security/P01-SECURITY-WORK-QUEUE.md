@@ -30,7 +30,7 @@ settle it. No secret value appears in this document — only locations, names an
 
 ---
 
-## CLOSED 2026-11-30 (`GAP-389`, `P1-PAY-05`) — the relay checkout recorded a PAID order and credited the merchant's wallet for a payment channel the store had never enabled, on three doors
+## CLOSED 2026-11-30 (`GAP-389`, `P1-PAY-05`) — the relay checkout took an order for a payment channel the store had never enabled, on FOUR doors: a PAID order with a wallet credit on three of them, and real STOCK on the fourth
 
 **Owner-authorised and landed in one change with its register row**, on the owner's publication
 decision of 2026-11-30 (*"publish after the fixes land, placeholders until then"*). Raised by one of
@@ -57,7 +57,9 @@ then re-measured here before anything was written.
 The first form of this section recorded an **S1, measured and not fixed** — *"a sibling order writer
 in the same family reaches the same end state"*, withheld from this public repository pending
 remediation. **That sibling was door 3**, and it is now closed and published above, in the same
-change that fixes it, which is what the owner's publication decision requires.
+change that fixes it, which is what the owner's publication decision requires. **The form after that
+recorded an S3 the same way, and that one was door 4** — `place_order()`, closed and published in its
+own section below. Four doors, each found on the tree that had already closed the ones before it.
 
 The owner's reason for holding the whole `GAP-389` merge was precisely that the doors were being
 found one at a time: two, then a third on the tree that had already closed the two. So the census
@@ -89,26 +91,43 @@ refuse a relay checkout.
 store order); `PayUPaymentController::getProductStatus` (not on the route table — PayU's storefront leg
 redirects into `store.payment.status`, which is door 3).
 
-### S3, MEASURED AND NOT FIXED — one further writer still accepts a relay channel the store never enabled
+### DOOR 4 — CLOSED 2026-11-30, S3. `Api\ApiController::place_order()` took REAL STOCK for a channel the store never enabled
 
-**Details withheld from this public repository pending remediation, under the owner decision of
-2026-11-30** — the same decision that keeps `GAP-390` to `GAP-392` as placeholders. It was reported
-to the owner directly and is **outside the authorisation that produced this change**, which named one
-further writer and said not to widen.
+**The writer this file previously carried as a section headed "S3, MEASURED AND NOT FIXED — one
+further writer still accepts a relay channel the store never enabled", with its details withheld from
+this public repository pending remediation, is this one.** That section is replaced by this one. The owner authorised it on 2026-11-30 as
+`GAP-389`'s fourth door, and it is published here in the same change that fixes it, which is the
+publication decision working as intended. The withholding is lifted, not forgotten.
 
-What a reader here needs, and all they need. **Closing the three doors above does not close the
-family.** One further first-party order writer in the same checkout family still accepts a relay
-`payment_type` for a store that has never enabled the channel — measured, by a genuine signed-in
-shopper of that store. **It does NOT reach the money end state the three doors did**, and the reason
-is structural rather than lucky: that writer assigns an unpaid status literally and never consults
-`PaymentVerificationService::resolveOrderPaymentStatus()`, so `OFFLINE_PAYMENT_TYPES` cannot reach it,
-no wallet is credited and no `order_paid` transaction exists. What it does produce is a phantom relay
-order and a real stock decrement for a channel the merchant does not offer — hence **S3 and not S1**,
-and hence a separate authorisation rather than something folded into this change.
+| | |
+|---|---|
+| **severity** | **S3, and the reason is structural rather than lucky.** This writer assigns `$order->payment_status = 'Unpaid'` **literally** and never consults `PaymentVerificationService::resolveOrderPaymentStatus()`, so `OFFLINE_PAYMENT_TYPES` cannot reach it: no wallet is credited and no `order_paid` transaction exists. Its sibling one method away in the SAME controller, `ordersave()`, DOES consult the resolver — so this is a difference between two methods in one file and had to be MEASURED, not inferred from the door's address. What it does take is **real stock and the shopper's basket**, and it leaves a phantom relay order in the merchant's list for a channel through which no money will ever arrive. |
+| **where** | `App\Http\Controllers\Api\ApiController::place_order()`, behind **both** `POST api/{slug}/place-order` and `POST api/{slug}/place-order-guest` — one method, two uris, both carrying `custom.auth`. A `-guest` suffix does not make a route public: the middleware refuses a missing bearer token before the handler runs, and the suffix means "the handler has an `auth('customers')` fallback", which on this handler is already gone. |
+| **who could reach it** | a **GENUINE signed-in shopper of that store** — the principal `resolveStoreCustomer()` admits. Nothing about authentication was in question. `CustomAuth` also admits a merchant's or a driver's token with `auth('customers')` null, and both are driven: they cannot write an order on this handler at all, because `resolveStoreCustomer()` returns null and the handler answers its own 401. |
+| **mechanism** | the handler's rule for the field was a bare `required` with no `in:` and nothing anywhere in the method asked whether the store OFFERS the channel the value names — the same root cause as the other three. |
+| **measured before, on the tree that had already closed doors 1, 2 and 3** | a store holding **no `is_whatsapp_enabled` row at all** (`Utility::GetValueByName()` answers NULL — it supplies no default for either relay flag), a signed-in shopper of that store, a two-unit basket of one 50.00 product, `payment_type=whatsapp`: HTTP **200** with the writer's success envelope `{"status":1,"message":"successfull","data":{"order_id":1}}`; orders 0 → **1** at `payment_type` whatsapp, `payment_status` **Unpaid**, `final_price` **100.0**; `products.product_stock` **50 → 48**; the shopper's cart rows **1 → 0**; one `store_order_financials` row at `payment_status` **unpaid**; `store_wallets.available_balance` **0**; **0** `order_paid` transactions. So: the stock and the basket are gone, the order exists, and no money moved — S3 exactly. |
+| **the fix** | `App\Rules\StoreOffersRelayChannel` attached to the **existing** `payment_type` rule as ONE expression on ONE line, which is the same shape door 2 already uses and is deliberate rather than stylistic: `ApiController.php` is named by two of the four `file:line` inventories in this repository, and an inserted refusal block would have moved observability rows and citations for no behavioural gain. No new class, no third copy of the predicate. |
+| **the store is the ROUTE's, and on this writer it is also the store the order lands on** | `place_order(Request $request, $slug = '')` takes the slug as a **METHOD ARGUMENT**, i.e. the route parameter, which a body key cannot change — the opposite of `$request->slug`, and the distinction that matters, because `Request::__get` reads `all()` before route parameters. `getStore($slug)` resolves the store, the rule is given `$store->id`, and the same `$store->id` is what `$order->store_id` is written from. A tenant predicate built from caller-supplied input is not a tenant check; a posted `store_id` is driven and ignored, and an array-shaped (multipart file part) `slug` is driven too. |
+| **WHERE THE GATE SITS, WHICH IS THE EXPENSIVE PART** | **above every decrement.** The rule is on the handler's **request validator**, which is its first refusal of all — above `resolveStoreCustomer()`'s 401, above the basket read, above the 120-second `storefront_intake:` claim, above the stock loop that calls `decrementStockOrFail()` and deletes each cart line as it goes, and above `DB::beginTransaction()`. That ordering is load-bearing twice over. First, `decrementStockOrFail()` runs **BEFORE** `DB::beginTransaction()` on this handler (that is **`GAP-386`, open, and deliberately not touched here**), so a gate that refused below the loop would have left exactly the stock loss it exists to prevent — no rollback would have taken it back. Second, a gate below the claim would refuse the order and then answer every retry for 120 seconds with *"This order is already being placed"*, with no order to show for it — a measured defect shape on this very handler (`F276`). Both halves are **driven, not asserted from the source**: a refused request leaves the basket intact, leaves no `storefront_intake:` key behind, and the same shopper completes the same checkout the moment the merchant switches the channel on. |
+| **the refusal shape** | the handler's **own existing validator envelope** — `$messages->first()` through `ApiResponser::error()`, i.e. HTTP **200** with `{status: 0}`. Never a 401 and never a 403. This method holds about a dozen other HTTP-200 refusals and its SUCCESS is HTTP 200 too, so **the status code separates nothing on this door** and every case keys on `RelayChannel::DISABLED_REFUSAL`, which is a constant for that reason. The shipped admin Flutter app force-logs-out on any 401; this gate **produces none and removes one** — for a wrong-class principal naming a disabled channel it now answers 200 `{status: 0}` where the handler previously answered 401, which is the safer direction. |
+| **no new disclosure, checked rather than assumed** | the refusal distinguishes an enabled channel from a disabled one, and that state is **already** readable by any Sanctum token for any slug: `POST api/{slug}/payment-list` answers `$Setting_array[22]` (telegram) and `[23]` (whatsapp) with each channel's own `status`. Asserted by `test_premise_the_relay_channel_flag_is_already_readable_by_any_token` so the claim cannot go stale. |
+| **scope held** | **not a general `payment_type` allowlist.** `RelayChannel::canonicalise()` answers null for every other spelling and the rule then passes before it reads any flag, so `cod`, `stripe` and `bank_transfer` are driven on a store with no payment-method rows at all and each still writes its order and takes its stock. No change to `OFFLINE_PAYMENT_TYPES` or `I15`. **`GAP-386` is not touched** — the decrement still precedes the transaction, and that is the owner's and another workstream's. |
+| **evidence** | `tests/Feature/Security/RelayChannelOrderGateTest` (**44 cases, all four doors**, of which 16 are door 4's — 28 before it) and `tests/Support/bin/mutate-gap389-relay-channel.py` (**28 mutations, all caught**), including the directions that would be worse than the defect: refusing an ENABLED store's place-order, widening the rule to every payment type, letting the body name the store whose flag is read, and taking the intake claim above the gate so a refused shopper cannot retry. |
 
-So: **do not read the row above, or this section, as "the relay-channel family is remediated".**
-And if you are about to remove or weaken a check anywhere in that family and no row explains it,
-STOP and ask the owner.
+### THE SWEEP — EVERY STORE-ORDER WRITER WAS READ, AND NO FIFTH DOOR WAS FOUND
+
+Run on the door-4 tree, over the **thirteen** `new Order()` store-order writers in `app/`, because the
+pattern of finding these one at a time is what held the merge three times:
+
+* **gated by this family's four doors** — `PaymentController::whatsapp()`, `PaymentController::getProductStatus()`, `Api\ApiController::ordersave()`, `Api\ApiController::place_order()`.
+* **structurally contained by `GAP-284`** — `AuthorizeNetPaymnetController`, `NMIPayController`, `KhaltiPaymnetController`, `EasebuzzController`, `PaiementProPaymentController`, `CinetPayController`. Each takes its state through `storedCheckoutState($request, '<its own rail>')` — the six labels were read back one per handler — and `stateBelongsToAnotherRail()` refuses a state whose `checkout_gateway` stamp differs. A relay initiation stamps `whatsapp`/`telegram`, so none of them can adopt a relay checkout.
+* **not doors, each read rather than assumed** — `PaymentService::getProductStatus()` is reached from `process()`'s switch for `case 'cod'` and `case 'bank_transfer'` only (the `whatsapp` and `telegram` arms go to `processWhatsapp()`/`processTelegram()`); `PosController` writes the literal `'POS'`; and `PayUPaymentController::getProductStatus` is **not on the route table** — `storeGetPayUStatus` was read and it `redirect()`s to `route('store.payment.status', $slug)`, which is door 3 and is gated.
+
+**What is still open in this family**, and it is one item: the **S4** below — `whatsapp()`'s validator
+has no `return`. Recorded, measured, and deliberately not fixed.
+
+If you are about to remove or weaken a check anywhere in this family and no row explains it,
+**STOP and ask the owner.**
 
 ### S4, recorded and NOT fixed in the same change — `whatsapp()`'s validator has no `return`, so it has never refused anything
 
@@ -8261,8 +8280,83 @@ must not be edited. Stored text is unchanged; this is an output fix, as P1-SEC-7
 | **The `xss` strip is still in place, and `GAP-370` is still OPEN.** The census answers J43's precondition with **no** | the owner's, and now one narrow question: see `docs/security/J43-OUTPUT-ESCAPING-CENSUS.md` §6 |
 | **19 rich-text sites** render merchant HTML by design (product description/specification/detail, page content, blog content, the summernote sections, the e-mail templates, bank-transfer instructions) | **C-5**, already the owner's, unchanged by this |
 | **60 sites print code a merchant or operator supplies on purpose** — `storecss`, `storejs`, `admin_css`, `admin_js`, the pixel snippets in all four storefront layouts, 21 Marketing `custom_html` themes, the Tawk.to and Wizzchat widgets | a product decision, the owner's. Note the strip silently mangles a merchant's own `alert(` there |
-| **65 vendored module sinks** (`Helpdesk` descriptions, `LandingPage` prose, `Marketing` notes and `$store->industry`, `ProductBarCode`'s merchant-written barcode value and colour, `ProductCompare`, `ProductCatelog`) | host-side override only; read, not executed |
+| **63 vendored module sinks** (`Helpdesk` descriptions, `LandingPage` prose, `Marketing` notes, `ProductCompare`, `ProductCatelog`) | **was 65 and read-not-executed. The 16 non-`LandingPage` ones were read site by site on 2026-11-30 — `P1-SEC-94` below: fourteen contained, TWO with no containment at all (`$store->industry` on the public card page, and `ProductBarCode`'s stored barcode COLOUR), both fixed and re-dispositioned `E`** |
 | 71 theme-setting sites print raw but are **refused at the writer** by `ThemeSettingValidator` through `ThemeConfigurationService::writeSettings()` | covered, by a different control from the strip |
 | **No browser ran.** The three views are checked at the compiler and `variantlist()` at its return value; no rendered storefront page was driven end to end | `verify-rich-text-in-chromium.php` is the pattern if a browser lens is wanted |
 | A yajra DataTable's `rawColumns()` and markup built in PHP are deliberately outside this census | `DataTableRawColumnsTest`, `MenuBuilderEscapesStoredValuesTest`, `ReportChartsEscapeSeriesNamesTest` |
 | Nothing is deployed | the owner's |
+
+---
+
+## P1-SEC-94 — the containment of the sixteen non-`LandingPage` vendored raw prints: fourteen contained, **TWO LIVE AND BOTH FIXED ON THE BRANCH 2026-11-30**; neither fix edits `packages/workdo/`
+
+**Raised by** `docs/security/J43-DISPOSITION-M-CORRECTION.md` §4, which said in as many words what
+it had not established: *"It does not say the other 16 `M` sites … are anonymously reachable. They
+were **not** measured here. … each of those 16 needs its own containment statement, or none."*
+**Closed by** `docs/security/J43-DISPOSITION-M-CONTAINMENT.md` (the per-site table) and
+`tests/Feature/Security/VendoredModuleRawPrintContainmentTest` (**16 cases, 295 assertions,
+executed 2026-11-30**; 4 of them failing before the fixes). **Nothing is deployed.**
+
+### a) What was found
+
+| | |
+|---|---|
+| **severity as found** | **S2** on two sites: a stored value a MERCHANT or their STAFF writes, printed as markup to a reader who is not that principal — once to **anybody with no session at all**, once to **every shopper of that store**. No precondition beyond the module being in the plan. |
+| **the two** | **(i)** `Marketing/card/theme2/index.blade.php` prints `{!! $store->industry !!}`, and `GET cards/{slug}` (`StoreController::getcard()`, `storefront` in `App\Support\ModuleRouteManifest`) resolves with **no authentication middleware**. **(ii)** `ProductBarCode/pages/qrcode.blade.php` prints `DNS1D::getBarcodeHTML(…, $barcode_color)`, and `Milon\Barcode\DNS1D::getBarcodeHTML()` interpolates `$color` into `style="background-color:…"` **with no escaping**; the view is reached from `front_end/pages/cart-list.blade.php` through `front_end/hooks/cart_table_body.blade.php`, i.e. the **storefront cart**. |
+| **why each is an omission and not a design choice** | **(i)** **eighteen** of the other twenty card themes print the same column with `{{ }}` and the remaining two do not print it at all (measured per theme as an exact map; this row first said "the other twenty"), and its editor is `Form::text('sub_title', $store->industry, …)` — a plain field. **(ii)** the settings screen offers `barcode_color` as a `<select>` of six colour names; the writer stores `$request->barcode_color` under a bare `required` rule, and a select is not a control. |
+| **who could reach them** | **(i)** writer: a signed-in merchant **or staff member** holding `Update Store Data`, which the module's own `PermissionTableSeeder` grants to the global `admin` role every merchant holds. Reader: **anybody**. **(ii)** writer: the store settings screen (`settings:store`). Reader: every shopper of that store, signed in or not — and on this single-domain platform a session cookie is not store-scoped. |
+| **measured before** | **(i)** `GET cards/{slug}` with no session on any guard: **HTTP 200**, `<img src=x onerror=…>` byte-for-byte in the body. **(ii)** `POST {storeSlug}/cart-list-sidebar` with a guest cart cookie: **HTTP 200**, the stored `barcode_color` breaking out of the `style` attribute with the handler live, judged on the DOM and not on a substring. |
+| **the fixes** | **(i)** `App\View\Composers\MarketingCardStoreText` — a first-party view composer on `marketing::card.theme2.index`, registered by name from `ViewServiceProvider`, escaping with `e()` (what `{{ }}` *is*, so the value is still shown and shown exactly as the eighteen siblings show it) on a **clone** of the model. **(ii)** `App\Support\Html\SanitisedBarcode` — a first-party subclass bound over the package's own `'DNS1D'` singleton in `AppServiceProvider::register()`, passing the colour through `RichText::cssColor()` with the package's own `black` as the fallback. One binding covers the vendored view **and** the module's `ProductBarCodeData` raw cell. |
+| **why neither is an override view** | the Marketing view is **1,991 lines** and holds six other raw prints, three of them in the `C` class the owner's J43 decision is still open on, so a verbatim copy would duplicate them into `resources/views` and raise the figure the owner reads in order to fix one line. The barcode markup is built in a **package**, so there is no view to fix at all: escaping where the value is built is the `ProductVariant::variantlist()` precedent, and the reason the two vendored `SkipCart` views carry census disposition `E` rather than `M`. |
+| **the census moves with them** | `UnescapedOutputCensusTest`'s distribution: `M` **65 → 63**, `E` **44 → 46**; the blocking figure **144 → 142**, re-quoted in all four documents the ratchet reads. The two entries carry a NOTES sentence saying why they were re-dispositioned. |
+| **evidence** | `tests/Feature/Security/VendoredModuleRawPrintContainmentTest`; `tests/Support/bin/mutate-j43-m-containment.py` (**10 mutations, 10 caught**), including both costly directions — the composer escaping twice, and every barcode colour collapsing to the default — and both CORRUPTING directions, which were added on re-verification: `strip_tags()` in place of `e()` (**it SURVIVED the first run** — `strip_tags('5 < 10 & …')` returns that value unchanged — so the merchant-prose case gained two strip-sensitive values, a shop sub-title naming an address in angle brackets and an unclosed bracket that empties the whole value), and the colour rule narrowed to the six names the settings screen offers, which silently blackens a merchant's stored hex or `rgb()`. |
+
+### b) The fourteen that are contained, and by what
+
+Full statements in `docs/security/J43-DISPOSITION-M-CONTAINMENT.md` §1. In brief: **four** Helpdesk
+prints never render at all, because `resources/views/vendor/helpdesk/helpdesk_ticket/{show,ticket_reply}.blade.php`
+shadow them (P1-SEC-75); **two** are outgoing MAIL BODIES and no page in this application prints
+them (measured by a census over `app/` and both view trees); **two** Marketing notes have the same
+tenant's panel users on both ends, behind `Authenticate`, a plan gate and a `store-row:` ownership
+rule; **three** EMailBox IMAP bodies have exactly one possible reader, the merchant who configured
+those credentials; **two** Campaigns landing sections are anonymously readable but **operator-written**
+(the same control as the 49 `LandingPage` sites, measured in both directions by
+`AnonymousAdministrativeModuleRoutesTest`); and **one** ProductAffiliate print has no value to
+print — `affiliate_settings` has no `guideline` column, the model's `$fillable` excludes it, and the
+string occurs in no other file under `app/` or `packages/workdo/`.
+
+### c) S4, measured and NOT fixed — a merchant can answer their own storefront cart with HTTP 500
+
+`barcode_type` is stored by the same writer under the same bare `required` rule.
+`DNS1D::setBarcode()`'s default arm sets its barcode array to `false`, the builder then indexes it,
+Laravel promotes the warning, and the cart route answers **500** — measured with an invalid type
+stored. It is strictly within one tenant and has **no cross-principal effect**, so it is a
+correctness defect rather than a security one, and a guard that silently drops the barcode instead
+would be a product decision rather than an engineering one. Not fixed here on purpose.
+
+### d) S3, MEASURED AND NOT FIXED — details withheld from this public repository
+
+**Under the owner's publication decision of 2026-11-30** (*"publish after the fixes land,
+placeholders until then"*), the same decision that keeps `GAP-390`…`GAP-392` as placeholders. It was
+**reported to the owner directly** and is outside the authorisation that produced this change, which
+named the sixteen escaping sites.
+
+What a reader here needs, and all they need. **One Marketing store-profile writer's ownership
+predicate** was read while establishing the writer of the card-page site above. It is a
+**P1-SEC-04-family authorization finding, not an escaping one**: closing it needs a new rule kind in
+`App\Http\Middleware\ModuleAdministrativeRouteGuard` with its own operator/owner/staff/cross-tenant
+test matrix and its own independent review, and that table's own docblock records a first attempt at
+a neighbouring rule locking merchants out of their own screens. **It does not weaken the escaping fix
+above**, which closes that sink for every writer; what stays open is an integrity question about who
+may edit which store's profile text. The full row lands in the same change that merges its fix.
+
+### e) What this does NOT close
+
+| open item | state |
+|---|---|
+| **The `xss` strip, and `GAP-370`** | unchanged by this. `M`, `R` and `C` still need one owner disposition between them |
+| **The fourteen contained sites still print typed text raw** | that is why they stay at `M`. What is measured is the containment each one has, not that it escapes |
+| **The three EMailBox IMAP bodies** render an external sender's HTML in the mailbox owner's own panel | **the owner's.** Rendering mail as HTML is the feature; `RichText::clean()`'s allowlist would visibly degrade every merchant's inbox. Same class of decision as `R` and `C` |
+| **The 49 `LandingPage` sites** | unchanged and not re-measured — `docs/security/J43-DISPOSITION-M-CORRECTION.md` did that |
+| **No browser ran.** Both fixes are judged on the DOM of a real response, built by libxml, not in a browser | `verify-rich-text-in-chromium.php` is the pattern if a browser lens is wanted |
+| Nothing is deployed, and no migration is involved | the owner's |
