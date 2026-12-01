@@ -137,20 +137,38 @@ final class ReportExportsCarryTheScreensCaveatTest extends SecurityTestCase
          * `SalesExportCarriesTheCollectedFigureTest` instead, including the Arabic case, so there
          * is nothing to add here -- only something not to be surprised by.
          */
+        /*
+         * P05-15(1) MOVED THE `multi` EXPECTATION FROM `moneyRowHint()` TO `salesRowHint(null)`,
+         * and the move is the fix rather than an accommodation of it. `moneyRowHint()` is the
+         * plural precision sentence ALONE; the two sales files now also carry the six per-column
+         * definitions their screen prints, which is what that point of the row asks for. The
+         * assertion stays an IDENTITY against the single source, so a handler that composed its own
+         * cell -- or sent only part of this one -- still fails here.
+         *
+         * `salesRowHint(null)` and not `salesRowHint($tile)`: this file drives the exports with an
+         * EMPTY session on purpose (see the class docblock), so the ledger tile is absent and the
+         * null branch is the one that answers. `SalesExportCarriesEverySentenceOnItsScreenTest`
+         * drives the populated branch, and `SalesExportCarriesTheCollectedFigureTest` the Arabic
+         * case.
+         */
         $expected = [
-            'single' => ReportFigureNote::orderValueHint(),
-            'multi' => ReportFigureNote::moneyRowHint(),
+            'category' => ReportFigureNote::orderValueHint(),
+            'brand' => ReportFigureNote::orderValueHint(),
+            /* P05-15(4): one money column AND a count, so the count's qualifier belongs here too. */
+            'product' => ReportFigureNote::productRowHint(),
+            'order line chart' => ReportFigureNote::salesRowHint(null),
+            'order bar chart' => ReportFigureNote::salesRowHint(null),
         ];
 
         foreach (self::EXPORTS as $name => [$uri, $shape]) {
             $payload = $this->payload($uri, $merchant->fresh());
 
-            $this->assertSame($expected[$shape], $payload['figureNote'], sprintf(
+            $this->assertSame($expected[$name], $payload['figureNote'], sprintf(
                 'The %s export no longer sends ReportFigureNote::%s() verbatim. If the sentence '
                 . 'has been copied into the controller it will drift from the screen; if the wrong '
                 . 'composition is being sent, a %s-money row is being described as the other kind.',
                 $name,
-                $shape === 'single' ? 'orderValueHint' : 'moneyRowHint',
+                $shape === 'single' ? ($name === 'product' ? 'productRowHint' : 'orderValueHint') : 'salesRowHint',
                 $shape
             ));
         }
@@ -206,9 +224,22 @@ final class ReportExportsCarryTheScreensCaveatTest extends SecurityTestCase
             $note = (string) $this->payload($uri, $merchant->fresh())['figureNote'];
 
             if ($shape === 'multi') {
-                $this->assertSame($plural, $note,
+                /*
+                 * CONTAINMENT, NOT IDENTITY, SINCE P05-15(1) — and the singular's ABSENCE is
+                 * asserted beside it, which is what the identity used to buy. The cell is no longer
+                 * the precision sentence alone: it also carries the six per-column definitions the
+                 * screen prints. The claim this case exists to make is unchanged — a six-money-column
+                 * row says "these figures" and never "this figure" — and the identity against the
+                 * single source is made by
+                 * `test_the_disclosure_is_the_single_sources_own_string_and_not_a_copy`.
+                 */
+                $this->assertStringContainsString($plural, $note,
                     "The {$name} export writes six money columns per row but does not use the "
                     . "plural precision statement.");
+
+                $this->assertStringNotContainsString($singular, $note,
+                    "The {$name} export writes six money columns per row and used the SINGULAR "
+                    . 'precision statement, whose "This figure" cannot name which of the six it means.');
             } else {
                 $this->assertStringNotContainsString($plural, $note,
                     "The {$name} export writes ONE money column per row, so the plural statement "
@@ -253,19 +284,30 @@ final class ReportExportsCarryTheScreensCaveatTest extends SecurityTestCase
     }
 
     /**
-     * THE CLAIM IN ITS STRONGEST FORM: the sentence in the file is the sentence on the screen.
+     * THE CLAIM IN THE DIRECTION THE REQUIREMENT PROTECTS: every sentence the SCREEN renders is in
+     * the FILE.
      *
-     * Everything above compares the export against `ReportFigureNote`. This compares it against
-     * the SCREEN -- the real rendered fragment of `order_category_chart` / `order_brand_chart` --
-     * so the rule "an export carries the same caveats as the screen" is measured at both ends
-     * rather than inferred from the fact that both call the same method.
+     * P05-15(5). THIS CASE USED TO ASSERT THE OPPOSITE, and that is the row's own finding: *"The
+     * comparison this row called 'measured at both ends' asserts that the FILE's sentence is
+     * contained in the SCREEN. A caveat present on the screen and missing from the file cannot fail
+     * it — and that is the direction the requirement protects. History shows the cost: two later
+     * commits added disclosures to the screen without touching any export, and the export tests
+     * stayed green."* It did catch a file that invented a sentence of its own, which is a real but
+     * much rarer defect, so that limb is KEPT as well — the two directions together are
+     * set equality, and neither alone is the requirement.
+     *
+     * AND IT READS THE DOM, NOT THE BLADE SOURCE. A census over source is a census of a different
+     * document than the reader gets (CLAUDE.md §3), so each screen is driven over HTTP, its `html`
+     * envelope decoded, and every `p.ss-stat__hint` read out with `DOMDocument`. Decoding matters
+     * in both languages: `json_encode` escapes non-ASCII, so reading the raw body for Arabic finds
+     * nothing while the Arabic sits there escaped.
      *
      * The screens need one category and one brand to render a tile at all: the hint lives inside
      * `@foreach ($NetSalesofcategory as $name => $saleAmount)`, so an empty fixture yields HTTP 200
      * with no tile and therefore no sentence. `categories` has NO `created_by` column while
      * `product_brands` does -- read from the migrations, not assumed from the sibling table.
      */
-    public function test_the_exported_sentence_is_the_one_the_screen_renders(): void
+    public function test_every_sentence_the_screen_renders_is_in_the_file(): void
     {
         [$merchant, $store] = $this->makeTenant();
 
@@ -282,9 +324,16 @@ final class ReportExportsCarryTheScreensCaveatTest extends SecurityTestCase
             'created_by' => $merchant->id,
         ]);
 
+        /*
+         * THE PRODUCT SCREEN IS IN HERE SINCE P05-15(4), and it is the pair that was dropping a
+         * sentence: its card carries a hint on its money tile AND on its `Items ordered` COUNT,
+         * and the file carried only the money one. Measured, and `order_product_reports()` holds
+         * zero MySQL-only constructs so it is suite-reachable like the other two.
+         */
         $pairs = [
             'category' => ['/category-order-reports', '/category-order-export'],
             'brand' => ['/brand-order-reports', '/brand-order-export'],
+            'product' => ['/product-order-reports', '/product-order-export'],
         ];
 
         foreach ($pairs as $name => [$screenUri, $exportUri]) {
@@ -304,12 +353,120 @@ final class ReportExportsCarryTheScreensCaveatTest extends SecurityTestCase
 
             $exported = (string) $this->payload($exportUri, $merchant->fresh())['figureNote'];
 
-            $this->assertStringContainsString($exported, (string) $decoded['html'], sprintf(
-                'The %s export sends a sentence the %s SCREEN does not show. The two have drifted, '
-                . 'which is exactly what routing both through ReportFigureNote is meant to prevent.',
-                $name,
+            $onScreen = $this->disclosuresInTheDom((string) $decoded['html']);
+
+            $this->assertNotSame([], $onScreen, sprintf(
+                'premise: the %s screen rendered at least one disclosure element. Without this the '
+                . 'direction below is vacuous — which is how the old containment-only assertion '
+                . 'could stay green while a screen gained a caveat no export carried.',
                 $name
             ));
+
+            foreach ($onScreen as $sentence) {
+                $this->assertStringContainsString($sentence, $exported, sprintf(
+                    "The %s SCREEN shows a sentence its export drops.\n  screen: %s\n  file:   %s\n"
+                    . 'Phase 05: an export that drops a caveat is a defect.',
+                    $name,
+                    $sentence,
+                    $exported
+                ));
+            }
+
+            /*
+             * THE OTHER DIRECTION, KEPT AND STRENGTHENED INTO SET EQUALITY: a file must not invent
+             * a sentence of its own either. Per sentence rather than as a string for the reason
+             * `sentencesIn()` records — the two files compose the same claims in different orders,
+             * and no requirement asks them to agree about that.
+             */
+            $inTheFile = $this->sentencesIn($exported);
+
+            sort($inTheFile);
+            sort($onScreen);
+
+            $this->assertSame($onScreen, $inTheFile, sprintf(
+                "The %s export and its screen do not state the same set of sentences.\n"
+                . "  only on screen: %s\n  only in file:   %s\n"
+                . 'Phase 05: an export that drops a caveat is a defect, and a file that invents '
+                . 'one is the drift routing both through ReportFigureNote is meant to prevent.',
+                $name,
+                json_encode(array_values(array_diff($onScreen, $inTheFile))),
+                json_encode(array_values(array_diff($inTheFile, $onScreen)))
+            ));
         }
+    }
+
+    /**
+     * Every disclosure sentence a rendered fragment carries, read out of the DOM.
+     *
+     * `p.ss-stat__hint` IS the disclosure element: `<x-ss.stat>` renders its `hint` as exactly that,
+     * linked to the value by `aria-describedby` (the P5-11 repair — before it the hint sat inside
+     * `ss-visually-hidden`, which the stylesheet clips to 1×1, so the sentences were invisible to
+     * every sighted merchant). Keying on the class is therefore what makes this measure what a
+     * merchant can actually see.
+     *
+     * @return list<string>
+     */
+    private function disclosuresInTheDom(string $html): array
+    {
+        $document = new \DOMDocument();
+
+        /* The fragment is not a whole document and carries entities; libxml's warnings about both
+           are noise, and suppressing them is narrower than wrapping the fragment in a shell. */
+        $previous = libxml_use_internal_errors(true);
+        $document->loadHTML('<?xml encoding="utf-8" ?><div>' . $html . '</div>');
+        libxml_clear_errors();
+        libxml_use_internal_errors($previous);
+
+        $xpath = new \DOMXPath($document);
+        $hints = $xpath->query("//p[contains(concat(' ', normalize-space(@class), ' '), ' ss-stat__hint ')]");
+
+        $found = [];
+
+        foreach ($hints as $hint) {
+            foreach ($this->sentencesIn($hint->textContent) as $sentence) {
+                $found[$sentence] = true;
+            }
+        }
+
+        return array_keys($found);
+    }
+
+    /**
+     * ONE DISCLOSURE SPLIT INTO ITS SENTENCES, because a disclosure is a SET of claims and not a
+     * string — and comparing it as a string couples the test to the ORDER two unrelated files
+     * happen to compose them in.
+     *
+     * MEASURED, which is why this exists rather than a whole-hint comparison: the product screen's
+     * money tile reads "<definition> <precision>" while its file reads
+     * "<definition> <units qualifier> <precision>", so the screen's hint is not a substring of the
+     * file although every sentence in it is there. A whole-hint assertion would have demanded that
+     * the two files compose their sentences in the same order to pass, which is a coupling with no
+     * requirement behind it.
+     *
+     * Split on a full stop followed by whitespace, so a money amount (`1,234.00`) is not a
+     * boundary. Fragments shorter than 20 characters are dropped: they are list heads and stray
+     * punctuation, not claims, and a short fragment is trivially contained in anything.
+     *
+     * @return list<string>
+     */
+    private function sentencesIn(string $disclosure): array
+    {
+        $tidy = trim(preg_replace('/\s+/u', ' ', $disclosure));
+
+        if ($tidy === '') {
+            return [];
+        }
+
+        $sentences = [];
+
+        foreach (preg_split('/(?<=\.)\s+/u', $tidy) as $sentence) {
+            $sentence = trim($sentence);
+
+            if (mb_strlen($sentence) >= 20) {
+                $sentences[] = $sentence;
+            }
+        }
+
+        return $sentences;
     }
 }

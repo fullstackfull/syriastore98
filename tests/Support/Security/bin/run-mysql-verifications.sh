@@ -661,6 +661,27 @@ run_one verify-ana005-sales-collection-on-mysql \
   "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
   "FRESH_MYSQL_DATABASE=ana005_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" "FRESH_MYSQL_PASSWORD=${PASS}"
 
+# P05-02 (1) -- the SAME two chart handlers, for the clause ANA-005's script does not touch: they
+# hold EVERY remaining `+= (float)` money accumulation in `ReportController` (32 of them, measured
+# by the script itself with comments stripped and bodies brace-matched), and the requirement says
+# "no controller computes money inline". A re-point to the metric layer would change the currency
+# handling and the caveats and must change no NUMBER, so this records the baseline the re-point has
+# to reproduce: each handler's six summary figures against an independent recomputation AND against
+# the per-day series in its own response, over all four `chart_data` branches, with `last-month` as
+# the control that reads a window holding none of the fixture.
+#
+# IT ALSO PUTS A NUMBER ON THE INCLUSION QUESTION rather than describing it. On its fixture the
+# money figures exceed the ledger's collected figure by 500.00 of 1,100.00 -- an unpaid and a
+# cancelled order, which no predicate in these handlers excludes. Which figure a report SHOULD show
+# is owner decision D1/D2; the script decides nothing and says so.
+#
+# `SESSION_DRIVER=array` is load-bearing for the same reason as the script above: these handlers
+# write their series into the session for the export to replay.
+run_one verify-p0502-inline-chart-money-on-mysql \
+  "SESSION_DRIVER=array" \
+  "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
+  "FRESH_MYSQL_DATABASE=p0502_chartmoney_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" "FRESH_MYSQL_PASSWORD=${PASS}"
+
 # GAP-154 / GAP-171 -- the merchant analytics screen's three grouped reads, which `GAP-154` asks for
 # as "a MySQL harness for the screen's GROUP BY reads" and `GAP-171` lists among five items with no
 # MySQL evidence at all. It forces `ONLY_FULL_GROUP_BY` on, which this container's server does not

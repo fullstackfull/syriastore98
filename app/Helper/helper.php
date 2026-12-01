@@ -988,12 +988,32 @@ if (!function_exists('currency')) {
 
 
 if (!function_exists('getProductCategory')) {
+    /**
+     * GAP-356 / CUST-003 — A STOREFRONT CATEGORY BLOCK LISTS ONLY PUBLISHED PRODUCTS, AND ONLY
+     * THIS STORE'S.
+     *
+     * `Category::product_details()` is `hasMany(Product::class, 'category_id', 'id')` with neither
+     * predicate, so both have to be added where the storefront asks the question. They are NOT on
+     * the relation on purpose: `Category::getTotalProductAttribute()` counts the same relation for
+     * a MERCHANT, whose "how many products are in this category" must still include the ones they
+     * have unpublished.
+     *
+     * THE STORE PREDICATE IS NOT A PRECAUTION. `Product` is not in `config/tenancy.php`'s
+     * `scoped_models`, so `StoreScope` adds no predicate for any principal (CLAUDE.md §1), the
+     * relation keys on `category_id` alone, and `products.category_id` carries no foreign key --
+     * measured: a store-B product moved on to a store-A category id was listed on store A's page.
+     * `$storeId` is the caller's own store, already the predicate on the categories themselves.
+     */
     function getProductCategory($categoryId, $storeId, $themeId)
     {
+        $published = function ($query) use ($storeId) {
+            $query->where('status', 1)->where('store_id', $storeId);
+        };
+
         if (count($categoryId) > 0) {
-            $categories = Category::with('product_details')->where('status', 1)->whereIn('id', $categoryId)->where('store_id', $storeId)->get();
+            $categories = Category::with(['product_details' => $published])->where('status', 1)->whereIn('id', $categoryId)->where('store_id', $storeId)->get();
         } else {
-            $categories = Category::with('product_details')->where('status', 1)->where('store_id', $storeId)->get();
+            $categories = Category::with(['product_details' => $published])->where('status', 1)->where('store_id', $storeId)->get();
         }
 
         return $categories;

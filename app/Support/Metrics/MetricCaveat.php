@@ -190,6 +190,29 @@ final class MetricCaveat
     public const RECONCILIATION_DIVERGENCE = 'reconciliation_divergence';
 
     /**
+     * Section 6 — THE CROSS-CHECK COULD NOT BE RUN, WHICH IS NOT THE SAME AS FAILING IT.
+     *
+     * The movement leg is stamped in the WALLET's currency with a converted amount; the status leg
+     * is stamped in `store_order_financials.currency_code`, written when the order was created and
+     * never converted. An order created before a store's currency change and settled after it
+     * therefore leaves the two legs denominated differently — and §11 rule 3 forbids conversion
+     * inside a metric, so no shared rule can reconcile them. Neither leg is wrong.
+     *
+     * §6 names the remedy in its own words: *"So 'NOT COMPARABLE' is not 'DIVERGES', and
+     * `reconcile()` does not yet tell the two apart. It reports a per-currency difference either
+     * way, which is investigable but labels a currency mismatch as a reconciliation defect."* This
+     * is that label. It states a measured fact and invents no inclusion rule: the figure, the
+     * divergence map and the held owner decision about the wallet-versus-display misalignment are
+     * all unchanged.
+     *
+     * NOT BLOCKING, deliberately. The reported figure is the movement record, which is
+     * self-reconciling on its own terms; what is unavailable is the second opinion. A figure whose
+     * cross-check could not run must not read like one that passed, and must not be withheld as
+     * though it were refuted.
+     */
+    public const RECONCILIATION_NOT_COMPARABLE = 'reconciliation_not_comparable';
+
+    /**
      * SOME OF THIS FIGURE PREDATES CURRENCY RECORDING AND WAS ASSUMED INTO THE NAMED CURRENCY.
      *
      * `orders.currency_code` was added by `2026_10_12_000102` and that migration says, verbatim,
@@ -323,6 +346,7 @@ final class MetricCaveat
         self::FLOAT_PRECISION => 'This figure is stored at limited precision and may differ from the ledger in the smallest units.',
         self::MONEY_FLOAT_PRECISION => 'The money amounts in this row are stored at limited precision and may differ from the ledger in the smallest units.',
         self::RECONCILIATION_DIVERGENCE => 'The ledger and the order records disagree on this figure.',
+        self::RECONCILIATION_NOT_COMPARABLE => 'The ledger and the order records are kept in different currencies for this period, so the two could not be compared. Neither record is wrong and nothing has been converted.',
         self::REFUND_AMOUNT_UNCONVERTED => 'Refund amounts carry no currency and have not been converted.',
         self::CURRENCY_UNRECORDED => 'Some of these orders predate currency recording and are counted in your store\'s currency.',
         self::ENTITLEMENT_RECORD_INCOMPLETE => 'Some orders in this period have no financial record, so they are not included in this figure.',

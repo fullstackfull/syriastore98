@@ -386,7 +386,11 @@ Until (1) and (2) are answered, the "developers" half of `MARKET-001` has no sha
    means nothing throws on the failure path), and removing its `is_array($json)` guard also leaves it
    green (the `\Throwable` catch absorbs the resulting error). Both are defence in depth and are
    recorded as such rather than claimed as tested — which is itself evidence the catch widening was
-   right.
+   right. **UPDATED 2026-12-01: "recorded rather than tested" no longer holds for the thing that
+   matters.** Each guard alone is output-equivalent to its absence (measured; see §9), so each still
+   survives alone and is declared as such — but the PAIR is not equivalent, and the combined mutation
+   is now caught. Defence in depth is exactly a claim about the pair, so the pair is what is
+   asserted.
 
 ---
 
@@ -432,11 +436,36 @@ a unit assertion.
 `parent_module`; it was replaced by the positive ratchet in §5.1, because CLAUDE.md records that a
 conditionally-skipped test breaks the declared outcome set.
 
-**39 distinct mutations were run; 36 were caught.** The three survivors are §7.5's two redundant
-guards in `BuyMoreTheme()` and one unreachable branch in `PackageDeclaration::declaredPermissions()`
+**39 distinct mutations were run; 36 were caught.** The three survivors were §7 item 5's two
+redundant guards in `BuyMoreTheme()` and one branch in `PackageDeclaration::declaredPermissions()`
 (a seeder file that exists but cannot be read). One control mutation — a comment and a string literal
 containing `eval(`, `include` and `unserialize(` — correctly leaves the tokenised census green. Every
 mutation and its result is in the task report.
+
+**ALL THREE SURVIVORS WERE CLOSED OR DISPOSITIONED ON 2026-12-01, and one of the three statements
+above turned out to be wrong.** `tests/Support/bin/mutate-market004-survivors.py` — 5 mutations, 5
+caught.
+
+- **The two `BuyMoreTheme()` guards are a PAIR, and that is now asserted rather than asserted-to-be
+  -true.** Each one mutated ALONE still survives, and the reason is measured equivalence rather than
+  a missing test: without `is_array($json)` the scalar assignment raises an `\Error` the
+  `\Throwable` catch returns `$empty` from (and for `null` the assignment auto-vivifies an array
+  that *equals* `$empty`), so no assertion about the return value can distinguish the versions;
+  and with the guard in place nothing in the `try` throws at all, so the catch's TYPE is
+  unreachable. Remove the guard **and** narrow the catch and the `\Error` escapes the method —
+  HTTP 500 on the three screens §7 is about. That combined mutation is caught, by two new cases in
+  `AddonCatalogueSurvivesTheVendorFeedTest` driving payloads that decode to an `int` and a `bool`
+  (the existing string case cannot reach the scalar-assignment `\Error`).
+- **"One UNREACHABLE branch" was wrong.** The unreadable-seeder branch is reachable by a **broken
+  symbolic link** named `*.php`: `glob()` matches it and `file_get_contents()` returns `false`. It is
+  on the real upload path, since `install()` extracts an operator-supplied zip and a zip can carry a
+  symlink. Measured along the way, because both obvious routes fail: a **directory** named `X.php`
+  makes `file_get_contents()` return the empty STRING on this platform, not `false`; and clearing the
+  read bit does nothing, because the suite runs as **uid 0**. Three cases in `PackageDeclarationTest`
+  now cover it — the `null`-versus-`[]` distinction a reviewer depends on, that the branch
+  *continues* rather than abandoning the package, and the same branch in
+  `declaredRoleDependencies()`, where an unreadable seeder would otherwise declare no role
+  dependency and let `ModuleSeedGuard`'s preflight pass a seeder it cannot vouch for.
 
 **Two measurement errors were made and caught, and they are worth recording** because they are the
 shape CLAUDE.md warns about. (1) Two mutation edits silently failed to apply (a Python escaping

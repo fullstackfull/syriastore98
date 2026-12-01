@@ -76,6 +76,125 @@ class PackageDeclarationTest extends TestCase
     }
 
     /**
+     * MARKET-004 — THE THIRD MUTATION SURVIVOR, AND IT IS NOT UNREACHABLE AFTER ALL.
+     * =============================================================================================
+     *
+     * `PHASE-06-MARKETPLACE-FINDINGS.md` §7 records this requirement's third survivor as "one
+     * unreachable branch in `PackageDeclaration::declaredPermissions()` (a seeder file that exists
+     * but cannot be read)". **Measured: it IS reachable, and by the one thing an uploaded zip can
+     * carry that nothing else here can.**
+     *
+     * WHAT DOES NOT REACH IT, measured rather than assumed, because the obvious two do not work:
+     *
+     *   - A DIRECTORY named `X.php`. `glob('*.php')` matches it, but on this platform
+     *     `file_get_contents()` on a directory returns the empty STRING, not `false`, so the
+     *     branch is skipped and the file reads as declaring nothing.
+     *   - A file with its read bit cleared. The suite runs as **uid 0** (measured), and root
+     *     ignores permission bits, so the read succeeds.
+     *
+     * WHAT DOES: a **broken symbolic link** named `*.php`. `glob()` matches it and
+     * `file_get_contents()` returns `false`. And it is not a contrivance -- `ModuleController
+     * ::install()` extracts an operator-supplied zip into `packages/workdo/<name>`, a zip can
+     * carry a symlink, and this repository already treats that as a live concern
+     * (`RecursiveDeleteDoesNotFollowSymlinksTest`). So the branch is on the real upload path.
+     *
+     * AND THE DISTINCTION IT PROTECTS IS THE ONE A REVIEWER DEPENDS ON. `declaredPermissions()`
+     * returns `null` for "no seeder source could be read at all" and `[]` for "a seeder was read
+     * and declared nothing". Without the `continue`, an unreadable seeder would set `$read = true`
+     * -- `false` is not `=== false` after the guard goes -- and a package whose only seeder cannot
+     * be read would report `[]`: *reviewed, declares no permissions*, which is the opposite of the
+     * truth and exactly the kind of false reassurance `MARKET-002`'s review record must not carry.
+     */
+    #[Test]
+    public function test_a_seeder_that_cannot_be_read_is_not_a_seeder_that_declared_nothing(): void
+    {
+        $dir = $this->fixtures . '/Unreadable';
+        mkdir($dir . '/src/database/seeders', 0777, true);
+
+        $link = $dir . '/src/database/seeders/PermissionTableSeeder.php';
+        symlink($dir . '/no/such/target', $link);
+
+        /* PREMISE, because the whole case rests on it and it is platform-dependent: `glob` sees
+           the link and the read fails. Without this the assertions below would pass for a package
+           with no seeder at all, which is a different branch. */
+        $this->assertSame(
+            [$link],
+            glob($dir . '/src/database/seeders/*.php') ?: [],
+            'premise: glob matches the broken link, so the reader really does try to read it.'
+        );
+        $this->assertFalse(@file_get_contents($link),
+            'premise: the read returns false on this platform. If it returns "" instead, this '
+            . 'case is measuring the wrong branch and the survivor is back.');
+
+        $this->assertNull(PackageDeclaration::declaredPermissions($dir),
+            'A package whose only seeder cannot be read must come back as `null` -- NOTHING COULD '
+            . 'BE READ -- and never as `[]`, which a reviewer reads as "declares no permissions".');
+    }
+
+    /**
+     * THE OTHER HALF OF THE SAME BRANCH: it CONTINUES rather than abandoning the package.
+     *
+     * `continue` and `return null` would both satisfy the case above on a one-seeder package. A
+     * package with a readable seeder beside the unreadable one tells them apart, and the readable
+     * one's names must still come back -- a review input that silently drops what it did manage to
+     * read is worse than one that reports less.
+     */
+    #[Test]
+    public function test_an_unreadable_seeder_does_not_hide_a_readable_one_beside_it(): void
+    {
+        $dir = $this->fixtures . '/Mixed';
+        mkdir($dir . '/src/database/seeders', 0777, true);
+
+        /* `A` sorts before `P`, so the unreadable one is reached FIRST: an implementation that
+           abandoned the package on the first failure would return null here. */
+        symlink($dir . '/no/such/target', $dir . '/src/database/seeders/ABrokenSeeder.php');
+
+        file_put_contents($dir . '/src/database/seeders/PermissionTableSeeder.php', <<<'PHP'
+            <?php
+            class PermissionTableSeeder {
+                public function run() {
+                    $permissions = [ 'Manage Widget', 'Create Widget' ];
+                }
+            }
+            PHP);
+
+        $this->assertSame(
+            ['Create Widget', 'Manage Widget'],
+            PackageDeclaration::declaredPermissions($dir),
+            'The unreadable seeder must be skipped, not fatal to the whole package: the names the '
+            . 'readable seeder declares are what a reviewer has to be shown.'
+        );
+    }
+
+    /**
+     * THE SAME BRANCH IN `declaredRoleDependencies()`, which `ModuleSeedGuard` calls before
+     * running `package:seed`. It carries the identical `if ($source === false) { continue; }`, and
+     * there the consequence is sharper: a package whose seeder cannot be read would declare no
+     * role dependency, so the guard's preflight would find nothing missing and let the seeder run.
+     */
+    #[Test]
+    public function test_an_unreadable_seeder_declares_no_role_dependency_and_does_not_abort_the_read(): void
+    {
+        $dir = $this->fixtures . '/Roles';
+        mkdir($dir . '/src/database/seeders', 0777, true);
+
+        symlink($dir . '/no/such/target', $dir . '/src/database/seeders/ABrokenSeeder.php');
+
+        file_put_contents($dir . '/src/database/seeders/PermissionTableSeeder.php', <<<'PHP'
+            <?php
+            class PermissionTableSeeder {
+                public function run() {
+                    $role = Role::where('name', 'super admin')->first();
+                }
+            }
+            PHP);
+
+        $this->assertSame(['super admin'], PackageDeclaration::declaredRoleDependencies($dir),
+            'The readable seeder\'s role must still be found with an unreadable one sorted before '
+            . 'it; otherwise ModuleSeedGuard\'s preflight silently covers less than it claims.');
+    }
+
+    /**
      * A NUMBER COMES BACK AS A LABEL. All 70 vendored manifests write `version` as a JSON NUMBER
      * (`"version":1.6`), so this is the real case, and the column is a string because
      * `module/index.blade.php` prints the value through `sprintf('%.1f')` -- a semantic version
