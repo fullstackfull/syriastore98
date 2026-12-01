@@ -21,6 +21,16 @@
     IT NAMES ITS OWN LIMITS. The banner at the top says plainly whether the control is switched on,
     because a queue that is permanently empty because enforcement is off looks identical to one that
     is empty because nobody has asked for anything.
+
+    THE TWO TABLES ARE WRAPPED IN THE DESIGN SYSTEM'S `.ss-table-wrap`, NOT BOOTSTRAP'S
+    `.table-responsive`, AND THAT IS `GAP-378`. Both scroll a wide table; only one is a positioning
+    context, and the reject form's visually hidden label is `position: absolute`, so under the
+    Bootstrap wrapper it escaped the scroll container from inside the 735px Decision column and
+    pushed the whole document sideways by 484px at a 390px viewport. Measured in all four
+    combinations before and after; the mechanism and the rejected alternatives are written out
+    where the class is defined in `public/css/store-syria-ds.css`. A table on this screen must stay
+    in the design system's wrapper, which `tests/Unit/Ui/ScrollWrapperIsAPositioningContextTest`
+    asserts, because the page looks correct at desktop widths either way.
 --}}
 @extends('layouts.app')
 
@@ -72,7 +82,7 @@
                                 ? __('No operator has requested a governed action.')
                                 : __('Two-person approval is off, so no request is ever recorded here.')" />
             @else
-                <div class="table-responsive">
+                <div class="ss-table-wrap">
                     <table class="table ss-table mb-0">
                         <caption class="visually-hidden">
                             {{ __('Dangerous actions requested by one operator and waiting for a different operator to approve') }}
@@ -180,7 +190,7 @@
             @if ($decided->isEmpty())
                 <x-ss.empty icon="history" :title="__('Nothing has been decided yet')" />
             @else
-                <div class="table-responsive">
+                <div class="ss-table-wrap">
                     <table class="table ss-table mb-0">
                         <caption class="visually-hidden">{{ __('Recently decided dangerous action requests') }}</caption>
                         <thead>

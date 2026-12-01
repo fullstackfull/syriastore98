@@ -1547,7 +1547,40 @@
 
 /* ---- Table ---- */
 
+/* `position: relative` IS WHAT STOPS THE PAGE SCROLLING SIDEWAYS, and it is the rule
+   `.ss-visually-hidden`'s own docblock already states: *"Any new scrolling component holding one
+   of these needs the same."* This component did not have it, and `GAP-378` is that omission
+   arriving on a delivered operator screen.
+
+   MEASURED on /platform/approvals, 390/768/1024/1440 x light/dark x ar-rtl + en-ltr, 64 of 64
+   cells, APP_DEBUG off, by tests/Support/bin/measure-operator-nav-responsive.cjs:
+
+       document overflow  +484px (LTR) / +438px (RTL) at 390px,  +118 / +72 at 768px,  0 at 1024+
+       .table-responsive  clientWidth 316, scrollWidth 1230, overflow-x auto
+                          -> the wrapper scrolls correctly and clips the 1230px table
+       toggling, one arm at a time, at 390px:
+           hide table.ss-table                   -> 874 drops to 390
+           hide the <caption class=visually-hidden> -> no change
+           th/td position: static                -> no change   (the sticky headers are innocent)
+           hide label.visually-hidden            -> 874 drops to 390
+           .table-responsive position: relative  -> 874 drops to 390, wrapper still 316/1230
+
+   So `GAP-378`'s open question -- *"why the wrapper does not contain the table"* -- had the wrong
+   subject. The wrapper DOES contain the table. What it does not contain is the reject form's
+   VISUALLY HIDDEN LABEL: `position: absolute` with `auto` offsets resolves against the nearest
+   POSITIONED ancestor, and an absolutely positioned box is not clipped by an ancestor's
+   `overflow` unless that ancestor is its containing block. Sitting in the 735px Decision column,
+   its static position is at x=874 -- which IS the document width. Identical mechanism to the
+   order board's 57 escaped labels (+295px, P2.5-DESIGN-B), on a wrapper nobody had given the
+   positioning context that fix recorded as required.
+
+   `contain: paint` also zeroes the figure and is rejected here for the reason it was rejected
+   there: it clips focus rings and any deliberate overflow with it. Bootstrap's own
+   `.table-responsive` is deliberately NOT changed -- it wraps the grids of all 70 vendored
+   modules, whose action dropdowns rely on escaping it, so making it a containing block would clip
+   them. Pinned by tests/Unit/Ui/ScrollWrapperIsAPositioningContextTest. */
 .ss-table-wrap {
+    position: relative;
     width: 100%;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
