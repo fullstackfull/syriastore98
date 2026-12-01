@@ -1281,6 +1281,25 @@ run_one verify-coupon-redemption-coverage-on-mysql \
 # -- GAP-231 asks "is the column unique" so a join may be used instead of EXISTS; this asks whether
 # the index really refuses a replayed plan return, in both sql_modes, with case folding, and with
 # the five minted-id rails as a control.
+# GAP-440, the Tap half. THE ONE PLACE SQLITE MADE A DEFECT LOOK SMALLER, so the measurement has to
+# happen on the engine production runs.
+#
+# `TapPaymnetController::planGetTapStatus()` skipped its whole verification when the return carried
+# no `tap_id`, falling through to `new PlanOrder` and `assignPlan()`. The Feature test drives the
+# ROW. It cannot drive the ENTITLEMENT, because on SQLite the handler throws first: the coupon
+# lookup is `whereRaw('BINARY `code` = ?')`, `BINARY` is MySQL syntax, and the throw lands in the
+# method's own catch before `assignPlan()`. On MySQL that predicate is valid and nothing interrupts
+# the handler, so the plan IS granted -- which is what this script settles by execution, with the
+# SQLite failure reproduced in the same process as the comparison.
+#
+# `BINARY `code`` appears 61 times across `app/`; on the Tap plan path it is not behind an
+# `if ($coupon)` guard, so it runs on every arrival. This script measures the dialect fact the
+# finding turns on and names the population rather than surveying it.
+run_one verify-tap-plan-free-activation-on-mysql \
+  "TAPFREE_MYSQL_SOCKET=${SOCK}" "TAPFREE_MYSQL_HOST=${HOST}" "TAPFREE_MYSQL_PORT=${PORT}" \
+  "TAPFREE_MYSQL_DATABASE=tapfree_verify" "TAPFREE_MYSQL_USERNAME=${USER_NAME}" \
+  "TAPFREE_MYSQL_PASSWORD=${PASS}"
+
 run_one verify-plan-return-replay-key-on-mysql \
   "REPLAYKEY_MYSQL_SOCKET=${SOCK}" "REPLAYKEY_MYSQL_HOST=${HOST}" "REPLAYKEY_MYSQL_PORT=${PORT}" \
   "REPLAYKEY_MYSQL_DATABASE=replaykey_verify" "REPLAYKEY_MYSQL_USERNAME=${USER_NAME}" \

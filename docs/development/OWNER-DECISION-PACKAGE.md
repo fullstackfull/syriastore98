@@ -3319,9 +3319,17 @@ and pinned it and will not choose. Nothing is blocked while you decide; the expo
 
 **WHAT HAPPENS.** `User::assignPlan()` — the single funnel every plan activation goes through — turns a plan's
 `duration` word into the merchant's `plan_expire_date`. It understands exactly three words: `Month`, `Year`,
-`Unlimited`. There is no fallback. For any other word it writes **no expiry at all** and still reports success.
+`Unlimited`. There is no fallback. For any other word — **or for no word at all, since `plans.duration` is
+nullable** — it **leaves the expiry exactly as it was** and still reports success.
 
-The login then reads that empty expiry as "expired" and puts the merchant back on plan 1. So:
+That wording matters, and we corrected it after an independent review: the expiry is left UNTOUCHED, not wiped.
+So the merchant does not lose time they already hold — they simply buy **none**. For the ordinary merchant that is
+the same thing, because the free plan everyone starts on has no expiry at all, so "unchanged" means "still empty"
+and the next login treats it as lapsed. A merchant who happens to be mid-term keeps their remaining days and is
+downgraded when those run out.
+
+The **login** then reads that empty expiry as "expired" and puts the merchant back on plan 1. (Only the login —
+we had also listed a piece of middleware, and that was wrong: it skips the empty case by design.) So:
 
 > the merchant pays · the purchase succeeds · a `plan_orders` row is written · their plan is set ·
 > **their next login takes it away.**

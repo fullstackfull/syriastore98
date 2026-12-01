@@ -40,6 +40,7 @@ CENSUS = 'tests/Unit/Payments/PlanReturnReplayCensusTest.php'
 DRIVE = 'tests/Feature/Security/PlanReturnReplayFamilyTest.php'
 VOCAB = 'tests/Unit/Saas/PlanDurationEntitlementVocabularyTest.php'
 LEGACY = 'tests/Feature/Saas/LegacyPlanDurationLosesTheEntitlementTest.php'
+TAP = 'tests/Feature/Security/TapPlanReturnWithNoChargeIdTest.php'
 
 # (label, target file, old, new, test path that must redden)
 MUTATIONS = [
@@ -96,6 +97,70 @@ MUTATIONS = [
         '    public function paymentConfig()',
         CENSUS,
     ),
+    # ---- GAP-440, the recogniser axis ---------------------------------------------------------
+    (
+        'GAP-440: a family rail gains an undeclared trait (the axis that was blind)',
+        'app/Http/Controllers/TapPaymnetController.php',
+        'class TapPaymnetController extends Controller\n{\n    use GuardsPlanActivation;',
+        'class TapPaymnetController extends Controller\n{\n    use GuardsPlanActivation;\n'
+        '    use \\App\\Http\\Controllers\\Concerns\\RefusesDeferredGateway;',
+        CENSUS,
+    ),
+    (
+        'GAP-440: Flutterwave loses its D-33 refusal, so the refutation stops holding',
+        'app/Http/Controllers/FlutterwaveController.php',
+        "$flutterwaveDeferred = $this->refuseDeferredGatewayPaidActivation('Flutterwave', $plan, $request->coupon, $pay_id);",
+        '$flutterwaveDeferred = null;',
+        CENSUS,
+    ),
+
+    # ---- GAP-440, the Tap free activation -----------------------------------------------------
+    (
+        # THE FIRST FORM OF THIS MUTATION SURVIVED, AND IT WAS THE MUTATION THAT WAS WRONG, NOT THE
+        # TEST. It swapped the condition back to `isset(...)` and left `if (! $verified)` in place —
+        # so with no `tap_id` the flag stayed false and the handler still refused. The pre-fix state
+        # was the old condition AND the absence of a refusal; only the pair reproduces the defect,
+        # which is why the refusal-removal mutation below is the load-bearing one. Recorded rather
+        # than quietly re-anchored: a mutation that does not restore the defect it names would
+        # otherwise read as coverage.
+        'GAP-440 Tap: the pre-fix PAIR restored — old condition AND no refusal (the real defect)',
+        'app/Http/Controllers/TapPaymnetController.php',
+        '''            if (! $verified) {
+                return redirect()->route('plan.index')->with('error', __(self::UNVERIFIABLE_TAP_RETURN));
+            }''',
+        '''            if (is_string($tapChargeId) && $tapChargeId !== '' && $tapSecretKey) {
+                // mutated: the pre-fix shape, where an absent charge id skipped verification
+            }''',
+        TAP,
+    ),
+    (
+        'GAP-440 Tap: the refusal is dropped, so an unverified return falls through to the write',
+        'app/Http/Controllers/TapPaymnetController.php',
+        '            if (! $verified) {',
+        '            if (false) {',
+        TAP,
+    ),
+    # DELIBERATELY NOT MUTATED: the `is_string($tapChargeId) && $tapChargeId !== ''` guard.
+    #
+    # Measured, and it SURVIVES alone — which is information rather than a gap, and the same
+    # disposition `mutate-market004-survivors.py` records for its two `BuyMoreTheme()` guards.
+    # Weakening it lets a null or an array past the first operand, and then `$tapSecretKey` is empty
+    # (unconfigured) or `getCharge()` receives a non-string and raises "Array to string conversion",
+    # which `HandleExceptions` turns into an `ErrorException` the method's own `catch` converts to
+    # the same refusal. Every input refuses either way, so NO assertion about the outcome can tell
+    # the two versions apart. The guard is KEPT because `GuardsPlanActivation::
+    # existingPlanOrderForProviderTxn()` carries the identical non-scalar check with the identical
+    # recorded reason (`?tap_id[]=x`), and because depending on a warning-to-exception conversion
+    # for a money-path decision is worse than one cheap predicate — not because it changes an answer.
+
+    (
+        'GAP-440 Tap: the refusal stops naming itself, so a test could only see a 302',
+        'app/Http/Controllers/TapPaymnetController.php',
+        "with('error', __(self::UNVERIFIABLE_TAP_RETURN))",
+        "with('error', 'something went wrong')",
+        TAP,
+    ),
+
     # ---- GAP-441 ------------------------------------------------------------------------------
     (
         'GAP-441: a fourth approved duration lands with no assignPlan() branch (the silent one)',
@@ -149,11 +214,11 @@ def run(test_path):
 
 def main():
     print('=' * 92)
-    print('GAP-440 and GAP-441 — MUTATION RUN')
+    print('GAP-440 (replay family + Tap free activation) and GAP-441 — MUTATION RUN')
     print('=' * 92)
 
     # The instruments must be GREEN on the shipped tree, or a "caught" below means nothing.
-    for path in (CENSUS, DRIVE, VOCAB, LEGACY):
+    for path in (CENSUS, DRIVE, VOCAB, LEGACY, TAP):
         code, out = run(path)
         if code != 0:
             print('BASELINE RED: ' + path)
