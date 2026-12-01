@@ -2636,7 +2636,16 @@ measures **57** `platform/` route declarations and **four** host controllers.
 separate matter and stays open on its own question (whether merchants configure payment gateways from the
 Flutter app — financial configuration, which the standing rules reserve to you).
 
-**Status: OPEN — recommendation is option 1.**
+**AMENDED 2026-12-01, AND THE AMENDMENT MATTERS MORE THAN THE ORIGINAL QUESTION — I ALMOST ASKED YOU TO RETIRE A ROW THAT IS THE ONLY TRACKING OF A PLAN REQUIREMENT.** This entry was written against `P06-04` and `P06-05`. A lane then checked the other three rows that carry **the same heading**, *"Phase 06 — scope (derived)"*, and found:
+
+* **`P06-02` and `P06-03` ARE derived duplicates**, so they join the question. `P06-02`'s content is `SAAS-001`…`SAAS-007`, all seven with their own rows — and **one of them is already VERIFIED COMPLETE**, so the derived row's single `PARTIALLY IMPLEMENTED` cannot be made to agree with a set that has no single status. `P06-03`'s own body says *"'SUPPORT' IS DEFINED AND THIS BULLET WAS LEFT BEHIND BY THIS ROW'S OWN RECONCILIATION BLOCK"*.
+* **`P06-06` IS NOT DERIVED, and must NOT be retired.** Its heading says `(derived)` and its `Source` cites only `CLAUDE.md` §4 and `PROJECT-STATE` — but a **verbatim recovered source exists**: `MASTER-PRODUCT-PLAN-v1.0-WITH-AMENDMENTS.md` **Addendum C, "Premium Super Admin as Phase 06 acceptance scope"**, requiring *"comprehensive premium UI/UX for ALL Super Admin screens"* and *"actual screen-by-screen review, screenshots, defect fixes and retesting"*, and stating that it **is part of Phase 06's acceptance criteria**.
+
+**It cannot be re-keyed the way `P06-04`/`P06-05` can.** Those point at families of verbatim per-id texts (`CTRL-001`…`004`, `OPS-001`…`003`, `ADM-001`/`002`). **Addendum C has no decision id at all** — the nearest family, `UX-001`…`UX-014`, is family-level content only, is **Phase 02**, and has **zero** rows in this matrix. **So `P06-06` is the sole tracking of Addendum C**, and retiring it as derived would be the silent scope reduction §4.1 forbids. Its heading is being corrected; the `(derived)` label is precisely what made this easy to miss, and it very nearly worked.
+
+**So the question is now: retire `P06-04`, `P06-05`, `P06-02` and `P06-03` — FOUR rows, not two — and keep `P06-06`.** The denominator would fall from 386 to 382, each retired row kept as a redirect naming the ids that replaced it.
+
+**Status: OPEN — recommendation is option 1, narrowed to the four.**
 
 ### J73 — `GAP-404`: the newsletter insert writes a column no migration declares, and ignores the one it does
 
