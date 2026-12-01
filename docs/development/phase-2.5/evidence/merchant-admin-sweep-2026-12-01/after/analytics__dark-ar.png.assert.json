@@ -1,0 +1,29 @@
+{
+  "capture": "analytics__dark-ar.png",
+  "capturedAt": "2026-12-01T01:48:06.526Z",
+  "claimed": {
+    "surface": "/analytics",
+    "theme": "dark",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/analytics",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - التحليلات",
+    "h1": "التحليلات",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 5010,
+    "contentInnerTextLen": 5010,
+    "contentHead": "كيف كان أداء المتجر. كل رقم يوضح الفترة التي يغطيها وما لا يشمله. الفترة آخر 7 يوم آخر 30 يوم آخر 90 يوم آخر 365 يوم هذا الشهر (ديسمبر 2026) الشهر الماضي (نوفمب",
+    "dataSsTheme": "dark",
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/rtl-style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "8375b2aefcb042d483a0a2645e4fa35d"
+  }
+}

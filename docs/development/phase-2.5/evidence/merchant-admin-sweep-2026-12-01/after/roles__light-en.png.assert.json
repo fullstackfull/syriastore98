@@ -1,0 +1,29 @@
+{
+  "capture": "roles__light-en.png",
+  "capturedAt": "2026-12-01T01:45:03.475Z",
+  "claimed": {
+    "surface": "/roles",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/roles",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Roles",
+    "h1": "Roles",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 1408,
+    "contentInnerTextLen": 746,
+    "contentHead": "10 25 50 100 Entries Per Page Role Permissions Action dev-finance-role-2 View Finance Dashboard Add Finance Balance Deduct Finance Balance Request Finance Withd",
+    "dataSsTheme": null,
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style.css",
+    "debugbarRoots": 0,
+    "contentSha256": "a84663d4f6db6698a77ce0b21df48990"
+  }
+}

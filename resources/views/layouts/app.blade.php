@@ -65,6 +65,19 @@
     if ($setting['currantLang'] == 'ar' || $setting['currantLang'] == 'he') {
         $setting['SITE_RTL'] = 'on';
     }
+
+    /* THE RAIL PREFERENCE IS RESOLVED HERE, NOT INSIDE THE `<body>` TAG, AND THE REASON IS A
+       MEASURED REGRESSION RATHER THAN A STYLE OPINION.
+       `->get(...)` CONTAINS A `>`. Written inline as
+       `data-ss-rail="{{ app(...::class)->get(...) }}"` it put that character inside the opening
+       tag, and every census of the form `/<body[^>]*\sdata-ss-…/` then stops at it -- the
+       `[^>]*` cannot reach any attribute declared after `data-ss-rail`. MEASURED 2026-12-01:
+       `ToastContrastTest` and `DataTableEmptyStateTest` both went red on a layout that still
+       carries all 14 attributes, each reporting that an attribute was "no longer on <body>".
+       Hoisting the call removes the whole hazard class instead of patching two regexes, and
+       `BodyTagCarriesNoBlockingAngleBracketTest` pins it. */
+    $ssRailPreference = app(\App\Services\WorkspacePreferences::class)
+        ->get(\App\Services\WorkspacePreferences::RAIL);
 @endphp
 
 <!DOCTYPE html>
@@ -427,7 +440,7 @@
      cheaper way to say the same thing, and `WorkspacePreferences::get()` already answers only
      from a closed vocabulary. Empty means "this employee has expressed no preference". --}}
 <body class="{{ $themeColor ?? 'theme-3'}}"
-      data-ss-rail="{{ app(\App\Services\WorkspacePreferences::class)->get(\App\Services\WorkspacePreferences::RAIL) }}"
+      data-ss-rail="{{ $ssRailPreference }}"
       data-ss-admin
       data-ss-label-table-options="{{ __('Table options') }}"
       data-ss-dt-no-rows="{{ __('Nothing here yet') }}"

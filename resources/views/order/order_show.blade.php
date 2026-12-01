@@ -255,8 +255,19 @@
             @endif
         </div>
         <div class="col-md-3 col-12 text-end">
+            {{-- MEASURED 2026-12-01, DARK MODE, by the unfiltered fragment run: this anchor read
+                 rgb(94,184,57) on a COMPOSITED WHITE background -- 2.5:1 -- because
+                 `.modal-content` stays white on these screens and `.btn-success`'s `--bs-btn-bg`
+                 is `var(--third-color)`, which resolves TRANSPARENT. The design system says so in
+                 terms and states that changing the FILL of `.btn-success` is out of scope, since
+                 70 vendored modules use it; so the repair belongs here, at the call site.
+                 `.ss-btn--primary` pairs `--ss-brand` with `--ss-on-brand`, so label and fill flip
+                 together and no surface can separate them. A dark-mode `--ss-success-fg` override
+                 would have been wrong in the other direction: #7fd6a0 is a LIGHT green, and on
+                 this white modal that is worse than what was there.
+                 Pinned by OrderStatusBadgeOwnsItsColourPairTest. --}}
             <a href="{{ route('order.view', \Illuminate\Support\Facades\Crypt::encrypt($order['id'])) }}"
-                class="btn btn-sm btn-success me-2">
+                class="ss-btn ss-btn--primary ss-btn--sm me-2">
                 {{ __('Edit Order') }}
             </a>
         </div>

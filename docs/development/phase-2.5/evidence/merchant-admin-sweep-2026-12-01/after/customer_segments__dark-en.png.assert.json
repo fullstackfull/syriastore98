@@ -1,0 +1,29 @@
+{
+  "capture": "customer_segments__dark-en.png",
+  "capturedAt": "2026-12-01T01:45:40.664Z",
+  "claimed": {
+    "surface": "/customer-segments",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/customer-segments",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Customer Segments",
+    "h1": "Customer Segments",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 866,
+    "contentInnerTextLen": 866,
+    "contentHead": "Your segments A segment is a named group of your customers. You can curate a list by hand, or describe a rule and let the group follow it. You have no segments ",
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "5117f83cc548b0efb481812e30b84c27"
+  }
+}

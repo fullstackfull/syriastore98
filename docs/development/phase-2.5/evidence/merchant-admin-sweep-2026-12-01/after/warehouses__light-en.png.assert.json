@@ -1,0 +1,29 @@
+{
+  "capture": "warehouses__light-en.png",
+  "capturedAt": "2026-12-01T01:45:21.919Z",
+  "claimed": {
+    "surface": "/warehouses",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/warehouses",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Warehouses",
+    "h1": "Warehouses",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 517,
+    "contentInnerTextLen": 517,
+    "contentHead": "A warehouse is a place your stock sits. One of them is the default, which holds whatever you have not placed somewhere else. Your warehouses You have no warehou",
+    "dataSsTheme": null,
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style.css",
+    "debugbarRoots": 0,
+    "contentSha256": "515ca7a042a1078c71d82d3bb13812f4"
+  }
+}

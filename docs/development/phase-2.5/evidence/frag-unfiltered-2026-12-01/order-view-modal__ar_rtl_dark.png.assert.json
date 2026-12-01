@@ -1,0 +1,30 @@
+{
+  "capture": "order-view-modal__ar_rtl_dark.png",
+  "capturedAt": "2026-12-01T02:50:22.233Z",
+  "claimed": {
+    "surface": "order-view-modal",
+    "route": "/order",
+    "container": "#commanModel",
+    "theme": "dark",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/order",
+    "search": "",
+    "title": "Ecommercego saas - الطلبات",
+    "status": 200,
+    "landmarkSelector": "#commanModel",
+    "landmarkFound": true,
+    "contentTextLen": 4566,
+    "contentInnerTextLen": 256,
+    "contentHead": "الطلب #P25PROBE-55 معلومات الشحن الاسم البريد الإلكتروني المدينة المحافظة البلد الرمز البريدي الهاتف — معلومات الفواتير الاسم البريد الإلكتر",
+    "visibleControls": 3,
+    "dataSsTheme": "dark",
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(34, 36, 44)",
+    "debugbarRoots": 0,
+    "contentSha256": "ade9dab9141f6929d9f36313c898b9f2"
+  }
+}

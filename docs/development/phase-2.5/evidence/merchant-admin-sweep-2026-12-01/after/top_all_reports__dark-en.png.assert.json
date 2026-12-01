@@ -1,0 +1,29 @@
+{
+  "capture": "top_all_reports__dark-en.png",
+  "capturedAt": "2026-12-01T01:46:32.026Z",
+  "claimed": {
+    "surface": "/top-all-reports",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/top-all-reports",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Top Sales Report",
+    "h1": "Top Sales Report",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 1566,
+    "contentInnerTextLen": 1215,
+    "contentHead": "Period All time last 7 days last 30 days last 90 days last 365 days this month (December 2026) last month (November 2026) this year (2026) a period I choose Fro",
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "aab025368d839184e3281d1931fe07f5"
+  }
+}

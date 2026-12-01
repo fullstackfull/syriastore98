@@ -1,0 +1,30 @@
+{
+  "capture": "product-sales-body__en_ltr_dark.png",
+  "capturedAt": "2026-12-01T02:47:36.080Z",
+  "claimed": {
+    "surface": "product-sales-body",
+    "route": "/product-order-sale-reports",
+    "container": ".chart_data",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/product-order-sale-reports",
+    "search": "",
+    "title": "Ecommercego saas - Sales Product Report",
+    "status": 200,
+    "landmarkSelector": ".chart_data",
+    "landmarkFound": true,
+    "contentTextLen": 7552,
+    "contentInnerTextLen": 518,
+    "contentHead": "Order value ⁦462.00 USD⁩ This year (2026) The total value of items ordered. This is not payments received, and not profit. This figure is st",
+    "visibleControls": 0,
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "debugbarRoots": 0,
+    "contentSha256": "dd5c5df9108ac67f6e66de493e98fbbf"
+  }
+}
