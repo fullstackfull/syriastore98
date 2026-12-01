@@ -1,0 +1,280 @@
+{
+ "store": "p3fixt-latakia-green",
+ "guest": false,
+ "customer": "p3-shopper@p3fixt-latakia-green.test",
+ "rows": [
+  {
+   "store": "p3fixt-latakia-green",
+   "path": "/product/p3fixt-lg-basil",
+   "locale": "en",
+   "viewport": "desktop",
+   "appearance": "light",
+   "http": 200,
+   "pageBg": "rgb(255, 255, 255)",
+   "pageFg": "rgb(26, 29, 35)",
+   "dir": "ltr",
+   "lang": "en",
+   "title": "Products",
+   "themeSheets": 3,
+   "themesSeen": [
+    "greentic"
+   ],
+   "expectTheme": "greentic",
+   "text": 1352,
+   "images": {
+    "total": 13,
+    "broken": 0
+   },
+   "overflow": false,
+   "headings": [
+    "",
+    "Basil In Pot",
+    "Bestseller Product"
+   ],
+   "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "premise": "ok",
+   "problems": []
+  },
+  {
+   "store": "p3fixt-latakia-green",
+   "path": "/checkout",
+   "locale": "en",
+   "viewport": "desktop",
+   "appearance": "light",
+   "http": 200,
+   "pageBg": "rgb(255, 255, 255)",
+   "pageFg": "rgb(26, 29, 35)",
+   "dir": "ltr",
+   "lang": "en",
+   "title": "Checkout Page",
+   "themeSheets": 3,
+   "themesSeen": [
+    "greentic"
+   ],
+   "expectTheme": "greentic",
+   "text": 3477,
+   "images": {
+    "total": 3,
+    "broken": 0
+   },
+   "overflow": false,
+   "headings": [
+    "",
+    "Checkout Page",
+    "1. Customer Information"
+   ],
+   "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "premise": "ok",
+   "problems": []
+  },
+  {
+   "store": "p3fixt-latakia-green",
+   "path": "/product/p3fixt-lg-basil",
+   "locale": "en",
+   "viewport": "desktop",
+   "appearance": "dark",
+   "http": 200,
+   "pageBg": "rgb(27, 31, 37)",
+   "pageFg": "rgb(232, 234, 237)",
+   "dir": "ltr",
+   "lang": "en",
+   "title": "Products",
+   "themeSheets": 3,
+   "themesSeen": [
+    "greentic"
+   ],
+   "expectTheme": "greentic",
+   "text": 1351,
+   "images": {
+    "total": 13,
+    "broken": 0
+   },
+   "overflow": false,
+   "headings": [
+    "",
+    "Basil In Pot",
+    "Bestseller Product"
+   ],
+   "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "premise": "ok",
+   "problems": []
+  },
+  {
+   "store": "p3fixt-latakia-green",
+   "path": "/checkout",
+   "locale": "en",
+   "viewport": "desktop",
+   "appearance": "dark",
+   "http": 200,
+   "pageBg": "rgb(27, 31, 37)",
+   "pageFg": "rgb(232, 234, 237)",
+   "dir": "ltr",
+   "lang": "en",
+   "title": "Checkout Page",
+   "themeSheets": 3,
+   "themesSeen": [
+    "greentic"
+   ],
+   "expectTheme": "greentic",
+   "text": 3606,
+   "images": {
+    "total": 3,
+    "broken": 0
+   },
+   "overflow": false,
+   "headings": [
+    "",
+    "Checkout Page",
+    "1. Customer Information"
+   ],
+   "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "premise": "ok",
+   "problems": []
+  },
+  {
+   "store": "p3fixt-latakia-green",
+   "path": "/product/p3fixt-lg-basil",
+   "locale": "ar",
+   "viewport": "desktop",
+   "appearance": "light",
+   "http": 200,
+   "pageBg": "rgb(255, 255, 255)",
+   "pageFg": "rgb(26, 29, 35)",
+   "dir": "rtl",
+   "lang": "ar",
+   "title": "المنتجات",
+   "themeSheets": 3,
+   "themesSeen": [
+    "greentic"
+   ],
+   "expectTheme": "greentic",
+   "text": 1334,
+   "images": {
+    "total": 13,
+    "broken": 0
+   },
+   "overflow": false,
+   "headings": [
+    "",
+    "Basil In Pot",
+    "Bestseller Product"
+   ],
+   "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "premise": "ok",
+   "problems": []
+  },
+  {
+   "store": "p3fixt-latakia-green",
+   "path": "/checkout",
+   "locale": "ar",
+   "viewport": "desktop",
+   "appearance": "light",
+   "http": 200,
+   "pageBg": "rgb(255, 255, 255)",
+   "pageFg": "rgb(26, 29, 35)",
+   "dir": "rtl",
+   "lang": "ar",
+   "title": "صفحة الدفع",
+   "themeSheets": 3,
+   "themesSeen": [
+    "greentic"
+   ],
+   "expectTheme": "greentic",
+   "text": 3471,
+   "images": {
+    "total": 3,
+    "broken": 0
+   },
+   "overflow": false,
+   "headings": [
+    "",
+    "Checkout Page",
+    "1. معلومات العملاء"
+   ],
+   "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "premise": "ok",
+   "problems": []
+  },
+  {
+   "store": "p3fixt-latakia-green",
+   "path": "/product/p3fixt-lg-basil",
+   "locale": "ar",
+   "viewport": "desktop",
+   "appearance": "dark",
+   "http": 200,
+   "pageBg": "rgb(27, 31, 37)",
+   "pageFg": "rgb(232, 234, 237)",
+   "dir": "rtl",
+   "lang": "ar",
+   "title": "المنتجات",
+   "themeSheets": 3,
+   "themesSeen": [
+    "greentic"
+   ],
+   "expectTheme": "greentic",
+   "text": 1334,
+   "images": {
+    "total": 13,
+    "broken": 0
+   },
+   "overflow": false,
+   "headings": [
+    "",
+    "Basil In Pot",
+    "Bestseller Product"
+   ],
+   "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "premise": "ok",
+   "problems": []
+  },
+  {
+   "store": "p3fixt-latakia-green",
+   "path": "/checkout",
+   "locale": "ar",
+   "viewport": "desktop",
+   "appearance": "dark",
+   "http": 200,
+   "pageBg": "rgb(27, 31, 37)",
+   "pageFg": "rgb(232, 234, 237)",
+   "dir": "rtl",
+   "lang": "ar",
+   "title": "صفحة الدفع",
+   "themeSheets": 3,
+   "themesSeen": [
+    "greentic"
+   ],
+   "expectTheme": "greentic",
+   "text": 3471,
+   "images": {
+    "total": 3,
+    "broken": 0
+   },
+   "overflow": false,
+   "headings": [
+    "",
+    "Checkout Page",
+    "1. معلومات العملاء"
+   ],
+   "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "premise": "ok",
+   "problems": []
+  }
+ ],
+ "negatives": []
+}

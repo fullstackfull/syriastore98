@@ -623,7 +623,17 @@ select {
 
 /**** pdp css *****/
 .tab-button.active {
-  color: var(--primary-color) !important;
+  /* `P03-A-03`, 2026-12-01. WAS `var(--primary-color)`, which axe measured at 2.64:1 on this
+     card's white -- the SAME defect the `.tab-btn.active` rule ten lines above had already fixed
+     in M2-E, on a different component with a nearly identical class name. `.tab-btn` is the HOME
+     page's collection tabs and was on a scanned route; `.tab-button` is the PRODUCT page's tab
+     strip and was on a route nothing scanned until 2026-12-01.
+     The fill is NOT changed and the brand colour is NOT changed: this reads the deepened
+     text ink the theme already declares, hsl(6 91% 45%) = 4.98:1 light / hsl(6 91% 69%) = 5.28:1
+     dark. `!important` is kept -- the markup carries `text-gray-500`, a Tailwind utility the
+     runtime JIT injects AFTER this stylesheet, so an unweighted declaration loses on source
+     order at equal specificity. Measured by tests/Unit/Ui/StorefrontProductTabStripInkTest. */
+  color: var(--brand-ink-on-surface, var(--primary-color)) !important;
   border-color: var(--primary-color);
 }
 

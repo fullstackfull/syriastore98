@@ -211,6 +211,14 @@ DIRECTORIES = {
     # is what made the declaration necessary.
     'p03-a03-product-checkout-shots-2026-12-01': (
         'storefront', 'P03-A-03 product detail and checkout, 2 of 5 fixture stores'),
+
+    # DECLARED 2026-12-01. The directory above photographed the two stores that render stylique
+    # and stylique-2; this one photographs the two that render TECHZONIX and GREENTIC, which no
+    # Phase 03 capture or axe run had ever reached on these two surfaces. The split is deliberate:
+    # the two sets were taken from different fixtures on different days and merging them would
+    # make one dated measurement read as the other's.
+    'p03-a03-themes-product-checkout-2026-12-01': (
+        'storefront', 'P03-A-03 product detail and checkout on techzonix and greentic'),
 }
 
 

@@ -544,7 +544,15 @@ select {
   border-color: var(--primary-color);
 }
 .tab-button.active {
-  color: var(--primary-color) !important;
+  /* `P03-A-03`, 2026-12-01. WAS `var(--primary-color)`: axe measured greentic's #39843c at
+     3.07:1 on the dark card #262b33, in all four DARK states and none of the light ones -- the
+     mirror image of stylique, whose brand is too LIGHT for white while this one is too DARK for
+     the dark surface. The defect only becomes observable once dark mode exists; the colour never
+     changed. Reads the lightened text ink this theme already declares, hsl(122 39% 49%) =
+     5.05:1 dark, and leaves the fill and the brand colour alone. `!important` is kept because the
+     markup carries `text-gray-500` from the runtime Tailwind JIT, which is injected after this
+     sheet. Measured by tests/Unit/Ui/StorefrontProductTabStripInkTest. */
+  color: var(--brand-ink-on-surface, var(--primary-color)) !important;
   border-color: var(--primary-color);
 }
 /* product-list page css */

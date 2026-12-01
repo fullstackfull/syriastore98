@@ -732,7 +732,18 @@ select {
 }
 
 .tab-button.active {
-    color: var(--primary-color) !important;
+    /* `P03-A-03`, 2026-12-01. WAS `var(--primary-color)`: axe measured this theme's #9952e0 at
+       3.14:1 on the dark card #262b33, in all four DARK states. Section 4b of
+       public/css/storefront-appearance.css already records the general finding on this very
+       colour -- *"its violet #9952e0 carries white ink at 4.53:1 as a BUTTON FILL -- a pass -- and
+       simultaneously fails as TEXT"* -- and the shared layer applies `--brand-ink-on-surface` to
+       `.text-primary`, `.btn-outline` and `.border-[var(--primary-color)]`. The product tab strip
+       was simply never in that set, because the route was never scanned. Reads the lightened text
+       ink this theme already declares, hsl(270 70% 74%) = 5.59:1 dark; the fill and the brand
+       colour are unchanged. `!important` is kept because the markup carries `text-gray-500` from
+       the runtime Tailwind JIT, injected after this sheet. Measured by
+       tests/Unit/Ui/StorefrontProductTabStripInkTest. */
+    color: var(--brand-ink-on-surface, var(--primary-color)) !important;
     border-color: var(--primary-color);
 }
 
