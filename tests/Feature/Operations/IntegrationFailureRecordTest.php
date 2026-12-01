@@ -273,6 +273,67 @@ final class IntegrationFailureRecordTest extends SecurityTestCase
     }
 
     /**
+     * AND THE SHIPPED CONFIGURATION CANNOT SATISFY THE CARVE-OUT — the coordinator's one condition
+     * on accepting it, and the right one.
+     *
+     * `runningUnitTests()` is `$app->environment('testing')`, which is environment-DERIVED: the
+     * carve-out is true of a configuration, not of the code, so "it only applies in the suite" was
+     * a convention until something measured it. If a real deployment ever ran with
+     * `APP_ENV=testing`, the production transaction guard would silently stop applying there and
+     * nothing in this file would have noticed — the same standard finding D was held to, applied to
+     * the thing finding B relies on.
+     *
+     * Three readings, each an independent way the claim could fail:
+     *
+     *   1. the value the suite itself runs under IS `testing`, so the carve-out is reachable at all
+     *      and the case below is not vacuous (`phpunit.xml` sets it);
+     *   2. the committed `.env.example` — the only environment file in the repository, since `.env`
+     *      is gitignored and differs per deployment — does NOT say `testing`, so a deployment
+     *      copied from it starts outside the carve-out;
+     *   3. `config('app.env')` and `runningUnitTests()` agree, so the predicate reads the same
+     *      value this case inspects rather than some other source.
+     */
+    public function test_the_shipped_configuration_cannot_satisfy_the_test_harness_carve_out(): void
+    {
+        $this->assertTrue(
+            app()->runningUnitTests(),
+            'premise: the suite runs as the testing environment, without which the carve-out is '
+            . 'unreachable and every assertion about it is vacuous'
+        );
+
+        $this->assertSame(
+            'testing',
+            (string) config('app.env'),
+            'the predicate and this case must be reading the same value'
+        );
+
+        $example = base_path('.env.example');
+
+        $this->assertFileExists($example, 'premise: the repository ships an environment template to check');
+
+        $declared = [];
+
+        foreach (preg_split('/\R/', (string) file_get_contents($example)) ?: [] as $line) {
+            if (preg_match('/^\s*APP_ENV\s*=\s*(.*?)\s*$/', $line, $m) === 1) {
+                $declared[] = trim($m[1], "\"'");
+            }
+        }
+
+        $this->assertNotSame([], $declared, 'premise: .env.example declares APP_ENV at all, else this case reads nothing');
+
+        foreach ($declared as $value) {
+            $this->assertNotSame(
+                'testing',
+                strtolower($value),
+                'the committed .env.example sets APP_ENV=testing, so a deployment copied from it '
+                . 'would run inside PlatformIntegrationFailureLog::refusesInsideATransaction()\'s '
+                . 'harness carve-out -- and the production transaction guard would silently not '
+                . 'apply to it'
+            );
+        }
+    }
+
+    /**
      * FINDING B: THE WRITER REFUSES TO WRITE INSIDE A TRANSACTION SOMEBODY ELSE OPENED.
      *
      * Driven against the PREDICATE and not against the environment, because the environment is the
