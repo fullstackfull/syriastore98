@@ -324,7 +324,7 @@ class NMIPayController extends Controller
          *
          * Every other guarded return also takes a DURABLE claim in `order_gateway_references`, so
          * a replay survives the cache claim's 48-hour TTL. This handler must not: it claims BEFORE
-         * the charge, and `:1557` releases the claim when the gateway DECLINES so a mistyped CVV
+         * the charge, and this method's own DECLINE branch releases the claim so a mistyped CVV
          * does not kill the checkout. The durable claim has no release — owner decision D-29.4
          * forbids one and `GatewayReference` has no such method — so a durable row taken here
          * would outlive the release and refuse the shopper's genuine retry.
