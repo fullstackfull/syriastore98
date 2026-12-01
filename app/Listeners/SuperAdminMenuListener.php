@@ -187,6 +187,39 @@ class SuperAdminMenuListener
             'permission' => ''
         ]);
 
+        /*
+         * SUPPORT-004 / SUPPORT-005 — THE THIRD WORK QUEUE, and it sits with the other two for the
+         * reason the note above them gives: these are the only entries in this group that can be
+         * WAITING FOR THE OPERATOR, and a queue an operator has to remember to visit is a queue
+         * that stalls. An emergency request needs other operators' approvals before it does
+         * anything, so the people who must act on it are exactly the people reading this sidebar.
+         *
+         * `35` AND NOT A RENUMBERING. The children are in tens and this belongs between approvals
+         * (30) and revenue (40); `menuTree()`'s comparator is `$a['order'] - $b['order']` returned
+         * to `usort`, so an INTEGER between them sorts correctly while a fractional order would be
+         * cast to int and read as a tie. Nothing pins these values -- grepped; no test and no view
+         * names one -- so inserting is cheaper than moving four siblings.
+         *
+         * `lifebuoy` AND THE ICON NAME WAS CHECKED AGAINST THE STYLESHEET, not against Tabler's
+         * documentation. `menu-tree.blade.php` renders `<i class="ti ti-{{ $node['icon'] }}">` and
+         * the only icon sheet the layout loads is a pinned build of the webfont, which is missing
+         * rules Tabler's own site lists -- two of this group's 33 icon names were absent from it and
+         * rendered with NO GLYPH. `OperatorPlatformNavigationIconsTest` asks the stylesheet; this
+         * name was grepped there first (`.ti-lifebuoy` present, `.ti-user-shield` absent).
+         */
+        $menu->add([
+            'title' => __('Support access'),
+            'icon' => 'lifebuoy',
+            'name' => 'platform-support-access',
+            'parent' => 'platform-command',
+            'order' => 35,
+            'ignore_if' => [],
+            'depend_on' => [],
+            'route' => 'platform.support_access.index',
+            'module' => $module,
+            'permission' => ''
+        ]);
+
         /* Revenue and analytics are adjacent ON PURPOSE and in this order: SAAS-007 is the
            separation of platform revenue (what merchants pay Store Syria) from merchant sales
            (what shoppers pay merchants). Naming them one after the other is where an operator
@@ -352,48 +385,6 @@ class SuperAdminMenuListener
             'permission' => ''
         ]);
 
-        /*
-         * `SUPPORT-005` / `SUPPORT-004` — THE OPERATOR'S SUPPORT-ACCESS DESK, AND THIS ENTRY IS
-         * NOT OPTIONAL TRIMMING.
-         *
-         * `GET platform/support-access` is a parameterless one-segment `platform/*` screen behind
-         * `PlatformOperatorOnly`, so it joins `OperatorPlatformNavigationTest`'s COMPUTED census by
-         * itself and reddens it until it is named here. That mechanism is the whole point of the
-         * census — it has already caught four screens from four different workstreams shipping
-         * reachable only by typing the uri — and `ADM-001`'s reading is the reason: a built screen
-         * nobody can find is not delivered.
-         *
-         * `ORDER 130, NOT 7.` The `platform-command` orders on this branch run 1..6 then 110 and
-         * 120, and `NAV-004` renumbered the first six to 10..100 on another. 130 is free in both,
-         * so this entry composes with that change as a union rather than colliding with it, which
-         * is the lesson the 110/120 pair above records.
-         *
-         * NO PERMISSION NAME, like every other entry in this group, and that is the correct gate
-         * rather than a shortcut: `Menu::permits()` would consult `isAbleTo()`, which REFUSES the
-         * platform operator for a name they have not been granted, so a permission here could HIDE
-         * a screen the operator may certainly open. `getMenu()` fires `SuperAdminMenuEvent` only
-         * for the operator, so the event itself is the gate —
-         * `OperatorPlatformNavigationTest::test_the_platform_entries_carry_no_permission_name` and
-         * `::test_no_platform_screen_leaks_into_a_merchant_navigation` assert both halves of that.
-         *
-         * `key` AND NOT `shield` OR `alert-triangle`: the subject, not a state. A shield reads as
-         * "you are protected" and a warning triangle as "something is wrong right now"; neither is
-         * true of a queue that is usually empty. The label carries the meaning, for the reason
-         * `NAV-004` gives about the incident log's glyph.
-         */
-        $menu->add([
-            'title' => __('Support access'),
-            'icon' => 'key',
-            'name' => 'platform-support-access',
-            'parent' => 'platform-command',
-            'order' => 130,
-            'ignore_if' => [],
-            'depend_on' => [],
-            'route' => 'platform.support_access.index',
-            'module' => $module,
-            'permission' => ''
-        ]);
-
         $menu->add([
             'title' => __('Users'),
             'icon' => 'user',
@@ -406,8 +397,6 @@ class SuperAdminMenuListener
             'module' => $module,
             'permission' => 'Manage User'
         ]);
-
-
 
         $menu->add([
             'title' => __('Coupons'),

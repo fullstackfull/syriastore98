@@ -1,0 +1,29 @@
+{
+  "capture": "blog__light-en.png",
+  "capturedAt": "2026-12-01T01:44:23.926Z",
+  "claimed": {
+    "surface": "/blog",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/blog",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Blogs",
+    "h1": "Blogs",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 180,
+    "contentInnerTextLen": 182,
+    "contentHead": "10 25 50 100 Entries Per Page Cover Image Category Title Slug Short Description Action Nothing here yet Items appear here once you add them. Showing 0 to 0 of 0",
+    "dataSsTheme": null,
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style.css",
+    "debugbarRoots": 0,
+    "contentSha256": "0d7b12d46bfda5ccf30b3793fd662053"
+  }
+}

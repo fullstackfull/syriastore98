@@ -748,6 +748,15 @@ final class UnescapedOutputCensusTest extends TestCase
          * The two figures the docblock quotes. A duplicated figure is only safe if something checks
          * it (CLAUDE.md §4), and these two are quoted three paragraphs above.
          */
+        // 1359 -> 1360 ON 2026-12-01, AND IT IS THE SAME REQUIREMENT'S THIRD BLADE FILE.
+        // `resources/views/superadmin/support_access_queue.blade.php`, the OPERATOR half of
+        // SUPPORT-004/SUPPORT-005 -- the request and approval queue both rows name as the missing
+        // piece. CHECKED AND NOT ASSUMED: it holds ZERO raw prints (every interpolation is `{{ }}`,
+        // `route()` or `__()`), so `scannableFiles` (497), `sites` (2357), the 378 needing a
+        // disposition and the 1979 safe by shape did NOT move -- only the file count. This lane
+        // bumped the figure in all four of its places in the same commit, which the two rounds
+        // below record as the step that was missed.
+        //
         // 1357 -> 1358 -> 1359 ON SUCCESSIVE INTEGRATIONS (2026-11-30, then 2026-12-01). TWICE NOW
         // a merge has added a Blade file and this ratchet is what said so, which is the point of
         // it: the figure is quoted in two documents and a figure nothing checks drifts (CLAUDE.md
@@ -778,17 +787,6 @@ final class UnescapedOutputCensusTest extends TestCase
         // needing a disposition, the 1979 safe by shape and the whole disposition distribution did
         // NOT move. A new Blade file carrying a raw print would have moved all three, and the
         // inventory-completeness test above would have named it.
-        // 1359 -> 1360 ON 2026-12-01, `SUPPORT-005`/`SUPPORT-004`'s operator support-access desk:
-        // `resources/views/support_access/operator.blade.php`. SAME SHAPE AS THE TWO MOVES ABOVE
-        // and checked the same way rather than assumed: that view holds ZERO raw prints -- every
-        // interpolation is `{{ }}`, including the merchant's own stated reason and the store and
-        // account names, which are the three values on it that a tenant controls -- so
-        // `scannableFiles` (497), `sites` (2357), the 378 needing a disposition and the 1979 safe
-        // by shape did NOT move. THIS IS THE THIRD CONSECUTIVE ROUND IN WHICH A NEW BLADE FILE
-        // MOVED THIS FIGURE AND TWO OF THE THREE LEFT IT RED FOR SOMEBODY ELSE TO FIND, so the
-        // four sites were updated in the same commit as the view: this assertion, the `foreach` of
-        // figure => meaning below, the class docblock's `1,360`, and the summary row in
-        // `docs/security/J43-OUTPUT-ESCAPING-CENSUS.md`.
         $this->assertSame(1360, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure');
         $this->assertSame(497, count(Census::scannableFiles($this->root())),

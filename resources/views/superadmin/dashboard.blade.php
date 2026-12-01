@@ -172,6 +172,24 @@
                                 {{ __('Platform actions one operator has requested and a different operator must approve before they take effect. Nobody can approve their own request.') }}
                             </span>
                         </li>
+                        {{-- SUPPORT-004 / SUPPORT-005. The THIRD work queue, beside the other two and
+                             above the reporting screens for the reason the note at the top of this
+                             block gives: a queue nobody is pointed at is a queue that stalls, and
+                             an emergency request does nothing until OTHER operators approve it, so
+                             the people who must act are the people reading this.
+
+                             The sentence names what only this screen does, as its neighbours'
+                             do: "verification" is a merchant's papers reviewed by the operator,
+                             "approvals" is an operator's own action reviewed by another operator,
+                             and this is a reach into a merchant's DATA that the merchant themselves
+                             has to allow -- three different subjects that all read as "approvals"
+                             if the sentences do not separate them. --}}
+                        <li class="mb-3">
+                            <a class="ss-link" href="{{ route('platform.support_access.index') }}">{{ __('Support access') }}</a>
+                            <span class="ss-field__hint d-block">
+                                {{ __('Requests to reach a merchant\'s data. A support request waits for that merchant\'s own consent; emergency access waits for other operators, and nobody can approve their own.') }}
+                            </span>
+                        </li>
                         <li class="mb-3">
                             <a class="ss-link" href="{{ route('platform.revenue') }}">{{ __('Platform revenue') }}</a>
                             <span class="ss-field__hint d-block">

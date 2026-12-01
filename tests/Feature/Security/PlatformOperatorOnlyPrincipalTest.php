@@ -33,11 +33,11 @@ use PHPUnit\Framework\Attributes\Test;
  * each round the only reliable step was running this test and reading its number.
  *
  * A FIFTH, `CTRL-001`/`002`/`003`, arrived the same way and from the same base of 37: four
- * `platform/feature-control` routes and two `platform/maintenance` ones, declared as 43. That
- * reconciled to 57, MEASURED BY RUNNING THIS TEST, which reported `platform/` at 29 against the
- * 23 standing here. IT IS NOW 62: `SUPPORT-005`/`SUPPORT-004` added the operator's five
- * support-access desk routes, taking `platform/` from 29 to 34, and that figure too was read off
- * this test's own failure rather than added up. The arithmetic would have reached the same number this time; it is still not where the
+ * `platform/feature-control` routes and two `platform/maintenance` ones, declared as 43. It went
+ * to 57, MEASURED BY RUNNING THIS TEST, which reported `platform/` at 29 against the 23 standing
+ * here. A SIXTH, `SUPPORT-004`/`SUPPORT-005`, added the operator's support-access queue -- five
+ * routes, four of them writers -- and IT IS NOW 62, again measured by running this test rather
+ * than added up: the ratchet reddened first and the arithmetic came out of its failure message. The arithmetic would have reached the same number this time; it is still not where the
  * number came from, because four earlier rounds established that arithmetic over two diffs cannot
  * see a branch that did not conflict.
  *
@@ -56,9 +56,8 @@ use PHPUnit\Framework\Attributes\Test;
  * The figure grew with the Lynomia group and with the `platform/*` screens that `GAP-192`,
  * `GAP-195`, `GAP-107`, `GAP-232` (Store 360's two), `IAM-003` (three `platform/approvals`),
  * `KYC-002` (three `platform/verification`), `OPS-001`/`OPS-003` (`platform/operations` plus five
- * `platform/incidents`) and `CTRL-001`/`002`/`003` (four `platform/feature-control` plus two
- * `platform/maintenance`) and `SUPPORT-005`/`SUPPORT-004` (the operator's five
- * `platform/support-access` desk routes) added. Nothing behaved wrongly at 14; a reader's threat model was
+ * `platform/incidents`), `CTRL-001`/`002`/`003` (four `platform/feature-control` plus two
+ * `platform/maintenance`) and `SUPPORT-004`/`SUPPORT-005` (five `platform/support-access`) added. Nothing behaved wrongly at 14; a reader's threat model was
  * understated by 43 routes, which is why
  * `test_premise_the_measured_blast_radius_is_still_62`
  * asserts the partition instead of leaving the number in prose where it went stale once already.
@@ -126,12 +125,11 @@ class PlatformOperatorOnlyPrincipalTest extends SecurityTestCase
         'super-admin/lynomia' => 15,
         // 9, then +2 Store 360 (`ADM-002`), +3 `platform/approvals` (`IAM-003`),
         // +3 `platform/verification` (`KYC-002`), +6 operations/incidents (`OPS-001`/`OPS-003`),
-        // +6 feature-control x4 and maintenance x2 (`CTRL-001`/`002`/`003`),
-        // +5 the operator support-access desk (`SUPPORT-005`/`SUPPORT-004`: index, request,
-        //    approve, decline, end)
-        // -- five branches off one base of 9, plus one later slice; the merged value is the
-        // union of all of them.
+        // +6 feature-control x4 and maintenance x2 (`CTRL-001`/`002`/`003`)
+        // -- five branches off one base of 9, so the merged value is the union of all five.
         // MEASURED each time, never computed: the integrator's arithmetic was wrong twice.
+        // +5 `platform/support-access` (`SUPPORT-004`/`SUPPORT-005`: index, store, approve,
+        // decline, revoke) -- the operator's support-access queue, four of them WRITERS.
         'platform/' => 34,
         'plan-coupon' => 7,
         'plan/order actions' => 4,
@@ -191,7 +189,20 @@ class PlatformOperatorOnlyPrincipalTest extends SecurityTestCase
      * `Tests\Feature\Control\PlatformFeatureControlScreenTest` and
      * `Tests\Feature\Control\MaintenanceAnnouncementTest` drive every one of them against a
      * merchant AND against a `Customer` typed `super admin` -- the latter with the route gate
-     * removed, which is the only way to see the handler's own clause. FOUR of the six are WRITES
+     * removed, which is the only way to see the handler's own clause. The FIVE that took it to 62
+     * are likewise driven elsewhere, by `Tests\Feature\Saas\SupportAccessOperatorQueueTest`,
+     * which calls the handler directly for both principals for the same reason. FOUR of the six are WRITES
+     * -- AND THAT CLAIM ABOUT THE FIVE WAS FALSE FOR THE FIRST DAY IT EXISTED. It is corrected
+     * here rather than deleted, because this file is the one a reader trusts most about this gate.
+     * When it was written only the READER (`index`) was driven directly; the four WRITING routes
+     * were driven over HTTP as an operator, so a reader would have taken them as covered when they
+     * were not. An independent authorization review found it and found no hole -- this middleware
+     * aborts first and each writer has a second independent refusal inside `SupportAccessGrants`
+     * -- and the coverage was then added:
+     * `SupportAccessOperatorQueueTest::test_every_writer_refuses_a_non_operator_with_the_route_gate_removed`
+     * puts a merchant AND a `web`-guard `Customer` in front of `store`, `approve` and `revoke`
+     * with no middleware, asserting 403 on a REAL grant (a 404 would mean the gate was skipped) and
+     * that both tables are unchanged. The sentence is now true of all five.
      * that change platform CONFIGURATION, which is a narrower category than OPS-003's writes to
      * the platform's operational history and is recorded in the middleware's own docblock.
      */

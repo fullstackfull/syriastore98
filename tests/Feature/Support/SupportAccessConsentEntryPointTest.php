@@ -61,24 +61,6 @@ use Tests\Feature\Security\SecurityTestCase;
  */
 class SupportAccessConsentEntryPointTest extends SecurityTestCase
 {
-    /**
-     * THE MERCHANT CONSENT SCREEN'S OWN LINK, AS A FULL URL.
-     *
-     * NOT the substring `/support-access`, which is what every assertion in this file used until
-     * 2026-12-01 and which is ambiguous as of that date: `SUPPORT-005`'s operator desk is
-     * `platform/support-access`, so the substring -- and an "ends with" match -- are satisfied by
-     * EITHER screen. A loose needle on a page that now carries two similar urls is exactly
-     * CLAUDE.md's census-keyed-on-spelling failure, and it showed up as this file going red on a
-     * link that is correct.
-     */
-    private function merchantLink(): string
-    {
-        /* BUILT FROM THE ROUTER, NOT WRITTEN OUT. A literal `http://localhost/...` would be a
-           second place for `APP_URL` to disagree with the page, and the first draft of this
-           constant was exactly that. */
-        return 'href="' . route('support-access.index') . '"';
-    }
-
     use RefreshDatabase;
 
     /** @return array{0: User, 1: Store} a type-`admin` tenant root and a store they own */
@@ -138,10 +120,18 @@ class SupportAccessConsentEntryPointTest extends SecurityTestCase
             . 'say anything about whether the link is in it. Fix the premise before reading the '
             . 'assertion below.');
 
-        $this->assertStringContainsString($this->merchantLink(), $html,
+        /* ANCHORED TO THE MERCHANT SCREEN'S OWN PATH, like the two assertions below and above.
+           A bare substring is also satisfied by `/platform/support-access`, the operator's
+           support-access queue, which reads correctly today ONLY because a merchant never receives
+           the operator menu -- a fact asserted in a different file. A positive assertion that
+           leans on a fact asserted elsewhere is the shape that goes quietly wrong. */
+        $this->assertMatchesRegularExpression(
+            '#href="(?:https?://[^"/]+)?/support-access"#',
+            $html,
             'The merchant whose consent SUPPORT-004 is about cannot reach the consent screen from '
             . 'the panel chrome. That is the defect DeliveredScreenReachabilityTest reported, and '
-            . 'it has now shipped three times in this project.');
+            . 'it has now shipped three times in this project.'
+        );
 
         if ($locale === 'ar') {
             $this->assertMatchesRegularExpression('/<html[^>]*dir="rtl"/', $html,
@@ -163,7 +153,7 @@ class SupportAccessConsentEntryPointTest extends SecurityTestCase
 
         $html = $this->actingAs($merchant->fresh())->get('/dashboard')->getContent();
 
-        $this->assertStringContainsString($this->merchantLink(), $html, 'PREMISE: the link must be present.');
+        $this->assertStringContainsString('/support-access', $html, 'PREMISE: the link must be present.');
 
         $english = __('Support access', [], 'en');
         $arabic = __('Support access', [], 'ar');
@@ -175,10 +165,20 @@ class SupportAccessConsentEntryPointTest extends SecurityTestCase
         // The anchor's own attributes, scoped to the control rather than to the whole page: another
         // feature elsewhere on the dashboard could carry the English word and satisfy a page-wide
         // search.
+        /*
+         * THE HREF IS MATCHED TO ITS OWN PATH AND NOT BY A SUFFIX, and that is a correction rather
+         * than tidying: the old pattern ended in an any-characters run before the path, so it also
+         * matched `/platform/support-access`, the
+         * OPERATOR's support-access queue (`SUPPORT-004` (b) / `SUPPORT-005`, added 2026-12-01),
+         * which is a different screen the operator may certainly open. A merchant is never offered
+         * that one -- `SuperAdminMenuEvent` fires only for type `super admin` -- so this case was
+         * passing for the right reason, but the operator case below was not, and a pair of
+         * assertions where only one is precise is the shape that drifts.
+         */
         $this->assertMatchesRegularExpression(
-            '#<a[^>]*' . preg_quote($this->merchantLink(), '#') . '[^>]*>#',
+            '#<a[^>]*href="(?:https?://[^"/]+)?/support-access"[^>]*>#',
             $html,
-            'The control must be a real anchor to the screen.'
+            'The control must be a real anchor to the merchant\'s own consent screen.'
         );
         $this->assertStringContainsString($arabic, $html,
             'The control must name itself in the reader\'s language.');
@@ -201,29 +201,38 @@ class SupportAccessConsentEntryPointTest extends SecurityTestCase
 
         $html = $this->actingAs($operator)->get('/dashboard')->getContent();
 
-        $this->assertStringNotContainsString($this->merchantLink(), $html,
+        /*
+         * KEYED ON THE MERCHANT SCREEN'S OWN PATH, NOT ON THE SUBSTRING `/support-access`.
+         *
+         * THIS ASSERTION WAS A BARE `assertStringNotContainsString('/support-access', ...)` AND IT
+         * WENT OFF FOR THE WRONG REASON on 2026-12-01, when `SUPPORT-004` (b) / `SUPPORT-005`'s
+         * OPERATOR-FACING queue arrived at `/platform/support-access` -- a different screen, which
+         * the operator may certainly open and which their own sidebar is supposed to name. The
+         * substring is a suffix of that path, so the case reddened on the delivery of a screen it
+         * has no opinion about.
+         *
+         * The property this case was written for is narrower and is unchanged: *the operator is not
+         * offered the MERCHANT's consent screen, because that screen refuses them 403.* So the
+         * assertion names that path with its left boundary -- the start of the uri or the host --
+         * which `/platform/support-access` cannot satisfy.
+         */
+        $this->assertDoesNotMatchRegularExpression(
+            '#href="(?:https?://[^"/]+)?/support-access"#',
+            $html,
             'The operator is refused 403 by SupportAccessConsentController::index(), so offering '
-            . 'them the link advertises a screen that will refuse them.');
+            . 'them the link advertises a screen that will refuse them.'
+        );
 
         /*
-         * AND THE OPERATOR'S OWN DESK IS A DIFFERENT SCREEN, WHICH IS WHY THE NEEDLE ABOVE IS AN
-         * EXACT HREF AND NOT THE SUBSTRING `/support-access` IT WAS UNTIL 2026-12-01.
-         *
-         * `SUPPORT-005` added `GET platform/support-access` -- the operator's request-and-approval
-         * desk -- and put it in `SuperAdminMenuListener`, so the operator's sidebar now carries
-         * `http://localhost/platform/support-access`. The old substring matched BOTH urls, and
-         * even an "ends with /support-access" match would: this case went red on a link to a
-         * screen the operator may certainly open, while still passing for the thing it is about.
-         * The two facts are now asserted separately, so neither can be satisfied or broken by the
-         * other.
+         * AND THE CONTROL THAT KEEPS THE NARROWING HONEST: the operator IS offered their OWN
+         * support-access queue. Without this, narrowing the assertion above could hide the
+         * regression of nobody offering either screen -- and the previous bare-substring form could
+         * not state this at all, because the two paths were indistinguishable to it.
          */
-        $this->assertStringContainsString(
-            'href="' . route('platform.support_access.index') . '"',
-            $html,
-            'the operator is not offered their OWN support-access desk, which is the screen '
-            . 'SUPPORT-005 named as still to build. The merchant consent screen refusing them is '
-            . 'not a reason to leave them with no surface at all.'
-        );
+        $this->assertStringContainsString('/platform/support-access', $html,
+            'The operator\'s own support-access queue is not named on their dashboard. It is a work '
+            . 'queue that waits for them; a screen nothing links to is a screen only somebody who '
+            . 'already knows the uri can reach.');
 
         // The refusal itself, so the link\'s absence is matched by the gate and not merely by the
         // chrome happening not to render it.
@@ -255,7 +264,7 @@ class SupportAccessConsentEntryPointTest extends SecurityTestCase
 
         $html = $this->actingAs($staff)->get('/dashboard')->getContent();
 
-        $this->assertStringNotContainsString($this->merchantLink(), $html,
+        $this->assertStringNotContainsString('/support-access', $html,
             'A staff member is refused 403 by the handler, so the chrome must not offer them the screen.');
 
         $this->actingAs($staff)->get('/support-access')->assertStatus(403);

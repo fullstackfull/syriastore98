@@ -60,6 +60,26 @@ class DischargedNextActionsStayDischargedTest extends TestCase
      * leaving the row claiming a test that is gone.
      */
     private const DISCHARGED = [
+        'P02-XC-01' => [
+            'stale' => 'Re-run the harness, regenerate README.md from baseline.json rather than by hand',
+            'artefact' => 'docs/development/phase-2/tools/render-performance-baseline-readme.cjs',
+            'measured' => '12 screens / 0 skipped; readme gate 4 passed, 10 assertions',
+        ],
+        'P02-XC-02' => [
+            'stale' => 'Capture the seven missing web slices',
+            'artefact' => 'docs/development/phase-2/tools/shoot-xc02-missing-slices.cjs',
+            'measured' => '40 images captured, 0 unmet premises',
+        ],
+        'P04-EV-02' => [
+            'stale' => 'Capture the journeys (P04-P9-01) into an evidence directory',
+            'artefact' => 'docs/development/phase-4/tools/capture-journey-evidence.cjs',
+            'measured' => 'journey-2026-12-01: order +1, landed on /order-complete, forged link 403',
+        ],
+        'P04-GOV-01' => [
+            'stale' => 'Give every one of the 94 confirmed rows an explicit disposition',
+            'artefact' => 'docs/development/phase-4/PHASE-04-FINDINGS-DISPOSITIONS.md',
+            'measured' => '94 confirmed, 51 by test, 2 matrix, 43 undisposed',
+        ],
         'P04-P1-02' => [
             'stale' => 'Build the two-language cart+checkout harness',
             'artefact' => 'tests/Feature/Commerce/BilingualCartCheckoutHarnessTest.php',
@@ -69,6 +89,11 @@ class DischargedNextActionsStayDischargedTest extends TestCase
             'stale' => 'Capture the guest journey as a repeatable harness',
             'artefact' => 'tests/Feature/Journeys/CommerceJourneyTest.php',
             'measured' => '9 passed, 165 assertions',
+        ],
+        'P04-P1-03' => [
+            'stale' => 'Close P4-1 properly or re-classify these three register rows',
+            'artefact' => 'tests/Feature/Commerce/GuestBasketIdentityTest.php',
+            'measured' => '20 passed, 77 assertions across the three cart-edge suites',
         ],
         'P04-P2-02' => [
             'stale' => 'Drive F134/F135 with a test before changing behaviour',
@@ -84,6 +109,11 @@ class DischargedNextActionsStayDischargedTest extends TestCase
             'stale' => 'Seed the fixture and write the reconciliation test',
             'artefact' => 'tests/Feature/Commerce/Gap143ShippingTaxOrderTotalsTest.php',
             'measured' => '15 tests, 110 assertions, inside the 67/273 run',
+        ],
+        'P02-G5' => [
+            'stale' => 'Either state explicitly that workspace UI preferences are device-local',
+            'artefact' => 'tests/Feature/Merchant/WorkspaceRailPreferenceTest.php',
+            'measured' => '13 passed, 39 assertions; 5 of 5 mutants caught',
         ],
         'P04-P8-03' => [
             'stale' => 'Schedule the shipping family',

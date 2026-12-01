@@ -1,0 +1,30 @@
+{
+  "capture": "finance-withdrawal-request-modal__ar_rtl_dark.png",
+  "capturedAt": "2026-12-01T02:50:59.616Z",
+  "claimed": {
+    "surface": "finance-withdrawal-request-modal",
+    "route": "/finance",
+    "container": "#withdrawalModal .modal-dialog",
+    "theme": "dark",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/finance",
+    "search": "",
+    "title": "Ecommercego saas - المالية",
+    "status": 200,
+    "landmarkSelector": "#withdrawalModal .modal-dialog",
+    "landmarkFound": true,
+    "contentTextLen": 850,
+    "contentInnerTextLen": 129,
+    "contentHead": "طلب سحب المتاح للسحب: ⁦18,450.00 USD⁩ المبلغ طريقة الدفع اختر تحويل مصرفي نقداً غير ذلك تفاصيل الدفع ملاحظة إلغاء إرسال طلب السحب",
+    "visibleControls": 7,
+    "dataSsTheme": "dark",
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(34, 36, 44)",
+    "debugbarRoots": 0,
+    "contentSha256": "6bcf4a2ebf4f503d68863669ac03da6f"
+  }
+}

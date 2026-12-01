@@ -1,0 +1,29 @@
+{
+  "capture": "recovery_queue__dark-en.png",
+  "capturedAt": "2026-12-01T01:46:15.616Z",
+  "claimed": {
+    "surface": "/recovery-queue",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/recovery-queue",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Recovery Queue",
+    "h1": "Recovery Queue",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 1133,
+    "contentInnerTextLen": 1133,
+    "contentHead": "Nothing is sent automatically This screen finds baskets and unpaid orders worth following up. It does not message anybody, and it is not waiting to: automatic s",
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "9aa8bdc5cc0cb881b7a7dabbe7ca2809"
+  }
+}

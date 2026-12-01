@@ -162,25 +162,23 @@ class RequiredFieldMarkerTest extends TestCase
            the first run. The rest of both forms -- code, address, order of use, the two checkboxes
            -- is optional on purpose, so there is nothing else here for the census to find.
 
-           173 -> 174 on 2026-12-01, `SUPPORT-005`/`SUPPORT-004`'s operator support-access desk:
+           173 -> 178 on 2026-12-01, `SUPPORT-004` (b) / `SUPPORT-005`'s OPERATOR support-access
+           request and approval queue -- the half both requirement rows name as missing. MEASURED
+           the same way, per view, for the reason above:
 
-             +1  `resources/views/support_access/operator.blade.php` -- the "ask for access" form
-                 (1 counted block, 0 unmarked).
+             +5  `resources/views/superadmin/support_access_queue.blade.php` -- the "ask for access
+                 to a store" form: the store number, the kind, the scope, the duration and the
+                 reason (5 counted blocks, 0 unmarked).
 
-           AND THE ARITHMETIC IS WORTH STATING, because the diff and this figure disagree and the
-           diff is the misleading one. That form carries FIVE required controls -- store, kind,
-           scope, minutes, reason, each with its own marker -- and the figure moved by ONE, which
-           is the same under-count the paragraph above records twice. `blocks()` splits on the
-           host's `form-group`/`col-*` wrappers, and the whole form sits inside a single
-           `<div class="col-12">`; the design system's own `.ss-field` wrapper is not one of the
-           split patterns, so five fields in one column are one block. MEASURED by running this
-           class rather than counting the controls. The consequence for a future reader: this
-           number is a count of marked BLOCKS, so it is a floor on the convention's reach and not
-           a census of required inputs. */
-        $this->assertSame(174, $withMarker + count($without), sprintf(
-            'The detector now finds %d required merchant fields; it measured 174 after '
-            . 'SUPPORT-005\'s operator support-access desk landed on top of P04-P4-02\'s two '
-            . 'warehouse forms, the platform incident log, '
+           All five arrive MARKED, and like the warehouse pair that is because the convention was
+           copied -- here from `superadmin/platform_incidents/index.blade.php`, which is itself one
+           of the views this ratchet had to correct. Nothing else on that form is optional: a
+           support request with no stated reason is one nobody can agree to, which is why the
+           writer's own clause refuses it and the column is NOT NULL. */
+        $this->assertSame(178, $withMarker + count($without), sprintf(
+            'The detector now finds %d required merchant fields; it measured 178 after '
+            . 'SUPPORT-004/SUPPORT-005\'s operator support-access queue landed on top of '
+            . 'P04-P4-02\'s two warehouse forms landed on top of the platform incident log, '
             . 'kyc/index.blade.php\'s upload form and CTRL-001\'s feature-control screen '
             . '(165 when the translated-copy redaction was added to '
             . 'isRequired()). A RISE means a required field was added (fine -- update this number, '

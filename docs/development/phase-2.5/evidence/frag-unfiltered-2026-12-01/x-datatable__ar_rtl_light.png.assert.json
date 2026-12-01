@@ -1,0 +1,30 @@
+{
+  "capture": "x-datatable__ar_rtl_light.png",
+  "capturedAt": "2026-12-01T02:49:05.488Z",
+  "claimed": {
+    "surface": "x-datatable",
+    "route": "/product",
+    "container": ".card.ss-dt-card",
+    "theme": "light",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/product",
+    "search": "",
+    "title": "Ecommercego saas - المنتج",
+    "status": 200,
+    "landmarkSelector": ".card.ss-dt-card",
+    "landmarkFound": true,
+    "contentTextLen": 1075,
+    "contentInnerTextLen": 916,
+    "contentHead": "10 25 50 100 إدخالات لكل صفحة الاسم فئة العلامة التجارية العلامة صورة الغلاف المتغير مراجعة السعر حالة المخزون كمية المخزون الإجراءات Woven ",
+    "visibleControls": 54,
+    "dataSsTheme": null,
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(249, 250, 251)",
+    "debugbarRoots": 0,
+    "contentSha256": "c5c63391de96697fce3049ed5ed75c45"
+  }
+}

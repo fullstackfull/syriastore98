@@ -76,6 +76,124 @@ class PackageDeclarationTest extends TestCase
     }
 
     /**
+     * MARKET-002 — THE PERMISSION REVIEW INPUT REPORTED **ZERO** FOR TEN MODULES THAT DECLARE 59.
+     * =============================================================================================
+     *
+     * `MARKET-002` is «مراجعات أمنية وتوافق وإصدارات وصلاحيات» — security, compatibility, versioning
+     * and **permission** reviews — and `declaredPermissions()` is the permission input. Its docblock
+     * claimed *"It recognises the shape all 70 vendored modules use (`$permissions = [ 'Manage X',
+     * … ];` inside a `PermissionTableSeeder`)"*.
+     *
+     * **THAT CLAIM WAS FALSE, AND MEASURABLY SO.** The vendored tree uses **six** spellings for the
+     * array that holds the names: `$permissions` (29 files), `$permission` (8), plus
+     * `$superadminPermissions`, `$superadmin_permissions`, `$company_permissions` and
+     * `$companyPermissiom` — the last a typo in the vendored source, which is exactly why a reader
+     * keyed on a spelling cannot be complete. Measured over all 70 modules with a seeder:
+     *
+     *     names the reader reported     : 114
+     *     names the seeders declare     : 173
+     *     MISSED                        :  59, across 10 modules
+     *
+     * **AND IT MISSED THEM IN THE WORST POSSIBLE WAY.** Every one of those ten came back as `[]`,
+     * not `null` — and this class's own contract makes `[]` mean *"a seeder was read and declared
+     * nothing"*. So the review record stated that `Marketing` asks for **no permissions** when it
+     * asks for 23, and `Helpdesk` likewise when it asks for 18. That is the same false reassurance
+     * as the unreadable-seeder branch (`MARKET-004`'s third survivor, closed above): a reviewer is
+     * told a package wants nothing, and approves it.
+     *
+     * **THE FIX IS KEYED ON THE UNION OF TWO QUESTIONS, NOT ON A LONGER LIST OF SPELLINGS.** CLAUDE
+     * .md §3: a list of dangerous spellings is always short by the one nobody thought of, and a
+     * sixth spelling with a typo in it is the proof. So a variable is a permission list when its
+     * NAME looks like one **or** it is `foreach`ed with `Permission::` inside the loop — i.e. by
+     * what it is called **or** by what it is used for. Measured, neither key alone suffices:
+     * keyed only on the use, `Campaigns` and `GoogleAuthentication` drop out; keyed only on the
+     * name, `Helpdesk` and `SidebarCustomization` do.
+     */
+    #[Test]
+    public function test_a_seeder_that_names_its_permission_array_differently_is_still_read(): void
+    {
+        $marketing = PackageDeclaration::declaredPermissions(base_path('packages/workdo/Marketing'));
+
+        $this->assertIsArray($marketing,
+            'premise: `Marketing` has a readable seeder, so a null here is a different failure');
+
+        $this->assertNotSame([], $marketing,
+            '`Marketing` declares 23 permissions in a `$permission = [ … ];` array and the reader '
+            . 'reported NONE. An empty list means "read and declared nothing" in this class\'s own '
+            . 'contract, so the review record stated that this app asks for no permissions at all.');
+
+        /* A NAME READ FROM THE SEEDER, NOT GUESSED. The first form of this assertion looked for
+           `Manage Marketing`, which the module does not declare -- it declares `Manage Marketing
+           Contact`. The reader found 23 names and the assertion failed on my invention rather than
+           on the code, which is the same mistake this file keeps catching elsewhere. */
+        $this->assertContains('Manage Marketing Contact', $marketing,
+            'the names the reader found are not the ones the seeder declares');
+
+        $this->assertCount(23, $marketing,
+            '`Marketing` declares 23 distinct permission names across its `$permission` array; a '
+            . 'different count means the vendored seeder changed and the figures in '
+            . '`PackageDeclaration` and its census need re-measuring.');
+    }
+
+    /**
+     * THE OTHER TWO SHAPES, so the fix is not a special case for one spelling.
+     *
+     * `Helpdesk` splits its names across `$superadminPermissions` and `$companyPermissiom` — the
+     * second a typo in the vendored source — and `SidebarCustomization` across
+     * `$superadmin_permissions` and `$company_permissions`. Neither is reachable by a reader keyed
+     * on `$permission`/`$permissions`, and both are reachable by the use-keyed half.
+     */
+    #[Test]
+    public function test_the_split_and_misspelled_permission_arrays_are_read_too(): void
+    {
+        $helpdesk = PackageDeclaration::declaredPermissions(base_path('packages/workdo/Helpdesk'));
+        $sidebar = PackageDeclaration::declaredPermissions(base_path('packages/workdo/SidebarCustomization'));
+
+        $this->assertNotSame([], $helpdesk,
+            '`Helpdesk` declares 18 names across `$superadminPermissions` and `$companyPermissiom` '
+            . '(a typo in the vendored source) and the reader reported none.');
+
+        $this->assertNotSame([], $sidebar,
+            '`SidebarCustomization` declares 4 across `$superadmin_permissions` and '
+            . '`$company_permissions` and the reader reported none.');
+    }
+
+    /**
+     * AND THE CONTRACT THE WIDENING MUST NOT BREAK: `null` still means NOTHING COULD BE READ, and a
+     * seeder that genuinely declares nothing still answers `[]`.
+     *
+     * This is the distinction the whole review input rests on, and widening a reader is exactly the
+     * change that could collapse it — if the union key started matching something in every file,
+     * `[]` would stop being reachable and the reader could no longer say "declared nothing".
+     */
+    #[Test]
+    public function test_the_widening_preserves_the_null_versus_empty_distinction(): void
+    {
+        $dir = $this->fixtures . '/QuietSeeder';
+        mkdir($dir . '/src/database/seeders', 0777, true);
+
+        file_put_contents($dir . '/src/database/seeders/PermissionTableSeeder.php', <<<'PHP'
+            <?php
+            class PermissionTableSeeder {
+                public function run() {
+                    $somethingElse = ['not', 'permissions'];
+                    foreach ($somethingElse as $x) { Setting::create(['name' => $x]); }
+                }
+            }
+            PHP);
+
+        $this->assertSame([], PackageDeclaration::declaredPermissions($dir),
+            'a seeder that declares no permissions must still answer `[]` -- read, declared '
+            . 'nothing -- and the widened key must not read an unrelated array as a permission '
+            . 'list.');
+
+        $this->assertNull(
+            PackageDeclaration::declaredPermissions($this->fixtures . '/NoSuchPackageAtAll'),
+            'premise: null still means nothing could be read'
+        );
+    }
+
+    /**
      * MARKET-004 — THE THIRD MUTATION SURVIVOR, AND IT IS NOT UNREACHABLE AFTER ALL.
      * =============================================================================================
      *

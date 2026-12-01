@@ -1,0 +1,29 @@
+{
+  "capture": "analytics__light-en.png",
+  "capturedAt": "2026-12-01T01:44:21.854Z",
+  "claimed": {
+    "surface": "/analytics",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/analytics",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Analytics",
+    "h1": "Analytics",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 5767,
+    "contentInnerTextLen": 5767,
+    "contentHead": "How the store has been doing. Every figure states the period it covers and what it leaves out. Period last 7 days last 30 days last 90 days last 365 days this m",
+    "dataSsTheme": null,
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style.css",
+    "debugbarRoots": 0,
+    "contentSha256": "1f0d0b4826854b6bdde4f2d214670931"
+  }
+}

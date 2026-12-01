@@ -469,7 +469,14 @@
                                 </tbody>
                             </table>
                         </div>
-                        <div class="mt-3">{{ $transactions->withQueryString()->links() }}</div>
+                        {{-- `->links()` WITH NO VIEW NAME RENDERS LARAVEL'S TAILWIND PAGINATOR, AND THIS ADMIN
+                             HAS NO TAILWIND. Measured 2026-12-01 on /warehouses/stock in dark mode:
+                             1.21:1 and 3.07:1, because Bootstrap shares `bg-white` and `border` with
+                             Tailwind, so the paginator paints a WHITE background in both themes while
+                             its text colour comes from the dark cascade. `layouts.global-pagination`
+                             is the paginator five other admin screens already name.
+                             `MerchantAdminPaginatorViewTest` is the census. --}}
+                        <div class="mt-3">{{ $transactions->withQueryString()->links('layouts.global-pagination') }}</div>
                     </div>
                 </div>
             </div>
@@ -720,7 +727,7 @@
                                 </tbody>
                             </table>
                         </div>
-                        <div class="mt-3">{{ $orderFinancials->withQueryString()->links() }}</div>
+                        <div class="mt-3">{{ $orderFinancials->withQueryString()->links('layouts.global-pagination') }}</div>
                     </div>
                 </div>
             </div>

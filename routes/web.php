@@ -146,14 +146,6 @@ use Illuminate\Support\Facades\Http;
 |
 */
 
-
-
-
-
-
-
-
-
 // NEW-finance-authorization / NEW-withdrawal-authz / SEC-R5-01.
 //
 // The permission group below used to close immediately after the `/finance` GET,
@@ -296,16 +288,6 @@ Route::middleware(['auth'])->group(function () {
      ->name('finance.order-financial.status');
 });
 
-
-
-
-
-
-
-
-
-
-
 // NEW-ANON-SETTINGS-ROUTES-01. These five declarations sat at the TOP LEVEL of this
 // file, outside every group, so they carried only the `web` group: no auth, no
 // verified, nothing. They are MERCHANT SETTINGS endpoints -- the only callers in
@@ -357,40 +339,14 @@ Route::middleware(['auth', 'xss', 'setlocate', 'verified'])->group(function () {
     Route::post('/otp-integration', [OtpIntegrationController::class, 'save'])
         ->name('otp.integration.save');
 
-
-
-
-
-
-
-
-
 });
-
-
-
-
 
 // The legacy Chatwoot integration lived here: seven /settings/chatwoot/* routes plus two
 // /chatwoot/abandoned-carts routes in the group above. All nine are retired along with their
 // controllers, services, models and views. The replacement is the Store Syria x Lynomia Chat
 // integration, which is a separate project and is NOT started here -- no placeholder routes.
 
-
-
-
-
-
-
-
-
-
-
-
 Route::get('/store/paymera/callback/{orderId}', [PaymentController::class, 'handlePaymeraCallback'])->name('paymera.callback');
-
-
-
 
 Route::middleware(['web'])->group(function () {
   // Route::get('/', function () {
@@ -595,29 +551,16 @@ Route::middleware(['web'])->group(function () {
     Route::get('/apply-coupon', [PlanCouponController::class, 'applyCoupon'])->name('apply.coupon');
     Route::resource('setting', SettingController::class);
 
-
-
-
-
-
-
     // *************************newcode*****************************
 
 Route::post('/store/paymera/trigger/{orderId}', [PaymentController::class, 'handlePaymeraTrigger'])->name('paymera.trigger');
 
-
-
-
          Route::post('/delivery-syria/update', [SettingController::class, 'saveDeliverySyria'])->name('delivery.syria.update');
-
-
 
 Route::get(
     '/delivery-syria',
     [DeliverySyriaController::class, 'index']
 )->name('delivery-syria.index');
-
-
 
     Route::post('storage-settings', [SettingController::class, 'StorageSettings'])->name('storage.settings');
     Route::post('business-settings', [SettingController::class, 'BusinessSettings'])->name('business.settings');
@@ -649,7 +592,6 @@ Route::get(
     Route::match(['get', 'post'], '/plan-cinetpay-payment-return', [CinetPayController::class, 'return_url'])->name('plan.cinetpay.return');
     Route::match(['get', 'post'], '/plan-cinetpay-payment-notify', [CinetPayController::class, 'notify_url'])->name('plan.get.cinetpay.notify');
 
-
     // strip
     Route::get('/plan-stripe/{code}', [StripePaymentController::class, 'stripe'])->name('stripe');
     Route::post('plan-stripe-payment', [StripePaymentController::class, 'addpayment'])->name('stripe.payment');
@@ -658,34 +600,27 @@ Route::get(
     Route::post('/plan-pay-with-paystack', [PaystackPaymentController::class, 'planPayWithPaystack'])->name('plan.pay.with.paystack');
     Route::get('/plan-paystack-payment/{pay_id}/{plan_id}', [PaystackPaymentController::class, 'getPaymentStatus'])->name('plan.paystack');
 
-
     Route::post('/plan-pay-with-razorpay', [RazorpayPaymentController::class, 'planPayWithRazorpay'])->name('plan.pay.with.razorpay');
     Route::get('/plan-razorpay-payment/{txref}/{plan_id}', [RazorpayPaymentController::class, 'getPaymentStatus'])->name('plan.razorpay');
 
     Route::post('/plan-pay-with-mercado', [MercadoPaymentController::class, 'planPayWithMercado'])->name('plan.pay.with.mercado');
     Route::get('/plan-mercado-payment/{plan}', [MercadoPaymentController::class, 'getPaymentStatus'])->name('plan.mercado');
 
-
     Route::post('/plan-pay-with-skrill', [SkrillPaymentController::class, 'planPayWithSkrill'])->name('plan.pay.with.skrill');
     Route::get('/plan-skrill-payment/{plan}', [SkrillPaymentController::class, 'getPaymentStatus'])->name('plan.skrill');
-
 
     Route::post('/plan-pay-with-paymentwalls', [PaymentWallPaymentController::class, 'paymentwall'])->name('plan.paymentwallpayment');
     Route::post('/plan-paymentwalls-payment/{plan}', [PaymentWallPaymentController::class, 'planPayWithPaymentWall'])->name('plan.pay.with.paymentwall');
     Route::get('/plan/{flag}', [PaymentWallPaymentController::class, 'planeerror'])->name('error.plan.show');
 
-
     Route::post('plan-pay-with-paypal', [PaypalPaymentController::class, 'addpayment'])->name('paypal.payment');
     Route::get('{id}/{amount}/plan-paypal-payment/', [PaypalPaymentController::class, 'planGetPaymentStatus'])->name('plan.get.payment.status');
-
 
     Route::post('/plan-pay-with-flutterwave', [FlutterwaveController::class, 'addpayment'])->name('flutterwave.payment');
     Route::get('/plan-flaterwave-payment/{txref}/{plan_id}', [FlutterwaveController::class, 'getPaymentStatus'])->name('plan.flaterwave');
 
-
     Route::post('/plan-pay-with-paytm', [PaytmPaymentController::class, 'planPayWithPaytm'])->name('plan.pay.with.paytm');
     Route::post('/plan-paytm-payment/{plan_id}', [PaytmPaymentController::class, 'getPaymentStatus'])->name('plan.paytm');
-
 
     Route::post('/plan-pay-with-mollie', [MolliePaymentController::class, 'planPayWithMollie'])->name('plan.pay.with.mollie');
     Route::get('/plan-mollie-payment/{plan}', [MolliePaymentController::class, 'getPaymentStatus'])->name('plan.mollie');
@@ -745,7 +680,6 @@ Route::get(
     Route::post('plan-pay-with-cashfree', [CashfreeController::class, 'cashfreePayment'])->name('cashfree.payment');
     Route::any('cashfree/payments/success', [CashfreeController::class, 'cashfreePaymentSuccess'])->name('cashfreePayment.success');
 
-
     Route::post('aamarpay/payment', [AamarpayController::class, 'paywithaamarpay'])->name('pay.aamarpay.payment');
     Route::any('aamarpay/success/{data}', [AamarpayController::class, 'aamarpaysuccess'])->name('pay.aamarpay.success');
 
@@ -757,7 +691,6 @@ Route::get(
 
     Route::get('plan-pay-with-Xendit', [XenditPaymentController::class, 'PaywithXendit'])->name('pay.Xendit.payment');
     Route::any('plan-xendit-payment/status', [XenditPaymentController::class, 'planGetXenditStatus'])->name('plan.xendit.status');
-
 
     Route::post('plan-pay-with-midtrans', [MidtransController::class, 'paywithMidtrans'])->name('pay.midtrans.payment');
     Route::any('/plan-midtrans-payment', [MidtransController::class, 'planGetMidtransStatus'])->name('plan.get.midtrans.status');
@@ -1518,6 +1451,61 @@ Route::get(
         ->name('platform.stores.show');
 
     /*
+     | `SUPPORT-004` / `SUPPORT-005` / `P06-03` — THE OPERATOR'S SUPPORT-ACCESS QUEUE.
+     |
+     | The half both requirement rows name and both put on Phase 06 rather than on the owner:
+     | `SUPPORT-004` (b)'s *"the operator-facing request and approval UI"* and `SUPPORT-005`'s
+     | *"`SupportAccessGrants::decide()` is callable and nothing calls it from a screen, so the
+     | N-approver rule is enforced in code and exercised only by tests."* The merchant's own
+     | consent screen (`support-access`, in the `auth` group further down) has had a deliberate
+     | hole in it for want of this one, and says so in its own docblock.
+     |
+     | `PlatformOperatorOnly` AND NOT A PERMISSION NAME, for the same reason as every neighbour
+     | above: a merchant creates their own roles through the product, so "holds permission X" is
+     | substantially self-assignable and is the wrong KIND of gate for a screen that reads every
+     | tenant's grants at once. There is also no support permission to name — the vocabulary holds
+     | exactly two, `Manage Support Ticket` and `Delete Support Ticket`, and both are a merchant's
+     | own helpdesk inside their own tenant (`SUPPORT-005`'s elevation measurement, §7 of
+     | `PHASE-06-SAAS-REMEASUREMENT-2026-11-30.md`).
+     |
+     | THE GATE IS REPEATED IN EVERY HANDLER and that is not redundant: this middleware `abort()`s,
+     | so `GAP-307` applies — the route answers 403 whether or not the handler checks anything, and
+     | `PlanController::planDisable` admitted a `Customer` typed `super admin` behind exactly such a
+     | green gate. `SupportAccessOperatorQueueTest` calls the handlers directly.
+     |
+     | FOUR WRITERS AND ONE READER. These are the SECOND set of writing routes behind this gate
+     | after the incident log, and the first that can authorise a reach into a merchant's data —
+     | though only part of one: a grant written here allows nothing until the merchant consents or
+     | two other operators approve. `PlatformOperatorOnly`'s own partition table and
+     | `PlatformOperatorOnlyPrincipalTest::GROUP_SIZES` are moved from 29 to 34 in the same change,
+     | because a count that lives only in prose is what went stale there five times.
+     |
+     | NO ROUTE-MODEL BINDING ON `{grant}`, deliberately and for the merchant screen's reason:
+     | `SupportAccessGrant` carries no `StoreScope` (its usual reader is the operator), so a binding
+     | would resolve every tenant's grants and make the lookup a separate statement from the
+     | authorization. The handler reads the segment as an id, or `0`, which is never a key.
+     */
+    Route::get('platform/support-access', [\App\Http\Controllers\SupportAccessOperatorController::class, 'index'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.support_access.index');
+
+    Route::post('platform/support-access', [\App\Http\Controllers\SupportAccessOperatorController::class, 'store'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.support_access.store');
+
+    Route::post('platform/support-access/{grant}/approve', [\App\Http\Controllers\SupportAccessOperatorController::class, 'approve'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.support_access.approve');
+
+    Route::post('platform/support-access/{grant}/decline', [\App\Http\Controllers\SupportAccessOperatorController::class, 'decline'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.support_access.decline');
+
+    Route::post('platform/support-access/{grant}/revoke', [\App\Http\Controllers\SupportAccessOperatorController::class, 'revoke'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->name('platform.support_access.revoke');
+
+    /*
      * GAP-107 / P03-D-04 — THE DOCUMENTATION CENTRE'S EDITORIAL SURFACE, for the platform
      * operator only.
      *
@@ -1599,79 +1587,6 @@ Route::get(
     Route::post('platform/approvals/{approval}/reject', [\App\Http\Controllers\OperatorApprovalController::class, 'reject'])
         ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
         ->name('platform.approvals.reject');
-
-    /*
-     * `SUPPORT-005` / `SUPPORT-004` — THE OPERATOR'S SUPPORT-ACCESS DESK: ASK, APPROVE, DECLINE, END.
-     *
-     * THE ONE PIECE BOTH REQUIREMENT ROWS NAME AS OUTSTANDING ENGINEERING. `SUPPORT-005`'s next
-     * action: *"Still to build: the operator approval screen -- `SupportAccessGrants::decide()` is
-     * callable and nothing calls it from a surface."* So the N-approver rule that makes
-     * «موافقات أعلى» mean more than one person was enforced in code and reachable only from a
-     * test. `SUPPORT-004`'s gap (b) names the request half, whose absence is also why
-     * `SupportAccessConsentController` ships with no merchant "request access" control.
-     *
-     * DECLARED HERE, BESIDE `platform/approvals`, `platform/stores` AND `platform/revenue`, and
-     * taking the same gate for the same reason: `PlatformOperatorOnly` and NOT a permission name. A
-     * merchant creates their own roles through the product, so a permission is substantially
-     * self-assignable, while the subject here is reaching into a merchant's data. `isAbleTo()`
-     * alone would also refuse the platform operator outright — there is no super-admin bypass in
-     * this codebase — so a permission gate would be wrong in both directions at once. The emergency
-     * APPROVER may additionally be required to hold one (`support_access.emergency.approver_permission`,
-     * an owner question, shipped `null`); that is asked inside
-     * `SupportAccessGate::approverIsEligible()`, where the operator limb comes first.
-     *
-     * Inside the same `auth` group as its neighbours, so an anonymous caller is redirected to sign
-     * in by `auth` — which runs first — rather than told 403 by the operator check; and 403 and
-     * never 401 for a signed-in non-operator, because repo B maps any 401 to a forced logout.
-     *
-     * THE HANDLERS CHECK AGAIN. `PlatformSupportAccessController::refuseAnyoneButTheOperator()`
-     * repeats the test in all five actions, for `GAP-307`'s measured reason: a handler-level check
-     * behind an `abort()`ing middleware is invisible to an HTTP test, so without the handler's own
-     * clause every HTTP refusal case in this feature would be green against a handler that checked
-     * nothing. `SupportAccessOperatorDeskTest::test_every_action_refuses_a_non_operator_with_the_route_gate_removed`
-     * calls all five directly.
-     *
-     * NO ROUTE-MODEL BINDING ON `{grant}`, for the reason `platform/approvals/{approval}` gives
-     * above AND one of its own: `SubstituteBindings` is `web`-group middleware and runs BEFORE this
-     * route's `PlatformOperatorOnly`, so a bound model that did not exist would answer 404 ahead of
-     * the gate; and `SupportAccessGrant` carries no `StoreScope` (the usual reader is the operator,
-     * for whom a scope would be wrong), so a binding would resolve every tenant's grants and make
-     * the authorization a separate statement somebody could forget.
-     *
-     * `platform/support-access/request` IS A LITERAL SEGMENT AND SITS ABOVE THE `{grant}` ROUTES ON
-     * PURPOSE. Laravel matches in declaration order, and the writers below are all POST
-     * `platform/support-access/{grant}/<verb>` — two segments after the prefix — so there is no
-     * collision today. Declaring it first keeps it that way if a one-segment `{grant}` POST is ever
-     * added.
-     *
-     * THESE FIVE ROUTES TAKE THE GATE'S MEASURED BLAST RADIUS FROM 57 TO 62, all five inside the
-     * existing `platform/` bucket (29 → 34). `PlatformOperatorOnlyPrincipalTest::GROUP_SIZES` and
-     * the partition table in `PlatformOperatorOnly`'s own docblock are updated in the same change —
-     * that test fails in both directions precisely so this cannot be forgotten. And `GET
-     * platform/support-access` is a parameterless one-segment `platform/*` screen, so it joins
-     * `OperatorPlatformNavigationTest`'s computed census BY ITSELF and reddens it until there is a
-     * navigation entry: that is how `ADM-001`'s "a built screen nobody can find is not delivered"
-     * is enforced, and the entry is in `SuperAdminMenuListener` in this same change.
-     */
-    Route::get('platform/support-access', [\App\Http\Controllers\PlatformSupportAccessController::class, 'index'])
-        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
-        ->name('platform.support_access.index');
-
-    Route::post('platform/support-access/request', [\App\Http\Controllers\PlatformSupportAccessController::class, 'store'])
-        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
-        ->name('platform.support_access.request');
-
-    Route::post('platform/support-access/{grant}/approve', [\App\Http\Controllers\PlatformSupportAccessController::class, 'approve'])
-        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
-        ->name('platform.support_access.approve');
-
-    Route::post('platform/support-access/{grant}/decline', [\App\Http\Controllers\PlatformSupportAccessController::class, 'decline'])
-        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
-        ->name('platform.support_access.decline');
-
-    Route::post('platform/support-access/{grant}/end', [\App\Http\Controllers\PlatformSupportAccessController::class, 'end'])
-        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
-        ->name('platform.support_access.end');
 
     /*
      * GAP-104 / P03-C-05 — THE OFFICIAL WEBSITE'S CONTENT EDITOR, for the platform operator only.
@@ -2193,6 +2108,20 @@ Route::get(
         ->name('merchant.pages.favourite');
 
     /*
+     * P02-G5. ONE WORKSPACE UI PREFERENCE, FOR THE CALLER'S OWN SESSION.
+     *
+     * No permission middleware, deliberately, and the controller's class note says why: the value
+     * is the caller's own UI choice, stored in the caller's own session, disclosing nothing and
+     * affecting no other principal. The `auth` middleware on this group is the whole gate.
+     *
+     * Declared beside the favourites toggle because it is the same shape of endpoint -- a POST
+     * carrying one closed-vocabulary name, with the principal and the store taken from the session
+     * and never from the request.
+     */
+    Route::post('workspace-preference', [\App\Http\Controllers\MerchantWorkspacePreferenceController::class, 'store'])
+        ->name('merchant.workspace.preference');
+
+    /*
      * P2-06-3. The merchant's notifications on the web, against the SAME `store_notifications`
      * rows the shipped Flutter app already reads through `api/admin/notification`. No schema
      * change, and that API is untouched -- see MerchantNotificationController's class note on
@@ -2364,7 +2293,6 @@ Route::get(
 
     Route::post('product-image-delete', [AppSettingController::class, 'image_delete'])->name('product.image.delete');
     Route::post('firebase-settings', [AppSettingController::class, 'FirebaseSettings'])->name('firebase.settings');
-
 
     // Module Install
     Route::get('modules/list', [ModuleController::class, 'index'])->name('module.index');
@@ -2830,7 +2758,6 @@ Route::get(
 
   Route::get('/pay/{pay}', [PayUPaymentController::class, 'pay'])->name('payu.pay');
 
-
   Route::post('/format-price', [ProductController::class, 'formatPrice'])->name('format.price');
   require __DIR__ . '/customer.php';
 });
@@ -2863,8 +2790,6 @@ Route::get(
  */
 \App\Support\Storefront\StorefrontSitemapRoute::declare();
 
-
-
 // Was registered with no middleware at all: an anonymous caller could read any
 // store's Zid orders using that merchant's stored Zid credentials.
 //
@@ -2879,7 +2804,6 @@ Route::get('/zid/{storeId}/orders', function ($storeId) {
 Route::get('/zid/{storeId}/webhooks', function ($storeId) {
     return \App\Services\Zid::store($storeId)->get('/managers/webhooks')->json();
 })->middleware(['auth', \App\Http\Middleware\PlatformOperatorOnly::class]);
-
 
 Route::post('/zid/events/{v?}', function (\Illuminate\Http\Request $r) {
     // NEW-ZID-HOOK-FAILOPEN-01. This check used to read:
@@ -3042,12 +2966,7 @@ Route::post('/zid/events/{v?}', function (\Illuminate\Http\Request $r) {
     return response()->json(['ok' => true]);
 })->withoutMiddleware(\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class);
 
-
-
-
 ////////////new
-
-
 
 // NEW-DS-ROUTE-SHADOW-01 -- DELETED, and the deletion is the fix.
 //
@@ -3111,12 +3030,6 @@ Route::post('/zid/events/{v?}', function (\Illuminate\Http\Request $r) {
 //
 // Pinned by tests/Feature/Security/RouteShadowingTest.
 
-
-
-
-
-
-
 // NEW-ZID-TOKEN-DUMP-01 -- DELETED, and the deletion is the fix.
 //
 // This file used to declare, right here and with NO authentication at all:
@@ -3151,11 +3064,7 @@ Route::post('/zid/events/{v?}', function (\Illuminate\Http\Request $r) {
 // those credentials lives in ZidOAuthController below.
 Route::get('/zid/oauth/callback', [ZidOAuthController::class, 'callback']);
 
-
-
-
 Route::get('/zid/oauth/redirect', [ZidOAuthController::class, 'redirect']);
-
 
 Route::get('/zid/connect/return', [\App\Http\Controllers\ZidOAuthController::class, 'connectReturn']);
 

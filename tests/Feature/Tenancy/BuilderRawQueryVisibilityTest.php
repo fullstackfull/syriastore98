@@ -326,31 +326,27 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    The two `audit_logs` reads of the same J30 slice are NOT here: they are `DB::`
                    facade entry points with bound parameters, so the live census sees them and
                    this file does not. */
-                /* 72 -> 73 on 2026-12-01 [`SUPPORT-005` / `SUPPORT-004`]: ONE builder-raw line,
-                   `app/Support/SupportAccess/SupportAccessOperatorDesk.php` --
+                /* 72 -> 73 WAS PROPOSED ON 2026-12-01 AND IS WITHDRAWN AT INTEGRATION, WHICH IS
+                   WHY THE FIGURE READS 72 AND NOT 73.
 
-                       if (! self::permits($user)) {
-                           return SupportAccessGrant::query()->whereRaw('1 = 0')->get();
-                       }
+                   The support lane declared one new builder-raw line in
+                   `app/Support/SupportAccess/SupportAccessOperatorDesk.php` -- a static
+                   `whereRaw('1 = 0')` refusal, correctly classified and correctly reasoned, and
+                   correct FOR ITS OWN BRANCH. That file is not on the integration branch: two
+                   lanes independently built the operator support-access desk from the same two
+                   requirement rows, and the implementation that survives is the one that was
+                   merged first and then passed an independent authorization review. The
+                   duplicate was dropped, so the site it declared does not exist here and the
+                   figure moves back.
 
-                   THE SAME IDIOM, THE SAME CLASSIFICATION AND THE SAME REASONING AS
-                   `SupportAccessConsent`'s line named just above, on purpose: these are the two
-                   halves of one feature -- the merchant's consent screen and the operator's desk --
-                   and a reviewer comparing them should not have to reconcile two spellings of the
-                   same refusal. A static REFUSAL, so it moves the `refusal` bucket by one too.
-                   THE STAKE HERE IS HIGHER THAN ON THE SIBLING, which is why the idiom was kept
-                   rather than quietly swapped for an empty collection: `grants()` reads EVERY grant
-                   on the platform with no store predicate -- deliberately, because an approver
-                   confined to one store could not answer a request about another -- so `permits()`
-                   is the only thing standing between a caller who forgot the gate and every
-                   tenant's grants at once. `1 = 0` can only narrow; omitting the predicate is the
-                   cross-tenant read. `test_grants_answers_nothing_for_a_principal_who_may_not_use_the_desk`
-                   drives it for a merchant, a staff member, nobody and a `Customer` typed
-                   `super admin`, and a mutation turning the guard off is caught there.
-                   Returning a bare empty collection instead would have made this count not move,
-                   and dodging a census that exists to say which raw sites are there is the evasion
-                   CLAUDE.md names for the model-caching figure. Declared instead. */
-                'app builder-raw' => 73,
+                   Recorded rather than quietly reverted, because a declaration that disappears
+                   with no explanation is indistinguishable from a census losing a site -- and the
+                   lane's classification was sound. `SupportAccessConsent`'s line, named just
+                   above, is the surviving half of the same idiom.
+
+                   The same withdrawal applies to the `blind` total and the `refusal` bucket
+                   below. */
+                'app builder-raw' => 72,
                 'app DB::raw' => 23,
                 'packages builder-raw' => 17,
                 'packages DB::raw' => 4,
@@ -377,10 +373,11 @@ class BuilderRawQueryVisibilityTest extends TestCase
         $visible = $census['app']['visible'] + $census['packages']['visible'];
         $blind = array_sum($actual);
 
-        /* 116 -> 117 [2026-12-01, `SUPPORT-005`]: `SupportAccessOperatorDesk`'s `whereRaw('1 = 0')`,
-           the one line named above. */
+        /* 117 WAS PROPOSED AND IS WITHDRAWN: see the withdrawal note above. The duplicate
+           operator desk is not on the integration branch, so the site it declared does not exist
+           and this total returns to 116. */
         $this->assertSame(
-            117,
+            116,
             $blind,
             'the blind spot total. ' . $visible . ' sites are visible, so the inventory reaches '
             . 'about ' . (int) round(100 * $visible / ($visible + $blind)) . '% of the raw SQL in '
@@ -816,15 +813,10 @@ class BuilderRawQueryVisibilityTest extends TestCase
         $this->assertSame(
             [
                 'projection' => 112,
-                /* 19 -> 20 [2026-12-01, `SUPPORT-005`]: `SupportAccessOperatorDesk::grants()`'s
-                   `whereRaw('1 = 0')` for a principal who may not use the operator desk. A static
-                   REFUSAL by the same reasoning as `SupportAccessConsent`'s, and the ONLY bucket it
-                   could belong to: `1 = 0` matches no row, so it can neither project nor widen.
-                   `projection`, `conjunctive filter` and `can widen` are UNCHANGED at 112, 84 and
-                   2 -- and had `can widen` moved,
-                   `test_no_undeclared_raw_fragment_can_widen_a_row_set` would have failed by name
-                   first, which is the control that makes this figure safe to move. */
-                'refusal' => 20,
+                /* 20 WAS PROPOSED AND IS WITHDRAWN with the duplicate desk: see the note
+                   above. `projection`, `conjunctive filter` and `can widen` never moved, at 112,
+                   84 and 2. */
+                'refusal' => 19,
                 'conjunctive filter' => 84,
                 'can widen' => 2,
             ],
