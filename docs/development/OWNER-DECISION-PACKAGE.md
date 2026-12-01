@@ -1635,21 +1635,33 @@ The ruling was option 1, *"behind a census proving every affected surface escape
 removing the strip"*. The census was executed first, and **`App\Http\Middleware\XSS` is unchanged**,
 because its answer is no: `tests/Unit/Security/UnescapedOutputCensusTest` reads every raw print in
 the three rendered view trees and both spellings — **2,357 sites, 1,979 safe by shape, 378
-dispositioned, 144 that render typed input without escaping it.**
+dispositioned, 142 that render typed input without escaping it.**
 
-**Zero of the 144 are accidents.** Four were, and all four are closed with a failing test first
-(`tests/Feature/Security/StorefrontFreeTextEscapingTest`): two shipped themes printed a **shopper's**
+**Zero of the 142 are accidents.** Six were, and all six are closed with a failing test first. Four
+by `tests/Feature/Security/StorefrontFreeTextEscapingTest`: two shipped themes printed a **shopper's**
 review text raw on the store's home page (`themes/greentic` prints the same column with `{{ }}`, and
 `config('theme.active')` is the affected `stylique`); the storefront FAQ printed `$detail->answer`
 raw beside an already-escaped `$detail->question`; and `ProductVariant::variantlist()` concatenated a
 merchant-written attribute name into HTML that the cart, the checkout, the order detail and the
 refund page print raw.
 
-**The other 144 are three design decisions**, which is why the condition as worded cannot become
+**Two more were found on 2026-11-30, in the vendored modules, and they are why that class had to be
+read site by site rather than counted** — `docs/security/J43-DISPOSITION-M-CONTAINMENT.md`, closed by
+`tests/Feature/Security/VendoredModuleRawPrintContainmentTest`, **neither fix editing
+`packages/workdo/`**. The Marketing digital-card theme `theme2` printed a store's sub-title
+(`stores.industry`) as markup on `GET cards/{slug}`, which carries no authentication, while the
+**eighteen of the other twenty card themes print the same column with `{{ }}`**, the remaining two printing it nowhere; and `ProductBarCode` handed the
+stored `barcode_color` setting to a package builder that writes it into a `style` attribute with no
+escaping, on the **storefront cart** every shopper of that store opens. Both are the
+one-view-printing-raw-what-its-siblings-escape shape of the first four, both were measured live for an anonymous reader
+before the fix, and both are now escaped where the value is built. **That leaves the `M` class at 63,
+fourteen of which are contained per site and 49 of which are the platform's own landing page.**
+
+**The other 142 are three design decisions**, which is why the condition as worded cannot become
 true: 19 rich-text fields the product edits and renders as HTML (C-5 in `P1-SEC-80`, already on your
 desk), 60 sites printing code a merchant or operator supplies on purpose (`storecss`, `storejs`,
 pixel snippets, chat widgets — and the strip silently mangles a merchant's own `alert(` there), and
-65 sinks inside vendored modules that must not be edited. Theme settings print raw as well and do
+63 sinks inside vendored modules that must not be edited. Theme settings print raw as well and do
 **not** block: `ThemeConfigurationService::writeSettings()` refuses markup at the writer.
 
 **And the strip protects none of them.** Measured: `<img src=x onerror=confirm(1)>`,

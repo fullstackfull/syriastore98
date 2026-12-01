@@ -972,6 +972,22 @@ run_one verify-theme-analytic-visit-predicate-on-mysql \
   "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
   "FRESH_MYSQL_DATABASE=theme_analytic_visit_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" "FRESH_MYSQL_PASSWORD=${PASS}"
 
+# GAP-392, the retro-validation limb. The validator gates WRITES and never retro-validates, so
+# J43's `T` disposition is true of writes made since it landed and unmeasured on any upgraded
+# database. This is the owner's REPORT-ONLY sweep: it judges stored rows with the live validator and
+# WRITES NOTHING, enforced by a handle that whitelists read verbs and latches the MySQL session
+# read-only. `theme_customizes.value` is LONGTEXT and the suite runs on SQLite, which is why the
+# corpus read and the MySQL latch are established here rather than in the Unit suite.
+#
+# RETRO_MYSQL_DATABASE IS DELIBERATELY NOT PASSED. Unset, the script builds, seeds, sweeps and drops
+# its OWN throwaway database, which is the only corpus this container may hold -- incident #120 is an
+# exposed database dump and no production restore belongs here. Given a name, it reads that database
+# as it stands and seeds nothing; the name must contain `verify` or it aborts before connecting, so
+# it cannot be pointed at a live database.
+run_one report-theme-setting-retro-validation-on-mysql \
+  "RETRO_MYSQL_SOCKET=${SOCK}" "RETRO_MYSQL_HOST=${HOST}" "RETRO_MYSQL_PORT=${PORT}" \
+  "RETRO_MYSQL_USERNAME=${USER_NAME}" "RETRO_MYSQL_PASSWORD=${PASS}"
+
 
 echo "==========================================================================="
 echo "passed: ${#PASSED[@]}   failed: ${#FAILED[@]}   skipped: ${#SKIPPED[@]}"

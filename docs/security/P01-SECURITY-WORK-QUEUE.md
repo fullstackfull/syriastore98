@@ -8261,8 +8261,83 @@ must not be edited. Stored text is unchanged; this is an output fix, as P1-SEC-7
 | **The `xss` strip is still in place, and `GAP-370` is still OPEN.** The census answers J43's precondition with **no** | the owner's, and now one narrow question: see `docs/security/J43-OUTPUT-ESCAPING-CENSUS.md` §6 |
 | **19 rich-text sites** render merchant HTML by design (product description/specification/detail, page content, blog content, the summernote sections, the e-mail templates, bank-transfer instructions) | **C-5**, already the owner's, unchanged by this |
 | **60 sites print code a merchant or operator supplies on purpose** — `storecss`, `storejs`, `admin_css`, `admin_js`, the pixel snippets in all four storefront layouts, 21 Marketing `custom_html` themes, the Tawk.to and Wizzchat widgets | a product decision, the owner's. Note the strip silently mangles a merchant's own `alert(` there |
-| **65 vendored module sinks** (`Helpdesk` descriptions, `LandingPage` prose, `Marketing` notes and `$store->industry`, `ProductBarCode`'s merchant-written barcode value and colour, `ProductCompare`, `ProductCatelog`) | host-side override only; read, not executed |
+| **63 vendored module sinks** (`Helpdesk` descriptions, `LandingPage` prose, `Marketing` notes, `ProductCompare`, `ProductCatelog`) | **was 65 and read-not-executed. The 16 non-`LandingPage` ones were read site by site on 2026-11-30 — `P1-SEC-94` below: fourteen contained, TWO with no containment at all (`$store->industry` on the public card page, and `ProductBarCode`'s stored barcode COLOUR), both fixed and re-dispositioned `E`** |
 | 71 theme-setting sites print raw but are **refused at the writer** by `ThemeSettingValidator` through `ThemeConfigurationService::writeSettings()` | covered, by a different control from the strip |
 | **No browser ran.** The three views are checked at the compiler and `variantlist()` at its return value; no rendered storefront page was driven end to end | `verify-rich-text-in-chromium.php` is the pattern if a browser lens is wanted |
 | A yajra DataTable's `rawColumns()` and markup built in PHP are deliberately outside this census | `DataTableRawColumnsTest`, `MenuBuilderEscapesStoredValuesTest`, `ReportChartsEscapeSeriesNamesTest` |
 | Nothing is deployed | the owner's |
+
+---
+
+## P1-SEC-94 — the containment of the sixteen non-`LandingPage` vendored raw prints: fourteen contained, **TWO LIVE AND BOTH FIXED ON THE BRANCH 2026-11-30**; neither fix edits `packages/workdo/`
+
+**Raised by** `docs/security/J43-DISPOSITION-M-CORRECTION.md` §4, which said in as many words what
+it had not established: *"It does not say the other 16 `M` sites … are anonymously reachable. They
+were **not** measured here. … each of those 16 needs its own containment statement, or none."*
+**Closed by** `docs/security/J43-DISPOSITION-M-CONTAINMENT.md` (the per-site table) and
+`tests/Feature/Security/VendoredModuleRawPrintContainmentTest` (**16 cases, 295 assertions,
+executed 2026-11-30**; 4 of them failing before the fixes). **Nothing is deployed.**
+
+### a) What was found
+
+| | |
+|---|---|
+| **severity as found** | **S2** on two sites: a stored value a MERCHANT or their STAFF writes, printed as markup to a reader who is not that principal — once to **anybody with no session at all**, once to **every shopper of that store**. No precondition beyond the module being in the plan. |
+| **the two** | **(i)** `Marketing/card/theme2/index.blade.php` prints `{!! $store->industry !!}`, and `GET cards/{slug}` (`StoreController::getcard()`, `storefront` in `App\Support\ModuleRouteManifest`) resolves with **no authentication middleware**. **(ii)** `ProductBarCode/pages/qrcode.blade.php` prints `DNS1D::getBarcodeHTML(…, $barcode_color)`, and `Milon\Barcode\DNS1D::getBarcodeHTML()` interpolates `$color` into `style="background-color:…"` **with no escaping**; the view is reached from `front_end/pages/cart-list.blade.php` through `front_end/hooks/cart_table_body.blade.php`, i.e. the **storefront cart**. |
+| **why each is an omission and not a design choice** | **(i)** **eighteen** of the other twenty card themes print the same column with `{{ }}` and the remaining two do not print it at all (measured per theme as an exact map; this row first said "the other twenty"), and its editor is `Form::text('sub_title', $store->industry, …)` — a plain field. **(ii)** the settings screen offers `barcode_color` as a `<select>` of six colour names; the writer stores `$request->barcode_color` under a bare `required` rule, and a select is not a control. |
+| **who could reach them** | **(i)** writer: a signed-in merchant **or staff member** holding `Update Store Data`, which the module's own `PermissionTableSeeder` grants to the global `admin` role every merchant holds. Reader: **anybody**. **(ii)** writer: the store settings screen (`settings:store`). Reader: every shopper of that store, signed in or not — and on this single-domain platform a session cookie is not store-scoped. |
+| **measured before** | **(i)** `GET cards/{slug}` with no session on any guard: **HTTP 200**, `<img src=x onerror=…>` byte-for-byte in the body. **(ii)** `POST {storeSlug}/cart-list-sidebar` with a guest cart cookie: **HTTP 200**, the stored `barcode_color` breaking out of the `style` attribute with the handler live, judged on the DOM and not on a substring. |
+| **the fixes** | **(i)** `App\View\Composers\MarketingCardStoreText` — a first-party view composer on `marketing::card.theme2.index`, registered by name from `ViewServiceProvider`, escaping with `e()` (what `{{ }}` *is*, so the value is still shown and shown exactly as the eighteen siblings show it) on a **clone** of the model. **(ii)** `App\Support\Html\SanitisedBarcode` — a first-party subclass bound over the package's own `'DNS1D'` singleton in `AppServiceProvider::register()`, passing the colour through `RichText::cssColor()` with the package's own `black` as the fallback. One binding covers the vendored view **and** the module's `ProductBarCodeData` raw cell. |
+| **why neither is an override view** | the Marketing view is **1,991 lines** and holds six other raw prints, three of them in the `C` class the owner's J43 decision is still open on, so a verbatim copy would duplicate them into `resources/views` and raise the figure the owner reads in order to fix one line. The barcode markup is built in a **package**, so there is no view to fix at all: escaping where the value is built is the `ProductVariant::variantlist()` precedent, and the reason the two vendored `SkipCart` views carry census disposition `E` rather than `M`. |
+| **the census moves with them** | `UnescapedOutputCensusTest`'s distribution: `M` **65 → 63**, `E` **44 → 46**; the blocking figure **144 → 142**, re-quoted in all four documents the ratchet reads. The two entries carry a NOTES sentence saying why they were re-dispositioned. |
+| **evidence** | `tests/Feature/Security/VendoredModuleRawPrintContainmentTest`; `tests/Support/bin/mutate-j43-m-containment.py` (**10 mutations, 10 caught**), including both costly directions — the composer escaping twice, and every barcode colour collapsing to the default — and both CORRUPTING directions, which were added on re-verification: `strip_tags()` in place of `e()` (**it SURVIVED the first run** — `strip_tags('5 < 10 & …')` returns that value unchanged — so the merchant-prose case gained two strip-sensitive values, a shop sub-title naming an address in angle brackets and an unclosed bracket that empties the whole value), and the colour rule narrowed to the six names the settings screen offers, which silently blackens a merchant's stored hex or `rgb()`. |
+
+### b) The fourteen that are contained, and by what
+
+Full statements in `docs/security/J43-DISPOSITION-M-CONTAINMENT.md` §1. In brief: **four** Helpdesk
+prints never render at all, because `resources/views/vendor/helpdesk/helpdesk_ticket/{show,ticket_reply}.blade.php`
+shadow them (P1-SEC-75); **two** are outgoing MAIL BODIES and no page in this application prints
+them (measured by a census over `app/` and both view trees); **two** Marketing notes have the same
+tenant's panel users on both ends, behind `Authenticate`, a plan gate and a `store-row:` ownership
+rule; **three** EMailBox IMAP bodies have exactly one possible reader, the merchant who configured
+those credentials; **two** Campaigns landing sections are anonymously readable but **operator-written**
+(the same control as the 49 `LandingPage` sites, measured in both directions by
+`AnonymousAdministrativeModuleRoutesTest`); and **one** ProductAffiliate print has no value to
+print — `affiliate_settings` has no `guideline` column, the model's `$fillable` excludes it, and the
+string occurs in no other file under `app/` or `packages/workdo/`.
+
+### c) S4, measured and NOT fixed — a merchant can answer their own storefront cart with HTTP 500
+
+`barcode_type` is stored by the same writer under the same bare `required` rule.
+`DNS1D::setBarcode()`'s default arm sets its barcode array to `false`, the builder then indexes it,
+Laravel promotes the warning, and the cart route answers **500** — measured with an invalid type
+stored. It is strictly within one tenant and has **no cross-principal effect**, so it is a
+correctness defect rather than a security one, and a guard that silently drops the barcode instead
+would be a product decision rather than an engineering one. Not fixed here on purpose.
+
+### d) S3, MEASURED AND NOT FIXED — details withheld from this public repository
+
+**Under the owner's publication decision of 2026-11-30** (*"publish after the fixes land,
+placeholders until then"*), the same decision that keeps `GAP-390`…`GAP-392` as placeholders. It was
+**reported to the owner directly** and is outside the authorisation that produced this change, which
+named the sixteen escaping sites.
+
+What a reader here needs, and all they need. **One Marketing store-profile writer's ownership
+predicate** was read while establishing the writer of the card-page site above. It is a
+**P1-SEC-04-family authorization finding, not an escaping one**: closing it needs a new rule kind in
+`App\Http\Middleware\ModuleAdministrativeRouteGuard` with its own operator/owner/staff/cross-tenant
+test matrix and its own independent review, and that table's own docblock records a first attempt at
+a neighbouring rule locking merchants out of their own screens. **It does not weaken the escaping fix
+above**, which closes that sink for every writer; what stays open is an integrity question about who
+may edit which store's profile text. The full row lands in the same change that merges its fix.
+
+### e) What this does NOT close
+
+| open item | state |
+|---|---|
+| **The `xss` strip, and `GAP-370`** | unchanged by this. `M`, `R` and `C` still need one owner disposition between them |
+| **The fourteen contained sites still print typed text raw** | that is why they stay at `M`. What is measured is the containment each one has, not that it escapes |
+| **The three EMailBox IMAP bodies** render an external sender's HTML in the mailbox owner's own panel | **the owner's.** Rendering mail as HTML is the feature; `RichText::clean()`'s allowlist would visibly degrade every merchant's inbox. Same class of decision as `R` and `C` |
+| **The 49 `LandingPage` sites** | unchanged and not re-measured — `docs/security/J43-DISPOSITION-M-CORRECTION.md` did that |
+| **No browser ran.** Both fixes are judged on the DOM of a real response, built by libxml, not in a browser | `verify-rich-text-in-chromium.php` is the pattern if a browser lens is wanted |
+| Nothing is deployed, and no migration is involved | the owner's |

@@ -20,7 +20,7 @@ use Tests\TestCase;
  * WHY IT IS A PIN AND NOT A ROUND-TRIP TEST YET. The owner's decision is to remove the strip, and
  * made a census the precondition: *"behind a census proving every affected surface escapes on
  * output before removing the strip"*. `tests/Unit/Security/UnescapedOutputCensusTest` is that
- * census and its answer is **no** -- **144** sites render typed input without escaping it, and none
+ * census and its answer is **no** -- **142** sites render typed input without escaping it, and none
  * of them is an accident: the four accidents it found are closed
  * (`StorefrontFreeTextEscapingTest`), and what is left is the rich-text feature, code the merchant
  * supplies on purpose, and the vendored modules. Those three are design decisions needing an owner
