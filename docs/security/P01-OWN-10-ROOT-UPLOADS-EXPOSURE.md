@@ -193,6 +193,26 @@ decide, with the files in front of them:
 **Preserving these files does not remove their confidentiality risk.** They remain readable by
 everyone with repository access and, until the §3 containment or the §6 `DocumentRoot` change
 lands, by anyone who can reach the server over HTTP. The CI guard stops the set growing; it does
-nothing about the 407 already there, and nothing in this document should be read as saying
+nothing about the ones already there, and nothing in this document should be read as saying
 otherwise.
+
+**AMENDED 2026-12-01 — THE GUARD IS SOUND AND NEVER RAN, AND THE SET GREW BY THIRTY WHILE IT SAT
+THERE.** `ci.yml` triggers on `pull_request` and on `push` restricted to `[main, master]`; every
+lane in this project pushes to a `claude/...` branch and the integration branch is one too, so no
+push in this workstream fires that workflow at all. The thirty arrived in `c265b1b3b`, where
+seeding the dev fixture wrote product images under the root `uploads/` and they were committed
+with the evidence. Run by hand against a base predating them, the guard exits **1** and names all
+thirty — so **a correct check wired to an event that does not occur is indistinguishable from no
+check**, which is `GAP-307` reached from the CI side rather than the middleware side.
+
+The frozen set is therefore now asserted in the **blocking Unit suite**, which does run on every
+push: `tests/Unit/Security/RootUploadsSetIsFrozenTest`, against the enumerated manifest at
+`tests/Support/Security/root-uploads-manifest.txt`, **in both directions** — an addition fails as a
+new unauthenticated disclosure path, and a deletion fails because the owner instruction is *"do not
+delete or rewrite historical user uploads in Git"*. Those two rules pull opposite ways and a frozen
+set is the only thing that holds both.
+
+**No count is restated in this paragraph or in the guard any more.** The figure in the guard's
+comment read 407 from the day it was written, when the real number was already 413; it is 443 now.
+A duplicated figure is only safe if something checks it, so the number lives in the manifest.
 
