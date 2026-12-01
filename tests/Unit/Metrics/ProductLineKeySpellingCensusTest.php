@@ -26,7 +26,11 @@ use RecursiveIteratorIterator;
  *      commit that wrote them (`59c79155d`, 2026-11-01). Add `packages/workdo` and not one of the
  *      six matches. So *"across `app/` and the vendored modules"* described a census that had not
  *      been run, which is why a later reader measuring the stated scope concluded the figures were
- *      invented.
+ *      invented. **The app+packages figures at that commit, both ways, since a commit message for
+ *      this change quoted one under the other's label:** the same grep answers **124, 70, 47, 38,
+ *      45, 30**, and the tokenised writer-position census answers **127, 68, 51, 41, 49, 32**.
+ *      Neither reproduces the docblock's six, which is the point; mixing the two labels is the
+ *      smaller version of the mistake this whole file is about.
  *   2. **And they had since drifted.** The same `app/`-only census on this head answers 122, 58,
  *      41, 52, 38, 26.
  *
