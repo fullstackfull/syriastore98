@@ -2282,12 +2282,28 @@ forever.
 **(c) Four modules are not activated** (FlashSale, Testimonial, Tag, FAQ), so four premium surfaces
 cannot be captured and have no pixel before-and-after.
 
-**(b) and (c) are each one command, and I am deliberately holding both.** `prem-before/database/p2dev.sqlite`
-is a **symlink** to the current tree's, so a permission grant or a module activation moves what every
-lane's harness measures — and changing a shared baseline while a lane is mid-run would corrupt its
-result without either of us knowing which number was wrong. They will be done at a quiet point, with
-lanes told. Recorded here because they are **measurement-integrity decisions, not chores**: every
-future inventory inherits whichever answer you give.
+**(b) and (c) are each one command.** I first held both on the stated ground that the fixture is
+shared between worktrees — **and that reasoning was wrong, corrected 2026-12-01 by resolving the
+link rather than repeating the claim.** `prem-before/database/p2dev.sqlite` symlinks to
+`prem/database/p2dev.sqlite`, i.e. **within one lane's own pair of worktrees**, not to a
+repository-wide file; every other worktree holds an independent copy (measured at 2.0 MB, 2.0 MB,
+3.5 MB and 2.0 MB, all different). So granting the permission does **not** move what other lanes
+measure. What it does move is the comparison *inside* that one lane's before-and-after pair, which is
+a smaller and more manageable thing.
+
+They are still your call rather than a chore, because **every future inventory inherits whichever
+answer you give** and the footnote otherwise repeats forever. But the obstacle I described does not
+exist, and a decision held for a wrong reason is worse than one held for a stated one.
+
+**(d) A FOURTH ITEM, FOUND WHILE CHECKING THE ABOVE, AND IT IS A LIVE HAZARD RATHER THAN A DECISION.**
+`/home/user/syriastore98/database/p2dev.sqlite` — the **main checkout's** dev fixture — is **0 bytes,
+0 tables.** It is gitignored, so `git status` reports nothing and it *looks present*. Any harness run
+from the main checkout gets a database that opens successfully and contains nothing, which is the
+exact shape of a test passing for the wrong reason. The lane that found it rebuilt one in its own
+worktree from the canonical recipe rather than touching the shared one. **No decision is needed —
+engineering will rebuild it — but it is recorded here because the fixture's own guard exists for the
+same reason: this file has been destroyed before, and that is why `DevFixtureDatabaseGuard` in (a)
+was written.**
 
 ### J65 — Flutter: should the Cupertino switches become `Switch.adaptive`?
 
@@ -2304,3 +2320,43 @@ converting them is a **visual change to a merchant-facing control**.
 change with a contrast re-measurement attached; if no, the hit-area repair stands and the paint stays
 as somebody deliberately set it. **Engineering will not take a design decision by default**, which is
 the same posture as the storefront brand colour in `J52`.
+
+### J66 — the cross-repo contract gate needs a credential, and the cheap alternative is measurably wrong
+
+The Laravel repository publishes a **verbatim copy** of a block the Flutter repository owns: the
+response keys a shipped client reads, so dropping one blanks a tile on an installed phone **with every
+test in both repositories green**. The copy's own `_staleness_direction` field says **UNSAFE**, because
+nothing in the Laravel repository can detect that it has gone out of date. The sibling endpoint
+manifest went stale by three endpoints in exactly that way.
+
+**Measured, not assumed:** `secrets.GITHUB_TOKEN` is scoped to the repository running the workflow,
+and `ci.yml` declares `contents: read`. Across all three workflows there are **11 checkouts and zero
+with a `repository:`** — so there is no second-repo pattern to follow. Reaching the sibling needs a
+fine-grained PAT, a GitHub App installation token or a deploy key, stored here as a secret. **The
+reverse direction has the identical constraint**, measured in the Flutter repository's own `ci.yml`.
+One thing that could not be measured: whether a suitable secret is *already* configured, since
+repository secrets are not readable from a checkout.
+
+**AND THE CHEAP OPTION I SUGGESTED IS REFUTED BY MEASUREMENT.** I floated failing on *age* or on the
+recorded source commit. The copy is **identical to its source right now** — compared entry by entry —
+while the recorded `_source_commit` is **behind the sibling's actual HEAD**. So that check would be
+**red today on perfectly correct content**, and red again on every unrelated Flutter commit. A gate
+red for reasons nobody can act on is one this project has watched get switched off.
+
+| option | credential | what it fails to catch |
+|---|---|---|
+| **A** Laravel CI checks out the sibling | yes | nothing in scope |
+| **B** Flutter CI asserts the Laravel copy | yes, granted the other way | nothing extra, and it fails on the PR where somebody can still fix it |
+| **C** publish to a third location | depends | adds a third copy that can itself go stale; a public one would disclose the admin API's read surface |
+| **D** a `bin/` script run where both checkouts exist | **no** | drift at the moment a PR opens — somebody must run it |
+| **E** age or commit pointer | no | the case that matters, and it is red today on correct content |
+
+**What is needed:** whether to grant a cross-repository credential, and in which direction.
+**Engineering's recommendation is B**, because the obligation belongs where the authority is; **D** if
+no credential is granted, which is strictly better than the comment that guards it today and costs
+about two hours; **C should not be built.** Nothing has been built, because building the preferred
+option would pre-empt the decision.
+
+The check itself must compare the `response_keys_read` **block alone** — not the whole file, whose
+`_generated_at` and `_source_commit` change on every regeneration, which would be red every run and
+ignored within a week.
