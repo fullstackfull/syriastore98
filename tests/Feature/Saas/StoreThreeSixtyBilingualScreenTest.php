@@ -6,6 +6,7 @@ use App\Models\Store;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Feature\Security\SecurityTestCase;
 use Tests\Support\StripsSourceComments;
@@ -132,6 +133,74 @@ final class StoreThreeSixtyBilingualScreenTest extends SecurityTestCase
 
         $this->assertStringContainsString('الاشتراك', $body);
         $this->assertStringNotContainsString('Manage this store from its own systems', $body);
+    }
+
+    /**
+     * `ADM-002` GAP (a), THE HALF A BOOTED TEST CAN ANSWER: THE DARK LAYER REALLY REACHES THESE
+     * TWO DOCUMENTS, IN BOTH LANGUAGES.
+     *
+     * `ADM-002` is not promoted for one reason, and the row states it precisely: *"the two screens
+     * have had no four-combination (AR/EN x light/dark) visual capture and the contrast harness was
+     * not run; bilingual CONTENT is asserted, bilingual APPEARANCE is not."* Everything else in
+     * this file is the content half. This case is the premise the appearance half depends on, and
+     * it was missing: nothing here had ever rendered either screen with the dark theme on.
+     *
+     * THAT PREMISE HAS FAILED SILENTLY IN THIS REPOSITORY BEFORE. The admin theme is the
+     * `cust_darklayout` SETTING, not `prefers-color-scheme`, so emulating a colour scheme changes
+     * nothing and produces two identical "light" captures — byte-identical light/dark pairs were
+     * once filed as evidence here. A dark capture of a page that is not in dark mode measures the
+     * light one.
+     *
+     * IT IS NOT THE CONTRAST RUN AND DOES NOT DISCHARGE GAP (a). CLAUDE.md is explicit that the
+     * instrument is the compositing text-node walk
+     * (`tests/Support/bin/measure-superadmin-premium-live.cjs`, `APP_DEBUG` off, `.phpdebugbar`
+     * excluded by ancestor) and that *a quick colour probe is NOT the instrument* — one reported
+     * FAIL twice where the real harness read clean. That harness needs Playwright, a Chromium build
+     * and a dev server on `database/p2dev.sqlite`; none of the three existed in the container where
+     * this case was written, so the run was not taken and is not claimed.
+     *
+     * ONE GROUNDED LEAD FOR WHOEVER DOES RUN IT, MEASURED RATHER THAN GUESSED AND DELIBERATELY NOT
+     * ACTED ON. Both of these views draw their data in `<table class="table">` — the vendored
+     * Bootstrap class — while every other `platform/*` operator screen
+     * (`platform/approvals`, `platform/maintenance`, `platform/feature_control`,
+     * `platform/content/index`) uses `.ss-table`. Counted over the comment-stripped design system:
+     * `.ss-table` has **29 rule blocks, 7 of which set a colour**, and the host `.table` has
+     * **ZERO** — so these two tables take no design-system styling at all and depend entirely on
+     * the vendored dark sheet. That is the same shape as the `btn btn-primary` finding on the
+     * merchant consent screen, where the design system carried dark overrides for five host button
+     * classes and none for `.btn-primary` and the real harness then read 2.58:1 against a 4.5 floor
+     * in both dark combinations.
+     *
+     * IT IS A LEAD AND NOT A FINDING, and swapping the class on a guess is the error this comment
+     * exists to prevent: the vendored dark sheet may style `.table` perfectly well, and only the
+     * compositing walk can say. Named here so the harness run has something specific to look at.
+     */
+    #[Test]
+    public function test_the_dark_layer_is_present_on_both_screens_in_both_languages(): void
+    {
+        foreach (['en', 'ar'] as $language) {
+            foreach (['/platform/stores', '/platform/stores/' . $this->store->id] as $uri) {
+                DB::table('settings')->where('name', 'cust_darklayout')->delete();
+                DB::table('settings')->insert([
+                    'name' => 'cust_darklayout',
+                    'value' => 'on',
+                    'created_by' => (int) $this->operator->id,
+                ]);
+                Cache::flush();
+
+                $this->assertStringContainsString('data-ss-theme="dark"', $this->body($uri, $language),
+                    $uri . ' did not carry the dark layer in ' . $language . ', so a dark capture '
+                    . 'of it would be measuring the light page.');
+
+                DB::table('settings')->where('name', 'cust_darklayout')->delete();
+                Cache::flush();
+
+                $this->assertStringNotContainsString('data-ss-theme="dark"', $this->body($uri, $language),
+                    $uri . ' carries the dark layer with the setting OFF in ' . $language . ', so '
+                    . 'the two themes are the same page and a four-combination claim about it '
+                    . 'would be a two-combination one.');
+            }
+        }
     }
 
     /**

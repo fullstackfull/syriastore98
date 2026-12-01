@@ -120,10 +120,18 @@ class SupportAccessConsentEntryPointTest extends SecurityTestCase
             . 'say anything about whether the link is in it. Fix the premise before reading the '
             . 'assertion below.');
 
-        $this->assertStringContainsString('/support-access', $html,
+        /* ANCHORED TO THE MERCHANT SCREEN'S OWN PATH, like the two assertions below and above.
+           A bare substring is also satisfied by `/platform/support-access`, the operator's
+           support-access queue, which reads correctly today ONLY because a merchant never receives
+           the operator menu -- a fact asserted in a different file. A positive assertion that
+           leans on a fact asserted elsewhere is the shape that goes quietly wrong. */
+        $this->assertMatchesRegularExpression(
+            '#href="(?:https?://[^"/]+)?/support-access"#',
+            $html,
             'The merchant whose consent SUPPORT-004 is about cannot reach the consent screen from '
             . 'the panel chrome. That is the defect DeliveredScreenReachabilityTest reported, and '
-            . 'it has now shipped three times in this project.');
+            . 'it has now shipped three times in this project.'
+        );
 
         if ($locale === 'ar') {
             $this->assertMatchesRegularExpression('/<html[^>]*dir="rtl"/', $html,
