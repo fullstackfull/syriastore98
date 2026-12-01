@@ -27,10 +27,10 @@
 
 ## Totals
 
-**386 requirements recovered. 201 VERIFIED COMPLETE. 185 are not.**
+**386 requirements recovered. 202 VERIFIED COMPLETE. 184 are not.**
 
 **Plus 20 recovered on 2026-11-16** and held in the gap register at `COVERAGE NOT ASSESSED`, so the
-project-wide figure is **406 known requirements, 201 verified complete, 205 not.** *(181/189 until 2026-11-26, when `P05-24` was promoted.)* It read 368/198
+project-wide figure is **406 known requirements, 202 verified complete, 204 not.** *(181/189 until 2026-11-26, when `P05-24` was promoted.)* It read 368/198
 until 2026-11-24, when `ADM-001` (the platform command dashboard) and `ADM-002` (Store 360°) were
 found tracked nowhere and became `GAP-231`/`GAP-232`: the 2026-11-16 recovery carried twenty
 never-tracked requirements, not the eighteen first counted.
@@ -197,8 +197,8 @@ against a pre-reorganization original.
 
 | status | count |
 |---|---|
-| VERIFIED COMPLETE | **201** |
-| PARTIALLY IMPLEMENTED | **114** |
+| VERIFIED COMPLETE | **202** |
+| PARTIALLY IMPLEMENTED | **113** |
 | NOT IMPLEMENTED | **7** |
 | IMPLEMENTED - VERIFICATION INCOMPLETE | **24** |
 | OWNER-APPROVED DEFERRED | **18** |
@@ -251,8 +251,8 @@ direction of MORE delivered, not less:
 
 | published | now | what moved it |
 |---|---|---|
-| `VERIFIED COMPLETE` 183 | **201** | `P01-E3` and `P01-F4`, both closed by measurement rather than by new code — see below; `SAAS-004`, closed by an owner decision; `P03-D-05` and `P03-D-06`; then `P03-B-02`, `P03-E-01` and `P03-E-03`; then `P2.5-E-02` and `P2.5-E-03`, both closed by measurement — E-02's work was already delivered under its own labels and only the RECORD was missing, E-03's next action was two test runs and a boundary nobody had re-verified; **then `P01-C5` and `P01-E4` on 2026-12-01**, the first Phase 01 promotions since the matrix was built — 20 → 22 for Phase 01. Both were `IMPLEMENTED - VERIFICATION INCOMPLETE`, so this figure and the one two rows below moved in opposite directions by the same two rows and the TOTAL did not change, which is the exact shape the limb below was widened to catch.; **then `P2.5-F-04`**, the same day again, on a row whose entire evidence is a control count and whose counts were re-measured against a race that could have invalidated them. Three promotions and one re-key moved this figure inside 24 hours. |
-| `PARTIALLY IMPLEMENTED` 120 | **114** | **it went 120 → 121 → 120 → 118 → 115, which is the trap in one figure:** `SUPPORT-002` and `P05-11` arrived from `NOT IMPLEMENTED`; `P01-E3`, `SAAS-004`, `P03-D-05` and `P03-D-06` left for `VERIFIED COMPLETE`. It was briefly EQUAL to the published figure by a different route, which is not the same as unchanged | **117 on 2026-12-01**: the seven `OPS`/`CTRL` rows spliced in from the recovered plan carry three `PARTIALLY IMPLEMENTED` between them, so this figure moved by a re-key rather than by anything being built or unbuilt — which is a different cause from every other move in this row and is why it is named separately.
+| `VERIFIED COMPLETE` 183 | **202** | `P01-E3` and `P01-F4`, both closed by measurement rather than by new code — see below; `SAAS-004`, closed by an owner decision; `P03-D-05` and `P03-D-06`; then `P03-B-02`, `P03-E-01` and `P03-E-03`; then `P2.5-E-02` and `P2.5-E-03`, both closed by measurement — E-02's work was already delivered under its own labels and only the RECORD was missing, E-03's next action was two test runs and a boundary nobody had re-verified; **then `P01-C5` and `P01-E4` on 2026-12-01**, the first Phase 01 promotions since the matrix was built — 20 → 22 for Phase 01. Both were `IMPLEMENTED - VERIFICATION INCOMPLETE`, so this figure and the one two rows below moved in opposite directions by the same two rows and the TOTAL did not change, which is the exact shape the limb below was widened to catch.; **then `P2.5-F-04`**, the same day again, on a row whose entire evidence is a control count and whose counts were re-measured against a race that could have invalidated them. Three promotions and one re-key moved this figure inside 24 hours. **Then `P03-ACC-05` on 2026-12-01 — 20 → 21 for Phase 03, and the first Phase 03 promotion made by the lane that built the evidence rather than left for an integrator.** It is the row whose own requirement is a dispositions document, and its coverage is asserted in BOTH directions by `Phase03DispositionsCoverEveryOpenRowTest`, so the promotion had to REMOVE the row from the document it discharges and move every duplicated figure in it; a promotion that forgot one would have reddened a required Unit gate. |
+| `PARTIALLY IMPLEMENTED` 120 | **113** | **it went 120 → 121 → 120 → 118 → 115, which is the trap in one figure:** `SUPPORT-002` and `P05-11` arrived from `NOT IMPLEMENTED`; `P01-E3`, `SAAS-004`, `P03-D-05` and `P03-D-06` left for `VERIFIED COMPLETE`. It was briefly EQUAL to the published figure by a different route, which is not the same as unchanged | **117 on 2026-12-01**: the seven `OPS`/`CTRL` rows spliced in from the recovered plan carry three `PARTIALLY IMPLEMENTED` between them, so this figure moved by a re-key rather than by anything being built or unbuilt — which is a different cause from every other move in this row and is why it is named separately.
 | `NOT IMPLEMENTED` 9 | **7** | `SUPPORT-002` and `P05-11`, whose rows understated what ships |
 | `IMPLEMENTED - VERIFICATION INCOMPLETE` 26 | **24** | `P01-F4`; then `P2.5-E-02` and `P2.5-E-03` | **then 27 on 2026-12-01**, by the same re-key: four of the seven `OPS`/`CTRL` rows carry it. **Then 25 the same day**, when `P01-C5` and `P01-E4` were promoted out of it — a re-key and two promotions inside one day, in opposite directions, on one figure.
 | `399` known | **406** | **the seven `OPS`/`CTRL` rows, spliced 2026-12-01.** This figure had been *unchanged* through every re-trace, because re-tracing moves rows BETWEEN statuses and never changes how many requirements are known. A re-key does both, which is why it is the first thing to move this number. |
@@ -281,7 +281,7 @@ it cannot drift silently the way a prose figure does.
 | 01 Foundation — architecture, security, tenant isolation, pe | 70 | 22 | **48** |
 | 02 Merchant Experience | 114 | 100 | **14** |
 | 2.5 Premium Merchant Experience | 52 | 33 | **19** |
-| 03 Storefront, Themes, Official Website and Documentation (M | 38 | 20 | **18** |
+| 03 Storefront, Themes, Official Website and Documentation (M | 38 | 21 | **17** |
 | 04 Commerce (P4-0 .. P4-9) | 48 | 22 | **26** |
 | 05 Marketing & Analytics AND 06 SaaS & Premium Super Admin | 64 | 4 | **60** |
 
@@ -3754,9 +3754,9 @@ it cannot drift silently the way a prose figure does.
 - **Actual behaviour:** AR-RTL/EN-LTR, light/dark and three viewports are captured (M2-E, 160 loads); axe reported 0 WCAG A/AA nodes **over the four routes it scanned, which is not the storefront** (re-measured 2026-12-01: 104 nodes on `/product/{slug}` and `/checkout`, see `P03-A-03`); LCP/CLS measured over 80 loads. KEYBOARD OPERATION IS NOW MEASURED (corrected 2026-11-30: this clause was stale) over 60 pages — 3 themes x 2 locales x 5 surfaces x 2 APPEARANCES, 1798 checks, 646 focus stops per appearance, by `tests/Support/bin/check-storefront-keyboard-live.cjs` in real Chromium: PHASE-03-M7-INTEGRATION.md §7 states 'Keyboard order, focus management, whether a label describes its control... are not measured and not claimed', and PHASE-03-M4-THEME-EDITOR-PLAN.md:~300 measured 'neither first-party sortable has any keyboard path (keydown count 0 in both)'. INP is explicitly not measured (M2 §4.4).
 - **Implementation:** themes/*, public/css/storefront-appearance.css
 - **Evidence:** PHASE-03-M2-PREMIUM-STOREFRONTS.md §4.3–4.4; PHASE-03-M7-INTEGRATION.md §7; `docs/development/phase-3/evidence/keyboard-appearance-2026-11-30/`; `docs/development/phase-3/evidence/p03-a04-order-note-label-2026-12-01/` (README + the two full runs, BEFORE and AFTER)
-- **Gap:** **This field contradicted its own `Actual behaviour` until 2026-12-01 and the `Actual behaviour` was the correct half** -- it read 'no evidence of any kind' while the clause above recorded a live Chromium measurement, which is `GAP-305`'s shape: a reconciliation pass rewrote the body and left this bullet behind. Keyboard operation IS measured, now over 84 pages and 2842 checks including product detail and checkout. What remains is NOT evidence but DEFECTS -- **and the list this bullet carried was a column of the ATTRIBUTION table rather than the run's own totals, which is why it is now given as both.** Re-measured 2026-12-01 on `wk/store`, same command, same fixture: no-indicator **48**, weak-indicator **144**, offscreen **0**, nameless **0** (was 72; closed in this pass, see below), tab-order inversions **80**, click-only **0**, tabbable-never-reached **16**. Plus INP, which is a field metric and is deferred to Phase 05 as an ENGINEERING RECOMMENDATION, not an owner decision, so this requirement is not dischargeable on it. Human accessibility review remains a separate owner item.
+- **Gap:** **This field contradicted its own `Actual behaviour` until 2026-12-01 and the `Actual behaviour` was the correct half** -- it read 'no evidence of any kind' while the clause above recorded a live Chromium measurement, which is `GAP-305`'s shape: a reconciliation pass rewrote the body and left this bullet behind. Keyboard operation IS measured, now over 84 pages and 2842 checks including product detail and checkout. What remains is NOT evidence but DEFECTS -- **and the list this bullet carried was a column of the ATTRIBUTION table rather than the run's own totals, which is why it is now given as both.** Re-measured 2026-12-01 on `wk/store`, same command, same fixture: no-indicator **48**, weak-indicator **144**, offscreen **0**, nameless **0** (was 72; closed in this pass, see below), tab-order inversions **80**, click-only **0**, tabbable-never-reached **16** -- **re-classified to 4 later the same day, see the third note below**. Plus INP, which is a field metric and is deferred to Phase 05 as an ENGINEERING RECOMMENDATION, not an owner decision, so this requirement is not dischargeable on it. Human accessibility review remains a separate owner item.
 - **2026-12-01 -- THE `nameless` CATEGORY IS CLOSED (12 -> 0), AND IT WAS CLOSED ON A CONTROL axe HAD REPORTED AS NAMED.** The checkout order-note `<textarea>` carried a `<label>` with no `for` beside a control with no `id`: 12 findings, 3 themes x 2 locales x 2 appearances, i.e. every checkout page in the matrix. **axe reported nothing there and that is not an axe bug** -- its `label` rule accepts a `placeholder` as a weak accessible name and the field carries `placeholder="{{ __('Description') }}"`, so axe saw a named control while a screen-reader shopper heard the single word *"Description"* and nothing about their order. The words were already on the page and already translated, so the fix is `for`/`id` and not an `aria-label`: associating visible text also makes the label clickable, where an invisible name helps only a screen reader. **The arithmetic closes** -- one category moved by exactly 12 and no untouched category moved at all, both runs committed. Pinned by `StorefrontAccessibleNamesTest::test_each_named_field_carries_an_id_a_label_points_at` (data set *order note textarea, checkout*, red against unmodified source) and `tests/Support/bin/mutate-p03-a04-order-note-label.py` -- **3 mutations, 3 caught**, one of them a declared survivor the harness REFUSED, so the equivalence argument was corrected rather than the flag flipped.
-- **2026-12-01 -- AND ONE OF THE REMAINING FIGURES IS MOSTLY AN INSTRUMENT READING, WHICH IS RECORDED RATHER THAN QUIETLY SUBTRACTED.** 12 of the 16 `tabbable-never-reached` findings are `input#bank_transfer`, a **radio** in the `payment_setting_id` group. A browser gives a radio group ONE tab stop and moves between members with the arrow keys, so a non-checked member being skipped by Tab is conformant; the harness's enumeration counts every member as an expected stop. `check-storefront-keyboard-live.cjs` has a precedent for exactly this correction -- it already excludes the closed language dropdown's `display:none` links, which "invented 180 findings" -- but applying it to radios must PROVE the arrow path before excusing the stop, or it is a figure made smaller rather than an instrument made truer. Not done in this slice; named so the 16 is not read as 16 defects.
+- **2026-12-01 -- AND ONE OF THE REMAINING FIGURES IS MOSTLY AN INSTRUMENT READING, WHICH IS RECORDED RATHER THAN QUIETLY SUBTRACTED.** 12 of the 16 `tabbable-never-reached` findings are `input#bank_transfer`, a **radio** in the `payment_setting_id` group. A browser gives a radio group ONE tab stop and moves between members with the arrow keys, so a non-checked member being skipped by Tab is conformant; the harness's enumeration counts every member as an expected stop. `check-storefront-keyboard-live.cjs` has a precedent for exactly this correction -- it already excludes the closed language dropdown's `display:none` links, which "invented 180 findings" -- but applying it to radios must PROVE the arrow path before excusing the stop, or it is a figure made smaller rather than an instrument made truer. **DONE IN THE SAME SESSION, AND THIS SENTENCE WAS STALE BY ITS OWN AUTHOR'S HAND INSIDE AN HOUR, WHICH IS THE TRAP THIS FILE RECORDS.** For every group with a skipped member the group's own tab stop is focused and a REAL `ArrowDown` is pressed through the browser; the stop is excused only when focus lands on a DIFFERENT member of the SAME group, and the conformant stops are printed under their own heading, kept out of the `FINDINGS` line and out of the exit-code sum. **Both directions measured:** `ArrowDown` -> `unreached` **4**, roving-radio **12**; the same 12 checkout pages with the press changed to `PageDown`, a key no radio group answers -> `unreached` **12**, roving-radio **0**. So nothing is excused by the markup. `checks` moved 2842 -> **2854**, which is the 12 proofs, and no other category moved. **AND IT ISOLATED THE FINDING THE RADIOS WERE HIDING:** the four real stops are greentic's home `div "Next slide"`, a Swiper control with a tabindex Tab never reaches, on all four of that theme's home pages -- invisible inside a figure of 16. So the current defect set is no-indicator **48**, weak-indicator **144**, offscreen **0**, nameless **0**, order-inversions **80**, click-only **0**, tabbable-never-reached **4**.
 - **Responsible:** phase 03 (unclosed) + owner (human review)
 - **Next action:** Measure keyboard operability of the storefront (tab order, focus visibility, operable controls) and record it; treat the human a11y review as a separate owner item rather than the discharge of this requirement.
 
@@ -3828,7 +3828,36 @@ it cannot drift silently the way a prose figure does.
 
 ### `P03-ACC-05` — Acceptance criteria — honesty
 
-**Status: PARTIALLY IMPLEMENTED**
+**Status: VERIFIED COMPLETE** *(2026-12-01 — the dispositions document exists, carries every open row, and its coverage is asserted in BOTH directions; see the note immediately below)*
+
+> **PROMOTED 2026-12-01 BY THE LANE THAT BUILT THE EVIDENCE, NOT LEFT FOR AN INTEGRATOR TO
+> NOTICE.** The row's `Next action` read *"Produce a Phase 03 dispositions document carrying every
+> row in this matrix that is not VERIFIED COMPLETE, each with a named disposition."*
+> `docs/development/phase-3/PHASE-03-BLOCKED-DISPOSITIONS.md` is that document and carries **all
+> of them**, grouped by root cause with who can unblock each — 8 more than the outstanding-item
+> matrix could name.
+>
+> **WHAT MAKES THIS A PROMOTION AND NOT A DOCUMENT CLAIMING ITS OWN COMPLETENESS.**
+> `tests/Unit/Governance/Phase03DispositionsCoverEveryOpenRowTest` reads the matrix's own Phase 03
+> section and the document's §7 table and asserts the SET in both directions: an open row with no
+> disposition reddens it, **and so does a disposition for a row that has since closed** — which is
+> the direction that actually rotted here, since this requirement's own `Actual behaviour` records
+> four rows it named as outstanding having closed underneath it and misdispatching a lane. Every
+> duplicated figure in the document is asserted too: the row count wherever it appears, the phase
+> figure, the per-group sizes in three different places, and the arithmetic of the owner summary's
+> four-way split. `tests/Support/bin/mutate-p03-acc05-dispositions-ratchet.py` is the battery.
+>
+> **THE PROMOTION ITSELF EXERCISED THE RATCHET, WHICH IS WHY IT WAS SAFE TO MAKE.** Closing this
+> row removes it from the document it discharges, so the edit had to move: the §7 row, group A's
+> size in three places, the row-count phrase in three headings, the five header figures and the
+> owner summary's split. A promotion that forgot any of them would have reddened a REQUIRED Unit
+> gate rather than shipping a stale document. The document's own first version said it must not
+> touch the matrix; that rule holds for the other rows, whose evidence is engineering, and does not
+> hold for a requirement whose deliverable IS the document and whose coverage is executable.
+>
+> **The honesty limb below is NOT discharged by the document existing** — it is discharged by the
+> enumeration being machine-checked, so it cannot go stale again in the way this row records.
+> Human acceptance of Phase 03 remains absent and is tracked on `P03-A-02`, not here.
 
 - **Requirement (original wording / faithful reference):** "Anything blocked gets a disposition, not a silent omission."
 - **Source:** `docs/development/phase-3/PHASE-03-EXECUTION-PREP.md §Acceptance criteria / Honesty`

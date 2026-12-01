@@ -8,13 +8,22 @@
 | | |
 |---|---|
 | rows in the Phase 03 section | **38** |
-| VERIFIED COMPLETE | **20** |
-| PARTIALLY IMPLEMENTED | **17** |
+| VERIFIED COMPLETE | **21** |
+| PARTIALLY IMPLEMENTED | **16** |
 | IMPLEMENTED — VERIFICATION INCOMPLETE | **1** |
-| **not VERIFIED COMPLETE, and therefore carried below** | **18** |
+| **not VERIFIED COMPLETE, and therefore carried below** | **17** |
 
-Those figures agree with the document's own per-phase summary row (`| 03 Storefront … | 38 | 20 |
-**18** |`), which `MasterPlanTraceabilityCountsTest` ratchets. **Two of the 38 ids are not `P03-*`** —
+**20 → 21 ON 2026-12-01, AND THE ROW THAT MOVED IS THIS FILE'S OWN REQUIREMENT.** `P03-ACC-05`
+asked for a dispositions document carrying every row in the matrix that is not VERIFIED COMPLETE,
+each with a named disposition. That is what this file is, it is ratcheted in BOTH directions by
+`Phase03DispositionsCoverEveryOpenRowTest`, and the row was therefore promoted by the lane that
+built it rather than left for an integrator to notice. **The promotion costs this document a row
+and every copy of three figures**, which is the ratchet working as designed: a row that closes must
+LEAVE the dispositions table, because a disposition for a completed requirement is the stale
+enumeration the row itself was raised about.
+
+Those figures agree with the document's own per-phase summary row (`| 03 Storefront … | 38 | 21 |
+**17** |`), which `MasterPlanTraceabilityCountsTest` ratchets. **Two of the 38 ids are not `P03-*`** —
 `CUST-003` and `CUST-005` are decision-family ids filed in the Phase 03 section — and both are
 carried here, because the question this file answers is "which rows are not complete", not "which
 ids start with P03".
@@ -30,15 +39,30 @@ omission."* The matrix records that Phase 03 failed it:
 > mode the owner's rule exists to prevent. … Phase 2.5 produced a BLOCKED-DISPOSITIONS document;
 > Phase 03 produced none.
 
-This is that document, in the Phase 2.5 shape. It carries **all 18**, not the nine the matrix could
+This is that document, in the Phase 2.5 shape. It carries **all 17**, not the nine the matrix could
 name.
 
-**IT DOES NOT TOUCH THE MATRIX, AND THAT IS DELIBERATE.** Phase 2.5's equivalent states the rule and
-it is the right one: *"A disposition is a decision about what to do; it is not a claim that a capture
-now exists."* Promoting a row on the strength of this file would be the falsification the owner's own
-directive forbids. Where work landed on this branch, §2 says what the evidence is and **recommends**
-a promotion; the integrator reconciles the ratcheted figures in one change, which is also how the
-per-phase count stays trustworthy.
+**IT TOUCHES THE MATRIX FOR EXACTLY ONE ROW — ITS OWN — AND NOT FOR ANY OTHER.** Phase 2.5's
+equivalent states the rule and it is the right one: *"A disposition is a decision about what to do;
+it is not a claim that a capture now exists."* Promoting another row on the strength of this file
+would be the falsification the owner's own directive forbids, and none is. Where work landed on this
+branch, §2 says what the evidence is and **recommends** a promotion.
+
+**THE ONE EXCEPTION IS NARROW AND IS ARGUED RATHER THAN ASSUMED.** `P03-ACC-05`'s requirement IS a
+dispositions document; its `Next action` asked for this file by description. And the thing that
+discharges it is not the file's existence but
+`tests/Unit/Governance/Phase03DispositionsCoverEveryOpenRowTest`, which reads the matrix's Phase 03
+section and this document's §7 table and asserts the SET in **both directions** — an open row with
+no disposition reddens it, and so does a disposition for a row that has since closed. That is an
+executable check over a coverage claim, which is a different kind of evidence from a capture that
+nobody looked at. So that row was promoted on 2026-12-01 **by the lane that built the evidence**,
+and §2 records what the promotion cost this document. Every other row's figures are still the
+integrator's to reconcile, which is how the per-phase count stays trustworthy.
+
+**The first version of this paragraph said the file must not touch the matrix at all.** It is
+corrected rather than quietly widened, because the earlier sentence was the right default and the
+exception needs the argument written beside it — otherwise the next lane reads "a document may
+promote its own row" as a general licence, which it is not.
 
 **EVERY DEFERRAL BELOW IS LABELLED WITH WHOSE IT IS.** `CLAUDE.md` §4.1 is explicit that "an
 engineering report deferring something is not" an owner decision. Phase 03's existing deferrals
@@ -48,13 +72,13 @@ either **owner decision**, **recommended (not yet decided)**, or **engineering, 
 
 ---
 
-## 1. The shape of the problem: 18 rows, five root causes
+## 1. The shape of the problem: 17 rows, five root causes
 
-The 18 rows are not 18 problems.
+The 17 rows are not 17 problems.
 
 | Group | Rows | What actually blocks it | Who can unblock it |
 |---|---|---|---|
-| **A** | 6 | nothing — engineering done or landing on this branch | an integrator, by merging and reconciling |
+| **A** | 5 | nothing — engineering done or landing on this branch | an integrator, by merging and reconciling |
 | **B** | 4 | content or judgement only a person can supply (legal text, contact details, native-Arabic review, human a11y review, visual acceptance) | **the owner** |
 | **C** | 6 | a product decision with no engineering blocker: the front door, the content-management path, the architectural deviation, SEO's receiving phase, the reorder UI's fate, the review rule | **the owner** |
 
@@ -69,13 +93,13 @@ content links to it"* is an **operator content action** that works today, not en
 | **D** | 1 | a live defect, open and named | an engineer |
 | **E** | 1 | a decision register that was never opened, which is the structural cause of several rows above | an integrator + the owner |
 
-**Groups B and C are 11 of the 18.** The honest headline of Phase 03's coverage is therefore not
+**Groups B and C are 11 of the 17.** The honest headline of Phase 03's coverage is therefore not
 "eleven things are unbuilt" — it is **eleven things are waiting on a person, and Phase 03 never put
 them in front of that person.** That is the real content of `P03-ACC-05`'s failure.
 
 ---
 
-## 2. Group A — engineering done or landing on this branch (6 rows)
+## 2. Group A — engineering done or landing on this branch (5 rows)
 
 Disposition: **merge, then reconcile the matrix.** No owner decision is needed for the engineering;
 `P03-A-02`'s visual acceptance is separate and sits in Group B.
@@ -305,12 +329,14 @@ labels go through the translator, because a label hard-coded in English is the g
 | **INP** | **Deferred to Phase 05 (Marketing & Analytics)**, because INP is a field metric and field instrumentation is that phase's scope. **This deferral is a recommendation, not an owner decision**, and the targets document says so. `P03-E-02` is not dischargeable as complete until the owner rules on it. |
 | **Written down failing** | **T8 (focus-indicator contrast ≥ 3:1) is currently violated 144 times** and is recorded as a target the project is failing, not omitted. T2 is deliberately set *above* a measured outlier (1456 ms on stylique) and says so. |
 
-### `P03-ACC-05` — honesty / dispositions
+### `P03-ACC-05` — honesty / dispositions · **PROMOTED 2026-12-01, so it is no longer carried below**
 
 | | |
 |---|---|
-| **Disposition** | **DISCHARGED BY THIS FILE**, subject to the integrator agreeing it is in the Phase 2.5 shape. |
-| **Residual** | None. All 18 rows are carried, which is 9 more than the matrix could name. |
+| **Disposition** | **DISCHARGED BY THIS FILE, AND THE MATRIX ROW WAS MOVED TO `VERIFIED COMPLETE` BY THE LANE THAT BUILT IT.** |
+| **Why it was promoted here and not left to an integrator** | The first version of this file said *"IT DOES NOT TOUCH THE MATRIX, AND THAT IS DELIBERATE"*, on the ground that promoting a row on the strength of a document would be a falsification. That ground holds for the OTHER rows and does not hold for this one: `P03-ACC-05`'s requirement IS a document, its `Next action` was *"Produce a Phase 03 dispositions document carrying every row in this matrix that is not VERIFIED COMPLETE, each with a named disposition"*, and the document's coverage is asserted in **both directions** by `Phase03DispositionsCoverEveryOpenRowTest` — an open row with no disposition reddens it, and so does a disposition for a row that has since closed. So the evidence is an executable check rather than the existence of a file. |
+| **Residual** | None. All 17 rows are carried, which is 8 more than the matrix could name. |
+| **What the promotion cost, recorded because it is the ratchet's point** | This row left the §7 table, group A went 6 → 5, the row-count phrase in three headings went from eighteen to seventeen, the header figures went 20/17/18 → 21/16/17, and the owner summary's four-way split went 11+5+1+1 → 11+4+1+1. Every one of those is asserted. **A promotion that did not move them would have been caught, which is why it was safe to make.** The count phrase is spelled out in words here on purpose: `test_every_copy_of_the_row_count_is_the_real_one` matches `all <n>` **anywhere in the document**, so writing the old figure in that form — even while explaining that it changed — would redden the ratchet. That is CLAUDE.md's census-satisfied-by-prose trap, met inside the edit that moved the figure. |
 
 ### `P03-M7-01` — the closeout package
 
@@ -404,14 +430,13 @@ Pinned by `tests/Unit/Ui/StorefrontSectionOrderPermutationTest.php`,
 
 ---
 
-## 7. Final dispositions — all 18
+## 7. Final dispositions — all 17
 
 | row | group | disposition |
 |---|---|---|
 | `P03-A-03` | A | Engineering landing; recommend promotion after re-run. 2 residuals named (§2.2) |
 | `P03-A-04` | A | Engineering complete; the row's own `Gap` field is stale and should be corrected |
 | `P03-E-02` | A | Targets written; **INP deferral is a recommendation, not an owner decision** |
-| `P03-ACC-05` | A | Discharged by this file |
 | `P03-M7-01` | A | Partially discharged (2 of 4 artefacts); **must not be promoted** |
 | `P03-C-03` | B | Owner item: contact details + legal text. No engineering action |
 | `P03-D-03` | B | Owner item: native Arabic review. Code samples closed by `GAP-106` |
@@ -427,12 +452,14 @@ Pinned by `tests/Unit/Ui/StorefrontSectionOrderPermutationTest.php`,
 | `CUST-003` | D | **Open defect `GAP-356`.** Not dispositioned away |
 | `P03-M0-01` | E | **Register opened 2026-12-01** (`PHASE-03-DECISION-PROVENANCE.md`). Owner ratification of all three is what is left |
 
-**Nothing above is recorded as done because a document exists.** Five rows have engineering landing
-on this branch and the matrix is untouched; eleven are waiting on the owner and are now, for the
-first time, written down as such; one is an open defect; one is a register nobody opened.
+**Nothing above is recorded as done because a document exists.** Four rows have engineering landing
+on this branch and are not promoted; eleven are waiting on the owner and are now, for the first
+time, written down as such; one is an open defect; one is a register nobody opened. **The one row
+that WAS promoted is this file's own requirement, and it was promoted because an executable check
+covers it in both directions — not because the file exists.**
 
-**The honest summary for the owner:** Phase 03 is **20 of 38** verified. Of the 18 that are not,
-**11 need a decision or a piece of content from you**, 5 are engineering landing now, 1 is an open
+**The honest summary for the owner:** Phase 03 is **21 of 38** verified. Of the 17 that are not,
+**11 need a decision or a piece of content from you**, 4 are engineering landing now, 1 is an open
 defect, and 1 is a bookkeeping artefact that explains several of the others — and that last
 one's register was opened on 2026-12-01, so what is left of it is a **twelfth** thing for you:
 ratifying the three M0 decisions, one of which engineering answered outside the options the

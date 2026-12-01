@@ -1276,6 +1276,35 @@ async function main() {
             const ends = f.from ? ` [${f.from} -> ${f.to}]` : '';
             console.log(`  ${f.label}: ${f.el || ''}${extra}${note ? ' — ' + note : ''}${ends}`);
         }
+
+        /*
+         * AND THEN THE WHOLE CATEGORY BY SUBJECT, BECAUSE THE 12-LINE CAP HIDES ENTIRE SURFACES.
+         *
+         * Added 2026-12-01 after a real misreading of this harness's own output. `no-indicator`
+         * read 48; the printed 12 were all `button "x"` on checkout, so checkout is what got
+         * investigated -- and the per-page table showed the other 32 were on PRODUCT DETAIL, on
+         * two themes, a different element nobody had looked at. The cap is sorted by capture name,
+         * so whichever surface sorts first takes the whole list.
+         *
+         * A tally by subject cannot be truncated into a wrong conclusion the same way: every
+         * distinct element in the category appears with its count, so "48" stops being one
+         * element's problem by default. The detail list above is kept as well -- it carries the
+         * label, the ratio and the note, which a tally cannot.
+         */
+        const bySubject = new Map();
+
+        for (const f of list) {
+            const key = f.el || '(no subject)';
+            bySubject.set(key, (bySubject.get(key) || 0) + 1);
+        }
+
+        if (bySubject.size > 1 || list.length > 12) {
+            console.log(`  -- every one of the ${list.length}, by subject (the list above is capped at 12 and a cap sorts by capture name, so one surface can take the whole list):`);
+
+            for (const [key, n] of [...bySubject.entries()].sort((a, b) => b[1] - a[1])) {
+                console.log(`     ${String(n).padStart(4)}  ${key}`);
+            }
+        }
     }
 
     /* PER APPEARANCE, because one total cannot answer "is dark worse than light". The whole

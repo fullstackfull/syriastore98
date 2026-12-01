@@ -108,7 +108,7 @@ branch name does not narrow it.
 > |---|---|
 > | Laravel dev | `claude/zealous-faraday-lsli57` — Unit **8038 passed, 1 skipped, 0 failed**; Contract **74 passed** |
 > | Flutter dev | `claude/zealous-faraday-lsli57` — analyzer **248** (ceiling, never raise); `flutter test` **2446 passed, 80 skipped, 0 failed** |
-> | requirements | **386 tracked, 201 VERIFIED COMPLETE, 185 not**; project-wide **406 known, 201 verified, 205 not** |
+> | requirements | **386 tracked, 202 VERIFIED COMPLETE, 184 not**; project-wide **406 known, 202 verified, 204 not** |
 > | Feature suite | **RED on 2 tests, deliberately undeclared** — `expected_failures` is `{}` and they are NOT parked. They are `J68` and the gate stays red until the owner rules |
 >
 > #### WHAT IS ACTUALLY LEFT, MEASURED RATHER THAN ESTIMATED
@@ -290,7 +290,7 @@ branch name does not narrow it.
 >
 > #### FIGURES AS AT `1d1a12285`
 >
-> 386 tracked requirements: **201 verified complete, 114 partial, 7 not implemented**, plus 20
+> 386 tracked requirements: **202 verified complete, 113 partial, 7 not implemented**, plus 20
 > recovered-and-untracked. Phase 03 **19 of 38**; Phase 04 **19 of 48**; Phases 05+06 **4 of 57**.
 > Gap register **407 rows**. `resources/lang`: ar **5563**, en **5598**. Tracked `uploads/`: **443**
 > — check this first after any suite run, and never `git add -A`.
@@ -677,8 +677,8 @@ branch name does not narrow it.
 > disposition exactly; a recorded question or recommendation is not an approval, and an engineering
 > report deferring something is not an owner deferral.**
 >
-> **Current figures (gate-enforced): 406 known requirements, 201 verified complete, 205 not.** The
-> register holds **407** rows. Remaining: NOT IMPLEMENTED 7, PARTIALLY IMPLEMENTED 114.
+> **Current figures (gate-enforced): 406 known requirements, 202 verified complete, 204 not.** The
+> register holds **407** rows. Remaining: NOT IMPLEMENTED 7, PARTIALLY IMPLEMENTED 113.
 >
 > > **THE ROW COUNT WAS STALE AT 279 AND NOTHING ASSERTED IT — corrected 2026-11-26, and now
 > > gate-enforced.** The register's own header carries the figure and `GapRegisterConsistencyTest`
