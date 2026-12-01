@@ -72,17 +72,59 @@ MUTATIONS = [
         test_file=TEST,
         filter='test_an_unknown_slug_with_an_empty_selection_is_not_a_server_error',
     ),
-    # AND THE REFUSAL MUST STAY A REFUSAL. `deny()` does `__(self::MESSAGES[$reason])`, so a reason
-    # with no row in that table is an undefined key and an HTTP 500. The first version of this
-    # change did exactly that and its own test caught it -- which is why the case asserts the 403
-    # and not merely the absence of the row. A 500 writes no row either.
+    # THE MESSAGE ROW, RE-AIMED. Before `deny()` gained its `?? 'Permission denied.'` fallback a
+    # missing row was an undefined key and an HTTP 500, so the status caught it. With the fallback
+    # it degrades to a correct 403 with a generic message -- which is the fallback's purpose, and
+    # which made this mutant SURVIVE on status alone. The case now asserts the WORDING, which also
+    # guards the narrowed anti-oracle property: the refusal must not say which limb refused.
     Mutation(
-        name='remove the customer-store message row (refusal must not become a 500)',
+        name='remove the customer-store message row (the wording must still be shared)',
         path=GUARD,
         old="        'customer-store' => 'These products are not available in this store.',",
         new="        'customer-store-unused' => 'These products are not available in this store.',",
         test_file=TEST,
         filter='test_a_shopper_of_another_store_cannot_cart_this_stores_own_product',
+    ),
+    Mutation(
+        name='give the customer-store refusal a DISTINCT wording (an oracle for the principal)',
+        path=GUARD,
+        old="        'customer-store' => 'These products are not available in this store.',",
+        new="        'customer-store' => 'Your account belongs to a different store.',",
+        test_file=TEST,
+        filter='test_a_shopper_of_another_store_cannot_cart_this_stores_own_product',
+    ),
+
+    # THE F2a ASYMMETRY ON THE THREE KEYS THE FIRST FIX LEFT BEHIND. Each is read through
+    # `Request::__get` by both handlers, so each must come from `$body` (which `all()` fills and
+    # which contains files) rather than `input()` (which does not). Measured before the fix: HTTP
+    # 200 with the check SKIPPED and no row written -- latent, exactly as F2a was.
+    Mutation(
+        name='read variant_id/attribute_id from input() again (a file skips the variant check)',
+        path=GUARD,
+        old='            $variant = $body[$key] ?? null;',
+        new='            $variant = $request->input($key);',
+        test_file=TEST,
+        filter='test_a_file_named_variant_id_does_not_skip_the_variant_check',
+    ),
+    Mutation(
+        name='read qty from input() again (a file skips the quantity check)',
+        path=GUARD,
+        old="        $qty = $body['qty'] ?? null;",
+        new="        $qty = $request->input('qty');",
+        test_file=TEST,
+        filter='test_a_file_named_qty_does_not_skip_the_quantity_check',
+    ),
+
+    # FINDING 4: the two positive controls could assert "not 403" against a response that proves
+    # nothing. `variant_id => 0` is refused by the handler's own validation and writes no row, so a
+    # control built on it shows only that the shopper was not refused -- not that they can cart.
+    Mutation(
+        name='own-shopper control: post variant_id 0 instead of an owned variant',
+        path=TEST,
+        old="                'variant_id' => $this->ownedVariant($store, (int) $productId),\n                'qty' => 1,\n            ]);",
+        new="                'variant_id' => 0,\n                'qty' => 1,\n            ]);",
+        test_file=TEST,
+        filter='test_this_stores_own_shopper_can_still_cart',
     ),
 ]
 
