@@ -1071,6 +1071,25 @@ class="text-start ps-3"><b>{{ order_currency_format_with_sym($order['coupon_pric
                 method: 'POST',
                 data: data,
                 context: this,
+                /*
+                 * P4-F040 -- THE SUCCESS TOAST USED TO FIRE ON EVERY OUTCOME, THE REFUSAL INCLUDED.
+                 *
+                 * `show_toastr('Success', 'Order status changed.', 'success')` sat in `complete:`,
+                 * which jQuery runs after `success:` AND after `error:`, unconditionally. The
+                 * branch below was already right -- `data.status == false` is the server's refusal
+                 * -- so a merchant whose move `FulfilmentStateMachine` had REFUSED saw the refusal
+                 * and "Order status changed." side by side, and a merchant whose request failed at
+                 * the network saw an error and a success. The literal was also not translated, so
+                 * it reached an Arabic merchant in English on an otherwise Arabic page.
+                 *
+                 * THIS IS P4-F038 ON THE OTHER SIDE OF THE WIRE: there the admin API wrapped a
+                 * refusal in a success ENVELOPE; here the server was right and the SCREEN overrode
+                 * it. The toast is MOVED, not deleted -- a merchant who sees nothing cannot tell a
+                 * success from a dropped click, and a test asserts it is still shown.
+                 *
+                 * `complete:` keeps the loader hide, which must happen on every outcome.
+                 * Pinned in both directions by OrderStatusToastTellsTheTruthTest.
+                 */
                 success: function(data) {
                     $('#loader').fadeOut();
                     if (data.status == false) {
@@ -1078,6 +1097,7 @@ class="text-start ps-3"><b>{{ order_currency_format_with_sym($order['coupon_pric
                     } else {
                         var newStatusText = data.order_status;
                         $('.order_status_btn').text('{{ __('Status') }} : ' + newStatusText);
+                        show_toastr('{{ __('Success') }}', '{{ __('Order status changed.') }}', 'success');
                     }
                 },
                 error: function(xhr, status, error) {
@@ -1086,7 +1106,6 @@ class="text-start ps-3"><b>{{ order_currency_format_with_sym($order['coupon_pric
                 },
                 complete: function() {
                     $('#loader').fadeOut();
-                   show_toastr('{{ __('Success') }}', 'Order status changed.', 'success');
                 }
             });
         });

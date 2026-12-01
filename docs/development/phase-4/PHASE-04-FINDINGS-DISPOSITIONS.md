@@ -24,15 +24,15 @@ Measured 2026-12-01 against the register's own confirmed sections.
 
 | disposition | count | what it means |
 |---|---|---|
-| **undisposed** | **29** | named nowhere but the findings register — no test, no matrix row, no gap row |
-| driven by a test | 28 | at least one file under `tests/` names the id |
-| written disposition | 34 | named in the traceability matrix |
+| **undisposed** | **24** | named nowhere but the findings register — no test, no matrix row, no gap row |
+| driven by a test | 30 | at least one file under `tests/` names the id |
+| written disposition | 37 | named in the traceability matrix |
 | registered | 3 | named in the gap register |
 | **total confirmed** | **94** | the register's confirmed sections |
 
 ## 1. Undisposed — named nowhere but the register
 
-**29 of 94.** Each needs a disposition: a test that drives it, a matrix row that states what was
+**24 of 94.** Each needs a disposition: a test that drives it, a matrix row that states what was
 decided, or a gap row that registers it as open. Until then the phase has confirmed defects that
 no document accounts for, which is the condition `P04-GOV-01` exists to make visible.
 
@@ -42,14 +42,10 @@ no document accounts for, which is the condition `P04-GOV-01` exists to make vis
 | `P4-F027` | order-write | Web COD / bank-transfer checkout (PaymentService::getProductStatus) has no duplicate-submission claim, and the replay census's completeness assertion does not … |
 | `P4-F029` | order-write | CONFIRMED (with two corrections): OrderFinancialService reads `qty`, the three merchant-side order writers key `quantity`, so product_cost is 0 and gross_profi… |
 | `P4-F031` | order-write | CONFIRMED: OrderController::store writes an order, a stock decrement and (when Paid) all three money tables into fallback store 1 for an operator who chose no … |
-| `P4-F035` | order-lifecycle | Storefront order-detail page ships the cancel handler without the cancel button, so the only restocking cancellation path is unreachable for non-auction orders |
-| `P4-F040` | order-lifecycle | Merchant order detail offers "Cancel Order" at four statuses the writer always refuses, with an untranslated message asserting the order was delivered |
 | `P4-F050` | payments-gateways | CyberSource storefront checkout: the initiator's blob omits the store_id the return handler dereferences above its try — real, measured, but already ledger row… |
 | `P4-F059` | inventory-stock | CONFIRMED: OrderController::store refuses every untracked product, and on a default store (stock_management = 'off') that is every simple product |
 | `P4-F064` | pricing-discounts | Guest coupon re-check in PaymentService::getProductStatus crashes the cod/bank_transfer web checkout |
 | `P4-F069` | pricing-discounts | ProductPricing and WholesaleProduct rewrite the cart line price in both readers with zero test coverage — CONFIRMED, with two evidence corrections |
-| `P4-F094` | customer-identity | Storefront checkout's "Create an account?" checkbox submits an empty value, so the registration branch at PaymentController:2026 is unreachable from the shippe… |
-| `P4-F101` | customer-identity | Unscoped `social_id` customer lookup in the social sign-in modules — CONFIRMED, and it is three of eight, not two of seven |
 | `P4-F115` | flutter-contract | API cancellation leaves a prepaid order's wallet credit in place; the web cancel reverses it |
 | `P4-F116` | flutter-contract | Manual-order product picker reads the stale stock_status column (client-side only; the searchProductsByName half of the claim is wrong) |
 | `P4-F003` | cart | Web cart writer product_cartlist never binds the signed-in customer to the slug store — real and uncovered, but only on that one writer |
@@ -65,7 +61,6 @@ no document accounts for, which is the condition `P04-GOV-01` exists to make vis
 | `P4-F079` | tax-shipping | CONFIRMED: Api\ApiController::tax_guest() never passes a tax group to Tax::TaxCount(), so POST /api/{slug}/tax-guest returns zero tax for every store, product … |
 | `P4-F080` | tax-shipping | taxSettings persists an unvalidated caller-supplied tax_id — real and uncovered, but zero impact; the same five lines hide a worse correctness bug |
 | `P4-F093` | refunds-returns | A shopper-initiated refund request reaches the merchant with no notification — but the claim's cited contrast is wrong and the merchant-side half is overstated |
-| `P4-F102` | customer-identity | CONFIRMED (with corrections): `AccountProfileController::password_change`'s else arm dereferences the `web` guard on a `customers`-gated storefront route |
 | `P4-F117` | flutter-contract | Three api/admin commerce handlers concatenate $e->getMessage() into the JSON response body — confirmed, uncovered, and 20 sites not 3 |
 
 ## 2. Every confirmed finding, with where it is named
@@ -101,10 +96,10 @@ no document accounts for, which is the condition `P04-GOV-01` exists to make vis
 | `P4-F027` | order-write | register only | **named nowhere but the register itself** |
 | `P4-F029` | order-write | register only | **named nowhere but the register itself** |
 | `P4-F031` | order-write | register only | **named nowhere but the register itself** |
-| `P4-F033` | order-lifecycle | test | 1 file: `tests/Unit/Ui/Ord008FulfilmentStageScreenTest.php` |
-| `P4-F035` | order-lifecycle | register only | **named nowhere but the register itself** |
+| `P4-F033` | order-lifecycle | test | 3 files: `tests/Feature/Merchant/OrderStatusToastTellsTheTruthTest.php`, `tests/Support/bin/mutate-p04-order-status-toast.py`, `tests/Unit/Ui/Ord008FulfilmentStageScreenTest.php` |
+| `P4-F035` | order-lifecycle | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F036` | order-lifecycle | test | 1 file: `tests/Feature/Security/Gap135ShopperFulfilmentTransitionTest.php` |
-| `P4-F040` | order-lifecycle | register only | **named nowhere but the register itself** |
+| `P4-F040` | order-lifecycle | test | 2 files: `tests/Feature/Merchant/OrderStatusToastTellsTheTruthTest.php`, `tests/Support/bin/mutate-p04-order-status-toast.py` |
 | `P4-F042` | order-lifecycle | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F043` | order-lifecycle | test | 1 file: `tests/Unit/Commerce/Gap135OrderBirthStateTest.php` |
 | `P4-F050` | payments-gateways | register only | **named nowhere but the register itself** |
@@ -119,9 +114,9 @@ no document accounts for, which is the condition `P04-GOV-01` exists to make vis
 | `P4-F076` | tax-shipping | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F083` | refunds-returns | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F087` | refunds-returns | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
-| `P4-F094` | customer-identity | register only | **named nowhere but the register itself** |
+| `P4-F094` | customer-identity | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F098` | customer-identity | test | 2 files: `tests/Feature/Commerce/StorefrontAddressLabelTest.php`, `tests/Support/bin/mutate-p04-address-label-and-instructions.py` |
-| `P4-F101` | customer-identity | register only | **named nowhere but the register itself** |
+| `P4-F101` | customer-identity | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F106` | flutter-contract | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F108` | flutter-contract | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F109` | flutter-contract | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
@@ -144,7 +139,7 @@ no document accounts for, which is the condition `P04-GOV-01` exists to make vis
 | `P4-F020` | checkout | register only | **named nowhere but the register itself** |
 | `P4-F021` | checkout | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F028` | order-write | register only | **named nowhere but the register itself** |
-| `P4-F038` | order-lifecycle | test | 2 files: `tests/Feature/Security/AdminApiStatusChangeAnswersTruthfullyTest.php`, `tests/Support/bin/mutate-p04-status-change-truthfulness.py` |
+| `P4-F038` | order-lifecycle | test | 3 files: `tests/Feature/Merchant/OrderStatusToastTellsTheTruthTest.php`, `tests/Feature/Security/AdminApiStatusChangeAnswersTruthfullyTest.php`, `tests/Support/bin/mutate-p04-status-change-truthfulness.py` |
 | `P4-F039` | order-lifecycle | test | 2 files: `tests/Feature/Security/AdminApiStatusChangeAnswersTruthfullyTest.php`, `tests/Support/bin/mutate-p04-status-change-truthfulness.py` |
 | `P4-F047` | payments-core | register only | **named nowhere but the register itself** |
 | `P4-F052` | payments-gateways | register only | **named nowhere but the register itself** |
@@ -164,6 +159,6 @@ no document accounts for, which is the condition `P04-GOV-01` exists to make vis
 | `P4-F093` | refunds-returns | register only | **named nowhere but the register itself** |
 | `P4-F097` | customer-identity | test | 2 files: `tests/Feature/Commerce/StorefrontAddressLabelTest.php`, `tests/Support/bin/mutate-p04-address-label-and-instructions.py` |
 | `P4-F099` | customer-identity | gap | named in `MASTER-PLAN-GAP-REGISTER.md` |
-| `P4-F102` | customer-identity | register only | **named nowhere but the register itself** |
+| `P4-F102` | customer-identity | test | 2 files: `tests/Feature/Security/CustomerPasswordChangeHandlerTest.php`, `tests/Support/bin/mutate-p04-customer-password-change.py` |
 | `P4-F117` | flutter-contract | register only | **named nowhere but the register itself** |
 

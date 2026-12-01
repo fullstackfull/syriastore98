@@ -245,27 +245,70 @@ class AccountProfileController extends Controller
             return redirect()->back()->with('error', $messages->first());
         }
 
-        if (!empty($request->type) && ($request->type != 'admin' || $request->type != 'superadmin')) {
-            #Match The Old Password
-            if (!Hash::check($request->old_password, auth('customers')->user()->password)) {
-                return redirect()->back()->with('error', __("Old Password Does not match!"));
-            }
+        /*
+         * P4-F102 -- THE BRANCH THAT CHOSE ITS PRINCIPAL FROM A REQUEST KEY IS GONE.
+         * =========================================================================================
+         *
+         * What stood here was:
+         *
+         *     if (!empty($request->type) && ($request->type != 'admin' || $request->type != 'superadmin')) {
+         *         ... auth('customers') ... Customer::whereId(...)->update(...)
+         *     } else {
+         *         ... auth() ...          User::whereId(...)->update(...)
+         *     }
+         *
+         * THREE DEFECTS IN FOUR LINES, and they interact, so the obvious repair was the wrong one.
+         *
+         *   1. THE CONDITION WAS A TAUTOLOGY. `$x != 'admin' || $x != 'superadmin'` is true for
+         *      every value -- no string is both -- so the whole test collapsed to
+         *      `!empty($request->type)`.
+         *
+         *   2. THE `else` ARM WAS THE REACHABLE HARM, and it was reached by sending NOTHING. This
+         *      route is routed inside the storefront's `EnsureCustomerAuthenticated` group and has
+         *      no first-party caller, so a direct post omits `type` -- landing in the arm that reads
+         *      `auth()->user()`, the DEFAULT guard, which is `web`. For a plain shopper that is
+         *      null, so the handler read `->password` off null and answered 500. For a visitor who
+         *      also holds a panel login -- registration is open and the two guards are separate
+         *      sessions, so one browser holds both -- it was the MERCHANT, and this storefront
+         *      endpoint rewrote `users.password` while answering "Password update succefully."
+         *      MEASURED, not reasoned: `CustomerPasswordChangeHandlerTest` drives it.
+         *
+         *   3. SO FIXING THE `||` TO `&&` WOULD HAVE MADE IT WORSE -- `type=admin` is caller-supplied
+         *      and would then have reached the `users` write. The branch was not wrong in its
+         *      condition; the branch should not have existed.
+         *
+         * The principal now comes from `shopper($store)`, the same P1-SEC-12 predicate the rest of
+         * this controller uses, so a shopper whose row belongs to another store is also refused --
+         * one session cookie is domain-wide here, and the old customer arm never asked. The route
+         * is kept rather than deleted: a working password change is a better answer than a 500.
+         *
+         * The write stays an Eloquent `update()` so the `Cachable` model's cache flushes; a
+         * `DB::table()` write would leave later Eloquent reads serving the pre-write row.
+         *
+         * AND `$store` REALLY IS THIS ROUTE'S STORE, which does not look true on a read and is
+         * therefore measured rather than assumed. The route parameter is `storeSlug` while this
+         * method's second argument is `$slug`, so the names do not match and `getStore('')` would
+         * resolve nothing -- but Laravel fills a non-matching controller argument POSITIONALLY from
+         * the route's parameter values, so `$slug` arrives as the slug. The cross-store case in
+         * `CustomerPasswordChangeHandlerTest` is what proves it: a store-A shopper posting to store
+         * B's slug is refused AND a shopper posting to their own store's slug succeeds, which
+         * cannot both hold if `$store` were null or wrong.
+         */
+        $customer = $this->shopper($store);
 
-            #Update the new Password
-            Customer::whereId(auth('customers')->user()->id)->update([
-                'password' => Hash::make($request->new_password)
-            ]);
-        } else {
-            #Match The Old Password
-            if (!Hash::check($request->old_password, auth()->user()->password)) {
-                return redirect()->back()->with('error', __("Old Password Does not match!"));
-            }
-
-            #Update the new Password
-            User::whereId(auth()->user()->id)->update([
-                'password' => Hash::make($request->new_password)
-            ]);
+        if (! $customer instanceof Customer) {
+            return redirect()->back()->with('error', __('Please login to continue.'));
         }
+
+        #Match The Old Password
+        if (!Hash::check($request->old_password, $customer->password)) {
+            return redirect()->back()->with('error', __("Old Password Does not match!"));
+        }
+
+        #Update the new Password
+        Customer::whereId($customer->id)->update([
+            'password' => Hash::make($request->new_password)
+        ]);
 
 
         return redirect()->back()->with('success', __('Password update succefully.'));
