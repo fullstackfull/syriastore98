@@ -93,7 +93,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php:132` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php:207` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php:244` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 318 lines
+### `warning` — 319 lines
 > **[2026-11-26] 238 -> 259. TWENTY-ONE LINES THIS DOCUMENT'S OWN RATCHET COULD NOT SEE.** Not
 > twenty-one new log calls: twenty-one that have been in `app/` all along, invisible because their
 > message sits on the line *after* the call while the census matched one line at a time. The ratchet
@@ -277,17 +277,18 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/OrderController.php:2132` | Return approval skipped a line whose product is not in the order |
 | `app/Http/Controllers/OrderController.php:2170` | Return approval skipped a line whose variant does not belong to its product |
 | `app/Http/Controllers/OrderController.php:2289` | Order replacement refused. |
-| `app/Http/Controllers/OrderController.php:2714` | Payment status changed on a settled order |
-| `app/Http/Controllers/OrderController.php:2863` | Customer cancellation endpoint refused a status it does not serve |
-| `app/Http/Controllers/OrderController.php:3081` | Order assignment refused: the delivery boy is not in a store this caller owns |
+| `app/Http/Controllers/OrderController.php:2754` | Payment status changed on a settled order |
+| `app/Http/Controllers/OrderController.php:2903` | Customer cancellation endpoint refused a status it does not serve |
+| `app/Http/Controllers/OrderController.php:3121` | Order assignment refused: the delivery boy is not in a store this caller owns |
 | `app/Http/Controllers/OrderController.php:442` | Manual order total did not match its components; the computed total was stored |
-| `app/Http/Controllers/OrderRefundController.php:1223` | Refund restock skipped a line with an unusable quantity |
-| `app/Http/Controllers/OrderRefundController.php:1239` | Refund restock clamped to the units the order lines lost |
-| `app/Http/Controllers/OrderRefundController.php:2119` | Refund settled but the order totals were left unchanged: product_json is unparseable |
-| `app/Http/Controllers/OrderRefundController.php:300` | Refund transition refused: unrecognised current state |
+| `app/Http/Controllers/OrderController.php:2584` | Status Change webhook skipped: no store could be resolved for the order |
 | `app/Http/Controllers/OrderRefundController.php:322` | Refund transition refused: illegal transition |
+| `app/Http/Controllers/OrderRefundController.php:300` | Refund transition refused: unrecognised current state |
+| `app/Http/Controllers/OrderRefundController.php:2119` | Refund settled but the order totals were left unchanged: product_json is unparseable |
 | `app/Http/Controllers/OrderRefundController.php:371` | Refund restock withheld a line from sale: its recorded condition is not resellable |
 | `app/Http/Controllers/OrderRefundController.php:754` | Refund cancellation refused: the record does not match the order |
+| `app/Http/Controllers/OrderRefundController.php:1223` | Refund restock skipped a line with an unusable quantity |
+| `app/Http/Controllers/OrderRefundController.php:1239` | Refund restock clamped to the units the order lines lost |
 | `app/Http/Controllers/OtpIntegrationController.php:536` | OTP test refused: the provider address is not a permitted outbound host. |
 | `app/Http/Controllers/OtpIntegrationController.php:632` | OTP test refused: the provider address is not a permitted outbound host. |
 | `app/Http/Controllers/OtpIntegrationController.php:685` | OTP test failed with an exception. |
@@ -298,7 +299,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/PaiementProPaymentController.php:488` | Pending partial payment refused: the balance named does not belong to this customer. |
 | `app/Http/Controllers/PayHerePaymnetController.php:64` | PayHere plan checkout refused: the integration is retired (owner decision). |
 | `app/Http/Controllers/PayHerePaymnetController.php:76` | PayHere plan checkout refused: the PayHere SDK is not installed. |
-| `app/Http/Controllers/PayUPaymentController.php:311` | Pending partial payment refused: the balance named does not belong to this customer. |
+| `app/Http/Controllers/PayUPaymentController.php:345` | Pending partial payment refused: the balance named does not belong to this customer. |
 | `app/Http/Controllers/PaymentCallbackController.php:107` | Paytm plan callback refused: no usable order reference. |
 | `app/Http/Controllers/PaymentCallbackController.php:159` | Paytm plan callback refused: the provider did not confirm the payment. |
 | `app/Http/Controllers/PaymentCallbackController.php:173` | Paytm plan callback refused at the intent. |
@@ -674,6 +675,80 @@ same ordinary reasons (a COD bag handed over on a returned order, a bank transfe
 cancellation), which is why it is `warning` and not `critical`. If it fires on an order whose
 financial row is non-terminal, that is the `GAP-257` shape and the wallet is worth checking against
 `payments:reconcile`.
+
+### The row added 2026-12-01 (`P01-B1`/`P01-B2`, the status-change webhook sink), with its destination and reader
+
+`app/Http/Controllers/OrderController.php` — *Status Change webhook skipped: no store could be
+resolved for the order.*
+
+**Why it exists.** The status-change webhook used to look its sink up by `getCurrentStore()` — the
+CALLER's selected store — while the payload is the order's own detail. `OrderPolicy::allow()`
+returns true on `isPlatformAdmin()` before it compares stores, so the platform operator legitimately
+changes any store's order status, and the order's customer name, address, e-mail, phone, line items
+and totals were POSTed to whichever store the operator happened to have selected. The sink now comes
+from `$d_order->store_id`, and this line is the arm where **neither** the order's store nor a
+current store resolves: the webhook is skipped rather than guessed.
+
+**It is the same shape as `Utility::paymentWebhook()`'s**, which was given this repair under
+`P1-ORD-01` for the New Order webhook and whose own skip lines are already in this inventory. The
+Status Change sink beside it was missed.
+
+**Expected to be rare and to mean a data problem rather than a user error:** an order row whose
+`store_id` is null, read by a caller with no current store. That is why it is `warning` and why the
+status change itself still succeeds — the order's state is not held hostage to a webhook.
+
+**Destination.** The default channel, as every other row in this inventory.
+
+**Reader: a human, after the fact.** Nothing on this platform alerts anybody (`J42`). This is read
+when a merchant asks why a status change fired no webhook, or alongside
+`tests/Feature/Security/StatusChangeWebhookGoesToTheOrdersStoreTest`, whose two cases pin the sink
+to the order's store and the merchant's own path to their own endpoint.
+
+
+### The two rows added 2026-12-01 (`MARKET-002`, the `package:seed` guard), with their destination and reader
+
+`app/Support/Modules/ModuleSeedGuard.php` — *a package name that is not a plain module name was
+refused before it reached a path or a command line*, and *a module enable was refused because its
+installer expects a role this platform does not have*.
+
+**Why they exist.** `ModuleController::enable()` runs a vendored package's seeder through
+`Artisan::call('package:seed <name>')`, and **38 of the literal `Role::where('name', …)->first()`
+sites across 36 packages under `packages/workdo/` dereference that lookup with no null check** —
+measured, and asserted in both directions by `tests/Unit/Modules/VendoredSeederRoleLookupCensusTest`
+(40 sites in 38 of the 217 seeder files; `admin` 35, `super admin` 4, `company` 1). On an
+installation without the role each names, the enable was a **fatal error**. The guard refuses
+before running anything, and a refusal that leaves no record is a refusal a reader cannot
+reconcile against the operator's report that "enabling the app did nothing".
+
+**Both lines carry the module name, and the role line carries the missing roles.** That is the whole
+actionable content: the operator is told on screen which role to create, and the log says which
+package asked for it, so the two halves can be matched afterwards.
+
+**The thrown and non-zero-exit arms log at `error`, not here.** `Log::error` is outside this
+document's declared census (`SecurityLogInventoryTest::LEVELS` is `critical` and `warning`), and
+those two arms deliberately keep the exception's own text **out of the operator's screen** and in
+the log, because a seeder's message can carry a SQL statement and column values while the screen is
+reachable by a permission-holder rather than only by the platform owner.
+
+**Expected to fire for an ordinary reason: a fresh installation that has no `admin` role yet.** That
+is why both are `warning` and not `critical`, and why the guard **creates no role** — which
+permissions a new one would carry is a business rule, not a guard's decision.
+
+**Destination.** The default channel, as every other row in this inventory.
+
+**Reader: a human, after the fact.** Nothing on this platform alerts anybody (`J42`). These are read
+when an operator reports that a module would not enable, or alongside
+`tests/Feature/Modules/ModuleSeedGuardTest` when somebody asks what the guard refused and why.
+
+**A CORRECTION TO THIS DOCUMENT'S OWN CONVENTION, made the same day and worth recording.** These
+two rows first carried a PARAPHRASE in the description column (*"module seeding: a package name
+that is not a plain module name was refused…"*). The column is the **literal log message**, because
+`resync-observability-inventory.py` identifies a row by `(file, message)` — the parts that do not
+move — and corrects the line number from it. A paraphrase passes
+`SecurityLogInventoryTest`, which keys on `file:line`, and is **invisible to the tool**, which then
+reports the row as *"document has 1 row, source has 0 lines"* and cannot re-point it when the code
+moves. Found by running the resync script rather than by the ratchet.
+
 
 ### The row added 2026-11-30 (`GAP-389` door 3, the relay channel gate), with its destination and reader
 
