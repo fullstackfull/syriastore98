@@ -492,13 +492,49 @@ class PlanController extends Controller
             return redirect()->back()->with('error', __('Permission denied.'));
         }
 
-        $userPlan = User::where('plan_id' , $id)->first();
+        /*
+         * P06-02. THE IDENTIFIER IS PARSED BEFORE ANY QUERY SEES IT, and the three defects this
+         * closes were named in `docs/development/phase-6/PHASE-06-IAM-FAMILY.md` §11 by the slice
+         * that wired the two-person-approval door onto this handler and left them to whoever owns
+         * this file. MEASURED on SQLite before the fix (`PlanDeletionIdentifierTest`):
+         *
+         *   - `'<id>.0'` and `'0<id>'` BOTH DELETED the plan. The id column has INTEGER affinity,
+         *     so the engine converted them, and PHP 8's numeric-string comparison made the loose
+         *     `$plan->id == $id` below agree. An identifier that is not an integer withdrew a
+         *     product every merchant on the platform buys.
+         *   - `'<id>abc'` found nothing, and `$plan->id` on the resulting null was
+         *     `Attempt to read property "id" on null` -- HTTP 500, not this handler's own
+         *     "Something went wrong" branch.
+         *
+         * `filter_var`, NOT `is_numeric` and NOT a cast. `is_numeric` accepts `'5.9'` and rejects
+         * `'5abc'`, which is the wrong pair; and `(int)` would NORMALISE `'5.0'` and `'05'` to 5
+         * rather than refuse them, so a cast closes neither case -- casting is not parsing.
+         *
+         * THE SAME QUESTION `App\Support\Iam\Executors\DeletePlanExecutor` ASKS, ASKED THE SAME
+         * WAY (`=== false || <= 0`), because `OperatorPlanDeletionApprovalTest::test_the_two_paths
+         * _refuse_the_same_fixture_for_the_same_reason` exists to keep the governed and ungoverned
+         * paths in agreement and a handler that accepted `'05'` while the executor refused it
+         * would be a new disagreement introduced by a repair.
+         *
+         * THE REFUSAL ORDER IS UNCHANGED: the subscriber question is still asked first, so no
+         * message a caller can already receive changes. (This handler asks it before the plan's
+         * existence and the executor asks it after; on a plan that exists they agree, and that
+         * pre-existing difference is reported in the test rather than repaired here, because
+         * reordering would change which refusal an orphaned `plan_id` receives.)
+         */
+        $planId = filter_var($id, FILTER_VALIDATE_INT);
+
+        if ($planId === false || $planId <= 0) {
+            return redirect()->back()->with('error',__('Something went wrong'));
+        }
+
+        $userPlan = User::where('plan_id' , $planId)->first();
         if($userPlan != null)
         {
             return redirect()->back()->with('error',__('The company has subscribed to this plan, so it cannot be deleted.'));
         }
-        $plan = Plan::find($id);
-        if($plan->id == $id)
+        $plan = Plan::find($planId);
+        if($plan !== null)
         {
             $plan->delete();
 
