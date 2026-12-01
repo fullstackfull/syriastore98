@@ -62,6 +62,18 @@ use Tests\Feature\Security\SecurityTestCase;
  *
  * The models are `Cachable`, so fixtures are written through Eloquent and `flushCache()` is called
  * before each read-back.
+ *
+ * ALREADY REGISTERED ONCE, UNDER ANOTHER NUMBER, AND THAT IS WORTH SAYING IN THE FILE. `GAP-293`
+ * records this same sort, measured independently on 10.11.14-MariaDB by the `GAP-121` money harness
+ * on the bands 9 (25%) and 10 (10%) -- 20.00 of tax charged where the merchant's lowest-numbered
+ * band says 50.00 -- and is **OWNER-RESERVED** for exactly the reason this file declines to fix it.
+ * So `P4-F074` and `GAP-293` are one finding reached from two directions (a register row about
+ * `Product::ProductPrice()`, and this one about `Tax::tax_methods()` underneath it), and this file
+ * is the suite-carried pin for both. Three facts measured here are NOT in that row, so do not read
+ * it as the whole picture: the selection is all-or-nothing rather than merely re-ordered, an empty
+ * `priority` outranks every numbered band and survives a numeric cast (`CAST('' AS SIGNED)` is 0),
+ * and the 1/2/10 case AGREES between the two orderings -- which is why it is kept here as a
+ * declared equivalence control and must never become the discriminating fixture.
  */
 class TaxBandPriorityOrderingTest extends SecurityTestCase
 {
