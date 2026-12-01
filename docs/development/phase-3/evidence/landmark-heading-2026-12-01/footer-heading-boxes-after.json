@@ -1,0 +1,371 @@
+{
+  "stylique@1440x900": {
+    "Quick Links": {
+      "tag": "h2",
+      "x": 416,
+      "y": 4092,
+      "w": 288,
+      "h": 28,
+      "fontSize": "18px",
+      "fontWeight": "600",
+      "lineHeight": "28px",
+      "marginTop": "0px",
+      "marginBottom": "16px",
+      "color": "rgb(255, 255, 255)"
+    },
+    "Customer Service": {
+      "tag": "h2",
+      "x": 736,
+      "y": 4092,
+      "w": 288,
+      "h": 28,
+      "fontSize": "18px",
+      "fontWeight": "600",
+      "lineHeight": "28px",
+      "marginTop": "0px",
+      "marginBottom": "16px",
+      "color": "rgb(255, 255, 255)"
+    },
+    "Join Our Newsletter": {
+      "tag": "h3",
+      "x": 1056,
+      "y": 4092,
+      "w": 288,
+      "h": 28,
+      "fontSize": "18px",
+      "fontWeight": "600",
+      "lineHeight": "28px",
+      "marginTop": "0px",
+      "marginBottom": "16px",
+      "color": "rgb(255, 255, 255)"
+    }
+  },
+  "techzonix@1440x900": {
+    "Quick Links": {
+      "tag": "h2",
+      "x": 596,
+      "y": 4063.36,
+      "w": 248,
+      "h": 21.59,
+      "fontSize": "18px",
+      "fontWeight": "600",
+      "lineHeight": "21.6px",
+      "marginTop": "0px",
+      "marginBottom": "16px",
+      "color": "rgb(255, 255, 255)"
+    },
+    "Customer Service": {
+      "tag": "h2",
+      "x": 876,
+      "y": 4063.36,
+      "w": 248,
+      "h": 21.59,
+      "fontSize": "18px",
+      "fontWeight": "600",
+      "lineHeight": "21.6px",
+      "marginTop": "0px",
+      "marginBottom": "16px",
+      "color": "rgb(255, 255, 255)"
+    },
+    "Contact Us": {
+      "tag": "h2",
+      "x": 1156,
+      "y": 4063.36,
+      "w": 248,
+      "h": 21.59,
+      "fontSize": "18px",
+      "fontWeight": "600",
+      "lineHeight": "21.6px",
+      "marginTop": "0px",
+      "marginBottom": "16px",
+      "color": "rgb(255, 255, 255)"
+    }
+  },
+  "greentic@1440x900": {
+    "Quick Links": {
+      "tag": "h2",
+      "x": 736,
+      "y": 4202.92,
+      "w": 288,
+      "h": 21.59,
+      "fontSize": "18px",
+      "fontWeight": "600",
+      "lineHeight": "21.6px",
+      "marginTop": "0px",
+      "marginBottom": "16px",
+      "color": "rgb(255, 255, 255)"
+    },
+    "Customer Service": {
+      "tag": "h2",
+      "x": 416,
+      "y": 4202.92,
+      "w": 288,
+      "h": 21.59,
+      "fontSize": "18px",
+      "fontWeight": "600",
+      "lineHeight": "21.6px",
+      "marginTop": "0px",
+      "marginBottom": "16px",
+      "color": "rgb(255, 255, 255)"
+    },
+    "Contact Us": {
+      "tag": "h2",
+      "x": 96,
+      "y": 4202.92,
+      "w": 288,
+      "h": 21.59,
+      "fontSize": "18px",
+      "fontWeight": "600",
+      "lineHeight": "21.6px",
+      "marginTop": "0px",
+      "marginBottom": "16px",
+      "color": "rgb(255, 255, 255)"
+    }
+  },
+  "stylique@1024x800": {
+    "Quick Links": {
+      "tag": "h2",
+      "x": 272,
+      "y": 4120,
+      "w": 224,
+      "h": 28,
+      "fontSize": "18px",
+      "fontWeight": "600",
+      "lineHeight": "28px",
+      "marginTop": "0px",
+      "marginBottom": "16px",
+      "color": "rgb(255, 255, 255)"
+    },
+    "Customer Service": {
+      "tag": "h2",
+      "x": 528,
+      "y": 4120,
+      "w": 224,
+      "h": 28,
+      "fontSize": "18px",
+      "fontWeight": "600",
+      "lineHeight": "28px",
+      "marginTop": "0px",
+      "marginBottom": "16px",
+      "color": "rgb(255, 255, 255)"
+    },
+    "Join Our Newsletter": {
+      "tag": "h3",
+      "x": 784,
+      "y": 4120,
+      "w": 224,
+      "h": 28,
+      "fontSize": "18px",
+      "fontWeight": "600",
+      "lineHeight": "28px",
+      "marginTop": "0px",
+      "marginBottom": "16px",
+      "color": "rgb(255, 255, 255)"
+    }
+  },
+  "techzonix@1024x800": {
+    "Quick Links": {
+      "tag": "h2",
+      "x": 425.59,
+      "y": 3913.45,
+      "w": 172.8,
+      "h": 21.59,
+      "fontSize": "18px",
+      "fontWeight": "600",
+      "lineHeight": "21.6px",
+      "marginTop": "0px",
+      "marginBottom": "16px",
+      "color": "rgb(255, 255, 255)"
+    },
+    "Customer Service": {
+      "tag": "h2",
+      "x": 630.39,
+      "y": 3913.45,
+      "w": 172.8,
+      "h": 21.59,
+      "fontSize": "18px",
+      "fontWeight": "600",
+      "lineHeight": "21.6px",
+      "marginTop": "0px",
+      "marginBottom": "16px",
+      "color": "rgb(255, 255, 255)"
+    },
+    "Contact Us": {
+      "tag": "h2",
+      "x": 835.19,
+      "y": 3913.45,
+      "w": 172.81,
+      "h": 21.59,
+      "fontSize": "18px",
+      "fontWeight": "600",
+      "lineHeight": "21.6px",
+      "marginTop": "0px",
+      "marginBottom": "16px",
+      "color": "rgb(255, 255, 255)"
+    }
+  },
+  "greentic@1024x800": {
+    "Quick Links": {
+      "tag": "h2",
+      "x": 528,
+      "y": 4185.84,
+      "w": 224,
+      "h": 21.59,
+      "fontSize": "18px",
+      "fontWeight": "600",
+      "lineHeight": "21.6px",
+      "marginTop": "0px",
+      "marginBottom": "16px",
+      "color": "rgb(255, 255, 255)"
+    },
+    "Customer Service": {
+      "tag": "h2",
+      "x": 272,
+      "y": 4185.84,
+      "w": 224,
+      "h": 21.59,
+      "fontSize": "18px",
+      "fontWeight": "600",
+      "lineHeight": "21.6px",
+      "marginTop": "0px",
+      "marginBottom": "16px",
+      "color": "rgb(255, 255, 255)"
+    },
+    "Contact Us": {
+      "tag": "h2",
+      "x": 16,
+      "y": 4185.84,
+      "w": 224,
+      "h": 21.59,
+      "fontSize": "18px",
+      "fontWeight": "600",
+      "lineHeight": "21.6px",
+      "marginTop": "0px",
+      "marginBottom": "16px",
+      "color": "rgb(255, 255, 255)"
+    }
+  },
+  "stylique@390x844": {
+    "Quick Links": {
+      "tag": "h2",
+      "x": 16,
+      "y": 4969,
+      "w": 358,
+      "h": 28,
+      "fontSize": "18px",
+      "fontWeight": "600",
+      "lineHeight": "28px",
+      "marginTop": "0px",
+      "marginBottom": "16px",
+      "color": "rgb(255, 255, 255)"
+    },
+    "Customer Service": {
+      "tag": "h2",
+      "x": 16,
+      "y": 5029,
+      "w": 358,
+      "h": 28,
+      "fontSize": "18px",
+      "fontWeight": "600",
+      "lineHeight": "28px",
+      "marginTop": "0px",
+      "marginBottom": "16px",
+      "color": "rgb(255, 255, 255)"
+    },
+    "Join Our Newsletter": {
+      "tag": "h3",
+      "x": 16,
+      "y": 5089,
+      "w": 358,
+      "h": 28,
+      "fontSize": "18px",
+      "fontWeight": "600",
+      "lineHeight": "28px",
+      "marginTop": "0px",
+      "marginBottom": "16px",
+      "color": "rgb(255, 255, 255)"
+    }
+  },
+  "techzonix@390x844": {
+    "Quick Links": {
+      "tag": "h2",
+      "x": 16,
+      "y": 4797.3,
+      "w": 358,
+      "h": 21.59,
+      "fontSize": "18px",
+      "fontWeight": "600",
+      "lineHeight": "21.6px",
+      "marginTop": "0px",
+      "marginBottom": "16px",
+      "color": "rgb(255, 255, 255)"
+    },
+    "Customer Service": {
+      "tag": "h2",
+      "x": 16,
+      "y": 4854.89,
+      "w": 358,
+      "h": 21.59,
+      "fontSize": "18px",
+      "fontWeight": "600",
+      "lineHeight": "21.6px",
+      "marginTop": "0px",
+      "marginBottom": "16px",
+      "color": "rgb(255, 255, 255)"
+    },
+    "Contact Us": {
+      "tag": "h2",
+      "x": 16,
+      "y": 4912.48,
+      "w": 358,
+      "h": 21.59,
+      "fontSize": "18px",
+      "fontWeight": "600",
+      "lineHeight": "21.6px",
+      "marginTop": "0px",
+      "marginBottom": "16px",
+      "color": "rgb(255, 255, 255)"
+    }
+  },
+  "greentic@390x844": {
+    "Quick Links": {
+      "tag": "h2",
+      "x": 16,
+      "y": 3572.3,
+      "w": 358,
+      "h": 21.59,
+      "fontSize": "18px",
+      "fontWeight": "600",
+      "lineHeight": "21.6px",
+      "marginTop": "0px",
+      "marginBottom": "16px",
+      "color": "rgb(255, 255, 255)"
+    },
+    "Customer Service": {
+      "tag": "h2",
+      "x": 16,
+      "y": 3629.89,
+      "w": 358,
+      "h": 21.59,
+      "fontSize": "18px",
+      "fontWeight": "600",
+      "lineHeight": "21.6px",
+      "marginTop": "0px",
+      "marginBottom": "16px",
+      "color": "rgb(255, 255, 255)"
+    },
+    "Contact Us": {
+      "tag": "h2",
+      "x": 16,
+      "y": 3687.48,
+      "w": 358,
+      "h": 21.59,
+      "fontSize": "18px",
+      "fontWeight": "600",
+      "lineHeight": "21.6px",
+      "marginTop": "0px",
+      "marginBottom": "16px",
+      "color": "rgb(255, 255, 255)"
+    }
+  }
+}
