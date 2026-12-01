@@ -506,6 +506,31 @@ class PlanController extends Controller
          *     `Attempt to read property "id" on null` -- HTTP 500, not this handler's own
          *     "Something went wrong" branch.
          *
+         * AND ON A PRODUCTION-SHAPED MySQL SCHEMA THE HARM IS WORSE THAN "a row the operator did
+         * not name", WHICH THE SUITE STRUCTURALLY CANNOT SHOW. Added 2026-12-01 by the independent
+         * authorization review of this very fix. `users.plan_id` is created conditionally
+         * (`2014_10_12_000000_create_users_table.php`): with `plans` present it is an
+         * `unsignedBigInteger` carrying `onDelete('cascade')`, and WITHOUT it -- which is the
+         * from-zero case, because the `plans` migration is dated 2023 -- it is a **VARCHAR with no
+         * foreign key**. `2026_10_12_000103_add_deliverysyria_secret_to_users_table.php` records
+         * that column's type normalisation as open GATE F work "because it depends on what
+         * production actually holds", so which shape is live is not knowable from here.
+         *
+         *   - On the VARCHAR shape, `WHERE plan_id = '5.0'` is a STRING comparison, so a holder row
+         *     storing `'5'` does NOT match and **the subscriber guard misses**, while `plans.id` is
+         *     an integer column so `Plan::find('5.0')` still resolves plan 5. `DELETE /plan/5.0`
+         *     would therefore have deleted a plan A PAYING MERCHANT HELD, leaving that merchant's
+         *     entitlement pointing at a row that no longer exists.
+         *   - On the FK shape, `onDelete('cascade')` means the same delete removes the HOLDER USER
+         *     ROWS, and the subscriber guard is the only thing in front of it.
+         *
+         * SQLite hides both, because its INTEGER affinity coerces BOTH sides -- which is exactly
+         * why the measured table above shows the subscriber check and the delete agreeing. The
+         * parse closes both shapes by refusing before any query runs, so no code change follows
+         * from this paragraph; it is here because the next reader should not re-derive the severity
+         * from a suite that cannot express it. `SHOW CREATE TABLE users` on production would settle
+         * which shape is live, and GATE F already owes that read.
+         *
          * `filter_var`, NOT `is_numeric` and NOT a cast. `is_numeric` accepts `'5.9'` and rejects
          * `'5abc'`, which is the wrong pair; and `(int)` would NORMALISE `'5.0'` and `'05'` to 5
          * rather than refuse them, so a cast closes neither case -- casting is not parsing.
