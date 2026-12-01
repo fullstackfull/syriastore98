@@ -234,8 +234,20 @@
                             <div class="mt-4">
                                 <h2 class="font-semibold text-xl md:mb-4 mb-3">5. {{ __('Order Notes') }}</h2>
                                 <div class="bg-gray-50 border md:p-6 p-4 rounded-lg shadow-sm">
-                                    <label class="block mb-2 font-medium md:text-base text-sm">{{ __('Add Comments About Your Order') }}</label>
-                                    <textarea class="form-input" name="payment_comment" placeholder="{{ __('Description') }}" rows="3"></textarea>
+                                    {{-- P03-A-04. THE VISIBLE TEXT WAS ALREADY HERE AND ALREADY
+                                         TRANSLATED; THE ASSOCIATION WAS NOT. The keyboard harness
+                                         reported this textarea with an EMPTY accessible name on
+                                         every checkout page (12 findings: 3 themes x 2 locales x
+                                         2 appearances), and axe did NOT, because its `label` rule
+                                         accepts a `placeholder` as a weak name and this field
+                                         carries one. So a screen-reader shopper heard
+                                         "Description" and nothing about their order.
+
+                                         `for`/`id` rather than an `aria-label`: the words are on
+                                         the page, so associating them also makes the label
+                                         clickable, which an invisible name gives nobody. --}}
+                                    <label for="order-notes" class="block mb-2 font-medium md:text-base text-sm">{{ __('Add Comments About Your Order') }}</label>
+                                    <textarea id="order-notes" class="form-input" name="payment_comment" placeholder="{{ __('Description') }}" rows="3"></textarea>
                                 </div>
                             </div>
                         
