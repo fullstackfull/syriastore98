@@ -1,4 +1,11 @@
 {
+    "How customers reach this store. Store Link needs nothing from you; a custom domain or a sub domain needs its DNS pointed at the server first.": "How customers reach this store. Store Link needs nothing from you; a custom domain or a sub domain needs its DNS pointed at the server first.",
+    "Leave this as None for a top level category. A category cannot be placed under itself or under one of its own sub categories.": "Leave this as None for a top level category. A category cannot be placed under itself or under one of its own sub categories.",
+    "For Percentage this is a share of the order between 1 and 100. For the other types it is an amount, and it must be below both the minimum and the maximum spend.": "For Percentage this is a share of the order between 1 and 100. For the other types it is an amount, and it must be below both the minimum and the maximum spend.",
+    "How many times this coupon may be used in total, by everyone together. The next field limits one customer.": "How many times this coupon may be used in total, by everyone together. The next field limits one customer.",
+    "The last day the coupon works. Customers cannot use it after this date.": "The last day the coupon works. Customers cannot use it after this date.",
+    "What the customer chooses between, such as Size or Color. You add the values themselves as options afterwards.": "What the customer chooses between, such as Size or Color. You add the values themselves as options afterwards.",
+    "One value a customer can choose for this attribute, such as Medium or Red. Add one option for each value you sell.": "One value a customer can choose for this attribute, such as Medium or Red. Add one option for each value you sell.",
     "Some of these margins cannot be computed": "Some of these margins cannot be computed",
     "Cost is not recorded for :uncosted of :total orders in this ledger. Those rows show the discounted product subtotal as margin, because there is no cost to subtract from it.": "Cost is not recorded for :uncosted of :total orders in this ledger. Those rows show the discounted product subtotal as margin, because there is no cost to subtract from it.",
     "Potential Profit is not precise": "Potential Profit is not precise",

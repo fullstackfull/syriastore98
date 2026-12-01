@@ -58,25 +58,53 @@ use PHPUnit\Framework\TestCase;
 class MerchantGuidanceCoverageTest extends TestCase
 {
     /**
-     * Views using `<x-ss.field-help>`, measured 2026-12-01. A FLOOR: raise it when coverage grows.
+     * Views using `<x-ss.field-help>`, re-measured 2026-12-01. A FLOOR: raise it when coverage grows.
      *
-     * The row said three. It is 22, and the three it named (product create, product edit, customer
-     * create) are a sixth of the real set.
+     * The row said three. It was **21** when this file was written — the three it named (product
+     * create, product edit, customer create) being a seventh of the real set — and it is **29**
+     * since the residual four directories were closed by `ResidualFormFieldHelpTest`. (An earlier
+     * draft of this sentence said 22 against a measured 21, which is the same one-figure drift the
+     * whole file exists to stop; the figure that is ENFORCED is the constant below, and it is the
+     * only one worth believing.)
      */
-    private const FIELD_HELP_FLOOR = 21;
-
-    /** Views using `<x-ss.choice-group>`, measured 2026-12-01. A FLOOR. The row said "the product screens". */
-    private const CHOICE_GROUP_FLOOR = 9;
+    private const FIELD_HELP_FLOOR = 29;
 
     /**
-     * Merchant form directories the rows name as carrying NO field help, re-measured and still true.
+     * Views using `<x-ss.choice-group>`, re-measured 2026-12-01. A FLOOR. The row said "the product
+     * screens"; it was 9, and it is 10 since `AppSetting/index`'s `enable_domain` group — three
+     * radios with no fieldset, no legend and no instruction — joined the component.
+     */
+    private const CHOICE_GROUP_FLOOR = 10;
+
+    /**
+     * Merchant form directories the rows name as carrying NO field help.
      *
-     * `orders`, `settings`, `shipping`, `staff` and `taxes` were on the row's list and are NOT on
-     * this one, because they now carry help. Asserted in both directions below.
+     * **EMPTY SINCE 2026-12-01, AND THE EMPTINESS IS WHY THE CASE BELOW CHANGED SHAPE.** The four
+     * that were here — `category`, `coupon`, `attributes`, `attribute_option` — now carry
+     * associated help (`ResidualFormFieldHelpTest`, 6 cases / 196 assertions, 6 of 6 mutants
+     * caught by `tests/Support/bin/mutate-p02i2-residual-field-help.py`), so the residual this
+     * file was written to enumerate is closed and `orders`, `settings`, `shipping`, `staff` and
+     * `taxes` were already wrong on the rows' own list before that.
+     *
+     * An empty list makes `assertSame([], $without)` pass against ANYTHING, which is this
+     * repository's "the test cannot tell the two readings apart" — so the directories moved to
+     * `CLOSED_RESIDUAL` below and are asserted POSITIVELY. Nothing is now asserted by absence.
      *
      * @var list<string>
      */
-    private const STILL_WITHOUT_FIELD_HELP = [
+    private const STILL_WITHOUT_FIELD_HELP = [];
+
+    /**
+     * The residual that WAS open, now asserted to carry help — the same both-ways discipline as
+     * `test_the_screens_the_rows_credit_with_help_really_have_it`, for the screens this phase
+     * closed rather than the ones it found already closed.
+     *
+     * A directory here that LOSES its help fails, which is the regression this file exists to
+     * report rather than let the rows become accidentally right again.
+     *
+     * @var list<string>
+     */
+    private const CLOSED_RESIDUAL = [
         'resources/views/category',
         'resources/views/coupon',
         'resources/views/attributes',
@@ -199,11 +227,35 @@ class MerchantGuidanceCoverageTest extends TestCase
      * A directory on this list that GAINS help should be removed from it in the same change, so the
      * residual the rows are judged against stays the real one. That is why the assertion is `same`
      * rather than `contains`.
+     *
+     * THE LIST IS NOW EMPTY, so the case asserts BOTH halves and neither can pass vacuously: every
+     * directory that was on it carries help (`CLOSED_RESIDUAL`, positive), and nothing else that it
+     * named has slipped back off (the `same`, which an empty-versus-empty comparison alone would
+     * satisfy against any implementation at all).
      */
     #[Test]
     public function test_the_residual_is_exactly_the_screens_named(): void
     {
         $withHelp = $this->consumersOf('x-ss.field-help');
+
+        $this->assertNotEmpty(self::CLOSED_RESIDUAL,
+            'premise: with both lists empty this case asserts nothing, which is how a coverage '
+            . 'ratchet becomes decoration.');
+
+        foreach (self::CLOSED_RESIDUAL as $directory) {
+            $this->assertDirectoryExists($this->root() . '/' . $directory,
+                "premise: {$directory} does not exist, so asserting anything about it says nothing.");
+
+            $matching = array_values(array_filter($withHelp,
+                static fn (string $view): bool => str_starts_with($view, $directory . '/')));
+
+            $this->assertNotEmpty($matching, sprintf(
+                '%s was the `P02-D9` / `P02-I2` residual and was closed on 2026-12-01 '
+                . '(`ResidualFormFieldHelpTest`). It carries no `x-ss.field-help` any more, so the '
+                . 'rows became right again by a REGRESSION rather than by being correct — which is '
+                . 'the thing to report, not to re-declare.', $directory));
+        }
+
         $without = [];
 
         foreach (self::STILL_WITHOUT_FIELD_HELP as $directory) {
@@ -220,9 +272,9 @@ class MerchantGuidanceCoverageTest extends TestCase
 
         $this->assertSame(self::STILL_WITHOUT_FIELD_HELP, $without, sprintf(
             "The residual moved. These were measured as the merchant form directories still "
-            . "carrying no `x-ss.field-help` on 2026-12-01, and one of them now has some:\n  "
-            . "declared: %s\n  still without: %s\n\nRemove the one that gained help from "
-            . "STILL_WITHOUT_FIELD_HELP and raise the floor in the same change.",
+            . "carrying no `x-ss.field-help`, and one of them now has some:\n  "
+            . "declared: %s\n  still without: %s\n\nMove the one that gained help to "
+            . "CLOSED_RESIDUAL and raise the floor in the same change.",
             implode(', ', self::STILL_WITHOUT_FIELD_HELP), implode(', ', $without)));
     }
 
@@ -281,7 +333,6 @@ class MerchantGuidanceCoverageTest extends TestCase
         sort($residual);
 
         $this->assertSame([
-            'resources/views/AppSetting/index.blade.php',
             'resources/views/order/create.blade.php',
             'resources/views/order/edit.blade.php',
             'resources/views/product/show.blade.php',
