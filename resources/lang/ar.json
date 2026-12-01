@@ -5483,5 +5483,8 @@
     "For staff": "للعاملين",
     "Support access requests for your store": "طلبات وصول الدعم إلى متجرك",
     "This figure covers all time, so it is this customer's lifetime value: what one customer is worth is answered by the payments they settled, not by the value of the orders they placed.": "يشمل هذا الرقم كامل الفترة الزمنية، فهو القيمة الدائمة لهذا الزبون: ما يستحقه الزبون الواحد تجيب عنه المبالغ التي سدَّدها فعلاً، لا قيمة الطلبات التي أنشأها.",
-    "A customer's lifetime value is the :figure figure, which reads the financial record; this one does not.": "القيمة الدائمة للزبون هي رقم :figure، وهو الذي يقرأ السجل المالي؛ أما هذا الرقم فلا يقرأه."
+    "A customer's lifetime value is the :figure figure, which reads the financial record; this one does not.": "القيمة الدائمة للزبون هي رقم :figure، وهو الذي يقرأ السجل المالي؛ أما هذا الرقم فلا يقرأه.",
+    "That is not a workspace preference this screen can save.": "هذا ليس تفضيلاً لمساحة العمل يمكن لهذه الشاشة حفظه.",
+    "No store is selected, so your workspace preference was not saved.": "لم يتم اختيار متجر، لذلك لم يتم حفظ تفضيل مساحة العمل.",
+    "Your workspace preference was saved.": "تم حفظ تفضيل مساحة العمل."
 }

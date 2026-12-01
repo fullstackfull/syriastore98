@@ -155,8 +155,15 @@ if (! empty($company_logo)) {
                          rendered a correctly-sized, correctly-positioned,
                          completely EMPTY 30x30 box. A probe reported it
                          visible; only the screenshot showed it was blank. --}}
+                    {{-- P02-G5: `data-ss-rail-url` is where store-syria-nav.js posts the choice so
+                         it follows the EMPLOYEE rather than the browser. It is an attribute on the
+                         button and not a separate meta element because the script already holds
+                         this element; a second lookup would be a second thing to keep in sync.
+                         Absent on a layout that does not include this partial, and the script
+                         treats absence as "device only" rather than as an error. --}}
                     <button type="button" id="vertical-nav-toggle" class="ss-rail-toggle"
                             aria-pressed="false" title="{{ __('Collapse menu') }}"
+                            data-ss-rail-url="{{ route('merchant.workspace.preference') }}"
                             data-ss-collapse="{{ __('Collapse menu') }}"
                             data-ss-expand="{{ __('Expand menu') }}">
                         <span class="ss-visually-hidden">{{ __('Collapse menu') }}</span>

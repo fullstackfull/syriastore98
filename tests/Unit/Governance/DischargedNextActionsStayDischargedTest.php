@@ -85,6 +85,11 @@ class DischargedNextActionsStayDischargedTest extends TestCase
             'artefact' => 'tests/Feature/Commerce/Gap143ShippingTaxOrderTotalsTest.php',
             'measured' => '15 tests, 110 assertions, inside the 67/273 run',
         ],
+        'P02-G5' => [
+            'stale' => 'Either state explicitly that workspace UI preferences are device-local',
+            'artefact' => 'tests/Feature/Merchant/WorkspaceRailPreferenceTest.php',
+            'measured' => '13 passed, 39 assertions; 5 of 5 mutants caught',
+        ],
         'P04-P8-03' => [
             'stale' => 'Schedule the shipping family',
             'artefact' => 'tests/Feature/Commerce/ShippingZoneMethodListValidationTest.php',

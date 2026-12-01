@@ -5518,5 +5518,8 @@
     "For staff": "For staff",
     "Support access requests for your store": "Support access requests for your store",
     "This figure covers all time, so it is this customer's lifetime value: what one customer is worth is answered by the payments they settled, not by the value of the orders they placed.": "This figure covers all time, so it is this customer's lifetime value: what one customer is worth is answered by the payments they settled, not by the value of the orders they placed.",
-    "A customer's lifetime value is the :figure figure, which reads the financial record; this one does not.": "A customer's lifetime value is the :figure figure, which reads the financial record; this one does not."
+    "A customer's lifetime value is the :figure figure, which reads the financial record; this one does not.": "A customer's lifetime value is the :figure figure, which reads the financial record; this one does not.",
+    "That is not a workspace preference this screen can save.": "That is not a workspace preference this screen can save.",
+    "No store is selected, so your workspace preference was not saved.": "No store is selected, so your workspace preference was not saved.",
+    "Your workspace preference was saved.": "Your workspace preference was saved."
 }
