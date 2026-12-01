@@ -70,7 +70,8 @@ final class DocumentationLibrary
      * An article is:
      *   ['id','slug','category','title','summary','order','related' => [...ids],
      *    'updated' => ISO date or '', 'version' => release label or '',
-     *    'status' => a DocumentationStatus value, 'body' => raw markdown,
+     *    'status' => a DocumentationStatus value, 'audience' => a DocumentationAudience value,
+     *    'body' => raw markdown,
      *    'locale' => the locale it was actually READ from]
      *
      * `all()` IS THE UNFILTERED INDEX AND INCLUDES DRAFTS. Every public read method goes through
@@ -507,6 +508,11 @@ final class DocumentationLibrary
                file whose value nobody can read is a draft) and explains both. Nothing else in the
                application may decide what "published" means. */
             'status'   => DocumentationStatus::of($meta),
+            /* GAP-105 (P03-D-02). WHOSE JOB THIS ARTICLE IS ABOUT. `DocumentationAudience` owns
+               the vocabulary and both defaults, and explains why they lean the OPPOSITE way to the
+               status field's: audience decides only which badge is drawn, so an unreadable value
+               must not hide a working help page. Nothing in this class filters a read by it. */
+            'audience' => DocumentationAudience::of($meta),
             'body'     => $meta['__body'],
         ];
     }

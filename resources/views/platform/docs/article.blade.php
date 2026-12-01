@@ -64,6 +64,34 @@
                         <p class="ss-ps-lede">{{ $article['summary'] }}</p>
                     @endif
 
+                    {{-- GAP-105 (P03-D-02). WHOSE JOB THIS ARTICLE IS ABOUT.
+
+                         The plan's 03-D asks for "role-based how-tos" and the traceability row
+                         measured the corpus as having none: every article was written in the
+                         merchant/owner voice. A role-based how-to is one a reader can tell is for
+                         THEM before they read it, so the role is drawn here and in the category
+                         listing, not only implied by the prose.
+
+                         Translated AT RENDER TIME from a key, never inside the library:
+                         `DocumentationLibrary` is cached for up to an hour, so a string translated
+                         in there would be served to the next reader in the PREVIOUS reader's
+                         language -- the hazard that file's own header records for `status`.
+
+                         `.ss-ps-tag` rather than a new class: the platform stylesheet's own chip,
+                         `--ss-fg-muted` on `--ss-surface-sunken` with `--ss-border`, a token pair
+                         the platform-site work already validated in light and dark. A new colour
+                         here would be a new contrast question for no gain.
+
+                         NOT drawn for `everyone`, which is the absence of a role rather than a
+                         third one -- a badge on every page of the centre would carry no
+                         information and would be noise on the 32 articles that predate the
+                         field. --}}
+                    @if (\App\Support\Docs\DocumentationAudience::isNamed($article['audience'] ?? ''))
+                        <p class="ss-ps-after">
+                            <span class="ss-ps-tag">{{ __(\App\Support\Docs\DocumentationAudience::labelKeyFor($article['audience'])) }}</span>
+                        </p>
+                    @endif
+
                     {{-- GAP-108. HOW OLD THIS PAGE IS, AND WHICH RELEASE IT DESCRIBES. Nothing in
                          the centre carried a date, so a merchant reading how an order moves could
                          not tell whether it described the product as it is or as it was a year ago.

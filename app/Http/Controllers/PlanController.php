@@ -466,7 +466,29 @@ class PlanController extends Controller
     {
         $actor = auth()->user();
 
-        if (! $actor || ! \App\Policies\UserPolicy::isOperator($actor)) {
+        /*
+         * GAP-307, ON THIS HANDLER. `instanceof User` FIRST, then `isOperator()` -- the same
+         * clause and the same order `planDisable()` above gained, and the same measurement:
+         * `'type'` is in `Customer::$fillable`, so `UserPolicy::isOperator()` reads the word off
+         * whatever it is handed. MEASURED 2026-11-30 by calling this method directly with a
+         * `Customer` row typed `super admin` on the default guard: it answered the 302 carrying
+         * `success` "Plan deleted successfully" and the plan row was GONE.
+         *
+         * WORSE HERE THAN AT `planDisable`, which is why it is a clause and not a note.
+         * `plan-disable` carries `PlatformOperatorOnly`, whose own `instanceof` stood in front of
+         * the class-blind check; `Route::resource('plan', ...)` is in the ordinary `auth` group, so
+         * nothing stood in front of this one. The two-person approval door does not help either:
+         * it reads `auth('web')` explicitly and passes a request with no `web` principal through
+         * to the route's own `auth`, by design.
+         *
+         * LATENT RATHER THAN LIVE, on the two links `PlatformOperatorOnly`'s docblock establishes:
+         * nothing in production makes `customers` the default guard, and every `Customer` creator
+         * in `app/` hard-codes `'customer'`. Pinned by
+         * `OperatorPlanDeletionApprovalTest::test_a_customer_carrying_the_operators_type_cannot_delete_a_plan`,
+         * which calls this method directly -- the handler's own clause is the whole control here,
+         * so an HTTP test could not see it.
+         */
+        if (! $actor instanceof \App\Models\User || ! \App\Policies\UserPolicy::isOperator($actor)) {
             return redirect()->back()->with('error', __('Permission denied.'));
         }
 

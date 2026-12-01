@@ -82,7 +82,109 @@ branch name does not narrow it.
 >
 > ---
 >
-> ### NEXT EXECUTABLE ACTION (read this first — account transfer of 2026-11-29)
+> ### NEXT EXECUTABLE ACTION (read this first — account transfer of 2026-11-30, EVENING)
+>
+> **THE PREVIOUS ACCOUNT HIT ITS WEEKLY API LIMIT WITH EIGHT WORKSTREAMS IN FLIGHT. All eight were
+> terminated mid-task, not at a conclusion. Every one of them is committed and pushed as a single
+> `WIP (weekly API limit, 2026-11-30)` commit so nothing is lost — and NOT ONE of them is verified.
+> No gates were run on any of those eight states, no mutation battery was completed on them, and no
+> independent review has seen them. DO NOT MERGE ANY `ws/pa-*` BRANCH WITHOUT FINISHING ITS TASK
+> AND RUNNING THE REQUIRED GATES.**
+>
+> #### WHAT IS GREEN AND MERGED
+>
+> `claude/youthful-heisenberg-02sy7g` at **`1d1a12285`**, pushed. Five merges landed this session:
+> `ws/p9-chrome`, `ws/p9-xss`, `ws/p9-relay`, `ws/p8-wh`, `ws/p8-j48`.
+>
+> | gate | result on the integrated tree |
+> |---|---|
+> | Unit | **7632 passed, 1 skipped**, 84,645 assertions |
+> | Contract | **70 passed**, 350 assertions |
+> | Feature Commerce+Security+Tenancy | 10,534 passed, 1 skipped, **6 failed → ALL SIX NOW FIXED** in `1d1a12285`; not re-run since |
+>
+> **The six Feature failures did NOT come from those five merges** — measured: the same six fail at
+> `355e932a6`, the commit before them. They arrived with the earlier `ws/p9-kyc` merge and the gate
+> run after it covered Unit and Contract only. **The lesson for the next account: a gate run that
+> skips the Feature suite hides a red census for a whole day.** The fix classified three new raw
+> sites rather than bumping a figure; `.github/known-test-outcomes.json` is still empty and must
+> stay so.
+>
+> #### THE EIGHT UNFINISHED BRANCHES, in the order they are worth resuming
+>
+> | branch | task | state when it died |
+> |---|---|---|
+> | `ws/p8-money` | **J39: three measured money defects an independent review REFUSED to integrate** | 6 real commits + 1 WIP. Was at "now the required gates". **Highest value and highest risk.** |
+> | `ws/pa-door4` | GAP-389 door 4 — `Api\ApiController::place_order()` takes stock for a relay channel the store never enabled | mid-test-insertion |
+> | `ws/pa-fixture` | stop the suite writing `uploads/` artefacts (owner chose this over `.gitignore`) | 4 new files, was at the mutation group |
+> | `ws/pa-iam` | IAM-003 two-person approval — `DeletePlanExecutor` + middleware | 14 files, unverified |
+> | `ws/pa-msites` | the 16 non-`LandingPage` vendored `M` sites | 14 files incl. two new first-party helpers |
+> | `ws/pa-saas007` | SAAS-007 platform MRR/ARR vs merchant GMV | 12 files |
+> | `ws/pa-retro` | GAP-392 report-only retro-validation sweep (**must write nothing**) | 3 new files |
+> | `ws/pa-j21` | J21 + P2.5-K-04 | **1 real commit**, no WIP — the only one that reached a commit of its own |
+>
+> #### THE THREE MONEY DEFECTS, because they are the thing most likely to be lost
+>
+> Measured on real MariaDB by the second independent financial review of `bcb23ad2e`, whose verdict
+> was **do not integrate**:
+>
+> 1. **F1.** The tax completion is gated on `paid_ceiling_applied`, which is true for **any**
+>    couponed order because the lines are stored pre-coupon. On goods 500 / shipping 20 / tax 20
+>    with a **5.00** coupon the merchant stores a 520.00 payout against 535.00 collected — **15.00
+>    of the customer's tax never comes back**, `capped` reads `false`, and the reply is the bare
+>    "Refund Amount successfully!". The slice's only couponed test used coupon 50.00, the one value
+>    where the clamp coincidentally lands on the right answer. The discriminator the review named,
+>    unverified: `components − charged` equals the tax for inclusive pricing and equals
+>    `orders.coupon_price` for a coupon.
+> 2. **F2.** The paid bound is **currency-blind, and newly so**.
+>    `StoreCurrencyConversionService::convertStoreCurrentValues()` rewrites the order columns and
+>    never the ledger, so a fully owed 7,020,000 refund clamps to 540.00 with a confidently wrong
+>    sentence shown to the merchant.
+> 3. **F3.** `boundedByWhatWasPaid()`'s guard is `$bound > 0`, so for a ledger reading `paid` with
+>    `paid_amount` 0.00 and no recorded total the bound applies nothing — 520.00 (or 9,020.00)
+>    settles against a ledger recording 0.00, and the wallet is debited 0.00. That is the exact
+>    population the arm was written for.
+>
+> Also open from that review: **F4** (a new permanent refusal on any order already line-returned —
+> verified by reading, not executed; a six-step Feature test would settle it), F5, F6/F6b/F7, F8
+> (the mutation count disagrees in three places; executed truth is **16 mutations, 14 caught, 2
+> declared survivors**), F9 (the 14.40% headline is not reproducible — the reviewer's own generator
+> gives 16.54%), F10, F11, F12.
+>
+> #### ONE BRANCH IS DELIBERATELY NOT PUSHED, AND IT WILL BE LOST
+>
+> `security/withheld-findings-2026-11-30` exists **only in the previous container**. A push was
+> **blocked by the platform's own classifier** for sensitive-information leakage and was not worked
+> around. This repository is PUBLIC, so it stays unpublished. The container is ephemeral: when it is
+> reclaimed that branch is gone. **Decide with the owner whether its content needs to exist
+> anywhere before relying on it.**
+>
+> #### DECISIONS ALREADY TAKEN — do not re-ask
+>
+> 23+ across eight batches. The two taken on 2026-11-30 evening: **close `place_order()` as
+> GAP-389's fourth door** (`ws/pa-door4`), and **build a report-only retro-validation sweep** for
+> GAP-392 that writes nothing and is not pointed at production (`ws/pa-retro`). Earlier the same
+> day: J27 = 14-day grace period; J21 = the courier may NOT declare a return; P2.5-K-04 = decline
+> §8.1, the grant stays, gate the merchant-identity door; J31 = Store Syria KYC cells only; J30 =
+> measure first then enforce; J44 = keep the policies owed and block release on them; MARKET-003 =
+> owner-approved deferred; publication = publish a finding with its fix, placeholders until then.
+>
+> #### STILL OWED BY THE OWNER, not by engineering
+>
+> Visual acceptance of the shared-chrome and theme-editor captures (produced, never accepted); the
+> Phase 01 release gates in `docs/development/phase-1/PHASE-01-CLOSURE-EXECUTION.md`; security
+> incident **#120**. **GAP-390 is still the only placeholder row in the register**, because its fix
+> is on the refused `ws/p8-money`.
+>
+> #### FIGURES AS AT `1d1a12285`
+>
+> 379 tracked requirements: **192 verified complete, 114 partial, 7 not implemented**, plus 20
+> recovered-and-untracked. Phase 03 **19 of 38**; Phase 04 **19 of 48**; Phases 05+06 **4 of 57**.
+> Gap register **395 rows**. `resources/lang`: ar **5476**, en **5511**. Tracked `uploads/`: **443**
+> — check this first after any suite run, and never `git add -A`.
+>
+> ---
+>
+> ### NEXT EXECUTABLE ACTION (account transfer of 2026-11-29 — SUPERSEDED by the block above, kept for history)
 >
 > **THE TRANSFER VERIFICATION IS DONE, AND THE CANDIDATE WAS NOT GREEN.** That is the headline: the
 > previous account recorded that the consolidated gates had **not** been run after the last four
@@ -462,8 +564,8 @@ branch name does not narrow it.
 > disposition exactly; a recorded question or recommendation is not an approval, and an engineering
 > report deferring something is not an owner deferral.**
 >
-> **Current figures (gate-enforced): 399 known requirements, 191 verified complete, 208 not.** The
-> register holds **394** rows. Remaining: NOT IMPLEMENTED 7, PARTIALLY IMPLEMENTED 115.
+> **Current figures (gate-enforced): 399 known requirements, 192 verified complete, 207 not.** The
+> register holds **395** rows. Remaining: NOT IMPLEMENTED 7, PARTIALLY IMPLEMENTED 114.
 >
 > > **THE ROW COUNT WAS STALE AT 279 AND NOTHING ASSERTED IT — corrected 2026-11-26, and now
 > > gate-enforced.** The register's own header carries the figure and `GapRegisterConsistencyTest`
