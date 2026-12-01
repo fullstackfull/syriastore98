@@ -2121,3 +2121,51 @@ plan's `04-A`…`04-F` sections, because Journey C is concurrent oversell, which
 match nothing — not because the work is absent, which is the four-state distinction this project is required to
 keep. **If no names come, the honest disposition is to re-cast the row against the exercises that exist** rather
 than leave it reading as though nothing was built; say so and engineering will do that instead.
+
+### J57 — `P04-COD-01` / `GAP-400`: a COD order can be marked Paid with no cash recorded, and it credits the store wallet
+
+**This is a money path and it is live. It was found by driving a door nobody had driven, and it is NOT fixed,
+for two reasons — the second of which is why it needs you rather than a held-back patch.**
+
+Your 2026-10-24 decision requires a verified cash collection event before a COD order settles. That rule is on
+**both creation doors**, which refuse `cod` + `Paid` with ten cases pinning them. **`OrderController::order_payment_status()`
+carries no such rule** — its request class validates `payment_status` against a *vocabulary* and says nothing
+about the payment type.
+
+**Driven:** a merchant holding `Manage Order` moves a `cod` / `Unpaid` order to `Paid` in one request, with no
+collection event. **And it is not only a column.** The save reaches `OrderObserver::updated()`, a transition to
+`Paid` runs `OrderFinancialService::markFinancialAsPaid()`, and that **credits the store wallet**. The guards
+that method does carry are about cancelled and already-settled orders; **none is about COD.** So a merchant is
+credited for a parcel whose cash nobody has recorded collecting.
+
+**Why no gate was added: your own chosen remedy is unbuildable today.** Settlement is supposed to *require* a
+verified collection event, and **`cod_collection_events` has no migration** — it is still a draft under
+`_gate_f_pending/`, and the fifteen promoted GATE F migrations do not include it. With no table there is **no
+event to require**, so a gate added now could only refuse the transition outright, which would stop a merchant
+recording a genuine collection at all. **That is a worse product than the hole**, so "gate the door" is not a
+smaller option than "build the table" — it is a wrong one until the table exists.
+
+**What is needed — one decision covering both halves:**
+
+- **Either** authorise `cod_collection_events` and the collection-recording surface, at which point this door
+  gets a gate that *requires* an event and the pin is inverted in the same change; **or**
+- **state that COD settlement stays unavailable**, in which case this door is a deliberate escape hatch and
+  should say so in-source rather than being an omission a reader takes for an oversight.
+
+Either way it changes **when a payment is considered received**, which your standing rules reserve, and it will
+go through the independent financial reviewer before integration.
+
+**Pinned, not left to drift.** `CodPaidAfterCreationTest` records the present behaviour behind two premises —
+that the table really has no migration, and that the creation door really *does* carry the guard this one lacks,
+so this is an **asymmetry** and not a uniform absence — plus a control that a non-COD order still passes the
+same door, so a later gate that refuses every payment type reddens it instead of passing. Every message says
+**invert, do not delete.**
+
+### J58 — `INV-006`: does enabling a pre-order imply permitting a backorder?
+
+The write side is built. What is missing is a business rule nobody has stated: when a merchant enables
+pre-orders on a product, does that by itself permit the stock to go negative through an ordinary sale, or are
+the two separate permissions a merchant grants independently?
+
+**Engineering will not choose this.** Either reading is defensible, they produce different merchant-visible
+behaviour on the same screen, and a guess becomes the rule the moment a merchant relies on it.

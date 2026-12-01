@@ -59,6 +59,48 @@ class GapRegisterConsistencyTest extends TestCase
         $this->doc = (string) file_get_contents(base_path(self::DOC));
     }
 
+    /**
+     * EVERY GAP ID IS UNIQUE, AND THIS CASE EXISTS BECAUSE TWO WERE NOT.
+     *
+     * On 2026-12-01 two workstreams both wrote a row numbered `GAP-399` -- one for a clean-database
+     * seeding defect, one for a COD money path -- on separate branches, and **both ran this file and
+     * both were green**, because nothing here read the ids as a set. The collision surfaced only when
+     * the branches met, and only because the integrator happened to look.
+     *
+     * That is worse than an ordinary stale figure in one specific way: the register is the project's
+     * citation space. A duplicated id means a row cited elsewhere as `GAP-399` resolves to whichever
+     * of two unrelated findings the reader's eye lands on first -- and the COD row is a money path,
+     * so the two were not close in consequence. `OwnerDecisionPackageIntegrityTest` has asserted
+     * uniqueness for the decision package since it was written; the register simply never did.
+     *
+     * Asserted as a SET rather than a count, so the failure names the colliding id instead of saying
+     * a total is one out.
+     */
+    public function test_every_gap_id_appears_exactly_once(): void
+    {
+        [$status, $measured] = $this->rows();
+
+        $seen = [];
+        foreach (array_merge($status, $measured) as $line) {
+            preg_match('/^\| `(GAP-\d+)` \|/', $line, $m);
+            $seen[$m[1]] = ($seen[$m[1]] ?? 0) + 1;
+        }
+
+        $this->assertNotEmpty($seen,
+            'PREMISE FAILED: no gap ids were read, so uniqueness is being asserted over nothing.');
+
+        $duplicated = array_keys(array_filter($seen, static fn (int $n): bool => $n > 1));
+
+        $this->assertSame([], $duplicated, sprintf(
+            "These gap ids appear more than once: %s.\n\n"
+            . 'Two workstreams have taken the same number. Renumber the LATER row to the next free id '
+            . 'and move every reference to it in the same change -- do NOT merge the two rows, because '
+            . 'they are different findings, and do not simply delete one. The register is this '
+            . "project's citation space: a duplicated id makes every citation of it ambiguous.",
+            implode(', ', $duplicated)
+        ));
+    }
+
     /** @return array{0: list<string>, 1: list<string>} [status rows, measured rows] */
     private function rows(): array
     {
