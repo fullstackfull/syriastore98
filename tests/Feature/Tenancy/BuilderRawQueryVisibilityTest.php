@@ -820,9 +820,23 @@ class BuilderRawQueryVisibilityTest extends TestCase
            at 112, 84 and 2. Had `can widen` moved,
            `test_no_undeclared_raw_fragment_can_widen_a_row_set` would have failed by name first,
            which is the control that makes this figure safe to move. */
+        /* 2026-12-01 [integration of `38c994133`, GAP-221/P05-02/P05-05]: projection 112 -> **78**,
+           and the 34 that left are ATTRIBUTED rather than accepted. `ReportController`'s MySQL-only
+           constructs were replaced with portable Eloquent, and that file's `selectRaw(` count went
+           **35 -> 1** -- measured both ways with `git show 38c994133^:app/Http/Controllers/ReportController.php`
+           against the working copy, which is the whole delta and leaves nothing unexplained.
+           `refusal`, `conjunctive filter` and `can widen` are UNCHANGED at 19, 84 and 2.
+
+           THIS FIGURE MOVING DOWN IS THE ONE DIRECTION THAT NEEDS NO ARGUMENT -- 34 fewer raw
+           projections is 34 fewer invisible sites -- but it was still nearly missed, and the near
+           miss is the lesson. The commit's own subject says "four guards that predicted this
+           inverted"; these two did not move with it, so the red landed on the INTEGRATOR rather
+           than on the workstream. A census only the integrator runs is the one a workstream will
+           miss, and `tests/Feature/Tenancy` is not in the per-slice set any lane runs. Found by a
+           sibling lane running the suite for its own reasons, not by the change that caused it. */
         $this->assertSame(
             [
-                'projection' => 112,
+                'projection' => 78,
                 /* 20 WAS PROPOSED AND IS WITHDRAWN with the duplicate desk: see the note
                    above. `projection`, `conjunctive filter` and `can widen` never moved, at 112,
                    84 and 2. */

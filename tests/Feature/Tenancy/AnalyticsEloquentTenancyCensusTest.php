@@ -214,8 +214,19 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
         /* `HomeController.php|Wishlist::with|none` stood here, dispositioned as "REGISTERED SEPARATELY BY THE COORDINATOR AND NOT FIXED HERE: wishlist() reads EVERY wishlist row on the platform anonymously". It is gone because `3276bcfef` (GAP-286) REMOVED that read rather than scoping it, so the disposition had become a reason outliving the thing it was written for -- which this test's own message calls "how a security assertion becomes decoration". The site was read, not the number adjusted: all that survives at HomeController.php:2362 is a comment recording what was removed, and the census strips comments, which is why the measurement no longer sees it. */
         'app/Http/Controllers/ReportController.php|Category::find|ownership_checked' => [11,
             'merchant: id set narrowed to the current store by reportSelectionWithinCurrentStore(); operator: admitted unnarrowed by its own limb, same privilege level; GATE ATTRIBUTION IS PER-METHOD AND NOT PER-ARM -- a declared mutation in mutate-gap167.py shows that deleting one of the four gate calls in this one method moves no number'],
-        'app/Http/Controllers/ReportController.php|Order::selectRaw|none' => [3,
-            'dead builder: overwritten by the next line, which carries reportStoreId()'],
+        /* SHAPE CHANGED 2026-12-01 and the KEY was re-pointed, not the verdict. This read
+           `ReportController.php|Order::selectRaw|none` until `38c994133` replaced the file's
+           MySQL-only constructs with portable Eloquent, so the same three sites now present as
+           `Order::query`. The DISPOSITION was re-verified at each site rather than carried over:
+           `Order::query()` at :128, :159 and :212 is narrowed in place by the very next statement,
+           which carries `->where('store_id', OperatorStoreSelection::reportStoreId())` -- a query
+           builder is mutable, so the predicate applies without reassignment. Count 3 and verdict
+           `none` are unchanged because neither the number of sites nor their scoping moved; only
+           the method name did. The old wording said "overwritten by the next line", which was
+           always loose -- the builder is narrowed, not replaced -- and is corrected here. */
+        'app/Http/Controllers/ReportController.php|Order::query|none' => [3,
+            'store-scoped by the NEXT statement, which narrows this builder in place with '
+            . 'reportStoreId(); verified at all three sites on 2026-12-01'],
         'app/Http/Controllers/ReportController.php|ProductBrand::find|ownership_checked' => [10,
             'Category::find twin: ProductBrand carries NO scope at all, and the same reportSelectionWithinCurrentStore() gate narrows the id set; same operator limb; same per-method attribution limit, and this is the shape the declared mutation measures'],
         'app/Http/Controllers/ReportController.php|ProductVariant::where|none' => [3,
