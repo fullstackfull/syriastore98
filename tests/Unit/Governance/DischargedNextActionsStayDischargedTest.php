@@ -60,6 +60,11 @@ class DischargedNextActionsStayDischargedTest extends TestCase
      * leaving the row claiming a test that is gone.
      */
     private const DISCHARGED = [
+        'P02-XC-01' => [
+            'stale' => 'Re-run the harness, regenerate README.md from baseline.json rather than by hand',
+            'artefact' => 'docs/development/phase-2/tools/render-performance-baseline-readme.cjs',
+            'measured' => '12 screens / 0 skipped; readme gate 4 passed, 10 assertions',
+        ],
         'P04-P1-02' => [
             'stale' => 'Build the two-language cart+checkout harness',
             'artefact' => 'tests/Feature/Commerce/BilingualCartCheckoutHarnessTest.php',
