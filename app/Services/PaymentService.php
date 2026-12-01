@@ -651,7 +651,43 @@ private function processPaymera00000($request, $slug)
                 'notes'       => 'Store Purchase - ' . $store->name,
             ];
 
-            \Log::info('PAYMERA DEBUG - Final Payload:', $payload);
+            /*
+             * THE OUTGOING REQUEST IS STILL RECORDED; THE CREDENTIAL IS NOT.
+             *
+             * This read `\Log::info('PAYMERA DEBUG - Final Payload:', $payload)`, which put the
+             * WHOLE array in the log file — including `terminalId`, the merchant's Paymera terminal
+             * identifier. With the username that is used as the Bearer token on the very next
+             * statement, that is the merchant's gateway credential, at rest, in a file whose
+             * retention nobody has reasoned about.
+             *
+             * MEASURED RATHER THAN ASSUMED, because the two cases carry different obligations:
+             * there is NO cardholder data on this path. The shopper pays on Paymera's own page and
+             * this payload carries only `lang`, `terminalId`, `amount`, two callback URLs and a
+             * note. So this is a merchant credential, not a PAN — narrower than the worst case,
+             * and still not something a log file may hold.
+             *
+             * THE PATTERN IS THIS FILE'S OWN. The Delivery Syria hand-off logs
+             * `'authorization' => 'Bearer token exists'` with a `token_length` and never the
+             * secret; the same shape is used here, so a MISCONFIGURED terminal id (empty, or
+             * truncated by a bad copy-paste) is still diagnosable from the log without the value
+             * being in it.
+             *
+             * THE RECORD IS KEPT rather than deleted: it is the reconciliation trail for an
+             * outgoing payment request, and dropping it would trade one gap for another. Pinned by
+             * `PaymentPathLoggingTest::test_the_paymera_payload_log_carries_no_credential`, in both
+             * directions — a log that carried nothing at all would fail it too.
+             */
+            \Log::info('Paymera outgoing request', [
+                'order_id' => $orderId,
+                'store_id' => $store->id ?? null,
+                'terminal_id_present' => $terminal_id !== null && $terminal_id !== '',
+                'terminal_id_length' => strlen((string) $terminal_id),
+                'lang' => $payload['lang'] ?? null,
+                'amount' => $payload['amount'] ?? null,
+                'callbackURL' => $payload['callbackURL'] ?? null,
+                'triggerURL' => $payload['triggerURL'] ?? null,
+                'notes' => $payload['notes'] ?? null,
+            ]);
 
             // إضافة الهيدر هنا
             $paymeraResponse = \Illuminate\Support\Facades\Http::withHeaders([
@@ -4094,7 +4130,30 @@ private function webhook(
                 ->failUrl(route('store.payment.status', $slug))
                 ->renderView();
         } catch (\Throwable $e) {
-            \Log::debug($e->getMessage());
+            /*
+             * RAISED FROM `debug`, AND THE CONTROL FLOW IS UNTOUCHED.
+             *
+             * This read `\Log::debug($e->getMessage())`. `debug` is BELOW the observability
+             * inventory's floor — `SecurityLogInventoryTest::LEVELS` is literally
+             * `['critical', 'warning']` — so a PayHere checkout that failed on this server left no
+             * record any census reads or any operator looks at, while the payer was redirected
+             * back with the gateway's own message. A payment that fails invisibly is the worst
+             * shape on this path.
+             *
+             * `warning` AND NOT `critical`: nothing was captured and no order was written, so this
+             * is a failed attempt rather than money in an unknown state. The exception is still
+             * SWALLOWED and the redirect is byte-identical — raising a log level is not a licence
+             * to change what a payer sees, and that would be a payment-path change rather than an
+             * observability one.
+             *
+             * THE MESSAGE IS THE CONTEXT, NOT THE TITLE, so the inventory keys on a stable
+             * sentence rather than on whatever the gateway said this time.
+             */
+            \Log::warning('PayHere checkout could not be started; the payer was returned to the checkout.', [
+                'slug' => $slug ?? null,
+                'error' => $e->getMessage(),
+            ]);
+
             return redirect()->back()->with('error', __($e->getMessage()));
         }
     }
@@ -4616,7 +4675,17 @@ private function webhook(
             return redirect($senangPay->processPayment());
 
         } catch (\Exception $e) {
-            \Log::debug($e->getMessage());
+            /*
+             * RAISED FROM `debug` for the same reason as the PayHere arm above: below the
+             * observability floor, a failed SenangPay checkout was invisible on the server while
+             * the payer was redirected with the gateway's message. `warning`, because nothing was
+             * captured; the swallow and the redirect are unchanged.
+             */
+            \Log::warning('SenangPay checkout could not be started; the payer was returned to the checkout.', [
+                'slug' => $slug ?? null,
+                'error' => $e->getMessage(),
+            ]);
+
             return redirect()->back()->with('error', $e->getMessage());
         }
     }

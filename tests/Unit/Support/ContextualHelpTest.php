@@ -91,6 +91,99 @@ class ContextualHelpTest extends TestCase
         );
     }
 
+    /**
+     * THE OTHER DIRECTION: EVERY PUBLISHED ARTICLE IS REACHABLE FROM A MERCHANT SCREEN.
+     *
+     * `every_declared_article_resolves_in_both_languages` above asks "does every mapped id exist".
+     * This asks the converse, and the converse is where the gap was: an article that exists, is
+     * published, is written in both languages, and that NO screen in the panel points at. The
+     * merchant can reach it only by opening the documentation centre and browsing — which is the
+     * same defect `ADM-001` names as *"a built screen nobody can find is not delivered"*, one level
+     * down, applied to content rather than to a screen.
+     *
+     * MEASURED WHEN THIS CASE LANDED (2026-12-01): 17 of the 21 published articles were on a
+     * surface and **FOUR were on none — the entire `troubleshooting` category**. Those four are
+     * the most contextual writing in the corpus: *the shop does not look right* is about the theme
+     * screens, *a colleague cannot reach a screen* is about staff and roles, *an import or export
+     * failed* is about the product importer, and *start here* is the index of the other three. Each
+     * was already written in Arabic and English and reachable from nowhere but the centre.
+     *
+     * THIS DOES NOT ANSWER `SUPPORT-002`'s OPEN COVERAGE QUESTION AND MUST NOT BE READ AS DOING SO.
+     * That question — *how many of the 334 merchant screens must carry contextual help* — is the
+     * OWNER'S, it is recorded as such in the requirement row, and nothing here adds a surface, a
+     * route segment or a screen. The map's SURFACES and `routeSegments()` are unchanged in count:
+     * four already-written articles were added to three surfaces that already existed.
+     *
+     * KEYED ON THE SAFE SET, WHICH IS CLAUDE.md's RULE RATHER THAN A STYLE. The census enumerates
+     * what IS reachable and treats everything else as a finding, so an article nobody thought of
+     * joins it by itself. A list of "articles that ought to be mapped" would be satisfied forever
+     * by whatever was true the day it was written — which is how four of them came to be
+     * unreachable in the first place.
+     *
+     * THE EXCEPTION SET IS EMPTY AND DECLARED, so a future centre-only article is a decision
+     * somebody writes down rather than a silent omission. `_category.md` files are not articles and
+     * never appear in `published()['articles']`.
+     */
+    #[Test]
+    public function every_published_article_is_reachable_from_at_least_one_surface(): void
+    {
+        /* Articles deliberately reachable only from the documentation centre, each with the reason
+           it is not on a panel surface. EMPTY, and an addition here is a decision. */
+        $centreOnly = [];
+
+        $mapped = [];
+
+        foreach (ContextualHelp::SURFACES as $ids) {
+            foreach ($ids as $id) {
+                $mapped[$id] = true;
+            }
+        }
+
+        $published = DocumentationLibrary::published();
+
+        /* PREMISE: the corpus really loaded. Without it "nothing is unreachable" is vacuously
+           true on an empty index -- the first failure mode CLAUDE.md names. */
+        $this->assertGreaterThan(
+            15,
+            count($published['en']['articles'] ?? []),
+            'the English documentation index is almost empty, so this census is vacuous.'
+        );
+
+        $unreachable = [];
+
+        foreach (array_keys($published['en']['articles'] ?? []) as $id) {
+            if (isset($mapped[$id]) || in_array($id, $centreOnly, true)) {
+                continue;
+            }
+
+            $unreachable[] = $id;
+        }
+
+        sort($unreachable);
+
+        $this->assertSame(
+            [],
+            $unreachable,
+            "These documentation articles are published in both languages and NO merchant screen
+"
+            . "points at them, so a merchant meets them only by browsing the centre:
+  "
+            . implode("
+  ", $unreachable)
+            . "
+
+Either add the id to the surface whose screens it is about in
+"
+            . "ContextualHelp::SURFACES, or add it to this case's \$centreOnly list WITH THE REASON
+"
+            . "it belongs only in the centre. This is not SUPPORT-002's coverage question -- that
+"
+            . "asks how many SCREENS must carry help and is the owner's; this asks only that
+"
+            . "writing which already exists is reachable from where it applies."
+        );
+    }
+
     #[Test]
     public function every_surface_declares_at_least_one_article(): void
     {

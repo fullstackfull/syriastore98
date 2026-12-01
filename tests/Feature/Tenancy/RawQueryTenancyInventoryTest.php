@@ -836,7 +836,28 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            is more than any one of them says alone. MEASURED ON THE MERGED TREE and not added up
            from the branches, as every earlier note on this number warns: this one moved on a merge
            too, and the dev branch's own figure could not have predicted it. */
-        $this->assertSame(['app' => 286, 'packages' => 45], $perDir,
+        /* 286 -> 280 on 2026-12-01: SIX raw entry points REMOVED from `app/Models/Utility.php`,
+           and NOT by this workstream. `e0133187d` ("A clean database could not be seeded on the
+           documented dev path") replaced all six
+           `DB::statement('SET FOREIGN_KEY_CHECKS=0/1;')` calls in `Utility::country_insert()`,
+           `state_insert()` and `city_insert()` with `\Schema::disableForeignKeyConstraints()` /
+           `::enableForeignKeyConstraints()`, because SQLite -- which CLAUDE.md names as the dev and
+           test database -- rejects that statement as a syntax error and `migrate:fresh --seed`
+           aborted on it. Laravel 11's `MySqlGrammar` emits the same string verbatim, so MySQL
+           receives byte-identical SQL.
+           MEASURED, not inferred: `Utility.php` read 7 entry points at `e0133187d^` and reads
+           1 now (`:953`, `Utility::cookies()`), and that is the whole delta -- `packages` is
+           untouched. This is "A REMOVED one probably means a raw query became Eloquent, which is
+           an improvement worth recording here", with the amendment that it became SCHEMA rather
+           than Eloquent: a DDL call touches no model and no row, so it is not a scope bypass in
+           this inventory's sense at all.
+           THE RATCHET WAS LEFT RED BY THAT COMMIT and found by a workstream running it because it
+           had edited `routes/web.php`. `ResidualTenancyExposureTest` carried the same six sites as
+           exact `path:line` rows and was red for the same reason; both are discharged together.
+           CLAUDE.md §6b warns that an edit ABOVE a line-keyed inventory breaks it -- the sharper
+           half is that a REMOVAL breaks it too, and a removal reads as a tidy-up rather than as a
+           census edit. */
+        $this->assertSame(['app' => 280, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -999,7 +1020,11 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
                 /* 328 -> 330 [2026-11-30, `J30`]: the two `audit_logs` reads counted above. */
         /* 330 -> 331 [2026-12-01, `J39`-b]: the one `store_order_financials` read counted above,
            first-party and `store_id`-predicated from the order's own row. */
-        $this->assertSame(331, array_sum($perDir));
+        /* 331 -> 325 [2026-12-01]: the SIX `SET FOREIGN_KEY_CHECKS` statements removed from
+           `app/Models/Utility.php` by `e0133187d`, counted in the per-directory note above. This
+           is the same delta read through the other total, which is why both move together; a
+           disagreement between them would mean the enumeration itself had changed. */
+        $this->assertSame(325, array_sum($perDir));
     }
 
     /**

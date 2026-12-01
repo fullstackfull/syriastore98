@@ -460,7 +460,7 @@ class ResidualTenancyExposureTest extends TestCase
      * instead -- same strictness (a third raw query in that class still fails the count), no
      * sensitivity to prose above them.
      */
-    public function test_the_raw_query_entry_points_in_the_owned_models_are_exactly_these_twelve(): void
+    public function test_the_raw_query_entry_points_in_the_owned_models_are_exactly_these_twelve(): void   // the name is an identity; it is SIX since e0133187d -- see the 2026-12-01 note below
     {
         $sites = array_values(array_filter(
             $this->rawSqlSites(self::RAW_ENTRY_POINT_PATTERN),
@@ -572,12 +572,34 @@ class ResidualTenancyExposureTest extends TestCase
             // All six are byte-identical, the shift is uniform, and no raw-query site was added or
             // removed. `EloquentScopeBypassInventoryTest` records the same shift for the three
             // truncate sites interleaved with these.
-            'app/Models/Utility.php:3512',
-            'app/Models/Utility.php:3514',
-            'app/Models/Utility.php:3537',
-            'app/Models/Utility.php:3539',
-            'app/Models/Utility.php:3553',
-            'app/Models/Utility.php:3555',
+            // [2026-12-01] ALL SIX REMOVED, AND THIS IS THE "a REMOVED one means a finding above
+            // was addressed" CASE THE FAILURE MESSAGE BELOW DESCRIBES -- so the note goes with
+            // them rather than the rows being deleted silently.
+            //
+            // `e0133187d` ("A clean database could not be seeded on the documented dev path")
+            // replaced all six `DB::statement('SET FOREIGN_KEY_CHECKS=0/1;')` calls in
+            // `Utility::country_insert()`, `state_insert()` and `city_insert()` with
+            // `\Schema::disableForeignKeyConstraints()` / `::enableForeignKeyConstraints()`,
+            // because SQLite -- which CLAUDE.md names as the dev and test database -- rejects that
+            // statement as a syntax error and `migrate:fresh --seed` aborted on it. Laravel 11's
+            // `MySqlGrammar` emits the same string verbatim, so MySQL receives byte-identical SQL;
+            // the change is equivalent on the engine and removes the raw ENTRY POINT, which is
+            // what this inventory counts.
+            //
+            // THE FINDING THEY RECORDED IS DISCHARGED RATHER THAN MERELY MOVED. The note above
+            // said these six were "platform-global data with no store_id at all, so tenancy does
+            // not apply -- listed so this inventory is exhaustive rather than curated". There is
+            // now no raw query at those positions to list: `app/Models/Utility.php` holds exactly
+            // ONE site matching `RAW_ENTRY_POINT_PATTERN` (`:953`, `Utility::cookies()`), measured
+            // by grep against the booted tree, and `Schema::` calls are not scope bypasses in this
+            // inventory's sense -- they issue DDL and touch no model and no row.
+            //
+            // FOUND BY A DIFFERENT LANE'S FOCUSED RUN, which is worth recording: `e0133187d` did
+            // not update this inventory, so the dev branch carried a RED required-gate ratchet
+            // from that commit. CLAUDE.md §6b exists for exactly this -- four inventories are
+            // keyed on `file:line` and an edit above one breaks them -- and the lesson here is the
+            // sharper half of it: a REMOVAL breaks them too, and a removal looks like a tidy-up
+            // rather than like a census edit.
 
         ], $sites, 'The raw-query inventory in the owned models changed. A NEW site here is '
             . 'invisible to every global scope and needs an explicit predicate written at the '

@@ -991,7 +991,30 @@ Route::get(
     /** Faqs Routes */
     Route::resource('faqs', FaqController::class);
     // Store Setting
-    Route::resource('stores', StoreController::class);
+    /*
+     * `ADM-002` — THE EARLIER OF TWO IDENTICAL `Route::resource('stores', …)` DECLARATIONS IS GONE.
+     *
+     * `ADM-002`'s *Next action* in the traceability matrix asked for exactly this: *"Remove one of
+     * the two `Route::resource('stores', …)` declarations, or record why both stand."* There were
+     * two, 26 lines apart, inside this same group, byte-identical — the shape CLAUDE.md §1 warns
+     * about, where *later route declarations REPLACE earlier ones for the same method+URI, silently
+     * dropping the earlier middleware.* One `Route::resource` generates seven routes, so this was
+     * the widest version of that defect in the file.
+     *
+     * NOTHING WAS LOST TODAY AND THAT WAS ALREADY MEASURED, which is why this is a cleanup and not
+     * a fix: `NoAccidentalDuplicateRouteDeclarationsTest` carried it as a declared EXACT
+     * re-declaration — same action, same name, same middleware — and found no `stores` duplicate in
+     * the BUILT table, because `RouteCollection::add()` had already collapsed the seven pairs.
+     *
+     * THE LATER DECLARATION IS THE ONE KEPT, DELIBERATELY. It is the one that was WINNING the slot,
+     * so keeping it leaves the built table's registration order for every `stores.*` route exactly
+     * as it was. Removing the later one and keeping this earlier one would have installed a
+     * different — if identical — route object at a different position, which is a change nobody
+     * needs to reason about. MEASURED rather than argued: the whole built table was dumped before
+     * and after (1,495 routes; method, uri, name, action and gathered middleware, sorted) and the
+     * two dumps are IDENTICAL. `stores/user/create` is three segments, so `stores/{store}` never
+     * matched it and its position relative to the surviving resource is immaterial.
+     */
     Route::get('stores/user/create', [StoreController::class, 'userCreate'])->name('store.user.create');
     Route::get('store/customdomain', [StoreController::class, 'customDomain'])->name('store.customdomain');
     Route::get('store/subdomain', [StoreController::class, 'subDomain'])->name('store.subdomain');
