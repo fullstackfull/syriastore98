@@ -127,6 +127,18 @@ branch name does not narrow it.
 > and classify each residual as one of three things — evidence engineering can produce, human acceptance, or an
 > environment this container cannot provide — rather than labelling it "escalated".
 >
+> #### HOW TO READ A ROW, IN ORDER — THE FIELDS ARE NOT EQUALLY MAINTAINED
+>
+> **`Responsible` and `Next action` are maintained by different passes, and only one of them gets revised.** Measured
+> across eleven instances on 2026-12-01: the `Next action` is the **more** maintained field, because it is what the
+> lane doing the work revises, while **`Responsible` is written once at triage and then read by coordinators
+> forever.** In every instance the body and the `Next action` agreed and the `Responsible` was the outlier.
+>
+> So the reading order is: **`Next action` first** as the best available summary, **then the body**, and treat
+> **`Responsible` as a triage artefact rather than an assignment.** Three rows were corrected on 2026-12-01 whose
+> next actions began *"Owner, not engineering"* while their `Responsible` named a later engineering slice — which is
+> how a coordinator ends up assigning work that belongs to the owner.
+>
 > #### THE RULE THAT HAS CAUGHT THE MOST PEOPLE THIS WEEK
 >
 > **Never build a brief from a row's `Gap` or `Next action` bullets.** A reconciliation pass rewrites a row's

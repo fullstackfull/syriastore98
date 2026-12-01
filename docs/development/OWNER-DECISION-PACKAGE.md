@@ -2547,6 +2547,8 @@ through four selectors plus text length; **nothing asserts that correspondence**
 count something orthogonal would leave the signature still while the new population moved. The lane named
 that as the weakest joint in its own fix rather than leaving it to be found.
 
+**AND WHAT THIS DECISION BUYS IS NARROWER THAN IT WAS WHEN THE QUESTION WAS WRITTEN — stated because a lane pointed it out against its own work.** A roster ratchet landed on 2026-12-01 that moves *"is every verification harness registered"* into the **blocking Unit suite**, which needs no MySQL and no browser. So if you decline a browser or MySQL service in CI, the **completeness** half is still guarded; what stays unguarded is only whether the harnesses **pass**. That is a materially smaller gap than the question implied, and it should be weighed against the +20%: you are buying "somebody ran them and they were green", not "they exist and are wired".
+
 **Status: OPEN — and now genuinely yours.** The hold is lifted: both defects found while scoping it are closed
 and proved by refusal rather than by agreement. Nothing is blocked while you decide — the harness runs on
 demand and its evidence is committed per run; what a CI job would add is the assurance that **somebody ran
