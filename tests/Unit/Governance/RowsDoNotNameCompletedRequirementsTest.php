@@ -149,6 +149,23 @@ class RowsDoNotNameCompletedRequirementsTest extends TestCase
         ],
 
         /*
+         * THIS ONE CAUGHT THE INTEGRATOR, THE SAME DAY THE CENSUS LANDED, AND IS WORTH KEEPING AS
+         * THE WORKED EXAMPLE OF DIRECTION 2.
+         *
+         * `SAAS-002`'s body carried a stale claim in its worst form -- a stale reading recorded as
+         * FRESHLY VERIFIED: *"I read the config file in this pass and confirm the value ships
+         * unset"*, against a `config/saas.php` that ships `env('SAAS_GRACE_PERIOD_DAYS', 14)`.
+         * Correcting it meant writing that `J27` is DECIDED and `SAAS-004` closed against it -- so
+         * the correction itself named a VERIFIED COMPLETE row, and this census reddened on the
+         * integrator's own edit within minutes of being merged.
+         *
+         * That is the census working as designed, not an inconvenience: a row recording a closure
+         * necessarily names the closed row, which is why the safe set is read-and-declare rather
+         * than a wording rule. Declared on a reading of the sentence, as every entry here is.
+         */
+        'SAAS-002' => ['SAAS-004' => 'records it as closed — "`J27` is DECIDED … with `SAAS-004` closed against it"'],
+
+        /*
          * THE TWO THIS CENSUS WAS COMMITTED RED ON, NOW CORRECTED AT SOURCE RATHER THAN DECLARED
          * AROUND. Both mentions were live claims when the census found them and both are now
          * records of a closure, which is the only reason they belong here.
