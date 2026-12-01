@@ -163,6 +163,21 @@ class RowsDoNotNameCompletedRequirementsTest extends TestCase
         'P05-19' => ['P06-08' => 'cites it for why acceptance is still owed — "`P06-08`\'s rule holds, so a measurement is not an acceptance"'],
         'P05-17' => ['P06-08' => 'cites it for why the measurement does not close the row — "a measurement is not an acceptance (`P06-08`)"'],
 
+        /*
+         * A COMPLETED ROW CITED AS THE PRECEDENT FOR A PROMOTION'S SHAPE, arriving 2026-12-01 when
+         * `P03-M7-01`'s fourth closeout artefact landed. `P03-B-02` is `VERIFIED COMPLETE` with an
+         * explicit caveat that human visual acceptance is a SEPARATE STATE and has not happened;
+         * `P03-M7-01` is now promoted in exactly that shape and names `P03-B-02` as where the shape
+         * comes from.
+         *
+         * Read the sentence before touching this: it is not a residual routed to `P03-B-02` and it
+         * owes nothing from that row. It is the opposite of this census's defect — a citation that
+         * makes the caveat on a promotion auditable instead of leaving the reader to wonder why a
+         * row is complete while the phase is not accepted. If `P03-B-02`'s own caveat is ever
+         * discharged, this citation is what has to be re-argued, not deleted.
+         */
+        'P03-M7-01' => ['P03-B-02' => 'cites it as the PRECEDENT for promoting on engineering plus evidence while human visual acceptance stays a separate, open state — "Same shape as `P03-B-02`"'],
+
         'CTRL-001' => ['P06-08' => 'cites it as the rule BARRING this row\'s promotion — "`P06-08` bars a VERIFIED COMPLETE here on the ordered reading alone, so this row stays where it is"'],
         'CTRL-002' => ['P06-08' => 'cites it as the rule barring promotion — "`P06-08` bars a VERIFIED COMPLETE here on the register\'s ordered reading alone"'],
 
