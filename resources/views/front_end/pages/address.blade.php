@@ -48,7 +48,11 @@
                                 @if($address->default_address)
                                 <span class="inline-block bg-primary text-white text-xs px-2 py-1 rounded-md absolute right-4 rtl:left-4 rtl:right-auto top-4">{{ $themeSettings['address_label'] ??  __('Default') }}</span>
                                 @endif
-                                <h3 class="font-medium text-lg mb-2">{{ $address->address_type }}</h3>
+                                {{-- P4-F097. This printed `$address->address_type`, an attribute the
+                                     model does not have, so EVERY stored address rendered with a
+                                     blank heading. `type_label` is the model's one map over the
+                                     `type` column, whose own schema comment defines 0/1/2. --}}
+                                <h3 class="font-medium text-lg mb-2">{{ $address->type_label }}</h3>
                                 <p class="text-gray-700 mb-3">
                                     {{ $address->full_name }}<br>
                                     {{ $address->address }}<br>
@@ -118,7 +122,7 @@
                             var newAddressHtml = `
                                 <div class="bg-white border rounded-lg md:p-5 p-4 relative" data-id="${response.address_id}">
                                     ${formData.get('default_address') === 'on' ? '<span class="inline-block bg-primary text-white text-xs px-2 py-1 rounded-md absolute right-4 top-4">{{ __("Default") }}</span>' : ''}
-                                    <h3 class="font-medium text-lg mb-2">${formData.get('address_type')}</h3>
+                                    <h3 class="font-medium text-lg mb-2">${$('#address_type option:selected').text()}</h3>
                                     <p class="text-gray-700 mb-3">
                                         ${formData.get('full_name')}<br>
                                         ${formData.get('address')}<br>
@@ -155,7 +159,7 @@
                             var addressItem = $(`.bg-white.border.rounded-lg[data-id="${formData.get('id')}"]`);
                             var newHtml = `
                                 ${formData.get('default_address') === 'on' ? '<span class="inline-block bg-primary text-white text-xs px-2 py-1 rounded-md absolute right-4 top-4">{{ __("Default") }}</span>' : ''}
-                                <h3 class="font-medium text-lg mb-2">${formData.get('address_type')}</h3>
+                                <h3 class="font-medium text-lg mb-2">${$('#address_type option:selected').text()}</h3>
                                 <p class="text-gray-700 mb-3">
                                     ${formData.get('full_name')}<br>
                                     ${formData.get('address')}<br>

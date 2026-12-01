@@ -245,27 +245,70 @@ class AccountProfileController extends Controller
             return redirect()->back()->with('error', $messages->first());
         }
 
-        if (!empty($request->type) && ($request->type != 'admin' || $request->type != 'superadmin')) {
-            #Match The Old Password
-            if (!Hash::check($request->old_password, auth('customers')->user()->password)) {
-                return redirect()->back()->with('error', __("Old Password Does not match!"));
-            }
+        /*
+         * P4-F102 -- THE BRANCH THAT CHOSE ITS PRINCIPAL FROM A REQUEST KEY IS GONE.
+         * =========================================================================================
+         *
+         * What stood here was:
+         *
+         *     if (!empty($request->type) && ($request->type != 'admin' || $request->type != 'superadmin')) {
+         *         ... auth('customers') ... Customer::whereId(...)->update(...)
+         *     } else {
+         *         ... auth() ...          User::whereId(...)->update(...)
+         *     }
+         *
+         * THREE DEFECTS IN FOUR LINES, and they interact, so the obvious repair was the wrong one.
+         *
+         *   1. THE CONDITION WAS A TAUTOLOGY. `$x != 'admin' || $x != 'superadmin'` is true for
+         *      every value -- no string is both -- so the whole test collapsed to
+         *      `!empty($request->type)`.
+         *
+         *   2. THE `else` ARM WAS THE REACHABLE HARM, and it was reached by sending NOTHING. This
+         *      route is routed inside the storefront's `EnsureCustomerAuthenticated` group and has
+         *      no first-party caller, so a direct post omits `type` -- landing in the arm that reads
+         *      `auth()->user()`, the DEFAULT guard, which is `web`. For a plain shopper that is
+         *      null, so the handler read `->password` off null and answered 500. For a visitor who
+         *      also holds a panel login -- registration is open and the two guards are separate
+         *      sessions, so one browser holds both -- it was the MERCHANT, and this storefront
+         *      endpoint rewrote `users.password` while answering "Password update succefully."
+         *      MEASURED, not reasoned: `CustomerPasswordChangeHandlerTest` drives it.
+         *
+         *   3. SO FIXING THE `||` TO `&&` WOULD HAVE MADE IT WORSE -- `type=admin` is caller-supplied
+         *      and would then have reached the `users` write. The branch was not wrong in its
+         *      condition; the branch should not have existed.
+         *
+         * The principal now comes from `shopper($store)`, the same P1-SEC-12 predicate the rest of
+         * this controller uses, so a shopper whose row belongs to another store is also refused --
+         * one session cookie is domain-wide here, and the old customer arm never asked. The route
+         * is kept rather than deleted: a working password change is a better answer than a 500.
+         *
+         * The write stays an Eloquent `update()` so the `Cachable` model's cache flushes; a
+         * `DB::table()` write would leave later Eloquent reads serving the pre-write row.
+         *
+         * AND `$store` REALLY IS THIS ROUTE'S STORE, which does not look true on a read and is
+         * therefore measured rather than assumed. The route parameter is `storeSlug` while this
+         * method's second argument is `$slug`, so the names do not match and `getStore('')` would
+         * resolve nothing -- but Laravel fills a non-matching controller argument POSITIONALLY from
+         * the route's parameter values, so `$slug` arrives as the slug. The cross-store case in
+         * `CustomerPasswordChangeHandlerTest` is what proves it: a store-A shopper posting to store
+         * B's slug is refused AND a shopper posting to their own store's slug succeeds, which
+         * cannot both hold if `$store` were null or wrong.
+         */
+        $customer = $this->shopper($store);
 
-            #Update the new Password
-            Customer::whereId(auth('customers')->user()->id)->update([
-                'password' => Hash::make($request->new_password)
-            ]);
-        } else {
-            #Match The Old Password
-            if (!Hash::check($request->old_password, auth()->user()->password)) {
-                return redirect()->back()->with('error', __("Old Password Does not match!"));
-            }
-
-            #Update the new Password
-            User::whereId(auth()->user()->id)->update([
-                'password' => Hash::make($request->new_password)
-            ]);
+        if (! $customer instanceof Customer) {
+            return redirect()->back()->with('error', __('Please login to continue.'));
         }
+
+        #Match The Old Password
+        if (!Hash::check($request->old_password, $customer->password)) {
+            return redirect()->back()->with('error', __("Old Password Does not match!"));
+        }
+
+        #Update the new Password
+        Customer::whereId($customer->id)->update([
+            'password' => Hash::make($request->new_password)
+        ]);
 
 
         return redirect()->back()->with('success', __('Password update succefully.'));
@@ -426,6 +469,45 @@ public function city_list(Request $request, $slug)
             $data['customer_id'] = $customer->id;   // the owner and the store are assigned AFTER the post is read: nothing posted can name them
             $data['store_id'] = $store->id;
             $data['default_address'] = $request->has('default_address') ? 1 : 0;
+
+            /*
+             * P4-F097 / P4-F098 -- THE TWO FIELDS THE FORM ASKS FOR AND THIS HANDLER THREW AWAY.
+             * =====================================================================================
+             *
+             * `resources/views/front_end/pages/address-form.blade.php` posts `address_type` (the
+             * label, and `'required'` in the validator above) and `instructions` (the shopper's
+             * delivery guidance). The columns are `type` and `delivery_instructions`, and
+             * `DeliveryAddress::$fillable` lists the COLUMNS -- so mass-assigning `$request->all()`
+             * dropped both in silence, on every create and every update. The label was required and
+             * discarded; the instructions were shipping guidance that never reached the merchant.
+             *
+             * AN EXPLICIT MAP, NOT A WIDER `$fillable`. Adding the posted spellings to `$fillable`
+             * would make the request key authoritative over the column name, and a second spelling
+             * of a column is how this bug exists at all. The merchant API already does it this way
+             * (`Api\DashboardController::addCustomer()` writes
+             * `'type' => $validated['address_type']`), so this is the established direction.
+             *
+             * GUARDED ON `has()` so a caller that sends neither key -- the branch above skips
+             * validation for one -- does not have a stored label or stored instructions wiped by an
+             * update that was never about them.
+             *
+             * THE FORM'S NAME WINS over a request that also carries the column spelling. Whichever
+             * way round it resolved it had to be ONE way: the form's name is the input the product
+             * actually has, and leaving both live would make the authoritative name depend on the
+             * caller. Nothing posted can still name the owner or the store -- those two are
+             * assigned above, after the post is read (P1-SEC-12).
+             *
+             * Pinned in both directions by `tests/Feature/Commerce/StorefrontAddressLabelTest`,
+             * which also asserts the two VIEW reads, because a write-only fix leaves the card
+             * heading blank and every address re-opening as "Home".
+             */
+            if ($request->has('address_type')) {
+                $data['type'] = (int) $request->input('address_type');
+            }
+
+            if ($request->has('instructions')) {
+                $data['delivery_instructions'] = $request->input('instructions');
+            }
 
             // If setting as default, update all other addresses to not default
             if ($data['default_address'] == 1) {

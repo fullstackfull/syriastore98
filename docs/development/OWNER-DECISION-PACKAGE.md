@@ -2376,3 +2376,84 @@ option would pre-empt the decision.
 The check itself must compare the `response_keys_read` **block alone** — not the whole file, whose
 `_generated_at` and `_source_commit` change on every regeneration, which would be red every run and
 ignored within a week.
+
+### J67 — `P01-D2`: a successful partial payment would land permanently in the merchant's review queue
+
+**Raised by the independent financial review that REFUSED the `P01-D2` branch. Nothing is integrated and
+nothing is built; this is the one of its three blocking findings that is a decision rather than a defect.**
+
+The durable gateway-return claim is taken **above** the partial-payment settlement branch in every handler
+that has one. That branch settles a balance on an **existing** order and writes no new `Order`, so the
+capture is never bound to one. Measured both ways with a real module fixture:
+
+| | result |
+|---|---|
+| with the change | success, partial row `On Hold`, orders 0 → 0, **1 unreconciled row**, `capture_state = unknown` |
+| without it | identical success, **0 rows, queue 0** |
+
+So **every partial payment taken through a guarded gateway return would add a permanent *"Payments
+collected with no order recorded against them — Needs follow-up"* row that the merchant cannot clear**,
+because the service has no settle method, by decision D-29.4.
+
+**It may be the right behaviour.** An unverified partial settlement is exactly the exposure `P01-ORD-02 §5`
+records, and a merchant seeing it in a review queue is arguably better than not seeing it. That is precisely
+why engineering must not choose: D-29.4 says a new exceptional financial authorisation needs its own
+decision, and this would create a standing one.
+
+**What is needed — one of two:**
+- **skip the durable claim** when the stored state is a pending partial payment (read from server state,
+  never from the request), so the queue keeps meaning *"money with no order"*; or
+- **accept the rows** and say so on the screen, which means the queue's wording and the merchant's
+  expectation both change.
+
+**The suite cannot see this either way** — reaching it needs an `add_on_managers` row, the module's own
+migrations and a real partial-payment record, which is why it took a reviewer building that fixture to find
+it. Whichever you choose, it gets a test with that fixture or a `tests/Support/Security/bin/` script, so the
+answer does not decay.
+
+### J68 — `StorePolicy::administerIdentity` locks the platform operator out of the door it exists for
+
+**THIS IS CURRENTLY TWO RED TESTS IN THE BLOCKING FEATURE GATE, AND I AM NOT DECLARING THEM AS ACCEPTED
+OUTCOMES WHILE THEY WAIT.** They are two sides of one defect with a known introducing commit, which is the
+opposite of a case for declaring. The gate stays red until this is answered.
+
+**The defect.** `8d273d9f5`, implementing **your decision `P2.5-K-04`**, replaced an operator-identity guard
+with `StorePolicy::administerIdentity()`, which asks `isAbleTo('Edit User')` **first** and
+`type == 'super admin'` second. `isAbleTo()` alone **refuses the platform operator** — that is `CLAUDE.md`
+§1's ordering rule, and the reason it exists.
+
+**It is worse than a test failure.** The operator's role receives `Edit User` only from
+`Utility::addNewData()` on login, and only if a role literally named `super admin` exists — a condition that
+method's own null guard records as false on some databases. **On any database without that role row,
+`edit()` and `update()` are refused for everyone, permanently, and the door is dead.** `PUT /stores/{id}`
+is a `Route::resource` whose whole gate is this policy, and the method's own docblock calls email rewriting
+an account-takeover primitive.
+
+**The obvious middle fix was measured and is wrong, which is the useful part.** Making the permission
+conditional on its row existing fixes one test and leaves the other red, because a second test file grants
+`Edit User` to the **merchant** through a `firstOrCreate` — so the row exists there and the operator is
+refused again. **A gate whose answer depends on whether an unrelated principal happens to hold a permission
+is not a gate.** It was measured, then reverted; the policy is byte-identical.
+
+**Two options, both of which change what a principal may do, which is why they are yours:**
+
+| | what it does | what it costs |
+|---|---|---|
+| **(a)** operator-identity only, restoring the prior rule | admits operators who lack `Edit User`; refuses every non-operator exactly as today | drops a conjunct **your decision asked for** — its diagnosis was *"identity change with no permission, no policy and no audit basis"* |
+| **(b)** grant the operator `Edit User` in both fixtures | changes **no** production behaviour | parks the deployment hazard, and makes the operator case assert the weaker claim *"an operator **with** `Edit User` can administer a store"* |
+
+**Engineering's reading is (a)**, and the argument is worth your attention because it says the conjunct cannot
+do what it was added for: on an **operator-only** door, `type == 'super admin'` is the second conjunct, so no
+non-operator can pass either way — which makes the permission **dead code in the admitting direction and a
+lockout in the refusing one.** Your decision asked for a permission *and a policy*; under (a) the policy and
+the audit basis both remain.
+
+**A third option was considered and rejected** rather than offered: operator-first *then* permission, which is
+`CLAUDE.md`'s literal template. On a **cross-tenant identity** door that would admit merchant staff, which is
+worse than either option above.
+
+**What constrains any fix** (passing cases that must stay passing): permissionless staff cannot rewrite a
+store; an operator spelling that MySQL would accept is still refused here, so the policy's exact `==` is
+deliberate; and the operator can still open the edit form. Note also that `update()` has **three** returns of
+`Permission denied.` — the gate, a missing store and a missing user — so neither a status code nor the flash
+string identifies which branch answered.

@@ -208,9 +208,20 @@ class StatHintIsVisibleTest extends TestCase
      * `<span class="ss-stat__value" >` for every tile WITHOUT a hint, which is most of them. That
      * is invisible in a browser and fatal to an exact-markup assertion:
      * `Feature\DesignSystem\SaleByReportHonestyTest::test_the_sales_report_separates_counts_from_money`
-     * asserts the literal `ss-stat__value"> 7 </span>` to prove the order COUNT renders as a bare
+     * asserted the literal `ss-stat__value"> 7 </span>` to prove the order COUNT renders as a bare
      * number rather than as money, and the space broke it. The behaviour was never wrong; the
      * markup was, and the full Feature gate caught it before the push.
+     *
+     * THAT LITERAL IS GONE AS OF 2026-12-01, AND THIS PARAGRAPH IS CORRECTED RATHER THAN DELETED,
+     * because the second break is the more instructive one. `P5-11`'s own `aria-describedby` --
+     * added by this very component and asserted two cases below -- sits BETWEEN the class attribute
+     * and the bracket on any tile with a hint, and every tile on that report has one. So the
+     * literal could never match again and the failure read as a product regression for a day on the
+     * integration branch. It is now
+     * `assertMatchesRegularExpression('/class="ss-stat__value"[^>]*>\s*7\s*<\/span>/', ...)` --
+     * the PROPERTY the pin was written for, indifferent to which attributes the component grows.
+     * THIS CASE IS STILL WORTH KEEPING: the stray space is a real markup defect in its own right
+     * and one character of Blade away, whatever asserts the sales report.
      *
      * Pinned here because the fix is one character of whitespace in a Blade directive, which is
      * exactly the kind of thing a later edit reintroduces without noticing.

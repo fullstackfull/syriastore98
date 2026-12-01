@@ -156,3 +156,112 @@ looked at these screens; **(c)** `GAP-358`, the deliberately pinned `StoreContro
 stub; and the owner-facing presentation of both screens. The second half of the row's next action,
 removing one of the two `Route::resource('stores', …)` declarations, was done separately and is
 recorded above the survivor in `routes/web.php`.
+
+---
+
+## Addendum, same day: the drift is now impossible to repeat silently
+
+The second finding above — *five surfaces met the list's own derivation rule and were not on it, the
+second time* — was recorded as **not fixable in PHPUnit**: *"it is a `.cjs` needing a browser and a
+dev server, so it cannot be a PHPUnit ratchet without inverting the dependency."*
+
+**That was wrong, and it conflated running the harness with reading its list.** The guard needs
+neither a browser nor a server: it needs the route table, which `TestCase` boots, and the list's
+text, which is a file. `tests/Feature/Ui/OperatorContrastSurfaceCensusTest.php` is that guard.
+
+### Measured before building, because "statically parseable" is a claim about the file
+
+Between `const TIER_A = [` and `const surfaceFilter` there is **no spread of a variable, no
+`concat`, no `map` over anything but the three literals, no template literal and no `require`** —
+every entry is a literal array whose first element is a single-quoted string. Cross-checked by
+*executing* the slice in node and comparing the count: the regex parse and node's own `ALL` both
+read **37**, and that figure is a premise, so a future rewrite into computed form reddens instead
+of quietly emptying the census.
+
+### The rule it encodes is the harness's, not the sidebar census's
+
+`OperatorPlatformNavigationTest` takes `platform/<one segment>` with no parameter, because a
+parameterised sub-page has no address to put in a menu. A contrast harness needs the opposite: the
+detail screen is where the data renders. So this rule is **a GET + carrying `PlatformOperatorOnly`
++ that renders a page**, with no prefix or depth condition, and a parameterised route is matched by
+**shape** (`platform/stores/{store}` is covered by `/platform/stores/1`).
+
+### What it found on its first run
+
+Eleven routes with no surface. Each was classified **by reading the handler**, never from the uri:
+
+| route | verdict |
+|---|---|
+| `order_approve/{id}`, `order_reject/{id}`, `refund/{id}/{user_id}` | GETs that **write**; every return is `redirect()->back()`. No page. |
+| `platform/analytics/export` | a download; the harness's own rule excludes exports by name. |
+| `super-admin/lynomia-integration/links/{link}/remote-health` | every return `response()->json()`, both error arms included. |
+| `zid/{storeId}/orders`, `zid/{storeId}/webhooks` | route-file closures returning `->json()`. |
+| `plan-coupon/create`, `plan-coupon/{plan_coupon}/edit` | **false findings — a defect in my matcher**, see below. |
+| `platform/incidents/{incident}` | **real**: `→ view('superadmin.platform_incidents.show')`. |
+| `platform/documentation/{category}/{article}` | **real**, but not the admin chrome. |
+
+**A name is no guide**, which is the reason each verdict names the return statement:
+`platform/incidents/{incident}` sounds like an action and renders a full page, while
+`order_approve/{id}` sounds like a page and renders nothing.
+
+### Two corrections to the census itself, both caught by its own output
+
+**A Tier C entry's uri is not a uri.** `['/plan-coupon#create', …, '/plan-coupon', '[data-url*=
+"plan-coupon/create"]']` — the first element is a *label*, and no route has it. The real uri is in
+the **trigger**, already filled with the fixture id, so it is read from there rather than
+reconstructed; guessing that `#create` means `/create` would have been wrong for `/stores#user-create`,
+whose uri is `stores/user/create`. The first attempt at this fix scanned the wrong array and
+changed no output at all — *a correction that changes no output is a correction that did not run.*
+
+**A surface and a uri it covers are two different things.** Folding the triggers into
+`declaredSurfaces()` made the parse premise read 40 where node read 36, so the premise that exists
+to catch a *shrinking* census began failing on one that had grown correctly.
+
+### `platform/incidents/{incident}` is now measured, and clean
+
+```
+--surfaces /platform/incidents/1,/platform/stores,/platform/stores/1
+measured (surface x combo) 12 of 12 | premise failures 0 | contrast findings 0      PASS
+```
+
+### The documentation preview is a real screen this harness cannot measure
+
+It renders `platform.docs.article` in the **public** platform layout. Measured on the live page:
+`data-ss-theme="auto"`, which follows `prefers-color-scheme`, where this harness drives the admin's
+`cust_darklayout` **setting** — so both dark combinations fail its own theme premise (2 of 4
+measured) and neither dark reading would be of a dark page.
+
+Its two light findings are **a blind spot in the instrument, not a defect**, and the chain is
+measured end to end: the walk reads `getComputedStyle(e).backgroundColor` and composites upward;
+`.ss-ps-brand__mark`'s background is `var(--ss-brand-gradient)`, a `linear-gradient`, so
+`backgroundColor` is `rgba(0,0,0,0)` and the walk composited through to the white header behind it —
+hence `1:1, rgb(255,255,255) on rgb(255,255,255)`. The real stops measure white on `#335da8` at
+**6.42:1** and white on `#0eafd2` at **2.60:1**, and the glyph is an `aria-hidden="true"` logotype
+mark with the brand **name** as real text immediately beside it, which SC 1.4.3 exempts. Grepped:
+`--ss-brand-gradient` has exactly **one** CSS consumer and that class exactly **one** usage, so the
+2.60:1 stop carries no other text anywhere. **No product change, and none made on a guess** — the
+same discipline the `.table` lead above required.
+
+So it is declared in `NOT_THE_ADMIN_CHROME`, a **second** category, because `NOT_A_SURFACE` means
+*there is nothing to look at* and that would have been a false statement about a screen with
+plenty to look at. Collapsing the two would hide a real screen behind a reason that does not apply.
+
+### Proved it can fail
+
+`tests/Support/bin/mutate-operator-contrast-census.py` — **9 mutations, all caught**: a surface
+dropped from the list (the whole point), the parameterised detail surface dropped, the incident
+detail dropped *while its index stays* (the shape that hid it), the parse reading nothing, the route
+census finding nothing, the matcher ignoring segment values, the matcher refusing a filled
+parameter, a declared exception naming a dead route, and the second category being ignored.
+
+**One of those survived first and was the most useful.** Deleting the segment-**value** comparison
+from the matcher — leaving it matching on segment **count** alone — left the census green, because
+every operator route happens to have *some* declared surface of the same depth. The census cannot
+see its own looseness, so `test_the_matcher_distinguishes_segment_values_and_parameters` supplies
+the same-length-different-screen inputs the route table does not provide.
+
+### What is still not guarded
+
+The census proves every operator screen is **on the list**. It does not prove anyone **ran** the
+harness, and it cannot: that needs a browser, a server and a fixture. The remaining gap is a
+scheduled or gated run, not a list.

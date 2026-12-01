@@ -143,8 +143,24 @@ repository and the script cannot run there. It is a gate somebody must choose to
 same category as the comment the Flutter lane added — better, because it is executable and names
 the drifting keys, but still not automatic.
 
-I have **not** built it, because it is one of the options being costed and building the option I
-prefer would pre-empt the decision. It is perhaps two hours including mutation proof.
+**BUILT 2026-12-01 ON THE INTEGRATOR'S INSTRUCTION:**
+`tests/Support/ApiContract/bin/verify-flutter-response-keys-copy.php`.
+
+It was deliberately *not* built when this document was first written, because D was one of the
+options being costed. The integrator then made the distinction that unblocked it: **D is the
+fallback recommended if no credential is granted, and it does not foreclose B** — a credentialed
+job would *wrap* D's comparison rather than replace it. So building D pre-empts nothing, while
+building B (the option recommended here) still would.
+
+Mutation-proved in six directions, each by editing the sibling's block and restoring it with a
+SHA-256 proving the restore: an identical pair **exits 0** (the one that stops it flagging
+everything); a key removed, a key added, and a whole endpoint added are each reported **by name**;
+reversed keys with the same set are told apart as *"NO KEY DIFFERS"* **plus** *"ORDER ONLY — no
+longer VERBATIM"*; and a missing checkout exits non-zero saying it has **not compared anything**.
+
+**It does not run the generator**, which was the design note worth keeping: the generator *writes*
+the manifest, so a verifier that regenerated in place would make the thing it is checking agree
+with itself.
 
 ---
 
@@ -155,7 +171,7 @@ prefer would pre-empt the decision. It is perhaps two hours including mutation p
 | **A. CI job here checks out the sibling** | **yes** — PAT, App, or deploy key | content drift, on the PR that introduces it, automatically | nothing, within its scope. It is the complete answer **and** the one with an owner decision in front of it |
 | **B. Flutter CI asserts this copy** | **yes**, granted the other way | the same drift, **at the moment the authority changes** — which is the better moment, because the Flutter PR is where somebody can still fix it | nothing extra. Same decision, better placement, and it puts a check on a repository whose lane would then own a failure about this one |
 | **C. publish the block where both can read it** | depends | drift, if both sides check | **adds a third copy**, so now the publishing step can go stale too. And a *public* location would disclose the admin API's read surface, which is a separate decision. Strictly worse than A or B |
-| **D. `bin/` script, §3** | **no** | content drift, with the keys named, in any environment holding both repositories | **drift in CI.** Somebody must run it. Not automatic |
+| **D. `bin/` script, §3 — BUILT** | **no** | content drift, with the keys named, in any environment holding both repositories; **and order drift**, told apart from a key change | **drift in CI.** Somebody must run it. Not automatic |
 | **E. fail on age / commit pointer** | no | a copy nobody has refreshed in N days | **the case that matters** — a Flutter change made yesterday that added a read key leaves the copy fresh and wrong. And it is **RED TODAY** on correct content (§1), so it would be switched off |
 
 **E is measurably the wrong answer**, and that is the one result here that was not predictable from

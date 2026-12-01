@@ -5590,5 +5590,6 @@
     "That decision could not be recorded. Please reload this page and try again.": "That decision could not be recorded. Please reload this page and try again.",
     "Your approval has been recorded.": "Your approval has been recorded.",
     "Your refusal has been recorded. This request cannot now be approved.": "Your refusal has been recorded. This request cannot now be approved.",
-    "Requests to reach a merchant's data. A support request waits for that merchant's own consent; emergency access waits for other operators, and nobody can approve their own.": "Requests to reach a merchant's data. A support request waits for that merchant's own consent; emergency access waits for other operators, and nobody can approve their own."
+    "Requests to reach a merchant's data. A support request waits for that merchant's own consent; emergency access waits for other operators, and nobody can approve their own.": "Requests to reach a merchant's data. A support request waits for that merchant's own consent; emergency access waits for other operators, and nobody can approve their own.",
+    "Order status changed.": "Order status changed."
 }

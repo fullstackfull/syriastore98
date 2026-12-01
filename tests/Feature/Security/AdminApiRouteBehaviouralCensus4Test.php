@@ -865,9 +865,34 @@ class AdminApiRouteBehaviouralCensus4Test extends SecurityTestCase
         $staff = $this->staffIn($merchant, $store);
         [$foreign] = $this->foreignTenant();
 
+        /*
+         * `'confirmed'`, NOT `4` -- AND THE PREVIOUS VALUE IS WHY THIS COMMENT IS LONG.
+         * -----------------------------------------------------------------------------------------
+         *
+         * This row sent `'delivered' => 4`, the INTEGER, to the WORD door.
+         * `FulfilmentStateMachine::wordOf()` turns any non-string into `''`, which matches no arm,
+         * so the engine ALWAYS refused this call with F81's *"That order status is not
+         * recognised."* -- and the row still read as ADMITTED, because
+         * `Api\DashboardController::statusChange()` wrapped that refusal in a success envelope
+         * (`P4-F038`: `$responce` on a refusal is the non-empty, therefore truthy, array
+         * `['status' => 'error', ...]`).
+         *
+         * So the two `assertAdmitted` rows below were passing ON THE DEFECT. They proved that the
+         * owner got THROUGH THE GATE, which is true and is what this census is about -- but the
+         * evidence they read was a response lying about its own outcome, and the row never once
+         * exercised an accepted transition.
+         *
+         * Fixing P4-F038 made the refusal honest and this row went red. The repair is to send a
+         * word the door actually speaks, which makes the row prove MORE than it did: the owner is
+         * admitted AND the transition lands. The gate assertions are untouched -- unpermissioned
+         * staff still get 403 before the engine is reached, and a foreign merchant still gets
+         * `Order not found.` from the ownership resolver.
+         *
+         * The integer door is `/orders/update-status` and has its own row; it is not this one.
+         */
         $call = fn (User $u) => $this->as($u)->postJson('/api/admin/status-change', [
             'id' => $order->id,
-            'delivered' => 4,
+            'delivered' => 'confirmed',
         ]);
 
         $staffResponse = $call($staff);
@@ -880,6 +905,17 @@ class AdminApiRouteBehaviouralCensus4Test extends SecurityTestCase
         );
 
         $this->assertAdmitted($call($merchant), 'the store owner');
+
+        /* THE ADMISSION IS AN ACCEPTED TRANSITION, not merely a success envelope. `P4-F038` is the
+           reason this line exists: without it, a handler that reports every refusal as a success
+           satisfies `assertAdmitted` for a call that did nothing at all. */
+        $this->assertSame(
+            4,
+            (int) DB::table('orders')->where('id', $order->id)->value('delivered_status'),
+            'the store owner was reported as admitted but the order did not move, so this row is '
+            . 'reading a success envelope rather than an outcome.'
+        );
+
         $this->assertRefused($call($foreign), 'a foreign-tenant merchant');
 
         /* THE REFUSAL IS THE PERMISSION, NOT THE FIXTURE: the same call, the same fixture, the

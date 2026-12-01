@@ -7500,26 +7500,79 @@ public function DeleteStore(Request $request)
 
         $order = $order->fresh();
 
-        if ($order->delivered_status == 0) {
-            $responce['order_status'] = __('Pending');
+        /*
+         * P4-F039 -- THE SECOND COPY OF THE STATUS MAP IS GONE, AND IT WAS A RUNG OUT.
+         * =========================================================================================
+         *
+         * What stood here was eleven lines re-deriving the label from `delivered_status`, and the
+         * top three rungs were shifted one place up the ladder:
+         *
+         *       delivered_status   this said    the model says   the writer reaches it by
+         *       4                  pickedup     Confirmed        delivered=confirmed
+         *       5                  shipped      Picked Up        delivered=pickedup
+         *       6                  delivered    Shipped          delivered=shipped
+         *
+         * So this endpoint told a merchant their order had been PICKED UP when it had only been
+         * confirmed, SHIPPED when it had only been picked up, and DELIVERED when it had only been
+         * shipped -- the worst of the three, because `delivered` is the rung the return window and
+         * the COD settlement hang off.
+         *
+         * IT WAS ALSO TWO VOCABULARIES IN ONE FIELD, which is why the drift was invisible to a
+         * reader: 0, 1 and 2 were translated display phrases while 4, 5 and 6 were bare machine
+         * words, so `'pickedup'` beside `__('Picked Up')` reads as a key beside a label rather than
+         * as two spellings of one thing.
+         *
+         * NOW IT ASKS THE MODEL. `Order::getDeliveredStatusStringAttribute()` is the map the
+         * merchant's own screens render, so the two cannot drift apart again -- which they did
+         * because the map was duplicated, not because anyone mistyped it once.
+         *
+         * `OrderStatusContract::label()` was the obvious candidate and is deliberately NOT used:
+         * it calls state 2 `Cancelled` where this endpoint has always said `Cancel`, and F154's
+         * recorded policy for this family is that an existing field keeps its exact current value
+         * while new vocabulary arrives as new fields. 0, 1, 2 and 8 are byte-identical to before.
+         * A consumer that wants to BRANCH should read F154's `order_status_key`, not a phrase.
+         *
+         * THE PRE-ORDER BRANCH STAYS, and that is not tidiness left behind: the accessor has no
+         * branch for `delivered_status == 8`, so delegating the whole label would silently call a
+         * pre-order `Pending` -- the same defect as the one being fixed, one rung down.
+         *
+         * No consumer reads this field. `FulfilmentStateMachine::wordOf()` records the census of
+         * the shipped app: its only status endpoint is the INTEGER door `/orders/update-status`,
+         * and a `delivered` request key appears nowhere in it. Re-checked against
+         * `manifests/flutter-endpoints.json`, the Blades and the first-party JS.
+         *
+         * Pinned in both directions by AdminApiStatusChangeAnswersTruthfullyTest.
+         */
+        if (! empty($responce)) {
+            /* GUARDED so the falsy limb below keeps its exact previous answer: the old block
+               assigned nothing when `delivered_status` matched none of its seven values, and an
+               assignment onto a null `$responce` would auto-vivify an array and turn that
+               `Something went wrong.` into a success. */
+            $responce['order_status'] = $order->delivered_status == 8
+                ? __('Pre Order')
+                : $order->delivered_status_string;
         }
-        if ($order->delivered_status == 1) {
-            $responce['order_status'] = __('Delivered');
-        }
-        if ($order->delivered_status == 2) {
-            $responce['order_status'] = __('Cancel');
-        }
-        if ($order->delivered_status == 4) {
-            $responce['order_status'] = 'pickedup';
-        }
-        if ($order->delivered_status == 5) {
-            $responce['order_status'] = 'shipped';
-        }
-        if ($order->delivered_status == 6) {
-            $responce['order_status'] = 'delivered';
-        }
-        if ($order->delivered_status == 8) {
-            $responce['order_status'] = __('Pre Order');
+
+        /*
+         * P4-F038 -- A REFUSAL IS NO LONGER DRESSED AS A SUCCESS.
+         * =========================================================================================
+         *
+         * `$responce` is whatever `Order::order_status_change()` returned, and on a refusal that is
+         * the NON-EMPTY array ['status' => 'error', 'message' => <the machine's sentence>]. A
+         * non-empty array is truthy, so `if ($responce)` sent `{"status":1,"message":"successfull"}`
+         * over a move the state machine had just refused: a merchant whose transition was rejected
+         * was told it had been applied, and the engine's reason was carried inside a success body
+         * where no client would look for it.
+         *
+         * The engine's own refusal reaches the caller unchanged in `data`, so a client can say WHY
+         * rather than only that something failed. This is the idiom the rest of this controller
+         * already uses for the same shape (`if (!empty($order['message'])) { return $this->error(...) }`).
+         *
+         * THE FALSY LIMB IS KEPT. `$responce` is null only where the engine returned nothing and
+         * the order's state matched no branch above, and that answer has not changed.
+         */
+        if (($responce['status'] ?? null) === 'error') {
+            return $this->error($responce);
         }
 
         if ($responce) {
