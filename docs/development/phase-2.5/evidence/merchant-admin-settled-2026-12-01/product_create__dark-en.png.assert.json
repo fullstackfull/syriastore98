@@ -1,0 +1,29 @@
+{
+  "capture": "product_create__dark-en.png",
+  "capturedAt": "2026-12-01T10:09:50.304Z",
+  "claimed": {
+    "surface": "/product/create",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/product/create",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Product",
+    "h1": "Product",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 2367,
+    "contentInnerTextLen": 1066,
+    "contentHead": "Main Informations Name* Category* Select Category Tags* handmade damascus cotton Advanced options Price* Sale Price The discounted price customers pay. It must ",
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "2927987f61bcc2d773967ed85641e05b"
+  }
+}

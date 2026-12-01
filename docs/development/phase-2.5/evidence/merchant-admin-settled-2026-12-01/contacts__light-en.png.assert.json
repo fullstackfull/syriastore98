@@ -1,0 +1,29 @@
+{
+  "capture": "contacts__light-en.png",
+  "capturedAt": "2026-12-01T10:06:59.397Z",
+  "claimed": {
+    "surface": "/contacts",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/contacts",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Contact-us",
+    "h1": "Contact-us",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 185,
+    "contentInnerTextLen": 187,
+    "contentHead": "10 25 50 100 Entries Per Page First Name Last Name Email Contact Subject Description Action Nothing here yet Items appear here once you add them. Showing 0 to 0",
+    "dataSsTheme": null,
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style.css",
+    "debugbarRoots": 0,
+    "contentSha256": "c05dceaf4d5a52bf789bd411c2ac5f55"
+  }
+}
