@@ -5555,5 +5555,6 @@
     "That decision could not be recorded. Please reload this page and try again.": "لم يتم تسجيل هذا القرار. أعد تحميل هذه الصفحة وحاول مرة أخرى.",
     "Your approval has been recorded.": "تم تسجيل موافقتك.",
     "Your refusal has been recorded. This request cannot now be approved.": "تم تسجيل رفضك. لا يمكن الموافقة على هذا الطلب الآن.",
-    "Requests to reach a merchant's data. A support request waits for that merchant's own consent; emergency access waits for other operators, and nobody can approve their own.": "طلبات الوصول إلى بيانات تاجر. طلب الدعم ينتظر موافقة التاجر نفسه، والوصول في حالات الطوارئ ينتظر مشغّلين آخرين، ولا يمكن لأحد الموافقة على طلبه الخاص."
+    "Requests to reach a merchant's data. A support request waits for that merchant's own consent; emergency access waits for other operators, and nobody can approve their own.": "طلبات الوصول إلى بيانات تاجر. طلب الدعم ينتظر موافقة التاجر نفسه، والوصول في حالات الطوارئ ينتظر مشغّلين آخرين، ولا يمكن لأحد الموافقة على طلبه الخاص.",
+    "Order status changed.": "تم تغيير حالة الطلب."
 }

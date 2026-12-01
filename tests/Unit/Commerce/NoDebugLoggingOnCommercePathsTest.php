@@ -87,17 +87,38 @@ final class NoDebugLoggingOnCommercePathsTest extends TestCase
             . 'where it happens',
 
         /*
-         * REPORTED SIBLINGS, NOT APPROVED. Found by this census while closing `P4-F081` and left
-         * alone, because the payment path is another lane's and a gateway payload is not something
-         * to edit on the way past. Reported with evidence; see the gap register.
+         * THE THREE REPORTED SIBLINGS ARE FIXED, AND THE ESCALATION IS WHY -- SO THE EXEMPTIONS
+         * THEY NEEDED ARE GONE RATHER THAN LEFT BEHIND.
+         * =========================================================================================
+         *
+         * This census found three more sites while closing `P4-F081` and did NOT touch them,
+         * because `app/Services/PaymentService.php` is the money lane's file and a gateway payload
+         * is not something to edit on the way past. They were reported with evidence instead, and
+         * the lane that owns the file fixed all three:
+         *
+         *   `\Log::info('PAYMERA DEBUG - Final Payload:', $payload)` logged the WHOLE payload,
+         *   `terminalId` included -- the merchant's gateway credential beside the username used as
+         *   the Bearer token on the next statement. It is now the redacted record below. The two
+         *   `\Log::debug($e->getMessage())` sites that swallowed a gateway exception to the level
+         *   nobody reads are now `Log::error`.
+         *
+         * THE EXEMPTION KEYS WERE REMOVED WITH THEM, deliberately. A KNOWN key that matches
+         * nothing is not harmless: it is a standing permission for that exact message to come back,
+         * and this gate is the only thing that would otherwise have noticed. If
+         * `PAYMERA DEBUG - Final Payload:` ever reappears, it fails here, which is the point.
+         *
+         * AND THE GATE CAUGHT THE FIX ITSELF, which is worth recording: the replacement is
+         * `Log::info`, so this census went red on the merge that brought it in. That is not a false
+         * positive -- it is the one question this file exists to force somebody to answer about
+         * every new `info` on a commerce path -- and the answer here is the entry below, read from
+         * the code rather than assumed from the commit message.
          */
-        'PAYMERA DEBUG - Final Payload:'
-            => 'SIBLING, REPORTED NOT FIXED: a gateway payload logged in full on a payment path, '
-            . "and the message still says DEBUG. Same family as `P4-F081`, found by this census",
-        '$e->getMessage('
-            => 'SIBLING, REPORTED NOT FIXED: two `\\Log::debug($e->getMessage())` sites that '
-            . 'swallow a gateway exception to debug level and redirect with a generic error -- the '
-            . 'message a human would need is at the level nobody reads',
+        'Paymera outgoing request'
+            => 'deliberate: the reconciliation trail for an outgoing payment request, and it is '
+            . 'REDACTED on purpose -- it logs `terminal_id_present` and `terminal_id_length`, never '
+            . "the terminal id, which is the same shape as the Delivery Syria entry above. Pinned "
+            . 'by `PaymentPathLoggingTest::test_the_paymera_payload_log_carries_no_credential`. It '
+            . 'replaced the `PAYMERA DEBUG - Final Payload:` site this census reported',
     ];
 
     /**
