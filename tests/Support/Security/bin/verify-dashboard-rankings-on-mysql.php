@@ -88,14 +88,34 @@ function fatal(string $why): never
 
 $database = 'ss_probe_dash_' . bin2hex(random_bytes(4));
 
+/*
+ * A SOCKET IS NOW ACCEPTED, AND WITHOUT IT THIS SCRIPT COULD NOT MEASURE ANYTHING IN A CONTAINER
+ * THAT HAS A PERFECTLY GOOD SERVER. The docblock above explains why this probe uses a TCP
+ * `ssprobe` account rather than root: MariaDB's root authenticates over the unix socket, which
+ * PDO over 127.0.0.1 cannot satisfy. That reasoning is right and the conclusion was wrong -- the
+ * answer is to PASS THE SOCKET, not to require a second account that nothing in this repository
+ * creates. Measured 2026-12-01: with no `ssprobe` user this script printed its PRECONDITION NOT
+ * MET banner against a running 10.11.14-MariaDB; with SS_PROBE_SOCKET it measures.
+ *
+ * `SS_PROBE_SOCKET` (or `DB_SOCKET`) switches to the socket and defaults the account to root with
+ * an empty password, which is what socket authentication means. `SS_PROBE_USER`/`SS_PROBE_PASS`
+ * still override, and with no socket the old TCP `ssprobe` default is untouched.
+ */
+$ssProbeSocket = getenv('SS_PROBE_SOCKET') ?: (getenv('DB_SOCKET') ?: '');
+$ssProbeUser = getenv('SS_PROBE_USER') ?: ($ssProbeSocket !== '' ? 'root' : 'ssprobe');
+$ssProbePass = getenv('SS_PROBE_PASS') !== false
+    ? getenv('SS_PROBE_PASS')
+    : ($ssProbeSocket !== '' ? '' : 'ssprobe');
+
 Config::set('cache.default', 'array');
 Config::set('database.connections.probe', [
     'driver' => 'mysql',
     'host' => '127.0.0.1',
     'port' => 3306,
     'database' => null,
-    'username' => getenv('SS_PROBE_USER') ?: 'ssprobe',
-    'password' => getenv('SS_PROBE_PASS') ?: 'ssprobe',
+    'unix_socket' => $ssProbeSocket,
+    'username' => $ssProbeUser,
+    'password' => $ssProbePass,
     'charset' => 'utf8mb4',
     'collation' => 'utf8mb4_unicode_ci',
     'prefix' => '',
@@ -105,8 +125,11 @@ Config::set('database.connections.probe', [
 try {
     DB::connection('probe')->statement("CREATE DATABASE `{$database}` CHARACTER SET utf8mb4");
 } catch (\Throwable $e) {
-    fatal('could not create a throwaway database on 127.0.0.1:3306 as '
-        . (getenv('SS_PROBE_USER') ?: 'ssprobe') . ' -- ' . $e->getMessage());
+    fatal('could not create a throwaway database over '
+        . ($ssProbeSocket !== '' ? 'socket ' . $ssProbeSocket : '127.0.0.1:3306')
+        . ' as ' . $ssProbeUser . ' -- ' . $e->getMessage()
+        . ($ssProbeSocket === '' ? ' (if this is "Access denied for user \'root\'@\'localhost\'",'
+            . ' set SS_PROBE_SOCKET=/run/mysqld/mysqld.sock)' : ''));
 }
 
 Config::set('database.connections.probe.database', $database);
