@@ -138,6 +138,80 @@ MUTATIONS = [
         filter=KEEP_SLACK,
     ),
 
+    # ---- F1: THE BYPASS AN INDEPENDENT REVIEW FOUND ------------------------------------------
+    # Reverting the identity test to the presence test is the pre-review code exactly. It must
+    # redden the already-signed-in case -- and NOTHING ELSE IN THE FILE CAN SEE IT, which is why
+    # that case had to be written: every other case starts with nobody on the shopper guard, so
+    # `$before` is null and the clause is never reached.
+    Mutation(
+        name='F1-identity-test-reverted-to-presence',
+        path=GUARD,
+        old='        if ($after === null || (string) $after === (string) $before) {',
+        new='        if ($before !== null) {',
+        test_file=TEST,
+        filter='test_an_already_signed_in_shopper_cannot_be_adopted_by_another_stores_button',
+    ),
+    # And the control: the same revert must leave the ORIGINAL google case green, which is the
+    # measurement that the old clause was invisible to the suite rather than merely weak.
+    Mutation(
+        name='F1-the-revert-is-invisible-to-the-original-case',
+        path=GUARD,
+        old='        if ($after === null || (string) $after === (string) $before) {',
+        new='        if ($before !== null) {',
+        test_file=TEST,
+        filter=GOOGLE,
+    ),
+
+    # ---- F2: fail open on an unknown slug ----------------------------------------------------
+    Mutation(
+        name='F2-an-unknown-slug-fails-open-again',
+        path=GUARD,
+        old='        if ($storeId !== null && (int) $customer->store_id === (int) $storeId) {',
+        new='        if ($storeId === null || (int) $customer->store_id === (int) $storeId) {',
+        test_file=TEST,
+        filter='test_slack_fails_closed_when_the_route_slug_names_no_store',
+    ),
+    # And the slug rule cannot be simplified to a raw parameter read -- 45 of 126 `{slug}` routes
+    # do not carry a STORE slug, so a raw read would make the control act on panel pages.
+    Mutation(
+        name='F2-the-slug-rule-is-simplified-to-a-raw-read',
+        path=GUARD,
+        old="""        $slug = $route->parameter('storeSlug');
+
+        if (! is_string($slug) || $slug === '') {
+            $segments = explode('/', ltrim($route->uri(), '/'));
+
+            if (($segments[0] ?? '') === 'api') {
+                array_shift($segments);
+            }
+
+            $slug = in_array($segments[0] ?? '', ['{slug}', '{slug?}'], true)
+                ? $route->parameter('slug')
+                : null;
+        }""",
+        new="""        $slug = $route->parameter('storeSlug') ?? $route->parameter('slug');""",
+        test_file=TEST,
+        filter='test_the_slug_rule_agrees_with_the_project_helper',
+    ),
+
+    # ---- the two behavioural one-liners the review also found --------------------------------
+    Mutation(
+        name='the-modules-success-flash-survives-the-refusal',
+        path=GUARD,
+        old="        $request->session()->forget('success');",
+        new='',
+        test_file=TEST,
+        filter=SLACK,
+    ),
+    Mutation(
+        name='the-control-writes-to-the-foreign-tenants-row',
+        path=GUARD,
+        old="        Auth::guard('customers')->logoutCurrentDevice();",
+        new="        Auth::guard('customers')->logout();",
+        test_file=TEST,
+        filter=GOOGLE,
+    ),
+
     # ---- the premise that the module code is really reached ------------------------------------
     # `assertReachedTheLookup()` exists because the GitHub case passed vacuously on a wrong settings
     # key. Breaking the key again must redden it, or that premise is decoration.

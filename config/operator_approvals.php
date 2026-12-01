@@ -381,6 +381,41 @@ return [
                 'Settings write; reversible by the same screen.',
             'App\\Http\\Controllers\\StateController@destroy' => 'As CountryController@destroy.',
             'App\\Http\\Controllers\\StoreController@store' => 'Creates a store; withdraws nothing.',
+            /*
+             * `SUPPORT-004` / `SUPPORT-005`, the operator's support-access queue. Five handlers,
+             * and the one worth reading is `@approve`.
+             *
+             * ADDED LATE AND THAT IS THE POINT: these five arrived behind `PlatformOperatorOnly`
+             * with the queue itself, and were NOT classified here. The census that requires it
+             * (`OperatorPlanDeletionApprovalTest::test_every_operator_reachable_handler_carries_a_disposition`)
+             * lives in `tests/Feature/Security`, which was not run on that change -- so the
+             * omission sat undetected until the breadth run this slice owed. The lesson is the
+             * census's own: a gated handler must be classified rather than silent.
+             */
+            'App\\Http\\Controllers\\SupportAccessOperatorController@approve' =>
+                'GRANTS, and is deliberately `safe` rather than `owner_decision` because it is '
+                . 'GOVERNED rather than ungoverned -- which is that bucket\'s stated criterion. '
+                . '`SUPPORT-005` already holds this path to a STRICTER rule than the generic '
+                . 'two-person one: N distinct approvers with `UNIQUE (grant_id, approver_id)`, the '
+                . 'grantee\'s own approval never counting, one recorded decline fatal however many '
+                . 'approvals sit beside it, and a zero requirement refusing rather than '
+                . 'self-approving. A second generic approval layer on top would be redundant. The '
+                . 'approver COUNT and who may approve are `J30`/`SUPPORT-005` (a) and are already '
+                . 'lodged with the owner, so the number here is not this disposition\'s to choose.',
+            'App\\Http\\Controllers\\SupportAccessOperatorController@decline' =>
+                'Refuses access rather than granting it, and one decline is terminal -- narrowing '
+                . 'only.',
+            'App\\Http\\Controllers\\SupportAccessOperatorController@index' =>
+                'Reads only: the support-access queue.',
+            'App\\Http\\Controllers\\SupportAccessOperatorController@revoke' =>
+                'Ends a grant now; narrowing only, and the merchant can do the same from their own '
+                . 'consent screen.',
+            'App\\Http\\Controllers\\SupportAccessOperatorController@store' =>
+                'Writes a REQUEST, which authorises nothing: a `support` grant has no '
+                . '`consented_at` and an `emergency` grant has no approvals, and '
+                . '`SupportAccessGate::grantIsActive()` refuses both. Withdraws nothing from any '
+                . 'merchant, and the test asserts the inertness by asking the gate rather than by '
+                . 'reading the column.',
             'App\\Http\\Controllers\\StoreThreeSixtyController@index' => 'Reads only: Store 360.',
             'App\\Http\\Controllers\\StoreThreeSixtyController@show' => 'Reads only: one store.',
             'App\\Http\\Controllers\\SuperAdminIncidentsController@index' => 'Reads only.',

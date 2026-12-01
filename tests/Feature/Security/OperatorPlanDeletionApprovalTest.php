@@ -906,7 +906,13 @@ class OperatorPlanDeletionApprovalTest extends SecurityTestCase
          * failure swallowed per route, would make both of these zero and every assertion below
          * vacuously true. The sizes are MEASURED, so they are a premise and not a target.
          */
-        $this->assertSame(56, count($gated),
+        /* 56 -> 61 on 2026-12-01: `SUPPORT-004`/`SUPPORT-005`'s operator support-access queue added
+           five handlers on one controller (`index`, `store`, `approve`, `decline`, `revoke`), all
+           now classified in `route_dispositions.safe`. THEY ARRIVED UNCLASSIFIED AND THIS CENSUS
+           WAS NOT RUN ON THAT CHANGE -- `tests/Feature/Security` was skipped for it -- so the
+           omission sat undetected until a later breadth run. Re-measured by running this test, not
+           added up. */
+        $this->assertSame(61, count($gated),
             'the count of distinct handlers behind `PlatformOperatorOnly` has changed. That is not '
             . 'a defect by itself, but re-measure it here and classify any new handler in '
             . '`config/operator_approvals.php`\'s `route_dispositions`.');

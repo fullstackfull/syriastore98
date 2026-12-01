@@ -98,62 +98,121 @@ class RefuseCrossStoreCustomerSession
      * somebody else, so logging its address would copy another tenant's personal data into the log
      * to record that it was protected. Ids and store ids only.
      */
-    public const LOG_MESSAGE = 'refused a storefront sign-in that resolved a customer of another store';
-
     public function handle(Request $request, Closure $next): Response
     {
         /*
-         * BEFORE: was anybody already signed in on the shopper guard?
+         * BEFORE: WHICH shopper was on the guard, not WHETHER one was.
          *
-         * `id()` rather than `user()` so a mismatched pre-existing session is not loaded as a
-         * model here -- it is read, compared and discarded.
+         * `id()` rather than `user()` so a pre-existing session is read and discarded rather than
+         * hydrated as a model.
          */
         $before = Auth::guard('customers')->id();
 
         $response = $next($request);
 
-        if ($before !== null) {
-            // Not an adoption: this request did not perform the sign-in. See the class docblock.
+        $after = Auth::guard('customers')->id();
+
+        /*
+         * DID *THIS REQUEST* PERFORM A SIGN-IN? Identity, not presence -- and the first version of
+         * this file tested presence (`if ($before !== null) return $response;`), which an
+         * independent review found to be a LIVE BYPASS of the whole control.
+         *
+         * `SessionGuard::login()` calls `updateSession()` UNCONDITIONALLY: there is no check for an
+         * existing principal, so a login REPLACES whoever was there. A request that starts as
+         * shopper 7 and ends as shopper 99 performed a sign-in, and the old clause classified it as
+         * "not an adoption" and returned without comparing anything.
+         *
+         * So the bypass was one request long: register at any storefront (registration is open),
+         * sign in, then click store B's social button. Nothing downstream catches it either --
+         * `EnsureCustomerAuthenticated` is `auth('customers')->check()`, presence only, with no
+         * store predicate. It also meant the ordinary case was unguarded for any shopper who
+         * already had a live session, remember-me recaller included.
+         *
+         * This is a TIGHTENING of the rule this file always claimed, not a widening: the "shopper
+         * who was already signed in walks onto another store's pages" case is still out, because no
+         * sign-in happens on those requests and `$after === $before`.
+         */
+        if ($after === null || (string) $after === (string) $before) {
+            return $response;
+        }
+
+        /*
+         * THE ROUTE'S OWN STORE SLUG, AND "ABSENT" IS NOT "UNKNOWN" -- the second review finding.
+         *
+         * `getRouteStoreId()` answers null for BOTH "this route carries no store slug" and "the
+         * slug names no store", and the first version returned early on either, i.e. it FAILED
+         * OPEN on an unknown slug -- `null_tenant => 'open'` reappearing inside the control written
+         * to contain it. Google and GitHub are unreachable that way (they dereference
+         * `$store->slug` and their own `catch` swallows it), but **Slack is**: it reads every
+         * setting with `?? null`, and `getAdminAllSetting()` with no arguments falls through to the
+         * lowest-id admin's settings platform-wide, so its lookup runs with `$store` null.
+         *
+         * The two answers are now separated: no slug parameter -> not ours; a slug that names no
+         * store -> refuse.
+         */
+        $slug = $this->routeStoreSlug($request);
+
+        if ($slug === null) {
             return $response;
         }
 
         $storeId = getRouteStoreId();
 
-        if ($storeId === null) {
-            // Not a storefront slug route, so there is no store for a shopper to belong to.
-            return $response;
-        }
-
         $customer = Auth::guard('customers')->user();
 
+        /*
+         * SHAPE BEFORE OWNERSHIP. `instanceof` and not `!== null`: an `Authenticatable` that is not
+         * an Eloquent model would have `->store_id` read as an undefined property and raise inside
+         * the control -- a 500 in a security middleware, from the clause meant to protect it. The
+         * `instanceof` refuses an unexpected principal without touching it, which is the rule that
+         * a shape check comes before an ownership question.
+         */
         if (! $customer instanceof Customer) {
             return $response;
         }
 
-        if ((int) $customer->store_id === (int) $storeId) {
+        if ($storeId !== null && (int) $customer->store_id === (int) $storeId) {
             // The ordinary case, and the one the preservation tests drive.
             return $response;
         }
 
-        Auth::guard('customers')->logout();
+        /*
+         * `logoutCurrentDevice()` AND NOT `logout()`. `SessionGuard::logout()` cycles the user's
+         * `remember_token` -- so a control whose whole purpose is tenant ISOLATION would perform a
+         * WRITE on the foreign tenant's row, and could be used to keep a victim's remember-me
+         * cookie permanently dead by replaying the callback. `logoutCurrentDevice()` clears this
+         * session only and writes nothing.
+         */
+        Auth::guard('customers')->logoutCurrentDevice();
         $request->session()->regenerateToken();
 
-        Log::warning(self::LOG_MESSAGE, [
+        /*
+         * THE MODULE ALREADY FLASHED SUCCESS. All three callbacks return
+         * `->with('success', 'You have successfully logged in.')` BEFORE this middleware runs, and
+         * neither `logoutCurrentDevice()` nor `regenerateToken()` touches the flash bag -- so the
+         * refused shopper was shown "successfully logged in" beside the refusal.
+         */
+        $request->session()->forget('success');
+
+        /*
+         * THE LITERAL IS INLINE AND NOT A CONSTANT, DELIBERATELY. `SecurityLogInventoryTest` scans
+         * `app/` for `Log::<level>(` followed by a quoted literal, so `Log::warning(self::CONST)`
+         * is INVISIBLE to it: the line would be absent from the observability inventory while CI
+         * stayed green, which is an inventory that silently understates rather than one that fails.
+         *
+         * No email, no provider identity and no name: the row belongs to somebody else, so logging
+         * its address would copy another tenant's personal data into the log in order to record
+         * that it was protected. Ids only.
+         */
+        Log::warning('refused a storefront sign-in that resolved a customer of another store', [
             'route' => $request->route()?->uri(),
-            'route_store_id' => (int) $storeId,
+            'route_slug_resolved' => $storeId !== null,
+            'route_store_id' => $storeId,
             'customer_id' => (int) $customer->id,
             'customer_store_id' => (int) $customer->store_id,
         ]);
 
-        /*
-         * SOMEWHERE SENSIBLE ON THIS STORE, guarded on the route existing: the storefront login
-         * route is declared by the host, but this middleware runs on every `web` request and must
-         * not turn a refusal into a `RouteNotFoundException`. `getStore()` is the project's own
-         * slug resolver.
-         */
-        $slug = $request->route()?->parameter('slug') ?? $request->route()?->parameter('storeSlug');
-
-        if (is_string($slug) && $slug !== '' && Route::has('customer.login')) {
+        if (Route::has('customer.login')) {
             return redirect()->route('customer.login', $slug)->with(
                 'error',
                 __('That account belongs to a different store. Please sign in with this store\'s own account.')
@@ -161,5 +220,48 @@ class RefuseCrossStoreCustomerSession
         }
 
         return $response;
+    }
+
+    /**
+     * The STORE slug this route carries, or null if it carries none.
+     *
+     * MIRRORS `getRouteStoreId()`'s OWN EXTRACTION RULE, and the duplication is deliberate and
+     * pinned. That helper collapses "no slug parameter" and "slug names no store" into one null,
+     * and this control needs them apart (see `handle()`), so it needs the slug before resolution.
+     *
+     * THE RULE CANNOT BE SIMPLIFIED TO `$route->parameter('slug')`. MEASURED on the booted route
+     * table: **126 routes carry a `{slug}` parameter and 45 of them do not have it as the first
+     * segment** -- `add-on/details/{slug}`, `marketplace/{slug}/product`, `contacts/{slug?}` and
+     * the theme-customize pages, where `{slug}` is an add-on, a product or a page and never a
+     * store. Reading it raw would make this control treat those as storefront routes and, under the
+     * fail-closed rule above, log a shopper out on a panel page. `storeSlug` is read first, for
+     * `{storeSlug?}/article/{slug}`, which carries both.
+     *
+     * `SocialLoginCrossStoreAdoptionTest::test_the_slug_rule_agrees_with_the_project_helper()` pins
+     * the agreement across the whole route table, in both directions, so the copy cannot drift.
+     */
+    private function routeStoreSlug(Request $request): ?string
+    {
+        $route = $request->route();
+
+        if (! $route instanceof \Illuminate\Routing\Route) {
+            return null;
+        }
+
+        $slug = $route->parameter('storeSlug');
+
+        if (! is_string($slug) || $slug === '') {
+            $segments = explode('/', ltrim($route->uri(), '/'));
+
+            if (($segments[0] ?? '') === 'api') {
+                array_shift($segments);
+            }
+
+            $slug = in_array($segments[0] ?? '', ['{slug}', '{slug?}'], true)
+                ? $route->parameter('slug')
+                : null;
+        }
+
+        return is_string($slug) && $slug !== '' ? $slug : null;
     }
 }

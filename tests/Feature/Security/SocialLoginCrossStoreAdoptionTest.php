@@ -211,12 +211,22 @@ final class SocialLoginCrossStoreAdoptionTest extends SecurityTestCase
         Socialite::shouldReceive('driver')->with($driver)->andReturn($provider);
     }
 
-    /** A customer row, written straight through so no scope can hide it. */
+    /** @var array<int, string|null> the `remember_token` each fixture row was created with */
+    private array $rememberTokenBefore = [];
+
+    /**
+     * A customer row, written straight through so no scope can hide it.
+     *
+     * The `remember_token` is seeded and remembered, so `assertNotAdopted()` can prove the control
+     * did not WRITE to the foreign tenant's row -- which `SessionGuard::logout()` would do by
+     * cycling it. A null token would make that assertion vacuous, so one is set.
+     */
     private function makeCustomer(int $storeId, array $attributes = []): int
     {
         $ref = $this->uniqueFixtureRef();
 
-        return (int) DB::table('customers')->insertGetId(array_merge([
+        $id = (int) DB::table('customers')->insertGetId(array_merge([
+            'remember_token' => 'remember-' . $ref,
             'first_name' => 'Shopper',
             'last_name' => $ref,
             'email' => 'shopper-' . $ref . '@example.test',
@@ -227,6 +237,10 @@ final class SocialLoginCrossStoreAdoptionTest extends SecurityTestCase
             'created_at' => now(),
             'updated_at' => now(),
         ], $attributes));
+
+        $this->rememberTokenBefore[$id] = DB::table('customers')->where('id', $id)->value('remember_token');
+
+        return $id;
     }
 
     /**
@@ -256,16 +270,112 @@ final class SocialLoginCrossStoreAdoptionTest extends SecurityTestCase
     {
         $flash = (string) ($response->getSession()?->get('error') ?? '');
 
-        foreach (['Login canceled', 'not configured properly'] as $bail) {
-            $this->assertStringNotContainsString(
-                $bail,
-                $flash,
-                'PREMISE FAILED: the callback took its own `catch (Exception)` branch, so the '
-                . 'social lookup never ran and this case proves nothing. A missing settings key is '
-                . 'a warning, which Laravel promotes and that `catch` swallows -- check the keys '
-                . 'the controller actually reads. Flash was: ' . $flash
-            );
+        /*
+         * SLACK'S CATCH STRING CANNOT BE LISTED, WHICH IS WHY THIS IS NOT A DENY-LIST ANY MORE.
+         * Google's and GitHub's catch arms flash fixed sentences; **Slack's is
+         * `->with('error', $e->getMessage())`** -- an arbitrary exception message -- so no list of
+         * bail strings can cover it. An independent review found that the previous deny-list left
+         * the Slack cases non-vacuous only by luck (two mutants happen to filter on them).
+         *
+         * So this asks the POSITIVE question instead: did the request reach an adjudication at all?
+         * Exactly two outcomes mean it did -- a shopper was signed in, or THIS control refused one
+         * and said so in its own words. The `catch` produces neither, whatever its message.
+         */
+        $signedIn = auth('customers')->user() !== null;
+        $refusedByTheControl = str_contains($flash, 'belongs to a different store');
+
+        $this->assertTrue(
+            $signedIn || $refusedByTheControl,
+            'PREMISE FAILED: the request reached no adjudication -- nobody was signed in and the '
+            . "host control did not refuse anyone, so the module's social lookup never ran and "
+            . 'this case proves nothing. The usual cause is a settings key the controller reads '
+            . 'under a different name: a missing array key is a warning, Laravel promotes it, and '
+            . "the module's own `catch (Exception)` swallows it. Flash was: " . $flash
+        );
+    }
+
+    /**
+     * THE SLUG RULE IN THE CONTROL AGREES WITH THE PROJECT HELPER, ACROSS THE WHOLE ROUTE TABLE.
+     *
+     * `RefuseCrossStoreCustomerSession::routeStoreSlug()` duplicates `getRouteStoreId()`'s
+     * extraction rule, because the control needs "no slug parameter" and "slug names no store"
+     * apart while the helper collapses both into null. A duplicated rule drifts, so this pins it:
+     * for every route in the booted table, the control's answer is non-null exactly when the
+     * helper's own rule would read a slug from it.
+     *
+     * AND IT IS WHY THE RULE IS NOT `$route->parameter('slug')`: measured here, **126 routes carry
+     * a `{slug}` parameter and 45 do not have it first** -- add-on, product and page slugs. Under
+     * the control's fail-closed branch, reading it raw would log a shopper out on a panel page.
+     */
+    #[Test]
+    public function test_the_slug_rule_agrees_with_the_project_helper(): void
+    {
+        $control = new \ReflectionMethod(
+            \App\Http\Middleware\RefuseCrossStoreCustomerSession::class,
+            'routeStoreSlug'
+        );
+        $control->setAccessible(true);
+        $middleware = new \App\Http\Middleware\RefuseCrossStoreCustomerSession();
+
+        $withSlugParam = 0;
+        $slugNotFirst = 0;
+        $disagreements = [];
+
+        foreach (\Illuminate\Support\Facades\Route::getRoutes() as $route) {
+            $segments = explode('/', ltrim($route->uri(), '/'));
+
+            if (($segments[0] ?? '') === 'api') {
+                array_shift($segments);
+            }
+
+            $hasSlugParam = in_array('slug', $route->parameterNames(), true);
+            $hasStoreSlugParam = in_array('storeSlug', $route->parameterNames(), true);
+
+            if ($hasSlugParam) {
+                $withSlugParam++;
+
+                if (! in_array($segments[0] ?? '', ['{slug}', '{slug?}'], true)) {
+                    $slugNotFirst++;
+                }
+            }
+
+            /* The helper's own rule: `storeSlug` anywhere, or `slug` as the first segment. */
+            $helperWouldRead = $hasStoreSlugParam
+                || ($hasSlugParam && in_array($segments[0] ?? '', ['{slug}', '{slug?}'], true));
+
+            /* Bind the route with a value for every parameter, so the control has something to read. */
+            $request = \Illuminate\Http\Request::create('/' . $route->uri());
+            $bound = clone $route;
+            $bound->bind($request);
+            $bound->setParameter('slug', 'a-slug');
+
+            if ($hasStoreSlugParam) {
+                $bound->setParameter('storeSlug', 'a-store-slug');
+            }
+
+            $request->setRouteResolver(fn () => $bound);
+
+            $controlSaw = $control->invoke($middleware, $request) !== null;
+
+            if ($controlSaw !== $helperWouldRead) {
+                $disagreements[] = $route->uri() . ' (control: ' . var_export($controlSaw, true)
+                    . ', helper rule: ' . var_export($helperWouldRead, true) . ')';
+            }
         }
+
+        $this->assertGreaterThan(50, $withSlugParam,
+            'PREMISE FAILED: almost no route carries a {slug} parameter, so this comparison is '
+            . 'vacuous. Found ' . $withSlugParam . '.');
+        $this->assertGreaterThan(10, $slugNotFirst,
+            'PREMISE FAILED: no route has {slug} in a non-first position, so the rule this pins '
+            . 'would be equivalent to a raw parameter read and the control could be simplified. '
+            . 'Found ' . $slugNotFirst . ' of ' . $withSlugParam . '.');
+
+        $this->assertSame([], array_slice($disagreements, 0, 10),
+            "The control's slug rule has drifted from `getRouteStoreId()`'s. It is a deliberate "
+            . "copy, because the control needs \"no slug parameter\" and \"slug names no store\" "
+            . "apart; if the helper changed, change both.\n  "
+            . implode("\n  ", array_slice($disagreements, 0, 10)));
     }
 
     /**
@@ -305,6 +415,34 @@ final class SocialLoginCrossStoreAdoptionTest extends SecurityTestCase
             (int) $foreign->store_id,
             'PREMISE FAILED: the foreign row now belongs to the store under test, so there was no '
             . 'cross-store case to refuse.'
+        );
+
+        /*
+         * THE MODULE'S SUCCESS FLASH MUST NOT SURVIVE THE REFUSAL. All three callbacks flash
+         * "You have successfully logged in." BEFORE this middleware runs, and neither
+         * `logoutCurrentDevice()` nor `regenerateToken()` touches the flash bag -- so a refused
+         * shopper was shown success beside the refusal. Found by independent review.
+         */
+        $this->assertStringNotContainsString(
+            'successfully logged in',
+            (string) (session('success') ?? ''),
+            'the refused shopper is still being shown the module\'s success message. The module '
+            . 'flashes it before this control runs and `logoutCurrentDevice()` does not clear the '
+            . 'flash bag.'
+        );
+
+        /*
+         * AND THE CONTROL MUST NOT WRITE TO THE FOREIGN TENANT'S ROW. `SessionGuard::logout()`
+         * cycles `remember_token`, so an ISOLATION control would mutate the very row it is
+         * protecting -- and could be replayed to keep a victim's remember-me cookie permanently
+         * dead. `logoutCurrentDevice()` clears this session only. Found by independent review.
+         */
+        $this->assertSame(
+            $this->rememberTokenBefore[$foreignCustomerId] ?? null,
+            DB::table('customers')->where('id', $foreignCustomerId)->value('remember_token'),
+            'the control changed the foreign tenant\'s remember_token. An isolation control must '
+            . 'not write to the row it is isolating: `logout()` cycles that token, '
+            . '`logoutCurrentDevice()` does not.'
         );
     }
 
@@ -596,5 +734,116 @@ final class SocialLoginCrossStoreAdoptionTest extends SecurityTestCase
             DB::table('customers')->where('id', $victim)->value('social_type'),
             'the adopted row gained a social_type, so the module rewrote another shopper\'s account.'
         );
+    }
+
+    /**
+     * F1 — THE BYPASS AN INDEPENDENT REVIEW FOUND, AND THE CASE THAT WAS MISSING.
+     *
+     * The control's first version tested PRESENCE on the shopper guard
+     * (`if ($before !== null) return $response;`) while its own docblock claimed to test
+     * IDENTITY — *"no customer on the guard before, one after"*. Those differ, because
+     * `SessionGuard::login()` calls `updateSession()` UNCONDITIONALLY: a login **replaces**
+     * whoever was there. So a request that starts as shopper X and ends as shopper Y did perform a
+     * sign-in, and the old clause returned without comparing anything.
+     *
+     * **The bypass was one request long**: register at any storefront (registration is open), sign
+     * in, click store B's social button. Nothing downstream catches it —
+     * `EnsureCustomerAuthenticated` is `auth('customers')->check()`, presence only, with no store
+     * predicate.
+     *
+     * NONE OF THE SIX EXISTING CASES COULD SEE IT, because every one of them starts with nobody on
+     * the shopper guard — so `$before` was always null and the clause was never reached. An
+     * `if (false)` mutant on it would have survived. **That absence was the signal**, and it is why
+     * this case signs in on a THIRD store first: the session principal, the adopted row and the
+     * store whose callback is driven are three different stores, so no two of them can be confused.
+     */
+    #[Test]
+    public function test_an_already_signed_in_shopper_cannot_be_adopted_by_another_stores_button(): void
+    {
+        $this->loadSocialModule('GoogleLogin', 'google.callback');
+
+        [, $storeA] = $this->makeTenant();
+        [, $storeB] = $this->makeTenant();
+        [, $storeC] = $this->makeTenant();
+
+        $this->writeProviderSettings($storeB, [
+            'Google_client_id' => 'cid',
+            'Google_client_secret_key' => 'secret',
+        ]);
+
+        /* The victim: store A's row, carrying the provider identity. */
+        $foreign = $this->makeCustomer((int) $storeA->id, [
+            'social_id' => 'bypass-sub-1',
+            'social_type' => 'google',
+            'email' => 'bypass-victim@example.test',
+        ]);
+
+        /* The attacker's own account, on a THIRD store, so the live session cannot be mistaken for
+           either the victim's row or the store under test. */
+        $own = $this->makeCustomer((int) $storeC->id, ['email' => 'attacker@example.test']);
+
+        $this->be(Customer::withoutGlobalScope(StoreScope::class)->find($own), 'customers');
+
+        $this->assertSame($own, (int) auth('customers')->id(),
+            'PREMISE FAILED: the attacker is not signed in, so this case drives the same path as '
+            . 'the other five and cannot see the presence-versus-identity bypass.');
+
+        $this->stubSocialite('google', 'bypass-sub-1', 'bypass-victim@example.test');
+
+        $response = $this->get('/' . $storeB->slug . '/auth/google/call-back');
+
+        $this->assertReachedTheLookup($response, $storeB);
+        $this->assertNotAdopted($foreign, $storeB);
+    }
+
+    /**
+     * F2 — AN UNKNOWN SLUG MUST FAIL CLOSED, and Slack is the provider that reaches it.
+     *
+     * `getRouteStoreId()` answers null both for "this route carries no store slug" and for "the
+     * slug names no store", and the control's first version returned early on either — which is
+     * `null_tenant => 'open'` reappearing inside the control written to contain it.
+     *
+     * GOOGLE AND GITHUB CANNOT REACH IT: both dereference `$store->slug` while building their
+     * redirect config, so an unresolvable slug raises and their own `catch` swallows it. **Slack
+     * can**: it reads every setting with `?? null`, and `getAdminAllSetting()` with no arguments
+     * falls through to the lowest-id admin's settings platform-wide, so the lookup runs with
+     * `$store` null and the control used to be inert.
+     *
+     * The adopted row here belongs to a real store, so the refusal cannot be an artefact of the row
+     * being unreachable — only of the ROUTE's store being unknown.
+     */
+    #[Test]
+    public function test_slack_fails_closed_when_the_route_slug_names_no_store(): void
+    {
+        $this->loadSocialModule('SignInWithSlack', 'slack.callback');
+
+        [, $storeA] = $this->makeTenant();
+
+        $victim = $this->makeCustomer((int) $storeA->id, [
+            'email' => 'unknown-slug-victim@example.test',
+            'social_id' => null,
+            'social_type' => null,
+        ]);
+
+        $this->stubSocialite('slack', 'slack-sub-9', 'unknown-slug-victim@example.test');
+
+        /* A slug that names no store at all. */
+        $response = $this->get('/no-such-store-slug-9x7/auth/slack/call-back');
+
+        $this->assertNotSame(500, $response->getStatusCode(),
+            'an unknown slug crashed the request rather than being refused.');
+
+        $principal = auth('customers')->user();
+
+        if ($principal !== null) {
+            $this->assertNotSame(
+                $victim,
+                (int) $principal->id,
+                'FAILED OPEN: a callback on a slug that names NO store signed the shopper in as a '
+                . 'real store\'s customer. `getRouteStoreId()` returns null for an unknown slug '
+                . 'exactly as it does for a route with no slug at all, and the control must not '
+                . 'read the two the same way.'
+            );
+        }
     }
 }
