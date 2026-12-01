@@ -220,10 +220,10 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/Auth/RegisteredUserController.php:125` | Registration refused: no Role named |
 | `app/Http/Controllers/AuthorizeNetPaymnetController.php:356` | Pending partial payment refused: the balance named does not belong to this customer. |
 | `app/Http/Controllers/AuthorizeNetPaymnetController.php:398` | AuthorizeNet capture refused: no server-computed payable in the stored state. |
-| `app/Http/Controllers/CartController.php:1678` | abandoned-cart e-mail nudge failed |
-| `app/Http/Controllers/CartController.php:1881` | abandoned-cart WhatsApp nudge failed |
-| `app/Http/Controllers/CartController.php:304` | product_cart: refused a non-positive or non-integer quantity |
-| `app/Http/Controllers/CartController.php:357` | product_cart: refused a product belonging to another store |
+| `app/Http/Controllers/CartController.php:1888` | abandoned-cart e-mail nudge failed |
+| `app/Http/Controllers/CartController.php:2091` | abandoned-cart WhatsApp nudge failed |
+| `app/Http/Controllers/CartController.php:364` | product_cart: refused a non-positive or non-integer quantity |
+| `app/Http/Controllers/CartController.php:417` | product_cart: refused a product belonging to another store |
 | `app/Http/Controllers/CashfreeController.php:170` | Cashfree plan purchase refused: the purchase intent could not be recorded. |
 | `app/Http/Controllers/CashfreeController.php:307` | Cashfree plan activation refused: the payment does not match a recorded purchase intent. |
 | `app/Http/Controllers/CashfreeController.php:322` | Cashfree plan activation refused: the intent names a plan that no longer exists. |
@@ -370,8 +370,8 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/ThemeCustomizeController.php:138` | Theme editor read refused. |
 | `app/Http/Controllers/ThemeCustomizeController.php:407` | theme settings write refused |
 | `app/Http/Controllers/ThemeVersionController.php:341` | Theme publication refused. |
-| `app/Http/Controllers/WishlistController.php:316` | abandoned-wishlist e-mail nudge failed |
-| `app/Http/Controllers/WishlistController.php:734` | abandoned-wishlist WhatsApp nudge failed |
+| `app/Http/Controllers/WishlistController.php:359` | abandoned-wishlist e-mail nudge failed |
+| `app/Http/Controllers/WishlistController.php:777` | abandoned-wishlist WhatsApp nudge failed |
 | `app/Http/Controllers/WoocomProductController.php:452` | woocommerce product edit refused: the mapped product is not in this store |
 | `app/Http/Controllers/ZidOAuthController.php:31` | DS exchange failed |
 | `app/Http/Middleware/ActiveTheme.php:35` | Storefront visit log failed |
