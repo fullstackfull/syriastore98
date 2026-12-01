@@ -134,6 +134,67 @@ MUTATIONS = [
         filter='test_the_grantee_cannot_approve_their_own_emergency_access',
     ),
 
+    # ---- the three WRITERS' own gates, added after the independent review ---------------------
+    # The review's finding was that these three clauses existed and NO test could see them go,
+    # because every case touching a writer went over HTTP as an operator. One mutation each.
+    Mutation(
+        name='store-drops-its-own-gate',
+        path=CONTROLLER,
+        old="""    public function store(Request $request)
+    {
+        $operator = $this->refuseAnyoneButTheOperator();""",
+        new="""    public function store(Request $request)
+    {
+        $operator = Auth::guard('web')->user();""",
+        test_file=TEST,
+        filter='test_every_writer_refuses_a_non_operator_with_the_route_gate_removed',
+    ),
+    Mutation(
+        name='record-drops-its-own-gate',
+        path=CONTROLLER,
+        old="""    private function record(string $grant, string $decision)
+    {
+        $operator = $this->refuseAnyoneButTheOperator();""",
+        new="""    private function record(string $grant, string $decision)
+    {
+        $operator = Auth::guard('web')->user();""",
+        test_file=TEST,
+        filter='test_every_writer_refuses_a_non_operator_with_the_route_gate_removed',
+    ),
+    Mutation(
+        name='revoke-drops-its-own-gate',
+        path=CONTROLLER,
+        old="""        $operator = $this->refuseAnyoneButTheOperator();
+
+        $found = SupportAccessQueue::grantFor($this->numericId($grant));
+
+        if ($found === null) {
+            abort(404);
+        }
+
+        if (! SupportAccessQueue::isRevocableBy($found, $operator)) {""",
+        new="""        $operator = Auth::guard('web')->user();
+
+        $found = SupportAccessQueue::grantFor($this->numericId($grant));
+
+        if ($found === null) {
+            abort(404);
+        }
+
+        if (! SupportAccessQueue::isRevocableBy($found, $operator)) {""",
+        test_file=TEST,
+        filter='test_every_writer_refuses_a_non_operator_with_the_route_gate_removed',
+    ),
+    # The self-inflicted 500 the same review found: the pre-validation `kind` read.
+    Mutation(
+        name='store-reads-kind-without-the-string-guard',
+        path=CONTROLLER,
+        old="        $kind = is_string($posted) ? $posted : '';",
+        new="        $kind = (string) $posted;",
+        test_file=TEST,
+        filter='test_an_array_kind_is_a_field_error_rather_than_a_crash',
+    ),
+
     # ---- the request form's refusals ---------------------------------------------------------
     Mutation(
         name='store-drops-the-scope-vocabulary',

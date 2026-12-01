@@ -75,6 +75,17 @@ use InvalidArgumentException;
  * HTTP tests were green. `SuperAdminIncidentsController` repeats the test in all five of its
  * actions for the same reason, and its tests call the handler directly; so do these.
  *
+ * AND "SO DO THESE" WAS AN OVERCLAIM UNTIL 2026-12-01, which is worth leaving in rather than
+ * quietly correcting: an independent authorization review of this slice found the direct-call
+ * coverage reached the READER only. The three writers each called the gate and no test put a
+ * merchant, or a `web`-guard `Customer`, in front of one with the route gate out of the way --
+ * `GAP-307`'s own shape, in the direction the author had not thought of. No escalation was
+ * available even with a handler gate deleted, because this middleware aborts first and each writer
+ * has a second independent refusal inside `SupportAccessGrants`; the cost was that the battery
+ * could not SEE those clauses go. All five handlers are now driven directly, by
+ * `SupportAccessOperatorQueueTest::test_every_writer_refuses_a_non_operator_with_the_route_gate_removed`,
+ * and three mutations prove each one can fail.
+ *
  * `instanceof User` FIRST. `UserPolicy::isOperator()` is untyped and `customers` HAS a `type`
  * column with `'type'` in `Customer::$fillable`, so a `Customer` row typed `super admin` satisfies
  * `isOperator()` alone — measured at 200 on `plan.disable`. `SupportAccessQueue::permits()` holds
@@ -147,7 +158,25 @@ class SupportAccessOperatorController extends Controller
     {
         $operator = $this->refuseAnyoneButTheOperator();
 
-        $kind = (string) $request->input('kind');
+        /*
+         * READ AS A STRING OR NOT AT ALL, AND THE `is_string` IS THE WHOLE POINT.
+         *
+         * This read happens BEFORE the validator, because the duration ceiling to validate against
+         * depends on which kind is being asked for -- emergency's is separate and shorter. A bare
+         * `(string) $request->input('kind')` therefore ran over whatever the client sent, and
+         * `kind[]=support` made it an array-to-string conversion, which Laravel rethrows as
+         * `ErrorException`: **HTTP 500** out of a method whose own rule is "NO HTTP 500 FOR A
+         * MALFORMED ID OR AN UNKNOWN ROW". Found by an independent authorization review of this
+         * slice; only an authenticated operator can reach it and nothing leaks, so it was
+         * self-inflicted rather than a hole, and it missed the standard every other input here is
+         * held to.
+         *
+         * An empty string is not a known kind, so the ceiling falls back to SUPPORT's exactly as it
+         * already did for any unknown word -- and `Rule::in(AccessKind::all())` below then produces
+         * the readable field error, which is what the caller should have got in the first place.
+         */
+        $posted = $request->input('kind');
+        $kind = is_string($posted) ? $posted : '';
         $ceiling = AccessKind::isKnown($kind)
             ? AccessKind::maxDurationMinutes($kind)
             : AccessKind::maxDurationMinutes(AccessKind::SUPPORT);

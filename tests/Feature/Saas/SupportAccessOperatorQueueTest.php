@@ -53,6 +53,15 @@ use Tests\Support\StripsSourceComments;
  * same status and opposite facts, so the operator-refusal cases assert an `HttpException` of 403
  * and the business refusals assert the flash sentence the handler chose plus the absence of the row
  * the writer would have created.
+ *
+ * WHICH HANDLERS ARE DRIVEN DIRECTLY, EXACTLY -- AND THIS SENTENCE USED TO OVERCLAIM. The reader
+ * (`index`) is driven directly by the merchant case and by both legs of the `Customer` case; the
+ * three WRITERS (`store`, `approve`/`decline` via `record`, `revoke`) are driven directly by
+ * `test_every_writer_refuses_a_non_operator_with_the_route_gate_removed`, which was added after an
+ * independent authorization review found that they were NOT -- every case touching them went over
+ * HTTP as an operator. The review found no hole; the gap was that the battery could not see three
+ * handler clauses disappear. The claim is now true of all five handlers, and this paragraph says
+ * which rather than saying "every".
  */
 final class SupportAccessOperatorQueueTest extends SecurityTestCase
 {
@@ -605,6 +614,146 @@ final class SupportAccessOperatorQueueTest extends SecurityTestCase
 
         $this->assertNotNull($row->revoked_at, 'the grant was not ended');
         $this->assertSame((int) $operator->id, (int) $row->revoked_by);
+    }
+
+    /**
+     * EVERY WRITER REFUSES A NON-OPERATOR WITH THE ROUTE GATE OUT OF THE WAY.
+     *
+     * ADDED AFTER AN INDEPENDENT AUTHORIZATION REVIEW OF THIS SLICE, AND THE FINDING WAS ABOUT
+     * EVIDENCE RATHER THAN ACCESS. The handler-level gate was driven directly for the READER only:
+     * `store()`, `record()` (behind `approve()`/`decline()`) and `revoke()` each call
+     * `refuseAnyoneButTheOperator()`, but every case touching them went over HTTP as an operator,
+     * so no test put a merchant or a `web`-guard `Customer` in front of a WRITER with
+     * `PlatformOperatorOnly` out of the way. That is `GAP-307`'s shape in the direction this file
+     * had not covered -- and this file's own docblock claimed otherwise, which is the part that
+     * mattered, because `PlatformOperatorOnlyPrincipalTest` (a required-suite ratchet) repeated the
+     * claim and a reader trusts that file most. All three sentences are corrected.
+     *
+     * NO ESCALATION WAS AVAILABLE EVEN WITH A HANDLER GATE REMOVED -- the review checked each
+     * writer's worst case -- because `PlatformOperatorOnly` aborts first and each writer has a
+     * SECOND independent refusal inside `SupportAccessGrants`: `request()`'s requester clause,
+     * `decide()`'s `approverIsEligible()`, and `revoke()`'s merchant/grantee/operator clause. The
+     * cost of the gap was that the battery could not SEE those clauses disappear, which is reason
+     * enough: an untested control reads as a finished one.
+     *
+     * THE PATTERN IS `PlatformIncidentsScreenTest::test_every_action_refuses_a_non_operator_with_the_route_gate_removed`,
+     * cited by this controller's own docblock as the precedent and now actually followed.
+     *
+     * KEYED ON 403 AND ON A REAL GRANT, so the refusal cannot be the not-found branch: the gate is
+     * the first statement in each handler, so a 404 here would mean the gate had been skipped. And
+     * the tables are counted either side, because a 403 thrown AFTER a write is a half-done state
+     * and not a refusal.
+     */
+    #[Test]
+    public function test_every_writer_refuses_a_non_operator_with_the_route_gate_removed(): void
+    {
+        $operator = $this->makePlatformAdmin();
+        [$merchant, $store] = $this->merchantWithAStore();
+
+        $grant = SupportAccessGrants::request(
+            $operator, (int) $store->id, AccessKind::EMERGENCY, SupportAccessScope::FULL,
+            'A grant for the writers to refuse against', 60
+        );
+
+        $customer = Customer::create([
+            'name' => 'Writer Lookalike',
+            'email' => 'writer-lookalike-' . $this->uniqueFixtureRef() . '@example.com',
+            'password' => bcrypt('secret-password'),
+            'type' => 'super admin',
+            'store_id' => (int) $store->id,
+            'created_by' => (int) $store->created_by,
+        ]);
+
+        $grantsBefore = DB::table('support_access_grants')->count();
+        $approvalsBefore = DB::table('support_access_approvals')->count();
+
+        /* A VALID PAYLOAD for `store()`, so a refusal cannot be the validator answering first.
+           The gate is the handler's first statement, so validation is never reached -- which is
+           exactly what makes an invalid payload the wrong instrument here. */
+        $writers = [
+            'store' => fn () => $this->controller()->store(Request::create(
+                '/platform/support-access',
+                'POST',
+                [
+                    'store_id' => (int) $store->id,
+                    'kind' => AccessKind::SUPPORT,
+                    'scope' => SupportAccessScope::ORDERS,
+                    'reason' => 'A payload that would otherwise be accepted',
+                    'duration_minutes' => 60,
+                ]
+            )),
+            'approve' => fn () => $this->controller()->approve(
+                Request::create('/platform/support-access/' . $grant->id . '/approve', 'POST'),
+                (string) $grant->id
+            ),
+            'revoke' => fn () => $this->controller()->revoke(
+                Request::create('/platform/support-access/' . $grant->id . '/revoke', 'POST'),
+                (string) $grant->id
+            ),
+        ];
+
+        foreach (['merchant', 'customer-typed-operator'] as $who) {
+            if ($who === 'merchant') {
+                $this->actingAs($merchant);
+            } else {
+                /* LEG B'S PRINCIPAL: the `Customer` on the WEB guard, which is the only input that
+                   reaches the `instanceof` clause -- the handler reads `Auth::guard('web')`
+                   explicitly, so a `customers`-guard principal is already null there. */
+                $this->app['auth']->guard('web')->setUser($customer);
+                $this->assertTrue(UserPolicy::isOperator($customer),
+                    'PREMISE FAILED: this Customer does not satisfy isOperator(), so refusing it '
+                    . 'says nothing about the instanceof clause.');
+            }
+
+            foreach ($writers as $name => $call) {
+                try {
+                    $call();
+                    $this->fail($name . '() admitted a ' . $who . ' with the route gate absent');
+                } catch (HttpException $refusal) {
+                    $this->assertSame(403, $refusal->getStatusCode(),
+                        $name . '() refused a ' . $who . ' for some reason other than '
+                        . 'authorization. A 404 would mean the gate was skipped and the lookup '
+                        . 'answered instead.');
+                }
+            }
+        }
+
+        $this->assertSame($grantsBefore, DB::table('support_access_grants')->count(),
+            'a writer refused a non-operator AFTER writing a grant, which is a half-done state '
+            . 'and not a refusal');
+        $this->assertSame($approvalsBefore, DB::table('support_access_approvals')->count(),
+            'a writer refused a non-operator AFTER recording an approval');
+    }
+
+    /**
+     * A NON-STRING `kind` IS A FIELD ERROR, NOT AN HTTP 500.
+     *
+     * FOUND BY THE SAME INDEPENDENT REVIEW. `store()` reads `kind` BEFORE validating, to pick which
+     * configured ceiling to validate the duration against -- and `kind[]=support` made that read an
+     * array-to-string conversion, which Laravel rethrows as `ErrorException`: **HTTP 500**, from a
+     * method whose own docblock rule is *"NO HTTP 500 FOR A MALFORMED ID OR AN UNKNOWN ROW"*. Only
+     * an authenticated operator can reach it and nothing leaks, so it is self-inflicted rather than
+     * a hole -- and it misses the standard this file sets for every other input.
+     */
+    #[Test]
+    public function test_an_array_kind_is_a_field_error_rather_than_a_crash(): void
+    {
+        $operator = $this->makePlatformAdmin();
+        [, $store] = $this->merchantWithAStore();
+
+        $response = $this->actingAs($operator)->post('/platform/support-access', [
+            'store_id' => (int) $store->id,
+            'kind' => [AccessKind::SUPPORT],
+            'scope' => SupportAccessScope::ORDERS,
+            'reason' => 'An array where a word belongs',
+            'duration_minutes' => 60,
+        ]);
+
+        $this->assertNotSame(500, $response->getStatusCode(),
+            'an array `kind` crashed the request before the validator could answer');
+        $response->assertSessionHasErrors('kind');
+        $this->assertSame(0, DB::table('support_access_grants')->count(),
+            'an array `kind` wrote a grant');
     }
 
     /**

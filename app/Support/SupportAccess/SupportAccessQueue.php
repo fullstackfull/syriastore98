@@ -81,6 +81,17 @@ final class SupportAccessQueue
      * `storeNames()`, which is also where `withoutGlobalScopes()` belongs, for the reason
      * `SupportAccessGrants` records at its own `Store` lookup.
      *
+     * THE 200-ROW CAP IS QUEUE COMPLETENESS, NOT AUTHORIZATION, AND IT IS RECORDED RATHER THAN
+     * REDESIGNED. Raised by an independent authorization review of this slice: the awaiting / open /
+     * finished partition is done in PHP AFTER this read, so past 200 grants a still-pending request
+     * can fall off the operator's queue and nobody would be prompted to answer it. **Nothing stays
+     * open as a result** -- an unanswered support grant authorises nothing, the merchant can revoke
+     * from their own screen, and every grant expires -- so the failure is that an operator does not
+     * SEE a request, never that one is granted. The fix is a partitioned query or paging, which is
+     * a change to this method's contract and belongs in a slice that can measure the screen with
+     * that many rows; today's grant table is far below it. Named here so it is a known limit rather
+     * than a surprise.
+     *
      * @return Collection<int, SupportAccessGrant>
      */
     public static function grants(int $limit = 200): Collection
