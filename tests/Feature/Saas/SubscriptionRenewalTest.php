@@ -245,6 +245,14 @@ final class SubscriptionRenewalTest extends SecurityTestCase
      * that cost a merchant a paid day at login.
      *
      * Five subscriptions either side of the boundary, driven through the real figure.
+     *
+     * THIS CASE DRIVES THE CONFIGURATION WITH NO GRACE PERIOD, because `setUp()` nulls it — which
+     * was the shipped value when this case was written and is no longer (`J27`, 14 days,
+     * 2026-11-30). With none configured the product cannot separate a lapsed merchant who may
+     * still sell from one who may not, so `lapsed` is the whole of the expired population and this
+     * equivalence is exact. The SHIPPED configuration splits that population in two and is driven
+     * by the case below; keeping both is deliberate, because the unconfigured path is still
+     * reachable through `SAAS_GRACE_PERIOD_DAYS` and is where a typo lands.
      */
     #[Test]
     public function test_the_revenue_figures_lapsed_bucket_holds_exactly_the_lapsed_subscriptions(): void
@@ -287,6 +295,97 @@ final class SubscriptionRenewalTest extends SecurityTestCase
             300.0,
             $figures['recurring']['mrr']['raw'],
             'and the three live ones -- including the one expiring today -- are the MRR'
+        );
+    }
+
+    /**
+     * AND UNDER THE SHIPPED GRACE PERIOD, WHICH NOTHING MEASURED UNTIL NOW.
+     *
+     * The case above sets the grace period to null in `setUp()`, so it measured the equivalence in
+     * the one configuration where the figure has a single expired row. `J27` made the shipped value
+     * 14 days, and `LapsedSubscriptionSellingGuard` now treats the two halves of that population
+     * OPPOSITELY — inside grace sells, past it cannot — so the figure splits them and the
+     * equivalence has to be restated per state rather than against one bucket.
+     *
+     * FIVE ROWS, ONE ON EACH SIDE OF BOTH BOUNDARIES: past grace, the last day of grace, inside
+     * grace, the expiry day itself (still live), and live. Every expectation is read back off
+     * `SubscriptionLifecycle::stateFor()` rather than typed out, so this asserts the AGREEMENT and
+     * cannot drift into asserting one side's arithmetic twice.
+     */
+    #[Test]
+    public function test_the_figures_and_the_lifecycle_agree_under_the_shipped_grace_period(): void
+    {
+        /* The value a deployment that sets nothing would get, taken from the file rather than
+           named here -- the pattern SubscriptionLifecycleTest established for exactly this. */
+        config(['saas.grace_period_days' => (require base_path('config/saas.php'))['grace_period_days']]);
+
+        $shipped = SubscriptionLifecycle::graceDays();
+
+        $this->assertNotNull($shipped,
+            'PREMISE: the container is not serving the shipped grace period, so this case measures '
+            . 'nothing a deployment would do. Check for a test-environment override.');
+
+        $plan = $this->makePlan(['price' => 100, 'duration' => 'Month']);
+
+        $expiries = [
+            $this->now()->subDays($shipped + 1)->format('Y-m-d'),
+            $this->now()->subDays($shipped)->format('Y-m-d'),
+            $this->now()->subDays(1)->format('Y-m-d'),
+            $this->now()->format('Y-m-d'),
+            $this->now()->addDays(1)->format('Y-m-d'),
+        ];
+
+        $expected = [
+            SubscriptionLifecycle::PAST_GRACE => 0,
+            SubscriptionLifecycle::IN_GRACE => 0,
+            SubscriptionLifecycle::ACTIVE => 0,
+        ];
+
+        foreach ($expiries as $expiry) {
+            $merchant = $this->subscriber($plan, $expiry);
+            $state = SubscriptionLifecycle::stateFor($merchant, $plan, $this->now());
+
+            $this->assertArrayHasKey($state, $expected,
+                'the fixture produced the unexpected lifecycle state ' . $state
+                . ', so the mapping below does not cover it');
+
+            $expected[$state]++;
+        }
+
+        $this->assertSame(
+            [
+                SubscriptionLifecycle::PAST_GRACE => 1,
+                SubscriptionLifecycle::IN_GRACE => 2,
+                SubscriptionLifecycle::ACTIVE => 2,
+            ],
+            $expected,
+            'premise: the five fixtures straddle BOTH boundaries'
+        );
+
+        $buckets = [];
+        foreach (SaasRevenueFigures::forPlatform($this->now())['buckets'] as $bucket) {
+            $buckets[$bucket['key']] = $bucket['count'];
+        }
+
+        $this->assertSame(
+            $expected[SubscriptionLifecycle::IN_GRACE],
+            $buckets['in_grace'] ?? -1,
+            'the figures and the selling guard disagree about which lapsed merchants may still '
+            . 'sell. One of them is wrong on the boundary day, which is the shape of the '
+            . 'disagreement that cost a merchant a paid day at login.'
+        );
+
+        $this->assertSame(
+            $expected[SubscriptionLifecycle::PAST_GRACE],
+            $buckets['lapsed'] ?? -1,
+            'the `lapsed` row no longer holds exactly the merchants the platform has stopped'
+        );
+
+        $this->assertSame(
+            $expected[SubscriptionLifecycle::ACTIVE],
+            $buckets['monthly'] ?? -1,
+            'and the live ones must be unaffected by the split: a subscription expiring TODAY is '
+            . 'live today, on both sides'
         );
     }
 }

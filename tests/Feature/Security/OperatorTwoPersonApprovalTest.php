@@ -12,14 +12,20 @@ use App\Support\Iam\TwoPersonApproval;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\Test;
+use Tests\Support\Security\ThrowingApprovedActionExecutor;
 
 /**
  * `IAM-003` — TWO-PERSON APPROVAL FOR DANGEROUS OPERATOR ACTIONS.
  *
  * Recovered decision text (`docs/development/master-plan/DECISION-ID-REGISTER.md:239`):
  * *"موافقات ثنائية للإجراءات الخطرة."* — two-person approval for dangerous actions. It appears in
- * `MASTER-PLAN-GAP-REGISTER.md:444` (`GAP-198`) as *"Not located. No two-person approval for
- * dangerous actions"*, and in neither the requirement matrix nor anywhere in `app/`.
+ * `MASTER-PLAN-GAP-REGISTER.md` as `GAP-198` — whose measurement column read *"Not located. No
+ * two-person approval for dangerous actions"* until 2026-11-30, four days after the next column
+ * had already recorded that as false. The row is corrected; the ROW ID is cited and not a line,
+ * because that citation was stale by one the day it was written. `IAM-003` is still in **no** row
+ * of `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` (measured: zero `IAM` hits in that file), which is
+ * deliberate — it is one of the 20 recovered-and-untracked requirements the register holds in its
+ * own category R so that the two sets stay distinguishable.
  *
  * ══════════════════════════════════════════════════════════════════════════════════════════════
  *  THE TWO WAYS SUCH A MECHANISM IS WRONG IN PRACTICE, EACH WITH ITS OWN CASE
@@ -805,8 +811,126 @@ class OperatorTwoPersonApprovalTest extends SecurityTestCase
     }
 
     // ────────────────────────────────────────────────────────────────────────────────────────
+    //  THE THIRD WAY OUT OF AN EXECUTOR CALL: IT THREW.
+    // ────────────────────────────────────────────────────────────────────────────────────────
+
+    /**
+     * **AN EXECUTOR THAT THROWS MUST NOT LEAVE THE ROW `approved`.**
+     *
+     * MEASURED 2026-11-30, before the fix: the row was left `state = approved` with `executed_at`
+     * NULL and `refusal_reason` NULL, no `audit_logs` row for the attempt, and — because the
+     * claiming UPDATE had already taken it out of `pending` — it could be neither retried nor
+     * rejected, both answering `REASON_NOT_PENDING`. So a crashed execution read, on the row and
+     * on the approvals screen (`recentlyDecided()` includes `approved`), exactly like a decision
+     * that had been taken and done nothing. `approve()`'s own comment claimed *"neither leaves it
+     * `approved`"*, which was false for this path.
+     *
+     * THE EXCEPTION STILL PROPAGATES, AND THAT IS ASSERTED RATHER THAN TOLERATED. A throw means
+     * the effect is of UNKNOWN extent and may be half-applied; the skill's §12 records that a 500
+     * after a commit is a half-written state and not a refusal, so turning it into
+     * `ApprovalResult::refused()` would put a sentence about a decision nobody made in front of
+     * the operator. The response behaviour is therefore unchanged by the fix — only the row and
+     * the log are.
+     *
+     * THE MESSAGE IS ASSERTED ABSENT FROM THE ROW. `refusal_reason` is `varchar(255)` and
+     * `approvals.blade.php` prints it, so the stored value is a stable key and the recorded detail
+     * is the exception's CLASS.
+     */
+    #[Test]
+    public function test_an_executor_that_throws_leaves_a_failed_row_an_audit_trail_and_rethrows(): void
+    {
+        $this->enforce();
+        $this->wireTheThrowingExecutor();
+
+        $requester = $this->makePlatformAdmin();
+        $approver = $this->makePlatformAdmin();
+
+        $decision = TwoPersonApproval::gate(ThrowingApprovedActionExecutor::ACTION, ['probe' => 1], $requester);
+        $this->assertTrue($decision->isAwaitingApproval(), 'premise: the ask was recorded. ' . $decision->reason);
+
+        $approval = $decision->approval;
+
+        try {
+            TwoPersonApproval::approve($approval, $approver);
+            $this->fail(
+                'approve() swallowed the executor\'s exception. A throw means the effect\'s extent '
+                . 'is unknown and may be half-applied; presenting that as a refusal is a claim '
+                . 'about a decision that was never made.'
+            );
+        } catch (\RuntimeException $e) {
+            $this->assertSame(ThrowingApprovedActionExecutor::MESSAGE, $e->getMessage());
+        }
+
+        $row = DB::table('operator_action_approvals')->where('id', $approval->id)->first();
+
+        $this->assertSame(
+            OperatorActionApproval::STATE_FAILED,
+            $row->state,
+            'the row was left in state "' . $row->state . '". `approved` with no outcome is '
+            . 'indistinguishable from a decision that was taken and did nothing, and the row can '
+            . 'then be neither retried nor rejected.'
+        );
+        $this->assertNotNull($row->executed_at, 'the row does not say when the attempt happened.');
+        $this->assertSame(TwoPersonApproval::REASON_EXECUTOR_THREW, $row->refusal_reason);
+        $this->assertSame(
+            \RuntimeException::class,
+            json_decode((string) $row->outcome, true)['exception'] ?? null,
+            'the recorded outcome does not name which failure it was.'
+        );
+        $this->assertStringNotContainsString(
+            ThrowingApprovedActionExecutor::MESSAGE,
+            (string) $row->refusal_reason . '|' . (string) $row->outcome,
+            'the exception MESSAGE was stored. It is unbounded and request-derived; the class is '
+            . 'what belongs on a row the approvals screen prints.'
+        );
+
+        $audit = AuditLog::where('subject_type', OperatorActionApproval::class)
+            ->orderBy('id')
+            ->get();
+
+        $this->assertSame(
+            ['operator_action_approval_requested', 'operator_action_approved_but_executor_threw'],
+            $audit->pluck('action')->all(),
+            '`IAM-004` claims every transition of an approval reaches the central log. A crashed '
+            . 'execution is a transition.'
+        );
+        $this->assertSame(
+            (int) $approver->id,
+            (int) $audit[1]->user_id,
+            'the crashed execution was attributed to someone other than the approver.'
+        );
+        $this->assertFalse((bool) $audit[1]->new_values['performed']);
+    }
+
+    // ────────────────────────────────────────────────────────────────────────────────────────
     //  FIXTURES
     // ────────────────────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Wire the crash-injecting double for one case.
+     *
+     * The whole `actions` array is REPLACED rather than reached into with a dotted key: Laravel's
+     * config setter reads a `.` as nesting, so `config(['operator_approvals.actions.probe.throws'
+     * => …])` creates `actions → probe → throws` and `array_key_exists('probe.throws', actions())`
+     * stays false — the gate then answers `proceed` and the case passes having tested nothing.
+     * Measured while writing this file.
+     */
+    private function wireTheThrowingExecutor(): void
+    {
+        config(['operator_approvals.actions' => array_merge(
+            TwoPersonApproval::actions(),
+            [ThrowingApprovedActionExecutor::ACTION => [
+                'label' => 'A probe that crashes',
+                'executor' => ThrowingApprovedActionExecutor::class,
+            ]]
+        )]);
+
+        $this->assertSame(
+            ThrowingApprovedActionExecutor::class,
+            TwoPersonApproval::executorFor(ThrowingApprovedActionExecutor::ACTION),
+            'premise: the double is wired as a real executor.'
+        );
+    }
 
     /** Switch the control on for one case. The shipped default is pinned by its own premise test. */
     private function enforce(): void

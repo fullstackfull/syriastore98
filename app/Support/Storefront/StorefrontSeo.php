@@ -2,6 +2,7 @@
 
 namespace App\Support\Storefront;
 
+use App\Models\Product;
 use App\Models\Store;
 use Illuminate\Http\Request;
 
@@ -47,12 +48,25 @@ use Illuminate\Http\Request;
  *    storefront a URL-level language dimension is a public-URL-shape decision for the owner
  *    across ~75 routes plus a redirect policy for every existing link, not an engineering detail.
  *
- *  - **NO `Product` structured data.** A `Product` block is only useful with `offers`, and a
- *    marked-up price that disagrees with the displayed one is a commercial misrepresentation
- *    rather than a markup bug. The displayed price is assembled in
- *    `HomeController::product_detail` from `products.price`/`sale_price`, the `product_variants`
- *    min/max and any live `FlashSale`, and reproducing that arithmetic here would create a second
- *    source of truth that silently drifts. It needs the price to come from ONE place first.
+ *  - ~~**NO `Product` structured data.**~~ **BUILT 2026-11-30, and the reason it was deferred was
+ *    half right.** The deferral said: "a marked-up price that disagrees with the displayed one is
+ *    a commercial misrepresentation rather than a markup bug … it needs the price to come from ONE
+ *    place first." The hazard is real; the premise was not. The displayed price DOES come from one
+ *    place — `front_end/hooks/product_price.blade.php` (**one copy**; no theme overrides it, and
+ *    `Product::getProductPrice()` renders exactly that view) — and it is
+ *    `Product::ProductPrice($slug, $id, $variant_id, $base)` over the hook's own two-branch choice
+ *    of `$base`. So `productStructuredData()` calls the SAME method with the SAME base, and the
+ *    agreement is ASSERTED rather than assumed:
+ *    `StorefrontProductStructuredDataTest::test_the_marked_up_price_is_the_price_the_shop_displays`
+ *    parses the figure out of the rendered `.product_final_price` and compares it. A change to the
+ *    hook's branch reddens that test instead of silently publishing a different price. The money
+ *    path itself is NOT touched — nothing in `product_price.blade.php`, `Product::ProductPrice()`
+ *    or any controller changed — which is the other half of why this is safe to build here.
+ *
+ *    A **variant** product gets a `Product` node with **no `offers`**, because the hook's
+ *    `variant_product != 0` arm renders a literal zero (the real figure arrives by AJAX once a
+ *    variant is chosen). Marking up that zero, or a recomputed min/max range the first paint does
+ *    not show, would be the very misrepresentation the deferral was protecting against.
  *
  *  - **NO `robots.txt` change.** `public/robots.txt` is the vendored allow-all and sits at the
  *    HOST root, shared by every tenant's storefront and by the platform's own website, so its
@@ -336,9 +350,102 @@ final class StorefrontSeo
         return $url;
     }
 
+    /**
+     * The product this request is about, or null when it is not a product page.
+     *
+     * `where('store_id', …)` IS THE WHOLE TENANCY CONTROL AND NOTHING ELSE IS.  CLAUDE.md:
+     * `Product` carries `StoreScope` and is **absent from `config/tenancy.php`'s
+     * `scoped_models`**, so `StoreScope::isActiveFor()` short-circuits and the scope adds NO
+     * predicate for any principal — while `getGlobalScopes()` still answers `[StoreScope]`, which
+     * is why checking *that* asks the wrong question. A bare `Product::where('slug', …)->first()`
+     * here would have published store A's product name, price and availability inside store B's
+     * `<head>` the moment two stores shared a product slug, and a crawler would then have
+     * republished it. The same scope hole is the S19 cross-tenant stock drain.
+     *
+     * The slug comes from the ROUTE parameter, the store from `forRequest()`'s route parameter —
+     * neither from the guard, and neither from request input.
+     *
+     * Memoised with a sentinel rather than `?? null`, so a page whose product does not exist does
+     * not re-query on every caller (`robotsDirective()` and `render()` both ask).
+     */
+    private bool $productResolved = false;
+
+    private ?Product $resolvedProduct = null;
+
+    private function product(): ?Product
+    {
+        if ($this->productResolved) {
+            return $this->resolvedProduct;
+        }
+
+        $this->productResolved = true;
+
+        if ($this->routeName !== 'page.product') {
+            return null;
+        }
+
+        $slug = $this->routeParameters['product_slug'] ?? null;
+
+        if (! is_string($slug) || $slug === '') {
+            return null;
+        }
+
+        $this->resolvedProduct = Product::where('slug', $slug)
+            ->where('store_id', $this->store->id)
+            ->first();
+
+        return $this->resolvedProduct;
+    }
+
+    /**
+     * A product page is only this store's public content while the product itself is.
+     *
+     * MEASURED: `HomeController::product_detail()` resolves its product with
+     * `where('slug', …)->where('store_id', …)` and **no `status` predicate**, so an UNPUBLISHED
+     * product keeps a live, publicly reachable detail page — which `page.product`'s membership of
+     * `INDEXABLE_ROUTES` was serving as `index, follow`. `SitemapController` filters `status = 1`,
+     * so the two halves of the same feature disagreed: the sitemap withheld the URL while the page
+     * invited the crawler in. A merchant who unpublishes a product has withdrawn it from their
+     * shop, and a search engine that goes on publishing it is the product contradicting them.
+     *
+     * `product_type` is the same argument. EVERY host storefront listing filters it to null
+     * (`HomeController`'s product_page, search and category reads, and `SitemapController` with
+     * them); `product_detail` does not, so module-owned kinds are reachable by direct URL only. A
+     * robots directive must claim what the shop claims.
+     *
+     * THIS CHANGES NO QUERY. It is deliberately not a `status` predicate on the read: that read is
+     * one of the 26 the open `J36` owner decision covers (`CUST-003`), and an order already placed
+     * must still resolve its product after the merchant unpublishes it. One meta attribute moves.
+     *
+     * A MISSING product is withheld too: `product_detail` answers `redirect()->back()` for one,
+     * and a redirect that has been followed renders some other page — which must not be canonical
+     * or indexed under this URL.
+     *
+     * `=== null` AND NOT `empty()`, matching the storefront's own `where('product_type', null)`,
+     * which compiles to `is null` and does NOT match the empty STRING. `SitemapController`'s own
+     * header records the consequence: the ImportExport module writes `'' `for a product with no
+     * declared type, so such a product is already invisible on the shop's own list and absent from
+     * the sitemap. Indexing it here would be the one surface claiming a product the shop hides.
+     * Both behaviours are inherited, not introduced, and are recorded rather than diverged from.
+     */
+    private function productPageIsPublicContent(): bool
+    {
+        $product = $this->product();
+
+        return $product !== null
+            && (int) $product->status === 1
+            && $product->product_type === null;
+    }
+
     public function robotsDirective(): string
     {
-        return self::robotsDirectiveFor($this->routeName, (int) $this->store->is_active === 1);
+        $storeIsActive = (int) $this->store->is_active === 1;
+
+        if ($this->routeName === 'page.product' && ! $this->productPageIsPublicContent()) {
+            return 'noindex, follow';
+        }
+
+        return self::robotsDirectiveFor($this->routeName, $storeIsActive);
     }
 
     public function isIndexable(): bool
@@ -398,6 +505,18 @@ final class StorefrontSeo
             return null;
         }
 
+        return self::jsonFor($data);
+    }
+
+    /**
+     * One structured-data node, encoded for a `<script>` body. See `structuredDataJson()`'s
+     * docblock for why each flag is here; this is that encoder, reached by both node builders so
+     * the `Product` block cannot be given weaker escaping than the `Organization` one.
+     *
+     * @param array<string,mixed> $data
+     */
+    private static function jsonFor(array $data): ?string
+    {
         $json = json_encode(
             $data,
             JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
@@ -405,6 +524,149 @@ final class StorefrontSeo
         );
 
         return $json === false ? null : $json;
+    }
+
+    /**
+     * THE "STRUCTURED DATA" HALF FOR THE THING THE SHOP SELLS.  P03-MP-01.
+     *
+     * Only on an indexable product page, which — see `productPageIsPublicContent()` — means a
+     * product that exists, in this store, published, and of the kind the shop's own list shows.
+     *
+     * THE PRICE IS THE SAME CALL THE PAGE MAKES, NOT A SECOND COMPUTATION OF IT.
+     * `front_end/hooks/product_price.blade.php` is the single copy that renders every storefront
+     * price (`Product::getProductPrice()` renders exactly that view; no theme overrides it —
+     * measured). Its final figure is `Product::ProductPrice($slug, $id, $variant_id, $base)`, and
+     * `$base` is its own two-branch choice:
+     *
+     *     is_sale_enable set and true                     ->  sale_price ?? price
+     *     sale_price non-empty AND sale_price < price     ->  sale_price
+     *     otherwise                                       ->  price
+     *
+     * `basePriceFor()` is that ladder and nothing else, and the agreement is ASSERTED by
+     * `StorefrontProductStructuredDataTest::test_the_marked_up_price_is_the_price_the_shop_displays`,
+     * which parses the number out of the rendered `.product_final_price`. Tax, flash sales and
+     * currency conversion are inside `ProductPrice()`, so none of that is duplicated here — which
+     * is precisely the "one source of truth" condition `GAP-117` set before this block could ship.
+     *
+     * NO `offers` FOR A VARIANT PRODUCT. The hook's `variant_product != 0` arm renders a literal
+     * zero; the real figure arrives by AJAX when a shopper picks a variant. A crawler reading the
+     * first paint sees no price, so the markup claims none. An `AggregateOffer` built from the
+     * `product_variants` min/max would be a price the page does not show.
+     *
+     * NO `aggregateRating` AND NO `review`. `products.average_rating` is a column a merchant's own
+     * data writes to and nothing here can establish that it summarises genuine reviews; Google's
+     * policy requires the rating to be visible on the page, and the detail view's rating block is
+     * COMMENTED OUT in `front_end/pages/product-detail.blade.php`. A review snippet is the single
+     * most abused rich result and is not worth claiming on an unverified column.
+     *
+     * NO `sku`, `gtin` OR `brand`. `products` has no SKU column that is populated for ordinary
+     * products, and a wrong identifier is worse than an absent one.
+     *
+     * @return array<string,mixed>|null
+     */
+    public function productStructuredData(): ?array
+    {
+        if ($this->routeName !== 'page.product' || ! $this->isIndexable()) {
+            return null;
+        }
+
+        $product = $this->product();
+
+        if ($product === null) {
+            return null;
+        }
+
+        $node = [
+            '@context' => 'https://schema.org',
+            '@type' => 'Product',
+            'name' => (string) $product->name,
+            'url' => $this->canonicalUrl() ?? route('page.product', [$this->store->slug, $product->slug]),
+        ];
+
+        $description = trim(strip_tags((string) ($product->description ?? '')));
+
+        if ($description !== '') {
+            $node['description'] = mb_substr($description, 0, 500);
+        }
+
+        /* A variant product's first paint shows no price, so no offer is claimed. */
+        if ((int) ($product->variant_product ?? 0) !== 0) {
+            return $node;
+        }
+
+        $price = Product::ProductPrice(
+            $this->store->slug,
+            $product->id,
+            $product->variant_id ?? 0,
+            self::basePriceFor($product)
+        );
+
+        if (! is_numeric($price)) {
+            return $node;
+        }
+
+        $node['offers'] = [
+            '@type' => 'Offer',
+            'url' => $node['url'],
+            'priceCurrency' => $this->currencyCode(),
+            'price' => number_format((float) $price, 2, '.', ''),
+            'availability' => $this->availabilityFor($product),
+        ];
+
+        return $node;
+    }
+
+    /**
+     * The hook view's own choice of base price, copied as a ladder rather than re-derived.
+     *
+     * `is_sale_enable` is NOT a column: `Product::productSalesTag()` decorates list rows with it,
+     * and `isset()` is therefore the hook's own test and is kept as such. On the detail page the
+     * controller passes an undecorated model, so the second branch is the live one — which is why
+     * the test drives both a sale-priced and a sale-free product.
+     */
+    private static function basePriceFor(Product $product): float
+    {
+        if (isset($product->is_sale_enable) && $product->is_sale_enable == true) {
+            return (float) ($product->sale_price ?? $product->price);
+        }
+
+        if (! empty($product->sale_price) && $product->sale_price < $product->price) {
+            return (float) $product->sale_price;
+        }
+
+        return (float) $product->price;
+    }
+
+    /**
+     * Availability, mirroring the ONE condition the page itself prints.
+     *
+     * `front_end/pages/product-detail.blade.php` shows "Out of Stock" for
+     * `track_stock == 0 && stock_status == 'out_of_stock'` and the in-stock block otherwise. The
+     * markup follows that exactly: a crawler reading `InStock` off a page that says the opposite
+     * would be reading a contradiction, and `products.product_stock` is not what the page consults
+     * on this branch.
+     */
+    private function availabilityFor(Product $product): string
+    {
+        $outOfStock = (int) ($product->track_stock ?? 0) === 0
+            && (string) ($product->stock_status ?? '') === 'out_of_stock';
+
+        return $outOfStock ? 'https://schema.org/OutOfStock' : 'https://schema.org/InStock';
+    }
+
+    /**
+     * The store's own ISO currency code.
+     *
+     * `defult_currancy` (the vendored spelling) is the key every money formatter in this
+     * application reads, via `getAdminAllSetting(null, $store_id)`; its documented default is
+     * `USD`. A hard-coded code here would mark up a Syrian store's prices as dollars.
+     */
+    private function currencyCode(): string
+    {
+        $settings = getAdminAllSetting(null, $this->store->id);
+        $code = strtoupper(trim((string) ($settings['defult_currancy'] ?? '')));
+
+        return preg_match('/^[A-Z]{3}$/', $code) === 1 ? $code : 'USD';
     }
 
     /**
@@ -432,6 +694,17 @@ final class StorefrontSeo
 
         if ($json !== null) {
             $lines[] = '<script type="application/ld+json">' . $json . '</script>';
+        }
+
+        /* A SECOND BLOCK RATHER THAN AN `@graph`. Both are valid and crawlers read either, but a
+           separate element means the `Organization` node on a product page is byte-identical to
+           the one on every other page — so a single malformed `Product` node cannot take the
+           store's own block down with it, and the existing `assertCount(1, …)` premises on the
+           non-product surfaces keep measuring what they were written to measure. */
+        $productJson = ($node = $this->productStructuredData()) === null ? null : self::jsonFor($node);
+
+        if ($productJson !== null) {
+            $lines[] = '<script type="application/ld+json">' . $productJson . '</script>';
         }
 
         return "\n" . implode("\n", $lines) . "\n";

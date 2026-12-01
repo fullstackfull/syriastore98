@@ -246,14 +246,12 @@ $theme_url = App\Http\Controllers\HomeController::getThemeUrl($store);
                          reasoning; this partial gains one line, as its sibling above did. --}}
                     <x-ss.announcements-link />
 
-                    {{-- PHASE 06 SUPPORT-004 / J30 -- «بموافقة التاجر»: the merchant's own control
-                         over who at Store Syria may reach their store. Added because
-                         DeliveredScreenReachabilityTest reported `support-access.index` as a
-                         delivered screen NO file in the application named -- the third instance of
-                         that shape here, after merchant.announcements and the KYC screens. The
-                         component carries the reasoning and the gate (the screen's OWN predicate,
-                         so the link cannot drift from it); this partial gains one line, as its two
-                         siblings above did. --}}
+                    {{-- SUPPORT-004 / J30: the merchant's support-access consent screen was the
+                         THIRD delivered screen in this project reachable only by typing its uri.
+                         The component gates itself on `SupportAccessConsent::permits()` -- the same
+                         predicate the handler refuses 403 on -- so the link never advertises a
+                         screen that would refuse the reader. The gate is still the handler's; this
+                         is a courtesy. One line here, as its two siblings above. --}}
                     <x-ss.support-access-link />
 
                     @if (auth()->user() && auth()->user()->type == 'admin')

@@ -84,6 +84,55 @@
 </div>
 
 {{--
+    WHERE EVERY FIGURE ON THIS SCREEN WAS READ FROM -- ANA-008, clause (d).
+
+    The requirement is "document metric definitions AND THEIR SOURCES", and the matrix records (d)
+    as the clause still entirely unmet across the product: not one rendered string said which
+    table, column or record a figure comes from. The figures here already said what they MEAN; this
+    block says where they came from.
+
+    IT IS THIS SCREEN'S OWN BUSINESS AND NOT A BORROWED REQUIREMENT. What makes platform revenue
+    and merchant sales two kinds of money is that they are read from different records. A
+    disclaimer asks to be believed; a source can be checked, so this is how an operator verifies
+    the separation rather than trusting the paragraph at the top of the page.
+
+    EVERY SENTENCE COMES FROM THE PRODUCER. Nothing here names a table on its own authority -- a
+    source statement written in the view would be a second claim about the query, free to drift
+    from it, which is the one way a source line is worse than none.
+
+    A DEFINITION LIST, because that is what this is: each figure, then where it came from. The
+    figure names are the same strings as the tiles above, so the two read as one statement.
+--}}
+<div class="row mb-4">
+    <div class="col-12">
+        <h2 class="h5 mb-1">{{ __('Where these figures come from') }}</h2>
+
+        <p class="ss-muted mb-3">
+            {{ __('Each figure on this screen, and the records it was read from. Platform revenue and merchant sales are separated because they are read from different records, so this is where that separation can be checked rather than taken on trust.') }}
+        </p>
+
+        <dl class="ss-stat__hint">
+            <dt>{{ __('MRR (monthly recurring revenue)') }}</dt>
+            <dd class="mb-2">{{ $figures['recurring']['mrr']['source'] }}</dd>
+
+            <dt>{{ __('ARR (annual recurring revenue)') }}</dt>
+            <dd class="mb-2">{{ $figures['recurring']['arr']['source'] }}</dd>
+
+            <dt>{{ __('Paying merchants') }}</dt>
+            <dd class="mb-2">{{ $figures['recurring']['subscribers']['source'] }}</dd>
+
+            {{-- The SAME heading strings as the two receipts sections below, so the source and the
+                 figure it describes read as one statement rather than two labels for one thing. --}}
+            <dt>{{ __('Plan payments received, all time') }}</dt>
+            <dd class="mb-2">{{ $figures['receipts']['all_time']['source'] }}</dd>
+
+            <dt>{{ __('Plan payments received, recently') }}</dt>
+            <dd class="mb-0">{{ $figures['receipts']['recent']['source'] }}</dd>
+        </dl>
+    </div>
+</div>
+
+{{--
     THE POPULATION THE FIGURE WAS TAKEN FROM. Every subscription that is not a live recurring one,
     counted by name — so an owner can see what a different rule would move instead of having to
     trust a SUM. This table is the whole of this slice's refusal to invent a commercial policy.
