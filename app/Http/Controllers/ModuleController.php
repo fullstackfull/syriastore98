@@ -136,21 +136,23 @@ class ModuleController extends Controller
                         Artisan::call('migrate --path=/packages/workdo/' . $request->name . '/src/database/migrations');
                         /*
                          * MARKET-002. ALL FOUR `package:seed` CALLS IN THIS METHOD GO THROUGH THE
-                         * GUARD, because 38 of the 70 vendored packages have a seeder that calls a
-                         * method on an unchecked `Role::where('name', …)->first()` -- a FATAL on any
-                         * installation without that role. The guard reads the names statically,
-                         * refuses before running anything when one is missing, and catches whatever
-                         * else a seeder throws. It creates no role: which permissions a new one
-                         * would carry is a business rule, not a guard's decision.
+                         * GUARD, because 36 of the packages under `packages/workdo/` have a seeder
+                         * that calls a method on an unchecked `Role::where('name', …)->first()` --
+                         * 38 such sites, a FATAL on any installation without the role each names;
+                         * the figures are asserted by `VendoredSeederRoleLookupCensusTest`. The
+                         * guard reads the names statically, refuses before running anything when
+                         * one is missing, and catches whatever else a seeder throws. It creates no
+                         * role: which permissions a new one would carry is a business rule, not a
+                         * guard's decision.
                          *
                          * RETURNING HERE LEAVES NO HALF-REGISTERED MODULE: the `AddOnManager` row
                          * below has not been written yet, and `$module->enable()` is further down
                          * still, so a refusal leaves the platform exactly as it was.
                          */
                         if ($seedRefusal = \App\Support\Modules\ModuleSeedGuard::seed($request->name)) {
-                        return redirect()->back()->with('error', $seedRefusal);
-                    }
-    
+                            return redirect()->back()->with('error', $seedRefusal);
+                        }
+
                         $filePath = base_path('packages/workdo/' . $request->name . '/module.json');
                         $jsonContent = file_get_contents($filePath);
                         $data = json_decode($jsonContent, true);
@@ -170,8 +172,9 @@ class ModuleController extends Controller
                     if ($check_parent_module['status'] == true) {
                         Artisan::call('migrate --path=/packages/workdo/' . $request->name . '/src/database/migrations');
                         if ($seedRefusal = \App\Support\Modules\ModuleSeedGuard::seed($request->name)) {
-                        return redirect()->back()->with('error', $seedRefusal);
-                    }
+                            return redirect()->back()->with('error', $seedRefusal);
+                        }
+
                         $module->enable();
                         return redirect()->back()->with('success', __('Module Enable Successfully!'));
                     } else {

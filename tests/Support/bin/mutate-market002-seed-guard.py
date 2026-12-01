@@ -67,12 +67,44 @@ MUTATIONS = [
         filter='test_a_module_name_that_is_not_a_plain_name_is_refused_without_touching_the_filesystem',
     ),
     Mutation(
-        name='the reader counts a commented-out role lookup',
+        name='the reader counts a commented-out role lookup (the defect the first version shipped)',
         path=READER,
-        old="                if (is_array($token) && in_array($token[0], [T_COMMENT, T_DOC_COMMENT], true)) {\n                    continue;\n                }\n\n                $code .= is_array($token) ? $token[1] : $token;",
+        old="                if (is_array($token)) {\n                    if ($token[0] === T_COMMENT || $token[0] === T_DOC_COMMENT) {\n                        $code .= ' ';\n\n                        continue;\n                    }\n\n                    $code .= $token[1];\n\n                    continue;\n                }\n\n                $code .= $token;",
         new="                $code .= is_array($token) ? $token[1] : $token;",
         test_file=TEST,
         filter='test_a_commented_out_role_lookup_is_not_a_dependency',
+    ),
+    # ---------------------------------------------------------------------------------------------
+    # A MEASURED, EXPECTED SURVIVOR — recorded rather than deleted, and NOT a test gap.
+    #
+    # The same comment-stripping mutation as above, aimed at the cross-check that drives the
+    # production reader over the REAL vendored tree, SURVIVES. Measured: of the 70 packages,
+    # **zero** have a role SET that changes when comments are read. The only commented-out mention
+    # in the tree is `LynomiaChat`'s NOTE docblock, it names `admin`, the same file names `admin`
+    # in live code, and `declaredRoleDependencies()` deduplicates — so the extra site cannot reach
+    # the method's output. The defect is real (it shipped, and it is fixed) but on today's tree it
+    # is observable only through a fixture, which is what
+    # `ModuleSeedGuardTest::test_a_commented_out_role_lookup_is_not_a_dependency` is for, and that
+    # mutation IS caught above.
+    #
+    # It is left in this file as a comment rather than as a running mutation because a run that
+    # prints one survivor every time trains the reader to ignore survivors.
+    # ---------------------------------------------------------------------------------------------
+    Mutation(
+        name="the census goes back to reading `if (! $r->hasPermission())` as a null check",
+        path='tests/Unit/Modules/VendoredSeederRoleLookupCensusTest.php',
+        old="                    \"/(if\\s*\\(\\s*!?\\s*\\(?\\s*{$variable}\\s*(\\)|&&|\\|\\||!==|===|!=|==|\\?)\"",
+        new="                    \"/(if\\s*\\(\\s*!?\\s*\\(?\\s*{$variable}\\s*(.|&&|\\|\\||!==|===|!=|==|\\?)\"",
+        test_file='tests/Unit/Modules/VendoredSeederRoleLookupCensusTest.php',
+        filter='test_the_unguarded_sites_are_the_ones_the_host_side_guard_is_for',
+    ),
+    Mutation(
+        name='the branch an operator actually reaches loses its guard (the fatal, end to end)',
+        path=CONTROLLER,
+        old="                    if ($seedRefusal = \\App\\Support\\Modules\\ModuleSeedGuard::seed($request->name)) {\n                        return redirect()->back()->with('error', $seedRefusal);\n                    }\n\n                    $filePath = base_path('packages/workdo/' . $request->name . '/module.json');",
+        new="                    Artisan::call('package:seed ' . $request->name);\n\n                    $filePath = base_path('packages/workdo/' . $request->name . '/module.json');",
+        test_file=TEST,
+        filter='test_an_operator_enabling_a_module_gets_a_readable_refusal_and_no_half_install',
     ),
     Mutation(
         name='one of the four controller sites loses its guard',

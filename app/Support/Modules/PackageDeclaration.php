@@ -179,12 +179,32 @@ final class PackageDeclaration
      * WHY THIS IS NEEDED AND WHY IT IS BIGGER THAN THE ROW SAID. `MARKET-002` records one vendored
      * seeder -- `ProductReview`'s -- doing `Role::where('name','admin')->first()` and then calling
      * `hasPermission()` with no null check, so `ModuleController::enable()`'s `package:seed` is a
-     * FATAL on any installation without a role named `admin`. **Measured 2026-11-30 over all 217
-     * vendored seeder files with comments stripped: THIRTY-NINE such unguarded lookups across
-     * THIRTY-EIGHT files** (`Helpdesk` and `SidebarCustomization` have two each), and they do not
-     * all look up the same name -- 36 want `admin`, 4 want `super admin`, 1 wants `company`. So a
-     * guard written for one module, or for one role name, would be short by 37 modules and two
-     * names.
+     * FATAL on any installation without a role named `admin`.
+     *
+     * **RE-MEASURED 2026-12-01 over all 217 vendored seeder files with comments stripped, and the
+     * figures this docblock first carried were wrong in both directions.** It said "39 unguarded
+     * lookups across 38 files ... 36 `admin`, 4 `super admin`, 1 `company`", which was taken from a
+     * census that (a) did not actually strip comments -- the loop appended the comment tokens too
+     * -- and (b) counted a lookup as unguarded if the variable appeared in any `if (`, which reads
+     * `if (! $role->hasPermission($x))` as a null check when it is the dereference itself. What is
+     * really there, and every figure below is asserted against the tree by
+     * `tests/Unit/Modules/VendoredSeederRoleLookupCensusTest` in both directions, so it cannot go
+     * stale the way the first set did:
+     *
+     *     literal `Role::where('name', '<literal>')->first()` sites : 40, in 38 of the 217 files
+     *     the names they look up                                    : `admin` 35, `super admin` 4,
+     *                                                                `company` 1
+     *     of those 40, UNGUARDED (dereferenced with no existence
+     *     test first)                                               : 38, in 36 modules
+     *     GUARDED                                                   : 2 -- `LandingPage`
+     *                                                                (`super admin`, and it
+     *                                                                CREATES the role) and
+     *                                                                first-party `LynomiaChat`
+     *     the same census with comments READ instead of stripped    : 41 sites
+     *
+     * `Helpdesk` and `SidebarCustomization` carry two lookups each, which is why 38 sites sit in 36
+     * modules. So a guard written for one module, or for one role name, would be short by 35
+     * modules and two names.
      *
      * A STATIC TEXT READ, like every other reader on this class, because `MARKET-004`/`EX-010`
      * forbids executing an unreviewed package to find out what it needs -- and because the whole
@@ -219,10 +239,34 @@ final class PackageDeclaration
                 continue;
             }
 
+            /*
+             * THE COMMENT TOKENS ARE DROPPED, and the first version of this method DID NOT DROP
+             * THEM -- it appended `$token[1]` for every array token, comments included, so it was
+             * a tokenizer-shaped no-op. Measured on the real tree: with comments read the census
+             * finds 41 lookups, with them stripped 40, and the extra one is a NOTE docblock in
+             * `LynomiaChat`'s seeder that quotes `Role::where('name','admin')` while explaining the
+             * row it refers to. `test_a_commented_out_role_lookup_is_not_a_dependency` failed
+             * against that version, which is how it was found.
+             *
+             * A comment is replaced by a SPACE rather than removed, so two identifiers either side
+             * of one cannot be joined into a third that was never written.
+             */
             $code = '';
 
             foreach (@token_get_all($source) as $token) {
-                $code .= is_array($token) ? $token[1] : $token;
+                if (is_array($token)) {
+                    if ($token[0] === T_COMMENT || $token[0] === T_DOC_COMMENT) {
+                        $code .= ' ';
+
+                        continue;
+                    }
+
+                    $code .= $token[1];
+
+                    continue;
+                }
+
+                $code .= $token;
             }
 
             /* `Role::where('name', 'x')` in any spacing, single or double quoted. */

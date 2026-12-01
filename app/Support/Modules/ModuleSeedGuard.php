@@ -16,16 +16,28 @@ use Illuminate\Support\Facades\Log;
  * (`Artisan::call('package:seed …')`) is a **fatal error on any install without a role named
  * `admin`**."*
  *
- * IT IS THIRTY-EIGHT MODULES, NOT ONE. Measured 2026-11-30 across all 217 vendored seeder files
- * with comments stripped by PHP's own tokenizer: **39 unguarded role lookups in 38 files**
- * (`Helpdesk` and `SidebarCustomization` carry two each), naming three different roles -- 36
- * `admin`, 4 `super admin`, 1 `company`. A guard written for `ProductReview`, or for the name
- * `admin`, would have been short by 37 modules and two names. The vendored tree contains the
- * CORRECT shape too -- `LandingPage`'s seeder guards its own lookup and even creates the role --
- * which is the evidence that the 38 are an oversight rather than a convention.
+ * IT IS THIRTY-SIX MODULES, NOT ONE. Measured over all 217 vendored seeder files with comments
+ * stripped by PHP's own tokenizer, and every figure is asserted against the tree by
+ * `tests/Unit/Modules/VendoredSeederRoleLookupCensusTest`:
+ *
+ *     `Role::where('name', '<literal>')->first()` sites : 40, in 38 files
+ *     UNGUARDED (dereferenced with no existence test)   : 38, in 36 modules
+ *     the names looked up                              : `admin` 35, `super admin` 4, `company` 1
+ *
+ * `Helpdesk` and `SidebarCustomization` carry two each. A guard written for `ProductReview`, or for
+ * the name `admin`, would have been short by 35 modules and two names.
+ *
+ * **THE FIRST VERSION OF THIS PARAGRAPH SAID "39 unguarded in 38 files ... 36 `admin`" AND BOTH
+ * HALVES WERE WRONG**, from a census that appended comment tokens instead of dropping them and
+ * that read `if (! $role->hasPermission($x))` -- the dereference itself -- as a null check. The
+ * corrected census, and the two ways it was wrong, are in that test's docblock.
+ *
+ * THE VENDORED TREE CONTAINS THE CORRECT SHAPE TOO, which is the evidence that the 38 are an
+ * oversight rather than a convention: exactly two of the 40 sites test the lookup first --
+ * `LandingPage` (`super admin`, and it CREATES the role when absent) and first-party `LynomiaChat`.
  *
  * WHY THE GUARD IS HOST-SIDE. CLAUDE.md §2 forbids editing vendored `packages/workdo/` and no
- * authorisation to patch it has been given, so the 38 seeders are read and not touched. Everything
+ * authorisation to patch it has been given, so the 38 sites are read and not touched. Everything
  * here is first-party code in front of the `Artisan::call`.
  *
  * TWO LIMBS, AND THE FIRST IS THE ONE THAT MATTERS:
@@ -48,6 +60,17 @@ use Illuminate\Support\Facades\Log;
  * `EX-010`), which gates EXECUTION of an unreviewed upload and runs while the container is
  * assembling. This runs inside a request, after authorization, and only makes a seeder's failure
  * legible.
+ *
+ * WHICH CALL SITES USE IT, AND THE ONE THAT DELIBERATELY DOES NOT. `package:seed` is reached from
+ * first-party code in **five** places: the four branches of `ModuleController::enable()`, which all
+ * go through this guard, and `HomeController::ensureLandingPageInstalled()`, which does not. That
+ * exclusion is reasoned, not an oversight: it runs on an anonymous first visit to the root route of
+ * a brand-new deployment, it seeds `LandingPage`, and `LandingPage` is one of the only two seeders
+ * in the tree that HANDLES the missing role -- it creates `super admin` rather than dereferencing
+ * null. Routing it through a guard whose first limb REFUSES on a missing role would break the one
+ * install path that already copes, and `AnonymousLandingCacheFlushTest::
+ * test_a_fresh_install_is_still_seeded_on_the_first_visit` asserts that path. The census test pins
+ * `LandingPage` as guarded, so if that ever stops being true this reasoning fails loudly.
  */
 final class ModuleSeedGuard
 {

@@ -19,13 +19,16 @@ use Tests\TestCase;
  * `hasPermission()` with no null check, so `ModuleController::enable()`'s re-enable branch is a
  * fatal error on any install without a role named `admin`."*
  *
- * MEASURED HERE OVER THE WHOLE VENDORED TREE: **39 unguarded role lookups in 38 of the 217 seeder
- * files**, naming three different roles. So the guard is generic -- it reads whatever roles a
- * package names and asks the database about those -- rather than written for one module or one
- * name, which would have been short by 37 modules and two names.
+ * MEASURED OVER THE WHOLE VENDORED TREE, and the census lives in
+ * `tests/Unit/Modules/VendoredSeederRoleLookupCensusTest` so its figures cannot go stale: **40
+ * literal `Role::where('name', …)->first()` sites in 38 of the 217 seeder files, of which 38 are
+ * UNGUARDED, across 36 modules**, naming three different roles (`admin` 35, `super admin` 4,
+ * `company` 1). So the guard is generic -- it reads whatever roles a package names and asks the
+ * database about those -- rather than written for one module or one name, which would have been
+ * short by 35 modules and two names.
  *
  * WHY THE GUARD IS HOST-SIDE: CLAUDE.md §2 forbids editing vendored `packages/workdo/`, and no
- * authorisation to patch those 38 seeders has been given. Everything asserted here is first-party
+ * authorisation to patch those seeders has been given. Everything asserted here is first-party
  * code in front of the `Artisan::call`.
  *
  * THE SAFE SET IS ENUMERATED, NOT THE DANGEROUS ONE, so an unguarded shape nobody thought of is
@@ -255,6 +258,111 @@ final class ModuleSeedGuardTest extends TestCase
         }
     }
 
+    /**
+     * EVERY OTHER FIRST-PARTY `package:seed` CALL, FOUND BY SEARCHING FOR THEM RATHER THAN BY
+     * REMEMBERING THEM.
+     *
+     * The claim "all the call sites are guarded" is only as good as the search that found them, so
+     * this one is over `app/` and names the result. `Artisan::call('package:seed …')` survives in
+     * exactly TWO files: `ModuleSeedGuard` itself, which is the guard doing the calling, and
+     * `HomeController::ensureLandingPageInstalled()`. `ModuleController::enable()`'s four branches
+     * hold none -- that absence is the sibling case below. The HomeController one is deliberately
+     * NOT guarded, and the reason is measurable rather than stylistic -- it seeds `LandingPage`, which
+     * is one of the only two seeders in the tree that handles the missing role itself (it CREATES
+     * `super admin`), on the anonymous first visit to a brand-new deployment. A guard whose first
+     * limb refuses on a missing role would break exactly that path.
+     *
+     * A NEW SIXTH SITE FAILS THIS, which is the point: the next person adding a `package:seed` is
+     * told that there is a guard and told where the one exception is, instead of discovering the
+     * convention from a 500.
+     */
+    public function test_the_only_unguarded_package_seed_in_the_application_is_the_landing_page_install(): void
+    {
+        $directory = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator(base_path('app'))
+        );
+
+        $sites = [];
+
+        foreach ($directory as $file) {
+            if (! $file->isFile() || $file->getExtension() !== 'php') {
+                continue;
+            }
+
+            $code = $this->sourceWithoutComments($file->getPathname());
+            $count = preg_match_all("/Artisan::call\(\s*'package:seed/", $code);
+
+            if ($count > 0) {
+                $sites[str_replace(base_path() . '/', '', $file->getPathname())] = $count;
+            }
+        }
+
+        ksort($sites);
+
+        $this->assertSame([
+            'app/Http/Controllers/HomeController.php' => 1,
+            'app/Support/Modules/ModuleSeedGuard.php' => 1,
+        ], $sites,
+            'A `package:seed` call in `app/` is not behind `ModuleSeedGuard`. 38 sites in 36 '
+            . 'vendored packages dereference an unchecked role lookup, so an unguarded call is a '
+            . 'fatal error on any installation without that role. The one exception is '
+            . 'HomeController::ensureLandingPageInstalled(), which seeds LandingPage -- a seeder '
+            . 'that creates the role itself -- on an anonymous first visit, where a refusing guard '
+            . 'would break the fresh-install path.');
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | The surface MARKET-002 describes: a re-enable
+    |--------------------------------------------------------------------------
+    */
+
+    /**
+     * THE WHOLE REQUIREMENT, DRIVEN THROUGH THE HANDLER: a module action by an operator on an
+     * installation with no `admin` role comes back as a refusal an operator can read, and leaves
+     * nothing half-registered.
+     *
+     * THE HANDLER IS CALLED DIRECTLY, not over HTTP. CLAUDE.md §1: a handler-level check behind an
+     * `abort()`ing middleware is invisible to an HTTP test, and `modules-enable` sits inside the
+     * admin middleware stack. Calling `enable()` is what proves the guard decides the outcome.
+     *
+     * AND THE REFUSAL IS KEYED ON ITS REASON, not on being a redirect: every branch of this method
+     * returns `redirect()->back()`, including the permission refusal and the "something went wrong"
+     * name check, so a 302 alone is the same status for opposite facts.
+     */
+    public function test_an_operator_enabling_a_module_gets_a_readable_refusal_and_no_half_install(): void
+    {
+        $this->assertFalse(Role::where('name', 'admin')->exists(),
+            'premise: no `admin` role, which is the installation state MARKET-002 describes.');
+
+        $operator = \App\Models\User::factory()->create(['type' => 'super admin']);
+        $this->actingAs($operator);
+
+        $before = \App\Models\AddOnManager::count();
+
+        $response = app(\App\Http\Controllers\ModuleController::class)->enable(
+            \Illuminate\Http\Request::create('/modules-enable', 'POST', ['name' => 'ProductReview'])
+        );
+
+        $this->assertNotNull($response, 'the handler fell off the end instead of returning.');
+
+        $error = (string) ($response->getSession()?->get('error') ?? '');
+
+        $this->assertStringContainsString('expects the role', $error,
+            'the handler did not refuse for the reason the guard exists for. What it actually '
+            . 'flashed was: ' . ($error === '' ? '(nothing)' : $error));
+
+        $this->assertStringContainsString('admin', $error,
+            'the refusal does not name the role, so an operator cannot act on it.');
+
+        $this->assertSame($before, \App\Models\AddOnManager::count(),
+            'the refusal left an `add_on_managers` row behind: the module is half-registered, '
+            . 'which is worse than the fatal it replaced.');
+
+        $this->assertSame(0, Permission::where('module', 'ProductReview')->count(),
+            'the seeder ran despite the refusal.');
+    }
+
     /*
     |--------------------------------------------------------------------------
     | Every call site goes through it
@@ -278,9 +386,9 @@ final class ModuleSeedGuardTest extends TestCase
             'premise: the controller references the guard at all, so the stripper did not empty the file.');
 
         $this->assertSame(0, preg_match_all("/Artisan::call\(\s*'package:seed/", $code), sprintf(
-            'ModuleController calls `package:seed` directly in %d place(s). 38 of the 70 vendored '
-            . 'packages have a seeder that is a fatal error without a particular role, so an '
-            . 'unguarded call is a 500 on a re-enable.',
+            'ModuleController calls `package:seed` directly in %d place(s). 36 of the packages '
+            . 'under packages/workdo/ have a seeder that is a fatal error without a particular '
+            . 'role, so an unguarded call is a 500 on a re-enable.',
             preg_match_all("/Artisan::call\(\s*'package:seed/", $code)
         ));
 
