@@ -482,9 +482,16 @@ try {
         $requestedLabel = $windowFrom->copy()->format('d M Y') . ' – ' . $windowTo->copy()->format('d M Y');
         $clampedFrom = $today->copy()->subDays(3)->locale('en')->translatedFormat('j F Y');
 
+        /*
+         * UNFALSIFIABLE ON ITS OWN, and an independent review said so: a tile that failed to render
+         * a period at all, or rendered any unrelated string, also satisfies `!==`. It is sound only
+         * as a PAIR with the positive clamp check below, which names the exact date the tile must
+         * carry -- so the pair is stated here rather than left for a reader to notice, and the
+         * negative limb now also requires a non-empty label.
+         */
         check(
-            'the tile is NOT labelled with the requested window it cannot cover',
-            $tile['period'] !== $requestedLabel,
+            'the tile is NOT labelled with the requested window it cannot cover (negative limb of a PAIR -- the positive one is next)',
+            $tile['period'] !== '' && $tile['period'] !== $requestedLabel,
             "got '{$tile['period']}'"
         );
         check(

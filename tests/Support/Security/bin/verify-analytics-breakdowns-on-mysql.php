@@ -418,7 +418,14 @@ try {
      *          wrong about production.
      *   E5.    The docblock's own example, measured: `/products/autumn-outmoded-hat` carries
      *          "utm" inside a word, passes the pre-filter and is dropped by the parse.
-     *   E6.    The store predicate holds on the real engine for this read too.
+     *   E6.    The store predicate holds on the real engine for this read too -- and this ASSERTS AN
+     *          EXISTING CONTROL rather than introducing one, which is how it should be described.
+     *          `groupedVisits()` already carries the explicit `where('store_id', ...)`, and it must:
+     *          `shetabit_visits` is not in `config/tenancy.php`'s `scoped_models`, so no global
+     *          scope adds one for anybody, operator included. What was unmeasured is whether it
+     *          still confines the read under a `_ci` collation that folds the grouped values. It is
+     *          non-vacuous because E3/E4 are its positive control -- they prove this store's own
+     *          tagged rows DO reach the breakdown, so E6 cannot pass by the panel being empty.
      */
     echo "\nE. The screen's only LIKE read -- campaigns()'s `%utm%` pre-filter\n";
 

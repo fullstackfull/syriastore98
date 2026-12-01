@@ -309,6 +309,84 @@ class SettlementEntitlementReconciliationTest extends TestCase
         $this->assertSame(0, $codes['D2']['buckets']['amount_divergence']);
     }
 
+    /**
+     * LEG D2's CURRENCY LIMB, ON ITS OWN -- AND NOTHING IN ANY BLOCKING GATE COVERED IT UNTIL NOW.
+     *
+     * This is the SQLite twin of `verify-settlement-reconciliation-strict-mode-on-mysql.php`'s
+     * order 103, and it exists because an independent review found that the limb
+     * `financial_currency <> wallet_currency` had **zero** coverage in the Feature suite.
+     *
+     * `test_a_mixed_currency_order_is_bucketed_as_not_comparable_rather_than_divergent` READS like
+     * its test and is not: it seeds a USD wallet, a USD financial row and USD+EUR ledger rows, so
+     * `financial_currency = wallet_currency` and the row is reported by a DIFFERENT limb --
+     * `COUNT(DISTINCT t.currency_code) > 1`. The other D2 case is reported by the amount limb. And
+     * `makeWallet()`/`makeFinancial()` both default to `'USD'` with no test varying them, so the
+     * currency limb could be reverted to anything at all -- including the
+     * `financial_currency <> financial_currency` mutation used to prove the MySQL harness -- and
+     * the whole SQLite suite stayed green.
+     *
+     * THAT MATTERED BECAUSE THE LIMB WAS REWRITTEN. It used to read
+     * `f.currency_code <> w.currency_code`, which MariaDB refuses under `ONLY_FULL_GROUP_BY` with
+     * `1463 Non-grouping field 'currency_code' is used in HAVING clause` -- `currency_code` exists
+     * on all three tables in that leg's FROM and MariaDB resolves a `HAVING` field by its bare
+     * name. The repair names the SELECT aliases instead.
+     *
+     * AND THE REPAIR'S OWN JUSTIFICATION HAD AN UNMEASURED HALF, WHICH IS THE REAL LESSON HERE.
+     * It read: "SQLite accepts a result alias in HAVING too, so the one expression still serves
+     * the fixture suite" -- and a green suite proves SQLite **accepts** the statement (a parse
+     * error would redden every D2 test) while proving nothing about whether the alias **matches**,
+     * because nothing made it match. Acceptance versus matching is exactly the distinction drawn
+     * correctly for MySQL and then not applied to SQLite. This test is the matching half.
+     *
+     * THE FIXTURE TRIPS ONE LIMB AND NO OTHER, which is what makes it able to fail:
+     * one ledger credit, on the right wallet, in one currency, for exactly the amount paid --
+     * so `foreign_wallet_rows = 0`, `ledger_currencies = 1` and the amount limb's
+     * `ABS(100 - 100) = 0`, leaving the wallet's SYP against the financial row's USD as the only
+     * reason D2 can report it. The wallet balance matches its ledger too, so leg D5 stays quiet.
+     *
+     * MUTATION-PROVED: with the limb neutered, `not_comparable` reads 0 and this test fails, while
+     * both pre-existing D2 tests stay green.
+     */
+    public function test_a_financial_row_whose_wallet_holds_another_currency_is_reported(): void
+    {
+        $storeId = 1;
+        $wallet = $this->makeWallet($storeId, 100.0, 'SYP');
+        $order = $this->makeOrder($storeId, 'Paid');
+        $this->makeFinancial($storeId, $wallet, $order, 'paid', 100.0, 100.0, 'USD');
+        $this->makeLedgerRow($storeId, $wallet, $order, 'credit', 100.0, 0.0, 100.0, 'USD');
+
+        $codes = $this->codes();
+
+        $this->assertArrayHasKey(
+            'D2',
+            $codes,
+            'A financial row claiming USD against a wallet that holds SYP was not reported at all. '
+            . 'The two sides cannot be compared, and saying nothing is the one answer that is wrong.'
+        );
+        $this->assertSame(
+            1,
+            $codes['D2']['buckets']['not_comparable'],
+            'The currency limb of leg D2 did not fire. Nothing else in this fixture can report the '
+            . 'row -- one ledger credit, right wallet, one currency, exactly the amount paid -- so '
+            . 'a zero here means the limb has stopped matching.'
+        );
+        $this->assertSame(
+            0,
+            $codes['D2']['buckets']['amount_divergence'],
+            'A currency mismatch was reported as an amount divergence, which would tell a merchant '
+            . 'their money is wrong when what is wrong is the comparison.'
+        );
+        $this->assertSame(0, $codes['D2']['buckets']['control_failure']);
+
+        $sample = $codes['D2']['sample'][0] ?? [];
+        $this->assertSame('USD', $sample['financial_currency'] ?? null);
+        $this->assertSame(
+            'SYP',
+            $sample['wallet_currency'] ?? null,
+            'The reported row must carry BOTH currencies, or a reader cannot see which side to fix.'
+        );
+    }
+
     public function test_an_internally_inconsistent_financial_row_is_reported(): void
     {
         $storeId = 1;

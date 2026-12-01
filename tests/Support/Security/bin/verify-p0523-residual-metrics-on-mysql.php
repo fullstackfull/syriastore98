@@ -108,8 +108,23 @@ if (! preg_match('/verify/i', $database)) {
     exit(2);
 }
 
+/*
+ * AUTO-DISCOVERY IS SKIPPED WHEN THE CALLER NAMED A HOST, AND WITHOUT THAT `if` IT LIED ABOUT WHAT
+ * IT MEASURED. Found by an independent review. Laravel's `MySqlConnector::hasSocket()` is
+ * `isset && ! empty`, and `getDsn()` then ignores `host` and `port` ENTIRELY -- so
+ * `P0523_MYSQL_HOST=other-server` on a box that happens to have a local socket connected LOCALLY,
+ * created and dropped its database there, and reported a measurement of the local server while the
+ * operator believed they had measured the remote one.
+ *
+ * The direction is safe (it cannot reach a remote production by accident; it can only fail to
+ * leave the box), which is why it was worth fixing rather than alarming. An explicit socket still
+ * wins, an explicit host now suppresses the guess, and with neither the guess stands -- which is
+ * what makes this runnable with no environment at all.
+ */
 $socket = getenv('P0523_MYSQL_SOCKET');
-if ($socket === false || $socket === '') {
+$hostWasNamed = getenv('P0523_MYSQL_HOST') !== false && getenv('P0523_MYSQL_HOST') !== '';
+
+if (($socket === false || $socket === '') && ! $hostWasNamed) {
     foreach (['/run/mysqld/mysqld.sock', '/var/run/mysqld/mysqld.sock', '/tmp/mysql.sock'] as $candidate) {
         if (file_exists($candidate)) {
             $socket = $candidate;
@@ -213,7 +228,20 @@ try {
 
     foreach (['orders', 'order_coupon_details', 'marketing_nudge_sends', 'stores', 'users'] as $table) {
         if (! DB::connection('p0523')->getSchemaBuilder()->hasTable($table)) {
+            /*
+             * DROP BEFORE EXITING. This `exit(2)` is INSIDE the main `try`, so it skips the
+             * `finally` that drops the database -- and an independent review found it leaving a
+             * 162-table throwaway behind on a migration-shape failure, which contradicts the
+             * "creates and drops its own database" sentence that makes these scripts safe to run
+             * at all. `exit()` runs no `finally` block in PHP, so the drop has to be explicit here.
+             */
             fwrite(STDERR, "PRECONDITION NOT MET: migrations did not create `{$table}`.\n");
+            try {
+                DB::connection('p0523_bootstrap')->statement("DROP DATABASE IF EXISTS `{$database}`");
+                fwrite(STDERR, "dropped {$database}\n");
+            } catch (\Throwable $dropFailure) {
+                fwrite(STDERR, "WARNING: could not drop {$database} -- {$dropFailure->getMessage()}\n");
+            }
             exit(2);
         }
     }
@@ -540,27 +568,53 @@ try {
             $pid = pcntl_fork();
 
             if ($pid === 0) {
-                // CHILD. Its own connection, opened AFTER the fork -- a connection inherited across
-                // fork() is shared and would serialise the very thing this measures.
-                DB::purge('p0523');
-                $childLedger = new NudgeLedger();
+                /*
+                 * THE CHILD BODY HAS ITS OWN try/catch, AND WITHOUT IT THIS SECTION COULD REPORT
+                 * GREEN IN THE ONE DIRECTION IT EXISTS TO MEASURE. Found by an independent review.
+                 *
+                 * The happy path is `exit()`, which correctly runs no `finally`. But the child
+                 * inherits the parent's call stack, so this body sat inside the script's single
+                 * outer `try` -- and if a child's `reserve()` THREW, which is precisely the
+                 * regression this section exists to detect, the child fell into the PARENT's
+                 * `catch` and then its `finally`: it unlinked the barrier early and DROPPED THE
+                 * SHARED THROWAWAY DATABASE while the parent was still waiting, then exited 1.
+                 * The parent maps exit 1 to `$duplicates++`, so a crashed child counted as a
+                 * well-behaved duplicate and `crashed=0 / allowed=1 / duplicates=7` all read GREEN
+                 * in the failure mode. The run then reddened later at E4 against a database a child
+                 * had deleted, with a message naming the wrong thing.
+                 *
+                 * Exit 3 for a throw, counted as `$crashed`, and nothing from a child reaches the
+                 * parent's `finally`. (Honest mitigation: section C4 catches a plain non-1062 answer
+                 * first, so the residual only this section can see is a CONTENTION-ONLY rethrow --
+                 * which is exactly what it was mislabelling.)
+                 */
+                try {
+                    // Its own connection, opened AFTER the fork -- a connection inherited across
+                    // fork() is shared and would serialise the very thing this measures.
+                    DB::purge('p0523');
+                    $childLedger = new NudgeLedger();
 
-                // Announce readiness, then spin until every sibling has announced. The barrier is
-                // what makes the lock CONTENDED instead of taken and released eight times over.
-                file_put_contents($barrier, 'x', FILE_APPEND | LOCK_EX);
-                $deadline = microtime(true) + 10;
-                while (microtime(true) < $deadline) {
-                    if (strlen((string) @file_get_contents($barrier)) >= $children) {
-                        break;
+                    // Announce readiness, then spin until every sibling has announced. The barrier
+                    // is what makes the lock CONTENDED instead of taken and released eight times.
+                    file_put_contents($barrier, 'x', FILE_APPEND | LOCK_EX);
+                    $deadline = microtime(true) + 10;
+                    while (microtime(true) < $deadline) {
+                        if (strlen((string) @file_get_contents($barrier)) >= $children) {
+                            break;
+                        }
+                        usleep(2000);
                     }
-                    usleep(2000);
+
+                    $decision = $childLedger->reserve(
+                        1, 'whatsapp', 'cart_recovery', $raceHash, 'order', 999, null
+                    );
+
+                    exit($decision->allowed() ? 0 : 1);
+                } catch (\Throwable $childFailure) {
+                    fwrite(STDERR, '   child ' . getmypid() . ' THREW: '
+                        . get_class($childFailure) . ' -- ' . $childFailure->getMessage() . "\n");
+                    exit(3);
                 }
-
-                $decision = $childLedger->reserve(
-                    1, 'whatsapp', 'cart_recovery', $raceHash, 'order', 999, null
-                );
-
-                exit($decision->allowed() ? 0 : 1);
             }
 
             $pids[] = $pid;
@@ -590,7 +644,15 @@ try {
 
         echo "   allowed={$allowed} duplicates={$duplicates} crashed={$crashed}\n";
 
-        check('E1 NOT ONE child crashed -- a rethrown duplicate would appear here as a crash',
+        /*
+         * PURGE BEFORE READING. The parent's `p0523` connection was open across eight `fork()`
+         * calls, so its PDO handle was duplicated into every child and each child's exit closed a
+         * copy of the same socket. Reading through it now is reading through a handle other
+         * processes have been closing. Named by an independent review; cheap and removes the doubt.
+         */
+        DB::purge('p0523');
+
+        check('E1 NOT ONE child crashed -- a rethrown duplicate exits 3 and is counted HERE, not as a duplicate',
             $crashed === 0, "crashed={$crashed}");
         check('E2 EXACTLY ONE of eight concurrent reservations was allowed',
             $allowed === 1, "allowed={$allowed}");

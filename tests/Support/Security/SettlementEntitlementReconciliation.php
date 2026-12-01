@@ -266,6 +266,29 @@ class SettlementEntitlementReconciliation
      * too, so the one expression still serves the fixture suite and a real restore -- which is the
      * same constraint `normalisedSettlementSql()` is written to.
      *
+     * **AND THAT SENTENCE HAD AN UNMEASURED HALF UNTIL AN INDEPENDENT REVIEW FOUND IT.** "SQLite
+     * accepts a result alias" was shown by a green suite -- which proves SQLite ACCEPTS the
+     * statement, because a parse error would redden every D2 test, and proves NOTHING about whether
+     * the alias MATCHES there, because no test made it match. `makeWallet()` and `makeFinancial()`
+     * both defaulted to `'USD'` and no test varied them, so this limb could be reverted to anything
+     * at all and the whole SQLite suite stayed green. Acceptance versus matching is exactly the
+     * distinction drawn correctly for MySQL and then not applied to SQLite.
+     * `SettlementEntitlementReconciliationTest::test_a_financial_row_whose_wallet_holds_another_currency_is_reported`
+     * is the matching half, and it is in a BLOCKING gate rather than in a script nobody runs in CI:
+     * a SYP wallet against a USD financial row with one matching ledger credit, so this limb is the
+     * only one that can report it. Mutation-proved -- neutered, that test fails and the two
+     * pre-existing D2 tests stay green, which is how the hole was invisible.
+     *
+     * SEVERITY, CALIBRATED DOWN AFTER THE INDEPENDENT REVIEW -- THIS WAS NEVER A PRODUCTION FAULT.
+     * `config/database.php` ships `'strict' => false` for mysql, which makes Laravel set the session
+     * mode explicitly and DROP `ONLY_FULL_GROUP_BY`; and this class is `Tests\`-namespaced under
+     * `autoload-dev`, with zero references anywhere in `app/`. So the accurate statement is *"an
+     * operator-run script raised under a mode stricter than the one the product configures"*, not
+     * "production was broken". The fix is still correct and worth having -- the mode is a server
+     * setting a host can change, the reconciler is the tool the owner is being asked to run against
+     * a production replica under `D-N40`, and the claim it discharges was genuinely unverified for
+     * nine days -- but the overstatement is corrected here rather than left to be discovered.
+     *
      * WHY NOTHING CAUGHT IT FOR NINE DAYS, and the lesson is about the escape rather than the bug.
      * SQLite has no `ONLY_FULL_GROUP_BY`, so the Feature suite cannot fail on this; and the CLI
      * wrapper `report-settlement-entitlement.php` ships `'strict' => false`, which on this

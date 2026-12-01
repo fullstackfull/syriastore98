@@ -136,8 +136,23 @@ if (! preg_match('/verify/i', $database)) {
     exit(2);
 }
 
+/*
+ * AUTO-DISCOVERY IS SKIPPED WHEN THE CALLER NAMED A HOST, AND WITHOUT THAT `if` IT LIED ABOUT WHAT
+ * IT MEASURED. Found by an independent review. Laravel's `MySqlConnector::hasSocket()` is
+ * `isset && ! empty`, and `getDsn()` then ignores `host` and `port` ENTIRELY -- so
+ * `SETTLESTRICT_MYSQL_HOST=other-server` on a box that happens to have a local socket connected LOCALLY,
+ * created and dropped its database there, and reported a measurement of the local server while the
+ * operator believed they had measured the remote one.
+ *
+ * The direction is safe (it cannot reach a remote production by accident; it can only fail to
+ * leave the box), which is why it was worth fixing rather than alarming. An explicit socket still
+ * wins, an explicit host now suppresses the guess, and with neither the guess stands -- which is
+ * what makes this runnable with no environment at all.
+ */
 $socket = getenv('SETTLESTRICT_MYSQL_SOCKET');
-if ($socket === false || $socket === '') {
+$hostWasNamed = getenv('SETTLESTRICT_MYSQL_HOST') !== false && getenv('SETTLESTRICT_MYSQL_HOST') !== '';
+
+if (($socket === false || $socket === '') && ! $hostWasNamed) {
     foreach (['/run/mysqld/mysqld.sock', '/var/run/mysqld/mysqld.sock', '/tmp/mysql.sock'] as $candidate) {
         if (file_exists($candidate)) {
             $socket = $candidate;
@@ -253,7 +268,20 @@ try {
 
     foreach (['orders', 'store_order_financials', 'store_wallets', 'store_wallet_transactions', 'stores', 'users'] as $table) {
         if (! DB::connection('settle_strict')->getSchemaBuilder()->hasTable($table)) {
+            /*
+             * DROP BEFORE EXITING. This `exit(2)` is INSIDE the main `try`, so it skips the
+             * `finally` that drops the database -- and an independent review found it leaving a
+             * 162-table throwaway behind on a migration-shape failure, which contradicts the
+             * "creates and drops its own database" sentence that makes these scripts safe to run
+             * at all. `exit()` runs no `finally` block in PHP, so the drop has to be explicit here.
+             */
             fwrite(STDERR, "PRECONDITION NOT MET: migrations did not create `{$table}`.\n");
+            try {
+                DB::connection('settle_bootstrap')->statement("DROP DATABASE IF EXISTS `{$database}`");
+                fwrite(STDERR, "dropped {$database}\n");
+            } catch (\Throwable $dropFailure) {
+                fwrite(STDERR, "WARNING: could not drop {$database} -- {$dropFailure->getMessage()}\n");
+            }
             exit(2);
         }
     }
@@ -276,11 +304,36 @@ try {
     } catch (\Throwable $e) {
         $emptyError = get_class($e) . ': ' . $e->getMessage();
     }
-    $issued = count(array_filter(
-        $strictConn->getQueryLog(),
-        static fn ($q) => str_contains(strtolower((string) $q['query']), 'store_order_financials')
-            || str_contains(strtolower((string) $q['query']), 'store_wallets w')
-    ));
+    /*
+     * COUNT THE LEGS, NOT THE STATEMENTS -- and the first attempt at this check got it wrong in a
+     * way worth recording. It counted every logged statement naming a reconciled table and asserted
+     * `=== 5`; the real figure is 9, because each leg's `has()`/`hasColumn()` guard introspects the
+     * schema and those queries name the tables too. `>= 4` (the version before that) was looser
+     * still and tolerated one silently skipped leg, which is exactly what the `has()` guards do --
+     * they return null and `items()` filters the leg out without a word.
+     *
+     * So each leg is recognised by a fragment unique to its own SELECT. Five named fragments, each
+     * of which must appear exactly once: that cannot be satisfied by introspection noise, and it
+     * fails if any single leg is skipped OR if a leg is added without extending this list.
+     */
+    $legFingerprints = [
+        'D4 tenant/wallet control' => 'wallet_store_id',
+        'D1 status divergence' => 'settlement_normalised',
+        'D2 ledger versus entitlement' => 'order_ledger_net',
+        'D3 internal consistency' => 'f.remaining_amount',
+        'D5 wallet reconstruction' => 'moving_rows_net',
+    ];
+    $log = array_map(static fn ($q) => (string) $q['query'], $strictConn->getQueryLog());
+    $issuedLegs = [];
+    $missingLegs = [];
+    foreach ($legFingerprints as $leg => $fragment) {
+        $hits = count(array_filter($log, static fn ($q) => str_contains($q, $fragment)));
+        if ($hits === 1) {
+            $issuedLegs[] = $leg;
+        } else {
+            $missingLegs[] = $leg . ' (' . $hits . ' statements)';
+        }
+    }
     $strictConn->disableQueryLog();
 
     check(
@@ -294,10 +347,18 @@ try {
         $emptyItems === [],
         $emptyError === null ? json_encode($emptyItems) : 'not reached'
     );
+    /*
+     * `>= 4` TOLERATED ONE SILENTLY SKIPPED LEG, which is the whole thing this check exists to
+     * refuse -- every leg opens with a `has()` guard that returns null when a table is absent, and
+     * a null leg is filtered out of `items()` without a word. Five legs, so the figure is `=== 5`.
+     * An independent review named the looseness; the exact count also fails if a leg is added
+     * without extending this script, which is the right direction to be wrong in.
+     */
     check(
-        'and the legs really were ISSUED rather than skipped by a hasTable() guard',
-        $issued >= 4,
-        "statements naming the reconciled tables: {$issued}"
+        'and ALL FIVE legs were really ISSUED rather than skipped by a hasTable() guard',
+        $missingLegs === [],
+        'legs not issued exactly once: ' . (implode('; ', $missingLegs) ?: 'none')
+        . ' -- issued: ' . implode(', ', $issuedLegs)
     );
 
     /* ------------------------------------------------------------------------------------------ *
@@ -376,9 +437,16 @@ try {
         $byCode[$i['code']] = $i;
     }
 
+    /*
+     * NOT A `check(..., true)`. An independent review named that shape: the property IS enforced by
+     * control flow (an exception from `items()` above would have left this unreached and landed in
+     * the outer catch), but an assertion whose condition is the literal `true` tests nothing and
+     * inflates the count. Re-expressed as the thing actually worth asserting -- that the call
+     * returned a list at all, with rows present, rather than throwing.
+     */
     check(
-        'the reconciler still raises nothing with rows present under the mode',
-        true
+        'the reconciler returned a list with rows present under the mode, rather than raising',
+        is_array($items)
     );
 
     foreach (['D4' => 'tenant/wallet control', 'D1' => 'status divergence',
@@ -393,9 +461,16 @@ try {
 
     if (isset($byCode['D2'])) {
         $buckets = $byCode['D2']['detail']['buckets'] ?? [];
+        /*
+         * `count($buckets) === 3` against a three-key literal is near-tautological -- the array is
+         * built as `['not_comparable' => 0, 'control_failure' => 0, 'amount_divergence' => 0]` and
+         * can only be three. Named by an independent review. Kept as a premise rather than deleted,
+         * because the NAMES are what the next assertion reads, and re-expressed to assert them.
+         */
         check(
-            'and D2 reports its three buckets separately, not as one number',
-            is_array($buckets) && count($buckets) === 3,
+            'PREMISE: D2 reports three NAMED buckets, which is what the next check reads',
+            is_array($buckets)
+                && array_keys($buckets) === ['not_comparable', 'control_failure', 'amount_divergence'],
             json_encode($buckets)
         );
 
@@ -405,12 +480,20 @@ try {
          * the currency limb and no other (see the fixture), so a `not_comparable` count of at least
          * one is the only way it can be reported, and the bucket names the limb that fired.
          */
+        /*
+         * `>= 1` WAS THE WEAKER HALF OF THIS PAIR and an independent review said so: the classifier
+         * routes `ledger_currencies > 1` into `not_comparable` as well, so a later multi-currency
+         * fixture would satisfy a `>= 1` without limb 3 ever firing. `=== 1` plus the row identity
+         * below is the load-bearing form -- this fixture seeds exactly one currency-only row and
+         * nothing else that can land in that bucket.
+         */
         check(
-            'AND THE CHANGED LIMB STILL FIRES: the currency-only order is reported, in not_comparable',
-            is_array($buckets) && (int) ($buckets['not_comparable'] ?? 0) >= 1,
+            'AND THE CHANGED LIMB STILL FIRES: EXACTLY ONE currency-only order, in not_comparable',
+            is_array($buckets) && (int) ($buckets['not_comparable'] ?? 0) === 1,
             json_encode($buckets)
             . ' -- order 103 is USD against a SYP wallet with a single matching ledger credit, so '
-            . '`financial_currency <> wallet_currency` is the ONLY limb that can report it'
+            . '`financial_currency <> wallet_currency` is the ONLY limb that can report it; a count '
+            . 'above 1 means something else reached this bucket and the check has stopped isolating'
         );
 
         $sample = $byCode['D2']['detail']['sample'] ?? [];
@@ -451,7 +534,15 @@ echo "{$checks} checks, {$failures} failed\n";
 
 if ($failures > 0) {
     echo "\nCONCLUSION: a leg of the settlement reconciler is NOT legal under ONLY_FULL_GROUP_BY,\n";
-    echo "or does not report what it is for. Production runs under a stricter mode than the suite.\n";
+    echo "or does not report what it is for.\n";
+    echo "\nSEVERITY, STATED ACCURATELY -- this banner used to read \"Production runs under a stricter\n";
+    echo "mode than the suite\", and that OVERSTATED it. `config/database.php` ships `strict => false`\n";
+    echo "for mysql, so Laravel sets the session mode explicitly and DROPS ONLY_FULL_GROUP_BY; and\n";
+    echo "this reconciler is Tests\\-namespaced under autoload-dev with zero references in app/. So a\n";
+    echo "failure here means an OPERATOR-RUN script raises under a mode stricter than the one the\n";
+    echo "product configures -- which matters (the mode is a server setting a host can change, and\n";
+    echo "this is the tool D-N40 asks the owner to run against a production replica) and is not the\n";
+    echo "same claim as \"production is broken\".\n";
     exit(1);
 }
 
@@ -472,6 +563,14 @@ exit(0);
  * KEPT HONEST BY SECTION A, NOT BY CARE. If one of these drifts from the real method, A still runs
  * the real `items()` under the same mode and would catch what B then missed -- which is why both
  * sections exist rather than only the cheaper one.
+ *
+ * AND IT HAD ALREADY DRIFTED WHEN AN INDEPENDENT REVIEW READ IT, in the one place that mattered:
+ * the D2 copy carried THREE limbs against the real method's four, and the missing one was limb 4,
+ * the only remaining limb that still names columns in QUALIFIED form. Section A would have caught a
+ * 1463 introduced there and section B would not have NAMED the leg -- which is the copy's whole
+ * purpose. Restored. The general lesson is the one this project keeps relearning: a hand copy of
+ * production SQL is a second source of truth, and the backstop (A) hides its decay rather than
+ * reporting it.
  *
  * @return array<string, string>
  */
@@ -513,7 +612,15 @@ function legStatements(): array
                            f.currency_code, w.currency_code, f.paid_amount
                  HAVING COUNT(DISTINCT t.currency_code) > 1
                      OR SUM(CASE WHEN t.wallet_id <> f.wallet_id THEN 1 ELSE 0 END) > 0
-                     OR financial_currency <> wallet_currency",
+                     OR financial_currency <> wallet_currency
+                     -- LIMB 4, RESTORED. This copy carried three limbs where the real method has
+                     -- four, so section B could not have NAMED a 1463 introduced here, which is the
+                     -- copy's only reason to exist. `f.payment_status` and `f.paid_amount` are still
+                     -- QUALIFIED and survive only because neither name exists on `store_wallets` or
+                     -- `store_wallet_transactions`: a migration adding either to a wallet table
+                     -- would make this limb raise exactly as the currency limb did.
+                     OR ABS(COALESCE(SUM(CASE WHEN t.direction = 'credit' THEN t.amount ELSE -t.amount END), 0)
+                            - CASE WHEN f.payment_status = 'paid' THEN f.paid_amount ELSE 0 END) > 0.005",
 
         'D3' => "SELECT f.id, f.order_id, f.payment_status, f.customer_total, f.paid_amount
                    FROM store_order_financials f

@@ -123,6 +123,37 @@ The fix names the SELECT aliases (`financial_currency <> wallet_currency`) — e
 workaround, since both columns are grouped and SQLite accepts a result alias in `HAVING` too, so one
 expression still serves the fixture suite and a real restore.
 
+### Severity, calibrated down by the independent review — this was never a production fault
+
+`config/database.php` ships `'strict' => false` for mysql, which makes Laravel set the session mode
+explicitly and **drop `ONLY_FULL_GROUP_BY`**; and `SettlementEntitlementReconciliation` is
+`Tests\`-namespaced under `autoload-dev`, with **zero** references anywhere in `app/`. The accurate
+statement is *"an operator-run script raised under a mode stricter than the one the product
+configures"* — which still matters, because the mode is a server setting a host can change and this
+is the very tool `D-N40` asks the owner to run against a production replica, and because the claim
+it discharges was genuinely unverified for nine days. It is **not** "production was broken", and the
+first write-up of this said so too strongly. The harness's failure banner is corrected to match.
+
+### And the sharper finding: the limb had no coverage in any blocking gate
+
+`test_a_mixed_currency_order_is_bucketed_as_not_comparable_rather_than_divergent` reads like this
+limb's test and is not — it seeds a USD wallet *and* a USD financial row, so
+`financial_currency = wallet_currency` and the row is reported by the
+`COUNT(DISTINCT t.currency_code) > 1` limb instead. The other D2 case is reported by the amount
+limb. `makeWallet()` and `makeFinancial()` both default to `'USD'` and no test varied them, so the
+limb could be reverted to anything at all and the whole SQLite suite stayed green — a money
+divergence class guarded only when a human runs the roster on a machine with MariaDB.
+
+**The repair's own justification carried the same hole.** *"SQLite accepts a result alias in HAVING
+too"* was shown by a green suite, which proves SQLite **accepts** the statement (a parse error would
+redden every D2 test) and proves nothing about whether the alias **matches** — the exact distinction
+drawn correctly for MySQL and then not applied to SQLite. Closed by
+`SettlementEntitlementReconciliationTest::test_a_financial_row_whose_wallet_holds_another_currency_is_reported`:
+a SYP wallet against a USD financial row with one matching ledger credit, so this limb is the only
+one that can report it, **in the blocking Feature gate**. Mutation-proved — with the limb neutered,
+1 failed / 16 passed, and both pre-existing D2 tests stay green, which is precisely how the hole was
+invisible.
+
 ### And three of the bisect's first readings were wrong, the same way
 
 The probes were read with `mysql ... | head -2`. **This client echoes each statement before running
