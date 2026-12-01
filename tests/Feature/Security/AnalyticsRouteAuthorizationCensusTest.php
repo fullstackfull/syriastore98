@@ -6,11 +6,13 @@ use App\Http\Controllers\MerchantAnalyticsController;
 use App\Http\Controllers\PlatformAnalyticsController;
 use App\Http\Controllers\PlatformDocsController;
 use App\Http\Controllers\PlatformSiteController;
+use App\Http\Controllers\ThemeAnalyticController;
 use App\Http\Middleware\PlatformOperatorOnly;
 use App\Http\Middleware\ReportPermission;
 use Illuminate\Auth\Middleware\Authenticate;
 use Illuminate\Routing\Route as RoutingRoute;
 use Illuminate\Support\Facades\Route;
+use Tests\Support\StripsSourceComments;
 use Tests\TestCase;
 
 /**
@@ -49,6 +51,57 @@ use Tests\TestCase;
  */
 class AnalyticsRouteAuthorizationCensusTest extends TestCase
 {
+    use StripsSourceComments;
+
+    /**
+     * P05-18 GAP (b)(1) — THE SUBJECT SET IS NOW DERIVED FROM THE FILESYSTEM, NOT FROM THE URI.
+     *
+     * `P05-18` recorded three open boundaries, and the first was: *"A new analytics controller
+     * declared OUTSIDE `platform/` would be in no census — which is `GAP-166`'s own finding, one
+     * controller later."* That is true of everything above this map, and the reason is the failure
+     * mode the project skill lists third: **this file keyed on the URI PREFIX**, plus two
+     * controller classes written out by hand. A controller routed at `insights/…` matches neither.
+     *
+     * So the subject set is now *every first-party controller whose class name contains
+     * `Analytic`*, read from disk, and this map must equal it exactly — in BOTH directions, so a
+     * new controller reddens the census until somebody states what gates it, and a declared one
+     * that has gone away reddens it too rather than leaving a stale exemption behind.
+     *
+     * AND THE THIRD CONTROLLER WAS ALREADY THERE. `ThemeAnalyticController` — *Store Analytics*,
+     * routed at `themean-alytic`, in `app/Http/Controllers/` since long before Phase 05 — is
+     * outside every assertion above: it is not under `platform/`, it is neither of the two classes
+     * named by hand, and `ReportAuthorizationTest`'s census filters on `ReportController@`. It was
+     * the live instance of the boundary this row described hypothetically.
+     *
+     * THREE GATE KINDS, AND THE DIFFERENCE IS NOT COSMETIC. `ReportPermission` and
+     * `PlatformOperatorOnly` are ROUTE MIDDLEWARE and are asserted on the route. `ThemeAnalytic`'s
+     * gate is in the HANDLER (`MerchantPermissions::allowsAny()`, P1-SEC-09's shape), so a census
+     * that demanded route middleware of every analytics route would report it as ungated while it
+     * refuses correctly — and the cheapest way to make that census pass is to add middleware
+     * nobody needs. CLAUDE.md records the opposite confusion costing two dispositions on one day:
+     * a handler check behind an `abort()`ing middleware is invisible to an HTTP test. Both
+     * directions are mistakes, so the KIND is declared rather than assumed.
+     *
+     * @var array<class-string, array{kind: string, gate: string, held_by: string}>
+     */
+    private const ANALYTICS_CONTROLLERS = [
+        MerchantAnalyticsController::class => [
+            'kind' => 'route-middleware',
+            'gate' => ReportPermission::class,
+            'held_by' => 'test_every_merchant_analytics_route_carries_the_report_gate',
+        ],
+        PlatformAnalyticsController::class => [
+            'kind' => 'route-middleware',
+            'gate' => PlatformOperatorOnly::class,
+            'held_by' => 'test_every_platform_analytics_route_is_operator_only',
+        ],
+        ThemeAnalyticController::class => [
+            'kind' => 'handler',
+            'gate' => 'MerchantPermissions::allowsAny(',
+            'held_by' => 'Tests\Feature\Security\StoreAnalyticsPermissionTest',
+        ],
+    ];
+
     /**
      * The permission each merchant analytics action must resolve to.
      *
@@ -252,6 +305,146 @@ class AnalyticsRouteAuthorizationCensusTest extends TestCase
             'The controllers serving routes under platform/ WITHOUT the operator gate are not the '
             . 'declared public set. Either a public page moved, or something that is not the '
             . 'public website is reachable without the gate.');
+    }
+
+    /**
+     * EVERY FIRST-PARTY ANALYTICS CONTROLLER ON DISK IS DECLARED HERE, AND NOTHING ELSE IS.
+     *
+     * `P05-18`'s boundary (b)(1), closed on the axis that was open: not *is the gate right* — the
+     * three assertions this map feeds answer that — but *is the controller SEEN AT ALL*. The
+     * subject set comes off the filesystem, so a controller routed anywhere, under any prefix,
+     * enters this census the moment its file exists.
+     *
+     * RECURSIVE, because `app/Http/Controllers/Api/` and `.../Customer/` are real directories and
+     * a non-recursive glob would be a census that reads as complete and covers one folder.
+     *
+     * MATCHED ON `Analytic` AND NOT ON `Analytics`: the third controller is spelled
+     * `ThemeAnalyticController`, singular, and the plural pattern would have missed the one
+     * instance this case exists for. That is the census failure the project skill lists first —
+     * keyed on spelling — arriving in the fix for the census failure it lists third.
+     *
+     * WHAT THIS CANNOT SEE, stated rather than left to be discovered: a controller whose class
+     * name does not contain the word (a `TrafficController` serving the same figures), and any
+     * route declared by a WorkDo module, because no module loads in a test run unless the test
+     * inserts an `add_on_managers` row — `P05-18`'s boundary (b)(3), unchanged by this.
+     */
+    public function test_every_first_party_analytics_controller_is_declared_in_this_census(): void
+    {
+        $onDisk = [];
+
+        $root = dirname(__DIR__, 3) . '/app/Http/Controllers';
+        $iterator = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root));
+
+        foreach ($iterator as $file) {
+            if (! $file->isFile() || $file->getExtension() !== 'php') {
+                continue;
+            }
+
+            $basename = $file->getBasename('.php');
+
+            if (! str_contains($basename, 'Analytic')) {
+                continue;
+            }
+
+            $relative = str_replace($root . '/', '', $file->getPathname());
+            $onDisk[] = 'App\\Http\\Controllers\\' . str_replace('/', '\\', substr($relative, 0, -4));
+        }
+
+        sort($onDisk);
+
+        $this->assertGreaterThanOrEqual(3, count($onDisk),
+            'The scan found fewer analytics controllers on disk than this file names by hand, so '
+            . 'the pattern or the root is wrong and this case is measuring nothing.');
+
+        $declared = array_keys(self::ANALYTICS_CONTROLLERS);
+        sort($declared);
+
+        $this->assertSame($declared, $onDisk,
+            'The first-party analytics controllers on disk are not the ones this census declares. '
+            . 'A new one must be added to ANALYTICS_CONTROLLERS with the KIND of gate it carries '
+            . '-- route middleware or a handler check -- because nothing else in this repository '
+            . 'will notice an analytics controller routed outside the platform/ prefix.');
+    }
+
+    /**
+     * THE DECLARED GATE IS REALLY THERE, KEYED ON THE ACTION AND NOT ON THE URI.
+     *
+     * `$route->getActionName()` is the project skill's rule for a census, and it is what makes
+     * this case indifferent to the path a route is declared at. The two route-middleware
+     * controllers are asserted per routed action; the handler-gated one is asserted against its
+     * own source with COMMENTS STRIPPED, and that is load-bearing rather than cautious:
+     * `MerchantPermissions::allowsAny(` occurs THREE times in `ThemeAnalyticController` and only
+     * ONCE in its code -- the other two are the docblock explaining why the call is there. A
+     * census that read the raw file would be satisfied by the prose after the call was deleted,
+     * which is the trap CLAUDE.md records eight instances of.
+     *
+     * THE COUNTS MUST AGREE, which is what makes the handler limb a ratchet rather than a
+     * reassurance: one refusal site per ROUTED action. A second action routed onto a
+     * handler-gated controller without its own refusal reddens this, and that is precisely the
+     * event boundary (b)(1) was written about.
+     */
+    public function test_every_routed_analytics_action_carries_the_gate_its_census_declares(): void
+    {
+        $seen = 0;
+
+        foreach (self::ANALYTICS_CONTROLLERS as $controller => $declared) {
+            $routes = $this->routesOf($controller);
+
+            $this->assertNotEmpty($routes, sprintf(
+                '%s is declared in this census and no route reaches it. Either it is dead code or '
+                . 'the scan no longer finds its routes -- and a census over a controller nothing '
+                . 'routes passes vacuously.',
+                $controller
+            ));
+
+            if ($declared['kind'] === 'route-middleware') {
+                foreach ($routes as $route) {
+                    $seen++;
+
+                    $this->assertContains($declared['gate'], $this->middlewareOf($route), sprintf(
+                        '%s (%s) is an analytics action and does not carry %s, the gate this '
+                        . 'census declares for its controller.',
+                        $route->getActionName(),
+                        $route->uri(),
+                        $declared['gate']
+                    ));
+                }
+
+                continue;
+            }
+
+            // A handler-gated controller: the route must still be authenticated, and the handler
+            // must hold a refusal for each action that is routed to it.
+            foreach ($routes as $route) {
+                $seen++;
+
+                $this->assertContains(Authenticate::class, $this->middlewareOf($route), sprintf(
+                    '%s (%s) is gated in its HANDLER and is outside the authenticated group, so an '
+                    . 'anonymous caller reaches the handler rather than being sent to sign in.',
+                    $route->getActionName(),
+                    $route->uri()
+                ));
+            }
+
+            $relative = 'app/Http/Controllers/'
+                . str_replace('App\\Http\\Controllers\\', '', $controller) . '.php';
+            $source = $this->sourceWithoutComments(str_replace('\\', '/', $relative));
+
+            $this->assertSame(count($routes), substr_count($source, $declared['gate']), sprintf(
+                '%s has %d routed action(s) and %d occurrence(s) of its declared refusal %s in its '
+                . 'CODE (comments stripped). One routed action without its own refusal is the '
+                . 'defect P1-SEC-09 closed for ReportController: the permission enforced only by '
+                . 'the sidebar menu, and the URL typed directly.',
+                $controller,
+                count($routes),
+                substr_count($source, $declared['gate']),
+                $declared['gate']
+            ));
+        }
+
+        $this->assertGreaterThanOrEqual(8, $seen,
+            'Fewer analytics routes were inspected than exist (5 merchant, 2 platform, 1 theme), '
+            . 'so this case passed over a controller it claims to cover.');
     }
 
     /**

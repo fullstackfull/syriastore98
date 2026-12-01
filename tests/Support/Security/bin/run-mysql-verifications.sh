@@ -532,21 +532,25 @@ run_one verify-gateway-reference-idempotency-on-mysql \
 # not failing. Its sibling two blocks up was already invoked; this one was the gap. A separate
 # database name so the two cannot collide when both run.
 #
-# BOTH LANES REGISTERED THIS INDEPENDENTLY AND THE MERGE PRODUCED TWO IDENTICAL INVOCATIONS,
-# which `MysqlVerificationRosterIsCompleteTest::test_no_harness_is_invoked_more_than_once` caught
-# on the first Unit run after integration -- the accident that test exists for, and invisible to
-# every completeness ratchet because set membership is satisfied by a duplicate. ONE invocation is
-# kept here, beside the sibling it belongs with, and the analytics lane's provenance note is folded
-# in rather than discarded, per that test's own instruction:
+# AND IT WAS REGISTERED TWICE, BY TWO LANES, WITH BYTE-IDENTICAL ARGUMENTS -- removed 2026-12-01 by
+# the analytics lane, which found `MysqlVerificationRosterIsCompleteTest::
+# test_no_harness_is_invoked_more_than_once` RED on the integrated tree. That test's own message
+# predicts this exact cause ("almost always a clean merge of two lanes' identical insertions") and
+# says to keep ONE call next to the sibling it belongs with and fold both provenance notes into it,
+# which is what this paragraph is. The duplicate is invisible to every other check, because the
+# completeness ratchets ask SET MEMBERSHIP and a second identical call satisfies them; and the two
+# calls named the SAME throwaway database (`ogr_length_verify`), so a run would have created,
+# measured and dropped it twice with the second pass measuring whatever the first left.
 #
-#   "NOT THIS LANE'S SCRIPT, AND REGISTERED HERE BY THE ANALYTICS LANE ON 2026-12-01 FOR A STATED
-#   REASON. It arrived on `wk/stage` in `5f3d61b47`, whose own subject says the money lane hit a
-#   five-hour account limit mid-task; the harness landed and its roster entry did not [...] The
-#   entry uses the script's own `OGR_` prefix, read off its `getenv()` calls rather than guessed
-#   [...] `F9` of the third independent financial review -- what a real engine does with an
-#   over-length gateway reference, which SQLite cannot show because `varchar(191)` is advisory."
-#
-# The two entries were byte-identical in env and database name, so nothing is lost by keeping one.
+# THE SECOND LANE'S REASON IS KEPT RATHER THAN DELETED, because it is the better record of WHY the
+# entry exists at all: the harness arrived on `wk/stage` in `5f3d61b47`, whose own subject says the
+# money lane hit a five-hour account limit mid-task -- the script landed and its roster entry did
+# not, so the roster test was red on the dev tip `ecc2e8498` and every lane tripped on it. Both
+# lanes then fixed the same red independently. The `OGR_` prefix was read off the script's own
+# `getenv()` calls by both, which is why the two insertions are identical. What it measures is its
+# own docblock's claim and nothing more: `F9` of the third independent financial review -- what a
+# real engine does with an over-length gateway reference, which SQLite cannot show because
+# `varchar(191)` is advisory there.
 run_one verify-gateway-reference-length-on-mysql \
   "OGR_MYSQL_SOCKET=${SOCK}" "OGR_MYSQL_HOST=${HOST}" "OGR_MYSQL_PORT=${PORT}" \
   "OGR_MYSQL_DATABASE=ogr_length_verify" "OGR_MYSQL_USERNAME=${USER_NAME}" "OGR_MYSQL_PASSWORD=${PASS}"
@@ -1205,7 +1209,6 @@ run_one verify-report-chart-dialect-equivalence-on-mysql \
 run_one verify-nudge-ledger-duplicate-and-race-on-mysql \
   "SEC13_MYSQL_SOCKET=${SOCK}" "SEC13_MYSQL_HOST=${HOST}" "SEC13_MYSQL_PORT=${PORT}" \
   "SEC13_MYSQL_DATABASE=nudge_ledger_verify" "SEC13_MYSQL_USERNAME=${USER_NAME}" "SEC13_MYSQL_PASSWORD=${PASS}"
-
 
 # ---------------------------------------------------------------------------------------------
 # verify-coupon-redemption-coverage-on-mysql

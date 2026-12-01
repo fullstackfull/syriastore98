@@ -93,6 +93,7 @@ final class PlatformAnalyticsFigures
             'profit' => self::profit($coverage),
             'devices' => self::devices($storeIds, $now),
             'sources' => self::sources($storeIds, $now),
+            'loyalty' => self::loyalty($storeIds, $now),
             'coverage' => $coverage,
         ];
     }
@@ -1285,6 +1286,134 @@ final class PlatformAnalyticsFigures
             'rows' => $rows,
             'period' => self::recentPeriod(),
             'hint' => __('Page views across every store, grouped by the device the visitor used. It counts requests rather than people, and a device is recorded only when the visit log could determine one.'),
+        ];
+    }
+
+    /**
+     * LOYALTY POINT MOVEMENTS, ACROSS TENANTS -- `P05-14` / `P05-11` / `MKT-005`, §17.
+     *
+     * THE FOURTH INSTANCE OF ONE RECORDED OMISSION, AND THE REASON IT IS WORTH NAMING. `P05-14`'s
+     * requirement is *"the SAME metrics across tenants"*, and this pair of screens has lost a
+     * figure at the merchant/operator boundary three times already: the campaign breakdown reached
+     * the screen and not the file, `retention` repeated it, and the operator screen went for two
+     * days without a `retention` counterpart its merchant twin had. `MerchantAnalyticsFigures::
+     * loyalty()` shipped on 2026-11-29 under `P05-11` and `forPlatform()` had no loyalty key, so
+     * the operator could not see across tenants a programme that moves customers' balances.
+     *
+     * WHY THIS COUNTERPART IS BUILDABLE WHILE THREE OTHERS ARE NOT, which is the one judgement in
+     * it. `P05-14`'s Gap splits the groups with no operator counterpart into *owner decision first*
+     * -- `conversion` (`D-N32`: the basis has never been accepted), `channels` and `campaigns`
+     * (`D-N41` / `D-N42`: what a row cap MEANS across tenants decides the SQL) -- and *blocked by a
+     * data gate* (`redemptions`: `order_coupon_details` carries no `store_id`). **Loyalty is in
+     * neither class**, and could not have been: it did not exist when that split was measured.
+     * Nothing here needs a decision, because nothing here is new:
+     *
+     *   - `LoyaltyPointActivity` already takes a {@see MetricScope} as a REQUIRED first parameter
+     *     and applies it in the same expression that names the table, so widening the scope is the
+     *     whole of the change -- no query is written here.
+     *   - The six quantities are COUNTS and POINT TOTALS. There is no currency column on
+     *     `loyalty_point_transactions` at all, so decision 1 of this class (money is reported per
+     *     currency and never summed) does not arise, and no cross-store total can be dishonest for
+     *     want of an exchange rate.
+     *   - §17 already states what the log cannot answer -- gross points redeemed, the money value
+     *     of a point, total points outstanding -- and those statements travel through the metric's
+     *     own caveats rather than being re-worded here. **No figure is redefined on this screen's
+     *     authority**, which is the thing engineering may not do: a figure is a claim, and §17 is
+     *     where the claim is written.
+     *
+     * THE LEDGER IS NOT CONSULTED, AND THAT IS NOT AN OVERSIGHT. `payments()`, `profit()` and
+     * `retention()` take `$coverage` because they read `store_order_financials` and a sum is only
+     * as covered as its least-covered contributor. A loyalty movement is a FOURTH record (§17 /
+     * `LoyaltyPointActivity`'s own docblock on why it is not a `Metric` subclass): it carries no
+     * order total and no payment state, so `LedgerCoverage` says nothing whatever about whether it
+     * was logged. Its coverage question is answered by the log itself, through
+     * `LoyaltyPointFigures::observedFrom()` and the `LOYALTY_LOG_COVERAGE` caveat.
+     *
+     * SO THE SCOPE IS EVERY STORE, NOT THE LEDGER'S INCLUDED SET -- a store excluded from the money
+     * figures for want of a financial record may still run a loyalty programme, and leaving it out
+     * would under-report the platform's movements for a reason that has nothing to do with points.
+     *
+     * NOTHING OBSERVED IS NOT A ZERO, the same distinction the merchant panel draws: a platform
+     * whose log has never seen a movement has no figure, and printing six confident zeroes would
+     * say the programme ran and did nothing. The two zero branches below are the no-store case
+     * (`MetricScope::stores([])` THROWS -- `whereIn('store_id', [])` compiles to `0 = 1`) and the
+     * nothing-ever-logged case, and they are different facts.
+     *
+     * THE ROW LABELS ARE THE MERCHANT PANEL'S OWN STRINGS, deliberately: the same quantity under
+     * the same name on both screens, so the operator and the merchant cannot read two names for
+     * one figure, and so the Arabic is one translation rather than two.
+     *
+     * @param  list<int>  $storeIds
+     * @return array{rows: list<array{label: string, count: string}>, period: string, hint: string}
+     */
+    private static function loyalty(array $storeIds, CarbonImmutable $now): array
+    {
+        [$from, $to] = self::recentBounds($now);
+
+        if ($storeIds === []) {
+            return [
+                'rows' => [],
+                'period' => __('not yet available'),
+                'hint' => __('No store exists yet, so there is no loyalty programme and nothing to measure.'),
+            ];
+        }
+
+        $figures = (new LoyaltyPointActivity())->for(
+            MetricScope::stores($storeIds),
+            MetricWindow::between($from, $to),
+        );
+
+        if (! $figures->hasObserved()) {
+            return [
+                'rows' => [],
+                'period' => self::recentPeriod(),
+                'hint' => __('No loyalty point movement has been recorded for any store yet, so there is nothing to measure. Movements are recorded from when the log first sees one, and earlier history is not reconstructed.'),
+            ];
+        }
+
+        /*
+         * THE MEANING SENTENCES. The second is the merchant panel's own claim with "this store"
+         * widened to every store and nothing else changed: a point's money value is read from the
+         * store's settings at the moment of an order and recorded against no movement, so across
+         * tenants it is not merely unrecorded but would need a different rate per store. The
+         * conclusion is the same and is §17's, so it is stated in §17's terms.
+         */
+        $notes = [
+            __('Movements of shoppers\' loyalty point balances across every store, read from the movement log.'),
+            __('Points are not money here: what a point is worth as a discount is set per store at the moment of an order and is not recorded against the movement, so no money figure is shown.'),
+            __('A discount applied without reducing a balance moves nothing, so it is not counted as points spent.'),
+        ];
+
+        $statedAs = [];
+
+        /*
+         * ANSWERED WITH THE ACTUAL DATE, and guarded for the reason the merchant panel records at
+         * its own: the carrier REFUSES a statement for a caveat the figure does not carry, and on a
+         * rendered screen that refusal is an HTTP 500. Across tenants the date is the EARLIEST
+         * movement any store logged -- the opposite convention from `payments()`'s latest
+         * `verifiedFrom`, and for a different question: this says from when the log holds anything
+         * at all, not from when every contributor is covered. A store that installed the programme
+         * later contributes nothing before its own first movement, which is what the sentence says.
+         */
+        if ($figures->hasCaveat(MetricCaveat::LOYALTY_LOG_COVERAGE)) {
+            $statedAs[MetricCaveat::LOYALTY_LOG_COVERAGE] = __('Recorded from :date, the earliest movement any store logged; earlier movements are not included and are not reconstructed.', [
+                'date' => self::ltr($figures->observedFrom()->toDateString()),
+            ]);
+        }
+
+        $disclosure = CaveatedFigure::forFigures(self::recentPeriod(), $figures->caveats(), $notes, $statedAs);
+
+        return [
+            'rows' => [
+                ['label' => __('Points awarded'), 'count' => self::ltr(number_format($figures->pointsAwarded(), 2))],
+                ['label' => __('Net change in points'), 'count' => self::ltr(number_format($figures->netMovement(), 2))],
+                ['label' => __('Times points were spent'), 'count' => self::ltr(number_format($figures->spendMovements()))],
+                ['label' => __('Customers whose balance changed'), 'count' => self::ltr(number_format($figures->customers()))],
+                ['label' => __('Movements where an award and a redemption were combined'), 'count' => self::ltr(number_format($figures->movementsWithARedemptionClaim()))],
+                ['label' => __('Changes with no recorded cause'), 'count' => self::ltr(number_format($figures->unexplainedMovements()))],
+            ],
+            'period' => self::recentPeriod(),
+            'hint' => $disclosure->hint(),
         ];
     }
 

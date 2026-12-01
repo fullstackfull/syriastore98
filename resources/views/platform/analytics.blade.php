@@ -271,6 +271,69 @@
     </div>
 </div>
 
+{{--
+    LOYALTY POINTS, ACROSS TENANTS -- P05-14 / P05-11, §17.
+
+    THE OPERATOR'S COUNTERPART TO THE MERCHANT PANEL that shipped on 2026-11-29. Same markup as the
+    two breakdowns above rather than the merchant screen's, for the reason the devices block states:
+    this page has one rows-shaped pattern and a second shape would be a second thing to keep
+    accessible.
+
+    THE SECOND COLUMN IS NOT HEADED "Page views" HERE. The two breakdowns above count page views; a
+    loyalty row is a point total or a count of movements, and four of the six rows are counts of
+    things that are not points at all. So the header is the neutral `Value` -- naming it after any
+    one of the six would mislabel the others, and §17's own refusal to offer a money figure is
+    exactly the kind of claim a borrowed column heading makes by accident.
+
+    AND `Measure` / `Value` ARE THE MERCHANT PANEL'S OWN TWO HEADERS, verbatim: the loop in
+    `analytics/index.blade.php` declares this breakdown as
+    `['column' => __('Measure'), 'count' => __('Value')]` for the same stated reason. A draft of
+    this block said `Figure` instead, which is the same quantity under two names on two screens --
+    the drift this slice exists to prevent, arriving in the slice preventing it.
+
+    THE EMPTY CASE prints the words rather than an empty table, as payments and devices do, and the
+    two empty cases have DIFFERENT sentences behind them -- no store at all, and a log that has
+    never seen a movement. The hint below carries whichever applies, so the reader is never shown a
+    blank where a reason belongs.
+--}}
+<div class="row mb-4">
+    <div class="col-12">
+        <h2 class="h5 mb-1">{{ __('Loyalty points') }}</h2>
+
+        <p class="ss-muted mb-3">
+            {{ __('Period') }}: {{ $figures['loyalty']['period'] }}
+        </p>
+
+        @if ($figures['loyalty']['rows'] === [])
+            <p>{{ __('Not available') }}</p>
+        @else
+            <div class="table-responsive">
+                <table class="table">
+                    <caption class="ss-visually-hidden">
+                        {{ __('Loyalty point movements across all stores, one row per quantity. Points are not money and no money figure is shown.') }}
+                    </caption>
+                    <thead>
+                        <tr>
+                            <th scope="col">{{ __('Measure') }}</th>
+                            <th scope="col">{{ __('Value') }}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach ($figures['loyalty']['rows'] as $row)
+                            <tr>
+                                <th scope="row">{{ $row['label'] }}</th>
+                                <td>{{ $row['count'] }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        @endif
+
+        <p class="ss-stat__hint">{{ $figures['loyalty']['hint'] }}</p>
+    </div>
+</div>
+
 <div class="row">
     <div class="col-12">
         <p class="ss-muted">
