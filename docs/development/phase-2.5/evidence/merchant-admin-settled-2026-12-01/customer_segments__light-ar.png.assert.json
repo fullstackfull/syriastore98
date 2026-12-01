@@ -1,0 +1,29 @@
+{
+  "capture": "customer_segments__light-ar.png",
+  "capturedAt": "2026-12-01T10:10:51.830Z",
+  "claimed": {
+    "surface": "/customer-segments",
+    "theme": "light",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/customer-segments",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - شرائح العملاء",
+    "h1": "شرائح العملاء",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 820,
+    "contentInnerTextLen": 820,
+    "contentHead": "شرائحك الشريحة مجموعة من عملائك لها اسم. يمكنك إعداد قائمة يدويًا، أو وصف قاعدة وتترك المجموعة تتبعها. ليست لديك أي شرائح بعد. شريحة جديدة الاسم* النوع قائمة تد",
+    "dataSsTheme": null,
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-rtl.css",
+    "debugbarRoots": 0,
+    "contentSha256": "5aaa842882567157766ce31efedb01d0"
+  }
+}

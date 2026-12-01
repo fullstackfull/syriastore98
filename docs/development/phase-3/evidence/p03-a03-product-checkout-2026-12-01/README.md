@@ -71,6 +71,13 @@ SS_AXE_PATH=<...>/axe-core/axe.min.js SS_P3_PORT=<yours> \
   node docs/development/phase-3/tools/verify-a11y-matrix.cjs --detail
 ```
 
+**`SS_P3_STORES` IS THE ONE LINE ABOVE THAT WILL NOT REPRODUCE, AND IT IS KEPT VERBATIM ON PURPOSE.**
+It is what this run used. `damascus-textiles` and `aleppo-soap` come from `seed-p2dev.php`; a clean
+database gives `my-store`, `stylique`, `p3fixt-no-theme`, `p3fixt-homs-tech` and
+`p3fixt-latakia-green` instead, so a reader reproducing this names those. See residual 1 — the
+fixture is reproducible as of 2026-12-01 and this capture set is still a dated record of the stores
+that existed when it was taken.
+
 All four environment variables are **new on this branch**, and each replaced something that made the
 harness unrunnable outside one particular checkout:
 
@@ -94,12 +101,41 @@ harness unrunnable outside one particular checkout:
 
 ## The two residuals, stated here as well as in the dispositions
 
-1. **The axe sweep covers 2 of the 5 fixture stores.** `seed-storefront-fixture.php` refuses to seed
-   a store whose images are not already at `uploads/<store_id>/p3fixt`. The committed folders are
-   ids **2, 5 and 6** — the ids an earlier run happened to assign — and a clean `migrate` +
-   `seed-p2dev.php` assigns **2, 3, 4, 5**. So two stores cannot be seeded without writing into
-   tracked `uploads/`, which owner Decision 11 protects, and **the fixture is not reproducible from
-   a clean database.** That is a finding about the evidence base of every Phase 03 browser figure.
+1. **The axe sweep covers 2 of the 5 fixture stores — and the FIXTURE half of this is FIXED as of
+   2026-12-01, while the EVIDENCE half stands as dated.** Two separate statements, kept apart
+   because only one of them changed.
+
+   **What was wrong.** `seed-storefront-fixture.php` refused to seed a store whose images were not
+   already at `uploads/<store_id>/p3fixt`, and the committed folders were ids **2, 5 and 6** — the
+   ids an earlier run happened to assign. So the fixture was not reproducible from a clean database.
+
+   **What was measured on 2026-12-01, driving it rather than reading it.** A clean `migrate` +
+   `db:seed` issues stores **1 `my-store`** and **2 `stylique`**; the fixture then creates **3, 4,
+   5**; and the seeder refused with its own message, *"store `p3fixt-homs-tech` (id 4) needs its
+   images at `uploads/4/p3fixt`"*. **`aleppo-soap` does not exist on a clean database at all** — it
+   comes from `seed-p2dev.php`, so one of the two stores this sweep covered is a dev-fixture
+   artefact rather than something a fresh environment produces.
+
+   **The fix, and why it is not a policy change.** The id keying was forced by `StoredPathPolicy`
+   (P1-SEC-28): a path **stored on a row** must begin with the owning store's numeric folder, and
+   the fixture's first draft was correctly refused for using a slug there. But the **committed
+   source** is a different question. It is now keyed by slug — `fixtures/media/by-slug/<store
+   slug>/p3fixt/` — and `stageFixtureMedia()` copies it to `uploads/<the id that store has in THIS
+   database>/p3fixt/`, so the stored path is unchanged and the policy is satisfied exactly as
+   before. Nothing is added or removed under tracked `uploads/`, so owner Decision 11 and
+   `RootUploadsSetIsFrozenTest` are untouched. `.gitignore`'s rule moved from three specific ids to
+   `/uploads/*/p3fixt/` for the same reason — seeding a clean environment had left `?? uploads/4/`
+   untracked and *unignored*, one `git add -A` from being committed back into the served root.
+   Driven after the change: **26 tiles copied, 0 refusals, both theme stores seeded 3 categories /
+   2 brands / 8 products**, `aleppo-soap` reported and skipped.
+
+   **WHAT IS NOT FIXED, AND IS NOT GOING TO BE: THE CAPTURES IN THIS DIRECTORY NAME STORES A CLEAN
+   DATABASE DOES NOT PRODUCE.** `damascus-textiles` and `aleppo-soap` are `seed-p2dev.php`'s, so
+   this run **is not reproducible store-for-store** — a reader following the commands above gets
+   `p3fixt-homs-tech` and `p3fixt-latakia-green` instead. That is deliberate: this evidence is a
+   dated record of a measurement that happened, and regenerating it until the names matched would
+   be inventing a measurement rather than reporting one. **Future captures will name the
+   clean-database stores, and that is a gain rather than a discrepancy to hide.**
 2. **Checkout's order summary is in no capture and cannot be.**
    `public/assets/js/front-theme.js` replaces `.checkout_page_cart` wholesale from an AJAX response;
    the server-rendered panel is **0 bytes of inner HTML**, measured. The captures cover the checkout

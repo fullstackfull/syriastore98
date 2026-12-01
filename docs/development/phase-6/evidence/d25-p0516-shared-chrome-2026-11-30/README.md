@@ -219,6 +219,7 @@ cyan.
 `rgb(120,148,198)` on `rgb(216,244,247)` — `--ss-brand-ontext-dark` on a light alert tint that dark
 mode does not re-tone. Present in the before run and in the after run, a **different** colour pair
 from `D-25`'s, and therefore not this decision's to repaint. Recorded, not fixed.
+**CLOSED 2026-12-01 — see "Not fixed here, and still open" at the end of this file.**
 
 **(c) Light mode had the same shape of gap for a non-default brand — RAISED HERE, AUTHORISED, AND
 CLOSED IN §9.** Because the one-hyphen miswiring made the F9 mechanism inert, light-mode chrome had
@@ -416,8 +417,29 @@ Both arms ran with 0 cells discarded. **There is no defect in the committed dark
 
 ### Not fixed here, and still open
 
-`a.alert-link` at 2.66:1 on `/modules/add` — finding (b) above. A different colour pair, still out of
-scope, still recorded rather than repainted.
+~~`a.alert-link` at 2.66:1 on `/modules/add` — finding (b) above. A different colour pair, still out of
+scope, still recorded rather than repainted.~~
+
+**CLOSED 2026-12-01 by the PREMIUM-UI lane**, which has the browser harness this needed. Recording
+it here rather than fixing it was the right call, and the reason is now measured: **the obvious
+repair is INERT.** Reproduced first at exactly the ratio this run recorded — `#7894c6` on `#d8f4f7`
+= **2.657:1** dark, against **6.156:1** in light where the vendored `.alert-info .alert-link` wins —
+then three candidate undo arms were injected into the live page:
+
+    A  undo arm, no !important            (0,4,3)   ->  2.657:1  INERT
+    B  undo arm, WITH !important          (0,4,3)   ->  2.657:1  STILL INERT
+    C  undo arm repeating the exclusions  (0,10,3)  ->  4.655:1  wins
+
+`!important` against `!important` is decided by specificity, and the brand-ink arm is **(0,8,3)** —
+`:not(.list-group-item.active)` contributes two classes. The repair is one `:not(.alert-link)` on
+that arm in **both twins** (`public/css/{custom,rtl-custom}.css`), which is the remedy this very
+sheet already applies to `.page-link` and `.list-group-item.active` and states the reason for; the
+vendored ink then applies in dark too, at **6.156:1**, with no new rule and no new hex. All four
+combinations PASS.
+
+Evidence `docs/development/phase-2.5/evidence/alert-link-dark-2026-12-01/`; instrument
+`docs/development/phase-2.5/tools/measure-alert-link-cascade.cjs`; pinned by
+`tests/Unit/Ui/AlertLinkInkFollowsTheAlertTest.php`.
 
 > **OWNER VISUAL ACCEPTANCE OF THIS ARM HAS NOT OCCURRED.** The captures and the readings are
 > produced. Nothing in this file, in `CAPTURE-MATRIX.md` or in the commit records anyone accepting

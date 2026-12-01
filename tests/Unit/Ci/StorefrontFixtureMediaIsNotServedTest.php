@@ -129,8 +129,92 @@ class StorefrontFixtureMediaIsNotServedTest extends TestCase
     }
 
     /**
+     * THE COMMITTED TREE IS KEYED BY STORE SLUG, NOT BY STORE ID (`P03-A-03`, 2026-12-01).
+     *
+     * `StoredPathPolicy` (P1-SEC-28) requires the path STORED ON THE ROW to begin with the owning
+     * store's numeric folder, so the destination must be id-keyed and the fixture's first draft was
+     * correctly refused for using a slug there. **The committed SOURCE is a different question, and
+     * keying it by id made the fixture unreproducible:** a clean `migrate` + `db:seed` issues
+     * different ids, and the seeder refused with *"store `p3fixt-homs-tech` (id 4) needs its images
+     * at `uploads/4/p3fixt`"* against a tree keyed 2/5/6.
+     *
+     * Driven after the change, on a throwaway clean database: 26 tiles copied, both theme stores
+     * seeded 3 categories / 2 brands / 8 products, `aleppo-soap` reported and skipped because a
+     * clean database does not create it.
+     */
+    #[Test]
+    public function test_the_committed_catalogue_tiles_are_keyed_by_slug_and_staged_by_resolved_id(): void
+    {
+        $this->assertDirectoryExists($this->root() . '/' . self::FIXTURE_DIR . '/by-slug',
+            'The catalogue tiles are no longer under `by-slug/`. If they went back to being keyed '
+            . 'by store id, the fixture is unreproducible on any database that issues different '
+            . 'ids -- which is every clean one.');
+
+        foreach (['2', '5', '6'] as $id) {
+            $this->assertDirectoryDoesNotExist($this->root() . '/' . self::FIXTURE_DIR . '/' . $id,
+                "`" . self::FIXTURE_DIR . "/{$id}/` is back. A committed directory named after a "
+                . 'store id encodes an id no rebuilt database will reissue.');
+        }
+
+        $source = (string) file_get_contents($this->root() . '/' . self::SEEDER);
+
+        $this->assertStringContainsString("str_starts_with(\$relative, 'by-slug/')", $source,
+            'The seeder no longer treats `by-slug/` specially, so slug-keyed tiles would be staged '
+            . 'at `uploads/by-slug/...` and every catalogue row would point at nothing.');
+        $this->assertStringContainsString("where('slug', \$slug)->value('id')", $source,
+            'The seeder no longer resolves a slug to the id that store has in THIS database, which '
+            . 'is the whole of the fix.');
+    }
+
+    /**
+     * PREMISE FOR THE STAGING TARGET BEING SHARED. `uploads/<id>/p3fixt/` is reached by whatever
+     * store holds that id in whatever database was last seeded, so tiles from two different
+     * databases accumulate in one directory. That is harmless **only because the three stores'
+     * filenames are disjoint** -- a shared basename would mean a row resolving to another store's
+     * picture, and a capture that looks like a product defect. Measured: 0 collisions across 39
+     * catalogue tiles.
+     */
+    #[Test]
+    public function test_no_tile_filename_is_shared_between_two_fixture_stores(): void
+    {
+        $dir = $this->root() . '/' . self::FIXTURE_DIR . '/by-slug';
+        $owners = [];
+
+        foreach (new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS)) as $file) {
+            if (! $file->isFile()) {
+                continue;
+            }
+
+            $relative = ltrim(str_replace($dir, '', $file->getPathname()), '/');
+            $owners[$file->getFilename()][] = explode('/', $relative)[0];
+        }
+
+        $this->assertNotEmpty($owners, 'premise: no tiles were found under `by-slug/`.');
+
+        $shared = array_filter($owners, static fn (array $stores): bool => count(array_unique($stores)) > 1);
+
+        $this->assertSame([], array_keys($shared), 'These tile filenames belong to more than one '
+            . 'fixture store, and the staging destination `uploads/<id>/p3fixt/` is shared between '
+            . 'databases, so one store would serve the other\'s picture: '
+            . implode(', ', array_keys($shared)));
+    }
+
+    /**
      * The destinations must be gitignored, or the next `git add -A` re-commits what was just moved
      * out and the guard fires again.
+     *
+     * **THIS LIST WAS AN ENUMERATION OF STORE IDS -- 2, 5 and 6 -- AND THAT WAS THE SAME DEFECT THE
+     * SEEDER HAD** (`P03-A-03`, 2026-12-01). Those are the ids one developer's database issued. A
+     * clean `migrate` + `db:seed` gives stores 1 and 2, the fixture then creates 3/4/5, and seeding
+     * a fresh environment wrote `uploads/4/p3fixt/` -- which `git status` reported as `?? uploads/4/`
+     * because no rule covered it. The seeder now resolves a store SLUG to whatever id that store
+     * has, so **the destination id is database-dependent by design** and an enumeration can never
+     * be complete.
+     *
+     * So the ids below are chosen to prove the RULE rather than the three paths that happen to
+     * exist: 4 is what a clean database issues, and 37 and 912 exist in no layout anywhere. If
+     * somebody narrows `/uploads/*&#47;p3fixt/` back to specific ids, those two fail.
      */
     #[Test]
     public function test_the_staging_destinations_are_gitignored(): void
@@ -138,8 +222,11 @@ class StorefrontFixtureMediaIsNotServedTest extends TestCase
         foreach ([
             'uploads/p3fixt/logo-aleppo-soap.png',
             'uploads/2/p3fixt/olive-pure.png',
+            'uploads/4/p3fixt/buds-pro.png',
             'uploads/5/p3fixt/buds-pro.png',
             'uploads/6/p3fixt/mint-pot.png',
+            'uploads/37/p3fixt/any-tile.png',
+            'uploads/912/p3fixt/any-tile.png',
         ] as $path) {
             $output = [];
             $code = 0;

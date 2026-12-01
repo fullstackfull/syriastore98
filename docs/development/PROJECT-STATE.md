@@ -98,7 +98,104 @@ branch name does not narrow it.
 >
 > ---
 >
-> ### NEXT EXECUTABLE ACTION (read this first — account transfer of 2026-11-30, EVENING)
+> ### NEXT EXECUTABLE ACTION (read this first — 2026-12-01, EIGHT LANES LIVE)
+>
+> **NOTHING IS LOST AND NOTHING IS WAITING ON A TRANSFER. Eight lanes are working and three independent
+> reviews are in flight. Every lane's work is committed and pushed to its own `claude/wip-*` branch.** The
+> integration branch is `claude/zealous-faraday-lsli57` in both repositories.
+>
+> | | |
+> |---|---|
+> | Laravel dev | `claude/zealous-faraday-lsli57` — Unit **8038 passed, 1 skipped, 0 failed**; Contract **74 passed** |
+> | Flutter dev | `claude/zealous-faraday-lsli57` — analyzer **248** (ceiling, never raise); `flutter test` **2446 passed, 80 skipped, 0 failed** |
+> | requirements | **386 tracked, 201 VERIFIED COMPLETE, 185 not**; project-wide **406 known, 201 verified, 205 not** |
+> | Feature suite | **RED on 2 tests, deliberately undeclared** — `expected_failures` is `{}` and they are NOT parked. They are `J68` and the gate stays red until the owner rules |
+>
+> #### WHAT IS ACTUALLY LEFT, MEASURED RATHER THAN ESTIMATED
+>
+> Of the 188 unverified requirements, the split that matters for assignment is **not** phase but *who owns the
+> residual*. Measured 2026-12-01 over the `Responsible` field of every `PARTIALLY IMPLEMENTED` row:
+>
+> * **45 name no owner and no external party** — engineering-actionable now. The clusters are Phase 05
+>   (~17 rows), Phase 04 (~10), Phase 02 / 2.5 (~11), Phase 03 (4) and Phase 06 (3).
+> * **72 name an owner decision, owner content, owner acceptance, a release review or an external blocker.**
+>
+> **AND THE `IMPLEMENTED - VERIFICATION INCOMPLETE` BLOCK IS NOT THE CHEAP WIN IT LOOKS LIKE.** It stood at 27
+> and is now 24. A lane took four of them and **all four turned out not to be engineering's** — one artefact
+> already existed under a *sibling's* id, one row's `Gap` was wrong in three separate clauses, one was owner
+> acceptance in a single sentence, one was a production read. Expect to spend the effort on **classification**,
+> and classify each residual as one of three things — evidence engineering can produce, human acceptance, or an
+> environment this container cannot provide — rather than labelling it "escalated".
+>
+> #### HOW TO READ A ROW, IN ORDER — THE FIELDS ARE NOT EQUALLY MAINTAINED
+>
+> **`Responsible` and `Next action` are maintained by different passes, and only one of them gets revised.** Measured
+> across eleven instances on 2026-12-01: the `Next action` is the **more** maintained field, because it is what the
+> lane doing the work revises, while **`Responsible` is written once at triage and then read by coordinators
+> forever.** In every instance the body and the `Next action` agreed and the `Responsible` was the outlier.
+>
+> **CORRECTED WITHIN THE HOUR, AND THE CORRECTION IS WORSE NEWS THAN THE RULE IT REPLACES.** A ninth instance
+> refuted the per-field reading: `P04-FL-02`'s `Next action` is **accurate** — it is one phrase, *"Covered by
+> `P04-P4-03`"*, cheap to keep true — while its **`Gap`** is a sentence of substance and **false**. So it is not
+> `Responsible` that is unreliable, nor `Next action` that is reliable.
+>
+> **THE RULE IS: whichever field a maintenance pass happens to OPEN is the one that gets revised, and the field most
+> worth distrusting is the one carrying the most CONTENT — not a particular column.** That cannot be fixed by
+> reading one column first. It also explains the earlier eight: `Responsible` is short and should be cheap to
+> maintain, but nobody opens it, because the content lives elsewhere.
+>
+> **AND THE SUSPECT SET IS MUCH SMALLER THAN "the whole matrix", because a careful pass is already ratcheted.**
+> Fourteen rows are in `tests/Unit/Governance/DischargedNextActionsStayDischargedTest` — `P02-G5`, `P02-XC-01`,
+> `P02-XC-02`, `P04-EV-02`, `P04-GOV-01`, `P04-P1-02`, `P04-P1-03`, `P04-P1-05`, `P04-P2-02`, `P04-P6-04`,
+> `P04-P7-01`, `P04-P8-02`, `P04-P8-03`, `P04-P9-01` — so their discharged sentences cannot be restored silently by
+> a merge. **Treat those fourteen as the MAINTAINED set and the rest as suspect**, which is a far smaller re-drive
+> than a phase.
+>
+> **One known hole in that gate, and it is where a live residual was hiding.** It reads only the **final**
+> `Next action` bullet — deliberately, because each discharge entry *quotes* the sentence it replaced and a
+> whole-row search would fire on the entry that discharges it. **A row can carry TWO `Next action` bullets**
+> (`P04-P7-01` does), in which case the gate covers the later one and cannot see the live earlier one.
+>
+> **So: drive what a row names, whichever field names it.** Treat a long, specific, confident bullet as the one most
+> likely to be stale, because length is what makes a field expensive to revise. And the counter-example is in the
+> same matrix section as the instance that produced this rule — `P04-P4-03` re-measured **all three** clauses of its
+> own `Gap`, found every one stale, named the test that closed each, and opens its next action with *"Nothing
+> engineering may take."* **A self-auditing row beside a stale one is the proof that this is about passes, not
+> sections** — the pattern is not per-section, which was the first thing checked.
+>
+> #### THE RULE THAT HAS CAUGHT THE MOST PEOPLE THIS WEEK
+>
+> **Never build a brief from a row's `Gap` or `Next action` bullets.** A reconciliation pass rewrites a row's
+> body and leaves its navigational bullets pointing the other way (`GAP-305`). This mis-dispatched lanes **six
+> times** on 2026-12-01 alone, including sending one to build a screen that already existed. Three variants are
+> now on record: a row contradicting itself; the two halves living in **different files**, so a reader of either
+> never learns the other exists; and a stale bullet in a row **nobody opened**, because the work had been
+> dispatched against its sibling — grepping the requirement id finds nothing and only the **artefact path**
+> finds it. Read each row to its end and drive what it names.
+>
+> #### WHAT IS WITH THE OWNER
+>
+> `J1`–`J74` in `docs/development/OWNER-DECISION-PACKAGE.md`; 29 decided. The newest six are `J69` (CI browser
+> harness, **+20% on CI's ~37 min**, hold lifted), `J70` (`SUPPORT-003`, one sentence closes a tracked
+> requirement), `J71` (`MARKET-004(b)` placement), `J72` (retire the derived `P06-NN` rows — a denominator
+> change, not a scope change), `J73` (`newsletters.user_id` writes a column no migration declares; answering it
+> also discharges the suite's **only** declared skip, whose `blocked_on` is literally that column), `J74`
+> (`INV-004`: overselling permitted by default, and the only fix covering all writers is reader-side because
+> five writers are in vendored code that must not be edited).
+>
+> #### STANDING TRAPS ADDED 2026-12-01 — all three cost real time
+>
+> 1. **`php artisan test ... | tail -N` buffers the whole run.** A backgrounded job's output file sits at **0
+>    bytes** until exit, indistinguishable from a hang; one lane watched a suite for 40+ minutes blind and could
+>    start nothing else. **Redirect to a file.**
+> 2. **`pgrep -f 'artisan test'` matches its own watcher**, so a loop built on it never exits and reports
+>    processes that are itself. Wait on the real pid.
+> 3. **CI does not run on these branches.** `ci.yml` triggers on `pull_request` and `push` to `[main, master]`
+>    only, so every guard in it is unreachable from a `claude/*` push — which is how thirty files entered the
+>    root `uploads/` past a guard that works. Anything that must hold on every push belongs in the **Unit**
+>    suite.
+>
+> ### NEXT EXECUTABLE ACTION (read this first — account transfer of 2026-11-30, EVENING; SUPERSEDED by the block above, kept for history)
 >
 > **THE PREVIOUS ACCOUNT HIT ITS WEEKLY API LIMIT WITH EIGHT WORKSTREAMS IN FLIGHT. All eight were
 > terminated mid-task, not at a conclusion. Every one of them is committed and pushed as a single
@@ -193,9 +290,9 @@ branch name does not narrow it.
 >
 > #### FIGURES AS AT `1d1a12285`
 >
-> 386 tracked requirements: **196 verified complete, 117 partial, 7 not implemented**, plus 20
+> 386 tracked requirements: **201 verified complete, 114 partial, 7 not implemented**, plus 20
 > recovered-and-untracked. Phase 03 **19 of 38**; Phase 04 **19 of 48**; Phases 05+06 **4 of 57**.
-> Gap register **404 rows**. `resources/lang`: ar **5510**, en **5545**. Tracked `uploads/`: **443**
+> Gap register **408 rows**. `resources/lang`: ar **5563**, en **5598**. Tracked `uploads/`: **443**
 > — check this first after any suite run, and never `git add -A`.
 >
 > ---
@@ -580,8 +677,8 @@ branch name does not narrow it.
 > disposition exactly; a recorded question or recommendation is not an approval, and an engineering
 > report deferring something is not an owner deferral.**
 >
-> **Current figures (gate-enforced): 406 known requirements, 196 verified complete, 210 not.** The
-> register holds **404** rows. Remaining: NOT IMPLEMENTED 7, PARTIALLY IMPLEMENTED 117.
+> **Current figures (gate-enforced): 406 known requirements, 201 verified complete, 205 not.** The
+> register holds **408** rows. Remaining: NOT IMPLEMENTED 7, PARTIALLY IMPLEMENTED 114.
 >
 > > **THE ROW COUNT WAS STALE AT 279 AND NOTHING ASSERTED IT — corrected 2026-11-26, and now
 > > gate-enforced.** The register's own header carries the figure and `GapRegisterConsistencyTest`
@@ -1273,7 +1370,17 @@ Generated by `docs/development/phase-2.5/tools/build-coverage-matrix.py`, which 
 that fails on drift. **Do not hand-edit it.**
 
 All 24 Premium surfaces were visually accepted by the owner after thirteen corrections
-(`phase-2.5/PHASE-2.5-OWNER-VISUAL-CORRECTIONS.md`). The ten BLOCKED rows are **disposed, not
+(`phase-2.5/PHASE-2.5-OWNER-VISUAL-CORRECTIONS.md`). **THAT SENTENCE IS AN ASSERTION AND NOT A
+QUOTED DECISION, AND IT IS TRACKED AS OPEN — see `P2.5-H-03`.** It is left standing rather than
+deleted or softened, because which way the contradiction resolves is the owner's to say and not
+engineering's; but a reader must not take it as closed. The document it cites says in its own
+header *"No design is marked approved, here or anywhere else"* and in §6 that *"the 12 the owner
+found acceptable remain unsigned too"*, and **no decision-register entry records the acceptance**
+— the Phase 2.5 register ends at `D-42`. So the strongest claim on this page rests on the weakest
+evidence on it, which is exactly the silent-closure risk the owner's own rule exists to prevent.
+What would close it is one dated register entry quoting the owner; until then this paragraph is
+cross-checked by `Tests\Unit\Governance\OwnerVisualAcceptanceIsNotAssertedSilentlyTest`, which
+fails if the claim loses this qualification without the register gaining the entry. The ten BLOCKED rows are **disposed, not
 outstanding** — 4 accepted on MySQL measurement, 1 on existing evidence, 2 deferred on external
 sandbox credentials, 3 scheduled into Phases 04/06
 (`phase-2.5/PHASE-2.5-BLOCKED-DISPOSITIONS.md`). They remain `BLOCKED` in the matrix because none

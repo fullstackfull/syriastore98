@@ -92,11 +92,20 @@ class PlatformOperatorOnly
          * THE PRINCIPAL MUST BE A `User` BEFORE ITS `type` MEANS ANYTHING, and that clause is the
          * second latent defect found in this one line.
          *
-         * `UserPolicy::isOperator()` takes an UNTYPED `$actor` and reads `$actor->type`
-         * (`app/Policies/UserPolicy.php:239`) -- and `customers` HAS a `type` column, with
-         * `'type'` in `Customer::$fillable` (`app/Models/Customer.php:35`). So a `Customer` row
-         * whose `type` read `super admin` passed this middleware, which is the ONLY check on
-         * 57 routes. THIS SAID "14 ... AND THE THREE `platform/*` SCREENS" UNTIL 2026-11-26, when
+         * `UserPolicy::isOperator()` takes an UNTYPED `$actor` and reads `$actor->type` -- and
+         * `customers` HAS a `type` column, with `'type'` in `Customer::$fillable`. So a `Customer`
+         * row whose `type` read `super admin` passed this middleware, which is the ONLY check on
+         * **62** routes.
+         *
+         * THIS SENTENCE SAID 57 UNTIL 2026-12-01, and an independent review of `P05-18` noticed it
+         * in passing. The partition table below and
+         * `PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_62`
+         * both said 62 and agreed with each other; this one prose sentence was the only thing
+         * behind, which is why nothing caught it -- the ratchet asserts the TABLE, not the sentence
+         * above it. The two absolute line citations that stood here
+         * (`UserPolicy.php:239`, `Customer.php:35`) are dropped in the same edit for CLAUDE.md §3's
+         * reason: cite the METHOD or the field, never the line, because an insertion above either
+         * one makes it wrong silently and no test reads a docblock citation. THIS SAID "14 ... AND THE THREE `platform/*` SCREENS" UNTIL 2026-11-26, when
          * it was measured at 37. FIVE WORKSTREAMS THEN ADDED TO THIS GATE INDEPENDENTLY, FROM
          * THAT SAME BASE, AND EACH CORRECTLY UPDATED THIS TABLE TO ITS OWN TOTAL: `ADM-002` added
          * Store 360's `platform/stores` and `platform/stores/{store}` and wrote 39; `IAM-003`
@@ -119,7 +128,7 @@ class PlatformOperatorOnly
          * conflicting. The ratchet measured 45 and refused it. The number is written out as a partition
          * because a count living only in prose is exactly what went stale here -- measured from
          * the booted route table, and asserted in both directions by
-         * `PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_57`,
+         * `PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_62`,
          * so the next route that joins the
          * gate reddens a test instead of quietly making this comment wrong again:
          *
@@ -158,6 +167,27 @@ class PlatformOperatorOnly
          * first on this gate that change platform configuration rather than read it", which was
          * true from its base of 37 and is not after OPS-003 landed first; the distinction that
          * survives is CONFIGURATION against HISTORY, not first against later.
+         *
+         * AND `SUPPORT-005`/`SUPPORT-004`'S FIVE SUPPORT-ACCESS DESK ROUTES ARE A THIRD CATEGORY,
+         * which is why this paragraph stands beside the two above rather than replacing either.
+         * `platform/support-access` is where an operator ASKS to reach a merchant's data, and where
+         * another operator approves or refuses an emergency request that does not ask the merchant
+         * at all. Three of the five WRITE, and what they write is an AUTHORISATION rather than a
+         * configuration or a history entry: a non-`User` principal getting through would not have
+         * read a number or flipped a switch -- it would have supplied one of the N approvals that
+         * stand in for the merchant's consent. `SupportAccessOperatorController` repeats the test
+         * in every action, and the queue's own Feature test drives them with the route gate
+         * removed -- mandatory here, because `GAP-307` measured a handler-level check behind an
+         * `abort()`ing middleware being invisible to its own green HTTP tests.
+         *
+         * THIS PARAGRAPH NAMED TWO FILES THAT DO NOT EXIST UNTIL 2026-12-01, AND THAT IS WORTH
+         * LEAVING ON THE RECORD. Two lanes built this queue independently -- both requirement rows
+         * name it as their outstanding engineering -- and the one that was merged second was
+         * withdrawn at integration, because the two declared the same three URIs and the later
+         * declarations would have silently replaced a reviewed controller with an unreviewed one.
+         * This paragraph arrived with the withdrawn branch and cited ITS controller and ITS test by
+         * name. `CitedMethodsExistTest` caught the shape on the next run; the names are corrected
+         * to the queue that actually shipped.
          *
          * `PlatformFeatureControlController` and `PlatformMaintenanceController` each repeat the
          * test in every action (`refuseAnyoneButTheOperator()`, copied character-for-character

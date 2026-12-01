@@ -1,0 +1,29 @@
+{
+  "capture": "dashboard__light-ar.png",
+  "capturedAt": "2026-12-01T10:10:55.939Z",
+  "claimed": {
+    "surface": "/dashboard",
+    "theme": "light",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/dashboard",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - لوحة التحكم",
+    "h1": "لوحة التحكم",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 2436,
+    "contentInnerTextLen": 2194,
+    "contentHead": "بحاجة إلى متابعة 56 طلبًا بانتظار التأكيد مراجعة الطلبات 4 منتجات نفدت من المخزون مراجعة المخزون 5 منتجات على وشك النفاد مراجعة المخزون الطلبات 62 من البداية قي",
+    "dataSsTheme": null,
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-rtl.css",
+    "debugbarRoots": 0,
+    "contentSha256": "28016fa310c1cae56bc0fb0fd77724ed"
+  }
+}

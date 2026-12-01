@@ -87,26 +87,43 @@ final class NoDebugLoggingOnCommercePathsTest extends TestCase
             . 'where it happens',
 
         /*
-         * THE TWO REPORTED SIBLINGS ARE NOW CLOSED BY THE LANE THAT OWNED THEM, 2026-12-01, and
-         * this list records the closure rather than being resynced around it.
+         * THE THREE REPORTED SIBLINGS ARE FIXED, AND THE ESCALATION IS WHY -- SO THE EXEMPTIONS
+         * THEY NEEDED ARE GONE RATHER THAN LEFT BEHIND.
+         * =========================================================================================
          *
-         * This census found both while closing `P4-F081` and correctly left them alone -- a
-         * gateway payload is not something to edit on the way past. The money lane then fixed
-         * exactly what was reported, so each entry moves from REPORTED to deliberate, which is
-         * what these entries are for: the first because the message changed, the second because
-         * the LEVEL did and `debug` is no longer on this path at all.
+         * This census found three more sites while closing `P4-F081` and did NOT touch them,
+         * because `app/Services/PaymentService.php` is the money lane's file and a gateway payload
+         * is not something to edit on the way past. They were reported with evidence instead, and
+         * the lane that owns the file fixed all three:
+         *
+         *   `\Log::info('PAYMERA DEBUG - Final Payload:', $payload)` logged the WHOLE payload,
+         *   `terminalId` included -- the merchant's gateway credential beside the username used as
+         *   the Bearer token on the next statement. It is now the redacted record below. The two
+         *   `\Log::debug($e->getMessage())` sites that swallowed a gateway exception to the level
+         *   nobody reads are now `Log::error`.
+         *
+         * THE EXEMPTION KEYS WERE REMOVED WITH THEM, deliberately. A KNOWN key that matches
+         * nothing is not harmless: it is a standing permission for that exact message to come back,
+         * and this gate is the only thing that would otherwise have noticed. If
+         * `PAYMERA DEBUG - Final Payload:` ever reappears, it fails here, which is the point.
+         *
+         * AND THE GATE CAUGHT THE FIX ITSELF, which is worth recording: the replacement is
+         * `Log::info`, so this census went red on the merge that brought it in. That is not a false
+         * positive -- it is the one question this file exists to force somebody to answer about
+         * every new `info` on a commerce path -- and the answer here is the entry below, read from
+         * the code rather than assumed from the commit message.
          */
         'Paymera outgoing request'
-            => 'deliberate, and it is the CLOSURE of the sibling this census reported as '
-            . '`PAYMERA DEBUG - Final Payload:`. That call logged the whole outgoing payload, '
-            . "whose `terminalId` is the merchant's gateway credential; it is now REDACTED on "
-            . 'purpose -- a presence flag and a terminal_id LENGTH, never the value -- following '
-            . "the `Delivery Syria outgoing request` pattern above. The record is KEPT rather "
-            . 'than deleted because it is the reconciliation trail for an outgoing payment '
-            . 'request. Pinned by `PaymentPathLoggingTest`; `GAP-402` carries the residual that '
-            . 'remains (an unredacted gateway ERROR message, which also reaches the payer).'
-            . ' MEASURED AND WORTH KNOWING: `KNOWN` membership exempts a message at ANY level, so '
-            . 'dropping this call back to `Log::debug` is NOT caught here -- it is caught by '
+            => 'deliberate: the reconciliation trail for an outgoing payment request, and it is '
+            . 'REDACTED on purpose -- it logs `terminal_id_present` and `terminal_id_length`, never '
+            . "the terminal id, which is the same shape as the Delivery Syria entry above. Pinned "
+            . 'by `PaymentPathLoggingTest::test_the_paymera_payload_log_carries_no_credential`. It '
+            . 'replaced the `PAYMERA DEBUG - Final Payload:` site this census reported'
+            . '. `GAP-402` carries the residual that remains: an unredacted gateway ERROR '
+            . 'message, which also reaches the payer'
+            . ' -- AND MEASURED, BECAUSE IT DECIDES WHICH GATE YOU RELY ON: `KNOWN` membership '
+            . 'exempts a message at ANY level, so dropping this call back to `Log::debug` is NOT '
+            . 'caught here. It is caught by '
             . '`PaymentPathLoggingTest::test_no_payment_path_logs_a_failure_below_the_observability_floor`, '
             . 'which bounds the LEVEL rather than allow-listing the message. The two censuses are '
             . 'complementary and neither is sufficient alone: this one catches an UNDECLARED call, '

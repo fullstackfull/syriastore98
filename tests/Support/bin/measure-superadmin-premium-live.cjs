@@ -41,8 +41,15 @@
  * WCAG 2.1 AA: 4.5:1 for body text, 3:1 for large text (>=24px, or >=18.66px at weight >=700).
  *
  * PRECONDITIONS, all of which fail loudly rather than silently:
- *   - a dev server on 127.0.0.1:8899 serving database/p2dev.sqlite with CACHE_STORE=file
- *     (docs/development/phase-2.5/tools/serve-dev.sh, or the same four variables by hand)
+ *   - a dev server YOU STARTED, serving THIS worktree's public/ and database/p2dev.sqlite with
+ *     CACHE_STORE=file (PORT=<yours> docs/development/phase-2.5/tools/serve-dev.sh, or the same
+ *     four variables by hand), named with --base. **PICK A PORT NO OTHER WORKTREE IS USING AND
+ *     VERIFY THE DOCROOT BEFORE TRUSTING A NUMBER.** This line said "127.0.0.1:8899" until
+ *     2026-12-01, which is the default below; on that date 8899 was another lane's server, so a
+ *     run that took the default would have measured ANOTHER WORKTREE'S CODE and reported it
+ *     against this one -- a wrong reading that passes, with nothing in the output to show it.
+ *     `ls -l /proc/<pid>/cwd` for the serving process, and fetch one stylesheet and count its
+ *     rules, before reading a single contrast figure.
  *   - `operator@example.test` present, type `super admin` (database/seed-p2dev.php)
  *   - that operator holding production's `super admin` role
  *     (tests/Support/bin/grant-dev-operator-role.php -- WITHOUT IT MOST SCREENS ANSWER
@@ -120,6 +127,74 @@ const TIER_A = [
      how a reachable surface reads as absent. `plan_coupons.id = 1` is the fixture's only coupon. */
   ['/plan-coupon/1', 'resources/views/plan-coupon/show.blade.php'],
   ['/super-admin/lynomia-integration', 'packages/workdo/LynomiaChat (first-party)'],
+  /*
+   * `ADM-002` / `CTRL-001`/`002`/`003` / `SUPPORT-004`(b) -- FIVE MORE SURFACES THAT MEET THIS
+   * LIST'S OWN DERIVATION RULE AND WERE NOT ON IT. THE SECOND TIME THIS HAS HAPPENED, which is
+   * the part worth acting on rather than just fixing.
+   *
+   * NAV-004's note directly above records four such screens. These five arrived the same way,
+   * from three more workstreams, and every one is a `PlatformOperatorOnly` page-rendering GET:
+   *
+   *   /platform/stores        `ADM-002`'s Store 360 roster      (StoreThreeSixtyController::index)
+   *   /platform/stores/1      `ADM-002`'s Store 360 detail      (::show; `1` is the fixture store)
+   *   /platform/feature-control  `CTRL-001`/`002`
+   *   /platform/maintenance      `CTRL-003`
+   *   /platform/support-access   `SUPPORT-004`(b)/`SUPPORT-005`'s operator queue
+   *
+   * `ADM-002`'s requirement row names the consequence exactly: its gap (a) is *"the two screens
+   * have had no four-combination (AR/EN x light/dark) visual capture and the contrast harness was
+   * not run"*, and THIS IS WHY -- the screens were built, gated, tested and navigable, and the
+   * instrument that would have measured them did not know they existed.
+   *
+   * AND THE FAILURE MODE WAS SILENT, WHICH IS THE REAL FINDING. `--surfaces /platform/stores`
+   * against the old list filtered to the EMPTY SET and the run printed
+   * `surfaces requested 0 / measured 0 of 0 / contrast findings 0` and then **PASS**. Measured, on
+   * this fixture, before these lines existed. A harness that passes while measuring nothing is the
+   * first failure mode CLAUDE.md names, so `--surfaces` now REFUSES a name this list does not
+   * carry instead of silently measuring nothing -- see the guard below `SURFACES`.
+   *
+   * `/platform/stores/1` IS PARAMETERISED AND THAT IS DELIBERATE HERE, unlike in
+   * `OperatorPlatformNavigationTest`, which excludes parameterised uris because they have no
+   * standalone address to put in a sidebar. A contrast harness has the opposite need: the detail
+   * screen is where the data actually renders, and the roster alone would measure a table of
+   * links. `1` is the fixture's only store (`seed-p2dev.php`: store=1).
+   */
+  ['/platform/stores', 'resources/views/superadmin/store_360_index.blade.php'],
+  ['/platform/stores/1', 'resources/views/superadmin/store_360.blade.php'],
+  ['/platform/feature-control', 'resources/views/platform/feature_control.blade.php'],
+  ['/platform/maintenance', 'resources/views/platform/maintenance.blade.php'],
+  ['/platform/support-access', 'resources/views/superadmin/support_access_queue.blade.php'],
+  /*
+   * TWO MORE, AND THESE WERE NOT FOUND BY HAND. `OperatorContrastSurfaceCensusTest` computes the
+   * operator-gated GET set from the booted route table and compares it with THIS LIST, so it
+   * reported them by itself the first time it ran:
+   *
+   *   /platform/incidents/{incident}            SuperAdminIncidentsController::show
+   *                                             -> view('superadmin.platform_incidents.show')
+   *
+   * A THIRD WAS FOUND AND IS DELIBERATELY NOT HERE: `/platform/documentation/{category}/{article}`
+   * (`DocumentationEditorialController::preview`). It renders `platform.docs.article` in the
+   * PUBLIC platform layout, not the admin chrome -- MEASURED: `data-ss-theme="auto"`, which
+   * follows `prefers-color-scheme` rather than the `cust_darklayout` SETTING this harness drives,
+   * so both dark combinations fail this harness's own theme premise and both light ones report a
+   * gradient-background false positive. It is declared in
+   * `OperatorContrastSurfaceCensusTest::NOT_THE_ADMIN_CHROME` with that measurement, rather than
+   * left on this list to fail forever -- a harness that always fails is a harness somebody
+   * switches off.
+   *
+   * BOTH ARE DETAIL PAGES WHOSE INDEX WAS ALREADY ON THIS LIST, which is the shape to watch for:
+   * `/platform/incidents` and `/platform/documentation` were both here, so the list LOOKED complete
+   * for those two features while the screen where the data actually renders was unmeasured. An
+   * index is a table of links; the detail page is the content.
+   *
+   * THE IDS ARE THE FIXTURE'S. `seed-p2dev.php` seeds `platform_incidents=1` (its own comment:
+   * "+history, so platform/incidents renders a row"), and the documentation article is the first
+   * published one in `resources/docs/{en,ar}/01-getting-started/`. A wrong id does not read as a
+   * clean surface here: the harness compares the landed url with the requested one and counts a
+   * mismatch as a premise failure, which is what `redirect()->back()` on an unresolvable row would
+   * produce.
+   */
+  ['/platform/incidents/1', 'resources/views/superadmin/platform_incidents/show.blade.php'],
   /*
    * NAV-004. FOUR SURFACES THAT MET THIS LIST'S OWN DERIVATION RULE AND WERE NOT ON IT.
    *
@@ -207,6 +282,36 @@ const SURFACES = surfaceFilter
   ? ALL.filter(s => surfaceFilter.split(',').map(x => x.trim()).includes(s.uri))
   : ALL;
 
+/*
+ * AN UNKNOWN `--surfaces` NAME IS A HARD FAILURE, NOT AN EMPTY RUN.
+ *
+ * MEASURED 2026-12-01, and it is the reason the five surfaces above were found:
+ * `--surfaces /platform/stores` against a list that did not carry it filtered to the EMPTY SET,
+ * and this harness printed `surfaces requested 0`, `measured 0 of 0`, `contrast findings 0` and
+ * then **PASS**, exit 0. Every assertion downstream is trivially satisfied by an empty set --
+ * CLAUDE.md's first named failure mode, and the same shape as `mutate.py`'s "the filter matched NO
+ * TEST, so this run proves nothing" guard, which exists because six mutations in a row once
+ * reported SURVIVED against code that had not been mutated.
+ *
+ * A caller naming a surface this list does not carry has either mistyped it or is asking for a
+ * screen nobody has added, and in both cases the honest answer is to say so and stop. The names
+ * are printed, because the useful question when this fires is "which spelling does the list use".
+ */
+if (surfaceFilter) {
+  const known = new Set(ALL.map(s => s.uri));
+  const unknown = surfaceFilter.split(',').map(x => x.trim()).filter(Boolean).filter(u => !known.has(u));
+
+  if (unknown.length) {
+    console.error('\n!! --surfaces names ' + unknown.length + ' surface(s) this harness does not carry:');
+    unknown.forEach(u => console.error('     ' + u));
+    console.error('\n   A filter that matches nothing makes every assertion below vacuous and this');
+    console.error('   run would print PASS having measured nothing. Add the surface to TIER_A/B/C');
+    console.error('   if it meets the list\'s derivation rule, or correct the spelling. Known:');
+    ALL.forEach(s => console.error('     ' + s.uri));
+    process.exit(2);
+  }
+}
+
 const COMBOS = arg('combos', 'light-en,dark-en,light-ar,dark-ar')
   .split(',').map(s => s.trim()).filter(Boolean)
   .map(name => {
@@ -243,6 +348,128 @@ function setState(combo) {
  * the control census: the defect this slice exists for is a BUTTON, and a button whose label is an
  * icon carries no text node at all, so a text-node walk alone cannot see it.
  * ---------------------------------------------------------------------------------------------- */
+/*
+ * ---------------------------------------------------------------------------------------
+ *  SETTLE: WAIT UNTIL THE MEASURABLE POPULATION STOPS MOVING, AND REFUSE THE CELL IF IT
+ *  NEVER DOES. THIS REPLACES TWO FIXED `waitForTimeout` SLEEPS.
+ * ---------------------------------------------------------------------------------------
+ *
+ * WHY, MEASURED. `/setting` reported `control-fail=0/15 .ss-btn--primary=2` twice and
+ * `0/13 .ss-btn--primary=1` on the third run OF THE SAME ENGINE. A two-engine diff had
+ * first offered the comfortable explanation -- Playwright's Chromium against system Chrome
+ * disagreed on exactly that one cell of 148 -- and it was wrong: the page is
+ * non-deterministic, not the browser. `resources/views/setting/index.blade.php` carries
+ * EIGHT `ajax`/`.load(`/`setTimeout` sites, the navigation waits `domcontentloaded`, which
+ * waits for no ajax at all, and the old code then slept a flat 900 ms.
+ *
+ * THE FAILURE MODE IS WORSE THAN A FLAKY FAILURE, which is why this is fixed before any
+ * gate is wired. The VERDICT was stable -- every run reported 0 findings -- while the
+ * COVERAGE swung by two controls. So a run could examine less and still print PASS: not
+ * "passed having measured nothing" but PASSED HAVING MEASURED LESS, UNDETECTABLY. A flaky
+ * failure gets investigated; this gets filed as green.
+ *
+ * A LONGER SLEEP IS NOT THE FIX. It makes the symptom rarer and the measurement no sounder
+ * -- the same shape as subtracting a constant for the debug bar instead of turning
+ * `APP_DEBUG` off. So the wait is on EVIDENCE: poll a signature of the population `SCAN`
+ * will walk, and proceed only once it has been IDENTICAL `SETTLE_STABLE_READS` times in a
+ * row.
+ *
+ * THE SIGNATURE IS A FAITHFUL SUPERSET OF WHAT `SCAN` COUNTS, not a guess at it. `SCAN`
+ * iterates `root.querySelectorAll('*')` and takes `.btn-primary`, `.ss-btn--primary` and
+ * `.ss-btn` straight off selectors, so if the element count, those three counts and the
+ * visible text length are all still, the set `SCAN` examines is still too.
+ *
+ * -------------------------------------------------------------------------------------------------
+ *  THE FLOOR, AND WHY IT IS HERE DESPITE CHANGING NO READING
+ * -------------------------------------------------------------------------------------------------
+ *
+ * `STABILITY IS NOT COMPLETION. A QUIESCENCE TEST WITH NO FLOOR MEASURES THE QUIET BEFORE THE
+ * WORK.` That sentence is the premium lane's, from hitting the same race in
+ * `measure-merchant-admin-sweep.cjs`, and it is the one correction this settler needed. Their
+ * surface was worse than `/setting`: `/customer` read 16, 37, 16 controls across three identical
+ * runs -- two of three measured an EMPTY GRID, the 21 missing controls being the ajax table's
+ * whole payload. In a before/after inventory that reports a 21-control capability loss that does
+ * not exist.
+ *
+ * AND THEIR FIRST REPAIR WAS STRUCTURALLY THIS ONE -- "unchanged across two consecutive samples"
+ * -- AND MADE THINGS WORSE: it took `/setting` from a stable 28 to a stable 25, because the
+ * condition was satisfied before the ajax even started and returned sooner than the sleep it
+ * replaced. A quiet window measured from the last change cannot distinguish "finished" from "not
+ * begun".
+ *
+ * MEASURED HERE BEFORE ADDING IT, and the measurement is a NEGATIVE: with a 900 ms floor and
+ * without it, `/setting`, `/users`, `/stores`, `/countries` and `/currency` read identically over
+ * THREE samples each (30 runs), and the whole 148-cell list came back byte-identical. Cost is
+ * within run-to-run variance on this container -- 295 s with the floor, 332 s without, 238 s for
+ * the original fixed sleep.
+ *
+ * SO WHY KEEP IT. Because that negative is OBSERVATIONAL -- a property of what today's pages do,
+ * not of the instrument -- and the mechanism is not covered without it. The four-sample
+ * requirement is 600 ms of CONTINUOUS QUIET measured from the last change, so an ajax that STARTS
+ * more than 600 ms after `domcontentloaded` completes the streak before it begins. That is exactly
+ * the failure the premium lane measured, on `/setting`, which is on THIS harness's list and is the
+ * same eight-ajax-site view. The floor is what makes "nothing has happened yet" and "nothing is
+ * happening any more" different answers.
+ *
+ * NOT AN ENV FLAG. It was one while the measurement above was taken and is now a constant: a floor
+ * somebody can switch off is a floor that will be switched off on the run that needed it.
+ *
+ * AND THE IN-FLIGHT-REQUEST ARM IS DELIBERATELY NOT COPIED. The premium lane's condition also
+ * counts `xhr`/`fetch` in flight, and they report that arm INERT on all eight of their surfaces --
+ * disabling it alone changes no reading -- keeping it only for an XHR slower than 750 ms. Adding
+ * machinery here that its own authors measured as inert, on surfaces where this floor plus 600 ms
+ * of quiet already spans the window, would read as load-bearing while asserting nothing. Recorded
+ * as a known gap instead: an XHR that starts after 900 ms AND takes longer than the remaining
+ * quiet window would still be missed, and the honest fix for that is their in-flight count, not a
+ * bigger number here.
+ *
+ * AND IT REFUSES RATHER THAN GUESSING. If the signature is still moving at the deadline the
+ * caller pushes a PREMISE FAILURE and does not measure the cell. A moving page measured
+ * anyway is the thing this exists to prevent, so "measure it and hope" is not an option
+ * here -- `premiseFailures` counts toward the exit code.
+ */
+const SETTLE_FLOOR_MS = 900;        /* see THE FLOOR below -- not optional, and not an env flag */
+const SETTLE_POLL_MS = 150;
+const SETTLE_STABLE_READS = 4;      /* 4 identical reads = 600 ms of quiet, cf. the old 900 ms */
+const SETTLE_TIMEOUT_MS = 12000;
+
+const makeSettler = (page) => async (rootSelector) => {
+  const signature = () => page.evaluate((sel) => {
+    const root = sel ? document.querySelector(sel) : document;
+    if (!root) return 'no-root';
+    const text = (root === document ? document.body : root);
+    return [
+      root.querySelectorAll('*').length,
+      root.querySelectorAll('.btn-primary').length,
+      root.querySelectorAll('.ss-btn--primary').length,
+      root.querySelectorAll('.ss-btn').length,
+      ((text && text.innerText) || '').replace(/\s+/g, ' ').trim().length,
+    ].join('/');
+  }, rootSelector);
+
+  const floorUntil = Date.now() + SETTLE_FLOOR_MS;
+  const deadline = Date.now() + SETTLE_TIMEOUT_MS;
+  const seen = [];
+  let last = null;
+  let repeats = 0;
+
+  while (Date.now() < deadline) {
+    const now = await signature();
+    seen.push(now);
+    repeats = now === last ? repeats + 1 : 0;
+    last = now;
+
+    if (repeats >= SETTLE_STABLE_READS - 1 && Date.now() >= floorUntil) {
+      return { settled: true, signature: now, polls: seen.length };
+    }
+
+    await page.waitForTimeout(SETTLE_POLL_MS);
+  }
+
+  return { settled: false, signature: last, polls: seen.length, tail: seen.slice(-6) };
+};
+
+
 const SCAN = (rootSelector) => {
   /* A Tier C fragment is scanned INSIDE ITS DIALOG, not across the whole document: the parent
      screen is still behind the backdrop, and scanning it too would file the parent's findings
@@ -448,6 +675,8 @@ const SCAN = (rootSelector) => {
 
 /* ---------------------------------------------------------------------------------------------- */
 
+
+if (require.main === module) {
 (async () => {
   if (OUT) fs.mkdirSync(OUT, { recursive: true });
 
@@ -498,6 +727,8 @@ const SCAN = (rootSelector) => {
       page.click('button[type="submit"]'),
     ]);
 
+    const settle = makeSettler(page);
+
     for (const surface of SURFACES) {
       const want = surface.uri;
       const navTo = surface.tier === 'C' ? surface.parent : want;
@@ -524,7 +755,19 @@ const SCAN = (rootSelector) => {
         continue;
       }
 
-      await page.waitForTimeout(900);
+      {
+        const st = await settle(null);
+
+        if (!st.settled) {
+          premiseFailures.push(`${combo.name} ${want}: the page never stopped changing -- `
+            + `${st.polls} polls over ${SETTLE_TIMEOUT_MS}ms, last signatures `
+            + `[${st.tail.join(' -> ')}]. Measuring a moving page records whatever happened to `
+            + `have rendered, which is how this surface once reported 15 controls twice and 13 `
+            + `on the third run. NOT MEASURED -- do not lengthen the wait to make this pass.`);
+          console.log(`  ${want.padEnd(36)} UNSETTLED after ${st.polls} polls  -- NOT MEASURED`);
+          continue;
+        }
+      }
 
       /* A Tier C fragment is opened where it really renders. The dialog must actually appear and
          actually carry the fragment's fields -- an empty `.modal-body` is the vacuous pass this
@@ -546,7 +789,17 @@ const SCAN = (rootSelector) => {
           console.log(`  ${want.padEnd(36)} DIALOG EMPTY/ABSENT  -- NOT MEASURED`);
           continue;
         }
-        await page.waitForTimeout(500);
+        /* THE DIALOG SETTLES TOO, and on its own root. `waitForFunction` above proves the
+           modal OPENED with content; it does not prove the content stopped arriving, and a
+           modal is the likeliest place for a late ajax field. */
+        const stModal = await settle('.modal.show .modal-content');
+
+        if (!stModal.settled) {
+          premiseFailures.push(`${combo.name} ${want}: the dialog never stopped changing -- `
+            + `${stModal.polls} polls, last signatures [${stModal.tail.join(' -> ')}]. NOT MEASURED.`);
+          console.log(`  ${want.padEnd(36)} DIALOG UNSETTLED  -- NOT MEASURED`);
+          continue;
+        }
       }
 
       const r = await page.evaluate(SCAN, surface.tier === 'C' ? '.modal.show .modal-content' : null);
@@ -688,7 +941,63 @@ const SCAN = (rootSelector) => {
     }
   }
 
-  const bad = premiseFailures.length + grand;
-  console.log(bad === 0 ? '\nPASS' : `\nFAIL (${premiseFailures.length} premise, ${grand} contrast)`);
+  /*
+   * ---------------------------------------------------------------------------------------------
+   *  THE VACUITY PREMISE: EVERY CELL WAS MEASURED, OR THIS RUN IS NOT EVIDENCE.
+   * ---------------------------------------------------------------------------------------------
+   *
+   * THIS CLOSES TWO HOLES, ONE OF WHICH THIS HARNESS HAS ALREADY FALLEN INTO.
+   *
+   *   1. `--surfaces /platform/stores` against a list that did not carry it filtered to the EMPTY
+   *      SET, and this harness printed `surfaces requested 0`, `measured 0 of 0`,
+   *      `contrast findings 0` and then PASS, exit 0 -- measured, 2026-12-01. An unknown
+   *      `--surfaces` name now exits 2, which closes the empty-FILTER half; it does not close the
+   *      empty-RESULT half, because every assertion below is still trivially satisfied by a run
+   *      that measured nothing for any other reason.
+   *
+   *   2. `reachFailures` WAS NOT IN `bad`. A surface that stopped being reachable -- an HTTP
+   *      status, or `redirect()->back()` landing on the previous screen -- printed `! ...` under
+   *      `unreachable` and the run still exited 0. So the one failure mode this harness documents
+   *      most carefully, measuring the wrong page, could be reported and passed in the same breath.
+   *
+   * ONE ASSERTION COVERS BOTH, AND EVERY FUTURE `continue` IN THE LOOP ABOVE: the number of
+   * measured cells must equal surfaces x combinations. Any path that skips a cell -- unreachable,
+   * unsettled, no trigger, empty dialog, or something nobody has thought of yet -- now fails the
+   * run instead of shrinking the evidence silently. It is the same rule as
+   * `mutate.py`'s "the filter matched NO TEST, so this run proves nothing", and the same rule the
+   * capture gate states as "checked nothing is never a pass".
+   *
+   * DELIBERATELY NOT A FLOOR. A `>=` would let a surface drop out quietly; the count is exact, and
+   * a surface that genuinely must not be measured belongs OFF the list with its reason, where
+   * `OperatorContrastSurfaceCensusTest`'s declared sets can be read.
+   */
+  const expectedCells = SURFACES.length * COMBOS.length;
+  const vacuity = [];
+
+  if (rows.length !== expectedCells) {
+    vacuity.push(`measured ${rows.length} of ${expectedCells} cells. A run that did not measure `
+      + `every surface in every combination is not evidence about the ones it skipped -- see the `
+      + `unreachable and premise lines above for which, and do NOT narrow --surfaces to make this `
+      + `pass.`);
+  }
+
+  if (expectedCells === 0) {
+    vacuity.push('zero cells were requested, so every assertion in this run is vacuous.');
+  }
+
+  vacuity.forEach(v => console.log(`   ! VACUITY: ${v}`));
+
+  const bad = premiseFailures.length + grand + reachFailures.length + vacuity.length;
+  console.log(bad === 0
+    ? '\nPASS'
+    : `\nFAIL (${premiseFailures.length} premise, ${grand} contrast, `
+      + `${reachFailures.length} unreachable, ${vacuity.length} vacuity)`);
   process.exit(bad === 0 ? 0 : 1);
 })().catch(e => { console.error(e); process.exit(2); });
+}
+
+/*
+ * RUN ONLY WHEN RUN, so the settler can be required and driven by
+ * `verify-contrast-harness-settles.cjs` without launching a browser or touching a dev server.
+ */
+module.exports = { makeSettler };

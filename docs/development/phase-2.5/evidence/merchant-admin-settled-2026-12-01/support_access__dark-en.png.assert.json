@@ -1,0 +1,29 @@
+{
+  "capture": "support_access__dark-en.png",
+  "capturedAt": "2026-12-01T10:10:09.905Z",
+  "claimed": {
+    "surface": "/support-access",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/support-access",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Support access",
+    "h1": "Support access",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 474,
+    "contentInnerTextLen": 474,
+    "contentHead": "Store Syria support can ask to see your store's data to help you. Nothing is allowed until you say so here, and you can end it at any time. Every request names ",
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "007b63f210dde671e93f77a09f95de57"
+  }
+}

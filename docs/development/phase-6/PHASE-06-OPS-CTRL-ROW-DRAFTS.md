@@ -1,7 +1,16 @@
 # `OPS-001`…`003` and `CTRL-001`…`004` — seven measured row drafts
 
 **DRAFT ONLY. Nothing here is spliced into `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` by this
-document, and no Status below is settled.** Written 2026-12-01 by the SAAS lane on the integrator's
+document, and no Status below is settled.**
+
+> **THE SPLICE HAS SINCE HAPPENED, so read the matrix and not this file for any row's current
+> text.** `CTRL-001`…`CTRL-004` and `OPS-001`…`003` now have their own rows in
+> `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md`, and those rows have moved on: `CTRL-001`'s and
+> `CTRL-002`'s contrast caveat — *"nobody has run the compositing contrast harness"* — was
+> discharged on 2026-12-01 by `evidence/control-views-contrast-2026-12-01/`, and the Gap and Next
+> action bullets below still carry the pre-measurement wording. They are left unedited because this
+> is the historical draft; CLAUDE.md's rule is that a duplicated figure is only safe if something
+> checks it, and nothing checks this copy, which is precisely why it must not be read as current. Written 2026-12-01 by the SAAS lane on the integrator's
 instruction, which split the work deliberately: *the measurement is mine, the judgement is theirs*,
 because creating seven rows moves ratcheted per-phase figures and that reconciliation has to be
 consistent in one hand.

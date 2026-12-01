@@ -44,7 +44,7 @@ use Tests\Feature\Security\SecurityTestCase;
  *     asserts that absence by name.
  *
  * **SO THIS FILE MEASURES AND PINS. It decides nothing.** The disposition is owner decision `J67`,
- * recorded on `GAP-403`. If the owner rules, this pin is INVERTED — the same way `J39` inverted two
+ * recorded on `GAP-407` (renumbered from `GAP-403` at integration). If the owner rules, this pin is INVERTED — the same way `J39` inverted two
  * cap-basis pins — rather than deleted, so the behaviour cannot change without the ruling.
  *
  * MEASURED BOTH WAYS by the review and reproduced here: at the durable claim's head a successful
@@ -109,7 +109,7 @@ class PartialPaymentCaptureQueueTest extends SecurityTestCase
             . 'unreconciled() — D-29.4\'s queue for captures that produced NO order. The claim is '
             . 'taken above this branch and the branch writes no Order, so OrderObserver::created() '
             . 'never fires and nothing binds it. This is PINNED, not endorsed: the disposition is '
-            . 'owner decision J67 on GAP-403. If this count changes, the ruling has to have '
+            . 'owner decision J67 on GAP-407. If this count changes, the ruling has to have '
             . 'happened — invert this pin rather than resync it.');
 
         $this->assertNull($queue->first()->order_id,

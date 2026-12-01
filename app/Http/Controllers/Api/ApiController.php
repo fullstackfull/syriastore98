@@ -7970,6 +7970,90 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
         $customer->password = bcrypt($request->password);
         $customer->save();
 
+        /*
+         * F1 -- EVERY OTHER SESSION ON THE ACCOUNT ENDS HERE, AND THE CALLER'S DOES NOT.
+         * =========================================================================================
+         *
+         * This handler wrote the hash and stopped, and so did the web door
+         * (`AccountProfileController::password_change()`). `Customer` carries `HasApiTokens`,
+         * customer tokens are minted at three sites in `Api\AuthController`, and this project
+         * configures NO Sanctum expiry -- there is no `config/sanctum.php` and
+         * `config('sanctum.expiration')` is null -- so a bearer token lives for ever unless a row
+         * is deleted. `remember_token` is the second credential, and Laravel's remember cookie
+         * defaults to five years.
+         *
+         * SO AN ATTACKER HOLDING EITHER ONE KEPT FULL ACCESS AFTER THE VICTIM CHANGED THEIR
+         * PASSWORD FOR PRECISELY THAT REASON. Raised by the independent authorization review of the
+         * `P4-F102` fix. Mirrored from `Api\AuthController::forgot_password_save()`, which already
+         * deletes every token except the one the caller holds and rotates `remember_token`.
+         *
+         * THE PRESENTED TOKEN IS KEPT. Delete it and the caller is logged out by their own
+         * successful request -- and the shipped Flutter app forces a logout on ANY 401, so this is
+         * the kind of mistake that ships as "the app signs me out when I change my password".
+         * `CustomerPasswordResetAdversarialTest` is the existing canary: it drives this endpoint
+         * TWICE with the same bearer and asserts `status: 1` both times.
+         *
+         * WHY NOT `currentAccessToken()`, WHICH IS THE OBVIOUS ANSWER AND IS NULL HERE. MEASURED:
+         * `CustomAuth` authenticates the bearer with `PersonalAccessToken::findToken()` and then
+         * calls `auth('customers')->login($tokenable)` -- a SESSION-guard login. It never calls
+         * `withAccessToken()`, so `HasApiTokens::$accessToken` is null and `currentAccessToken()`
+         * returns null inside every one of the 189 routes that middleware guards. A keep-id taken
+         * from it would be `null` and the `when()` below would delete EVERY token, including the
+         * caller's -- the precise regression this limb exists to avoid.
+         *
+         * SO THE TOKEN IS RE-FOUND FROM THE REQUEST, AND THE MIDDLEWARE IS LEFT ALONE. Teaching
+         * `CustomAuth` to call `withAccessToken()` would be the tidier fix and is deliberately not
+         * taken here: it would hand 189 shipped routes a capability no code reads -- nothing in
+         * `app/` or `packages/workdo/` calls `currentAccessToken()`, `tokenCan()` or
+         * `withAccessToken()` -- and it would make `tokenCan()` start answering true where it has
+         * always answered false. That is a change to an authentication middleware, which belongs in
+         * its own reviewed package, not inside a password handler.
+         *
+         * `findToken()` IS THE SAME CALL THE MIDDLEWARE ALREADY MADE, so it cannot admit a token
+         * the middleware refused: this request only got here because that lookup succeeded. The
+         * null guard is for the shape, not for a reachable case -- and if it ever were null, the
+         * `when()` falls through to deleting every token, which fails closed.
+         *
+         * NO OBSERVER: `$customer->save()` above is a model save, but the sibling web door's write
+         * is a builder `update()` that fires no events at all, so one observer could not cover both
+         * doors and would read as if it did.
+         *
+         * -----------------------------------------------------------------------------------------
+         * RECORDED, NOT FIXED: THIS DOOR HAS NO PROOF-OF-KNOWLEDGE REQUIREMENT, AND REVOCATION
+         * SHARPENS THAT.
+         * -----------------------------------------------------------------------------------------
+         *
+         * The validator above is `password => required|string|min:8` and nothing else. There is no
+         * `old_password`, so a caller holding a token can set a new password without proving they
+         * know the current one -- while the WEB doors (`AccountProfileController::store()` and
+         * `::password_change()`) both gate on `Hash::check($request->old_password, …)`.
+         *
+         * THE ASYMMETRY IS PRE-EXISTING and the revocation above does not create it, but it does
+         * change its character: with every other session now evicted, a single stolen token is a
+         * complete account takeover that ALSO locks the owner out of the account they are trying to
+         * recover. That is still better than the alternative -- leaving a captured token alive
+         * through a password change is what F1 is about -- but it is the direction the asymmetry
+         * now points.
+         *
+         * WHY IT IS NOT FIXED HERE. Adding a required `old_password` to a published API endpoint is
+         * a compatibility change and therefore the owner's. MEASURED FIRST, so the decision has a
+         * fact under it: `change-password` appears in NONE of the four Flutter contract manifests
+         * (`flutter-endpoints.json`, `flutter-response-keys-read.json`,
+         * `flutter-order-status-handling.json`, `admin-auth-coverage-baseline.json`) and only in
+         * `server-api-routes.json`, which is the server's own route inventory; the shipped app's
+         * password endpoints are `/updatepassword` and `/deliveryboysReset-password`. No Blade, no
+         * theme and no first-party JS posts here either. So no known client would break -- which is
+         * an argument for the owner to say yes, not a licence for a lane to decide it.
+         */
+        $presented = \Laravel\Sanctum\PersonalAccessToken::findToken((string) $request->bearerToken());
+        $keep = $presented?->getKey();
+
+        $customer->tokens()
+            ->when($keep !== null, fn ($query) => $query->where('id', '!=', $keep))
+            ->delete();
+
+        $customer->forceFill(['remember_token' => \Illuminate\Support\Str::random(60)])->save();
+
         return $this->success(['message' => __('Password updated.')], __('Password updated.'));
     }
 
@@ -9206,6 +9290,52 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
         $data['slug'] = $request->slug;
         $data['store_id'] = $store->id;
         $data['sub_total'] = $request->sub_total;
+
+        /*
+         * P4-F079 -- THIS ENDPOINT QUOTED ZERO TAX FOR EVERY STORE, PRODUCT AND BASKET.
+         * =========================================================================================
+         *
+         * `$data` was exactly `['slug', 'store_id', 'sub_total']`. `Tax::TaxCount()` opens with
+         * `$product_tax_id = !empty($data['product_tax_id']) ? ... : 0;` and then `Tax::find(0)`,
+         * which is null -- so its whole computation was gated off and the answer was always
+         * `total_tax_price` 0.00 with `final_price` equal to the subtotal.
+         *
+         * AND A CLIENT COULD NOT WORK AROUND IT: this handler read no product or tax identifier
+         * from the request at all, so there was nothing to send.
+         *
+         * WHY A PRODUCT AND NOT A TAX GROUP. Tax here is PER PRODUCT -- `products.tax_id` names the
+         * group -- and `taxes` carries no default-group flag, so there is no "the store's tax" to
+         * look up from a subtotal alone and inventing one would be a new business rule. Both
+         * siblings already derive it from a store-owned product: `variant_list()` in this file
+         * resolves `Product::where('id', ...)->where('store_id', $store->id)` and passes
+         * `$product->tax_id`, and the web twin `CartController::get_tax_data()` takes `product_id`,
+         * resolves it against the slug's store and reads `$Product->tax_id`. This endpoint was the
+         * only one of the three with no way to say which product it was quoting for.
+         *
+         * NO CALLER INPUT REACHES `Tax::find()`, which is the reason the group is derived here
+         * rather than forwarded. `Tax` is absent from `config/tenancy.php`'s `scoped_models` and
+         * registers no `StoreScope`, so passing a posted `product_tax_id` straight through would
+         * feed an unscoped lookup -- inert today, because `Tax::tax_methods()` scopes its methods to
+         * the group's own store and a foreign group yields an empty set, but wrong. Taking the id
+         * off a STORE-SCOPED product row means the shared `TaxCount()` is untouched and its other
+         * call sites are unaffected.
+         *
+         * A SUBTOTAL-ONLY CALL STILL ANSWERS ZERO, deliberately, and so does an unknown or foreign
+         * product id -- there is no group to apply and borrowing one would be the cross-tenant read
+         * the predicate exists to stop. All three are pinned in `GuestTaxEndpointTest`, along with
+         * the merchant-token and driver-token legs, because `custom.auth` admits both and a
+         * customer-only probe could not show the answer is the same for all three.
+         */
+        if (! empty($request->product_id)) {
+            $taxedProduct = Product::where('id', $request->product_id)
+                ->where('store_id', $store->id)
+                ->first();
+
+            if ($taxedProduct) {
+                $data['product_tax_id'] = $taxedProduct->tax_id;
+            }
+        }
+
         $cart_array  = Tax::TaxCount($data);
 
         return $this->success($cart_array, __('Tax data get successfully.'));

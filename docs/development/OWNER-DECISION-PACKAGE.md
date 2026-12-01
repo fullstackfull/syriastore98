@@ -1772,10 +1772,26 @@ oversight.
 ### Human acceptance owed on this family
 
 Three views are asserted to declare **no colour at all** (no inline style, no hex, no `rgb()`/`hsl()`,
-none of the host colour classes) and to pin no physical side. **That is a census, not a
-measurement** — nobody has run the compositing contrast harness with `APP_DEBUG` off, and nobody has
-looked at the RTL rendering or at the announcement banner's placement above `@yield('content')` on a
-real dashboard, order list or product form.
+none of the host colour classes) and to pin no physical side. **That was a census, not a
+measurement.**
+
+**The measurement was taken on 2026-12-01 and the contrast half is no longer owed:** `evidence/control-views-contrast-2026-12-01/` — 240 readings over 12 of 12 cells, **0 contrast findings**, tightest text margin 5.049:1 against a 4.5 floor,
+in all four combinations, `APP_DEBUG` off with `.phpdebugbar` roots asserted to be 0 per cell. The
+two RTL combinations are confirmed live rather than mislabelled LTR ones, because the Arabic strings
+are asserted to have really rendered.
+
+**Still owed from a person, and narrowed to exactly this:**
+
+1. **Acceptance itself.** A measurement is not an acceptance, and `P06-08` bars any row in this
+   family from VERIFIED COMPLETE on the register's ordered reading alone.
+2. **The RTL rendering looked at.** Contrast in RTL is measured; whether the *layout* reads well to
+   a person who reads Arabic is not a ratio and was not measured.
+3. **The banner seen above a real merchant's content** on a dashboard, order list or product form.
+   The placement measured is the layout's own insertion point (after the page header, before
+   `@yield('content')`) on the operator's own maintenance screen. Seeing it on those three merchant
+   screens needs the dev fixture seeded with a live announcement, which is held — seeding it would
+   put a banner on all 334 merchant screens in the premium lane's two trees, including the read-only
+   historical before/after baseline.
 
 ---
 
@@ -2235,7 +2251,133 @@ produce different totals on the same basket.
 **What is needed:** which rule, and whether a merchant chooses per bundle. Nothing is built; a guess becomes
 the rule the moment a merchant prices a bundle with it.
 
-### J67 — `P01-D2` / `GAP-403`: a part-payment settled online leaves a "needs follow-up" note the merchant cannot clear
+### J63 — `GAP-402`: should a payment gateway's own error text reach the shopper's browser?
+
+Both Paymera error paths do `redirect()->back()->with('error', 'Paymera Error: ' . $e->getMessage())`,
+where the exception text is **gateway-authored and of unknown content** — a gateway echoing an invalid
+field back would echo the merchant's `terminalId`. The same text also goes to the log, and **the log is
+the lesser half**: a log is read by the operator, a flash message is read by the payer.
+
+**Bounded rather than guessed.** `Http::post()` is called **without** `->throw()`, so a
+`RequestException` and its embedded response body are *not* raised here, and a `ConnectionException`
+carries only the URL. So the exposure is whatever the gateway puts in its own `ErrorMessage` field,
+which cannot be established from this repository — it needs gateway documentation or a sandbox
+credential, the same blocker `P01-D4` already carries.
+
+**Nothing was changed.** This is a payer-visible change on a payment path, which your standing rules
+reserve, and the log half cannot be redacted without knowing what the gateway sends — while deleting
+it would destroy the only diagnostic a failed Paymera payment leaves.
+
+**What is needed:** should a payer see a gateway's own words at all, or a generic refusal plus a
+reference the merchant can quote to support? The log half follows from whichever you choose.
+
+### J64 — the dev fixture's safety guard, and two fixture values that distort every measurement
+
+Three related items about the **development fixture**, none of them product behaviour, all of which
+change what this project can measure about itself.
+
+**(a) `DevFixtureDatabaseGuard` refuses MySQL by design, and that now blocks a requirement.**
+`P05-17` needs its merchant fixture on MySQL, because the three report-chart handlers use MySQL-only
+SQL (proved by execution: all three render on MySQL and all three raise `no such function: MONTH` on
+SQLite with the same schema). `database/seed-p2dev.php` cannot target MySQL: the guard requires
+*"sqlite AND a known dev fixture filename"*, **and that guard exists because the development fixture
+was once emptied** — its docblock carries the values measured from inside the destroying run.
+
+So the blocker is **widening a safety control written after real data loss**, which is why no lane
+took it. The recommendation, which I endorse but have not acted on: teach the seeder a MySQL path
+gated by the **`verify`-name convention** that eighteen `tests/Support/Security/bin/` scripts already
+use and the guard has no notion of. That convention *is* this project's existing answer to "this
+database is a throwaway", and the guard not knowing it is arguably the actual gap. Two other options
+are costed in the evidence directory.
+
+**(b) The dev fixture merchant does not hold `Show Customer`** — measured, 0 rows, while
+`Manage Customer` has 1. Every control inventory therefore reports a **working permission gate** as a
+capability loss, and each one has to carry the footnote. Either grant it, or the footnote repeats
+forever.
+
+**(c) Four modules are not activated** (FlashSale, Testimonial, Tag, FAQ), so four premium surfaces
+cannot be captured and have no pixel before-and-after.
+
+**(b) and (c) are each one command.** I first held both on the stated ground that the fixture is
+shared between worktrees — **and that reasoning was wrong, corrected 2026-12-01 by resolving the
+link rather than repeating the claim.** `prem-before/database/p2dev.sqlite` symlinks to
+`prem/database/p2dev.sqlite`, i.e. **within one lane's own pair of worktrees**, not to a
+repository-wide file; every other worktree holds an independent copy (measured at 2.0 MB, 2.0 MB,
+3.5 MB and 2.0 MB, all different). So granting the permission does **not** move what other lanes
+measure. What it does move is the comparison *inside* that one lane's before-and-after pair, which is
+a smaller and more manageable thing.
+
+They are still your call rather than a chore, because **every future inventory inherits whichever
+answer you give** and the footnote otherwise repeats forever. But the obstacle I described does not
+exist, and a decision held for a wrong reason is worse than one held for a stated one.
+
+**(d) A FOURTH ITEM, FOUND WHILE CHECKING THE ABOVE, AND IT IS A LIVE HAZARD RATHER THAN A DECISION.**
+`/home/user/syriastore98/database/p2dev.sqlite` — the **main checkout's** dev fixture — is **0 bytes,
+0 tables.** It is gitignored, so `git status` reports nothing and it *looks present*. Any harness run
+from the main checkout gets a database that opens successfully and contains nothing, which is the
+exact shape of a test passing for the wrong reason. The lane that found it rebuilt one in its own
+worktree from the canonical recipe rather than touching the shared one. **No decision is needed —
+engineering will rebuild it — but it is recorded here because the fixture's own guard exists for the
+same reason: this file has been destroyed before, and that is why `DevFixtureDatabaseGuard` in (a)
+was written.**
+
+### J65 — Flutter: should the Cupertino switches become `Switch.adaptive`?
+
+Three switches on merchant-facing sheets are 39dp, below both platform minimums. They have been fixed
+by giving each a `kMinInteractiveDimension` hit area **without changing the painted control**, which
+is the conservative repair.
+
+`Switch.adaptive` would fix the size natively and the customer sheet already uses one, passing at
+60×48. It was **deliberately not done**: the coupon switches carry hand-tuned `activeColor`,
+`thumbColor` and `trackColor`, `switch_active_track_contrast_test.dart` exists to pin that work, and
+converting them is a **visual change to a merchant-facing control**.
+
+**What is needed:** whether you want visual consistency across these switches. If yes, it is a small
+change with a contrast re-measurement attached; if no, the hit-area repair stands and the paint stays
+as somebody deliberately set it. **Engineering will not take a design decision by default**, which is
+the same posture as the storefront brand colour in `J52`.
+
+### J66 — the cross-repo contract gate needs a credential, and the cheap alternative is measurably wrong
+
+The Laravel repository publishes a **verbatim copy** of a block the Flutter repository owns: the
+response keys a shipped client reads, so dropping one blanks a tile on an installed phone **with every
+test in both repositories green**. The copy's own `_staleness_direction` field says **UNSAFE**, because
+nothing in the Laravel repository can detect that it has gone out of date. The sibling endpoint
+manifest went stale by three endpoints in exactly that way.
+
+**Measured, not assumed:** `secrets.GITHUB_TOKEN` is scoped to the repository running the workflow,
+and `ci.yml` declares `contents: read`. Across all three workflows there are **11 checkouts and zero
+with a `repository:`** — so there is no second-repo pattern to follow. Reaching the sibling needs a
+fine-grained PAT, a GitHub App installation token or a deploy key, stored here as a secret. **The
+reverse direction has the identical constraint**, measured in the Flutter repository's own `ci.yml`.
+One thing that could not be measured: whether a suitable secret is *already* configured, since
+repository secrets are not readable from a checkout.
+
+**AND THE CHEAP OPTION I SUGGESTED IS REFUTED BY MEASUREMENT.** I floated failing on *age* or on the
+recorded source commit. The copy is **identical to its source right now** — compared entry by entry —
+while the recorded `_source_commit` is **behind the sibling's actual HEAD**. So that check would be
+**red today on perfectly correct content**, and red again on every unrelated Flutter commit. A gate
+red for reasons nobody can act on is one this project has watched get switched off.
+
+| option | credential | what it fails to catch |
+|---|---|---|
+| **A** Laravel CI checks out the sibling | yes | nothing in scope |
+| **B** Flutter CI asserts the Laravel copy | yes, granted the other way | nothing extra, and it fails on the PR where somebody can still fix it |
+| **C** publish to a third location | depends | adds a third copy that can itself go stale; a public one would disclose the admin API's read surface |
+| **D** a `bin/` script run where both checkouts exist | **no** | drift at the moment a PR opens — somebody must run it |
+| **E** age or commit pointer | no | the case that matters, and it is red today on correct content |
+
+**What is needed:** whether to grant a cross-repository credential, and in which direction.
+**Engineering's recommendation is B**, because the obligation belongs where the authority is; **D** if
+no credential is granted, which is strictly better than the comment that guards it today and costs
+about two hours; **C should not be built.** Nothing has been built, because building the preferred
+option would pre-empt the decision.
+
+The check itself must compare the `response_keys_read` **block alone** — not the whole file, whose
+`_generated_at` and `_source_commit` change on every regeneration, which would be red every run and
+ignored within a week.
+
+### J67 — `P01-D2` / `GAP-407`: a part-payment settled online leaves a "needs follow-up" note the merchant cannot clear
 
 **ONE QUESTION, MEASURED, AND DELIBERATELY NOT DECIDED BY ENGINEERING.** Raised 2026-12-01 by the
 **third** independent financial review of the gateway replay claim. *(The id `J67` was allocated by
@@ -2283,4 +2425,672 @@ that is an exception to D-29.4 that only you can grant.
 **The behaviour is PINNED while this is open** —
 `PartialPaymentCaptureQueueTest::test_pin_a_settled_partial_payment_leaves_an_unclearable_queue_row`
 — so it cannot change without this entry being answered. Answering it either way is a visible,
-tested change. Full measurement: `GAP-403`.
+tested change. Full measurement: `GAP-407` (renumbered from `GAP-403` at integration; another lane had already taken that id).
+
+### J68 — `StorePolicy::administerIdentity` locks the platform operator out of the door it exists for
+
+**THIS IS CURRENTLY TWO RED TESTS IN THE BLOCKING FEATURE GATE, AND I AM NOT DECLARING THEM AS ACCEPTED
+OUTCOMES WHILE THEY WAIT.** They are two sides of one defect with a known introducing commit, which is the
+opposite of a case for declaring. The gate stays red until this is answered.
+
+**The defect.** `8d273d9f5`, implementing **your decision `P2.5-K-04`**, replaced an operator-identity guard
+with `StorePolicy::administerIdentity()`, which asks `isAbleTo('Edit User')` **first** and
+`type == 'super admin'` second. `isAbleTo()` alone **refuses the platform operator** — that is `CLAUDE.md`
+§1's ordering rule, and the reason it exists.
+
+**It is worse than a test failure.** The operator's role receives `Edit User` only from
+`Utility::addNewData()` on login, and only if a role literally named `super admin` exists — a condition that
+method's own null guard records as false on some databases. **On any database without that role row,
+`edit()` and `update()` are refused for everyone, permanently, and the door is dead.** `PUT /stores/{id}`
+is a `Route::resource` whose whole gate is this policy, and the method's own docblock calls email rewriting
+an account-takeover primitive.
+
+**The obvious middle fix was measured and is wrong, which is the useful part.** Making the permission
+conditional on its row existing fixes one test and leaves the other red, because a second test file grants
+`Edit User` to the **merchant** through a `firstOrCreate` — so the row exists there and the operator is
+refused again. **A gate whose answer depends on whether an unrelated principal happens to hold a permission
+is not a gate.** It was measured, then reverted; the policy is byte-identical.
+
+**Two options, both of which change what a principal may do, which is why they are yours:**
+
+| | what it does | what it costs |
+|---|---|---|
+| **(a)** operator-identity only, restoring the prior rule | admits operators who lack `Edit User`; refuses every non-operator exactly as today | drops a conjunct **your decision asked for** — its diagnosis was *"identity change with no permission, no policy and no audit basis"* |
+| **(b)** grant the operator `Edit User` in both fixtures | changes **no** production behaviour | parks the deployment hazard, and makes the operator case assert the weaker claim *"an operator **with** `Edit User` can administer a store"* |
+
+**Engineering's reading is (a)**, and the argument is worth your attention because it says the conjunct cannot
+do what it was added for: on an **operator-only** door, `type == 'super admin'` is the second conjunct, so no
+non-operator can pass either way — which makes the permission **dead code in the admitting direction and a
+lockout in the refusing one.** Your decision asked for a permission *and a policy*; under (a) the policy and
+the audit basis both remain.
+
+**A third option was considered and rejected** rather than offered: operator-first *then* permission, which is
+`CLAUDE.md`'s literal template. On a **cross-tenant identity** door that would admit merchant staff, which is
+worse than either option above.
+
+**What constrains any fix** (passing cases that must stay passing): permissionless staff cannot rewrite a
+store; an operator spelling that MySQL would accept is still refused here, so the policy's exact `==` is
+deliberate; and the operator can still open the edit form. Note also that `update()` has **three** returns of
+`Permission denied.` — the gate, a missing store and a missing user — so neither a status code nor the flash
+string identifies which branch answered.
+
+### J69 — should CI run the browser contrast harness, now that its cost is measured rather than guessed?
+
+**The decision has been recorded as yours twice already, in `ci.yml` itself**, and this is the first time it
+comes with numbers instead of an estimate. The workflow says of the sibling tool: *"**THE BROWSER HALF IS
+DELIBERATELY NOT HERE.** `browser-checks.cjs` … needs Playwright, Chromium and eight rendered fixtures.
+**Adding that to every run is a dependency and a runtime decision for the owner**, not something to slip into
+a security sprint"* — and of capture regeneration, *"with a browser and a served application, is a separate
+decision — recorded here rather than hidden behind a flag."* The Pillow question in the same file shows this
+pattern resolving rather than accumulating: deferred, then *"THE OWNER MADE IT on 2026-11-11."*
+
+**What is being asked for:** a pinned `playwright` devDependency and a node step in CI. There is currently
+**no node, npm, npx, `setup-node` or browser step anywhere in `ci.yml`** — measured, zero occurrences — so
+this is a new dependency and new per-run egress, not a tweak to an existing step.
+
+**The cost, measured in this container rather than estimated:**
+
+| step | measured |
+|---|---|
+| `migrate --force` (sqlite) | 72 s |
+| `seed-p2dev.php` | 28 s |
+| module enable / operator role | 1 s / 2 s |
+| `artisan serve` start | ~5 s |
+| the harness, 37 surfaces × 4 combinations = **148 cells** | **332 s** |
+| **total** | **≈ 7.3 min** |
+
+Against CI's existing ~37 minutes of test time that is **about +20%, not a doubling** — which is the figure
+that makes this answerable. **This figure was +16% / 238 s until 2026-12-01 and rose when the harness was
+made deterministic:** the fixed sleep it replaced was *cheaper and wrong*, and +94 s is the price of waiting
+on evidence rather than on a clock. Stated rather than quietly resubmitted, because a cost figure that only
+ever falls is a cost figure somebody is managing. `npm i` and any browser download on a GitHub runner **cannot be measured from
+here** and are the only unknown left in that column.
+
+**The 392 MB browser download is probably avoidable, and this was measured too.** The harness calls
+`chromium.launch()`, which uses Playwright's own build (392 MB on disk). But `ubuntu-latest` ships Chrome, and
+Playwright 1.63.0 drives it: with `channel: 'chrome'` against Chrome for Testing 158, the full surface list
+produced **147 of 148 cells byte-identical**. That reduces the ask to `npm i playwright@1.63.0`. The one-line
+option was added to take the measurement and then **reverted**, so the instrument other lanes share is
+byte-identical — it belongs with this decision rather than ahead of it.
+
+**Two things that are NOT part of this decision, so that it is not larger than it looks.** The fixture needs
+no decision at all: `DevFixtureDatabaseGuard::ALLOWED_FIXTURES` is `['p2dev.sqlite']` and the connection must
+be `sqlite`, so SQLite is not merely sufficient but the **only permitted** target — `J64(a)`'s MySQL question
+is not on this path. The fixture was **destroyed and cold-rebuilt** from the documented recipe to establish
+that, after which the harness measured 12 of 12 cells with 0 premise failures. And the surface list is already
+guarded by `OperatorContrastSurfaceCensusTest`.
+
+**THE HOLD IS LIFTED AS OF 2026-12-01 — BOTH DEFECTS FOUND WHILE SCOPING THIS ARE CLOSED, AND THE QUESTION IS
+NOW GENUINELY YOURS.** What follows is kept because it is why the question waited, and because the second
+defect was not the one being looked for.
+
+**Defect 1, the one that caused the hold.** One surface, `/setting`, is **non-deterministic**: three
+runs on the *same* engine measured 15 controls twice and **13** the third time. The cause is a fixed-sleep
+race, not a wrong page — `setting/index.blade.php` carries 8 `ajax`/`.load(`/`setTimeout` sites, and the
+harness navigates `waitUntil: 'domcontentloaded'` (which waits for no ajax at all) and then sleeps a fixed
+900 ms; `networkidle` is never used. **The verdict is stable at 0 findings in every run; the COVERAGE is not.**
+A run can silently examine two fewer controls and still print PASS — *passed having measured less,
+undetectably*, which is one step milder than the `measured 0 of 0 printed PASS` hole and the same family.
+
+A gate whose coverage varies run to run is a gate somebody eventually switches off, so the fix came first.
+**It is done, and it was not done by lengthening the sleep** — which would have made the symptom rarer and the
+measurement no sounder. Both fixed sleeps are gone; a settler now waits until a signature of the population
+the scan will walk has been **identical four times running** (600 ms of quiet against the old flat 900 ms),
+with a 12 s deadline, and a page still moving at the deadline is a **premise failure whose cell is not
+measured** rather than a cell measured and hoped over. All 148 readings are **byte-identical** to the pre-fix
+baseline, so nothing was re-measured into a different answer: only the determinism changed.
+
+**And five green runs were explicitly refused as proof**, because the old code also agreed with itself twice
+before it disagreed. The proof is a page that *will not* settle: a self-contained verifier drives the
+harness's own exported settler against `data:` URLs it builds, so it cannot be made green by the fixture or by
+anything the application renders — 6 of 6, including a page growing for ~2,000 ms (deliberately longer than
+the 900 ms it replaced) which settles on the **final** count, and an endless page refused **by the deadline**
+at 12,135 ms with the moving signature attached as evidence.
+
+**Defect 2 was not the one being looked for, and it is the reason this write-up changed twice.** While adding
+the vacuity premise you would need for a CI job, the lane found that the run's failure total omitted
+**reachability** failures: a surface that stopped being reachable — an HTTP status, or a `redirect()->back()`
+landing on the previous screen, the failure this harness documents most carefully — printed a warning and the
+run still exited **0**. Measured in both directions on a copy with one unreachable surface: pre-fix
+`measured 1 of 2` → **exit 0**; post-fix → **exit 1**. One assertion now closes that, the `measured 0 of 0`
+hole and every future early-`continue` at once: measured cells must **equal** surfaces × combinations, not
+merely reach a floor, because a `>=` lets a surface drop out quietly.
+
+**What the instrument still cannot see, stated so that a yes to this question is not read as more than it
+is.** It proves the DOM stopped changing, **not that it stopped at the right content** — a screen that
+silently renders an empty table settles perfectly. And the settler's signature tracks the scan's population
+through four selectors plus text length; **nothing asserts that correspondence**, so extending the scan to
+count something orthogonal would leave the signature still while the new population moved. The lane named
+that as the weakest joint in its own fix rather than leaving it to be found.
+
+**AND WHAT THIS DECISION BUYS IS NARROWER THAN IT WAS WHEN THE QUESTION WAS WRITTEN — stated because a lane pointed it out against its own work.** A roster ratchet landed on 2026-12-01 that moves *"is every verification harness registered"* into the **blocking Unit suite**, which needs no MySQL and no browser. So if you decline a browser or MySQL service in CI, the **completeness** half is still guarded; what stays unguarded is only whether the harnesses **pass**. That is a materially smaller gap than the question implied, and it should be weighed against the +20%: you are buying "somebody ran them and they were green", not "they exist and are wired".
+
+**Status: OPEN — and now genuinely yours.** The hold is lifted: both defects found while scoping it are closed
+and proved by refusal rather than by agreement. Nothing is blocked while you decide — the harness runs on
+demand and its evidence is committed per run; what a CI job would add is the assurance that **somebody ran
+it**, which is the one thing no test in the suite can establish.
+
+### J70 — `SUPPORT-003`: accept "keep both support desks and fix in place"?
+
+**One sentence to answer, and no engineering action exists in between.** `SUPPORT-003`'s `Responsible` field
+already reads *"owner (accept the verdict)"*, so this is not a new escalation — it is the escalation that row
+has been waiting on, now stated plainly enough to answer.
+
+**What was asked and what was found.** The review recorded at `GAP-176` was **SATISFIED 2026-11-25**. The
+question was whether the platform should keep two support desks or replace one. The verdict was **KEEP BOTH
+AND FIX IN PLACE**, and the review found **four first-party defects in the course of reaching it**, all closed
+in the same change — including `conversion_store` writing **cross-tenant replies** under the actor's store for
+a principal that resolves no tenant, which is the `null_tenant => 'open'` hazard arriving on a support path.
+A fifth was raised as `GAP-349`.
+
+**What each answer costs.**
+- **Accept** → the row completes on evidence that already exists. Nothing is built, nothing is re-run.
+- **Decline** → the replacement question reopens, and with it a scope item nobody has costed. The four
+  defects stay closed either way; they were defects whichever desk survives.
+
+**There is no third option, and engineering did not invent one.** The lane that read this row looked for an
+intermediate action and reported that none exists — which is the right outcome to report rather than to fill.
+
+**Status: OPEN — one sentence from you completes a tracked requirement.**
+
+### J71 — `MARKET-004(b)`: three production reads, for the release checklist rather than an engineering row
+
+**Not a decision so much as a placement.** `MARKET-004`'s half (a) is **CLOSED 2026-12-01** and its three
+survivors are marked *"DISCHARGED — do not re-run them as open items"*. Half (b) names **production** in the
+requirement's own words («في الإنتاج»), so it cannot be discharged from a container, and leaving it on a
+Phase 06 engineering row makes the phase look incomplete for a reason engineering cannot act on.
+
+**The three reads that would discharge it, written down now so that whoever has host access does not have to
+re-derive them:**
+
+1. that `ModuleTrust` is the code path that actually runs on the host — the original defect was a **missing
+   predicate**, not a wrong one: `loadDynamicAddons()` plucked `is_enable` with no predicate at all, and
+   `loadAddons()` registered every provider regardless;
+2. that `module_review_records` exists there and holds **no unregistered package**;
+3. that **no `packages/workdo/` entry is unknown to the trust check**.
+
+All three are reads. None is available from here. **Requested disposition: move half (b) to the release
+checklist and leave half (a) closed**, so the row stops reading as unfinished engineering. Say no and it stays
+where it is; nothing breaks either way.
+
+**Status: OPEN — a placement decision, not a build.**
+
+### J72 — may the derived `P06-NN` rows be retired now that the requirements they stand for have their own rows?
+
+**A counting decision, not a scope one — and it is lodged rather than taken because taking it would move the
+denominator.** `GAP-198` already settled the principle in the other direction: moving an untracked requirement
+*into* the matrix *"would change the asserted per-phase totals, which is a governance decision rather than a
+correction."* This is the same act in reverse, so it gets the same treatment.
+
+**What happened.** `P06-04` and `P06-05` are **derived** rows — their `Source` is `CLAUDE.md §4` and
+`PROJECT-STATE.md`, not the owner's plan. `GAP-174` established on 2026-11-25 that `P06-01`…`P06-08` appear
+**nowhere** in the recovered plan, because that numbering belongs to a summary somebody wrote *about* the plan.
+The real obligations are:
+
+- `P06-04` *"controls, operations"* → **§06-H** `CTRL-001`…`CTRL-004` and **§06-D** `OPS-001`…`OPS-003`;
+- `P06-05` *"platform admin"* → **§06-A** `ADM-001` and `ADM-002`.
+
+**All nine now have their own rows.** `ADM-001`/`ADM-002` already did; the seven `OPS`/`CTRL` rows were spliced
+in on 2026-12-01, each naming the verbatim Arabic obligation it is measured against. So `GAP-174`'s next
+action, specified on 2026-11-25 and never run, is **executed**.
+
+**The problem this leaves is arithmetic.** Both derived rows still read `NOT IMPLEMENTED` while every
+requirement they stand for is tracked separately and several are partly verified — so the published figures
+count the same obligations twice, once under a derived number as *not implemented* and once under the real ids
+at their true state. `P06-04`'s `NOT IMPLEMENTED` is actively misleading: its own `Actual behaviour` field
+measures **57** `platform/` route declarations and **four** host controllers.
+
+**Options.**
+1. **Retire both derived rows** (recommended) — the denominator falls from 386 to 384 and the Phase 05+06
+   figures change accordingly. Nothing is deleted: each row would be kept as a redirect naming the ids that
+   replaced it, so the audit trail survives and the double count stops.
+2. **Keep them and re-label** to a status meaning *"superseded by re-keyed rows"* — needs a new entry in the
+   controlled vocabulary, which the resync tool refuses to invent (*"a new status is a decision, not a
+   recount"*), so it is the same decision in a different place.
+3. **Leave as is** — the figures keep double-counting and a reader keeps meeting `NOT IMPLEMENTED` on a
+   surface that measurably exists.
+
+**Nothing is blocked either way; this is about whether the published numbers are honest.** `P06-07` is a
+separate matter and stays open on its own question (whether merchants configure payment gateways from the
+Flutter app — financial configuration, which the standing rules reserve to you).
+
+**AMENDED 2026-12-01, AND THE AMENDMENT MATTERS MORE THAN THE ORIGINAL QUESTION — I ALMOST ASKED YOU TO RETIRE A ROW THAT IS THE ONLY TRACKING OF A PLAN REQUIREMENT.** This entry was written against `P06-04` and `P06-05`. A lane then checked the other three rows that carry **the same heading**, *"Phase 06 — scope (derived)"*, and found:
+
+* **`P06-02` and `P06-03` ARE derived duplicates**, so they join the question. `P06-02`'s content is `SAAS-001`…`SAAS-007`, all seven with their own rows — and **one of them is already VERIFIED COMPLETE**, so the derived row's single `PARTIALLY IMPLEMENTED` cannot be made to agree with a set that has no single status. `P06-03`'s own body says *"'SUPPORT' IS DEFINED AND THIS BULLET WAS LEFT BEHIND BY THIS ROW'S OWN RECONCILIATION BLOCK"*.
+* **`P06-06` IS NOT DERIVED, and must NOT be retired.** Its heading says `(derived)` and its `Source` cites only `CLAUDE.md` §4 and `PROJECT-STATE` — but a **verbatim recovered source exists**: `MASTER-PRODUCT-PLAN-v1.0-WITH-AMENDMENTS.md` **Addendum C, "Premium Super Admin as Phase 06 acceptance scope"**, requiring *"comprehensive premium UI/UX for ALL Super Admin screens"* and *"actual screen-by-screen review, screenshots, defect fixes and retesting"*, and stating that it **is part of Phase 06's acceptance criteria**.
+
+**It cannot be re-keyed the way `P06-04`/`P06-05` can.** Those point at families of verbatim per-id texts (`CTRL-001`…`004`, `OPS-001`…`003`, `ADM-001`/`002`). **Addendum C has no decision id at all** — the nearest family, `UX-001`…`UX-014`, is family-level content only, is **Phase 02**, and has **zero** rows in this matrix. **So `P06-06` is the sole tracking of Addendum C**, and retiring it as derived would be the silent scope reduction §4.1 forbids. Its heading is being corrected; the `(derived)` label is precisely what made this easy to miss, and it very nearly worked.
+
+**So the question is now: retire `P06-04`, `P06-05`, `P06-02` and `P06-03` — FOUR rows, not two — and keep `P06-06`.** The denominator would fall from 386 to 382, each retired row kept as a redirect naming the ids that replaced it.
+
+**Status: OPEN — recommendation is option 1, narrowed to the four.**
+
+### J73 — `GAP-404`: the newsletter insert writes a column no migration declares, and ignores the one it does
+
+**This is a schema decision with live rows behind it, which is why it is not being fixed on anyone's
+initiative.** Found while testing an authorization bug on the same handler; it is independent of that bug and
+would outlive its fix.
+
+**Measured on the booted container.** `newsletters` declares exactly `id, customer_id, email, store_id,
+created_at, updated_at`. The subscribe handler writes **`user_id`** — a column **no migration declares**. It is
+one of the two acknowledged GATE F skips, named in `2026_11_02_001400_create_zid_orders_table.php`.
+
+**What that means in each environment, stated separately because they differ:**
+- **production** — the column presumably exists, having been added outside the migrations (this is the
+  documented "the migrations are not the schema" condition), so the insert works there;
+- **CI, staging, and every NEW tenant database** — the column does not exist, so **this insert 500s for every
+  caller**, authorization bug or not.
+
+**And the second half is the one that matters for tenancy.** `newsletters.store_id` **is** declared and is
+**never written**, so on a platform whose entire discriminator is `store_id`, a newsletter subscription is
+attributed to **no store**. Whatever is decided about `user_id`, this one is a data-model defect on a shared
+table.
+
+**Why engineering has not simply repointed the write.** The obvious repair — write the declared `customer_id`
+instead of the undeclared `user_id` — **needs a data migration for the existing live rows**, and this session
+holds no production access and no authority to run one. Choosing instead to declare `user_id` in a migration
+is the opposite decision and equally yours. Either way it is a persistent migration, which the standing rules
+reserve.
+
+**A test-discipline note worth keeping, because it is why this was found at all.** A Feature test that simply
+drove the route would have gone **green for the wrong reason in the opposite direction**: it would have seen a
+missing-column 500 and concluded the authorization fix had not worked, when the 500 was the schema. The
+shipped test therefore **asserts the column's absence first, then adds it** — so the authorization assertion is
+about authorization.
+
+**Requested: (a) which repair for `user_id`, and (b) confirmation that `store_id` should be populated** — it
+is declared, unused, and the discriminator.
+
+**ANSWERING THIS ALSO DISCHARGES THE FEATURE SUITE'S ONLY DECLARED SKIP, which I did not expect and which
+raises its value.** `.github/known-test-outcomes.json` currently declares **zero** expected failures and
+**one** expected skip: `CustomerAccountBoundaryTest::test_an_anonymous_visitor_is_not_gated_out_of_newsletter_signup`,
+whose `blocked_on` field is literally **`newsletters.user_id`**. So the column has been blocking a declared
+test for long enough to be written into the gate, and `GAP-404` is the same defect arriving from the other
+side — found by a lane testing authorization, not schema. **Note the consequence under the gate's own rule:**
+it asserts the declared set in *both* directions, so once the column question is settled and that test starts
+passing, **the entry must be DELETED or CI fails** — a resolved entry left in place is the silent lie that
+record exists to prevent. Whoever implements the answer removes it in the same change.
+
+**Status: OPEN. Not blocking: the authorization defects on that handler are fixed and tested independently of
+this.**
+
+### J74 — `INV-004`: overselling is permitted by default, and the only fix that covers every writer is the reader
+
+**The requirement, verbatim from the recovered plan and with the id corrected.** Line 268, §04-B:
+«**منع البيع فوق المتاح افتراضياً**» — *prevent selling above available **by default*** — is **`INV-004`**.
+Line 270, «الطلب المسبق الاختياري والصريح» — *optional and explicit pre-order* — is **`INV-006`**, the
+**exception** to it. The coordinator's brief conflated the two; they are a default and its exception, which is
+exactly why *"optional and explicit"* is load-bearing rather than decorative.
+
+**The measured state.** `ProductStockService::mustNotOversell()` is
+`($model->stock_order_status ?? null) === 'not_allow'`: **one exact word refuses, and everything else — NULL
+included — permits.** Driven over the real storefront order route, a product with no stored choice sells its
+last unit **twice**: two `orders` rows, `product_stock` at **-1**.
+
+**Your blocking question is answered and it is the good answer: flipping the default removes nothing.**
+- **Merchant web has the opt-in.** Four views carry the three radios (`product/create`, `product/edit`,
+  `attribute_combinations`, `attribute_combinations_edit`), and **every create form ships `not_allow`
+  checked** — pinned, including a case proving an explicit `allow` still round-trips.
+- **The Flutter app does not** — `stock_order_status` is in none of the product form's 17 field keys — **but
+  nothing changes for it today**, because `BackorderPolicy` is wired into `AddProduct()`/`UpdateProduct()`, so
+  app-created products already land `not_allow`. The API accepts the field, so no capability is lost either
+  way.
+
+**THE FINDING THAT DECIDES THE SHAPE OF THE FIX, AND IT IS IN CODE WE MAY NOT EDIT.** A seventh and eighth
+writer family was found in **`packages/workdo/`**: `AuctionProductController` writes `stock_order_status`
+straight from the request at three sites (**NULL** when the key is absent) and as `?: 0` at two more
+(**integer 0**) — both unrecognised by the reader, both therefore permitting oversell, both on the very rows
+`ProductStockService` decrements. The earlier census that found "six sites across two controllers" was over
+`app/` only, and a grep for `use App\Models\Product;` would have missed these because the import is grouped.
+
+**Vendored code must not be edited, so no write-side policy can ever cover those five sites.** That is an
+argument for fixing the **reader's** default which does not depend on anything else being decided.
+
+**What is actually yours to decide, in two parts.**
+
+1. **The reader's default** — make `mustNotOversell()` refuse unless an explicit choice permits, so NULL and
+   `0` mean *refuse* rather than *permit*. This satisfies `INV-004` as written and is the only option that
+   covers the vendored writers. **Recommended.**
+2. **The existing NULL rows** — a behaviour change for any live product currently relying on the permissive
+   default, or a persistent backfill migration. Both are yours; the second needs a production row count this
+   session cannot take. **No count is offered: no production access, and a dev-fixture count would be a number
+   about the fixture.**
+
+**Two things deliberately NOT proposed.** `ORDER_STATUS_PRE_ORDER` is **not** the explicit opt-in — it is a
+label, set from caller-supplied `order_type`, gated only on the module being active and a customer being
+logged in, and read in neither `Cart` nor `ProductStockService`. Wiring it as the opt-in would make **a
+shopper-supplied field the merchant's permission to oversell.** (The module's two tables *are* shaped like
+`INV-006` — a per-store `enable_pre_order` defaulting to `'off'` and a per-product `status` defaulting to `0`
+— and what is missing is the enforcement link, which is `INV-006`'s own business rule and still open.) And
+**not a validator**, because three of the writer keys come from the unbounded
+`stock_order_status_<combination>` family.
+
+**An honest note on the evidence, raised by the lane against its own work.** Two green tests now say different
+things about the same endpoint: a real key-absent `POST /api/admin/addproduct` stores `not_allow`, while the
+oversell pin's premise says NULL *"is the state the shipped Flutter admin app leaves every product it creates
+in"*. Both pass, because the pin **fabricates** the NULL row instead of going through the endpoint. The pin
+still measures something real — the reader permits a stored NULL — but its stated cause was removed when
+`BackorderPolicy` landed. So the live residue is **legacy rows**, which is why part 2 above is a data decision
+and not a default.
+
+**Status: OPEN. Nothing is built; no stock writer has been touched.** Whoever implements part 1 goes through
+independent review as a stock-path change.
+
+### J75 — `P03-M0-01`: three Phase 03 decisions were taken by engineering during execution, and the plan says they are yours
+
+**Engineering can produce the RECORD and never the RULING, which is why this is here rather than closed.** The
+plan's §M0 says these *"are not engineering choices"* and *"should be taken before the first commit"*. All
+three were in fact taken **during** execution, by engineering, and no document written afterwards can undo
+either the timing or the authority. The provenance of each — what was actually decided, on what basis, and
+what an overrule would cost — is recorded in `docs/development/phase-3/PHASE-03-DECISION-PROVENANCE.md`.
+**No `D-` id has been minted**: the register runs to `D-42`, `D-43` is reserved and unwritten, and an id
+there would assert that somebody decided.
+
+**Decision 1 — is dark mode in or out of Phase 03's scope? Taken as IN.**
+The only owner trace is M2's *"as the owner approved"* — which approves the **per-viewer, per-store storage
+shape**, not in-versus-out. That is real evidence you knew about dark mode, and it is not an answer to the
+question §M0 asked.
+**Cost of overruling: roughly half of Phase 03's rendered evidence is four-combination** — 84 keyboard pages,
+16 `P03-A-03` captures, 20 editor cells. §M0 warned in terms that taking this decision late *"invalidates
+every capture made before it"*, and that warning has now come true in the direction it predicted.
+
+**Decision 2 — reuse the module publish machinery, or not? Taken as NO.**
+On a measured basis rather than a preference: `composer.json` carries no `Workdo\` PSR-4 entry, so a
+first-party view naming a module class is fatal wherever the module is off — *"i.e. all test runs"*. **This is
+the likeliest straight ratification of the three.**
+
+**Decision 3 — what indexes documentation search? AND THIS ONE IS NOT A MENU CHOICE.**
+The question listed three options. What was built is **none of them**: PHP ranking over a file-built cached
+index, chosen on a measured Arabic-orthography argument. M6 itself records that the brief **allowed** a
+database-backed search. So this is a larger ask than ratifying one of three — it is accepting an approach the
+question did not contain, and the row never said so.
+
+**Requested: ratify all three, or name which you overrule.** On the evidence, `P03-M0-01`'s `Responsible`
+should read **owner (ratify all three); phase 03 only if one is overruled** rather than `phase 03 (unclosed)`,
+and it will be corrected to that whichever way you answer.
+
+**Status: OPEN. Nothing is blocked** — the work exists and is tested; what is missing is the authority behind
+three choices, and an overrule of decision 1 is the only one that would cost rework.
+
+### J76 — a shopper with accounts at two stores: refuse, or resolve? Two in-tree controls now openly disagree
+
+**This is not a bug report. Both behaviours are deliberate, both are defensible, and they are now implemented
+side by side on the same platform — so whichever lane next touches a storefront write will settle a product
+question by accident unless you settle it on purpose.**
+
+**The situation.** The `customers` session cookie is per-host and storefronts are path-prefixed on one host, so
+a shopper signed in at store B is signed in on the `customers` guard while browsing store A. Registration is
+open, so holding accounts at two stores is ordinary, not exotic.
+
+**Shape 1 — COMPARE AND REFUSE.** `ApiController::resolveStoreCustomer()`, and now the web add-to-cart writer
+and four API twins: the principal's `store_id` is compared with the resolved store and a mismatch is refused.
+This closed a real defect — a store-B shopper could persist a `carts` row in store A carrying their own
+`customer_id`, which checkout then carried onto an order in store A.
+**Consequence:** that person **cannot add to store A's basket at all**, ever, while signed in with B's row.
+
+**Shape 2 — RESOLVE.** `ModuleStorefrontInputGuard::shopperComment()` deliberately **resolves the same person's
+row in the slug store by e-mail**, on the stated ground that *"one person legitimately holds a row at A and at
+B"* and that refusing *"denies a journey the platform itself offers"*.
+**Consequence:** the same person is served, under their store-A identity.
+
+**Both are in the tree today, on the same platform, for the same situation.** The second was written with the
+journey in mind; the first was written with the cross-tenant write in mind. Neither author was wrong about
+their own problem.
+
+**What is NOT in question.** The cross-tenant write must not happen — a basket row in store A must never carry
+a store-B `customer_id`. Shape 2 satisfies that too, by resolving to the A row rather than writing the B one.
+So this is **not** a security trade-off; it is a question about what the shopper experiences.
+
+**The options.**
+1. **Refuse everywhere** (what the newest code does): simplest, and the five scoped API siblings already agree
+   with it. Cost: a shopper with two accounts meets a dead add-to-cart button on the store they are not signed
+   in to, with no explanation that would help them.
+2. **Resolve everywhere**, on the `shopperComment()` precedent: the journey works. Cost: an e-mail match
+   becomes an identity bridge between two stores' customer records, which is a privacy-relevant linkage and a
+   bigger change than it looks — it is also adjacent to `J-SLACK`/`P4-F101`'s open question about whether a
+   verified e-mail may adopt an existing account.
+3. **Refuse, but tell the shopper** — a refusal that names the reason and offers the store-A sign-in. More work
+   than either, and the only option that treats the shopper as a person rather than as a predicate.
+
+**Engineering's reading: option 3 if you want the journey, option 1 if you want it closed** — and **not option
+2 without a ruling**, because an e-mail-keyed bridge between tenants is policy, not implementation, and the
+standing rule says engineering does not invent it.
+
+**NARROWED 2026-12-01 BY AN INDEPENDENT REVIEW, AND IT MAY NOT NEED YOU AT ALL. The two shapes are not in conflict — they are the correct answers to two different situations, and nobody had written down the rule that distinguishes them.** A reviewer asked to judge this gave four reasons, in descending order of weight:
+
+1. **A resolved cart row would be INVISIBLE to the shopper who created it.** The basket is read back by the **session** id (`Cart::forCustomer(auth('customers')->id())`). Resolve store-A's session onto store-B's row and the line is written under B's id — the shopper cannot see, change or delete it, **and checkout can still pick it up.** A comment thread has no such asymmetry: it is fetched per store.
+2. **The cart is a money path.** `processOrder()` carries `carts.customer_id` onto an order. Writing a basket under an identity the session does not hold is worse on a payment path than refusing it; a comment has no financial consequence.
+3. **The first-party cart door already refuses, and that was reviewed.** The module guard now makes the module door agree with it — otherwise *the same button* would behave one way on `product_cart` and another on `frequently_product_cart`.
+4. **The resolve was justified by facts specific to its own module, and those facts do not hold on the cart.** That widget is rendered on the basis of an e-mail match, so the module's own UI asserts *"you are signed in here"*, and its send AJAX has **no `error` callback** — a 403 showed the shopper literally nothing. The cart slider **does** have an `error` callback, so a refusal there is legible.
+
+**So engineering now has a principled rule rather than a coin-toss: resolve where the module's own UI declares the shopper present and the row is non-financial and read per store; REFUSE where the row is money and is read back by session id.** Both shapes ship, each in its right place, and each docblock will point at the other so the next reader meets a rule instead of a disagreement.
+
+**WHAT IS LEFT FOR YOU IS SMALLER AND IS A PRODUCT CHOICE, NOT AN ARCHITECTURE ONE:** option 3 above — whether a refused two-store shopper should be *told why* and offered the sign-in for the store they are browsing. Today they get a generic failure toast. That is the only part of this entry that still needs an answer, and nothing waits on it.
+
+**One real inconsistency found while settling this, recorded rather than fixed:** the comment guard is in fact **stricter** about a NULL `store_id` than the cart guard — `(int) null === 0` never equals a store id, so a legacy row falls through to its e-mail lookup. Harmless today, and it belongs with the owed `customers WHERE store_id IS NULL` count rather than with this decision.
+
+**Status: OPEN but much reduced** — the architecture question is answered by engineering on the four grounds above; what remains is whether the refusal should explain itself to the shopper.
+
+### J77 — `P2.5-B-02`: accept the existing merchant-admin captures, or re-capture? The terms have changed
+
+**This was a blind choice this morning and it is an enumerated one now.** It is a standard-of-evidence
+question, which is why it is yours: engineering can measure what is wrong with the evidence and cannot decide
+how good the evidence has to be.
+
+**The question.** 244 committed capture cells (61 merchant-admin surfaces × 4 combinations of theme and
+language) back the Phase 2.5 verified rows. Should they be accepted as they stand, or re-captured under the
+per-capture assertion?
+
+**WHY THE OLD FRAMING WAS WRONG, and this is the part worth your attention.** It was put as *re-capture and be
+safe* versus *accept and carry risk*. Then a browser harness turned out to be reading some surfaces **before
+their ajax had finished**, and the decisive measurement was that **an under-populated capture PASSES the
+per-capture assertion**: its landmark text was 288 characters against a settled 576, and route, title, theme,
+direction and landmark were all correct. **Every check the gate applied was satisfied by a photograph of an
+empty grid.** So re-capturing under the assertion *as it stood* would not have caught this class at all, and
+the money was better spent on a content floor — which now exists, compares each cell against its own settled
+reading, and is asymmetric (content missing fails, content added does not).
+
+**What the floor found, named rather than estimated. SEVEN of the 244 committed cells are short:**
+
+| cell | committed | settled | short by |
+|---|---:|---:|---|
+| `stock_reports__dark-en` | 160 | 585 | **72.6%** |
+| `product__dark-en` | 384 | 1052 | 63.5% |
+| `category__light-ar` | 96 | 250 | 61.6% |
+| `order__dark-en` | 537 | 1331 | 59.7% |
+| `menus__light-ar` | 71 | 149 | 52.3% |
+| `support_ticket__light-en` | 92 | 174 | 47.1% |
+| `support_ticket__dark-en` | 92 | 174 | 47.1% |
+
+A race hits a **strict subset** of a surface's four cells, because it is timing — every other cell on those
+six surfaces is identical to the character. A settled sweep produced **244 of 244 cells with 0 unsettled**, and
+two independent runs hours apart agree to the character on every cell they share.
+
+**And four more refusals are a legitimate content GAIN, not a defect** — `merchant_help` grew by exactly 101 in
+both English cells and exactly 86 in both Arabic ones, traced to the commit that wired four published
+troubleshooting articles onto that screen. **Timing cannot produce a locale-consistent pair.** That
+discriminator is recorded as a triage rule for a human and **deliberately not encoded in the comparator**,
+because a rule that guessed at cause would be wrong in exactly the cases that matter.
+
+**So the choice is now:**
+1. **Accept the existing captures, with the seven named cells re-captured** (recommended). The settled readings
+   for all 244 already exist; the seven PNGs regenerate from one command. This is no longer accepting an
+   unquantified risk — it is accepting 237 cells that are confirmed correct and fixing seven that are
+   confirmed wrong.
+2. **Re-capture all 244.** Thorough, and now demonstrably *not* what makes the evidence trustworthy — the floor
+   is. Cost: one full sweep plus 42 MB of PNGs.
+3. **Accept all 244 as they stand.** Defensible only if you are content that seven cells photograph a screen
+   mid-load; the readings are in the repository either way.
+
+**A standing condition to know whichever you choose:** a baseline is only as current as its last settled
+sweep, so a surface that gains content needs the builder re-run — and the builder **raises** a short stored
+reading while **refusing a lower one by name**, so that re-run is a human decision rather than an automatic
+lowering of the bar.
+
+**Status: OPEN, and cheaper to answer than it was.** Nothing is blocked; the floor is in the suite and the
+seven are named in the evidence record.
+
+### J78 — `P03-A-02(b)`: do the ten Phase 03 browser harnesses become CI gates, or are they manual-by-design?
+
+**This question already has an answer written into `ci.yml` for the equivalent harness one phase earlier, by you.**
+It is put again because the Phase 03 set needs **strictly more** than the one that precedent covers, and because a
+measured basis now exists that the row did not have.
+
+**The precedent, quoted from `ci.yml`:** *"**THE BROWSER HALF IS DELIBERATELY NOT HERE** … it needs Playwright,
+Chromium and eight rendered fixtures. **Adding that to every run is a dependency and a runtime decision for the
+owner**, not something to slip into a security sprint. **It stays a documented manual run.**"*
+
+**The measured state, re-checked 2026-12-01.** `.cjs` appears in `.github/workflows/` **exactly once, and it is a
+comment**. **Ten** Phase 03 harnesses exist and **none** is referenced by any workflow.
+
+**AND THE BASIS IS STRONGER THAN THE ROW KNEW: NEITHER TOOL IS A DEPENDENCY OF THIS REPOSITORY.**
+- `package.json`'s `devDependencies` are the eight Vite/Tailwind entries — **neither `playwright` nor `axe-core`** —
+  and `git ls-files` matches **0** files for either.
+- `playwright` resolves to **`/opt/node-tools/node_modules/playwright`**, *outside the repository*: a container-level
+  install.
+- **`axe-core` is not installed in this container at all**; the recipe is `npm install --no-save axe-core@4.10.2`.
+- Three of the ten need axe; all ten need playwright **and a live server**.
+
+**So every Phase 03 browser figure in this repository rests on a tool that is not part of this project.** A fresh
+clone elsewhere reproduces none of it without those two installs plus the seeded multi-store fixture, a free port,
+two dev symlinks and `APP_DEBUG=false`. That is a fact about the evidence base, not an argument for either option.
+
+**Engineering's recommendation: declare them manual-by-design on your own precedent**, recording the two undeclared
+tools as the reason. **No `ci.yml` change has been made** and none will be without this answer.
+
+**One thing the recommendation does NOT say, and it matters for how you read the Phase 03 evidence:
+manual-by-design is not "unverified".** Nine of the ten assert their own premises and **refuse rather than report a
+reassuring zero** — which is how one sweep found **104** accessibility nodes on surfaces an earlier run had never
+visited. What manual-by-design actually costs is **regeneration**: nothing re-runs them when a token changes, which
+is the precise failure the `ci.yml` comment above was written about for the other harness.
+
+**Related and already with you: `J69`** asks the same question for the Phase 06 contrast harness, with a measured
++20% on CI's ~37 minutes. **If you answer one, say whether the answer governs both** — they are the same class of
+tool with the same two missing dependencies, and a different answer for each would be a defensible choice but needs
+saying, because the next lane will otherwise apply whichever precedent it finds first.
+
+**Status: OPEN. Nothing is blocked** — the harnesses run on demand and their evidence is committed per run.
+
+### J79 — `P2.5-F-03`: your "no emojis as interface icons" rule has one conditional exception. Record it, or drop the flag?
+
+**Your rule, quoted from `ACCOUNT-HANDOFF.md`:** *"No emojis as interface icons."* It is the owner's rule, so an
+exception to it is the owner's too — which is the only reason this is here. Engineering is finished.
+
+**The row overstated the problem and a census settled it.** Over every merchant-admin view with comments stripped
+there are **zero** emoji characters: nothing in this repository's admin markup draws one. What exists is a single
+**configuration** — `flagType: 'emoji'` — which makes a vendored map library draw country flags at runtime.
+
+**The judgement the row said nobody had made, made on three grounds read from the code:** the element is
+`aria-hidden="true"`; the same figures render beside it as a captioned `<table>` with `<th scope="col">`, whose own
+note tells the reader *"A picture of the same figures. The table above is the readable version."*; and nothing is
+clicked or submitted by a flag. **That is decoration, not an interface icon** — which is what your rule governs.
+
+**And the exception is now ENFORCED rather than written down, which is what makes recording it safe.** A test fails
+the moment the map stops being `aria-hidden`, the readable table goes away, a second emoji use appears, or any admin
+view draws an emoji — and **its premise fails if your rule stops being in `ACCOUNT-HANDOFF.md`, so the exception
+cannot outlive its own authority.** The previous dismissal of this item stood precisely because it was prose.
+
+**Your options.**
+1. **Record the exception** (recommended) — now safe to choose, because its three conditions are assertions rather
+   than claims.
+2. **Drop the flag.** A one-line change; the map simply shows no flags.
+3. **Host the flag assets locally.** About 250 SVGs for an `aria-hidden` picture.
+
+**Two corrections worth having, because the row argued against option (b) on false grounds.** It said switching to
+image flags *"would add a new external CDN host to a repo that ratchets hosts in CI"*. The host that library fetches
+from is **already referenced by an admin view** (`order/shippinglabel.blade.php`), and **nothing ratchets the hosts
+a view may reference** — the CI ratchet covers the design skills. **The real cost is different:** a merchant report
+would fetch decoration from a third party at render time, and **every capture harness blocks off-origin assets, so
+every future contrast run would photograph a map with no flags on it.**
+
+**Status: OPEN. Nothing is blocked.**
+
+### J80 — `P2.5-G-03`: 85 evidence directories cannot be made to satisfy the rule. Is "satisfied going forward" satisfied?
+
+**A standard-of-evidence question, like `J77`, and for the same reason: engineering can measure what is missing and
+cannot decide how much is enough.**
+
+**The requirement:** *"Evidence directories must preserve the machine-readable record of their own measurements —
+'0 findings' must be evidenced, not attested."*
+
+**Measured 2026-12-01, across every evidence directory holding captures:**
+
+| | |
+|---|---|
+| directories with captures | **94** |
+| record covers every surface it vouches for | **9** |
+| record **under-records** what it vouches for | **4** |
+| **no machine-readable record at all** | **81** |
+
+**The four under-recorders had never been identified**, and three of them are new findings: one vouches for 10
+surfaces and records 2, another 8 and records 2, another 3 and records 2.
+
+**AND THE 85 CANNOT BE FIXED, which is why this is a decision and not a backlog.** The renders are gone. Re-running
+those harnesses would describe **different pages** — that is precisely why the one known directory's own record was
+deliberately left alone rather than regenerated. They also include every Flutter capture set, whose harness lives in
+the second repository.
+
+**What engineering can guarantee, it has:** the 85 are **declared by name and asserted in both directions**, so a
+new directory cannot under-record silently *and* a repaired one must be pruned rather than left as an exemption
+outliving its reason.
+
+**So the question is the label.** `PARTIALLY IMPLEMENTED` is true and uninformative — it reads as "somebody will
+finish this", and nobody can. The honest alternative is **satisfied going forward, with an enumerated historical
+exemption**, which the ratchet turns from an intention into an assertion. **I am keeping `PARTIALLY IMPLEMENTED`
+until you answer**, because inventing a status is a decision rather than a recount and the resync tool refuses one.
+
+**A note on how the figure was reached, because it was wrong twice first.** The record has several *shapes* — three
+directories write a bare top-level list, one writes a per-tab map — so a reader keyed on one shape called four
+**complete** directories under-recording; and the captures use two naming schemes, so splitting on the wrong
+separator made every capture its own surface and inflated the denominator. **A shape the reader cannot read is now
+reported as `unreadable` — a finding about the census — rather than counted as zero.**
+
+**Status: OPEN. Nothing is blocked; the ratchet holds the forward half either way.**
+
+### J81 — the merchant's Top Category and Top Brand cards rank by revenue INCLUDING cancelled orders. Extend `J48`, or not?
+
+**One sentence answers this, and it is the cheapest open analytics decision in Phase 05.** It is yours rather than
+engineering's for a reason recorded in your own `J48` entry, quoted below.
+
+**What ships.** `resources/views/order/brand_category_chart.blade.php` renders "By Sales" cards for Top Category
+and Top Brand, fed by `TopSellersByRevenue::compute()` through `HomeController`. Read with comments stripped,
+`revenueByProduct()`'s order set is exactly:
+
+```
+DB::table('orders')->where('store_id', $storeId)  [+ created_at >= $from]  [+ created_at < $to]
+```
+
+**Zero `payment_status`, `order_status` or `delivery_status` predicates.** So those two cards rank by revenue
+**including cancelled orders**.
+
+**Why that is a decision and not a bug.** `J48` — your ruling — says *"exclude cancelled orders while retaining
+valid orders regardless of payment status."* It names **Popular Coupon and Popular Plan**, the operator's two
+ranking cards. **It does not name the merchant's cards.** So the merchant's ranking is **broader than the only
+ranking rule you have ever approved**, and nobody has asked whether that is intended.
+
+**Engineering did not narrow it, and the precedent for not narrowing it is `J48`'s own register entry:**
+
+> Four earlier slices met this same shape and **not one narrowed a figure on engineering's authority** — `F257`
+> escalated, `e967e3788` relabelled, `P5-R7` disclosed, `D-N31` still open — *"extending a decision to a figure
+> it does not name is exactly how a rule gets invented."*
+
+Writing the missing definition would have required either stating *"every order, cancelled included"* as the
+rule, which no approval covers, or narrowing it, which that precedent forbids. **This entry is the fourth
+non-inventing move: disclosure.**
+
+**The two options, and both are one sentence.**
+1. **Extend `J48` to the merchant's cards** — cancelled orders excluded, payment status still ignored. Makes the
+   merchant's ranking agree with the operator's.
+2. **Decline, and the current behaviour is the rule** — in which case it gets written down as a definition and
+   stops being an absence.
+
+**What this corrects in the record, so the figure is not re-litigated.** `P05-03`'s next action says its clause
+(c) is *"DISCHARGED — do not redo"* and `P05-04` says those figures *"have no DEFINITION"*. **Measured, neither is
+right.** Of the ten figures (c) named, **six are defined** (`/analytics` Orders, Page views, Buyers, Devices,
+Referrers, Channel); `total_spend` is **treated** with a caveat and tenancy but given no inclusion-rule section;
+`aov` has **one mention**, inside that sentence; and **Top Category and Top Brand have zero mentions in the whole
+document.** The precise residual is **Top Category, Top Brand and `aov`** — and `aov` probably rides with
+`total_spend`'s open attribution question rather than needing its own answer.
+
+**Status: OPEN. Nothing is blocked** — the cards ship and are tenant-scoped; what is missing is whether their
+ranking rule is the one you approved.

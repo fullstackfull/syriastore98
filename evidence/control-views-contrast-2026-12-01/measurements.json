@@ -1,0 +1,355 @@
+{
+  "base": "http://127.0.0.1:8931",
+  "principal": "operator@example.test",
+  "combos": [
+    "light-en",
+    "dark-en",
+    "light-ar",
+    "dark-ar"
+  ],
+  "premiseFailures": [],
+  "cells": [
+    {
+      "combo": "light-en",
+      "surface": "/platform/feature-control",
+      "ok": true,
+      "textMeasured": 27,
+      "controlMeasured": 2,
+      "iconMeasured": 0,
+      "worstText": {
+        "margin": 1.3641354594160293,
+        "ratio": 6.139,
+        "floor": 4.5,
+        "sig": "a.ss-breadcrumb__link",
+        "sample": "Home"
+      },
+      "worstIcon": null,
+      "innerTextLen": 1715,
+      "findings": []
+    },
+    {
+      "combo": "light-en",
+      "surface": "/platform/maintenance",
+      "ok": true,
+      "textMeasured": 22,
+      "controlMeasured": 1,
+      "iconMeasured": 0,
+      "worstText": {
+        "margin": 1.3641354594160293,
+        "ratio": 6.139,
+        "floor": 4.5,
+        "sig": "a.ss-breadcrumb__link",
+        "sample": "Home"
+      },
+      "worstIcon": null,
+      "innerTextLen": 1282,
+      "findings": []
+    },
+    {
+      "combo": "light-en",
+      "surface": "(injected) x-ss.maintenance-notice",
+      "ok": true,
+      "textMeasured": 6,
+      "controlMeasured": 0,
+      "iconMeasured": 2,
+      "worstText": {
+        "margin": 1.840251574889466,
+        "ratio": 8.281,
+        "floor": 4.5,
+        "sig": "span.ss-badge.ss-badge--info",
+        "sample": "Notice"
+      },
+      "worstIcon": {
+        "ratio": 8.281,
+        "floor": 3,
+        "sig": "span.ss-badge__dot"
+      },
+      "innerTextLen": 230,
+      "findings": []
+    },
+    {
+      "combo": "dark-en",
+      "surface": "/platform/feature-control",
+      "ok": true,
+      "textMeasured": 27,
+      "controlMeasured": 2,
+      "iconMeasured": 0,
+      "worstText": {
+        "margin": 1.12197644062232,
+        "ratio": 5.049,
+        "floor": 4.5,
+        "sig": "a.ss-breadcrumb__link",
+        "sample": "Home"
+      },
+      "worstIcon": null,
+      "innerTextLen": 1715,
+      "findings": []
+    },
+    {
+      "combo": "dark-en",
+      "surface": "/platform/maintenance",
+      "ok": true,
+      "textMeasured": 22,
+      "controlMeasured": 1,
+      "iconMeasured": 0,
+      "worstText": {
+        "margin": 1.12197644062232,
+        "ratio": 5.049,
+        "floor": 4.5,
+        "sig": "a.ss-breadcrumb__link",
+        "sample": "Home"
+      },
+      "worstIcon": null,
+      "innerTextLen": 1282,
+      "findings": []
+    },
+    {
+      "combo": "dark-en",
+      "surface": "(injected) x-ss.maintenance-notice",
+      "ok": true,
+      "textMeasured": 6,
+      "controlMeasured": 0,
+      "iconMeasured": 2,
+      "worstText": {
+        "margin": 1.8322842470949334,
+        "ratio": 8.245,
+        "floor": 4.5,
+        "sig": "span.ss-badge.ss-badge--info",
+        "sample": "Notice"
+      },
+      "worstIcon": {
+        "ratio": 8.245,
+        "floor": 3,
+        "sig": "span.ss-badge__dot"
+      },
+      "innerTextLen": 230,
+      "findings": []
+    },
+    {
+      "combo": "light-ar",
+      "surface": "/platform/feature-control",
+      "ok": true,
+      "textMeasured": 27,
+      "controlMeasured": 2,
+      "iconMeasured": 0,
+      "worstText": {
+        "margin": 1.3641354594160293,
+        "ratio": 6.139,
+        "floor": 4.5,
+        "sig": "a.ss-breadcrumb__link",
+        "sample": "الرئيسية"
+      },
+      "worstIcon": null,
+      "innerTextLen": 1457,
+      "findings": []
+    },
+    {
+      "combo": "light-ar",
+      "surface": "/platform/maintenance",
+      "ok": true,
+      "textMeasured": 22,
+      "controlMeasured": 1,
+      "iconMeasured": 0,
+      "worstText": {
+        "margin": 1.3641354594160293,
+        "ratio": 6.139,
+        "floor": 4.5,
+        "sig": "a.ss-breadcrumb__link",
+        "sample": "الرئيسية"
+      },
+      "worstIcon": null,
+      "innerTextLen": 972,
+      "findings": []
+    },
+    {
+      "combo": "light-ar",
+      "surface": "(injected) x-ss.maintenance-notice",
+      "ok": true,
+      "textMeasured": 6,
+      "controlMeasured": 0,
+      "iconMeasured": 2,
+      "worstText": {
+        "margin": 1.840251574889466,
+        "ratio": 8.281,
+        "floor": 4.5,
+        "sig": "span.ss-badge.ss-badge--info",
+        "sample": "تنويه"
+      },
+      "worstIcon": {
+        "ratio": 8.281,
+        "floor": 3,
+        "sig": "span.ss-badge__dot"
+      },
+      "innerTextLen": 205,
+      "findings": []
+    },
+    {
+      "combo": "dark-ar",
+      "surface": "/platform/feature-control",
+      "ok": true,
+      "textMeasured": 27,
+      "controlMeasured": 2,
+      "iconMeasured": 0,
+      "worstText": {
+        "margin": 1.12197644062232,
+        "ratio": 5.049,
+        "floor": 4.5,
+        "sig": "a.ss-breadcrumb__link",
+        "sample": "الرئيسية"
+      },
+      "worstIcon": null,
+      "innerTextLen": 1457,
+      "findings": []
+    },
+    {
+      "combo": "dark-ar",
+      "surface": "/platform/maintenance",
+      "ok": true,
+      "textMeasured": 22,
+      "controlMeasured": 1,
+      "iconMeasured": 0,
+      "worstText": {
+        "margin": 1.12197644062232,
+        "ratio": 5.049,
+        "floor": 4.5,
+        "sig": "a.ss-breadcrumb__link",
+        "sample": "الرئيسية"
+      },
+      "worstIcon": null,
+      "innerTextLen": 972,
+      "findings": []
+    },
+    {
+      "combo": "dark-ar",
+      "surface": "(injected) x-ss.maintenance-notice",
+      "ok": true,
+      "textMeasured": 6,
+      "controlMeasured": 0,
+      "iconMeasured": 2,
+      "worstText": {
+        "margin": 1.8322842470949334,
+        "ratio": 8.245,
+        "floor": 4.5,
+        "sig": "span.ss-badge.ss-badge--info",
+        "sample": "تنويه"
+      },
+      "worstIcon": {
+        "ratio": 8.245,
+        "floor": 3,
+        "sig": "span.ss-badge__dot"
+      },
+      "innerTextLen": 205,
+      "findings": []
+    }
+  ],
+  "offOrigin": [
+    [
+      "light-en",
+      [
+        [
+          "https://unpkg.com",
+          5
+        ],
+        [
+          "https://cdnjs.cloudflare.com",
+          10
+        ]
+      ],
+      [
+        [
+          "https://unpkg.com/leaflet/dist/leaflet.css",
+          5
+        ],
+        [
+          "https://cdnjs.cloudflare.com/ajax/libs/pickadate.js/3.5.3/picker.js",
+          5
+        ],
+        [
+          "https://cdnjs.cloudflare.com/ajax/libs/pickadate.js/3.5.3/picker.date.js",
+          5
+        ]
+      ]
+    ],
+    [
+      "dark-en",
+      [
+        [
+          "https://unpkg.com",
+          5
+        ],
+        [
+          "https://cdnjs.cloudflare.com",
+          10
+        ]
+      ],
+      [
+        [
+          "https://unpkg.com/leaflet/dist/leaflet.css",
+          5
+        ],
+        [
+          "https://cdnjs.cloudflare.com/ajax/libs/pickadate.js/3.5.3/picker.js",
+          5
+        ],
+        [
+          "https://cdnjs.cloudflare.com/ajax/libs/pickadate.js/3.5.3/picker.date.js",
+          5
+        ]
+      ]
+    ],
+    [
+      "light-ar",
+      [
+        [
+          "https://unpkg.com",
+          5
+        ],
+        [
+          "https://cdnjs.cloudflare.com",
+          10
+        ]
+      ],
+      [
+        [
+          "https://unpkg.com/leaflet/dist/leaflet.css",
+          5
+        ],
+        [
+          "https://cdnjs.cloudflare.com/ajax/libs/pickadate.js/3.5.3/picker.js",
+          5
+        ],
+        [
+          "https://cdnjs.cloudflare.com/ajax/libs/pickadate.js/3.5.3/picker.date.js",
+          5
+        ]
+      ]
+    ],
+    [
+      "dark-ar",
+      [
+        [
+          "https://unpkg.com",
+          5
+        ],
+        [
+          "https://cdnjs.cloudflare.com",
+          10
+        ]
+      ],
+      [
+        [
+          "https://unpkg.com/leaflet/dist/leaflet.css",
+          5
+        ],
+        [
+          "https://cdnjs.cloudflare.com/ajax/libs/pickadate.js/3.5.3/picker.js",
+          5
+        ],
+        [
+          "https://cdnjs.cloudflare.com/ajax/libs/pickadate.js/3.5.3/picker.date.js",
+          5
+        ]
+      ]
+    ]
+  ]
+}

@@ -54,9 +54,9 @@ The 18 rows are not 18 problems.
 
 | Group | Rows | What actually blocks it | Who can unblock it |
 |---|---|---|---|
-| **A** | 5 | nothing — engineering done or landing on this branch | an integrator, by merging and reconciling |
+| **A** | 6 | nothing — engineering done or landing on this branch | an integrator, by merging and reconciling |
 | **B** | 4 | content or judgement only a person can supply (legal text, contact details, native-Arabic review, human a11y review, visual acceptance) | **the owner** |
-| **C** | 7 | a product decision with no engineering blocker: the front door, the content-management path, the architectural deviation, SEO's receiving phase, the reorder UI's fate, the review rule | **the owner** |
+| **C** | 6 | a product decision with no engineering blocker: the front door, the content-management path, the architectural deviation, SEO's receiving phase, the reorder UI's fate, the review rule | **the owner** |
 
 **`P03-C-02` MOVED FROM C TO A ON 2026-12-01** and the reason is worth keeping: it was filed as a
 decision because the row's `Next action` reads *"decide and implement the front door"*. Measured,
@@ -75,7 +75,7 @@ them in front of that person.** That is the real content of `P03-ACC-05`'s failu
 
 ---
 
-## 2. Group A — engineering done or landing on this branch (5 rows)
+## 2. Group A — engineering done or landing on this branch (6 rows)
 
 Disposition: **merge, then reconcile the matrix.** No owner decision is needed for the engineering;
 `P03-A-02`'s visual acceptance is separate and sits in Group B.
@@ -258,14 +258,29 @@ labels go through the translator, because a label hard-coded in English is the g
 
 #### 2.2 Two residuals this row keeps, named rather than absorbed
 
-1. **The axe sweep covered 2 of 5 fixture stores.** `seed-storefront-fixture.php` refuses to seed a
-   store whose images are not already at `uploads/<store_id>/p3fixt`, and the committed folders are
-   ids **2, 5 and 6** — the ids an *earlier* run happened to assign. A clean `migrate` +
-   `seed-p2dev.php` assigns **2, 3, 4, 5**, so two stores cannot be seeded without writing into
-   tracked `uploads/`, which owner Decision 11 protects. **So the phase-3 storefront fixture is not
-   reproducible from a clean database.** That is a finding about the evidence base of every Phase 03
-   browser figure, not just this one. `SS_P3_STORES` now narrows the run and **prints that it did**,
-   so a narrowed figure cannot be mistaken for the five-store matrix.
+1. **The axe sweep covered 2 of 5 fixture stores. THE FIXTURE HALF IS FIXED (2026-12-01); THE
+   CAPTURE SET STANDS AS DATED.** `seed-storefront-fixture.php` used to refuse a store whose images
+   were not already at `uploads/<store_id>/p3fixt`, against a committed tree keyed **2, 5 and 6** —
+   the ids an *earlier* run happened to assign. Driven on a clean database: `migrate` + `db:seed`
+   issues **1 `my-store`** and **2 `stylique`**, the fixture creates **3, 4, 5**, the seeder refused
+   at *"store `p3fixt-homs-tech` (id 4) needs its images at `uploads/4/p3fixt`"*, and **`aleppo-soap`
+   does not exist on a clean database at all** — so one of the two stores this sweep covered is a
+   `seed-p2dev.php` artefact.
+
+   The committed source is now keyed by **slug** and staged at `uploads/<resolved id>/`, which leaves
+   the **stored** path id-keyed exactly as `StoredPathPolicy` (P1-SEC-28) requires and adds nothing
+   to the tracked `uploads/` tree, so owner Decision 11 is untouched. `.gitignore` moved from three
+   ids to `/uploads/*/p3fixt/`, because seeding a clean environment had left `?? uploads/4/`
+   untracked and **unignored**. Driven after: 26 tiles copied, 0 refusals, both theme stores seeded.
+   Pinned by `StorefrontFixtureMediaIsNotServedTest` (6 cases) and
+   `tests/Support/bin/mutate-p03-a03-fixture-slug-keying.py` — 6 mutations, 6 caught.
+
+   **The captures in `evidence/p03-a03-product-checkout-2026-12-01/` are NOT reproducible
+   store-for-store**, and deliberately not regenerated: they name `damascus-textiles` and
+   `aleppo-soap`, and a reader reproducing the run now gets the `p3fixt-*` stores. Rewriting which
+   stores a dated measurement was about would be inventing a measurement. `SS_P3_STORES` narrows the
+   run and **prints that it did**, so a narrowed figure still cannot be mistaken for the five-store
+   matrix.
 2. **Checkout's order summary is not in any capture, and cannot be.**
    `public/assets/js/front-theme.js` replaces `.checkout_page_cart` wholesale from an AJAX response,
    and the server-rendered panel is **0 bytes of inner HTML** — measured. So the capture covers the
@@ -331,9 +346,9 @@ reasons and would be switched off within a week.
 
 ---
 
-## 4. Group C — product decisions with no engineering blocker (7 rows)
+## 4. Group C — product decisions with no engineering blocker (6 rows)
 
-Disposition for all seven: **AWAITING AN OWNER DECISION.** Each is a question, not a backlog item,
+Disposition for all six: **AWAITING AN OWNER DECISION.** Each is a question, not a backlog item,
 and engineering has a recommendation for every one. **None of these is decided by this file.**
 
 | row | the question | engineering's recommendation | the cost of not deciding |
@@ -359,13 +374,13 @@ and engineering has a recommendation for every one. **None of these is decided b
 | **Why it is not closed here** | It is a catalogue-visibility change on the storefront's highest-traffic surface and it is adjacent to open decision `J36`, which governs 26 further predicate-less reads. Closing one site without `J36` risks the inconsistent half-fix the matrix already warns about. |
 | **Note** | This is the same shape as the defect `P03-MP-01` found on this branch — `product_detail()` resolving without a `status` predicate, so an unpublished product kept a publicly reachable, `index, follow` page while the sitemap withheld it. One was fixed; this one is open. |
 
-### Group E — `P03-M0-01`: the decision register was never opened
+### Group E — `P03-M0-01`: the decision register, opened 2026-12-01
 
 | | |
 |---|---|
-| **Disposition** | **RECOMMENDED: open it retrospectively.** An integrator can create it; the owner rules on the entries. |
+| **Disposition** | **OPENED 2026-12-01** as [`PHASE-03-DECISION-PROVENANCE.md`](PHASE-03-DECISION-PROVENANCE.md) — and deliberately NOT as a decision register. All three M0 decisions are recorded with their actual basis; **one of three has any owner trace, and it is about the storage shape rather than the question.** What remains is an owner **ratification**, so this row is the owner's rather than phase 03's. |
 | **Why it matters beyond its own row** | It is the **structural cause** of `P03-C-01`, `P03-C-05` and `P03-B-06` reading as undocumented: M0's done-when required decisions recorded, and two of three have only an engineering rationale inside a milestone document. There is no register for an owner ruling to live in, so engineering calls and owner decisions are indistinguishable in the record — which is precisely how `P03-B-06` came to carry an engineering deferral that reads like an approved one. |
-| **What it must contain** | All three M0 decisions with their **actual basis**, each flagged as *owner-ruled* or *engineering call the owner has not ruled on*; then the Group C questions as open entries. |
+| **What it contains** | All three M0 decisions with their **actual basis**, each flagged *owner-ruled* or *engineering call nobody has ruled on*, plus what an overrule would cost — because §M0 warned that taking decision 1 late *"invalidates every capture made before it"*, and roughly half of Phase 03's rendered evidence is four-combination. **Decision 3 chose OUTSIDE the three options the question listed**, on a measured Arabic-orthography argument, which is a slightly larger ask than ratifying a menu choice. No `D-` id is minted: the register runs to `D-42`, `D-43` is reserved and unwritten, and an id in that sequence means an owner decided. |
 
 ---
 
@@ -410,7 +425,7 @@ Pinned by `tests/Unit/Ui/StorefrontSectionOrderPermutationTest.php`,
 | `P03-D-04` | C | Owner decision `I19`: the names. Process and tooling already exist |
 | `CUST-005` | C | Owner decision `J19`. Reversal gap named, not assumed safe |
 | `CUST-003` | D | **Open defect `GAP-356`.** Not dispositioned away |
-| `P03-M0-01` | E | Recommend opening the decision register retrospectively |
+| `P03-M0-01` | E | **Register opened 2026-12-01** (`PHASE-03-DECISION-PROVENANCE.md`). Owner ratification of all three is what is left |
 
 **Nothing above is recorded as done because a document exists.** Five rows have engineering landing
 on this branch and the matrix is untouched; eleven are waiting on the owner and are now, for the
@@ -418,5 +433,8 @@ first time, written down as such; one is an open defect; one is a register nobod
 
 **The honest summary for the owner:** Phase 03 is **20 of 38** verified. Of the 18 that are not,
 **11 need a decision or a piece of content from you**, 5 are engineering landing now, 1 is an open
-defect, and 1 is a bookkeeping artefact that explains several of the others. Phase 03 is **not
+defect, and 1 is a bookkeeping artefact that explains several of the others — and that last
+one's register was opened on 2026-12-01, so what is left of it is a **twelfth** thing for you:
+ratifying the three M0 decisions, one of which engineering answered outside the options the
+question offered. Phase 03 is **not
 authorised to merge or release**, and nothing here changes that.

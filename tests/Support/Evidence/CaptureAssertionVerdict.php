@@ -47,6 +47,7 @@ final class CaptureAssertionVerdict
         return [
             'bad-status',
             'capture-name-mismatch',
+            'content-shrank',
             'debug-bar',
             'dir-mismatch',
             'empty-content',
@@ -60,11 +61,56 @@ final class CaptureAssertionVerdict
     }
 
     /**
+     * THE TWO TOLERANCES ARE BOUNDED BY MEASUREMENT, NOT PICKED, AND BOTH BOUNDS ARE RECORDED.
+     *
+     * A tolerance cannot be *derived* to a unique value from data. What data can do is bound it
+     * from both sides, and these are the readings that do (2026-12-01,
+     * `evidence/sweep-determinism-2026-12-01/`):
+     *
+     *   LEGITIMATE VARIATION, the lower bound: **0**. Eight surfaces x three runs of the settled
+     *   sweep, same tree, same combination -- `contentInnerTextLen` identical every time, to the
+     *   character: 576, 322, 2346, 1567, 1371, 6987, 802, 170. Not "small"; zero. Five further
+     *   surfaces re-driven hours later came back identical too (1331, 1052, 474, 113), the fifth
+     *   being the contaminated baseline described below.
+     *
+     *   THE DEFECT, the upper bound: the smallest one actually observed is **8.95% / 210
+     *   characters** (`/dashboard`, 2136 against 2346) and the largest **50% / 288 characters**
+     *   (`/customer`, 288 against 576). A third, found in the committed evidence itself, is
+     *   **82 characters** (`/support_ticket`, 92 against a settled 174).
+     *
+     * So the gate must sit above 0 and below 8.95% / 82 characters. It is set at **5% AND 16
+     * characters** -- both must be exceeded. The percentage keeps it proportionate on a 7,000
+     * character kanban board; the absolute floor stops a 5% rule from firing on a 170-character
+     * surface where 5% is eight characters and a pluralisation or a changed digit could cross it.
+     * 16 is five times more sensitive than the smallest defect observed (82) and larger than any
+     * single-token difference this fixture can produce. Both numbers are stated so a later reader
+     * can tighten them against new readings rather than re-derive them from nothing.
+     *
+     * AND IT IS ASYMMETRIC, WHICH IS THE DEFECT'S OWN SHAPE. The failure is content MISSING: a
+     * capture photographed before its ajax arrived. Content being ADDED is ordinary work on an
+     * operator screen. So a reading above the baseline is never a finding, which removes most of
+     * the false-positive surface for free -- and it is why `/support_ticket` growing from a
+     * contaminated 92 to a correct 174 passes rather than reddening.
+     */
+    private const SHRINK_FRACTION = 0.05;
+
+    private const SHRINK_ABSOLUTE = 16;
+
+    /**
      * @param  array  $sidecar  the decoded `<capture>.assert.json`
      * @param  string|null  $fileBeside  the PNG actually sitting beside it, when the caller knows
+     * @param  array<string, int>|null  $baseline  capture file name => the `contentInnerTextLen`
+     *                                             a SETTLED run of that same cell produced. Keyed
+     *                                             by the capture's own name, which already carries
+     *                                             surface AND combination -- measured as necessary
+     *                                             rather than assumed: the same surface reads 92
+     *                                             in `light-en` and 183 in `dark-ar`
+     *                                             (`/support_ticket`), and 474 against 358
+     *                                             (`/support-access`), so a baseline keyed on the
+     *                                             surface alone would refuse every Arabic cell.
      * @return string[]  findings, each prefixed with one of reasons()
      */
-    public static function of(array $sidecar, ?string $fileBeside = null): array
+    public static function of(array $sidecar, ?string $fileBeside = null, ?array $baseline = null): array
     {
         $claimed = is_array($sidecar['claimed'] ?? null) ? $sidecar['claimed'] : [];
         $observed = is_array($sidecar['observed'] ?? null) ? $sidecar['observed'] : [];
@@ -169,6 +215,84 @@ final class CaptureAssertionVerdict
                 (int) $observed['contentTextLen'],
                 ...($controls === null ? [] : [(int) $controls])
             );
+        }
+
+        /*
+         * THE RULE `empty-content` CANNOT REACH, AND THE READING THAT PROVED IT.
+         *
+         * `empty-content` compares `contentInnerTextLen` against ZERO, so it admits any capture
+         * with some text on it. Measured: `/customer` was photographed twice in three identical
+         * runs with its ajax grid EMPTY -- 16 controls instead of 37 -- and its sidecar read
+         * `contentInnerTextLen: 288` against the populated render's 576. Both are greater than
+         * zero. The landed route, the title, the theme, the direction and the landmark were all
+         * correct. **Every check this comparator made was satisfied by a photograph of an empty
+         * grid**, which is why re-capturing an evidence base under the gate as it stood would not
+         * have caught this class at all.
+         *
+         * Zero is the only threshold available without a per-surface expectation. A surface's own
+         * previous settled reading is that expectation, and it is the comparison with information
+         * in it.
+         *
+         * NO BASELINE ENTRY IS NOT A PASS AND NOT A FINDING -- IT IS AN ABSENCE, and the caller
+         * reports it. A first capture of a new surface has nothing to compare against, and
+         * inventing a finding for it would make every new surface red on the day it is added;
+         * treating it as a pass silently would let the coverage rot. `verify-capture-assertions.php`
+         * counts and prints the unbaselined cells, the same way it already refuses to let
+         * unasserted captures pass quietly.
+         *
+         * THIS RULE CANNOT TELL CAUSE FROM MAGNITUDE, AND THE PATTERN ACROSS A SURFACE'S FOUR
+         * CELLS IS WHAT DOES. A capture can be short because it was taken too early, or because
+         * the surface has since GAINED content -- and the second stopped being hypothetical within
+         * hours of this rule landing. Measured over the committed evidence base: 11 cells refused,
+         * and the shape sorts them. A RACE HITS A STRICT SUBSET of a surface's four cells, because
+         * it is timing: `order`, `product` and `stock_reports` were short in `dark-en` only, with
+         * their other three cells identical to the character; `category` and `menus` in `light-ar`
+         * only. A SOURCE CHANGE HITS ALL FOUR IN LOCALE-CONSISTENT PAIRS: `merchant_help` grew by
+         * exactly 101 in both English cells and exactly 86 in both Arabic ones, which timing
+         * cannot produce -- commit `7661d8ede` had wired four published troubleshooting articles
+         * onto that screen. Seven races, four legitimate. The triage rule is in
+         * `evidence/capture-baseline/README.md`; do not try to encode it here, because a rule that
+         * guessed cause would be wrong in exactly the cases that matter.
+         *
+         * THE BASELINE MUST COME FROM A SETTLED RUN, AND THE OBVIOUS SOURCE IS CONTAMINATED.
+         * Seeding it from the 244 sidecars committed on 2026-12-01 would bake the defect in:
+         * `/support_ticket light-en` reads 92 there against a settled 174, so that cell's
+         * expectation would be 47% too low and the gate permanently lenient on it. Because the
+         * rule is asymmetric that is a failure to CATCH rather than a false alarm -- the safe
+         * direction -- but it is still wrong, and it is why the baseline is generated by a
+         * documented command from a run taken after the settle fix.
+         */
+        if (is_array($baseline)) {
+            $name = (string) ($sidecar['capture'] ?? '');
+            $was = $baseline[$name] ?? null;
+
+            /*
+             * NO `$was > 0` GUARD, BECAUSE IT WAS PROVABLY INERT AND A DEAD GUARD IS WORSE THAN
+             * NONE. The first draft carried one; the mutant that removed it SURVIVED, and the
+             * arithmetic says why: with a baseline of zero or less, `$lost` is `$was - $now` and
+             * `$now` is never negative, so `$lost` cannot reach a positive threshold and the rule
+             * cannot fire. The property this rule needs -- that a zero baseline is not an
+             * expectation -- holds by construction rather than by a check, and
+             * `test_a_baseline_of_zero_is_not_treated_as_an_expectation` pins it so that a later
+             * change of direction cannot quietly take it away.
+             */
+            if (is_int($was)) {
+                $now = (int) $observed['contentInnerTextLen'];
+                $lost = $was - $now;
+
+                if ($lost >= self::SHRINK_ABSOLUTE && $lost >= (int) ceil($was * self::SHRINK_FRACTION)) {
+                    $findings[] = sprintf(
+                        'content-shrank: the landmark rendered %d characters where a settled run of '
+                        . 'this same cell produced %d -- %d fewer, %.1f%% short. Every other rule '
+                        . 'here passes on this capture, so it is the shape of a page photographed '
+                        . 'before its content arrived rather than a broken one',
+                        $now,
+                        $was,
+                        $lost,
+                        $was > 0 ? ($lost / $was) * 100 : 0
+                    );
+                }
+            }
         }
 
         if (trim((string) $observed['title']) === '') {

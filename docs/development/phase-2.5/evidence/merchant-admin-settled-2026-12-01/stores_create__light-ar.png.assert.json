@@ -1,0 +1,29 @@
+{
+  "capture": "stores_create__light-ar.png",
+  "capturedAt": "2026-12-01T10:12:08.084Z",
+  "claimed": {
+    "surface": "/stores/create",
+    "theme": "light",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/stores/create",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - تخزين",
+    "h1": "تخزين",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 56,
+    "contentInnerTextLen": 56,
+    "contentHead": "اسم المتجر الموضوع Stylique Greentic Techzonix إلى الخلف",
+    "dataSsTheme": null,
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-rtl.css",
+    "debugbarRoots": 0,
+    "contentSha256": "ceb49ce6b971c4067a44e3f84b6143a2"
+  }
+}

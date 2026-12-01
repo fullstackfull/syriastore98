@@ -220,17 +220,33 @@ class ModuleCartWriteGuard
          * 403 would be a visible regression for an ordinary mis-click -- the live UI defect
          * LotterySettingProductOwnershipGuard had to be corrected for.
          *
-         * MEASURED, and NOT what an earlier version of this comment claimed. FrequentlyProduct
-         * does answer 'Choose items to buy together.'. BoostSales answers an EMPTY HTTP 200,
-         * because the brace mis-nesting described on TARGETS above makes its own `:106` message
-         * dead code. Passing through is still the right call for both -- a 403 would be wrong for
-         * one and no better than an empty 200 for the other -- but the reason is one handler's
-         * message and one handler's silence, not two messages.
+         * MEASURED -- AND THE BOOSTSALES HALF OF THIS COMMENT WAS STILL WRONG, in a third
+         * version. It said BoostSales answers an EMPTY HTTP 200 here. That is the SIGNED-IN
+         * reading, and this path never sees it: an empty selection is reached by an ANONYMOUS
+         * caller, which enters the handler's `else` arm, whose first statement reads `->id` on
+         * null. Re-measured 2026-12-01 through this guard: `boost-sales` with nothing chosen and
+         * nobody signed in answers **HTTP 500**, not an empty 200. FrequentlyProduct does answer
+         * 'Choose items to buy together.'.
+         *
+         * Passing through is STILL the right call -- a 403 for a mis-click is the live UI defect
+         * `LotterySettingProductOwnershipGuard` was corrected for, and the 500 is a vendored
+         * handler's own fault on a path that carries no selection to validate. But the record now
+         * says which answer each leg gives, because this comment has been corrected twice and was
+         * wrong both times in the same direction: it described the branch somebody happened to be
+         * reading rather than the branch this code path reaches. Found by independent review.
          */
-        if (empty($chosen)) {
-            return $next($request);
-        }
-
+        /*
+         * THE STORE IS RESOLVED BEFORE THE EMPTY-SELECTION RETURN, and it was not. This block sat
+         * BELOW that `return $next($request)`, so an unknown slug with NOTHING chosen went
+         * straight to the vendored handler, which does `getStore($slug)->id` on null: an
+         * unauthenticated HTTP 500. The slug case that covered this only ever posted a non-empty
+         * selection, so the hole was in the path the earlier return took. Found by independent
+         * review of the P4-F003 twin.
+         *
+         * An unknown slug is not a mis-click, so refusing it is right on every path; what the
+         * empty-selection return protects is the handler's own validation message for a REAL
+         * store, and that is preserved below.
+         */
         $storeId = getRouteStoreId();
 
         if (empty($storeId)) {
@@ -238,6 +254,49 @@ class ModuleCartWriteGuard
             // guard, so today this writes a row with a NULL store_id -- invisible to every
             // store_id predicate in the application. Refused rather than left to the warning.
             return $this->deny('store');
+        }
+
+        /*
+         * P4-F003'S TWIN: A SIGNED-IN SHOPPER MAY ONLY CART IN THEIR OWN STORE.
+         *
+         * Everything else in this guard asks whether the caller-supplied PRODUCTS belong to the
+         * slug's store. That leaves the opposite arrangement open: a shopper of store B posting
+         * store A's slug with store A's OWN product passes every product and variant predicate,
+         * because the product really is store A's -- and the row lands in store A carrying store
+         * B's `customer_id`. Cross-tenant ATTRIBUTION, the same defect
+         * `CartController::product_cartlist` was fixed for, reached through a module door.
+         *
+         * THE RULE IS `ApiController::resolveStoreCustomer()`'s, deliberately not a new one: refuse
+         * when the customer's `store_id` is set and differs from the resolved store. One side is
+         * the PRINCIPAL and the other is the route's store, which is what makes it a tenant check
+         * -- a comparison between two caller-supplied values would not be.
+         *
+         * A NULL `store_id` IS TOLERATED, for that helper's own stated reason: the legacy-row count
+         * is a measurement still owed rather than a closed question, so narrowing it here would be
+         * a different decision taken quietly.
+         *
+         * GUESTS ARE UNTOUCHED -- `auth('customers')->user()` is null for the cookie path, which
+         * both handlers support and which this guard must not break.
+         *
+         * BOTH ROUTES, ALTHOUGH THE DEFECT IS LIVE ON ONE. The TARGETS docblock above records,
+         * measured, that BoostSales has NO REACHABLE CUSTOMER BRANCH -- its braces mis-nest, so a
+         * signed-in customer gets an empty HTTP 200 and no row -- so the twin is live on
+         * `frequently_product_cart` only. The guard runs ahead of both and refuses both, because
+         * the day that brace is corrected is the day the second door opens, and a guard that
+         * covered only the reachable one would make that a silent regression.
+         */
+        $customer = auth('customers')->user();
+
+        if (
+            $customer
+            && $customer->store_id !== null
+            && (int) $customer->store_id !== (int) $storeId
+        ) {
+            return $this->deny('customer-store');
+        }
+
+        if (empty($chosen)) {
+            return $next($request);
         }
 
         $products = $body[self::PRODUCT_KEY] ?? null;
@@ -290,8 +349,31 @@ class ModuleCartWriteGuard
             return $this->deny('products');
         }
 
+        /*
+         * `$body`, NOT `input()` -- THE F2a ASYMMETRY, WHICH WAS FIXED FOR TWO KEYS OUT OF FIVE.
+         *
+         * `enable_product` and `product_ids` were moved onto `$request->all()` because the
+         * handlers read them through `Request::__get`; `variant_id`, `attribute_id` and `qty` were
+         * left on `input()` and are read through `Request::__get` too. `all()` is
+         * `array_replace_recursive($this->input(), $this->allFiles())`, so a FILE is in `all()`
+         * and is NOT in `input()`: a multipart POST with a file part named `variant_id`,
+         * `attribute_id` or `qty` and no text field of that name handed this guard `null`, and the
+         * variant-ownership and quantity checks were **SKIPPED** -- not failed -- while the
+         * handler saw an `UploadedFile`.
+         *
+         * MEASURED BOTH WAYS BEFORE AND AFTER, because F2a's history is that the reasoned answer
+         * was wrong and the measurement won. Before: HTTP **200** with the checks skipped, and
+         * **no cart row written** -- so it was latent exactly as F2a was, and the row assertion is
+         * deliberately made FIRST in the tests so that the larger finding, had there been one,
+         * could not hide behind a status assertion. After: the `is_scalar` guards already present
+         * below turn a file into `deny('variant')` / `deny('qty')`.
+         *
+         * The sentence this file already carried -- "a control that is skipped is not a control,
+         * and the next change to either handler decides whether it becomes one" -- was true of
+         * three keys the change that wrote it left behind. Found by independent review.
+         */
         foreach (self::VARIANT_KEYS as $key) {
-            $variant = $request->input($key);
+            $variant = $body[$key] ?? null;
 
             // Absent, empty or the explicit "no variant" zero -- which is what both handlers test
             // for (`empty($request->variant_id) || $request->variant_id == 0`) before taking the
@@ -315,7 +397,7 @@ class ModuleCartWriteGuard
          * Absent is allowed: the guest branch hardcodes qty 1 and never reads the key, and the
          * shipped form does not always send it.
          */
-        $qty = $request->input('qty');
+        $qty = $body['qty'] ?? null;
 
         if ($qty !== null && $qty !== '') {
             $parsed = is_scalar($qty) ? filter_var((string) $qty, FILTER_VALIDATE_INT) : false;
@@ -354,13 +436,67 @@ class ModuleCartWriteGuard
         'products' => 'These products are not available in this store.',
         'variant' => 'This product option is not available in this store.',
         'qty' => 'Enter a whole quantity of one or more.',
+        /*
+         * REUSES THE PRODUCTS MESSAGE WORD FOR WORD, and that is a choice rather than laziness --
+         * but the claim is narrower than the first version of this comment made it. What the
+         * shared wording buys is that **a refusal does not say which limb refused**: a foreign
+         * product, a nonexistent one and a foreign principal are indistinguishable in the
+         * response, so the three product messages' existing property is kept one level up.
+         *
+         * IT DOES NOT MAKE THE SURFACE ORACLE-FREE, AND SAYING SO WAS AN OVERSTATEMENT. **A
+         * SUCCESS is the oracle.** The slug store's catalogue is public, so posting one of its own
+         * products and getting a success tells the caller the session belongs to that store --
+         * and no wording removes that without removing the control itself. Corrected by
+         * independent review; the wording still costs nothing and is still worth keeping.
+         *
+         * It is a separate key so the reason stays greppable in this table.
+         *
+         * AND IT MUST STILL HAVE AN ENTRY, THOUGH NO LONGER BECAUSE A MISSING ONE CRASHES.
+         *
+         * This paragraph used to read: a reason with no row here is an undefined key and
+         * `__(null)` — an HTTP 500 instead of a refusal. **That was true and is now false**, and
+         * it is corrected rather than deleted because this is the sentence a future author reads
+         * while ADDING a reason — the exact person whose mistake it had started to mis-describe.
+         * `deny()` now carries `?? 'Permission denied.'`, so a missing row degrades to a correct
+         * 403 with the WRONG WORDS: the request is refused, every status and row assertion stays
+         * green, and a mis-clicking shopper is told "Permission denied." for a missing quantity —
+         * the live UI defect this table cites `LotterySettingProductOwnershipGuard` for.
+         *
+         * So the detector moved rather than vanished: `ModuleCartWriteGuardTest::
+         * test_every_deny_reason_has_a_message_and_every_message_is_used()` is a source census
+         * over this table and every `deny()` literal, failing in both directions. It replaced four
+         * accidental 500-detectors with one deliberate check, and it covers the sixth reason
+         * somebody adds without anybody editing a test.
+         *
+         * The history is still worth keeping: the first version of the `customer-store` limb
+         * denied with a key that was not in this table and answered 500, and its own test caught
+         * it — which was the argument for asserting the refusal's STATUS and not merely the
+         * absence of a row. After the fallback, status is no longer sufficient, and the wording is
+         * asserted too.
+         */
+        'customer-store' => 'These products are not available in this store.',
     ];
 
     private function deny(string $reason): Response
     {
         return response()->json([
             'status' => 0,
-            'message' => __(self::MESSAGES[$reason]),
+            /*
+             * `?? 'Permission denied.'`, MATCHING THE SIBLING `LotterySettingProductOwnershipGuard`.
+             *
+             * Without it, a reason with no row in `MESSAGES` is an undefined key and `__(null)` --
+             * an HTTP 500 on a shopper path instead of a refusal. That is not hypothetical here:
+             * the first version of the `customer-store` limb denied with a key that was not in
+             * the table and answered exactly that 500, and its own test caught it. The fallback
+             * makes a future missing row degrade to a correct-status refusal with a generic
+             * message rather than a crash. One token, adopted on the reviewer's recommendation.
+             *
+             * It does NOT excuse a missing row: the table is still the place a reason's wording
+             * belongs, and a reason that falls through to this string says "Permission denied."
+             * to somebody whose basket was refused for an ordinary input mistake, which is the
+             * UI defect that sibling guard exists to remember.
+             */
+            'message' => __(self::MESSAGES[$reason] ?? 'Permission denied.'),
             'data' => [],
         ], 403);
     }

@@ -2,8 +2,14 @@
 #
 # NO NEW USER UPLOAD IS COMMITTED TO THE REPOSITORY.  P1-OWN-10 (#103), OWNER DECISION 11.
 #
-# THE OWNER'S WORDS: "Do not delete or rewrite historical user uploads in Git." So the 407 files
+# THE OWNER'S WORDS: "Do not delete or rewrite historical user uploads in Git." So the files
 # already tracked under `uploads/` stay exactly where they are, and this guard does NOT touch them.
+# NO COUNT IS STATED HERE ON PURPOSE. This comment said "407" from the day it was written, when the
+# real figure was already 413, and it is 443 now -- a duplicated figure nothing checks, which is the
+# failure shape CLAUDE.md names. The set itself is enumerated in
+# `tests/Support/Security/root-uploads-manifest.txt` and asserted by
+# `tests/Unit/Security/RootUploadsSetIsFrozenTest`, so the number lives in one place that fails when
+# it moves.
 # What it does is stop the set GROWING, which is the half of D11 that is not accepted risk: every
 # new file added there is a new disclosure, not a historical one.
 #

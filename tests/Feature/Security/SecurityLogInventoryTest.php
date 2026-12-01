@@ -47,40 +47,53 @@ class SecurityLogInventoryTest extends SecurityTestCase
     /**
      * Re-census `app/` for the log lines the document claims to enumerate.
      *
-     * Keyed on `file:line`, which is brittle in exactly the way this project has recorded twice
-     * before -- a census keyed on line numbers moves whenever a comment above it does. That is
-     * accepted HERE and nowhere else, because the thing being ratcheted is a DOCUMENT that must
-     * be regenerated anyway when the code moves: a line-number drift failing this test is the
-     * correct outcome, not a false positive. The message is carried alongside so a failure says
-     * which line moved rather than only that something did.
+     * KEYED ON `(file, message)` SINCE 2026-12-01, NOT ON `file:line`.
      *
-     * THIS RATCHET IS COUPLED TO A SECOND ONE IN THE SAME FILE, and the pair cascaded twice in
-     * one sitting (2026-11-17, P5-9). app/Http/Controllers/PaymentController.php carries BOTH the
-     * log lines this test keys on AND the four line numbers that
-     * `Tests\Feature\Commerce\PaymeraPostCommitClaimTest::test_the_cited_anchors_still_name_what_they_claim`
-     * asserts. So: comments added for P5-9 moved the log rows, the resync fixed them, the SAME
-     * comments had moved the Paymera anchors, correcting THAT comment added four more lines, and
-     * those four lines moved the log rows again. Two fixes, three breakages.
+     * The old key drifted whenever anything above a logged line was edited, and the cost is on the
+     * record: this ratchet and a SECOND one in the same file cascaded twice in one sitting
+     * (2026-11-17, P5-9). `app/Http/Controllers/PaymentController.php` carried both the log rows
+     * and four line numbers asserted by
+     * `Tests\Feature\Commerce\PaymeraPostCommitClaimTest::test_the_cited_anchors_still_name_what_they_claim`.
+     * Comments added for P5-9 moved the log rows; the resync fixed them; the SAME comments had
+     * moved the Paymera anchors; correcting THAT comment added four more lines; those four lines
+     * moved the log rows again. Two fixes, three breakages, no finding.
      *
-     * SO WHEN YOU TOUCH PaymentController.php, EXPECT BOTH. Run the resync below AND
-     * PaymeraPostCommitClaimTest, and run them in that order only after the code edit is final --
-     * the Paymera fix changes PaymentController and therefore re-dirties this inventory, while the
-     * resync writes only docs/ and cannot re-dirty the anchors. One direction cascades; the other
-     * does not.
+     * `(file, message)` is what the resync tool ALREADY used to identify a row in order to
+     * re-point it -- so the message was always the stable half and the line number was the lossy
+     * copy of it that had to be chased. The decisive case for converting was elsewhere: a
+     * `\Log::warning` moved from `AccountProfileController.php:2014` to `:2096`, same file, same
+     * message, same call, and its ratchet reported it as an UNDOCUMENTED line. The entry had not
+     * rotted; the KEY had.
      *
-     * REGENERATING IT IS MECHANICAL, and it was not when this test was written:
+     * AND THE MESSAGE IS NOW PART OF WHAT IS COMPARED, which it was not. The two assertions below
+     * diff KEYS, so under `file:line` a message could be rewritten in the code or in the document
+     * and neither direction noticed -- the key was the same either way. The document's second
+     * column is load-bearing now.
+     *
+     * A FILE HOLDING SEVERAL IDENTICAL MESSAGES disambiguates them by order, `(n of m)`, exactly
+     * as the resync tool's group rule always did: an edit that shifts lines does not reorder them.
+     * Measured: 13 such groups out of 341 keys, covering 17 of the 358 rows.
+     *
+     * WHAT THIS KEY DOES NOT CATCH, stated rather than left to be discovered: a log call moving
+     * between methods WITHIN one file. The enclosing method would catch that, and it was rejected
+     * on one ground -- resolving 358 call sites to their methods needs PHP's tokeniser, while the
+     * repair tool is Python, so a method key means a SECOND scanner in a second language that has
+     * to agree with the first. On the day of this conversion the one scanner there is was found to
+     * have been ending methods inside string literals since it was written, truncating 85 method
+     * bodies across 42 files. One correct scanner beats a sharper key with two.
+     *
+     * The repair path is unchanged in shape and almost never needed now:
      * `python3 docs/development/phase-1/tools/resync-observability-inventory.py --write`
-     * re-points the rows by (file, message) -- the parts that do not move -- and refuses to write
-     * when a log line was ADDED or DELETED rather than moved, because that is a real inventory
-     * change and a human has to say where the new line goes. P1-ORD-15 is what established the
-     * cost: replacing 24 city-resolution blocks shifted 14 rows and CI caught it.
+     * regenerates the key cells and refuses to write when a log line was ADDED or DELETED rather
+     * than moved, because that is a real inventory change and a human has to say where the new
+     * line goes.
      *
-     * @return array<string, string>  "path:line" => message
+     * @return array<string, int>  "path :: message" (with `(n of m)` where needed) => source line
      */
     private function censusFromSource(): array
     {
         $root = base_path();
-        $found = [];
+        $groups = [];
 
         $pattern = '/(?:\\\\?Log::|logger\(\)->)(' . implode('|', self::LEVELS) . ')'
             . '\s*\(\s*(?:__\()?\s*[\'"]([^\'"]{10,200})/';
@@ -120,14 +133,44 @@ class SecurityLogInventoryTest extends SecurityTestCase
                 }
 
                 if (preg_match($pattern, $subject, $m)) {
-                    $found[$relative . ':' . ($i + 1)] = trim(str_replace('\\', '', $m[2]));
+                    $groups[$relative . "\n" . trim(str_replace('\\', '', $m[2]))][] = $i + 1;
                 }
             }
         }
 
-        ksort($found);
+        return $this->keyed($groups);
+    }
 
-        return $found;
+    /**
+     * Turn `(file, message) => [positions]` groups into the inventory's keys.
+     *
+     * ONE IMPLEMENTATION FOR BOTH SIDES. The source groups by line number and the document by row
+     * order, but the ordinal rule has to be identical or the two censuses disagree about which row
+     * is `(2 of 4)` and the ratchet fails on a difference that is not there. The resync tool
+     * applies the same rule in Python; that is the one duplication left here and it is why the
+     * tool's docstring states the rule rather than pointing at this method.
+     *
+     * @param  array<string, list<int>>  $groups
+     * @return array<string, int>
+     */
+    private function keyed(array $groups): array
+    {
+        $keyed = [];
+
+        foreach ($groups as $pair => $positions) {
+            [$relative, $message] = explode("\n", $pair, 2);
+            sort($positions);
+            $total = count($positions);
+
+            foreach ($positions as $ordinal => $position) {
+                $suffix = $total === 1 ? '' : sprintf(' (%d of %d)', $ordinal + 1, $total);
+                $keyed[$relative . $suffix . ' :: ' . $message] = $position;
+            }
+        }
+
+        ksort($keyed);
+
+        return $keyed;
     }
 
     /** What the document's tables claim, keyed the same way. */
@@ -187,17 +230,74 @@ class SecurityLogInventoryTest extends SecurityTestCase
             throw new RuntimeException(self::DOC . ' is missing; the inventory it holds is the deliverable of P1-PLT-05.');
         }
 
-        $listed = [];
+        $groups = [];
 
-        foreach (file($path) as $line) {
-            if (preg_match('/^\|\s*`(app\/[^`]+:\d+)`\s*\|\s*(.*?)\s*\|\s*$/', $line, $m)) {
-                $listed[$m[1]] = trim($m[2]);
+        /*
+         * THE ORDINAL IS RE-DERIVED FROM ROW ORDER, NOT READ OUT OF THE CELL. The `(n of m)` the
+         * document carries is a convenience for a reader; taking it as authoritative would let a
+         * hand-edited `(3 of 4)` in a group of two satisfy this census. Row order is the thing the
+         * tool writes and the thing it can be checked against, so it is what is used -- and
+         * `test_the_declared_ordinals_match_the_row_order` asserts the printed cells agree with it,
+         * which is the half that would otherwise go unread.
+         */
+        foreach (file($path) as $number => $line) {
+            if (preg_match('/^\|\s*`(app\/[^`]+?)`(?:\s*\(\d+ of \d+\))?\s*\|\s*(.*?)\s*\|\s*$/', $line, $m)) {
+                $groups[$m[1] . "\n" . trim($m[2])][] = $number + 1;
             }
         }
 
-        ksort($listed);
+        return $this->keyed($groups);
+    }
 
-        return $listed;
+    /**
+     * The printed `(n of m)` cells must agree with the row order the census derives.
+     *
+     * Without this the ordinals are decoration: `censusFromDocument()` deliberately ignores them,
+     * so a wrong one would mislead every human reader while every assertion stayed green. The
+     * repair tool writes them, so disagreement means the table was hand-edited.
+     */
+    public function test_the_declared_ordinals_match_the_row_order(): void
+    {
+        $seen = [];
+        $wrong = [];
+        $rows = [];
+
+        foreach (file(base_path(self::DOC)) as $number => $line) {
+            if (preg_match('/^\|\s*`(app\/[^`]+?)`(\s*\((\d+) of (\d+)\))?\s*\|\s*(.*?)\s*\|\s*$/', $line, $m)) {
+                $rows[] = [$number + 1, $m[1], trim($m[5]), $m[2] === '' ? null : [(int) $m[3], (int) $m[4]]];
+            }
+        }
+
+        $this->assertGreaterThan(300, count($rows), 'premise: the table was parsed at all');
+
+        $totals = [];
+
+        foreach ($rows as [, $relative, $message]) {
+            $totals[$relative . "\n" . $message] = ($totals[$relative . "\n" . $message] ?? 0) + 1;
+        }
+
+        foreach ($rows as [$at, $relative, $message, $declared]) {
+            $pair = $relative . "\n" . $message;
+            $ordinal = ($seen[$pair] = ($seen[$pair] ?? 0) + 1);
+            $expected = $totals[$pair] === 1 ? null : [$ordinal, $totals[$pair]];
+
+            if ($declared !== $expected) {
+                $wrong[] = sprintf(
+                    '%s:%d  %s  declares %s, row order says %s',
+                    self::DOC,
+                    $at,
+                    $relative,
+                    $declared === null ? '(none)' : sprintf('(%d of %d)', $declared[0], $declared[1]),
+                    $expected === null ? '(none)' : sprintf('(%d of %d)', $expected[0], $expected[1])
+                );
+            }
+        }
+
+        $this->assertSame([], $wrong,
+            "The `(n of m)` cells disagree with the order of the rows under them:\n  "
+            . implode("\n  ", $wrong)
+            . "\n\nRegenerate them:\n"
+            . '    python3 docs/development/phase-1/tools/resync-observability-inventory.py --write');
     }
 
     /**
