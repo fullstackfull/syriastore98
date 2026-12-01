@@ -121,6 +121,43 @@ const TIER_A = [
   ['/plan-coupon/1', 'resources/views/plan-coupon/show.blade.php'],
   ['/super-admin/lynomia-integration', 'packages/workdo/LynomiaChat (first-party)'],
   /*
+   * `ADM-002` / `CTRL-001`/`002`/`003` / `SUPPORT-004`(b) -- FIVE MORE SURFACES THAT MEET THIS
+   * LIST'S OWN DERIVATION RULE AND WERE NOT ON IT. THE SECOND TIME THIS HAS HAPPENED, which is
+   * the part worth acting on rather than just fixing.
+   *
+   * NAV-004's note directly above records four such screens. These five arrived the same way,
+   * from three more workstreams, and every one is a `PlatformOperatorOnly` page-rendering GET:
+   *
+   *   /platform/stores        `ADM-002`'s Store 360 roster      (StoreThreeSixtyController::index)
+   *   /platform/stores/1      `ADM-002`'s Store 360 detail      (::show; `1` is the fixture store)
+   *   /platform/feature-control  `CTRL-001`/`002`
+   *   /platform/maintenance      `CTRL-003`
+   *   /platform/support-access   `SUPPORT-004`(b)/`SUPPORT-005`'s operator queue
+   *
+   * `ADM-002`'s requirement row names the consequence exactly: its gap (a) is *"the two screens
+   * have had no four-combination (AR/EN x light/dark) visual capture and the contrast harness was
+   * not run"*, and THIS IS WHY -- the screens were built, gated, tested and navigable, and the
+   * instrument that would have measured them did not know they existed.
+   *
+   * AND THE FAILURE MODE WAS SILENT, WHICH IS THE REAL FINDING. `--surfaces /platform/stores`
+   * against the old list filtered to the EMPTY SET and the run printed
+   * `surfaces requested 0 / measured 0 of 0 / contrast findings 0` and then **PASS**. Measured, on
+   * this fixture, before these lines existed. A harness that passes while measuring nothing is the
+   * first failure mode CLAUDE.md names, so `--surfaces` now REFUSES a name this list does not
+   * carry instead of silently measuring nothing -- see the guard below `SURFACES`.
+   *
+   * `/platform/stores/1` IS PARAMETERISED AND THAT IS DELIBERATE HERE, unlike in
+   * `OperatorPlatformNavigationTest`, which excludes parameterised uris because they have no
+   * standalone address to put in a sidebar. A contrast harness has the opposite need: the detail
+   * screen is where the data actually renders, and the roster alone would measure a table of
+   * links. `1` is the fixture's only store (`seed-p2dev.php`: store=1).
+   */
+  ['/platform/stores', 'resources/views/superadmin/store_360_index.blade.php'],
+  ['/platform/stores/1', 'resources/views/superadmin/store_360.blade.php'],
+  ['/platform/feature-control', 'resources/views/platform/feature_control.blade.php'],
+  ['/platform/maintenance', 'resources/views/platform/maintenance.blade.php'],
+  ['/platform/support-access', 'resources/views/superadmin/support_access_queue.blade.php'],
+  /*
    * NAV-004. FOUR SURFACES THAT MET THIS LIST'S OWN DERIVATION RULE AND WERE NOT ON IT.
    *
    * Every one is a parameterless GET carrying `App\Http\Middleware\PlatformOperatorOnly` that
@@ -206,6 +243,36 @@ const surfaceFilter = arg('surfaces', null);
 const SURFACES = surfaceFilter
   ? ALL.filter(s => surfaceFilter.split(',').map(x => x.trim()).includes(s.uri))
   : ALL;
+
+/*
+ * AN UNKNOWN `--surfaces` NAME IS A HARD FAILURE, NOT AN EMPTY RUN.
+ *
+ * MEASURED 2026-12-01, and it is the reason the five surfaces above were found:
+ * `--surfaces /platform/stores` against a list that did not carry it filtered to the EMPTY SET,
+ * and this harness printed `surfaces requested 0`, `measured 0 of 0`, `contrast findings 0` and
+ * then **PASS**, exit 0. Every assertion downstream is trivially satisfied by an empty set --
+ * CLAUDE.md's first named failure mode, and the same shape as `mutate.py`'s "the filter matched NO
+ * TEST, so this run proves nothing" guard, which exists because six mutations in a row once
+ * reported SURVIVED against code that had not been mutated.
+ *
+ * A caller naming a surface this list does not carry has either mistyped it or is asking for a
+ * screen nobody has added, and in both cases the honest answer is to say so and stop. The names
+ * are printed, because the useful question when this fires is "which spelling does the list use".
+ */
+if (surfaceFilter) {
+  const known = new Set(ALL.map(s => s.uri));
+  const unknown = surfaceFilter.split(',').map(x => x.trim()).filter(Boolean).filter(u => !known.has(u));
+
+  if (unknown.length) {
+    console.error('\n!! --surfaces names ' + unknown.length + ' surface(s) this harness does not carry:');
+    unknown.forEach(u => console.error('     ' + u));
+    console.error('\n   A filter that matches nothing makes every assertion below vacuous and this');
+    console.error('   run would print PASS having measured nothing. Add the surface to TIER_A/B/C');
+    console.error('   if it meets the list\'s derivation rule, or correct the spelling. Known:');
+    ALL.forEach(s => console.error('     ' + s.uri));
+    process.exit(2);
+  }
+}
 
 const COMBOS = arg('combos', 'light-en,dark-en,light-ar,dark-ar')
   .split(',').map(s => s.trim()).filter(Boolean)

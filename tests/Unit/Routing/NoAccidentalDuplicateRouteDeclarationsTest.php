@@ -40,10 +40,13 @@ use Tests\TestCase;
  *
  * THE ONE WITH A LIVE CONSEQUENCE, and I did not fix it on purpose:
  *
- *     routes/web.php:857  Route::post('/plan-pay-with-esewa', [...::class, 'failure'])
- *                             ->name('plan.esewa.payment.failure');
- *     routes/web.php:858  Route::any ('/plan-pay-with-esewa', [...::class, 'success'])
- *                             ->name('plan.esewa.payment.success');
+ *     Route::post('/plan-pay-with-esewa', [ESewaPaymentController::class, 'failure'])
+ *         ->name('plan.esewa.payment.failure');
+ *     Route::any ('/plan-pay-with-esewa', [ESewaPaymentController::class, 'success'])
+ *         ->name('plan.esewa.payment.success');
+ *
+ * (Cited by ROUTE NAME and not by line: this pair was written here as `routes/web.php:857` and
+ * `:858` and is really at `:796`/`:797`. See the note above `CITED_ANCHORS`.)
  *
  * `Route::any` includes POST, so the second takes the `POST /plan-pay-with-esewa` slot. MEASURED:
  * that POST dispatches `ESewaPaymentController@success`, and `route('plan.esewa.payment.failure')`
@@ -71,27 +74,41 @@ class NoAccidentalDuplicateRouteDeclarationsTest extends TestCase
      * @var array<string, string>
      */
     private const KNOWN_DUPLICATE_LITERALS = [
-        'GET getAvailableLanguages' => 'routes/api.php:267 and :335, both inside '
-            . "Route::prefix('admin') -> api/admin/getAvailableLanguages twice. EXACT "
-            . 're-declaration: same action, same middleware [custom.auth, AdminApiLog]. No '
-            . 'middleware lost.',
-        'GET pricing' => 'FALSE POSITIVE of a prefix-blind census. routes/web.php:433 is inside '
-            . "->prefix('platform')->name('platform.') so it is platform/pricing (platform."
-            . 'pricing); :460 is pricing (apps.pricing). Different URIs, both live.',
-        'POST abandon-wish-emailsend' => 'routes/web.php:1498 and :1516, no group boundary '
-            . 'between them. EXACT re-declaration: same action, same name wish.emailsend, same '
-            . 'middleware. No middleware lost.',
-        'POST adminlogin' => 'FALSE POSITIVE of a prefix-blind census. routes/api.php:83 is at '
-            . "top level (api/adminlogin); :183 is inside Route::prefix('admin') "
-            . '(api/admin/adminlogin). Different URIs, both live, both [AdminApiLog, '
-            . 'throttle:auth].',
-        'POST products/attribute_combination' => 'routes/web.php:1077 and :1094, no group '
-            . 'boundary between them. EXACT re-declaration: same action, same name, same '
-            . 'middleware. No middleware lost.',
-        'POST updateStoreLanguage' => 'routes/api.php:266 and :332, both inside '
-            . "Route::prefix('admin') -> api/admin/updateStoreLanguage twice. EXACT "
-            . 're-declaration: same action, same middleware [custom.auth, AdminApiLog]. No '
-            . 'middleware lost.',
+        'GET getAvailableLanguages' => 'Both declarations name '
+            . 'DashboardController::getAvailableLanguages and both sit inside '
+            . "Route::prefix('admin'), so the effective uri is api/admin/getAvailableLanguages "
+            . 'twice. EXACT re-declaration: same action, same middleware [custom.auth, '
+            . 'AdminApiLog]. No middleware lost. Route name: none -- neither declaration names '
+            . 'one, which is why this entry cites the controller method instead.',
+        'GET pricing' => 'FALSE POSITIVE of a prefix-blind census, and the two are told apart by '
+            . 'their NAMES rather than by where they sit: PlatformSiteController::pricing is '
+            . "inside ->prefix('platform')->name('platform.') so its uri is platform/pricing and "
+            . 'its name is platform.pricing; HomeController::Pricing is the storefront-facing one '
+            . 'at pricing, named apps.pricing. Different URIs, both live, and both names resolve.',
+        'POST abandon-wish-emailsend' => 'Both declarations name '
+            . 'WishlistController::abandon_wish_emailsend and both name the route wish.emailsend, '
+            . 'with no group boundary between them. EXACT re-declaration: same action, same name, '
+            . 'same middleware. No middleware lost.',
+        'POST adminlogin' => 'FALSE POSITIVE of a prefix-blind census. Both name '
+            . 'DashboardController::login; one is declared at the top level of routes/api.php '
+            . "(api/adminlogin) and one inside Route::prefix('admin') (api/admin/adminlogin) -- "
+            . 'the admin app\'s own base URL. Different URIs, both live, both [AdminApiLog, '
+            . 'throttle:auth]. Neither names a route, so the controller method is the anchor.',
+        'POST products/attribute_combination' => 'Both declarations name '
+            . 'ProductController::attribute_combination and both name the route '
+            . 'products.attribute_combination, with no group boundary between them. EXACT '
+            . 're-declaration: same action, same name, same middleware. No middleware lost. '
+            . 'MEASURED when the citations were re-anchored: four Route:: lines in this file '
+            . 'mention attribute_combination and only TWO are this duplicate -- the other two are '
+            . 'products/attribute_combination/edit (PUT) and '
+            . 'products/attribute_combination_data/edit (ANY), different URIs that merely share '
+            . 'the word. So the "two" in this entry is right; it was only the line numbers that '
+            . 'were wrong.',
+        'POST updateStoreLanguage' => 'Both declarations name '
+            . 'DashboardController::updateStoreLanguage and both sit inside '
+            . "Route::prefix('admin'), so the effective uri is api/admin/updateStoreLanguage "
+            . 'twice. EXACT re-declaration: same action, same middleware [custom.auth, '
+            . 'AdminApiLog]. No middleware lost.',
         /*
          * `RESOURCE stores` WAS HERE AND IS NOT ANY MORE, AND THE NOTE GOES WITH IT RATHER THAN
          * THE ROW BEING DELETED SILENTLY -- CLAUDE.md §6b's rule for these inventories.
@@ -119,6 +136,165 @@ class NoAccidentalDuplicateRouteDeclarationsTest extends TestCase
          * about where to look.
          */
     ];
+
+    /**
+     * WHAT EACH ENTRY ABOVE CITES, AS SOMETHING THAT CANNOT GO STALE — AND IT IS CHECKED.
+     * =============================================================================================
+     *
+     * EVERY `file:line` CITATION IN THIS FILE WAS MEASURED ON 2026-12-01 AND **TWELVE OF THIRTEEN
+     * WERE WRONG.** Not slightly: the eSewa pair was written `routes/web.php:857`/`:858` and is
+     * really at `:796`/`:797`; `abandon-wish-emailsend` was `:1498`/`:1516` against a real
+     * `:1839`/`:1857`, off by 341; `getAvailableLanguages` and `updateStoreLanguage` were ~45 and
+     * ~45 adrift in `routes/api.php`; `pricing` was `:433`/`:460` against `:391`/`:418`. The ONE
+     * that held — `routes/api.php:83` for `adminlogin` — held by coincidence, since its partner
+     * `:183` was really `:207`.
+     *
+     * `RESOURCE stores`'s own removal note, two screens up, records the same thing for the pair it
+     * quotes. So this is not one decayed citation; it is the whole convention decaying, exactly as
+     * CLAUDE.md predicts: *AN ABSOLUTE LINE CITATION GOES STALE ON ANY INSERTION ABOVE IT — only
+     * the ones a TEST covers will say so.* None of these was covered by anything. The entries' own
+     * CLAIMS were all still true — same action, same name, same middleware — which is what makes a
+     * stale citation worse than a wrong one: it sends a reader to the wrong place to verify a
+     * statement that is correct, and they conclude the statement is wrong.
+     *
+     * SO THE PROSE NOW CITES A METHOD OR A ROUTE NAME, which is CLAUDE.md's convention
+     * (*`ApiController::place_order()` cannot drift and a grep finds it*), AND THIS ARRAY MAKES THE
+     * CITATIONS SELF-CHECKING. Each entry lists the anchors its prose names; the two cases below
+     * assert that every anchor RESOLVES against the real application, and that every anchor is
+     * really mentioned in the prose it belongs to. A citation that stops resolving reddens here
+     * instead of quietly misleading somebody, and prose that drops its anchor reddens too.
+     *
+     * NOT A STRING SEARCH OVER THE PROSE, deliberately. Extracting anchors by pattern from a
+     * paragraph would pick up `custom.auth` and `throttle:auth` — middleware names that look
+     * exactly like route names — and a census keyed on spelling is the failure CLAUDE.md records
+     * seven times. The anchors are declared, so there is nothing to guess.
+     *
+     * @var array<string, array{methods: list<string>, routes: list<string>}>
+     */
+    private const CITED_ANCHORS = [
+        'GET getAvailableLanguages' => [
+            'methods' => ['App\\Http\\Controllers\\Api\\DashboardController::getAvailableLanguages'],
+            'routes' => [],
+        ],
+        'GET pricing' => [
+            'methods' => [
+                'App\\Http\\Controllers\\PlatformSiteController::pricing',
+                'App\\Http\\Controllers\\HomeController::Pricing',
+            ],
+            'routes' => ['platform.pricing', 'apps.pricing'],
+        ],
+        'POST abandon-wish-emailsend' => [
+            'methods' => ['App\\Http\\Controllers\\WishlistController::abandon_wish_emailsend'],
+            'routes' => ['wish.emailsend'],
+        ],
+        'POST adminlogin' => [
+            'methods' => ['App\\Http\\Controllers\\Api\\DashboardController::login'],
+            'routes' => [],
+        ],
+        'POST products/attribute_combination' => [
+            'methods' => ['App\\Http\\Controllers\\ProductController::attribute_combination'],
+            'routes' => ['products.attribute_combination'],
+        ],
+        'POST updateStoreLanguage' => [
+            'methods' => ['App\\Http\\Controllers\\Api\\DashboardController::updateStoreLanguage'],
+            'routes' => [],
+        ],
+    ];
+
+    /**
+     * THE ANCHORS RESOLVE. A cited controller method exists; a cited route name is registered.
+     *
+     * This is the half a line number could never have. `CitedMethodsExistTest` exists in this
+     * project because phantom citations are common: it once caught a lane citing a method
+     * `markRestoredLines` on the class `RestoresCancelledOrderStock`, which has never had one --
+     * the real method is `markCancelledLinesRestored()`.
+     *
+     * THAT SENTENCE IS WRITTEN WITH THE CLASS AND THE METHOD NAMED SEPARATELY, ON PURPOSE, AND
+     * ITS FIRST DRAFT BROKE THE VERY CENSUS IT IS ABOUT. Written in the ordinary
+     * `Class::method()` shape it IS a citation to `CitedMethodsExistTest`'s reader, so that test
+     * went red on this file -- reporting a phantom citation that was a sentence about phantom
+     * citations. CLAUDE.md records this exact shape: *a census that reads comments can be
+     * satisfied -- or broken -- by prose ABOUT the thing it measures*, eight times in three
+     * syntaxes. The fix is the one that test's own failure message prescribes: *"keep the sentence
+     * and take it out of the citation shape -- name the class and the method separately and say it
+     * does not exist."*
+     */
+    #[Test]
+    public function test_every_cited_anchor_resolves(): void
+    {
+        $broken = [];
+
+        foreach (self::CITED_ANCHORS as $entry => $anchors) {
+            foreach ($anchors['methods'] as $cited) {
+                [$class, $method] = explode('::', $cited);
+
+                if (! class_exists($class)) {
+                    $broken[] = $entry . ': class ' . $class . ' does not exist';
+                    continue;
+                }
+
+                if (! method_exists($class, $method)) {
+                    $broken[] = $entry . ': ' . $cited . ' does not exist';
+                }
+            }
+
+            foreach ($anchors['routes'] as $name) {
+                if (! Route::has($name)) {
+                    $broken[] = $entry . ': route name `' . $name . '` is not registered';
+                }
+            }
+        }
+
+        $this->assertSame([], $broken,
+            "An entry in KNOWN_DUPLICATE_LITERALS cites something that does not exist. Twelve of "
+            . "this file's thirteen `file:line` citations were stale before they were replaced by "
+            . "these anchors; the point of the anchors is that THIS fails instead of a reader "
+            . "being sent to the wrong place:
+  " . implode("
+  ", $broken));
+    }
+
+    /**
+     * AND THE ANCHORS ARE ACTUALLY THE ONES THE PROSE USES, so the two halves cannot drift apart.
+     *
+     * Without this, somebody rewriting an entry's sentence could drop the method name and the case
+     * above would keep passing against a declaration nothing refers to -- a ratchet guarding a
+     * citation that is no longer made. The bare `Class::method` tail is compared, not the fully
+     * qualified name, because the prose names the controller the way a reader says it.
+     */
+    #[Test]
+    public function test_every_cited_anchor_is_named_in_its_own_entry(): void
+    {
+        $missing = [];
+
+        foreach (self::CITED_ANCHORS as $entry => $anchors) {
+            $this->assertArrayHasKey($entry, self::KNOWN_DUPLICATE_LITERALS,
+                'CITED_ANCHORS names `' . $entry . '`, which is not a declared duplicate.');
+
+            $prose = self::KNOWN_DUPLICATE_LITERALS[$entry];
+
+            foreach ($anchors['methods'] as $cited) {
+                $short = implode('::', array_slice(explode('\\', $cited), -1));
+
+                if (! str_contains($prose, $short)) {
+                    $missing[] = $entry . ': prose does not name ' . $short;
+                }
+            }
+
+            foreach ($anchors['routes'] as $name) {
+                if (! str_contains($prose, $name)) {
+                    $missing[] = $entry . ': prose does not name route `' . $name . '`';
+                }
+            }
+        }
+
+        $this->assertSame([], $missing,
+            "An anchor is declared but the entry's own sentence no longer names it, so the "
+            . "resolution check above is guarding a citation nobody makes:
+  "
+            . implode("
+  ", $missing));
+    }
 
     /**
      * The cross-method duplicates the BUILT table can see, as `"<METHOD> <uri>"`.

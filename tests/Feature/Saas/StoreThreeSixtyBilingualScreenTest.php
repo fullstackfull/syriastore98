@@ -151,29 +151,47 @@ final class StoreThreeSixtyBilingualScreenTest extends SecurityTestCase
      * once filed as evidence here. A dark capture of a page that is not in dark mode measures the
      * light one.
      *
-     * IT IS NOT THE CONTRAST RUN AND DOES NOT DISCHARGE GAP (a). CLAUDE.md is explicit that the
-     * instrument is the compositing text-node walk
-     * (`tests/Support/bin/measure-superadmin-premium-live.cjs`, `APP_DEBUG` off, `.phpdebugbar`
-     * excluded by ancestor) and that *a quick colour probe is NOT the instrument* — one reported
-     * FAIL twice where the real harness read clean. That harness needs Playwright, a Chromium build
-     * and a dev server on `database/p2dev.sqlite`; none of the three existed in the container where
-     * this case was written, so the run was not taken and is not claimed.
+     * THE CONTRAST RUN HAS NOW BEEN TAKEN, SO THIS CASE IS THE PREMISE AND NOT THE EVIDENCE.
+     * Measured 2026-12-01 with `tests/Support/bin/measure-superadmin-premium-live.cjs`, the
+     * compositing text-node walk CLAUDE.md names as the instrument, against a server started by
+     * `docs/development/phase-2.5/tools/serve-dev.sh` with **`APP_DEBUG=false`** (the banner prints
+     * the setting the run used) and `.phpdebugbar` excluded by ancestor:
      *
-     * ONE GROUNDED LEAD FOR WHOEVER DOES RUN IT, MEASURED RATHER THAN GUESSED AND DELIBERATELY NOT
-     * ACTED ON. Both of these views draw their data in `<table class="table">` — the vendored
-     * Bootstrap class — while every other `platform/*` operator screen
-     * (`platform/approvals`, `platform/maintenance`, `platform/feature_control`,
-     * `platform/content/index`) uses `.ss-table`. Counted over the comment-stripped design system:
-     * `.ss-table` has **29 rule blocks, 7 of which set a colour**, and the host `.table` has
-     * **ZERO** — so these two tables take no design-system styling at all and depend entirely on
-     * the vendored dark sheet. That is the same shape as the `btn btn-primary` finding on the
-     * merchant consent screen, where the design system carried dark overrides for five host button
-     * classes and none for `.btn-primary` and the real harness then read 2.58:1 against a 4.5 floor
-     * in both dark combinations.
+     *     --surfaces /platform/stores,/platform/stores/1
+     *     surfaces requested 2 - measured 8 of 8 - premise failures 0 - unreachable 0
+     *     contrast findings 0 in 0 groups                                        PASS
      *
-     * IT IS A LEAD AND NOT A FINDING, and swapping the class on a guess is the error this comment
-     * exists to prevent: the vendored dark sheet may style `.table` perfectly well, and only the
-     * compositing walk can say. Named here so the harness run has something specific to look at.
+     * Four combinations, both screens: light-en rgb(249,250,251) ltr, dark-en rgb(34,36,44) ltr,
+     * light-ar rtl, dark-ar rtl. Evidence and the full recipe are in
+     * `docs/development/phase-6/evidence/adm-002-store-360-contrast-2026-12-01/README.md`.
+     *
+     * -------------------------------------------------------------------------------------------
+     *  AND MY OWN `.table` LEAD IS REFUTED BY THAT RUN. I NAMED IT; THE MEASUREMENT SAYS NO.
+     * -------------------------------------------------------------------------------------------
+     *
+     * This docblock used to carry a lead: both of these views draw their data in
+     * `<table class="table">` -- the vendored Bootstrap class -- while `platform/approvals`,
+     * `platform/maintenance`, `platform/feature_control` and `platform/content/index` all use
+     * `.ss-table`; and over the comment-stripped design system `.ss-table` has **29 rule blocks,
+     * 7 of which set a colour** while the host `.table` has **ZERO**. Those counts are still
+     * correct. The inference from them was wrong: **`text-fail=0` on both screens in BOTH dark
+     * combinations**, so the vendored dark sheet styles `.table` to AA here and the design
+     * system's silence about it costs nothing on these two screens.
+     *
+     * SO THE CLASS IS NOT SWAPPED, and that is the lead's own instruction being obeyed rather than
+     * overridden: *"swapping the class on a guess is the error this comment exists to prevent --
+     * the vendored dark sheet may style `.table` perfectly well, and only the compositing walk can
+     * say."* It said. CLAUDE.md's warning that *a quick colour probe is NOT the instrument* --
+     * one reported FAIL twice where the real harness read clean -- generalises to a probe made of
+     * rule counts: counting how much CSS a class receives measures attention, not contrast.
+     *
+     * WHAT THIS CASE STILL DOES, and why it is not now redundant: it is the PREMISE every such run
+     * depends on. The admin theme is the `cust_darklayout` SETTING, not `prefers-color-scheme`, so
+     * emulating a colour scheme changes nothing and produces two identical "light" captures --
+     * byte-identical light/dark pairs were once filed as evidence here. A dark run against a page
+     * that is not in dark mode measures the light one and reports clean. This case fails in both
+     * directions (mutated: the layout never emitting the attribute, and emitting it
+     * unconditionally) and costs no browser, so it keeps the premise true between harness runs.
      */
     #[Test]
     public function test_the_dark_layer_is_present_on_both_screens_in_both_languages(): void
