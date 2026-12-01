@@ -1907,7 +1907,59 @@ entry either way is a visible, tested change rather than a quiet one.
 
 ## Q. Decisions raised by the 2026-12-01 parallel batch
 
-### J50 — `P06-04` / `P06-05` / `P06-07`: Phase 06's scope, which cannot be inferred without inventing it
+### J50 — `P06-07`: may merchants configure payment gateways from the Flutter admin app?
+
+**WITHDRAWN IN PART, SAME DAY IT WAS RAISED. Two of this entry's three limbs were my error and are NOT owner
+questions.** I raised `P06-04` and `P06-05` as unanswerable scope, quoting those rows' own words that their
+content is *"unrecoverable"* and *"two words in a derived summary"*. **Those words were true when written and
+stopped being true on 2026-11-16**, when the master plan was recovered into this repository — and I repeated
+them in the same session in which I was reporting that lanes kept catching stale figures of mine. A commerce
+lane found the identical staleness on `P04-CH-01` and that is what prompted me to check my own.
+
+**What the recovered plan actually holds.** Phase 06 has EIGHT sections, each naming its decision family and
+carrying its obligations verbatim:
+
+| section | family | subject |
+|---|---|---|
+| 06-A | `ADM-001`…`002` | Super Admin and Store 360° |
+| 06-B | `SAAS-001`…`007` | plans, trials, invoices, usage limits, grace periods, platform revenue separated from GMV |
+| 06-C | `KYC-001`…`003` | documentation and compliance |
+| 06-D | `OPS-001`…`003` | monitor servers, databases, queues and integrations; real resource measurements; incidents, alerts, diagnostics |
+| 06-E | `MARKET-001`…`005` | marketplace for apps, themes and developers |
+| 06-F | `SUPPORT-001`…`005` | support and help |
+| 06-G | `IAM-001`…`004` | enterprise identity and permissions |
+| 06-H | `CTRL-001`…`004` | feature enablement by plan/store/pilot group, gradual rollout and safe stop, public policies, maintenance announcements, change log |
+
+So *"controls, operations"* is **06-H and 06-D**, and *"platform admin"* is **06-A** — all three specified, none
+inferred. `GAP-174` established this on 2026-11-25 (*"33 ids, 33 texts"*, count-matched) and said plainly that
+`P06-01`…`P06-08` **appear nowhere in the recovered plan** because that numbering is the derived summary's.
+
+**So there is no decision here, there is unexecuted bookkeeping — and `GAP-174`'s own next action already
+specifies it:** re-key the `P06-NN` rows onto the family ids they trace to, so each row names the verbatim text
+it is measured against. Until that is done, two rows read NOT IMPLEMENTED against requirements that are partly
+BUILT: `/platform/resources`, `/platform/operations`, `SuperAdminOperationsController` and
+`SuperAdminIncidentsController` all ship, and `SAAS-007` is already certified against its original. Nothing is
+owed from you for either limb.
+
+One genuine finding falls out of it, and it is a tracking gap rather than a decision: **`OPS-001`…`003` and
+`CTRL-001`…`004` have no rows of their own in the traceability matrix** — their work is tracked under the
+derived `P06-NN` numbering instead. That is the same class as the 20 recovered-and-untracked requirements, and
+it is engineering's to fix by the re-keying above.
+
+---
+
+**WHAT REMAINS FOR YOU, and it is unaffected by any of the above because it is a product decision rather than a
+recovery question.**
+
+`P06-07`: the COD / Stripe / bank-transfer gateway editors in the Flutter admin app are six files, **815 lines,
+100% commented out, 0 live**. Reviving them exposes financial configuration. The deferral to Phase 06 is
+recorded in a Phase 2.5 **engineering** document and no evidence was found that you approved it, so it must not
+be treated as an owner-approved boundary.
+
+**What is needed:** a yes or no on whether merchants configure payment gateways from the Flutter admin app at
+all. If yes, it is a Phase 06 slice with an independent financial review attached. If no, the six files should
+be deleted rather than left commented out, and the Phase 2.5 row re-dispositioned as declined rather than
+deferred.
 
 **This is the largest open scope question in the project and it has never been put to you.** Three Phase 06
 requirements read NOT IMPLEMENTED, and engineering cannot proceed on any of them — not because they are hard,
@@ -2004,3 +2056,116 @@ that workspace layout is device-scoped on some other ground.
 **One shortcut is deliberately not offered:** reusing the favourites table. Its `page` column holds a
 navigation *name* and is 64 characters wide in order to make that structural, so storing a layout flag there
 would corrupt the column's meaning.
+
+### J54 — `P03-MP-01`: the platform's URL strategy for locales, and per-tenant SEO files
+
+Two items were standing separately on this row and **they are one decision** — taken apart, each produces work
+the other would redo.
+
+**(a) `hreflang` is NOT IMPLEMENTABLE as the site is currently addressed**, measured 2026-12-01. The locale is
+a **cookie and session** value (`Cookie::queue('LANGUAGE', …)`, `Session::put`) and **no route carries a locale
+segment**, so `/platform/pricing` is both the Arabic and the English page. There is no alternate URL to point
+an `hreflang` at, and emitting tags whose `href` does not vary is worse than omitting them.
+
+**AND THE LARGER FINDING IS NOT ABOUT `hreflang` AT ALL: a crawler carries no cookie, so the Arabic site is
+not separately indexable.** Every crawl sees whichever locale the server defaults to. That is a bilingual
+product's Arabic half being invisible to search, and no row currently carries it.
+
+**(b) `robots.txt` exists — the row's claim that it is missing is stale.** `public/robots.txt` is present and
+allows everything. What it lacks is a `Sitemap:` line, and that **cannot be global**: the sitemap route is
+`{storeSlug}/sitemap.xml`, per tenant, so one root file would advertise a single store's sitemap to the whole
+platform.
+
+**What is needed:** a direction on addressing. Either locales get URL segments (`/ar/...`, `/en/...`), which
+makes `hreflang` expressible and the Arabic site indexable and is the larger change; or the platform accepts
+that its public pages are single-locale to crawlers and the Arabic half is reached only by a visitor who
+switches. The per-tenant `Sitemap:` question follows from whichever is chosen.
+
+**Nothing is being built against either option.** A guess here would be rebuilt by the other answer.
+
+### J55 — `P04-CH-01`: which of section 04-G's five channel obligations are in scope this phase?
+
+**The question is NOT "what does channels mean" — that was answered on 2026-11-16 and the row had not been
+re-read against it.** `MASTER-PRODUCT-PLAN-v1.0-WITH-AMENDMENTS.md` **§04-G** carries five obligations
+verbatim, `CHAN-001`…`CHAN-004` map to them, and **all twelve `EX-*` exclusions are recovered with none
+excluding channels** — `EX-009` and `EX-010` bound *how* an integration may ship, neither removes the
+requirement.
+
+Measured against the code, so the scope question is concrete:
+
+| §04-G obligation | state today |
+|---|---|
+| per-channel visibility, publication and pricing | **nothing** — no channel column or expression anywhere |
+| governed two-way sync with clear data ownership | **one-way only** — the Shopify client exposes only `GET`; there is no outward write to Shopify or Woo, so there is no ownership rule to govern yet |
+| conflict detection | **nothing** in the integration path |
+| external order import without duplication | **implemented for Zid** — acts once per event and keys on the external order id |
+| isolate a not-ready integration | **partial** — per-event catch plus module gating, with no test asserting it |
+
+**What is needed:** which of the five are in scope now. Obligations 3 and 5 need no decision from you — they
+are properties of integrations that already exist and can simply be finished. **Obligations 1 and 2 are the
+ones that need you**: per-channel pricing changes what a merchant is charged, two-way sync decides what a third
+party may overwrite, and each would need its own table.
+
+### J56 — `P04-P9-01`: name five customer journeys
+
+The requirement names journeys **A–F**. Three end-to-end exercises exist and pass (32 tests, 417 assertions),
+and they **over-meet** the acceptance clause *"every journey asserts on state, never on HTTP 200 alone"* — both
+long exercises carry self-tests proving the exercise would catch a regression. Journey **C** is named in the
+execution plan (concurrent oversell) and its MySQL harness re-runs at 14 checks, 0 failures.
+
+**What is unrecoverable is only which letter each covers, and the obvious guess is refuted:** A–F are not the
+plan's `04-A`…`04-F` sections, because Journey C is concurrent oversell, which is **04-B**'s subject and not
+04-C's.
+
+**What is needed:** names for **A, B, D, E and F**. The row reads NOT IMPLEMENTED purely because five letters
+match nothing — not because the work is absent, which is the four-state distinction this project is required to
+keep. **If no names come, the honest disposition is to re-cast the row against the exercises that exist** rather
+than leave it reading as though nothing was built; say so and engineering will do that instead.
+
+### J57 — `P04-COD-01` / `GAP-400`: a COD order can be marked Paid with no cash recorded, and it credits the store wallet
+
+**This is a money path and it is live. It was found by driving a door nobody had driven, and it is NOT fixed,
+for two reasons — the second of which is why it needs you rather than a held-back patch.**
+
+Your 2026-10-24 decision requires a verified cash collection event before a COD order settles. That rule is on
+**both creation doors**, which refuse `cod` + `Paid` with ten cases pinning them. **`OrderController::order_payment_status()`
+carries no such rule** — its request class validates `payment_status` against a *vocabulary* and says nothing
+about the payment type.
+
+**Driven:** a merchant holding `Manage Order` moves a `cod` / `Unpaid` order to `Paid` in one request, with no
+collection event. **And it is not only a column.** The save reaches `OrderObserver::updated()`, a transition to
+`Paid` runs `OrderFinancialService::markFinancialAsPaid()`, and that **credits the store wallet**. The guards
+that method does carry are about cancelled and already-settled orders; **none is about COD.** So a merchant is
+credited for a parcel whose cash nobody has recorded collecting.
+
+**Why no gate was added: your own chosen remedy is unbuildable today.** Settlement is supposed to *require* a
+verified collection event, and **`cod_collection_events` has no migration** — it is still a draft under
+`_gate_f_pending/`, and the fifteen promoted GATE F migrations do not include it. With no table there is **no
+event to require**, so a gate added now could only refuse the transition outright, which would stop a merchant
+recording a genuine collection at all. **That is a worse product than the hole**, so "gate the door" is not a
+smaller option than "build the table" — it is a wrong one until the table exists.
+
+**What is needed — one decision covering both halves:**
+
+- **Either** authorise `cod_collection_events` and the collection-recording surface, at which point this door
+  gets a gate that *requires* an event and the pin is inverted in the same change; **or**
+- **state that COD settlement stays unavailable**, in which case this door is a deliberate escape hatch and
+  should say so in-source rather than being an omission a reader takes for an oversight.
+
+Either way it changes **when a payment is considered received**, which your standing rules reserve, and it will
+go through the independent financial reviewer before integration.
+
+**Pinned, not left to drift.** `CodPaidAfterCreationTest` records the present behaviour behind two premises —
+that the table really has no migration, and that the creation door really *does* carry the guard this one lacks,
+so this is an **asymmetry** and not a uniform absence — plus a control that a non-COD order still passes the
+same door, so a later gate that refuses every payment type reddens it instead of passing. Every message says
+**invert, do not delete.**
+
+### J58 — `INV-006`: does enabling a pre-order imply permitting a backorder?
+
+The write side is built. What is missing is a business rule nobody has stated: when a merchant enables
+pre-orders on a product, does that by itself permit the stock to go negative through an ordinary sale, or are
+the two separate permissions a merchant grants independently?
+
+**Engineering will not choose this.** Either reading is defensible, they produce different merchant-visible
+behaviour on the same screen, and a guess becomes the rule the moment a merchant relies on it.

@@ -80,6 +80,11 @@ class DischargedNextActionsStayDischargedTest extends TestCase
             'artefact' => 'tests/Feature/Journeys/CommerceJourneyTest.php',
             'measured' => '9 passed, 165 assertions',
         ],
+        'P04-P1-03' => [
+            'stale' => 'Close P4-1 properly or re-classify these three register rows',
+            'artefact' => 'tests/Feature/Commerce/GuestBasketIdentityTest.php',
+            'measured' => '20 passed, 77 assertions across the three cart-edge suites',
+        ],
         'P04-P2-02' => [
             'stale' => 'Drive F134/F135 with a test before changing behaviour',
             'artefact' => 'tests/Feature/Commerce/ApiCouponRedemptionRecordingTest.php',

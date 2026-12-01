@@ -125,6 +125,41 @@ class HomeController extends Controller
             }
         } else {
             $settings = getSuperAdminAllSetting();
+
+            /*
+             * P03-C-02 — THE FRONT DOOR IS A THREE-WAY QUESTION AND THIS COULD ONLY EXPRESS TWO.
+             *
+             * The requirement is "build the official company/platform website" — the site a
+             * visitor to Store Syria actually reaches. The official site exists, at `/platform`,
+             * and the matrix records it as "an unreferenced island reachable only by typing the
+             * URL". The reason was here: the two states below are the VENDORED WorkDo landing page
+             * and a LOGIN FORM, and neither of them is the official site. Turning the landing page
+             * off did not reveal `/platform`; it sent every anonymous visitor to `/login`.
+             *
+             * So the owner's decision — should the official site be the front door? — could not be
+             * answered in the product at all. There was no value that meant "yes".
+             *
+             * THIS TAKES NO DECISION. `platform_front_door` defaults to `landing`, and absent or
+             * `landing` is byte-for-byte the behaviour above: the two branches below are untouched.
+             * Only the exact string `platform` opts in, so a typo or a stale row cannot move what
+             * every anonymous visitor sees. `PlatformFrontDoorTest` asserts both directions,
+             * including that the default is unchanged and that an unrecognised value changes
+             * nothing.
+             *
+             * IT IS DELIBERATELY INDEPENDENT OF `display_landing`. That flag answers "is the
+             * vendored landing page enabled" and also governs the login fallback; an operator who
+             * chose the official site must not have to disable something else to get it, nor have
+             * the choice silently overridden by a flag about a different page.
+             *
+             * A REDIRECT RATHER THAN RENDERING `/platform`'s VIEW HERE, so the official site keeps
+             * ONE canonical URL. Rendering it at `/` as well would put the same pages at two
+             * addresses, which is the duplicate-content problem `StorefrontSeo`'s canonical work
+             * exists to avoid.
+             */
+            if (($settings['platform_front_door'] ?? 'landing') === 'platform') {
+                return redirect()->route('platform.home');
+            }
+
             if (isset($settings['display_landing']) && $settings['display_landing'] == 'on') {
                 $this->ensureLandingPageInstalled();
 
