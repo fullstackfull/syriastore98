@@ -10,14 +10,26 @@ THE MUTATION WORTH READING IS `schedule-gains-an-undeclared-command`. It adds
 `Schedule::command('subscription:tidy')` to `routes/console.php` and is run against TWO tests:
 
   - `DowngradeActorCensusTest::test_every_scheduled_command_is_declared_and_removes_no_row`
-      -- expected CAUGHT. The command is not in the declared map, so it reddens whatever it is called.
+      -- CAUGHT. The command is not in the declared map, so it reddens whatever it is called.
   - `SubscriptionLifecycleDestroysNothingTest::test_the_schedule_runs_no_plan_limit_prune`
-      -- expected SURVIVED. That case greps for `prune`, `cleanup`, `clean-up`, `purge`, `wipe` and
-         `expire`; `tidy` is not among them.
+      -- CAUGHT, as of 2026-12-01. **IT SURVIVED WHEN THIS FILE WAS WRITTEN**, and that result is
+         what this entry existed to record: the case greps for `prune`, `cleanup`, `clean-up`,
+         `purge`, `wipe` and `expire`, and `tidy` is not among them -- while the word `tidy` is in
+         that file's OWN docblock, naming *"a 'tidy up after cancellation' job"* as an example of
+         what the guard exists to catch. The one spelling its author had written down is the one the
+         list did not carry.
 
-The pair IS the argument for this file. CLAUDE.md: *a list of dangerous spellings is always short by
-the one nobody thought of*. Both results are recorded, and the surviving one is not a defect in the
-older test -- it is the measured size of the gap this census closes.
+THE PAIR WAS THE ARGUMENT FOR THIS FILE AND IS NOW THE RECORD OF A CLOSED HOLE. CLAUDE.md: *a list
+of dangerous spellings is always short by the one nobody thought of*. The older case was narrowed on
+2026-12-01 -- it keys on the SAFE SET first (every registered command must be declared) and keeps
+the word list as a cheap second reading -- so this mutant kills in both files. **Both the before and
+the after are kept here deliberately**: the entry's value is the measurement, and deleting the
+survived result would leave a reader unable to see why the narrowing happened.
+
+The declaration is read by REFLECTION from this file's subject rather than copied into it, for the
+same reason the removal-verb list is: two copies of a census's subject set drift silently and
+whichever is shorter keeps passing. `the-declared-command-map-is-renamed` proves that link bites
+rather than failing open.
 
 Run from the repository root:  python3 tests/Support/bin/mutate-downgrade-actor-census.py
 """
@@ -112,7 +124,8 @@ MUTATIONS = [
         test_file=CENSUS,
         filter='test_every_scheduled_command_is_declared_and_removes_no_row',
     ),
-    # EXPECTED TO SURVIVE -- and that is the measurement, not a failure. See the module docblock.
+    # SURVIVED when written, CAUGHT since the 2026-12-01 narrowing. See the module docblock: both
+    # results are the point, and the first is why the second exists.
     Mutation(
         name='schedule-gains-an-undeclared-command-vs-the-word-list',
         path=CONSOLE,
@@ -120,6 +133,28 @@ MUTATIONS = [
         new="Schedule::command('zid:process-events')->everyMinute()->withoutOverlapping();\nSchedule::command('subscription:tidy')->daily();",
         test_file=GUARD,
         filter='test_the_schedule_runs_no_plan_limit_prune',
+    ),
+
+    # ---- the reflection links must FAIL CLOSED, not fail open --------------------------------
+    # Both cross-file reads are by reflection on a private const. A renamed const would make a
+    # `getConstant()` read return false and could leave the assertion comparing against nothing --
+    # the census-finds-nothing-and-passes shape. Each read is guarded by an assertArrayHasKey, and
+    # these two mutations are what prove those guards bite.
+    Mutation(
+        name='the-declared-command-map-is-renamed',
+        path=CENSUS,
+        old='    private const DECLARED_SCHEDULED_COMMANDS = [',
+        new='    private const DECLARED_SCHEDULED_COMMANDS_RENAMED = [',
+        test_file=GUARD,
+        filter='test_the_schedule_runs_no_plan_limit_prune',
+    ),
+    Mutation(
+        name='the-guards-removal-verb-const-is-renamed',
+        path=GUARD,
+        old='    private const REMOVAL_VERBS = [',
+        new='    private const REMOVAL_VERBS_RENAMED = [',
+        test_file=CENSUS,
+        filter='test_the_removal_verb_list_has_not_drifted_from_the_existing_guard',
     ),
 
     # ---- the shared vocabulary cannot drift ---------------------------------------------------
