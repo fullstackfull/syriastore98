@@ -1888,7 +1888,7 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
         }
 
         $this->assertSame(
-            ['RefundCapBasisTest' => 16, 'RefundTaxEntitlementTest' => 23, 'RefundSettlementCarriesTheTaxTest' => 44],
+            ['RefundCapBasisTest' => 16, 'RefundTaxEntitlementTest' => 23, 'RefundSettlementCarriesTheTaxTest' => 45],
             $measured,
             'THE CASE COUNTS MOVED. That is allowed -- but the two documents quote them, so they '
             . 'have to move together, and this line is where a reader is told to go and change '
@@ -1920,6 +1920,79 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
         $this->assertGreaterThanOrEqual(4, $quoted,
             'PREMISE: the documents really do quote these figures. A regex that matched nothing '
             . 'would make every assertion above vacuous, which is how the 19 survived.');
+    }
+
+    /**
+     * AND THE SAME RATCHET FOR THE AUTHORIZATION REVIEW'S SCRIPT, WHICH GOT ITS OWN COUNT WRONG
+     * ON ITS FIRST RUN.
+     * ============================================================================================
+     *
+     * `tests/Support/bin/mutate-j39-authz-review.py` opened with *"NINETEEN one-change mutations,
+     * 18 CAUGHT"* against a list of **twenty**, 19 caught. That is `F8` repeating inside the file
+     * written to record `F8`'s lesson — and it is why the figure is asserted here rather than
+     * trusted: a duplicated number is only safe if something checks it. The error is left in that
+     * docstring as its own record, which is this project's convention for a wrong figure, so the
+     * absence half below is keyed on the CLAIM and not on the digits.
+     *
+     * KEYED ON THE SCRIPT, like the case above and for the same reason: the count is read from the
+     * mutation LIST, after the module docstring is removed, because the docstring discusses the
+     * mutations at length and a census that read it would be satisfied by a sentence about them.
+     *
+     * THE DECLARED SURVIVOR IS ASSERTED BY NAME, because a survivor is only acceptable with its
+     * argument written down, and this one's argument is load-bearing: `X3` removes `GAP-390`'s
+     * mismatch guard, and its SURVIVAL is what attributes the cross-store refusal to tenancy
+     * rather than to that guard. A `X3` that started being CAUGHT would mean the cross-store case
+     * had quietly become a second copy of the mismatch case — which is what its first version
+     * was, and what the harness caught.
+     *
+     * WHAT IS NOT ASSERTED: whether each mutation is still caught. That needs the suite run twenty
+     * times over and is the script's own job.
+     */
+    public function test_the_authorization_review_script_quotes_its_real_mutation_count(): void
+    {
+        $path = base_path('tests/Support/bin/mutate-j39-authz-review.py');
+
+        $this->assertFileExists($path,
+            'PREMISE: the authorization review\'s mutations are COMMITTED, not a scratch file. A '
+            . 'mutation run nobody else can repeat is an assertion, which is what `F9` was.');
+
+        $script = (string) file_get_contents($path);
+        $parts = explode('"""', $script, 3);
+
+        $this->assertCount(3, $parts, 'PREMISE: the script still opens with a module docstring');
+
+        [, $docstring, $list] = $parts;
+
+        $declared = preg_match_all('/^    Mutation\($/m', $list);
+
+        $this->assertSame(20, $declared,
+            'THE AUTHORIZATION REVIEW\'S MUTATION COUNT MOVED. That is allowed — but the '
+            . 'script\'s own docstring quotes it, so both move together. Counted in the list: '
+            . $declared);
+
+        $this->assertStringContainsString('TWENTY one-change mutations', $docstring,
+            'the docstring states the count it holds');
+        $this->assertStringContainsString('19 CAUGHT and ONE DECLARED SURVIVOR', $docstring,
+            'and the outcome, which is the half that was wrong');
+
+        /* The declared survivor, with its argument, by name. */
+        $this->assertStringContainsString('DECLARED_SURVIVORS = [\'X3\']', $list,
+            'the one survivor is declared in the script, not left for a reader to infer from the '
+            . 'output');
+        $this->assertStringContainsString('its SURVIVAL is the evidence', $docstring . $list,
+            'and its argument is written down: a CAUGHT X3 would mean the cross-store case had '
+            . 'become a second copy of the GAP-390 case');
+
+        /*
+         * AND THE WRONG FIGURE SURVIVES ONLY AS THE RECORD OF HAVING BEEN WRONG. Keyed on the
+         * CLAIM shape, assembled from pieces, because this file is not the file being searched but
+         * the next person to copy this pattern will search one that is — the case above failed on
+         * its own source for exactly that.
+         */
+        $stale = 'NINE' . 'TEEN one-change mutations';
+
+        $this->assertStringNotContainsString($stale . ', 18', $docstring,
+            'the superseded count may be recorded as an error, never restated as the count');
     }
 
     /**

@@ -780,7 +780,18 @@ authorization, tenancy, a route's middleware, an order, a payment, or a handler 
 from request input. This slice is all six. The review returned **three findings, none blocking**,
 and the coordinator independently verified each against the integration base `dfbe6b9c0` before
 any of it was written. Every fix below was reproduced as a failing test first and then
-mutation-proved; **eleven mutations, eleven caught**, with `tests/Support/bin/mutate.py`.
+mutation-proved.
+
+**THE MUTATIONS ARE COMMITTED, NOT A SCRATCH FILE** — `F9`'s lesson, applied before anyone asked:
+`tests/Support/bin/mutate-j39-authz-review.py` holds **twenty** one-change mutations, **19 CAUGHT
+and one DECLARED SURVIVOR**, each applied alone and reverted byte-for-byte. The survivor is an
+**attribution control** that must survive; see the cross-store observation at the end of this
+section. Run it with `python3 -I tests/Support/bin/mutate-j39-authz-review.py`. Its docstring said
+*"nineteen … 18 CAUGHT"* against a list of twenty on its first run — `F8` repeating inside the file
+written to record `F8` — so the count is now asserted against the script's own mutation list by
+`RefundSettlementCarriesTheTaxTest::test_the_authorization_review_script_quotes_its_real_mutation_count`,
+itself mutation-proved in three directions (the wrong count restated, a mutation removed without
+telling the docstring, and the survivor un-declared).
 
 ### FIX 1 — `OrderRefundController::show()` had no permission check, and this slice put the new money figures into it
 
