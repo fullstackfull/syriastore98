@@ -493,6 +493,72 @@ final class PosCustomerAddressTenancyTest extends SecurityTestCase
     }
 
     // =============================================================================================
+    //  A FOURTH FINDING, FOUND WHILE DRIVING THE OTHER THREE: `printView()` HAS NO PERMISSION GATE
+    // =============================================================================================
+
+    /**
+     * PINNED, NOT FIXED, AND THE PIN IS THE WRONG WAY ROUND ON PURPOSE -- INVERT IT WHEN THE GATE
+     * IS ADDED, DO NOT DELETE IT.
+     *
+     * `PosController` has three permission checks: `index()` on `Manage Pos`, `create()` and
+     * `store()` on `Create Pos`. **`printView()` has none.** Measured on one fixture, four requests:
+     *
+     *             route                      store owner, no role   staff of the store, no role
+     *   `pos/create`      (gated)            "Permission denied."   "Permission denied."
+     *   `printview/pos`   (UNGATED)          200 + the address      200 + the address
+     *
+     * So a member of the store holding **no permission at all** prints a POS receipt carrying the
+     * customer's name, phone, street address and postcode -- on a door whose two siblings refuse
+     * them. That is the same shape as the admin-API rows `P4-F106` and `P4-F110` (one resource,
+     * gated on one door and not another), and it is a PII surface rather than a money one.
+     *
+     * NOT ANONYMOUS, measured rather than assumed: the route sits in `routes/web.php`'s
+     * `Route::middleware(['web'])` group with no `auth` of its own, which looks open -- and an
+     * anonymous GET answers **302 to `/login`**, so something in the `web` stack authenticates it.
+     * The finding is therefore bounded to authenticated panel users of the store, which is what
+     * makes it a permission-parity gap and not an exposure.
+     *
+     * WHY THIS FILE PINS IT INSTEAD OF FIXING IT. Adding a gate changes who can open a live screen,
+     * and this project has already produced that exact regression once -- the `P4-F107` family
+     * shipped a gate that refused the store's own owner, and the known-outcome gate caught it. The
+     * fix is one `if` with the operator limb first (`CLAUDE.md`: `isAbleTo()` alone refuses the
+     * platform operator), but which permission it should name -- `Create Pos`, `Manage Pos`, or
+     * either -- decides whether a merchant who can print today stops being able to. Raised as
+     * `GAP-397` with this measurement attached.
+     */
+    #[Test]
+    public function test_pinned_the_receipt_door_carries_no_permission_check_while_its_siblings_do(): void
+    {
+        [$merchantA, $storeA, , $ownName, , , $cart] = $this->tillAndAForeignShopper();
+
+        $staff = $this->makeStaff($merchantA, ['current_store' => $storeA->id]);
+
+        /* PREMISE: the gated sibling really does refuse this principal. */
+        $refused = $this->actingAs($staff)
+            ->withSession(['pos_' . $storeA->id => $cart])
+            ->get(route('pos.create', ['vc_name' => $ownName, 'store_id' => $storeA->id]));
+
+        $this->assertStringContainsString('Permission denied', (string) $refused->getContent(),
+            'premise: `pos/create` no longer refuses a staff member holding no role. If it was '
+            . 'deliberately opened, this whole case is measuring something else -- re-read it.');
+
+        $printed = $this->actingAs($staff)
+            ->withSession(['pos_' . $storeA->id => $cart])
+            ->get(route('pos.printview', ['vc_name' => $ownName, 'store_id' => $storeA->id]));
+
+        $this->assertSame(200, $printed->status(),
+            'premise: the receipt door answered. A non-200 here means the gap may be closed -- see '
+            . 'the assertion below.');
+
+        $this->assertStringContainsString(self::OWN_STREET, $this->panelMarkup($printed),
+            'THE RECEIPT DOOR IS NOW GATED, WHICH IS THE FIX THIS CASE ASKS FOR -- so INVERT this '
+            . 'case rather than deleting it: assert that a staff member holding no role is refused, '
+            . 'and that the platform operator and a `Create Pos` holder are still admitted. '
+            . '`GAP-397` carries the measurement this pin was built from. Do not simply remove the '
+            . 'case: an inverted pin is what stops the gate being reverted silently.');
+    }
+
+    // =============================================================================================
     //  (3) THE NULL DEREFERENCE — one keystroke, both read doors
     // =============================================================================================
 
