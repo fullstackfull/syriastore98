@@ -33,6 +33,49 @@ $dirs = array_values(array_filter($argvIn, fn ($a) => ! str_starts_with($a, '--'
 $allowUnasserted = in_array('--allow-unasserted', $argvIn, true);
 $quiet = in_array('--quiet', $argvIn, true);
 
+/*
+ * `--baseline <file>`: THE PER-SURFACE FLOOR, AND WHY THE GATE NEEDED ONE.
+ *
+ * Without it the comparator's content rule compares `contentInnerTextLen` against ZERO, so it
+ * admits any capture carrying some text. Measured 2026-12-01: `/customer` was photographed with
+ * its ajax grid empty in two of three identical runs, read 288 characters against the populated
+ * render's 576, and PASSED every rule this gate applies -- right route, right title, right theme,
+ * right direction, landmark found. Re-capturing an evidence base under the gate as it stood would
+ * not have caught that class at all.
+ *
+ * The file is `{"<capture>.png": <contentInnerTextLen>}` from a SETTLED run. Cells absent from it
+ * are counted and printed rather than passed quietly or failed -- a first capture of a new surface
+ * has nothing to compare against, and both of the other dispositions are wrong.
+ */
+$baseline = null;
+$baselineFile = null;
+foreach ($argvIn as $i => $a) {
+    if ($a === '--baseline') {
+        $baselineFile = $argvIn[$i + 1] ?? null;
+        break;
+    }
+    if (str_starts_with($a, '--baseline=')) {
+        $baselineFile = substr($a, 11);
+        break;
+    }
+}
+if ($baselineFile !== null) {
+    $dirs = array_values(array_filter($dirs, fn ($d) => $d !== $baselineFile));
+    $decoded = is_file($baselineFile) ? json_decode((string) file_get_contents($baselineFile), true) : null;
+    if (! is_array($decoded) || $decoded === []) {
+        fwrite(STDERR, "PREMISE FAILED: --baseline {$baselineFile} is not a non-empty JSON object.\n");
+        fwrite(STDERR, "A baseline that loaded nothing would make the floor silently inert, which is\n");
+        fwrite(STDERR, "the one failure this gate exists to avoid.\n");
+        exit(2);
+    }
+    $baseline = [];
+    foreach ($decoded as $capture => $len) {
+        if (is_int($len) || (is_string($len) && ctype_digit($len))) {
+            $baseline[(string) $capture] = (int) $len;
+        }
+    }
+}
+
 if (! $dirs) {
     fwrite(STDERR, "usage: php verify-capture-assertions.php <dir> [...] [--allow-unasserted] [--quiet]\n");
     exit(2);
@@ -47,6 +90,7 @@ use Tests\Support\Evidence\CaptureAssertionVerdict;
 $totalPngs = 0;
 $totalSidecars = 0;
 $judged = 0;
+$unbaselined = [];
 $findings = [];
 $premise = [];
 
@@ -104,7 +148,10 @@ foreach ($dirs as $dir) {
             continue;
         }
         $judged++;
-        $verdict = CaptureAssertionVerdict::of($sidecar, basename($png));
+        if ($baseline !== null && ! array_key_exists(basename($png), $baseline)) {
+            $unbaselined[] = $png;
+        }
+        $verdict = CaptureAssertionVerdict::of($sidecar, basename($png), $baseline);
         if ($verdict) {
             $findings[] = [$png, $verdict];
         }
@@ -127,6 +174,20 @@ echo 'captures found         ' . $totalPngs . "\n";
 echo 'sidecars found         ' . $totalSidecars . "\n";
 echo 'sidecars judged        ' . $judged . "\n";
 echo 'captures with findings ' . count($findings) . "\n";
+if ($baseline === null) {
+    echo "per-surface floor       NOT APPLIED -- no --baseline given, so the content rule compares\n";
+    echo "                        against zero and admits a capture of a page whose ajax had not\n";
+    echo "                        arrived (measured: /customer at 288 against a settled 576)\n";
+} else {
+    echo 'per-surface floor       applied, ' . count($baseline) . ' cell(s) in ' . $baselineFile . "\n";
+    echo 'cells with no baseline  ' . count($unbaselined) . " (counted, not passed and not failed)\n";
+    foreach (array_slice($unbaselined, 0, 12) as $u) {
+        echo '   ? ' . basename($u) . "\n";
+    }
+    if (count($unbaselined) > 12) {
+        echo '   ? ... and ' . (count($unbaselined) - 12) . " more\n";
+    }
+}
 
 if ($premise) {
     echo "\nPREMISE FAILED -- this run did not check what it was asked to check:\n";
