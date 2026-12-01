@@ -68,8 +68,24 @@ branch name does not narrow it.
 >    production the workflow is simply absent there and no order path behaves differently.
 > 2. **`J39`'s tax residual.** A full return caps at goods + shipping, so the tax the customer paid
 >    cannot come back through that door. The ruling named no tax arm and it was not extended.
-> 3. **Flutter cannot SET the fulfilment stage**, only read it. A write needs a new `api/admin`
->    route — a public-API addition, which is in the escalate set.
+> 3. ~~**Flutter cannot SET the fulfilment stage**, only read it. A write needs a new `api/admin`
+>    route — a public-API addition, which is in the escalate set.~~ **STRUCK 2026-12-01: FALSE, AND
+>    THIS SENTENCE IS THE MOST EXPENSIVE STALE LINE IN THIS DOCUMENT — IT MISDIRECTED TWO
+>    ASSIGNMENTS IN OPPOSITE DIRECTIONS.** First a coordinator quoted it to tell a lane the write
+>    was impossible and would need a new route; then, once that lane had refuted it, the same
+>    coordinator read the resulting row and assigned the lane to *build* the screen that already
+>    existed. Both times the lane measured and both times the answer was in the same commit,
+>    `6c4c8aa` — *"ORD-008: complete the merchant's fulfilment-stage workflow in the admin app"*.
+>    **The route exists** (`POST api/admin/orders/fulfilment-stage`, declared inside
+>    `Route::prefix('admin')` with `custom.auth` and `AdminApiLog`, so no public-API addition was
+>    ever needed) **and so does the whole client chain** — `updateFulfilmentStageUrl` in
+>    `base_api.dart`, `updateFulfilmentStage()` in the repository and controller, and
+>    `_moveFulfilmentStage` behind a pressable control on the order detail screen, with 18 passing
+>    cases including a refusal that shows the server's sentence and changes nothing, a success
+>    reported as one, and a settled order that offers no control and says why. **The limb is
+>    complete in both directions.** The lesson for whoever reads this block next: a handoff bullet
+>    is a snapshot, and this one outlived its subject by two days and three dispatches. Run what a
+>    row names before building against it.
 > 4. **Human acceptance** on every surface built here, and the `#137` audit. Unchanged.
 >
 > #### THE ONE FAILURE THE GATES CAUGHT, because it is the shape to expect next time
