@@ -783,7 +783,12 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
            diffs cannot see a third branch" in its exact form. Run the census and read its number. */
 /* 56 -> 57 on 2026-11-29 [`J20`]: the whole of that +1 lands here, which is the argument
            written beside the total above. */
-                        $this->assertSame(62, $scoped, 'statements naming store_id');
+                        /* 62 -> 63 on 2026-12-01 [`wk/money`]: the whole of that +1 lands here --
+           `GatewayReference::recorded()`, predicated on a `store_id` that reaches it from the
+           server-written checkout session state and not from request input. The argument is written
+           beside the total above, and `$storeLess` below is UNCHANGED at 51, which is the half that
+           carries the evidence. */
+        $this->assertSame(63, $scoped, 'statements naming store_id');
         $this->assertCount(51, $storeLess, 'statements naming store_id nowhere');
     }
 
