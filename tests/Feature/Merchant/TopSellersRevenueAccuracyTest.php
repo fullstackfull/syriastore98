@@ -995,10 +995,19 @@ class TopSellersRevenueAccuracyTest extends SecurityTestCase
     }
 
     /**
-     * THE KEY SPELLINGS, driven directly, because the platform's writers do not agree: measured
-     * across `app/` and the vendored modules, `quantity` appears at 33 sites and `qty` at 23, with
-     * `price` at 56 and `final_price` at 37. A reader that knows one spelling silently reports zero
-     * for a third of the platform's orders — which is this card's existing failure mode.
+     * THE KEY SPELLINGS, driven directly, because the platform's writers do not agree.
+     *
+     * Census, 2026-12-01, every `*.php` under `app/` and `packages/workdo/`, tokenised, counting
+     * each place a quoted literal equal to the key is followed by `=>` (the writer position, so
+     * comments do not count): `product_id` = 152, `price` = 70, `final_price` = 55,
+     * `variant_id` = 57, `quantity` = 54, `qty` = 35. A reader that knows one spelling silently
+     * reports zero for every line the other spelling's writers emit — this card's old failure mode.
+     *
+     * This docblock used to restate four of those figures from `TopSellersByRevenue`'s own, which
+     * was wrong about its scope AND had drifted. Both copies are now asserted against a freshly
+     * computed census by `Tests\Unit\Metrics\ProductLineKeySpellingCensusTest`, which compares each
+     * file against the census rather than against the other copy — two copies agreeing with each
+     * other is how a duplicated figure survives.
      */
     public function test_a_line_is_read_whichever_spelling_the_writer_used(): void
     {

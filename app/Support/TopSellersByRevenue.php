@@ -62,10 +62,27 @@ use Illuminate\Support\Facades\DB;
  * WHAT A LINE'S REVENUE IS, and why the reader is defensive
  * ══════════════════════════════════════════════════════════════════════════════════════════════
  *
- * Measured across `app/` and the vendored modules, the writers do not agree on key names:
- * `product_id` 97 sites, `price` 56, `final_price` 37, `variant_id` 36, **`quantity` 33 and `qty`
- * 23**. So a reader that knows only one spelling returns zero revenue for a third of the platform's
- * orders — silently, which is the failure mode this card already had.
+ * The writers do not agree on key names. Census, 2026-12-01, and **the definition is part of the
+ * claim**: every `*.php` under `app/` and `packages/workdo/`, tokenised, counting each place a
+ * quoted literal equal to the key is followed by `=>` — the WRITER position, comments excluded
+ * because the tokenizer sees them as comments:
+ *
+ *     `product_id` = 152, `price` = 70, `final_price` = 55, `variant_id` = 57,
+ *     **`quantity` = 54 and `qty` = 35**, in 25 and 16 distinct files respectively.
+ *
+ * So a reader that knows only one spelling is blind to the other's writers — silently, which is the
+ * failure mode this card already had.
+ *
+ * **THESE SIX FIGURES ARE ASSERTED BY `Tests\Unit\Metrics\ProductLineKeySpellingCensusTest`, and
+ * that exists because the previous version of this sentence was wrong in both available ways.** It
+ * read *"Measured across `app/` and the vendored modules … `product_id` 97 sites, `price` 56,
+ * `final_price` 37, `variant_id` 36, `quantity` 33 and `qty` 23"*. Those six numbers are reproduced
+ * EXACTLY by `grep -roh --include='*.php' "'<key>' *=>" app | wc -l` over **`app/` alone**, at the
+ * commit that wrote them (`59c79155d`, 2026-11-01) — add the vendored modules and not one of the
+ * six matches, so the stated scope described a census that had not been run, and a later reader who
+ * measured the stated scope concluded the figures were invented. They had also drifted: the same
+ * `app/`-only census answers 122, 58, 41, 52, 38, 26 on this head. The numbers above are not safe
+ * because they are freshly measured; they are safe because something re-measures them.
  *
  * The rule: a line's own stated total (`final_price`, then `total_orignal_price`) wins when it is
  * present and numeric, because that is what the line says it was sold for. Otherwise quantity ×
