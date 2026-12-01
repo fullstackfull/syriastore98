@@ -192,9 +192,20 @@ class DischargedNextActionsStayDischargedTest extends TestCase
      * @var array<string,string>
      */
     private const MULTIPLE_BULLETS_PENDING_A_ROW_EDIT = [
-        'P04-P7-01' => 'two bullets, 2026-12-01: the "revised" one is LIVE and the later "nine-family '
-            . 'schedule" one is discharged, so the gate reads the discharged one. The row should be '
-            . 'restructured so the live content is last; see this constant\'s docblock.',
+        /*
+         * EMPTY SINCE 2026-12-01, AND THE ROW EDIT THIS CONSTANT ASKED FOR IS THE REASON.
+         *
+         * `P04-P7-01` was the one entry. Its docblock above said what to do -- "So the ROW is what
+         * should change, not the gate" -- and the row was changed: BOTH of its `Next action`
+         * bullets were in fact spent (one marked SUPERSEDED, one DISCHARGED), so each was
+         * RELABELLED, keeping its wording verbatim as this document's practice requires, and a
+         * single live `Next action` was written as the row's final bullet. The row now carries one
+         * bullet, the gate reads it, and nothing is excused.
+         *
+         * The emptiness is load-bearing in both directions and must not be filled casually: a row
+         * added here is a row whose live next action this file CANNOT SEE. Restructure the row
+         * instead, as `P04-P7-01` was.
+         */
     ];
 
     #[Test]
