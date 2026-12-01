@@ -23,14 +23,76 @@ class PlanRequestController extends Controller
         }
     }
 
+    /**
+     * `SAAS-001` / DECISION `H1` — THE SECOND TABLE THAT CARRIES A BILLING PERIOD.
+     *
+     * `H1` (owner, 2026-11-25) made `Unlimited`, `Month` and `Year` the contract on
+     * `plans.duration`, enforced on all three request-side writers in `PlanController`. Its own
+     * entry in `OWNER-DECISION-PACKAGE.md` records what it left open: *"`plan_requests.duration`
+     * is a different table with no validation anywhere, `PlanRequestController` copies a plan's
+     * duration into it and then builds a dynamic property name from it."* This method is that copy.
+     *
+     * `H1` deliberately preserves historical rows, so a plan stored before the rule may still hold
+     * an unapproved word — and this method wrote it straight through. Measured consequences, each
+     * read off the code rather than assumed: `PlanRequestDataTable` falls through its `Month` and
+     * `Year` arms and prints the raw stored word in the operator's queue; `acceptRequest()` builds
+     * `$plan->{$duration . '_price'}` from it, which is not an attribute and answers null; and
+     * `SaasRevenueFigures` can read no MRR for such a period at all, sending it to the named
+     * `Duration not recognised` bucket. So the platform cannot bill the period the row records.
+     *
+     * THE RULE READS THE STORED COLUMN, NEVER THE REQUEST — the same shape `H1` chose, so no
+     * request can introduce a billing period. And the refusal is the conservative direction: it
+     * stops a subscription request the platform cannot price, rather than recording one and
+     * discovering it at the operator's queue. **The trade-off, stated rather than hidden:** a
+     * merchant cannot request a plan whose period predates the vocabulary, and the operator's
+     * remedy is to give that plan one of the three words — which `H1`'s own edit form offers and
+     * its update rule accepts. If the owner wants such a request recorded instead, the branch
+     * below is the one line to change, and `PlanRequestDurationRuleTest` says so by name.
+     *
+     * AND `GAP-354`'s THIRD SITE. That finding closed two doors that dereferenced a plan which may
+     * not exist — `StoreController::store()` answered HTTP 500 and `ProductController::store()`
+     * showed the merchant a database column name. This one tested `!empty($planID)`, the decrypted
+     * **id**, and then read `$plan->duration` off a `Plan::find()` that may have returned null:
+     * HTTP 500, driven. `APP_KEY` is in git history and unrotated (CLAUDE.md §1), so an encrypted
+     * id in a URL is forgeable and need not have come from a link.
+     *
+     * NEITHER REFUSAL STAMPS `users.requested_plan`. The method refuses a second request while
+     * that column is non-zero, so a failed attempt that stamped it would lock the merchant out of
+     * requesting any plan at all.
+     */
     public function userRequest($plan_id)
     {
         $objUser = auth()->user();
         if ($objUser->requested_plan == 0) {
-            $planID = \Illuminate\Support\Facades\Crypt::decrypt($plan_id);
+            /*
+             * `GAP-354`'s SHAPE ONE STEP EARLIER THAN THE MISSING ROW BELOW. `$plan_id` is a PATH
+             * SEGMENT, and `Crypt::decrypt()` throws `DecryptException` on anything that is not a
+             * valid payload — a truncated, pasted or half-copied link, or a typed one. Uncaught,
+             * that answered HTTP 500 before the plan was looked up and before the duration rule
+             * could refuse anything; measured, with three inputs, in
+             * `PlanRequestDurationRuleTest::test_a_plan_id_that_does_not_decrypt_is_refused_rather_than_crashing`.
+             *
+             * CLAUDE.md records why this is not merely untidy: `APP_KEY` is in git history and
+             * unrotated, so the ciphertext in this url is an ENCODING rather than a control and
+             * need not have come from a link at all. What keeps a tampered payload a refusal
+             * rather than a deserialization door is the container's `ObjectFreeEncrypter`, so the
+             * exposure here was the 500 and the trace behind it.
+             *
+             * THE SAME REFUSAL AS A MISSING ROW, DELIBERATELY. A distinct message for "that is not
+             * a real id" would tell a prober which of their guesses decoded — a distinction the
+             * merchant has no use for. And NOTHING is written: `users.requested_plan` is left at
+             * zero, because a failed attempt that stamped it would lock the merchant out of
+             * requesting any plan at all.
+             */
+            try {
+                $planID = \Illuminate\Support\Facades\Crypt::decrypt($plan_id);
+            } catch (\Illuminate\Contracts\Encryption\DecryptException $e) {
+                return redirect()->back()->with('error', __('That plan is no longer available.'));
+            }
+
             $plan = Plan::find($planID);
 
-            if (!empty($planID)) {
+            if (!empty($planID) && $plan !== null && $this->periodIsBillable($plan)) {
                 PlanRequest::create([
                     'user_id' => $objUser->id,
                     'plan_id' => $planID,
@@ -44,12 +106,59 @@ class PlanRequestController extends Controller
                 $objUser->update();
 
                 return redirect()->back()->with('success', __('Request Send Successfully.'));
-            } else {
-                return redirect()->back()->with('error', __('Something went wrong.'));
             }
+
+            /*
+             * EACH REFUSAL CARRIES ITS OWN REASON. CLAUDE.md records that a refusal asserted
+             * without its reason is also what a crash, an earlier rule or a null dereference
+             * produces, so "Something went wrong." for both of these would make the two
+             * indistinguishable to a merchant AND to a test. Neither message names a database
+             * column — that is the half of `GAP-354` that reached a user.
+             */
+            if ($plan === null) {
+                return redirect()->back()->with('error', __('That plan is no longer available.'));
+            }
+
+            return redirect()->back()->with(
+                'error',
+                __('This plan cannot be requested at the moment. Please contact support.')
+            );
         } else {
             return redirect()->back()->with('error', __('You already send request to another plan.'));
         }
+    }
+
+    /**
+     * Can the platform bill the period this plan records?
+     *
+     * THE VOCABULARY HAS ONE DEFINITION AND THIS IS NOT A SECOND COPY OF IT: the approved set is
+     * `Plan::$arrDuration`'s own keys, which is what `PlanController`'s `H1` rules use. Spelling
+     * the three words here would let this check and that rule drift apart silently.
+     *
+     * COMPARED EXACTLY AS THE FIGURE COMPARES IT — case-sensitively, and with no trim. That is a
+     * deliberate choice between three readings that disagree, and the disagreement is measurable:
+     *
+     *   - the ENGINE's. `plans.duration` is a `string` column under `utf8mb4_unicode_ci`, which is
+     *     case-insensitive and PAD SPACE, so a `WHERE duration = 'Month'` matches a stored
+     *     `'month'` and `'Month '`.
+     *   - `App\Services\SaasRevenueFigures`'s. It asks `$duration === 'Unlimited'`,
+     *     `=== 'Month'`, `=== 'Year'` in PHP — read in this pass — so `'month'` and `'Month '` are
+     *     both `duration_unreadable` and the subscriber is reported in that bucket rather than
+     *     counted in MRR.
+     *   - `PlanController`'s `H1` rule, which is `Rule::in(array_keys(Plan::$arrDuration))` and
+     *     therefore also strict.
+     *
+     * "Billable" is exactly "the MRR producer can read it", so this agrees with the second. A trim
+     * here would admit `'Month '` as billable while the platform's own revenue figure files that
+     * subscriber under *Duration not recognised* — a period the product says it can bill and
+     * cannot count. The mutation list applies the engine's reading as a mutant, and
+     * `PlanRequestDurationRuleTest` separates the three with inputs on which they disagree.
+     */
+    private function periodIsBillable(Plan $plan): bool
+    {
+        $stored = is_string($plan->duration) ? $plan->duration : '';
+
+        return in_array($stored, array_keys(Plan::$arrDuration), true);
     }
     public function cancelRequest($id)
     {

@@ -7470,7 +7470,7 @@ public function DeleteStore(Request $request)
 
         /* P4-F037. Whose order it is was already asked; whether this principal may change it was
            not. See callerMayChangeOrderState(). */
-        if (! $this->callerMayChangeOrderState($order)) {
+        if (! $this->callerMayChangeOrderState($order) || \App\Support\Orders\OrderStateChangeAuthorization::courierMayNotSay($order, $request->delivered)) { // `J21` (owner, 2026-11-30): "No -- the courier may not declare a return." This route is declared inside the `//delivery boy` block of `routes/api.php` and the assigned driver is admitted by the limb above with NO permission at all, so `delivered=return` answered 200 {"status":1} and took the row 6 -> 3 (and 1 -> 3), stamping `return_status = 1` and `return_date` -- the state the web Approve/Reject controls act on. `||` keeps the permission answer first and the ownership resolver above still answers `Order not found.` for a foreign driver. Account, figures and why the rule is not scoped to one from-state: OrderStateChangeAuthorization::courierMayNotSay(). Folded into this condition so NO LINE NUMBER IN THIS FILE MOVES. Pinned by J21CourierReturnRefusedTest.
             return $this->orderPermissionDenied();
         }
 
