@@ -783,8 +783,11 @@ any of it was written. Every fix below was reproduced as a failing test first an
 mutation-proved.
 
 **THE MUTATIONS ARE COMMITTED, NOT A SCRATCH FILE** — `F9`'s lesson, applied before anyone asked:
-`tests/Support/bin/mutate-j39-authz-review.py` holds **twenty** one-change mutations, **19 CAUGHT
-and one DECLARED SURVIVOR**, each applied alone and reverted byte-for-byte. The survivor is an
+`tests/Support/bin/mutate-j39-authz-review.py` holds **twenty-seven** one-change mutations, **26
+CAUGHT and one DECLARED SURVIVOR**, each applied alone and reverted byte-for-byte. (Twenty of them
+are the authorization review's; §9 adds seven for the third financial review's conditions, including
+**the one that matters most in the file** — `P1` applies the reviewer's own suggested gate for
+`GAP-398`(A) and the pin reddens, which is what pinning an open owner decision is for.) The survivor is an
 **attribution control** that must survive; see the cross-store observation at the end of this
 section. Run it with `python3 -I tests/Support/bin/mutate-j39-authz-review.py`. Its docstring said
 *"nineteen … 18 CAUGHT"* against a list of twenty on its first run — `F8` repeating inside the file
@@ -984,11 +987,140 @@ CAUGHT.
   screen their own menu offers would be the defect.)
 
 * **`J39`-b's ledger read takes its tenancy from the ORDER, never from the caller.**
-  `boundedByWhatWasPaid()`'s `$storeId` is `$order->store_id`, and at the settlement door that
+  `amountActuallyPaid()`'s `$storeId` is `$order->store_id`, and at the settlement door that
   `$order` is `findOrderInCurrentStore($id)` — `where('store_id', getCurrentStore())`. Nothing on
   that path reads `$request->store_id`, which would not be a tenant check at all: it only compares
   the caller's own two values, and that pattern has produced four separate defects in this codebase.
 
-**THIS BRANCH IS NOT CLEARED FOR INTEGRATION BY THIS SECTION.** The owner's constraint is that it
-may not be integrated until its defects are corrected **and a fresh independent review has passed
-it**. This records the correction; the review is the coordinator's to arrange.
+---
+
+## 9. The THIRD independent financial review, and its three conditions
+
+The review returned **INTEGRATE WITH NAMED CONDITIONS**, lifting the second review's
+*DO NOT INTEGRATE*. It reproduced both mutation rosters (20/19/1 and 31/29/2), the MySQL harness at
+69 checks / 0 failures, the incidence generator to the digit, and the four `methodBody()` window
+measurements to the character; it verified `GAP-390`'s block byte-identical between the integration
+branch and this one rather than taking the claim; and it ran the blocking gates — **Unit 7863
+passed + 1 skipped, Contract 70 passed**.
+
+### CONDITION 2 — FIXED. `tax_added = 0` meant two opposite things and the row could not say which
+
+A whole-order return whose tax is **withheld** (`tax_already_inside_the_lines` or
+`charge_does_not_decompose`) recorded `tax_added = 0`. **So does an order with no tax at all.** From
+`audit_logs` — the durable financial record — a deliberate withholding and a zero-rated order were
+byte-identical, and the only statement of which was an `info`/`warning` line that **`F12` above
+establishes the observability census cannot see**.
+
+`'charge_shape' => $entitlement['charge_shape']` is now on the `refund.settled` payload. One
+existing key: `refundEntitlementLimit()` always populates it, which
+`RefundTaxEntitlementTest::test_every_entitlement_says_how_the_tax_was_charged` asserts, so this
+records a fact already established rather than deriving a new one at the audit site. **No behaviour
+and no figure changed.**
+
+Pinned in both directions **and on the two shapes disagreeing** by
+`RefundSettlementCarriesTheTaxTest::test_the_settled_audit_row_says_how_the_tax_was_charged` — a
+constant in that slot satisfies either half alone, so the disagreement is what makes the key a
+discriminator.
+
+### CONDITION 1 — RECORDED, **NOT FIXED**. It is a money rule, and those are the owner's
+
+The completion gate is `$amount > 0 && $wholeOrder && $tax > 0 && $chargeShape ===
+CHARGE_TAX_ON_TOP`. **`$wholeOrder` is a fact about the GOODS** — every line and every unit came
+back — and nothing in the gate requires the **payout** to be a full refund. So any positive amount
+on a whole-order return gets the order's whole recorded tax added on top.
+
+Measured through the real service on goods 500 / shipping 20 / tax 20 / `final_price` 540, `Paid`,
+`CHARGE_TAX_ON_TOP` (re-measured here, not quoted from the review):
+
+| posted | settled | tax_added | capped | ceiling | merchant told "tax added" |
+|---|---|---|---|---|---|
+| 0.01 | 20.01 | 20.00 | false | 540.00 | YES |
+| 1.00 | 21.00 | 20.00 | false | 540.00 | YES |
+| 100.00 | 120.00 | 20.00 | false | 540.00 | YES |
+| 250.00 | 270.00 | 20.00 | false | 540.00 | YES |
+| **500.00** | **520.00** | 20.00 | false | 540.00 | YES — the screen's figure |
+| **520.00** | **540.00** | 20.00 | false | 540.00 | YES — the screen's figure, shipping ticked |
+
+A posted 1.00 pays out 21.00 — twenty times what was asked — and the merchant is told *"The tax
+recorded on this order was added"*: true, and misleading, because a 1.00 refund is not the full
+return the ruling is about.
+
+**Why it is not blocking, both halves measured rather than argued.** It never exceeds the ceiling or
+what was paid — `min($amount + $tax, $limit)` is unchanged and `capped` is false only because 21.00
+is far *below* 540.00. And the shipped screen cannot produce it: `refund_details.blade.php` has **no
+editable amount input** (measured with Blade comments stripped — the only `refund_amount` in code is
+`$("td.refunded_amount b").text()`, the text of a rendered cell, and the only `<input>` naming an
+amount is a hidden `product_refund_price`), so the two reachable figures are 500.00 and 520.00 and
+**both settle correctly**. The shape needs a hand-crafted POST. That absence is itself asserted by
+`test_premise_the_refund_screen_has_no_editable_amount_input`, because if the view ever grows such
+an input the severity of an open owner decision changes with nobody noticing.
+
+**The review's suggested gate — `cents($amount) >= cents($goods + $shipping)` — is deliberately NOT
+applied.** It changes what is paid out in a shape a merchant can reach by hand, and a change to a
+payout is reserved to the owner here **even when it is a conservative tightening**. The gate carries
+this table in its own docblock, `GAP-398` carries it for the owner, and
+`test_pin_a_partial_payout_on_a_whole_order_return_still_receives_the_whole_tax` pins the present
+behaviour so a tightening reddens and names the decision — the same instrument, for the same reason,
+as the two pins `J39` later **inverted** when the owner ruled. It is not an endorsement.
+
+### CONDITION 3 — the three corrections, each re-verified by reading before rewriting
+
+* **The `$storeId` citation was wrong, in six places and not one.** §8 attributed it to
+  `boundedByWhatWasPaid()`; it is in **`amountActuallyPaid()`**, together with the
+  `DB::table('store_order_financials')` read and the `markFinancialAsPaid()` mention in a
+  `Log::warning` reason. Attributed by brace-walking the file rather than by eye, which also showed
+  that the `$bound > 0` guard and the `centAligned()` exits **are** in `boundedByWhatWasPaid()` — so
+  the other citations of that method are correct and were left alone. My three census notes in
+  `RawQueryTenancyInventoryTest` and two in `ServiceLayerRawQueryInventoryTest` carried the same
+  error and are corrected with it. The substance was always right: `$order->store_id`, never
+  `$request->store_id`. **The review noted the irony of a citation error in a section arguing for
+  citing methods, and it is worth keeping: a method citation cannot drift with the lines, but it can
+  still name the wrong method.**
+* **`F2`'s residual direction was stated too narrowly — it is BOTH directions.** The note said *"a
+  bound one step looser"*. The fallback is `orders.final_price`, so a spurious mismatch takes the
+  **looser** bound when `paid_amount < final_price` and the **tighter** one when
+  `paid_amount > final_price` — where it **refuses money that is owed.** That second case is
+  reachable, not theoretical: `Order::performProductReturn()` writes `final_price` down by the
+  returned value and never touches `store_order_financials`, so after a line return the ledger still
+  records the full amount collected while the order's total records less. Corrected in the docblock.
+  **The half that keeps the arm safe is confirmed:** it sits inside `if ($paid > 0)`, verified by
+  walking the enclosure, so it can never reopen `BOUND_NOTHING_PAID`.
+* **`NEW 3` — a split-path whole return can never satisfy `whole_order_returned`.** `$everyLineEmpty`
+  requires every line's `qty` to be exactly 0, and `Order::performProductReturn()` writes the return
+  flags and `final_price` but **never zeroes a line's `qty`** (read by walking its body: the only
+  `qty` references are the two stock-restore calls). So **both** the shipping arm and the tax arm are
+  withheld, and `charge_shape` additionally reads `charge_does_not_decompose` because the written-down
+  total no longer reconciles with the components either way.
+
+  Measured on goods 500 (3 + 2 units) / shipping 20 / tax 20, every unit returned through that door
+  and `final_price` written down to 340 — **and there are TWO populations, which the review's single
+  figure did not separate:**
+
+  | population | whole | goods | shipping | tax | limit | basis | short by |
+  |---|---|---|---|---|---|---|---|
+  | ledger row, paid 540 | false | 500.00 | 0.00 | 0.00 | **500.00** | `returned_goods` | 40.00 |
+  | **no** ledger row | false | 500.00 | 0.00 | 0.00 | **340.00** | `amount_actually_paid` | 200.00 |
+
+  The review's 340.00 is the second row — the historical population, where the written-down total
+  bounds the refund as well. **A shortfall, never an over-refund**, and consistent with the
+  conservative posture `J39` took everywhere else; but the owner's *"a full refund must include the
+  applicable tax actually paid"* **is not met for this population**, so it is on the record rather
+  than argued away. Pinned by
+  `test_pin_a_storefront_path_whole_return_is_not_a_whole_order_return`. **Not fixed:** the candidate
+  remedies (zero a fully returned line's `qty`, or read `refunded_qty >= qty`) both pay out **more**
+  on a live population, which is the owner's call. On `GAP-398` with these figures.
+
+### Where that leaves the branch
+
+The owner's constraint was that this branch may not be integrated until its defects are corrected
+**and a fresh independent review has passed it**. The third review is that review and it returned
+**INTEGRATE WITH NAMED CONDITIONS**; the three conditions are addressed above — one **fixed**
+(CONDITION 2), one **recorded for the owner and deliberately not fixed** (CONDITION 1, `GAP-398`),
+and three **documentation corrections** (CONDITION 3), two of which turned out to be wrong in more
+places or in more directions than the review had found.
+
+**ONE OF THE THREE IS AN OPEN OWNER DECISION, NOT A CLOSED ITEM**, and that is the honest reading
+of this section: `GAP-398` carries two money questions — the partial payout that receives the whole
+tax, and the split-path whole return that receives neither shipping nor tax — and **both are pinned
+rather than answered.** Integration does not decide them; it carries them forward with their
+figures attached. Integration itself is the coordinator's call, not this document's.

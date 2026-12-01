@@ -3,7 +3,7 @@
 THE MANDATORY AUTHORIZATION REVIEW OF `wk/money` — MUTATIONS FOR ITS THREE FINDINGS, ITS NIT AND
 THE TWO CENSUS CORRECTIONS THAT FELL OUT OF THEM.
 
-TWENTY one-change mutations, 19 CAUGHT and ONE DECLARED SURVIVOR, each applied alone, run, and
+TWENTY-SEVEN one-change mutations, 26 CAUGHT and ONE DECLARED SURVIVOR, each applied alone, run, and
 reverted byte-for-byte by `tests/Support/bin/mutate.py` (which also restores mtime and clears
 compiled Blades, because three earlier runs in this repository lied for want of that).
 
@@ -62,6 +62,22 @@ GROUPED BY THE FINDING THEY ATTACK.
          principal that resolves no tenant, so the explicit predicate is not redundant. (X2d) does
          the same at the call site inside `RefundAmonut()`. (X3) is the attribution control above.
 
+  THE THIRD REVIEW'S CONDITIONS (K1-K3, P1-P4). (K1) is CONDITION 2's pre-fix state: without
+         `charge_shape` on the settled payload a withheld tax and a zero-rated order are
+         byte-identical in `audit_logs`. (K2) and (K3) are the two ways a key can be PRESENT and
+         useless -- a constant, and a read of a source that does not exist -- which is why the case
+         asserts the two shapes DISAGREE rather than merely that the key is populated.
+
+         (P1) IS THE MOST IMPORTANT MUTATION IN THIS FILE. It applies the reviewer's own suggested
+         gate for `GAP-398`(A), and the pin REDDENS -- which is the whole point of pinning an open
+         owner decision: the behaviour cannot be changed by a quiet edit, and the test names the
+         decision rather than a number to resync. (P2) drops the completion entirely, so the pin
+         cannot pass by measuring nothing. (P3) applies one of `GAP-398`(B)'s candidate remedies and
+         the other pin reddens for the same reason. (P4) gives the refund screen an editable amount
+         input, which is what would make (A) reachable by an ordinary merchant instead of by a
+         hand-crafted POST -- the premise that keeps the row non-blocking, asserted rather than
+         assumed.
+
   THE CENSUSES  (C1-C4). (C1) and (C2) drop the `store_id` predicate from `J39`-b's ledger read and
          are caught INDEPENDENTLY by the service-layer census and the per-table census -- which is
          the evidence that those two ratchets detect an unscoped raw read rather than merely
@@ -86,6 +102,7 @@ CONTROLLER = 'app/Http/Controllers/OrderRefundController.php'
 POLICY = 'app/Services/RefundPolicy.php'
 REVERSAL = 'app/Services/OrderEntitlementReversal.php'
 INTEGRITY = 'app/Services/RefundIntegrityService.php'
+VIEW = 'resources/views/order/refund_details.blade.php'
 
 FIGURE = 'tests/Feature/Commerce/RefundSettlementCarriesTheTaxTest.php'
 BELONGS = 'tests/Feature/Commerce/RefundBelongsToTheOrderTest.php'
@@ -140,6 +157,18 @@ BRACE_WINDOW = """        $open = strpos($source, '{', $at);
 
 STRIPPED_TOKENS = ('in_array($token[0], [T_COMMENT, T_DOC_COMMENT, T_CONSTANT_ENCAPSED_STRING, '
                    'T_ENCAPSED_AND_WHITESPACE], true)')
+
+AUDIT_SHAPE = "            'charge_shape' => (string) ($entitlement['charge_shape'] ?? ''),"
+
+COMPLETION_GATE = ('        if ($amount > 0 && $wholeOrder && $tax > 0 '
+                   '&& $chargeShape === self::CHARGE_TAX_ON_TOP) {')
+
+EVERY_LINE_EMPTY = """            if ($remaining === null || $remaining > 0) {
+                $everyLineEmpty = false;
+            }"""
+
+HIDDEN_PRICE_INPUT = ('<input type="hidden" value="{{ $data[\'return_price\'] }}" '
+                      'class="product_refund_price">')
 
 REFUND_AMONUT_HEAD = """    public function RefundAmonut(Request $request, $id)
     {
@@ -290,6 +319,59 @@ MUTATIONS = [
         SERVICE_CENSUS, STRIPPED_TOKENS,
         STRIPPED_TOKENS.replace('T_ENCAPSED_AND_WHITESPACE]', 'T_ENCAPSED_AND_WHITESPACE, T_STRING]'),
         SERVICE_CENSUS, DETECTOR,
+    ),
+
+    # ---- CONDITION 2 OF THE THIRD REVIEW: the settled row says HOW the tax was charged ------
+    Mutation(
+        'K1  the charge_shape key is removed from the settled payload (the pre-fix state)',
+        CONTROLLER, AUDIT_SHAPE, '',
+        FIGURE, 'test_the_settled_audit_row_says_how_the_tax_was_charged',
+    ),
+    Mutation(
+        'K2  the key is present but CONSTANT, so it discriminates nothing',
+        CONTROLLER, AUDIT_SHAPE, "            'charge_shape' => 'tax_charged_on_top_of_the_lines',",
+        FIGURE, 'test_the_settled_audit_row_says_how_the_tax_was_charged',
+    ),
+    Mutation(
+        'K3  the key reads a source that does not exist and is always empty',
+        CONTROLLER, AUDIT_SHAPE, "            'charge_shape' => (string) ($entitlement['no_such_key'] ?? ''),",
+        FIGURE, 'test_the_settled_audit_row_says_how_the_tax_was_charged',
+    ),
+
+    # ---- CONDITION 1 / `GAP-398` (A): the PIN must redden on the owner's open decision -------
+    Mutation(
+        "P1  the reviewer's suggested gate is applied: cents(amount) >= cents(goods + shipping)",
+        INTEGRITY, COMPLETION_GATE,
+        '        if ($amount > 0 && $wholeOrder && $tax > 0 && $chargeShape === self::CHARGE_TAX_ON_TOP\n'
+        "            && $this->cents($amount) >= $this->cents((float) ($entitlement['goods'] ?? 0) "
+        "+ (float) ($entitlement['shipping'] ?? 0))) {",
+        FIGURE, 'test_pin_a_partial_payout_on_a_whole_order_return_still_receives_the_whole_tax',
+    ),
+    Mutation(
+        'P2  the completion is dropped altogether',
+        INTEGRITY, COMPLETION_GATE, '        if (false) {',
+        FIGURE, 'test_pin_a_partial_payout_on_a_whole_order_return_still_receives_the_whole_tax',
+    ),
+
+    # ---- `GAP-398` (B): and the OTHER pin on the same open decision -------------------------
+    Mutation(
+        'P3  $everyLineEmpty is loosened to refunded_qty >= qty (one of the candidate remedies)',
+        INTEGRITY, EVERY_LINE_EMPTY,
+        """            $returnedAll = isset($line['refunded_qty'], $line['qty'])
+                && is_numeric($line['refunded_qty']) && is_numeric($line['qty'])
+                && (float) $line['refunded_qty'] >= (float) $line['qty'];
+
+            if (! $returnedAll && ($remaining === null || $remaining > 0)) {
+                $everyLineEmpty = false;
+            }""",
+        FIGURE, 'test_pin_a_storefront_path_whole_return_is_not_a_whole_order_return',
+    ),
+    Mutation(
+        'P4  the refund screen grows an editable amount input (what makes GAP-398 reachable)',
+        VIEW, HIDDEN_PRICE_INPUT,
+        '<input type="text" name="refund_amount" value="{{ $data[\'return_price\'] }}" '
+        'class="product_refund_price">',
+        FIGURE, 'test_premise_the_refund_screen_has_no_editable_amount_input',
     ),
 ]
 

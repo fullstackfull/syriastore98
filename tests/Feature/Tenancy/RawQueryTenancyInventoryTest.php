@@ -829,7 +829,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            not in the code. */
         /* 285 -> 286 on 2026-12-01 [`J39`-b, `wk/money`]: ONE new raw entry point, the
            `store_id`-predicated `DB::table('store_order_financials')` read in
-           `RefundIntegrityService::boundedByWhatWasPaid()`. `packages` is untouched. The per-table
+           `RefundIntegrityService::amountActuallyPaid()`. `packages` is untouched. The per-table
            map below moves 17 -> 18 with its UNSCOPED half UNCHANGED at 5, and
            `ServiceLayerRawQueryInventoryTest` moves 112 -> 113 with `$scoped` 61 -> 62 and
            `$storeLess` unchanged at 51 -- three censuses agreeing that the delta is scoped, which
@@ -1306,7 +1306,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             // does not move. The same method's statuses (`unpaid`, `pending`) deliberately exclude
             // `partially_paid`: money arrived, so that is a different conversation.
             // 17 -> 18 on 2026-12-01 [`J39`-b, `wk/money`]: `RefundIntegrityService::
-            // boundedByWhatWasPaid()`'s read of the ledger row that bounds a refund by what the
+            // amountActuallyPaid()`'s read of the ledger row that bounds a refund by what the
             // customer actually paid -- the owner's ruling "never refund more than the eligible
             // amount actually paid". IT CARRIES `->where('store_id', $storeId)` AND THE SECOND
             // NUMBER DOES NOT MOVE, which is the assertion that matters: `$storeId` is
@@ -1578,7 +1578,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // IS attributable -- it lands in the `orders` row above (11 -> 12) with that row's unscoped
         // count unchanged at 1, because the statement carries `->where('store_id', ...)`.
         // 227 -> 228 [2026-12-01, `J39`-b]: the `store_order_financials` read in
-        // `RefundIntegrityService::boundedByWhatWasPaid()`, which names its table as a LITERAL and
+        // `RefundIntegrityService::amountActuallyPaid()`, which names its table as a LITERAL and
         // so IS attributable -- it lands in the `store_order_financials` row above (17 -> 18) with
         // that row's unscoped count unchanged at 5, because the statement carries
         // `->where('store_id', $storeId)` taken from the order, not from request input.

@@ -179,7 +179,7 @@ branch name does not narrow it.
 >
 > 379 tracked requirements: **193 verified complete, 114 partial, 7 not implemented**, plus 20
 > recovered-and-untracked. Phase 03 **19 of 38**; Phase 04 **19 of 48**; Phases 05+06 **4 of 57**.
-> Gap register **397 rows**. `resources/lang`: ar **5476**, en **5511**. Tracked `uploads/`: **443**
+> Gap register **398 rows**. `resources/lang`: ar **5510**, en **5545**. Tracked `uploads/`: **443**
 > — check this first after any suite run, and never `git add -A`.
 >
 > ---
@@ -565,7 +565,7 @@ branch name does not narrow it.
 > report deferring something is not an owner deferral.**
 >
 > **Current figures (gate-enforced): 399 known requirements, 193 verified complete, 206 not.** The
-> register holds **397** rows. Remaining: NOT IMPLEMENTED 7, PARTIALLY IMPLEMENTED 114.
+> register holds **398** rows. Remaining: NOT IMPLEMENTED 7, PARTIALLY IMPLEMENTED 114.
 >
 > > **THE ROW COUNT WAS STALE AT 279 AND NOTHING ASSERTED IT — corrected 2026-11-26, and now
 > > gate-enforced.** The register's own header carries the figure and `GapRegisterConsistencyTest`

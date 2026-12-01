@@ -698,7 +698,7 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
          */
         $this->assertSame(
                         /* 112 -> 113 on 2026-12-01 [`J39`-b / `F2` / `F4`, `wk/money`]: ONE more raw
-             * statement, `boundedByWhatWasPaid()`'s read of `store_order_financials` in
+             * statement, `amountActuallyPaid()`'s read of `store_order_financials` in
              * `app/Services/RefundIntegrityService.php`. It names `store_id` AS A PREDICATE, and
              * that store id is `$order->store_id` -- the ORDER the refund belongs to, which
              * `findOrderInCurrentStore()` has already resolved under
@@ -879,7 +879,7 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
      * it. Comments were stripped for that, with the argument that *a comment cannot call a method*.
      *
      * **THE SAME ARGUMENT COVERS A STRING LITERAL, AND THE SAME FALSE POSITIVE ARRIVED THROUGH ONE
-     * ON 2026-12-01.** `RefundIntegrityService::boundedByWhatWasPaid()` names
+     * ON 2026-12-01.** `RefundIntegrityService::amountActuallyPaid()` names
      * `markFinancialAsPaid()` in the `reason` field of a `Log::warning` payload — prose about the
      * recording gap that is the whole reason the bound reads `orders.payment_status` as well
      * (`F4`). Comment-stripping leaves a string untouched, so the ratchet fired on a file that

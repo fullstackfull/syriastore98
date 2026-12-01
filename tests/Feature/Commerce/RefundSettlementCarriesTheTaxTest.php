@@ -207,6 +207,331 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
     }
 
     /**
+     * `NEW 3` OF THE THIRD INDEPENDENT FINANCIAL REVIEW — A WHOLE RETURN REACHED THROUGH THE
+     * STOREFRONT'S OWN RETURN PATH CAN **NEVER** SATISFY `whole_order_returned`.
+     * ============================================================================================
+     *
+     * `$wholeOrderReturned = $everyLineEmpty && $returnedUnits > 0`, and `$everyLineEmpty` requires
+     * every line's `qty` to be exactly **0** (`null` is deliberately not empty). But
+     * `Order::performProductReturn()` — behind `POST api/{slug}/product-return` — writes the return
+     * flags and writes `final_price` DOWN (`$final_price = $original_total - $return_price`, then
+     * `$Order->final_price = SetNumber($final_price)`) and **never zeroes a line's `qty`**: read by
+     * walking its body, where the only `qty` references are the two stock-restore calls.
+     *
+     * So an order whose units all came back through that door is not a whole-order return as far
+     * as the entitlement is concerned. **BOTH the shipping arm and the tax arm are withheld**, and
+     * `charge_shape` additionally reads `charge_does_not_decompose`, because the written-down
+     * `final_price` no longer reconciles with the order's own components in either way this
+     * platform knows how to charge tax.
+     *
+     * MEASURED HERE, on goods 500 (3 + 2 units) / shipping 20 / tax 20, every unit returned through
+     * that path and `final_price` written down to 340 — **and there are TWO populations, which the
+     * review's single figure did not separate:**
+     *
+     *     population            whole   goods   shipping   tax   limit    basis               short by
+     *     ledger row, paid 540  false   500.00   0.00      0.00  500.00   returned_goods        40.00
+     *     NO ledger row         false   500.00   0.00      0.00  340.00   amount_actually_paid 200.00
+     *
+     * The review's **340.00** is the second row: the historical no-ledger-row population, where the
+     * bound is `orders.final_price_no_financial_row` and the written-down total bounds the refund
+     * as well. With a ledger row the goods ceiling stands at 500.00 and the shortfall is the
+     * shipping plus the tax.
+     *
+     * **A SHORTFALL, NEVER AN OVER-REFUND**, and consistent with the conservative posture `J39`
+     * took everywhere else: nothing here pays out more than the customer paid. But the owner's
+     * ruling — *"a full refund must include the applicable tax actually paid"* — **is not met for
+     * this population**, so it is on the record rather than argued away. Recorded as `NEW 3` in §7
+     * of `docs/development/phase-4/PHASE-04-J39-REFUND-FIGURE-COMPLETION.md` and on `GAP-398`.
+     *
+     * NOT FIXED HERE, DELIBERATELY. The candidate fix is to make `performProductReturn()` zero a
+     * fully returned line's `qty`, or to make `$everyLineEmpty` read `refunded_qty >= qty` instead.
+     * Either CHANGES WHAT IS PAID OUT — upward — on a live population, and that is the owner's
+     * decision, not an engineering one. This pins the present behaviour so the change cannot be
+     * made quietly, exactly as the `GAP-398` pin above does for the other direction.
+     */
+    public function test_pin_a_storefront_path_whole_return_is_not_a_whole_order_return(): void
+    {
+        [, $store] = $this->operatorWhoMayRefund();
+        $order = $this->paidOrder($store);
+
+        $lines = (array) json_decode(
+            (string) DB::table('orders')->where('id', $order->id)->value('product_json'), true
+        );
+
+        $this->assertNotEmpty($lines, 'PREMISE: the fixture has lines to return');
+
+        $units = 0;
+
+        foreach ($lines as &$line) {
+            $line['refunded_qty'] = $line['qty'] ?? 0;
+            $line['refunded_value'] = $line['final_price'] ?? 0;
+            $units += (int) ($line['qty'] ?? 0);
+            /*
+             * `qty` is deliberately LEFT ALONE, because that is the finding: this is what
+             * `Order::performProductReturn()` leaves behind. Zeroing it here would make the
+             * fixture a different door's output and the case would prove nothing.
+             */
+        }
+        unset($line);
+
+        $this->assertGreaterThan(0, $units, 'PREMISE: units really came back');
+
+        /* What that door writes: the flags, and `final_price` down by the returned value. */
+        DB::table('orders')->where('id', $order->id)->update([
+            'product_json' => json_encode($lines),
+            'final_price' => 340,
+        ]);
+
+        $withLedger = app(RefundIntegrityService::class)->refundEntitlementLimit(
+            DB::table('orders')->where('id', $order->id)->first()
+        );
+
+        $this->assertFalse((bool) $withLedger['whole_order_returned'],
+            'THE FINDING ITSELF. If this is now true, `performProductReturn()` has started zeroing '
+            . 'a returned line\'s `qty` (or `$everyLineEmpty` has been loosened) -- which PAYS OUT '
+            . 'MORE on a live population and is the owner decision recorded on GAP-398. Say so '
+            . 'rather than resyncing this pin.');
+        $this->assertSame(0.0, (float) $withLedger['shipping'], 'the shipping arm is withheld');
+        $this->assertSame(0.0, (float) $withLedger['tax'], 'and so is the tax arm');
+        $this->assertSame(500.0, (float) $withLedger['limit'],
+            'with a ledger row the ceiling is the returned goods: 500.00 against components of '
+            . '540.00, a 40.00 shortfall');
+        $this->assertSame(
+            RefundIntegrityService::CHARGE_NOT_DECOMPOSABLE,
+            (string) $withLedger['charge_shape'],
+            'and the written-down total no longer reconciles with the components either way'
+        );
+
+        /* THE SECOND POPULATION, which is the one the review's 340.00 belongs to. */
+        DB::table('store_order_financials')->where('order_id', $order->id)->delete();
+
+        $noLedger = app(RefundIntegrityService::class)->refundEntitlementLimit(
+            DB::table('orders')->where('id', $order->id)->first()
+        );
+
+        $this->assertSame(340.0, (float) $noLedger['limit'],
+            'the historical no-ledger-row population is bounded by the WRITTEN-DOWN order total as '
+            . 'well, so the shortfall is 200.00 rather than 40.00. Separating the two is the point: '
+            . 'one figure for both would describe neither.');
+        $this->assertFalse((bool) $noLedger['whole_order_returned']);
+    }
+
+    /**
+     * CONDITION 1 OF THE THIRD INDEPENDENT FINANCIAL REVIEW — MEASURED AND **PINNED, NOT CHANGED**,
+     * BECAUSE IT IS A MONEY RULE AND THOSE ARE THE OWNER'S.
+     * ============================================================================================
+     *
+     * The completion gate is `$amount > 0 && $wholeOrder && $tax > 0 && $chargeShape ===
+     * CHARGE_TAX_ON_TOP`. **`$wholeOrder` is a fact about the GOODS** — every line and every unit
+     * came back — and **nothing in the gate requires the PAYOUT to be a full refund.** So any
+     * positive amount on a whole-order return gets the order's WHOLE recorded tax added on top.
+     *
+     * MEASURED through the real service on goods 500 / shipping 20 / tax 20 / `final_price` 540,
+     * `Paid`, a whole-order return, `CHARGE_TAX_ON_TOP` (this test, not quoted from a review):
+     *
+     *     posted   settled   tax_added   capped   ceiling   merchant told "tax added"
+     *     0.01      20.01      20.00     false    540.00    YES
+     *     1.00      21.00      20.00     false    540.00    YES
+     *     100.00   120.00      20.00     false    540.00    YES
+     *     250.00   270.00      20.00     false    540.00    YES
+     *     500.00   520.00      20.00     false    540.00    YES   <- the screen's figure
+     *     520.00   540.00      20.00     false    540.00    YES   <- the screen's figure, shipping ticked
+     *
+     * A posted 1.00 pays out 21.00 — **twenty times what was asked** — and the merchant is told
+     * *"The tax recorded on this order was added"*, which is true and still misleading, because a
+     * 1.00 refund is not the full return the ruling's "a full refund must include the tax" is
+     * about.
+     *
+     * WHY IT IS NOT BLOCKING, and both halves are measured here rather than asserted:
+     *   - **It never exceeds the ceiling or what was paid.** `min($amount + $tax, $limit)` is
+     *     unchanged, `capped` is false because 21.00 is far below 540.00, and the order was paid
+     *     in full. No row above pays out more than the customer paid.
+     *   - **The shipped screen cannot produce it.** `refund_details.blade.php` has NO editable
+     *     amount input — measured with Blade comments stripped, the only `refund_amount` in code
+     *     is `$("td.refunded_amount b").text()`, the text of a rendered cell, and the only `<input>`
+     *     naming an amount is a hidden `product_refund_price`. So the two reachable figures are
+     *     500.00 and 520.00, and **both settle correctly** (520.00 and 540.00). The shape needs a
+     *     hand-crafted POST.
+     *
+     * **THE REVIEWER'S SUGGESTED GATE IS DELIBERATELY NOT APPLIED** — `cents($amount) >=
+     * cents($goods + $shipping)`. It would change what is paid out in a shape a merchant can reach
+     * by hand, and a change to a payout is an owner decision in this project **even when it is a
+     * conservative tightening**. Recorded on `GAP-398` with this table so the owner decides with
+     * the numbers in front of them.
+     *
+     * SO THIS TEST PINS THE PRESENT BEHAVIOUR. If someone tightens the gate, this reddens and
+     * names the decision rather than letting a money rule change quietly — the same instrument,
+     * and the same reason, as the two `ReturnEntitlementAndRecordRetentionTest` pins `J39` later
+     * INVERTED when the owner ruled. It is not an endorsement.
+     */
+    public function test_pin_a_partial_payout_on_a_whole_order_return_still_receives_the_whole_tax(): void
+    {
+        /* posted => [settled, tax_added] — the measured table above. */
+        $measured = [
+            '0.01' => [20.01, 20.0],
+            '1' => [21.0, 20.0],
+            '100' => [120.0, 20.0],
+            '250' => [270.0, 20.0],
+            '500' => [520.0, 20.0],
+            '520' => [540.0, 20.0],
+        ];
+
+        foreach ($measured as $posted => [$expected, $expectedTax]) {
+            [$operator, $store] = $this->operatorWhoMayRefund();
+            $order = $this->paidOrder($store);
+            $refundId = $this->acceptedWholeOrderReturn($store, $order);
+
+            $paid = $this->settle($operator, $order, $refundId, (string) $posted, false);
+            $row = $this->settledAuditPayload();
+
+            $label = 'posted ' . $posted . ': ';
+
+            $this->assertSame($expected, (float) ($paid['amount'] ?? 0),
+                $label . 'the payout moved. This is a PIN on a money rule the owner has not yet '
+                . 'decided (GAP-398) -- if you tightened the completion gate, that is the change '
+                . 'the owner has to authorise, so say so rather than resyncing this number.');
+            $this->assertSame($expectedTax, (float) ($row['tax_added'] ?? 0),
+                $label . 'and the whole recorded tax is what was added');
+
+            /* It never walks past the ceiling, which is the half that makes this non-blocking. */
+            $this->assertLessThanOrEqual((float) $row['cap_limit'], (float) $paid['amount'],
+                $label . 'A PAYOUT ABOVE THE CEILING WOULD BE A DEFECT RATHER THAN A DECISION. '
+                . 'min($amount + $tax, $limit) is what holds this, and nothing in this pin may be '
+                . 'read as licence to exceed it.');
+            $this->assertFalse((bool) ($row['capped'] ?? true),
+                $label . 'PREMISE: the clamp did not fire, or the row is measuring the clamp '
+                . 'instead of the completion');
+        }
+    }
+
+    /**
+     * AND THE PREMISE THAT MAKES `GAP-398` NON-BLOCKING: THE SHIPPED SCREEN CANNOT POST A PARTIAL
+     * FIGURE.
+     *
+     * If the view ever grows an editable amount input, the shape pinned above stops needing a
+     * hand-crafted POST and becomes reachable by an ordinary merchant — which would change the
+     * severity of an open owner decision without anyone noticing. So the absence is asserted, not
+     * assumed.
+     *
+     * BLADE COMMENTS ARE STRIPPED FIRST, because this view's own docblock DISCUSSES
+     * `refund_amount` at length while explaining that there is no input for it — the
+     * "a census is satisfied by prose about the thing it measures" trap CLAUDE.md records eight
+     * times, here with the explanation as the prose. Measured both ways: the comment-stripped
+     * source holds exactly the three script references and the hidden price input.
+     */
+    public function test_premise_the_refund_screen_has_no_editable_amount_input(): void
+    {
+        $source = (string) file_get_contents(
+            base_path('resources/views/order/refund_details.blade.php')
+        );
+
+        $code = (string) preg_replace('/\{\{--.*?--\}\}/s', '', $source);
+
+        $this->assertNotSame($source, $code,
+            'PREMISE: this view really does carry Blade comments, so stripping them is doing '
+            . 'something. If it stops, re-read whether the census below is still scoped.');
+
+        preg_match_all('/<input[^>]*>/i', $code, $inputs);
+
+        foreach ($inputs[0] as $tag) {
+            $this->assertStringNotContainsString('refund_amount', $tag,
+                'THE REFUND SCREEN HAS GROWN AN EDITABLE AMOUNT INPUT. That makes `GAP-398`\'s '
+                . 'partial-payout shape reachable by an ordinary merchant instead of by a '
+                . 'hand-crafted POST, which changes the severity of an OPEN owner decision. Stop '
+                . 'and report it: ' . $tag);
+        }
+
+        /* And the figure still comes from the rendered cell, which is what bounds what is postable. */
+        $this->assertStringContainsString('$("td.refunded_amount b").text()', $code,
+            'the posted amount is the TEXT of a rendered cell. If that changed, the two reachable '
+            . 'figures in the pin above are no longer the two reachable figures.');
+    }
+
+    /**
+     * CONDITION 2 OF THE THIRD INDEPENDENT FINANCIAL REVIEW — A WITHHELD TAX AND A ZERO-RATED ORDER
+     * WERE INDISTINGUISHABLE FROM `audit_logs` ALONE.
+     * ============================================================================================
+     *
+     * When the completion is withheld on a whole-order return carrying tax — `CHARGE_TAX_INSIDE_
+     * THE_LINES` or `CHARGE_NOT_DECOMPOSABLE` — the `refund.settled` payload recorded
+     * `tax_added = 0` and nothing else. An order with **no tax at all** records exactly the same
+     * `0`. So from the durable record a deliberate withholding and a zero-rated order read
+     * identically, and the only statement of WHICH was an `info`/`warning` line that **`F12`
+     * establishes the observability census cannot see** (`SecurityLogInventoryTest::LEVELS` is
+     * literally `['critical', 'warning']`, so the `info` is uninventoried by that file's own
+     * design, and a log line is not a financial record in any case).
+     *
+     * `charge_shape` is the discriminator and it already exists — `refundEntitlementLimit()`
+     * always populates it, which `test_every_entitlement_says_how_the_tax_was_charged` asserts —
+     * so this is one key on an existing payload and changes no behaviour and no figure.
+     *
+     * BOTH DIRECTIONS, because a payload key that is always present discriminates nothing:
+     *
+     *   1. THE WITHHELD CASE records `tax_already_inside_the_lines` beside `tax_added = 0`, so the
+     *      row says the tax was withheld ON PURPOSE and why.
+     *   2. THE COMPLETED CASE records `tax_charged_on_top_of_the_lines` beside a POSITIVE
+     *      `tax_added`, so the same key reads differently on the other path rather than being a
+     *      constant.
+     *
+     * AND THE PAIR IS ASSERTED TO DISAGREE, not merely to be populated: that is what makes the
+     * row reconstructible. A mutation writing a fixed string into the payload satisfies "the key
+     * is there" on both and is caught only by the disagreement.
+     */
+    public function test_the_settled_audit_row_says_how_the_tax_was_charged(): void
+    {
+        /* ---- (1) WITHHELD: inclusive pricing, tax recorded, nothing added ---- */
+        [$operator, $store] = $this->operatorWhoMayRefund();
+
+        $inclusive = $this->paidOrder($store, ['final_price' => 520]);
+        $inclusiveRefund = $this->acceptedWholeOrderReturn($store, $inclusive);
+
+        $this->settle($operator, $inclusive, $inclusiveRefund,
+            $this->screenWouldPost($operator, $inclusive, $inclusiveRefund, false), false);
+
+        $withheld = $this->settledAuditPayload();
+
+        $this->assertSame(0.0, (float) ($withheld['tax_added'] ?? -1),
+            'PREMISE: this is the WITHHELD path. If a tax were added here the case is driving the '
+            . 'completion instead and proves nothing about telling the two apart.');
+        $this->assertSame(
+            RefundIntegrityService::CHARGE_TAX_INSIDE_THE_LINES,
+            (string) ($withheld['charge_shape'] ?? ''),
+            'the durable record must say the tax was withheld BECAUSE the goods already carry it. '
+            . 'Without this key `tax_added = 0` here is byte-identical to a zero-rated order, and '
+            . 'the only other statement of which is an `info` line that F12 establishes the '
+            . 'observability census cannot see.'
+        );
+
+        /* ---- (2) COMPLETED: tax on top, tax added ---- */
+        [$operator2, $store2] = $this->operatorWhoMayRefund();
+
+        $onTop = $this->paidOrder($store2);
+        $onTopRefund = $this->acceptedWholeOrderReturn($store2, $onTop);
+
+        $this->settle($operator2, $onTop, $onTopRefund,
+            $this->screenWouldPost($operator2, $onTop, $onTopRefund, false), false);
+
+        $completed = $this->settledAuditPayload();
+
+        $this->assertGreaterThan(0.0, (float) ($completed['tax_added'] ?? 0),
+            'PREMISE: this is the COMPLETED path, or the two halves are the same path twice');
+        $this->assertSame(
+            RefundIntegrityService::CHARGE_TAX_ON_TOP,
+            (string) ($completed['charge_shape'] ?? ''),
+            'and the same key reads differently on the completing path'
+        );
+
+        /* ---- and the two really disagree ---- */
+        $this->assertNotSame(
+            (string) $withheld['charge_shape'],
+            (string) $completed['charge_shape'],
+            'A CONSTANT DISCRIMINATES NOTHING. Both halves above pass with a fixed string written '
+            . 'into the payload; only this assertion refuses one, which is why it is here rather '
+            . 'than implied by the two.'
+        );
+    }
+
+    /**
      * `F1` — THE TOP FINDING OF THE SECOND INDEPENDENT FINANCIAL REVIEW: A COUPON SMALLER THAN THE
      * RECORDED TAX SILENTLY LOST `tax − coupon` ON EVERY FULL REFUND.
      * ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -1888,7 +2213,7 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
         }
 
         $this->assertSame(
-            ['RefundCapBasisTest' => 16, 'RefundTaxEntitlementTest' => 23, 'RefundSettlementCarriesTheTaxTest' => 45],
+            ['RefundCapBasisTest' => 16, 'RefundTaxEntitlementTest' => 23, 'RefundSettlementCarriesTheTaxTest' => 49],
             $measured,
             'THE CASE COUNTS MOVED. That is allowed -- but the two documents quote them, so they '
             . 'have to move together, and this line is where a reader is told to go and change '
@@ -1965,14 +2290,14 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
 
         $declared = preg_match_all('/^    Mutation\($/m', $list);
 
-        $this->assertSame(20, $declared,
+        $this->assertSame(27, $declared,
             'THE AUTHORIZATION REVIEW\'S MUTATION COUNT MOVED. That is allowed — but the '
             . 'script\'s own docstring quotes it, so both move together. Counted in the list: '
             . $declared);
 
-        $this->assertStringContainsString('TWENTY one-change mutations', $docstring,
+        $this->assertStringContainsString('TWENTY-SEVEN one-change mutations', $docstring,
             'the docstring states the count it holds');
-        $this->assertStringContainsString('19 CAUGHT and ONE DECLARED SURVIVOR', $docstring,
+        $this->assertStringContainsString('26 CAUGHT and ONE DECLARED SURVIVOR', $docstring,
             'and the outcome, which is the half that was wrong');
 
         /* The declared survivor, with its argument, by name. */
@@ -1989,9 +2314,9 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
          * the next person to copy this pattern will search one that is — the case above failed on
          * its own source for exactly that.
          */
-        $stale = 'NINE' . 'TEEN one-change mutations';
+        $stale = 'TWEN' . 'TY one-change mutations';
 
-        $this->assertStringNotContainsString($stale . ', 18', $docstring,
+        $this->assertStringNotContainsString($stale . ', 19', $docstring,
             'the superseded count may be recorded as an error, never restated as the count');
     }
 
@@ -2525,6 +2850,27 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
             $policy,
             'and no longer states the premise this test refutes'
         );
+    }
+
+    /**
+     * The newest `refund.settled` audit payload, decoded.
+     *
+     * Raw through `DB::table()` on purpose: `AuditLog` is one of the models `app/Models/` does NOT
+     * make `Cachable`, but the read is of a row a request has just written and the point of this
+     * helper is to read the DURABLE record rather than anything the service returned.
+     */
+    private function settledAuditPayload(): array
+    {
+        $row = DB::table('audit_logs')
+            ->where('action', 'refund.settled')
+            ->orderByDesc('id')
+            ->value('new_values');
+
+        $this->assertNotNull($row,
+            'PREMISE: a `refund.settled` audit row exists. If the settlement was refused there is '
+            . 'no payload to read and every assertion over it is vacuous.');
+
+        return (array) json_decode((string) $row, true);
     }
 
     /**

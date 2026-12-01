@@ -2218,6 +2218,26 @@ class OrderRefundController extends Controller
                historical `final_price` fallback are different amounts of evidence that any money
                arrived at all. */
             'tax_added' => (float) ($capped['tax_added'] ?? 0),
+            /*
+             * CONDITION 2 OF THE THIRD INDEPENDENT FINANCIAL REVIEW -- `tax_added = 0` MEANT TWO
+             * OPPOSITE THINGS AND THE ROW COULD NOT SAY WHICH.
+             *
+             * A whole-order return whose tax is WITHHELD (`tax_already_inside_the_lines`, or
+             * `charge_does_not_decompose`) records `tax_added = 0`. So does an order with no tax
+             * at all. From `audit_logs` alone -- the durable financial record -- a deliberate
+             * withholding and a zero-rated order were byte-identical, and the only statement of
+             * which was an `info`/`warning` line that `F12` establishes the observability census
+             * cannot see (`SecurityLogInventoryTest::LEVELS` is `['critical', 'warning']`).
+             *
+             * One existing key, no behaviour and no figure changed:
+             * `RefundIntegrityService::refundEntitlementLimit()` always populates `charge_shape`
+             * (`RefundTaxEntitlementTest::test_every_entitlement_says_how_the_tax_was_charged`), so
+             * this records a fact already established rather than deriving a new one here. Pinned
+             * in BOTH directions, and on the two shapes DISAGREEING, by
+             * `RefundSettlementCarriesTheTaxTest::test_the_settled_audit_row_says_how_the_tax_was_charged`
+             * -- a constant in this slot would satisfy either half alone.
+             */
+            'charge_shape' => (string) ($entitlement['charge_shape'] ?? ''),
             'cap_bound' => (string) ($entitlement['bound'] ?? ''),
             'bound_amount' => (float) ($entitlement['bound_amount'] ?? 0),
             'shipping_zeroed' => $request->isTrendingChecked == 'true',

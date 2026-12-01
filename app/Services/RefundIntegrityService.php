@@ -1162,10 +1162,34 @@ class RefundIntegrityService
              * `defult_currancy ?? currency ?? 'USD'`; `createForOrder()` is
              * `defult_currancy ?? $wallet->currency_code ?? 'USD'`), so a store with no
              * `defult_currancy` setting and a wallet denominated in something else disagrees with
-             * no conversion having happened, and takes the looser historical bound. That is logged
-             * at `critical` on every such refund rather than left silent, and it is the safe
-             * direction: the cost of a spurious mismatch is a bound one step looser, and the cost
-             * of a missed real one is a refund wrong by an exchange rate.
+             * no conversion having happened, and falls back to the order's own total. That is
+             * logged at `critical` on every such refund rather than left silent.
+             *
+             * THE DIRECTION OF THAT COST IS **BOTH**, AND THIS SAID "A BOUND ONE STEP LOOSER"
+             * UNTIL THE THIRD INDEPENDENT FINANCIAL REVIEW ASKED. The fallback is
+             * `orders.final_price`, so which way a spurious mismatch moves the bound depends on
+             * how the two figures compare:
+             *
+             *   - `paid_amount < final_price`  -> the fallback is LOOSER. The sentence this
+             *     replaces described only this case.
+             *   - `paid_amount > final_price`  -> the fallback is TIGHTER, and it **refuses money
+             *     that is owed.** This is reachable rather than theoretical:
+             *     `Order::performProductReturn()` writes `final_price` DOWN by the returned value
+             *     (`$final_price = $original_total - $return_price`, then
+             *     `$Order->final_price = SetNumber($final_price)`) and never touches
+             *     `store_order_financials`, so after a line return the ledger still records the
+             *     full amount collected while the order's total records less.
+             *
+             * SO THE HONEST STATEMENT IS: a spurious mismatch costs accuracy in EITHER direction,
+             * a missed real one costs a refund wrong by an exchange RATIO, and the `critical` line
+             * is what makes either visible. The arm is still preferred because a ratio error is
+             * unbounded and these are bounded by the order's own recorded total.
+             *
+             * WHAT IT CANNOT DO, which is the half that keeps it safe: it sits inside
+             * `if ($paid > 0)`, so it can never reopen `BOUND_NOTHING_PAID` -- an order with
+             * nothing recorded as collected is refused before this arm is reached, whatever the
+             * two currency codes say. Verified by reading the enclosure, not by reasoning about
+             * it.
              */
             $orderCurrency = strtoupper(trim((string) ($order->currency_code ?? '')));
             $ledgerCurrency = strtoupper(trim((string) ($row->currency_code ?? '')));
@@ -1544,6 +1568,45 @@ class RefundIntegrityService
          */
         $chargeShape = (string) ($entitlement['charge_shape'] ?? '');
 
+        /*
+         * `GAP-398` -- OPEN OWNER DECISION, RECORDED HERE RATHER THAN DECIDED: `$wholeOrder` IS A
+         * FACT ABOUT THE GOODS, AND NOTHING IN THIS GATE REQUIRES THE PAYOUT TO BE A FULL REFUND.
+         * ========================================================================================
+         *
+         * `$wholeOrder` means every line and every unit came back. It says nothing about `$amount`.
+         * So ANY positive amount on a whole-order return has the order's WHOLE recorded tax added
+         * on top. MEASURED through this service on goods 500 / shipping 20 / tax 20 /
+         * `final_price` 540, `Paid`, `CHARGE_TAX_ON_TOP`:
+         *
+         *     posted   settled   tax_added   capped   ceiling
+         *     0.01      20.01      20.00     false    540.00
+         *     1.00      21.00      20.00     false    540.00
+         *     100.00   120.00      20.00     false    540.00
+         *     250.00   270.00      20.00     false    540.00
+         *     500.00   520.00      20.00     false    540.00   <- the screen's figure
+         *     520.00   540.00      20.00     false    540.00   <- the screen's figure, shipping ticked
+         *
+         * A posted 1.00 pays 21.00 and the merchant is told the tax was added -- true, and
+         * misleading, because a 1.00 refund is not the full return the owner's ruling is about.
+         *
+         * WHY IT IS NOT A DEFECT BEING LEFT OPEN. It never exceeds the ceiling or what was paid:
+         * the `min(..., $limit)` below is unchanged and `capped` is false only because 21.00 is far
+         * BELOW 540.00. And the shipped screen cannot produce it -- `refund_details.blade.php` has
+         * no editable amount input (measured with Blade comments stripped; the posted figure is
+         * `$("td.refunded_amount b").text()`), so the two reachable figures are 500.00 and 520.00
+         * and BOTH settle correctly. The shape needs a hand-crafted POST.
+         *
+         * WHY THE OBVIOUS FIX IS NOT APPLIED. The third independent financial review suggested
+         * `cents($amount) >= cents($goods + $shipping)`. That CHANGES WHAT IS PAID OUT in a shape a
+         * merchant can reach by hand, and a change to a payout is reserved to the owner in this
+         * project even when it is a conservative tightening. So it is recorded with its numbers on
+         * `GAP-398` and in §7 of `docs/development/phase-4/PHASE-04-J39-REFUND-FIGURE-COMPLETION.md`
+         * for the owner to decide, and the PRESENT behaviour is pinned by
+         * `RefundSettlementCarriesTheTaxTest::test_pin_a_partial_payout_on_a_whole_order_return_still_receives_the_whole_tax`
+         * -- a pin that reddens on a tightening, so the decision cannot be made by a quiet edit.
+         * That is the same instrument, for the same reason, as the two pins `J39` later INVERTED
+         * when the owner ruled; it is not an endorsement of the behaviour.
+         */
         if ($amount > 0 && $wholeOrder && $tax > 0 && $chargeShape === self::CHARGE_TAX_ON_TOP) {
             $completed = min($amount + $tax, $limit);
             $taxAdded = max(0.0, $completed - $amount);
