@@ -265,3 +265,117 @@ the same-length-different-screen inputs the route table does not provide.
 The census proves every operator screen is **on the list**. It does not prove anyone **ran** the
 harness, and it cannot: that needs a browser, a server and a fixture. The remaining gap is a
 scheduled or gated run, not a list.
+
+---
+
+## Second addendum: can the harness run in CI? Measured, and the answer is one decision
+
+The first addendum closed the list half and named what it did not close: *"this proves every operator
+screen is ON the list. It does not prove anybody RAN the harness... The remaining gap is a scheduled
+or gated run, not a list."* This is the scoping of that run. **No CI job was built** — see *The
+blocker* below.
+
+### 1. Two prior CI decisions already cover this ground, and both deferred it
+
+`.github/workflows/ci.yml` has **no node, npm, npx, `setup-node` or browser step anywhere** —
+measured, zero occurrences. It records the question twice:
+
+> **THE BROWSER HALF IS DELIBERATELY NOT HERE.** `docs/design-system/tools/browser-checks.cjs`
+> covers focus rings, tab order, RTL geometry and overflow at 7 widths — 66 checks that all passed
+> during the handover — but it needs Playwright, Chromium and eight rendered fixtures. **Adding that
+> to every run is a dependency and a runtime decision for the owner**, not something to slip into a
+> security sprint. It stays a documented manual run.
+
+> Committing the 42 MB, or **regenerating those captures in CI with a browser and a served
+> application, is a separate decision** — recorded here rather than hidden behind a flag.
+
+The Pillow precedent in the same file shows how that resolves: *"adding an image library to every run
+was a dependency decision deferred to the owner. **THE OWNER MADE IT on 2026-11-11.**"*
+
+### 2. The fixture is settled and needs no decision
+
+`Tests\Support\DevFixtureDatabaseGuard::ALLOWED_FIXTURES` is `['p2dev.sqlite']` and the connection
+must be `sqlite`. So SQLite is not merely *sufficient* — it is the **only permitted** target, and
+**`J64(a)`'s MySQL refusal is not on this critical path at all.** No credential, no MySQL service
+container.
+
+Verified end to end, not assumed: the fixture was **destroyed and cold-rebuilt** from the documented
+recipe and the harness then measured 12 of 12 cells with 0 premise failures.
+
+### 3. The browser download is probably avoidable — measured
+
+The harness calls `chromium.launch()`, i.e. Playwright's own build (**392 MB** on disk here; 283 MB
+for the headless shell). But `/usr/bin/google-chrome` exists in this container, GitHub's
+`ubuntu-latest` image ships Chrome, and **Playwright 1.63.0 drives it**: with
+`channel: 'chrome'` against Google Chrome for Testing 158, the full list produced
+**147 of 148 cells byte-identical** to the Playwright-Chromium run.
+
+That would shrink the ask from a 392 MB download per run to `npm i playwright@1.63.0`. **Playwright
+is not declared anywhere** — not in `package.json` (which is the unused Vite/Tailwind toolchain) and
+not in the global npm root; it resolves here only from a container-level `/opt/node-tools`.
+
+**The one-line `channel` option was added temporarily to take this measurement and then reverted**,
+so the instrument is byte-identical for every other lane. It belongs with the decision, not ahead
+of it.
+
+### 4. The cost, measured rather than estimated
+
+| step | measured |
+|---|---|
+| `php artisan migrate --force` (sqlite) | **72 s** |
+| `seed-p2dev.php` | **28 s** |
+| `enable-p2dev-modules.php` | **1 s** |
+| `grant-dev-operator-role.php` | **2 s** |
+| `php artisan serve` start | ~5 s |
+| harness, whole list — 37 surfaces × 4 combinations = **148 cells** | **238 s** (Playwright Chromium) / **284 s** (system Chrome) |
+| **total, excluding any npm/browser install** | **≈ 346–392 s, 6–6.5 min** |
+
+Against CI's existing test time — Unit ~5 min and Feature ~32 min — that is **roughly +16 %**, not a
+doubling. `npm i` and any browser download on a GitHub runner **cannot be measured from here** and
+are the only unknown in the column.
+
+### 5. THE BLOCKER, and it is not the runtime: one surface is non-deterministic
+
+Comparing the two engines' 148 cells showed **one** disagreement — `/setting` in light-ltr, where
+Playwright's Chromium saw **15 controls and 2 `.ss-btn--primary`** and system Chrome saw **13 and
+1**. That looked like an engine difference. It is not. Three runs of `/setting` on the **same**
+engine:
+
+```
+pw-chromium run 1: control-fail=0/15 ... .ss-btn--primary=2
+pw-chromium run 2: control-fail=0/15 ... .ss-btn--primary=2
+pw-chromium run 3: control-fail=0/13 ... .ss-btn--primary=1
+```
+
+**The cause is a fixed-sleep race in the harness, not the page being wrong.**
+`resources/views/setting/index.blade.php` carries **8** `ajax`/`.load(`/`setTimeout` sites, and the
+harness navigates with `waitUntil: 'domcontentloaded'` — which waits for no ajax at all — and then
+sleeps a fixed `page.waitForTimeout(900)`. On a slower run the late controls have not arrived.
+`networkidle` is never used.
+
+**Why this matters more than the engine or the runtime:** the **verdict** is stable — every run
+reported `control-fail=0/…`, 0 findings — but the **coverage** is not. A run can silently examine
+two fewer controls and still print PASS. That is the same family as the `--surfaces` hole this
+evidence file already records, one step milder: not *passed having measured nothing*, but **passed
+having measured less, undetectably.** A gate whose coverage varies run to run is a gate somebody
+switches off, which is the failure this project has watched twice from the other side.
+
+So the honest order is: **fix the race first, gate second.** The fix is a change to a shared
+instrument (wait for a stable control count, or `networkidle`, instead of a fixed 900 ms) and is
+engineering rather than a decision — but it is not this lane's instrument to change unasked.
+
+### What is needed, precisely
+
+1. **An owner decision** — add a pinned `playwright` devDependency and a node step to CI, which is
+   a new dependency and new egress on every run. This is the same decision the workflow has already
+   recorded twice. The measured cost is +6–6.5 min on ~37 min, and the browser download is probably
+   avoidable via `channel: 'chrome'` (147/148 cells identical).
+2. **One engineering fix, in another lane's file** — the fixed-sleep race on `/setting`.
+3. **Nothing else.** The fixture, the server, the operator role and the surface list are all
+   measured working, and the list itself is now guarded by
+   `tests/Feature/Ui/OperatorContrastSurfaceCensusTest`.
+
+**No job was wired, no gate weakened, and the instrument is unchanged.** Were a job to be wired, the
+first step must be the vacuity premise — `--surfaces` naming an unknown surface already exits 2, and
+a job must additionally assert that the measured-cell count equals surfaces × combinations, because
+`measured 0 of 0` once printed PASS.
