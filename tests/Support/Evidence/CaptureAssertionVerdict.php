@@ -115,21 +115,59 @@ final class CaptureAssertionVerdict
             $findings[] = 'bad-status: HTTP ' . (int) $observed['status'];
         }
 
-        if ((string) $observed['route'] !== (string) $claimed['surface']) {
+        /*
+         * A FRAGMENT'S `surface` IS A SLUG, NOT A ROUTE, so it names its HOST route separately.
+         *
+         * `measure-merchant-admin-sweep.cjs` photographs whole pages and its `claimed.surface` IS
+         * the route. `shoot-fragments.cjs` photographs a clipped container reached by driving a
+         * host page, so its surface is `x-datatable` and the page it was taken on is `/product`.
+         * MEASURED 2026-12-01, when sidecars were first wired into the fragment harness: all 106
+         * captures read `wrong-route: claims x-datatable, the page was at /product`, i.e. the
+         * comparator was right to complain and was comparing the wrong two things.
+         *
+         * `claimed.route` wins when present; `claimed.surface` remains the comparison for a page
+         * capture, so no page sidecar changes meaning. The slug is still checked -- against the
+         * capture's own filename, above -- so a fragment cannot claim a surface it is not named
+         * for.
+         */
+        $claimedRoute = (string) ($claimed['route'] ?? $claimed['surface']);
+
+        if ((string) $observed['route'] !== $claimedRoute) {
             $findings[] = sprintf(
                 'wrong-route: claims %s, the page was at %s',
-                (string) $claimed['surface'],
+                $claimedRoute,
                 (string) $observed['route']
             );
         }
 
+        /*
+         * A FRAGMENT MAY LEGITIMATELY HAVE NO TEXT, AND THE HARNESS ALREADY KNOWS WHY.
+         *
+         * `shoot-fragments.cjs`'s arrival test states it: "a status cell is a switch and a badge,
+         * so counting its characters measures nothing about whether it rendered". MEASURED
+         * 2026-12-01: `customer-status-toggle` and `customer-status-toggle-off` capture at
+         * `chars=0` in all four combinations -- correctly -- and this rule, written for a PAGE,
+         * refused all eight.
+         *
+         * So a sidecar that carries a `visibleControls` reading gets the SAME widening the harness
+         * applies: present means text OR a visible control. A container with NEITHER still fails,
+         * which is the whole point. A PAGE sidecar carries no such key and is judged exactly as
+         * before -- `layouts/app.blade.php`'s `@yield('content')` emptiness is still refused,
+         * because a page with no text and a sidebar full of links is not a fragment.
+         */
+        $controls = $observed['visibleControls'] ?? null;
+        $hasText = (int) $observed['contentInnerTextLen'] > 0;
+        $hasControl = is_int($controls) && $controls > 0;
+
         if ($observed['landmarkFound'] !== true) {
             $findings[] = 'no-landmark: the content region was not in the document at all';
-        } elseif ((int) $observed['contentInnerTextLen'] <= 0) {
+        } elseif (! $hasText && ! ($controls !== null && $hasControl)) {
             $findings[] = sprintf(
-                'empty-content: the landmark rendered no text (innerText 0, textContent %d) '
-                . '-- perfect chrome around an empty content area',
-                (int) $observed['contentTextLen']
+                'empty-content: the landmark rendered no text (innerText 0, textContent %d'
+                . ($controls === null ? '' : ', visible controls %d')
+                . ') -- perfect chrome around an empty content area',
+                (int) $observed['contentTextLen'],
+                ...($controls === null ? [] : [(int) $controls])
             );
         }
 

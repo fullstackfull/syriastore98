@@ -94,6 +94,108 @@ class CaptureAssertionVerdictTest extends TestCase
         $this->assertStringContainsString('/dashboard', implode(' ', $verdict));
     }
 
+    /**
+     * A FRAGMENT'S `surface` IS A SLUG, SO IT NAMES ITS HOST ROUTE SEPARATELY.
+     *
+     * MEASURED 2026-12-01, the first time sidecars were wired into `shoot-fragments.cjs`: all 106
+     * captures read `wrong-route: claims x-datatable, the page was at /product`. The comparator
+     * was right to complain and was comparing a slug against a path. `claimed.route` now wins when
+     * present, and a page sidecar -- which has no `route` -- still compares against `surface`, so
+     * no existing sidecar changes meaning. Both directions are driven here, because a field that
+     * silently overrides the check is the one way this could pass vacuously.
+     */
+    public function test_a_fragment_capture_is_judged_against_its_host_route_not_its_slug(): void
+    {
+        $fragment = $this->good([
+            'capture' => 'x-datatable__en_ltr_light.png',
+            'claimed' => ['surface' => 'x-datatable', 'route' => '/product', 'theme' => 'light', 'dir' => 'ltr', 'lang' => 'en'],
+            'observed' => ['route' => '/product', 'dataSsTheme' => null, 'htmlDir' => 'ltr', 'htmlLang' => 'en'],
+        ]);
+
+        $this->assertSame([], CaptureAssertionVerdict::of($fragment, 'x-datatable__en_ltr_light.png'));
+    }
+
+    public function test_a_fragment_claiming_a_host_route_it_was_not_taken_on_is_refused(): void
+    {
+        $fragment = $this->good([
+            'capture' => 'x-datatable__en_ltr_light.png',
+            'claimed' => ['surface' => 'x-datatable', 'route' => '/product', 'theme' => 'light', 'dir' => 'ltr', 'lang' => 'en'],
+            'observed' => ['route' => '/webhook/create', 'dataSsTheme' => null, 'htmlDir' => 'ltr', 'htmlLang' => 'en'],
+        ]);
+
+        $verdict = CaptureAssertionVerdict::of($fragment, 'x-datatable__en_ltr_light.png');
+
+        $this->assertStringContainsString('wrong-route', implode(' ', $verdict));
+        $this->assertStringContainsString('/webhook/create', implode(' ', $verdict));
+    }
+
+    /**
+     * A FRAGMENT THAT IS A SWITCH HAS NO TEXT, AND THAT IS NOT AN EMPTY CAPTURE.
+     *
+     * `shoot-fragments.cjs`'s own arrival test says so: "a status cell is a switch and a badge, so
+     * counting its characters measures nothing about whether it rendered". MEASURED 2026-12-01:
+     * `customer-status-toggle` and `customer-status-toggle-off` capture at zero characters in all
+     * four combinations, correctly, and the page-shaped rule refused all eight. The widening is
+     * gated on the sidecar CARRYING a `visibleControls` reading, so a page sidecar is judged
+     * exactly as before -- both directions are driven here and below.
+     */
+    public function test_a_fragment_that_is_a_bare_control_is_not_an_empty_capture(): void
+    {
+        $toggle = $this->good([
+            'capture' => 'customer-status-toggle__en_ltr_light.png',
+            'claimed' => ['surface' => 'customer-status-toggle', 'route' => '/customer', 'theme' => 'light', 'dir' => 'ltr', 'lang' => 'en'],
+            'observed' => [
+                'route' => '/customer', 'dataSsTheme' => null, 'htmlDir' => 'ltr', 'htmlLang' => 'en',
+                'contentTextLen' => 0, 'contentInnerTextLen' => 0, 'visibleControls' => 1,
+            ],
+        ]);
+
+        $this->assertSame([], CaptureAssertionVerdict::of($toggle, 'customer-status-toggle__en_ltr_light.png'));
+    }
+
+    public function test_a_fragment_with_neither_text_nor_a_control_is_still_refused(): void
+    {
+        $empty = $this->good([
+            'capture' => 'customer-status-toggle__en_ltr_light.png',
+            'claimed' => ['surface' => 'customer-status-toggle', 'route' => '/customer', 'theme' => 'light', 'dir' => 'ltr', 'lang' => 'en'],
+            'observed' => [
+                'route' => '/customer', 'dataSsTheme' => null, 'htmlDir' => 'ltr', 'htmlLang' => 'en',
+                'contentTextLen' => 0, 'contentInnerTextLen' => 0, 'visibleControls' => 0,
+            ],
+        ]);
+
+        $verdict = CaptureAssertionVerdict::of($empty, 'customer-status-toggle__en_ltr_light.png');
+
+        $this->assertStringContainsString('empty-content', implode(' ', $verdict));
+        $this->assertStringContainsString('visible controls 0', implode(' ', $verdict));
+    }
+
+    /**
+     * AND A PAGE IS NOT WIDENED BY THE SAME READING. A page sidecar carries no `visibleControls`,
+     * so the rule `layouts/app.blade.php` made necessary still bites: zero innerText in the
+     * content landmark is refused however many links the chrome around it holds.
+     */
+    public function test_a_page_with_no_content_text_is_refused_even_though_pages_hold_controls(): void
+    {
+        $verdict = CaptureAssertionVerdict::of($this->good([
+            'observed' => ['contentInnerTextLen' => 0, 'contentTextLen' => 190],
+        ]));
+
+        $this->assertStringContainsString('empty-content', implode(' ', $verdict));
+        $this->assertStringNotContainsString('visible controls', implode(' ', $verdict));
+    }
+
+    /** A PAGE sidecar carries no `claimed.route`, and must still be judged against its surface. */
+    public function test_a_page_capture_with_no_host_route_is_still_judged_against_its_surface(): void
+    {
+        $verdict = CaptureAssertionVerdict::of($this->good([
+            'observed' => ['route' => '/dashboard'],
+        ]));
+
+        $this->assertStringContainsString('wrong-route', implode(' ', $verdict));
+        $this->assertStringContainsString('/product-list', implode(' ', $verdict));
+    }
+
     public function test_a_landmark_the_scan_could_not_find_is_refused(): void
     {
         $verdict = CaptureAssertionVerdict::of($this->good([

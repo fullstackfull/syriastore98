@@ -35,6 +35,7 @@
 const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
 const fs = require('fs');
+const { writeSidecar } = require('./capture-assertion.cjs');
 const path = require('path');
 
 const argv = process.argv.slice(2);
@@ -804,6 +805,53 @@ const MEASURE = (args) => {
     chars: text.length,
     findings,
     box,
+    /*
+     * WHAT THE FRAGMENT SAID ABOUT ITSELF, for the P2.5-B-02 sidecar. A clipped screenshot is
+     * even weaker evidence than a full-page one: it is a picture of a rectangle, and nothing in
+     * the file says which rectangle of which page it was. This is read in the SAME evaluate() as
+     * the box the screenshot is clipped to, so the two cannot describe different renders.
+     *
+     * BOTH LENGTHS, as `shoot-fragments.cjs`'s own evidence README records: the empty variant
+     * panel measured 17,186 characters of `textContent` against an `innerText` of ZERO, its
+     * children being META, SCRIPT, TEMPLATE, SCRIPT, SCRIPT. A content check over `textContent`
+     * calls that panel populated.
+     */
+    assertion: {
+      route: location.pathname,
+      search: location.search,
+      title: document.title,
+      status: args.status,
+      /* `landmarkSelector` / `landmarkFound` ARE THE COMPARATOR'S NAMES, not this harness's. A
+         fragment's landmark IS its container, and naming it `containerFound` made every one of
+         the 106 sidecars read as `incomplete-sidecar: no reading for observed.landmarkFound` --
+         measured, and the right outcome: one comparator, one vocabulary. */
+      landmarkSelector: args.container,
+      landmarkFound: true,
+      contentTextLen: (root.textContent || '').trim().length,
+      contentInnerTextLen: (root.innerText || '').trim().length,
+      contentHead: (root.innerText || '').replace(/[\n\t ]+/g, ' ').trim().slice(0, 140),
+      /*
+       * VISIBLE CONTROLS, because A STATUS CELL IS A SWITCH AND A BADGE. This harness's own
+       * arrival test already says so in terms -- "counting its characters measures nothing about
+       * whether it rendered" -- and it treats a visible control as arrival. MEASURED 2026-12-01:
+       * `customer-status-toggle` and `customer-status-toggle-off` capture at `chars=0` in all four
+       * combinations, legitimately, and the comparator's page-shaped `empty-content` rule refused
+       * all eight. The comparator now applies the SAME widening for a fragment that carries this
+       * reading, and a container with neither text nor a control still fails.
+       */
+      visibleControls: [...root.querySelectorAll(
+        'input, button, select, textarea, a[href], [role="switch"]',
+      )].filter((c) => {
+        const ccs = getComputedStyle(c);
+        return ccs.display !== 'none' && ccs.visibility !== 'hidden' && !!c.offsetParent;
+      }).length,
+      dataSsTheme: document.documentElement.getAttribute('data-ss-theme'),
+      htmlDir: document.documentElement.getAttribute('dir'),
+      htmlLang: document.documentElement.getAttribute('lang'),
+      bodyBg: getComputedStyle(document.body).backgroundColor,
+      debugbarRoots: document.querySelectorAll('.phpdebugbar, #phpdebugbar').length,
+      _contentForSha: (root.innerText || '').trim(),
+    },
   };
 };
 
@@ -846,7 +894,13 @@ const MEASURE = (args) => {
         ? s.route.replace('{orderEnc}', encodeURIComponent(ORDER_ENC))
         : s.route;
 
-      await page.goto(BASE + route, { waitUntil: 'domcontentloaded' }).catch(() => {});
+      /* THE RESPONSE STATUS IS KEPT, because the P2.5-B-02 sidecar's comparator requires it and
+         refuses an incomplete sidecar rather than passing one -- "checked nothing is never a
+         pass". `page.goto` returns null for a same-document navigation, so 0 is recorded as "not
+         read" and the comparator reports it rather than inventing a 200. */
+      const navResponse = await page.goto(BASE + route, { waitUntil: 'domcontentloaded' })
+        .catch(() => null);
+      const navStatus = navResponse ? navResponse.status() : 0;
 
       const landed = (() => { try { return new URL(page.url()).pathname; } catch (e) { return page.url(); } })();
 
@@ -1102,6 +1156,7 @@ const MEASURE = (args) => {
       await page.waitForTimeout(300);
 
       const m = await page.evaluate(MEASURE, {
+        status: navStatus,
         container: s.container,
         lang: combo.lang,
         latinOk: LATIN_OK,
@@ -1138,6 +1193,28 @@ const MEASURE = (args) => {
           + shotError + '  (clip ' + JSON.stringify(m.box) + ')');
         continue;
       }
+
+      /* THE SIDECAR IS WRITTEN IN THE SAME STEP AS THE PNG, so a capture and its assertion
+         cannot come apart -- the whole point of P2.5-B-02. The clipped PNG on its own is a
+         picture of a rectangle with nothing in the file saying which rectangle of which page.
+         `verify-capture-assertions.php` is the gate over the result, and it exits 2 when a
+         directory holds sidecars for SOME captures and not others. */
+      writeSidecar(
+        shotPath,
+        {
+          surface: s.slug,
+          /* THE HOST ROUTE, named separately because a fragment's `surface` is a SLUG. Without it
+             the comparator compared `x-datatable` against `/product` and all 106 captures read
+             `wrong-route` -- it was right to complain, and comparing the wrong two things. The
+             path only, since several surfaces need a query string to exist at all. */
+          route: route.split('?')[0].split('#')[0],
+          container: s.container,
+          theme: combo.theme,
+          dir: combo.dir,
+          lang: combo.lang,
+        },
+        m.assertion,
+      );
 
       for (const f of m.findings) note(f.kind, f.detail);
 
