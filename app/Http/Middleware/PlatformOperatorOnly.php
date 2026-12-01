@@ -163,7 +163,10 @@ class PlatformOperatorOnly
          * `GAP-232` (Store 360: `platform/stores` and `platform/stores/{store}`)
          * added. Nothing behaved wrongly at 14; what was understated by 23 routes is how much
          * rests on the one clause below -- handlers whose own docblocks say they rely on it
-         * (`BankTransferController:128`, `PlanController:625`).
+         * (`BankTransferController:128`, `PlanController::refund()` -- cited as a METHOD because
+         * `PlanController:625` was MEASURED stale at the commit that added the plan-deletion gate:
+         * line 625 held a trial-eligibility comment and the docblock meant is `refund()`'s, ~60
+         * lines further down. CLAUDE.md's convention, and a grep finds a method name.)
          *
          * LATENT, NOT LIVE, AND BOTH LINKS WERE MEASURED rather than assumed:
          *

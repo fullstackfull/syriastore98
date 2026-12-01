@@ -9,6 +9,7 @@ use App\Services\SaasRevenueFigures;
 use App\Support\Metrics\MetricCaveat;
 use App\Support\Metrics\MetricResult;
 use App\Support\Metrics\MoneyText;
+use App\Support\Saas\SubscriptionLifecycle;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -249,15 +250,39 @@ final class PlatformRevenueFiguresTest extends SecurityTestCase
             'the subscription must be COUNTED rather than silently dropped');
     }
 
+    /**
+     * REWRITTEN, NOT WEAKENED, WHEN `J27` LANDED (2026-11-30) — and this note is why.
+     *
+     * The case asserted `lapsed === 1` for a subscription that expired YESTERDAY. That was right
+     * while `lapsed` meant "the expiry date has passed", which was the whole of what the product
+     * knew: no grace period existed. The owner then set 14 days, so a merchant who expired
+     * yesterday is still selling and the figures now count them in `in_grace`. The old assertion
+     * was pinning a bucket boundary the product had moved, so it is re-pointed rather than
+     * relaxed — the claim it existed for is unchanged and is asserted more strongly: an expired
+     * subscription is EXCLUDED from MRR and COUNTED in a named row, whichever row that is.
+     *
+     * No decision register entry rules on this bucket's membership (searched before rewriting,
+     * per the project's convention); `J27` is the decision that created the distinction.
+     */
     public function test_a_lapsed_subscription_is_excluded_and_counted(): void
     {
         $plan = $this->makePlan(['price' => 100, 'duration' => 'Month']);
         $this->subscriber($plan, '2026-11-24');   // yesterday
 
         $figures = SaasRevenueFigures::forPlatform($this->now());
+        $buckets = $this->buckets($figures);
 
-        $this->assertSame(0.0, $figures['recurring']['mrr']['raw']);
-        $this->assertSame(1, $this->buckets($figures)['lapsed']);
+        $this->assertSame(0.0, $figures['recurring']['mrr']['raw'],
+            'a subscription whose paid period has ended is not recurring revenue');
+
+        $this->assertSame(1, $buckets['in_grace'] + $buckets['lapsed'],
+            'the subscription must be COUNTED rather than silently dropped, in one row and not two');
+
+        /* Yesterday is inside the shipped 14-day grace period, so it is the in-grace row — which
+           the dedicated boundary cases either side of day 14 pin on their own. */
+        $this->assertSame(1, $buckets['in_grace'],
+            'with a grace period configured, a subscription that expired yesterday is one the '
+            . 'platform still lets sell and belongs in the in-grace row');
     }
 
     /** The boundary itself: a plan expiring TODAY is still live today. */
@@ -907,5 +932,281 @@ final class PlatformRevenueFiguresTest extends SecurityTestCase
         $this->assertSame(1, $buckets['yearly'] ?? null, 'the yearly bucket lost the subscription');
         $this->assertSame(0, $buckets['duration_unreadable'] ?? null,
             'the defined spelling was bucketed as unreadable, so the guard is refusing everything');
+    }
+
+    /*
+     * ---------------------------------------------------------------------------------------------
+     * THE RECENT WINDOW'S TWO BOUNDARIES — SAAS-007, and the defect class CLAUDE.md records 18
+     * sites of. The window was never driven at either edge: the existing case above uses -2 days
+     * and -200 days, which any window between them satisfies.
+     * ---------------------------------------------------------------------------------------------
+     */
+
+    /** The window length as the producer declares it, so no expectation here types the number out. */
+    private function recentDays(): int
+    {
+        return (int) (new \ReflectionClass(SaasRevenueFigures::class))->getConstant('RECENT_DAYS');
+    }
+
+    /**
+     * "THE LAST 30 DAYS" IS 30 CALENDAR DAYS, NOT 30 TIMES 24 HOURS FROM THIS INSTANT.
+     *
+     * The platform already has ONE definition of this window and it was arrived at by review:
+     * `PlatformAnalyticsFigures::recentBounds()` is `[$now->subDays(RECENT_DAYS - 1)->startOfDay(),
+     * $now->endOfDay()]`, and its docblock records why the first version was wrong — a
+     * `since($now->subDays(30))` window "spanned THIRTY-ONE calendar days under a 'last 30 days'
+     * label", so the same store's order count differed between `/analytics` and
+     * `/platform/analytics`. This producer had the uncorrected form, so the operator's two 30-day
+     * figures were taken over different windows.
+     *
+     * TWO ROWS, ONE EITHER SIDE OF THE LOWER EDGE, and the near one is the positive control: a
+     * window that simply refused everything would satisfy the exclusion on its own.
+     */
+    public function test_the_recent_window_is_thirty_calendar_days_and_not_a_rolling_instant(): void
+    {
+        $plan = $this->makePlan();
+        $merchant = $this->subscriber($plan, '2030-01-01');
+
+        /* 18:00 on the 31st calendar day back. Inside a rolling now-minus-30-days window (the
+           fixed instant is midday), outside 30 calendar days. */
+        $this->planOrder($merchant, $plan, [
+            'price' => 7,
+            'created_at' => $this->now()->subDays($this->recentDays())->setTime(18, 0),
+        ]);
+
+        /* Midnight on the first calendar day the window covers — the first instant that counts. */
+        $this->planOrder($merchant, $plan, [
+            'price' => 11,
+            'created_at' => $this->now()->subDays($this->recentDays() - 1)->startOfDay(),
+        ]);
+
+        $figures = SaasRevenueFigures::forPlatform($this->now());
+
+        $this->assertSame('18.00 USD',
+            $this->plain($figures['receipts']['all_time']['rows'][0]['amount']),
+            'premise: both payments exist and the all-time figure holds them both');
+
+        $this->assertSame('11.00 USD',
+            $this->plain($figures['receipts']['recent']['rows'][0]['amount']),
+            'the recent window admitted a payment taken on the 31st calendar day back, so a figure '
+            . 'labelled "last 30 days" covers 31 of them — the exact defect review corrected in '
+            . 'PlatformAnalyticsFigures::recentBounds(), which the operator reads beside this one');
+    }
+
+    /**
+     * AND THE UPPER EDGE: the window ends at the end of today.
+     *
+     * STATED HONESTLY — this closes no reachable defect that was measured. Nothing in this
+     * application writes a future `plan_orders.created_at`: Eloquent stamps it from PHP's clock on
+     * insert, and the four writers found were all ordinary `save()` calls. What it pins is the
+     * window's DEFINITION, so that this figure and the analytics screen's cannot drift apart at the
+     * top edge the way they had at the bottom — `recentBounds()` bounds its window for a reason
+     * that IS reachable there (`order_date` can be stamped up to 5.5 hours ahead), and a window
+     * with no upper bound is a different window whether or not a row currently sits in the gap.
+     */
+    public function test_the_recent_window_ends_with_today_and_not_in_the_future(): void
+    {
+        $plan = $this->makePlan();
+        $merchant = $this->subscriber($plan, '2030-01-01');
+
+        /* The last instant of today — in. */
+        $this->planOrder($merchant, $plan, [
+            'price' => 13,
+            'created_at' => $this->now()->endOfDay(),
+        ]);
+
+        /* The first instant of tomorrow — out. */
+        $this->planOrder($merchant, $plan, [
+            'price' => 29,
+            'created_at' => $this->now()->addDay()->startOfDay(),
+        ]);
+
+        $figures = SaasRevenueFigures::forPlatform($this->now());
+
+        $this->assertSame('42.00 USD',
+            $this->plain($figures['receipts']['all_time']['rows'][0]['amount']),
+            'premise: both payments exist; all time has no bounds and holds them both');
+
+        $this->assertSame('13.00 USD',
+            $this->plain($figures['receipts']['recent']['rows'][0]['amount']),
+            'the recent window has no upper bound, so it is not "the last 30 days" but "the last '
+            . '30 days and everything after them"');
+    }
+
+    /**
+     * THE LABEL IS DERIVED FROM THE WINDOW LENGTH AND NOT TYPED OUT BESIDE IT.
+     *
+     * `__('the last 30 days')` carried the figure 30 in prose while `RECENT_DAYS` carried it in
+     * code, and nothing held the two together: changing the constant would have left the screen
+     * and both translations claiming 30. CLAUDE.md's standing rule — a figure quoted in two places
+     * is only safe if something checks it — with the number read back off the producer.
+     *
+     * AND IT IS THE SAME TRANSLATION KEY the merchant and platform analytics screens already use,
+     * so the operator's two 30-day figures are labelled by one string rather than two.
+     */
+    public function test_the_recent_window_label_is_derived_from_the_window_length(): void
+    {
+        $figures = SaasRevenueFigures::forPlatform($this->now());
+
+        $days = number_format($this->recentDays());
+
+        $this->assertSame(
+            __('last :count days', ['count' => $days]),
+            $figures['receipts']['recent']['period'],
+            'the recent period is not the platform\'s shared "last :count days" label built from '
+            . 'RECENT_DAYS, so the window length is written down twice and only one of them moves'
+        );
+
+        $this->assertStringContainsString($days, $figures['receipts']['recent']['hint'],
+            'the hint beside the figure does not name the window length it was measured over');
+    }
+
+    /*
+     * ---------------------------------------------------------------------------------------------
+     * SAAS-007 MEETS THE OWNER'S GRACE PERIOD (`J27` / SAAS-004, decided 2026-11-30)
+     * ---------------------------------------------------------------------------------------------
+     */
+
+    /**
+     * A LAPSED SUBSCRIPTION INSIDE THE GRACE PERIOD IS NOT THE SAME POPULATION AS ONE PAST IT.
+     *
+     * Until `J27` was answered, `lapsed` was one honest bucket: no grace period existed, so
+     * "the expiry date has passed" was the whole of what the product knew. The owner then set 14
+     * days, and `LapsedSubscriptionSellingGuard` now treats the two halves of that bucket
+     * OPPOSITELY — a merchant inside grace sells normally, one past it cannot open a new order.
+     * A single row labelled `Lapsed` therefore states something the product no longer believes.
+     *
+     * NEITHER HALF MOVES THE MRR, which is the deliberate limit of this change: whether a merchant
+     * inside grace is recurring revenue is a commercial rule, not a definition, and it is named on
+     * the screen for the owner rather than answered here.
+     */
+    public function test_a_lapsed_subscription_inside_the_grace_period_is_counted_apart_from_one_past_it(): void
+    {
+        $grace = SubscriptionLifecycle::graceDays();
+
+        $this->assertNotNull($grace,
+            'premise: the owner-decided grace period ships (config/saas.php, J27). With none '
+            . 'configured this case measures nothing.');
+
+        $plan = $this->makePlan(['price' => 100, 'duration' => 'Month']);
+
+        $inside = $this->subscriber($plan, $this->now()->subDays($grace)->format('Y-m-d'));
+        $beyond = $this->subscriber($plan, $this->now()->subDays($grace + 1)->format('Y-m-d'));
+
+        $this->assertSame(SubscriptionLifecycle::IN_GRACE,
+            SubscriptionLifecycle::stateFor($inside, $plan, $this->now()),
+            'premise: the near row really is inside the grace period');
+        $this->assertSame(SubscriptionLifecycle::PAST_GRACE,
+            SubscriptionLifecycle::stateFor($beyond, $plan, $this->now()),
+            'premise: the far row really is past it');
+
+        $figures = SaasRevenueFigures::forPlatform($this->now());
+        $buckets = $this->buckets($figures);
+
+        $this->assertSame(1, $buckets['in_grace'] ?? null,
+            'the subscription the platform still lets sell is not counted apart from the one it '
+            . 'has stopped: SAAS-004 makes those two different populations');
+        $this->assertSame(1, $buckets['lapsed'] ?? null,
+            'the `lapsed` row no longer holds exactly the subscriptions past the grace period');
+
+        $this->assertSame(0.0, $figures['recurring']['mrr']['raw'],
+            'neither a lapsed nor an in-grace subscription may be counted as recurring revenue '
+            . 'without an owner decision; this change must move no money figure');
+    }
+
+    /**
+     * THE BOUNDARY, ON BOTH SIDES OF ITS LAST DAY, against the predicate the selling door uses.
+     *
+     * Three rows: the day before the grace period's last day, the last day itself, and the first
+     * day past it. The figure must put each on the same side as `SubscriptionLifecycle`, because
+     * one of them is still selling and the next is not — and a date boundary is where these
+     * figures have actually been wrong.
+     */
+    public function test_the_grace_boundary_in_the_figures_is_the_one_the_selling_guard_uses(): void
+    {
+        $grace = SubscriptionLifecycle::graceDays();
+        $this->assertNotNull($grace, 'premise: a grace period is configured');
+
+        $plan = $this->makePlan(['price' => 100, 'duration' => 'Month']);
+
+        $expected = ['in_grace' => 0, 'lapsed' => 0];
+
+        foreach ([$grace - 1, $grace, $grace + 1] as $daysAgo) {
+            $merchant = $this->subscriber($plan, $this->now()->subDays($daysAgo)->format('Y-m-d'));
+
+            $state = SubscriptionLifecycle::stateFor($merchant, $plan, $this->now());
+
+            $expected[$state === SubscriptionLifecycle::IN_GRACE ? 'in_grace' : 'lapsed']++;
+        }
+
+        $this->assertSame(['in_grace' => 2, 'lapsed' => 1], $expected,
+            'premise: the three fixtures straddle the boundary (two inside, one past it)');
+
+        $buckets = $this->buckets(SaasRevenueFigures::forPlatform($this->now()));
+
+        $this->assertSame($expected['in_grace'], $buckets['in_grace'] ?? null,
+            'the figure and the selling guard disagree about which subscriptions are inside the '
+            . 'grace period, on the boundary day itself');
+        $this->assertSame($expected['lapsed'], $buckets['lapsed'] ?? null,
+            'the figure and the selling guard disagree about which subscriptions are past it');
+    }
+
+    /**
+     * WITH NO GRACE PERIOD CONFIGURED, NOTHING IS REPORTED INSIDE ONE — AND THE ROW SAYS SO.
+     *
+     * The inversion that makes this worth a case of its own: with the value unset,
+     * `restrictsNewSelling()` is FALSE for every merchant, so NO lapsed merchant is restricted.
+     * A `Lapsed` row whose reason said "the grace period is over, so new selling is restricted"
+     * would then be a false statement on a money screen — the opposite of the truth — which is why
+     * both reasons are chosen by the configuration rather than written once.
+     */
+    public function test_with_no_grace_period_configured_nothing_is_reported_inside_one(): void
+    {
+        config(['saas.grace_period_days' => null]);
+
+        $this->assertNull(SubscriptionLifecycle::graceDays(),
+            'premise: the configuration really reads as unset');
+
+        $plan = $this->makePlan(['price' => 100, 'duration' => 'Month']);
+        $this->subscriber($plan, $this->now()->subDay()->format('Y-m-d'));
+        $this->subscriber($plan, $this->now()->subDays(400)->format('Y-m-d'));
+
+        $figures = SaasRevenueFigures::forPlatform($this->now());
+        $buckets = $this->buckets($figures);
+
+        $this->assertSame(0, $buckets['in_grace'] ?? null,
+            'a subscription was reported inside a grace period that does not exist');
+        $this->assertSame(2, $buckets['lapsed'] ?? null,
+            'with no grace period configured every expired subscription belongs in one row, '
+            . 'because the product cannot tell the two populations apart');
+
+        $hints = [];
+        foreach ($figures['buckets'] as $bucket) {
+            $hints[$bucket['key']] = $bucket['hint'];
+        }
+
+        $this->assertStringContainsString('no grace period', strtolower($hints['in_grace'] ?? ''),
+            'the always-empty row does not say WHY it is always empty, so an operator reads it as '
+            . '"nobody is inside grace" rather than "grace is not configured"');
+        $this->assertStringNotContainsString('restricted', strtolower($hints['lapsed'] ?? ''),
+            'the lapsed row claims new selling is restricted while no grace period is configured, '
+            . 'which is the opposite of what LapsedSubscriptionSellingGuard does');
+    }
+
+    /** With one configured, the in-grace row names the number of days it was measured against. */
+    public function test_the_in_grace_row_names_the_configured_number_of_days(): void
+    {
+        config(['saas.grace_period_days' => 9]);
+
+        $figures = SaasRevenueFigures::forPlatform($this->now());
+
+        $hints = [];
+        foreach ($figures['buckets'] as $bucket) {
+            $hints[$bucket['key']] = $bucket['hint'];
+        }
+
+        $this->assertStringContainsString('9', $hints['in_grace'] ?? '',
+            'the in-grace row does not name the grace period it was measured against, so an '
+            . 'operator cannot tell which boundary the count was taken at');
     }
 }

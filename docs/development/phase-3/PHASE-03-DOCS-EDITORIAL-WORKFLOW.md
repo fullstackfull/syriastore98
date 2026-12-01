@@ -111,6 +111,28 @@ names are the owner's, and inventing a name here would be inventing an authority
 5. **Revisit.** Any later edit sets `updated:` to the day of the edit. That is what the reader's
    freshness label reports.
 
+### 3.2b The front-matter fields the process uses, and which are required
+
+Added 2026-11-30 with the `audience` field (`GAP-105` / `P03-D-02`), because a process document
+that does not list the fields goes stale the first time one is added — and this one did.
+
+| field | required? | what enforces it |
+|---|---|---|
+| `title` | **yes** | A file with no title is invisible to the library by design: half a heading is worse than none. |
+| `order` | no | Falls back to the numeric filename prefix. |
+| `summary` | no | Shown on the category card and as the page's `meta_description`. |
+| `related` | no | A comma-separated list of `category/slug` ids. An id that names nothing is **dropped**, not rendered as a dead link. |
+| `updated` | **yes, in practice** | `DocumentationArticleFreshnessTest` fails on any shipped file without a valid `YYYY-MM-DD` that is also a real calendar date. Step 5 above is what keeps it true. |
+| `status` | **yes, in practice** | §2. `DocumentationEditorialStatusTest` requires an explicit recognised value on every shipped file, in both locales, **with the two agreeing**. |
+| `version` | no | Parses and renders; **no shipped article declares one**, because the application carries no release identifier to populate it from. Owner question `I19`. |
+| `audience` | no | `owner`, `staff` or `everyone` (the default). Draws the role chip on the article and in the category listing. `DocumentationAudienceTest` requires a **recognised** value wherever the key appears, requires the two locales of one article to **agree**, and requires the troubleshooting category to carry **more than one role in both locales** — otherwise "role-based how-tos" decays back into one voice. |
+
+Two rules apply to every field and are worth stating once: **an unknown key is ignored** (the
+parser is strict rather than lenient about structure, so a typo'd key name is silently absent
+rather than half-applied), and **a drafter sets every field in BOTH locale files**. The `status`
+census is the one that fails if they disagree; for `audience` the agreement is asserted because a
+chip that differs per language tells one of the two readers the article is not for them.
+
 ### 3.3 Why there is no button
 
 The screen at `/platform/documentation` is **read-only on purpose** and
@@ -226,7 +248,16 @@ design, and carries the same Arabic so the two cannot drift.
 | `Every help article and the state it is in. Only published articles are visible to readers; an article changes state when that change is reviewed and deployed.` | `كلّ مادة مساعدة والحالة التي هي فيها. المواد المنشورة فقط هي التي يراها القرّاء؛ وتتغيّر حالة المادة عندما تُراجَع تلك التغييرات وتُنشَر.` |
 | `Every documentation article, with its editorial state in each language.` | `كلّ مادة في الوثائق، مع حالتها التحريرية في كلّ لغة.` |
 
-**Why only seven.** The surfaces were built out of keys both files already carry — `Last Updated`,
+**Two more, added 2026-11-30 with the `audience` field** (`GAP-105` / `P03-D-02`), both asserted
+in `tests/Unit/Ui/DocumentationAudienceTest` to exist in both files, to differ from their key, and
+to contain Arabic script — the three ways a "translated" row has read as untranslated here:
+
+| `en.json` | `ar.json` |
+|---|---|
+| `For the shop owner` | `لمالك المتجر` |
+| `For staff` | `للعاملين` |
+
+**Why only seven (of the original set).** The surfaces were built out of keys both files already carry — `Last Updated`,
 `Status`, `Category`, `Title`, `Version`, `Preview`, `Published`, `Not set`, `Not published yet`,
 `Nothing published yet` — and the per-language column headers print each language's **own endonym**
 (`English`, `العربية`) rather than a translated noun, which is both the better convention and two
