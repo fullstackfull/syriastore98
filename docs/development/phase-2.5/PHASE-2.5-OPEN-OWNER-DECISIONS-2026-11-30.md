@@ -124,3 +124,39 @@ existed at `78e14d033`; `f9424503c` — itself an audit commit — overwrote it 
 `--only finance-payment-status-inline` run, so the real gap was **28 of 29 attested-but-not-preserved,
 not 23**. That is a measurement, not a decision, and it is corrected in the same change that closes
 the row.
+
+**CLOSED 2026-12-01.** The unfiltered run was done: `evidence/frag-unfiltered-2026-12-01/`, 27 of
+29 surfaces, 107 captures, 107 per-capture sidecars, 0 capture-assertion findings, and a
+`measurements.json` recording all 27. The two not captured are reported with their readings rather
+than dropped. Disposition: **27 evidenced, 2 captures-only with a named reason.**
+
+---
+
+## 8. NEW, 2026-12-01 — a target-size census that needs a density decision, not a defect fix
+
+Measured by the four-combination merchant-admin sweep (244 of 244 cells, `APP_DEBUG` off):
+**4293 small-target findings against the owner's 44px floor, in 121 distinct signatures.** Of
+those, **656 findings in FIFTEEN signatures** are also under WCAG 2.5.8's 24px AA floor. The exact
+per-signature counts are in `PHASE-2.5-MERCHANT-ADMIN-SWEEP-2026-12-01.md` §6; the largest are:
+
+| signature | findings | surfaces |
+|---|---:|---:|
+| `input.select-row` | 152 | 11 |
+| `a.ss-board__card-id` | 112 | 1 |
+| `a.ss-link` | 92 | 5 |
+| `input` | 84 | 21 |
+| `button.btn.dropdown-toggle` | 56 | 2 |
+
+**Why this is a decision.** Raising a row-selection checkbox to 24px, let alone 44px, makes every
+merchant table taller — fewer orders per screen on the busiest surfaces in the product. WCAG 2.5.8
+exempts a target whose size is constrained by the line-height of surrounding text, which covers part
+of the `a.ss-link` population and none of the checkboxes. So the options are:
+
+1. raise the 15 under-24px signatures to the AA floor and accept taller tables;
+2. raise only the controls that are not inline text (the checkboxes and the dropdown toggles),
+   leaving the inline links under the WCAG exception;
+3. record the current sizes as an accepted exception against the owner's 44px bar, with the census
+   above as the measurement.
+
+**Nothing was changed for this.** The figures are exact counts, not a percentage and not a sample,
+and they are reported rather than silently fixed or silently dropped.
