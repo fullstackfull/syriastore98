@@ -14,12 +14,18 @@ namespace App\Support\Modules;
  *     the seeder, which would be the exact thing the prohibition rules out. `Artisan::call(
  *     'package:seed X')` -- which `ModuleController::enable()` does -- executes the package.
  *
- * THE PERMISSION READ IS DELIBERATELY ALLOWED TO BE INCOMPLETE, and saying so is the point.
- * It recognises the shape all 70 vendored modules use (`$permissions = [ 'Manage X', ... ];` inside
- * a `PermissionTableSeeder`), and a package that declares its permissions another way will come
- * back with fewer names or none. That is honest for a review INPUT -- a reviewer is told what was
- * found and a `null` is distinguishable from an empty list -- and it is why nothing in this
- * application makes an authorization decision from the result. `ModuleTrust` does not read it.
+ * THE PERMISSION READ IS ALLOWED TO BE INCOMPLETE, and saying so is the point -- but the sentence
+ * that stood here was not a disclosure, it was WRONG. It read: *"It recognises the shape all 70
+ * vendored modules use (`$permissions = [ 'Manage X', ... ];` inside a `PermissionTableSeeder`)"*.
+ * The tree uses **six** spellings, one of them a typo, and the reader saw **114** of **173**
+ * declared names -- reporting `[]`, i.e. "read and declared nothing", for **ten** modules, two of
+ * which ask for 18 and 23. Corrected 2026-12-01; the measurement and the union key that replaced
+ * it are in `declaredPermissions()`'s own docblock, and the figures are ratcheted by
+ * `tests/Unit/Modules/VendoredSeederPermissionCensusTest`.
+ *
+ * It is still honest about being an INPUT -- a reviewer is told what was found, a `null` is
+ * distinguishable from an empty list -- and nothing in this application makes an authorization
+ * decision from the result. `ModuleTrust` does not read it.
  *
  * CLAUDE.md's census rule applies and is followed: a list of DANGEROUS spellings is always short by
  * the one nobody thought of, so where a judgement is made it is made by enumerating the SAFE set.
@@ -111,6 +117,119 @@ final class PackageDeclaration
     }
 
     /**
+     * The source with every comment replaced by a space, via PHP's own tokenizer.
+     *
+     * SHARED BY BOTH READERS, and it exists because the first form of `declaredRoleDependencies()`
+     * appended the comment tokens too -- a tokenizer-shaped no-op whose docblock claimed the
+     * opposite. One implementation rather than two is how the two readers cannot disagree about
+     * what a comment is.
+     *
+     * A comment becomes a SPACE rather than nothing, so two identifiers either side of one cannot
+     * be joined into a third that was never written.
+     */
+    private static function withoutComments(string $source): string
+    {
+        $code = '';
+
+        foreach (@token_get_all($source) as $token) {
+            if (is_array($token)) {
+                if ($token[0] === T_COMMENT || $token[0] === T_DOC_COMMENT) {
+                    $code .= ' ';
+
+                    continue;
+                }
+
+                $code .= $token[1];
+
+                continue;
+            }
+
+            $code .= $token;
+        }
+
+        return $code;
+    }
+
+    /**
+     * MARKET-002 — WHICH VARIABLES IN A SEEDER HOLD PERMISSION NAMES, keyed on the UNION of two
+     * questions rather than on a list of spellings.
+     * =============================================================================================
+     *
+     * THE SPELLING-KEYED VERSION WAS WRONG AND THE MEASUREMENT IS WHY. It matched `$permissions`
+     * only, and the vendored tree uses **six** names for that array:
+     *
+     *     $permissions              29 files
+     *     $permission                8 files
+     *     $superadminPermissions     1
+     *     $superadmin_permissions    1
+     *     $company_permissions       1
+     *     $companyPermissiom         1   <- a typo in the vendored source
+     *
+     * so the reader saw **114** of **173** declared names and answered `[]` -- which this class's
+     * contract makes mean *"read and declared nothing"* -- for **ten** modules, including
+     * `Marketing` (23 names) and `Helpdesk` (18). A review record that says a package asks for no
+     * permissions when it asks for 23 is worse than one that says it could not tell.
+     *
+     * A LONGER LIST OF SPELLINGS WOULD BE THE SAME MISTAKE WITH MORE ENTRIES. CLAUDE.md §3: a list
+     * of dangerous spellings is always short by the one nobody thought of, and `$companyPermissiom`
+     * is that one, already in the tree. So a variable qualifies when EITHER:
+     *
+     *   (a) its NAME contains `permissio` in any case and affix -- which covers every spelling
+     *       above, the typo included, because the typo is in the SUFFIX; or
+     *   (b) it is `foreach`ed with a `Permission::` call inside the loop -- i.e. it is used as a
+     *       permission list whatever it is called.
+     *
+     * **HOW MUCH EACH HALF ACTUALLY CONTRIBUTES, MEASURED — AND MY FIRST STATEMENT OF IT WAS
+     * WRONG.** This paragraph claimed neither key alone was enough and that `Helpdesk` and
+     * `SidebarCustomization` dropped out without (b). That was true of the OLD narrow
+     * `$permission(s)` pattern and is false of (a) as written: `permissio` matches
+     * `$superadminPermissions`, `$companyPermissiom`, `$superadmin_permissions` and
+     * `$company_permissions` too, because every one of them contains it. Re-measured over the tree:
+     *
+     *     union of (a) and (b) : 173 names
+     *     (a) alone            : 173   <- the whole gap is closed by the widened NAME pattern
+     *     (b) alone            : 168   <- misses Campaigns (2) and GoogleAuthentication (3)
+     *
+     * So **(b) adds nothing on today's tree and is DEFENCE IN DEPTH**, stated as such rather than
+     * claimed as load-bearing. It is kept because (a) is still a spelling key and the only reason
+     * it works is that all six spellings happen to contain `permissio`: an array named
+     * `$abilities` or `$caps` would be invisible to (a) and caught by (b). Pinned in both
+     * directions by `VendoredSeederPermissionCensusTest::
+     * test_each_half_of_the_union_reaches_exactly_what_was_measured`, so if (b) ever starts
+     * contributing — or (a) ever stops being sufficient — that is reported rather than assumed.
+     *
+     * THE WINDOW ON (b) IS BOUNDED AND THAT IS A STATED LIMIT, not an oversight: a loop whose
+     * `Permission::` call sits more than 900 characters in is not matched by (b), and is picked up
+     * by (a) only if it is named for permissions. This remains an INPUT a person reads, and
+     * `VendoredSeederPermissionCensusTest` pins the figure so a change in it is visible rather
+     * than silent.
+     *
+     * @return list<string> variable names, without the `$`
+     */
+    private static function permissionArrayVariables(string $code): array
+    {
+        $variables = [];
+
+        /* (a) named like a permission list -- `permissio` so `Permissiom` matches too. */
+        if (preg_match_all('/\$(\w*[Pp]ermissio\w*)\s*=\s*\[/', $code, $byName)) {
+            foreach ($byName[1] as $variable) {
+                $variables[$variable] = true;
+            }
+        }
+
+        /* (b) used as one: foreach'ed with a `Permission::` call inside the loop. */
+        if (preg_match_all('/foreach\s*\(\s*\$(\w+)\s+as\s+[^)]*\)\s*\{?(.{0,900})/s', $code, $byUse, PREG_SET_ORDER)) {
+            foreach ($byUse as $hit) {
+                if (str_contains($hit[2], 'Permission::')) {
+                    $variables[$hit[1]] = true;
+                }
+            }
+        }
+
+        return array_keys($variables);
+    }
+
+    /**
      * The permission names the package's seeders declare, read out of their SOURCE.
      *
      * Returns null when no seeder source could be read at all -- which a reviewer must be able to
@@ -138,17 +257,18 @@ final class PackageDeclaration
 
             $read = true;
 
-            /*
-             * `$permissions = [ ... ];` -- the shape every vendored PermissionTableSeeder uses.
-             * The inner capture is then split on quoted strings, so a trailing comma, a comment or
-             * odd whitespace inside the literal costs nothing.
-             */
-            if (! preg_match_all('/\$permissions\s*=\s*\[(.*?)\]\s*;/s', $source, $blocks)) {
-                continue;
-            }
+            $code = self::withoutComments($source);
 
-            foreach ($blocks[1] as $block) {
-                if (! preg_match_all('/([\'"])((?:(?!\1).)*)\1/s', $block, $literals)) {
+            foreach (self::permissionArrayVariables($code) as $variable) {
+                /*
+                 * The variable's own array literal. The inner capture is split on quoted strings,
+                 * so a trailing comma or odd whitespace inside the literal costs nothing.
+                 */
+                if (! preg_match('/\$' . preg_quote($variable, '/') . '\s*=\s*\[(.*?)\]\s*;/s', $code, $block)) {
+                    continue;
+                }
+
+                if (! preg_match_all('/([\'"])((?:(?!\1).)*)\1/s', $block[1], $literals)) {
                     continue;
                 }
 
@@ -248,26 +368,10 @@ final class PackageDeclaration
              * row it refers to. `test_a_commented_out_role_lookup_is_not_a_dependency` failed
              * against that version, which is how it was found.
              *
-             * A comment is replaced by a SPACE rather than removed, so two identifiers either side
-             * of one cannot be joined into a third that was never written.
+             * SHARED WITH `declaredPermissions()` since 2026-12-01 rather than duplicated here, so
+             * the two readers cannot disagree about what a comment is.
              */
-            $code = '';
-
-            foreach (@token_get_all($source) as $token) {
-                if (is_array($token)) {
-                    if ($token[0] === T_COMMENT || $token[0] === T_DOC_COMMENT) {
-                        $code .= ' ';
-
-                        continue;
-                    }
-
-                    $code .= $token[1];
-
-                    continue;
-                }
-
-                $code .= $token;
-            }
+            $code = self::withoutComments($source);
 
             /* `Role::where('name', 'x')` in any spacing, single or double quoted. */
             if (! preg_match_all(
