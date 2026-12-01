@@ -73,6 +73,42 @@
  * fell into it on 2026-12-01 alone. There is no "skip" outcome here: a sweep that cannot see its
  * subject reports that, never a clean bill of health.
  *
+ * ------------------------------------------------------------------------------------------------
+ *  MUTATION-PROVED IN SIX DIRECTIONS, 2026-12-01 — including that an identical pair exits 0
+ * ------------------------------------------------------------------------------------------------
+ *
+ * Each driven by editing the SIBLING's block, then restoring it and proving the restore with a
+ * SHA-256 (the sibling is another checkout; leaving it modified would be worse than the drift this
+ * script looks for). `git status` on it is clean.
+ *
+ *   identical pair                              -> **exit 0**, "NO KEY DIFFERS". This is the one
+ *                                                  that stops it being a scan that flags
+ *                                                  everything, and it is why it is listed first.
+ *   `fulfilment_packed_at` removed from
+ *   `vieworder`                                 -> exit 1, "KEY REMOVED by the client, still
+ *                                                  asserted here: `vieworder` ->
+ *                                                  `fulfilment_packed_at`"
+ *   `fulfilment_delivered_at` added             -> exit 1, "KEY ADDED by the client, UNPROTECTED
+ *                                                  here" — the unsafe direction, named as such
+ *   a whole endpoint `productlist` added        -> exit 1, "ENDPOINT ADDED in the sibling and
+ *                                                  absent from the copy"
+ *   `vieworder`'s keys REVERSED, same set       -> exit 1, and told apart: "NO KEY DIFFERS"
+ *                                                  **plus** "ORDER ONLY — no longer VERBATIM"
+ *   no sibling checkout / a checkout with no
+ *   source file                                 -> exit 1, "PRECONDITION NOT MET", and it says it
+ *                                                  has NOT compared anything
+ *
+ * **A SEVENTH ATTEMPT WAS A BAD MUTATION, NOT A BUG, AND IS RECORDED BECAUSE IT LOOKED LIKE ONE.**
+ * The first "key removed" mutation popped the ONLY key from `orderlist`, leaving the endpoint with
+ * an empty list — which the shape validation above refuses, so the run reported a precondition
+ * failure instead of a key difference. The script was right and the mutation was wrong: a
+ * one-key endpoint cannot demonstrate a key *removal*. Re-pointed at `vieworder`, which has four.
+ *
+ * **AND THE SIBLING'S HEAD MOVED TWICE DURING THIS WORK WHILE THE CONTENT STAYED IDENTICAL**
+ * (`7025ef10` -> `8c743577`), with `_source_commit` still recording `f5dbcea8`. That is `J66`'s
+ * commit-pointer finding re-confirming itself live: a check keyed on the pointer would have gone
+ * red twice in one session on a copy that was correct throughout.
+ *
  * usage:  tests/Support/ApiContract/bin/verify-flutter-response-keys-copy.php [/path/to/StoreSyria_app98]
  *
  * exit:   0 the copy is verbatim · 1 it is not, or a precondition is missing
