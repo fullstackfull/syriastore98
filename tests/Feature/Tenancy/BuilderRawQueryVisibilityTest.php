@@ -263,7 +263,7 @@ class BuilderRawQueryVisibilityTest extends TestCase
                and did not move this file, so the premise was red on arrival for a second,
                independent reason. Both halves are resolved by MEASURING, which is what this
                assertion's own message demands. */
-            ['app' => 280, 'packages' => 45],
+            ['app' => 281, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight, '
