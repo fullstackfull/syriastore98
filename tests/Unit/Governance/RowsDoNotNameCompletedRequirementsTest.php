@@ -149,6 +149,25 @@ class RowsDoNotNameCompletedRequirementsTest extends TestCase
         ],
 
         /*
+         * THE TWO THIS CENSUS WAS COMMITTED RED ON, NOW CORRECTED AT SOURCE RATHER THAN DECLARED
+         * AROUND. Both mentions were live claims when the census found them and both are now
+         * records of a closure, which is the only reason they belong here.
+         *
+         * `P03-ACC-01` said its captures *"cannot speak for the surface that was never captured
+         * (P03-E-03)"* -- a present-tense claim, false since the capture landed. It now says the
+         * surface was never captured AT THE TIME THAT ROW WAS WRITTEN and that `P03-E-03` is
+         * VERIFIED COMPLETE with 20 PNG cells counted.
+         *
+         * `P04-P8-01`'s next action read *"Carry to `P04-EV-01`"* -- work routed INTO a row whose
+         * own Gap records *"CLOSED 2026-11-29, BY EXECUTION"*. It now says so, and says what is
+         * actually owed instead: re-measure against the MySQL verification that landed, rather
+         * than forward the row again. That shape is `DischargedNextActionsStayDischargedTest`'s
+         * blind spot from the other side -- a next action satisfied by a redirection.
+         */
+        'P03-ACC-01' => ['P03-E-03' => 'records it as closed — "VERIFIED COMPLETE: the capture exists, 20 PNG cells, counted"'],
+        'P04-P8-01' => ['P04-EV-01' => 'records it as closed — "is VERIFIED COMPLETE", and states what is owed instead of forwarding'],
+
+        /*
          * ROUTING A RESIDUAL TO THE ROW THAT OWNS IT. Both of these say the editor's HUMAN visual
          * acceptance is tracked on `P03-B-02`, and `P03-B-02`'s own `Gap` carries exactly that:
          * "Human visual acceptance of a merchant-facing redesign has not happened and is not
