@@ -161,7 +161,13 @@
                         </table>
                     </div>
 
-                    {{ $candidates->links() }}
+                    {{-- `->links()` WITH NO VIEW NAME RENDERS LARAVEL'S TAILWIND PAGINATOR, AND THIS ADMIN HAS NO
+                     TAILWIND. Measured 2026-12-01 on /warehouses/stock in dark mode: 1.21:1 and 3.07:1,
+                     because Bootstrap shares `bg-white` and `border` with Tailwind so the paginator paints
+                     a WHITE background in both themes while its text colour comes from the dark cascade.
+                     `layouts.global-pagination` is the paginator five other admin screens already name.
+                     `MerchantAdminPaginatorViewTest` is the census. --}}
+                {{ $candidates->links('layouts.global-pagination') }}
                 @else
                     <p>{{ __('Nothing is waiting for follow-up.') }}</p>
                 @endif

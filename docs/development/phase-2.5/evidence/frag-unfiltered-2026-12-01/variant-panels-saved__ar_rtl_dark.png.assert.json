@@ -1,0 +1,30 @@
+{
+  "capture": "variant-panels-saved__ar_rtl_dark.png",
+  "capturedAt": "2026-12-01T02:51:19.363Z",
+  "claimed": {
+    "surface": "variant-panels-saved",
+    "route": "/product/1/edit",
+    "container": ".attribute_combination",
+    "theme": "dark",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/product/1/edit",
+    "search": "",
+    "title": "Ecommercego saas - المنتج",
+    "status": 200,
+    "landmarkSelector": ".attribute_combination",
+    "landmarkFound": true,
+    "contentTextLen": 76497,
+    "contentInnerTextLen": 79,
+    "contentHead": "S-Natural S-Indigo M-Natural M-Indigo L-Natural L-Indigo M/L-Natural M/L-Indigo",
+    "visibleControls": 16,
+    "dataSsTheme": "dark",
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(34, 36, 44)",
+    "debugbarRoots": 0,
+    "contentSha256": "1c8f775e479fe04a902d44cf23bbbec2"
+  }
+}

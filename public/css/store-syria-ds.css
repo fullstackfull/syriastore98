@@ -2172,10 +2172,28 @@
    button. `--ss-cyan-900` is the dark step of THE LOGO'S OWN cyan, so the text is the chip's own
    hue, and it measures 8.04:1 on it. It also replaced `--ss-fg-onfill`, which this block used for
    the dark half: one chip, one colour. */
-[data-ss-theme="dark"] .btn-info,
-[data-ss-theme="dark"] .btn-info:not(:hover):not(:focus):not(:active),
-:root:not([data-ss-theme="dark"]) .btn-info,
-[data-ss-theme="light"] .btn-info {
+/* `:not(.ss-badge)` -- MEASURED, 2026-12-01, AND THE PREMISE ABOVE IS WHY.
+   This rule's own note says "`.btn-info` IS THE ONE CHIP THE HOST DOES NOT CHANGE WITH THE
+   THEME -- it is `#e8f8ff` in both sheets", and `--ss-cyan-900` was chosen to clear 8.04:1 on
+   exactly that pale chip. The premise is false wherever something else replaces the background,
+   and one thing does: `custom.css`'s `html[data-ss-theme="dark"] body .order_status_btn` gives
+   the order status button `--ss-surface-sunken` plus a light `--ss-fg` label, deliberately. The
+   `!important` here then overrode only the LABEL, putting #13525f on rgb(31,35,42):
+
+       order-note-author / dark   1.8:1 (needs 4.5)   "Status : Pending" / "الوضع : معلق"
+
+   read out of the unfiltered fragment run, with the winning rule confirmed from the browser's own
+   cascade (`CSS.getMatchedStylesForNode`) rather than inferred from specificity.
+
+   `.ss-badge` pairs its own foreground with its own fill -- that is what the `--ss-*-bg` /
+   `--ss-*-fg` token pairs are for -- so this override now yields to it. The chip keeps its repair
+   everywhere it really is a pale host chip, and it is still ONE rule with ONE theme-independent
+   colour, which is what `SoftButtonContrastOverrideTest` asserts. Pinned by
+   OrderStatusBadgeOwnsItsColourPairTest. */
+[data-ss-theme="dark"] .btn-info:not(.ss-badge),
+[data-ss-theme="dark"] .btn-info:not(.ss-badge):not(:hover):not(:focus):not(:active),
+:root:not([data-ss-theme="dark"]) .btn-info:not(.ss-badge),
+[data-ss-theme="light"] .btn-info:not(.ss-badge) {
     color: var(--ss-cyan-900) !important;
 }
 

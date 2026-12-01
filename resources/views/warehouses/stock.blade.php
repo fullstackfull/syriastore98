@@ -195,7 +195,13 @@
                     {{ __('A figure you type replaces what that warehouse held before, it does not add to it. The default warehouse always holds the rest, so the figures for one product always come to what you have in stock.') }}
                 </p>
 
-                {{ $products->links() }}
+                {{-- `->links()` WITH NO VIEW NAME RENDERS LARAVEL'S TAILWIND PAGINATOR, AND THIS ADMIN HAS NO
+                     TAILWIND. Measured 2026-12-01 on /warehouses/stock in dark mode: 1.21:1 and 3.07:1,
+                     because Bootstrap shares `bg-white` and `border` with Tailwind so the paginator paints
+                     a WHITE background in both themes while its text colour comes from the dark cascade.
+                     `layouts.global-pagination` is the paginator five other admin screens already name.
+                     `MerchantAdminPaginatorViewTest` is the census. --}}
+                {{ $products->links('layouts.global-pagination') }}
             @else
                 <x-ss.empty icon="package" :title="__('You have no products yet.')"
                             :body="__('Once you add products, this screen shows where their units sit.')" />

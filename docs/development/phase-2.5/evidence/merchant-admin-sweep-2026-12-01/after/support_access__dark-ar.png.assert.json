@@ -1,0 +1,29 @@
+{
+  "capture": "support_access__dark-ar.png",
+  "capturedAt": "2026-12-01T01:49:06.992Z",
+  "claimed": {
+    "surface": "/support-access",
+    "theme": "dark",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/support-access",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - وصول الدعم",
+    "h1": "وصول الدعم",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 358,
+    "contentInnerTextLen": 358,
+    "contentHead": "يمكن لدعم Store Syria أن يطلب الاطلاع على بيانات متجرك لمساعدتك. لا يُسمح بشيء حتى تسمح به من هنا، ويمكنك إنهاؤه في أي وقت. يذكر كل طلب سبب تقديمه، وما يشمله من",
+    "dataSsTheme": "dark",
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/rtl-style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "b204a026cec9f293f1405fd9428aeec4"
+  }
+}

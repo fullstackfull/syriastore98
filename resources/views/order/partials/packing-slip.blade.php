@@ -50,7 +50,7 @@
             </div>
 
             @if ($ssSlip['distinct'] === 0)
-                <p class="ss-text-muted mb-0">{{ __('This order has no line items to pick.') }}</p>
+                <p class="ss-muted mb-0">{{ __('This order has no line items to pick.') }}</p>
             @else
                 <div class="table-responsive">
                     <table class="table ss-table ss-packing-slip__table">
@@ -110,7 +110,7 @@
     <style>
         .ss-packing-slip__head { margin-bottom: 1rem; }
         .ss-packing-slip__title { font-weight: 600; margin-bottom: .125rem; color: var(--ss-text-strong, inherit); }
-        .ss-packing-slip__meta { margin-bottom: 0; color: var(--ss-text-muted, inherit); }
+        .ss-packing-slip__meta { margin-bottom: 0; color: var(--ss-fg-muted, inherit); }
         .ss-packing-slip__tick { width: 3rem; }
         .ss-packing-slip__qty { text-align: end; white-space: nowrap; }
         .ss-packing-slip__code { white-space: nowrap; }

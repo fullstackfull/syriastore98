@@ -1,0 +1,30 @@
+{
+  "capture": "stock-most-rows__en_ltr_dark.png",
+  "capturedAt": "2026-12-01T02:47:39.623Z",
+  "claimed": {
+    "surface": "stock-most-rows",
+    "route": "/stock-reports",
+    "container": "#most-stocked-table",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/stock-reports",
+    "search": "",
+    "title": "Ecommercego saas - Stock Reports",
+    "status": 200,
+    "landmarkSelector": "#most-stocked-table",
+    "landmarkFound": true,
+    "contentTextLen": 681,
+    "contentInnerTextLen": 476,
+    "contentHead": "Product Name Category Stock Status Stock Quntity Action Linen Tea Towel Set Textiles In stock 120 Woven Panel No. 04 Homeware In stock 16 Wo",
+    "visibleControls": 10,
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "debugbarRoots": 0,
+    "contentSha256": "2761a25a8a1afe7124a8d16cc13fe4ef"
+  }
+}

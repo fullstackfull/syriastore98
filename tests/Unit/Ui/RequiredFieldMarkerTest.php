@@ -160,9 +160,24 @@ class RequiredFieldMarkerTest extends TestCase
            Both arrive MARKED, and unlike the three rises above that is not because this ratchet
            said so first: the convention was copied from `customer_segments/index.blade.php` before
            the first run. The rest of both forms -- code, address, order of use, the two checkboxes
-           -- is optional on purpose, so there is nothing else here for the census to find. */
-        $this->assertSame(173, $withMarker + count($without), sprintf(
-            'The detector now finds %d required merchant fields; it measured 173 after '
+           -- is optional on purpose, so there is nothing else here for the census to find.
+
+           173 -> 178 on 2026-12-01, `SUPPORT-004` (b) / `SUPPORT-005`'s OPERATOR support-access
+           request and approval queue -- the half both requirement rows name as missing. MEASURED
+           the same way, per view, for the reason above:
+
+             +5  `resources/views/superadmin/support_access_queue.blade.php` -- the "ask for access
+                 to a store" form: the store number, the kind, the scope, the duration and the
+                 reason (5 counted blocks, 0 unmarked).
+
+           All five arrive MARKED, and like the warehouse pair that is because the convention was
+           copied -- here from `superadmin/platform_incidents/index.blade.php`, which is itself one
+           of the views this ratchet had to correct. Nothing else on that form is optional: a
+           support request with no stated reason is one nobody can agree to, which is why the
+           writer's own clause refuses it and the column is NOT NULL. */
+        $this->assertSame(178, $withMarker + count($without), sprintf(
+            'The detector now finds %d required merchant fields; it measured 178 after '
+            . 'SUPPORT-004/SUPPORT-005\'s operator support-access queue landed on top of '
             . 'P04-P4-02\'s two warehouse forms landed on top of the platform incident log, '
             . 'kyc/index.blade.php\'s upload form and CTRL-001\'s feature-control screen '
             . '(165 when the translated-copy redaction was added to '

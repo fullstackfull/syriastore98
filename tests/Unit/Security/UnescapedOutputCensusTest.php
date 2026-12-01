@@ -29,7 +29,7 @@ use Tests\TestCase;
  * SAFE set, because a list of dangerous spellings is always short by the one nobody thought of --
  * and it is why `{!! $review->description !!}` could not hide behind "it looks like the others".
  *
- * **1,979 of the 2,357 raw-print sites are safe by shape. 378 are named here**, out of 1,359 Blade
+ * **1,979 of the 2,357 raw-print sites are safe by shape. 378 are named here**, out of 1,360 Blade
  * files of which 497 hold a raw print at all. That is the same order as the two earlier partial
  * censuses recorded in `docs/security/P01-SECURITY-WORK-QUEUE.md` -- P1-SEC-75 §f counted the `{!!`
  * lines, and P1-SEC-80 read *"the 405 lines left after the plainly server-made shapes were
@@ -748,6 +748,15 @@ final class UnescapedOutputCensusTest extends TestCase
          * The two figures the docblock quotes. A duplicated figure is only safe if something checks
          * it (CLAUDE.md §4), and these two are quoted three paragraphs above.
          */
+        // 1359 -> 1360 ON 2026-12-01, AND IT IS THE SAME REQUIREMENT'S THIRD BLADE FILE.
+        // `resources/views/superadmin/support_access_queue.blade.php`, the OPERATOR half of
+        // SUPPORT-004/SUPPORT-005 -- the request and approval queue both rows name as the missing
+        // piece. CHECKED AND NOT ASSUMED: it holds ZERO raw prints (every interpolation is `{{ }}`,
+        // `route()` or `__()`), so `scannableFiles` (497), `sites` (2357), the 378 needing a
+        // disposition and the 1979 safe by shape did NOT move -- only the file count. This lane
+        // bumped the figure in all four of its places in the same commit, which the two rounds
+        // below record as the step that was missed.
+        //
         // 1357 -> 1358 -> 1359 ON SUCCESSIVE INTEGRATIONS (2026-11-30, then 2026-12-01). TWICE NOW
         // a merge has added a Blade file and this ratchet is what said so, which is the point of
         // it: the figure is quoted in two documents and a figure nothing checks drifts (CLAUDE.md
@@ -778,7 +787,7 @@ final class UnescapedOutputCensusTest extends TestCase
         // needing a disposition, the 1979 safe by shape and the whole disposition distribution did
         // NOT move. A new Blade file carrying a raw print would have moved all three, and the
         // inventory-completeness test above would have named it.
-        $this->assertSame(1359, count(Census::bladeFiles($this->root())),
+        $this->assertSame(1360, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure');
         $this->assertSame(497, count(Census::scannableFiles($this->root())),
             'the number of Blade files holding a raw print changed. Update the docblock figure');
@@ -823,7 +832,7 @@ final class UnescapedOutputCensusTest extends TestCase
         $docblock = substr($source, 0, (int) strpos($source, 'final class'));
         $report   = file_get_contents($this->root() . '/docs/security/J43-OUTPUT-ESCAPING-CENSUS.md');
 
-        foreach ([1359 => 'Blade files', 497 => 'holding a raw print', 2357 => 'raw-print sites', 378 => 'needing a disposition', 1979 => 'safe by shape'] as $figure => $what) {
+        foreach ([1360 => 'Blade files', 497 => 'holding a raw print', 2357 => 'raw-print sites', 378 => 'needing a disposition', 1979 => 'safe by shape'] as $figure => $what) {
             $spelled = number_format($figure);
 
             $this->assertStringContainsString($spelled, $docblock,

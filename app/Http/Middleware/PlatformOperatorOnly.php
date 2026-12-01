@@ -105,7 +105,14 @@ class PlatformOperatorOnly
          * `OPS-001`/`OPS-003` added `platform/operations` and five `platform/incidents` and wrote
          * 43; and `CTRL-001`/`002`/`003` added four `platform/feature-control` routes and two
          * `platform/maintenance` ones and also wrote 43.
-         * None was wrong and none was the answer -- the merged total is the UNION, 57, and taking
+         * A SIXTH then added five more: `SUPPORT-004`/`SUPPORT-005`'s `platform/support-access`
+         * queue, which took 57 to 62 -- four of its five are WRITERS, and they are the first
+         * routes behind this gate that can author a cross-tenant AUTHORIZATION rather than a
+         * disclosure or a configuration change. Only part of one: a grant written there allows
+         * nothing until the merchant consents or two other operators approve, which is
+         * `SUPPORT-004`'s whole requirement and is asserted by asking the gate rather than by
+         * reading the column.
+         * None was wrong and none was the answer -- the merged total is the UNION, and taking
          * any one side would have dropped the others' routes out of a partition whose purpose is
          * to account for every one. THE INTEGRATOR'S OWN ARITHMETIC SAID 42, because it reconciled
          * the two conflicting sides and never asked whether a THIRD branch had added routes without
@@ -120,12 +127,12 @@ class PlatformOperatorOnly
          *     platform/* operator screens (NOT three: analytics x2, documentation
          *       x2, resources, revenue, site-content x3, stores x2,
          *       approvals x3, verification x3, operations, incidents x5,
-         *       feature-control x4, maintenance x2)                              29
+         *       feature-control x4, maintenance x2, support-access x5)           34
          *     plan-coupon                                                         7
          *     plan.order.refund, plan.disable, order.approve, order.reject        4
          *     zid/{storeId}/*                                                     2
          *                                                                       ---
-         *                                                                        57
+         *                                                                        62
          *
          * AND THE SIX `OPS-001`/`OPS-003` ROUTES CHANGED WHAT A BYPASS WOULD COST, which is worth
          * saying exactly where the blast radius is counted. Restored on 2026-11-27 from

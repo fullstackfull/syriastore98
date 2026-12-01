@@ -19,7 +19,7 @@ before the strip can go. `App\Http\Middleware\XSS` is **unchanged**.
 
 | | |
 |---|---|
-| Blade files in the three rendered trees | **1,359** |<!-- 1,358 -> 1,359 on 2026-12-01: `ed8e7f501` (SUPPORT-004's navigation entry point) added `resources/views/components/ss/support-access-link.blade.php` without bumping this figure, which left `UnescapedOutputCensusTest` RED on the dev branch until another workstream's run reported it. The component holds ZERO raw prints -- checked, not assumed -- so the 497, 2,357, 378 and 1,979 figures did NOT move. -->
+| Blade files in the three rendered trees | **1,360** |<!-- 1,359 -> 1,360 on 2026-12-01: `resources/views/superadmin/support_access_queue.blade.php`, the OPERATOR half of SUPPORT-004/SUPPORT-005 (the request and approval queue). Zero raw prints -- checked, not assumed -- so 497, 2,357, 378 and 1,979 did NOT move. --><!-- 1,358 -> 1,359 on 2026-12-01: `ed8e7f501` (SUPPORT-004's navigation entry point) added `resources/views/components/ss/support-access-link.blade.php` without bumping this figure, which left `UnescapedOutputCensusTest` RED on the dev branch until another workstream's run reported it. The component holds ZERO raw prints -- checked, not assumed -- so the 497, 2,357, 378 and 1,979 figures did NOT move. -->
 | …of which hold a raw print at all | **497** |
 | raw-print sites (`{!! !!}`, `<?=`, `<?php echo`) | **2,357** |
 | safe by shape (`Form::`/`Html::`, `e()`, `RichText::clean()`, a translated literal, a paginator render) | **1,979** |
