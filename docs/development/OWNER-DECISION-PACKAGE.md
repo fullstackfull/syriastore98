@@ -2089,17 +2089,56 @@ approval is not.
 
 ### J52 — `P03-A-03`: stylique's brand colour fails contrast, and changing it is a design decision
 
+> **WITHDRAWN AS A DECISION ON 2026-12-01, AND THE MEASUREMENT THAT WITHDREW IT IS WHY THE ENTRY STAYS.**
+> This question was raised against **8 nodes on one theme in light mode**. Widening the axe sweep to the two
+> fixture stores that render **techzonix** and **greentic** — themes no Phase 03 axe run had ever loaded on
+> `/product/{slug}` — found the **same component failing on every theme, in opposite appearances**:
+>
+> | theme | colour on surface | ratio | which appearances |
+> |---|---|---|---|
+> | stylique | `#f8796c` on `#ffffff` | **2.64:1** | light only |
+> | techzonix | `#9952e0` on `#262b33` | **3.14:1** | **dark only** |
+> | greentic | `#39843c` on `#262b33` | **3.07:1** | **dark only** |
+>
+> So the figure put to you was **8 on one theme** where the real one is **24 across three**, and the direction
+> was half of the truth: the brand is too LIGHT for white on one theme and too DARK for the dark card on the
+> other two. That is the same overclaim shape as M2's *"0 axe violations over 160 loads"* — a figure true of
+> the stores somebody happened to seed. **You were being asked to make a brand decision against the wrong
+> number**, which is why the correction is recorded here rather than only in the row.
+>
+> **AND THE ANSWER TURNED OUT NOT TO BE YOURS, because this entry's own first option was already shipping.**
+> *"A darker brand colour for text use (the bars and fills can keep the current one)"* is exactly
+> `--brand-ink-on-surface`, which **every theme already declares** with a light and a dark arm and which the
+> shared appearance layer already applies to `.text-primary`, `.btn-outline` and
+> `.border-[var(--primary-color)]`. stylique applies it **ten lines above the defect**, to
+> `.collection-sec ul li .tab-btn.active`. The product-detail tab strip (`.tab-button`, a different component
+> with a nearly identical class name) was simply never wired to it, because its route was never scanned.
+> Pointing it at that token changes **no brand colour and no fill**, so no decision was taken on your behalf:
+> driven, 8 nodes → **0**, with stylique light 2.64 → 4.98:1, techzonix dark 3.14 → 5.59:1 and greentic dark
+> 3.07 → 5.05:1. Evidence: `docs/development/phase-3/evidence/p03-a03-themes-product-checkout-2026-12-01/`.
+>
+> **WHAT IS STILL YOURS, AND IT IS SMALLER THAN THIS ENTRY ORIGINALLY ASKED.** Only whether you accept the
+> `--brand-ink-on-surface` family at all — i.e. that brand-coloured **text** is rendered at a deepened or
+> lightened shade of the brand while every bar, fill and border keeps the brand exactly. That mechanism landed
+> in M2 across all three themes and has never been put to you as a decision. **Nothing is blocked**: it ships
+> today and is tested in both directions.
+
 The storefront accessibility sweep went from **104 axe nodes to 8**, driven, before and after committed. **All
 8 remaining are one colour:** `button.tab-button` at **2.64:1**, `#f8796c` on white — stylique's own
 `--primary-color`. The theme's stylesheet already records it (*"#f8796c as text is 2.64:1 on white — a failure
 M2-B recorded and left open"*) and it is finding 1 of the keyboard measurement's declared remainder, with the
-standing disposition *"needs a visual-design decision"*.
+standing disposition *"needs a visual-design decision"*. **The two sentences above are the 2026-12-01 reading
+and are kept because they are what this entry asserted when you were asked** — the "all 8 remaining are one
+colour" clause was true of the stores that sweep covered and was never a statement about the storefront.
 
 **What is needed:** either a darker brand colour for text use (the bars and fills can keep the current one), or
-an accepted exception recorded against WCAG AA for this theme.
+an accepted exception recorded against WCAG AA for this theme. **The first of these is what shipped**, through
+a token the themes already declared; see the correction above.
 
 **Engineering will not take this one:** changing a theme's brand colour is not a defect fix, and a lane that
-repainted it to make a number go green would be making a brand decision on your behalf.
+repainted it to make a number go green would be making a brand decision on your behalf. **That rule was
+obeyed and is the reason the fix is a `var()` indirection rather than a new hex value** — not one of the three
+`--primary-color` declarations was touched.
 
 ### J53 — `P02-G5`: does a merchant's workspace layout follow them between devices?
 
