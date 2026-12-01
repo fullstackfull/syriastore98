@@ -24,15 +24,15 @@ Measured 2026-12-01 against the register's own confirmed sections.
 
 | disposition | count | what it means |
 |---|---|---|
-| **undisposed** | **24** | named nowhere but the findings register — no test, no matrix row, no gap row |
-| driven by a test | 30 | at least one file under `tests/` names the id |
+| **undisposed** | **21** | named nowhere but the findings register — no test, no matrix row, no gap row |
+| driven by a test | 33 | at least one file under `tests/` names the id |
 | written disposition | 37 | named in the traceability matrix |
 | registered | 3 | named in the gap register |
 | **total confirmed** | **94** | the register's confirmed sections |
 
 ## 1. Undisposed — named nowhere but the register
 
-**24 of 94.** Each needs a disposition: a test that drives it, a matrix row that states what was
+**21 of 94.** Each needs a disposition: a test that drives it, a matrix row that states what was
 decided, or a gap row that registers it as open. Until then the phase has confirmed defects that
 no document accounts for, which is the condition `P04-GOV-01` exists to make visible.
 
@@ -48,10 +48,7 @@ no document accounts for, which is the condition `P04-GOV-01` exists to make vis
 | `P4-F069` | pricing-discounts | ProductPricing and WholesaleProduct rewrite the cart line price in both readers with zero test coverage — CONFIRMED, with two evidence corrections |
 | `P4-F115` | flutter-contract | API cancellation leaves a prepaid order's wallet credit in place; the web cancel reverses it |
 | `P4-F116` | flutter-contract | Manual-order product picker reads the stale stock_status column (client-side only; the searchProductsByName half of the claim is wrong) |
-| `P4-F003` | cart | Web cart writer product_cartlist never binds the signed-in customer to the slug store — real and uncovered, but only on that one writer |
 | `P4-F006` | cart | Unknown variant_id crashes both quantity-change handlers before the cart-row guard; the 500-vs-200 split is a platform-wide product_variants existence oracle |
-| `P4-F008` | cart | `abandon_carts_destroy` dereferences a null store where its own sibling fails closed explicitly |
-| `P4-F013` | cart | get_tax_data really does resolve a caller-supplied product id with no store predicate — but the claimed sale_price disclosure is structurally blocked, and the … |
 | `P4-F020` | checkout | processBillingInfo dereferences eight unguarded billing keys before any validator runs — CONFIRMED, with corrections |
 | `P4-F028` | order-write | ordersave discards the per-customer order reference it computes, but the blast radius and the is_guest half of the claim are overstated |
 | `P4-F047` | payments-core | PhonePe's capture check on the generic storefront return sources its gateway credentials from the route slug's store, while the order is written to the checkou… |
@@ -127,14 +124,14 @@ no document accounts for, which is the condition `P04-GOV-01` exists to make vis
 | `P4-F114` | flutter-contract | test | 2 files: `tests/Contract/FlutterOrderJourneyContractTest.php`, `tests/Unit/Security/Gap125LogoutStatusCensusTest.php` |
 | `P4-F115` | flutter-contract | register only | **named nowhere but the register itself** |
 | `P4-F116` | flutter-contract | register only | **named nowhere but the register itself** |
-| `P4-F003` | cart | register only | **named nowhere but the register itself** |
+| `P4-F003` | cart | test | 2 files: `tests/Feature/Security/CartStoreResolutionClusterTest.php`, `tests/Support/bin/mutate-p4-cart-store-resolution.py` |
 | `P4-F005` | cart | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F006` | cart | register only | **named nowhere but the register itself** |
 | `P4-F007` | cart | test | 2 files: `tests/Feature/Commerce/CartHandlersOnAnUnknownSlugTest.php`, `tests/Support/bin/mutate-p04-unknown-slug-guards.py` |
-| `P4-F008` | cart | register only | **named nowhere but the register itself** |
+| `P4-F008` | cart | test | 2 files: `tests/Feature/Security/CartStoreResolutionClusterTest.php`, `tests/Support/bin/mutate-p4-cart-store-resolution.py` |
 | `P4-F009` | cart | test | 2 files: `tests/Feature/Commerce/CartHandlersOnAnUnknownSlugTest.php`, `tests/Support/bin/mutate-p04-unknown-slug-guards.py` |
 | `P4-F011` | cart | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
-| `P4-F013` | cart | register only | **named nowhere but the register itself** |
+| `P4-F013` | cart | test | 2 files: `tests/Feature/Security/CartStoreResolutionClusterTest.php`, `tests/Support/bin/mutate-p4-cart-store-resolution.py` |
 | `P4-F019` | checkout | test | 1 file: `tests/Feature/Commerce/CartHandlersOnAnUnknownSlugTest.php` |
 | `P4-F020` | checkout | register only | **named nowhere but the register itself** |
 | `P4-F021` | checkout | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |

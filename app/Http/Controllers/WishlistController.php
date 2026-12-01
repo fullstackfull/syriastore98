@@ -182,8 +182,51 @@ class WishlistController extends Controller
     {
 
         if (auth()->user() && auth()->user()->isAbleTo('Delete Wishlist')) {
-            $store = Store::find(getCurrentStore());
+
+            /*
+             * P4-F008 -- NO RESOLVABLE STORE IS A REFUSAL, NOT A 500.
+             *
+             * This was `Store::find(getCurrentStore())` followed immediately by `$store->id`, with
+             * nothing between them. Two ordinary principals resolve null from `getCurrentStore()` --
+             * a merchant who owns no store yet, and a staff member whose `current_store` is unset --
+             * `Store::find(null)` compiles to `stores.id is null` and returns null, and the read on
+             * null is an HTTP 500. Unlike the AJAX siblings this screen submits a REAL DELETE FORM,
+             * so the merchant met a full error page rather than a toast.
+             *
+             * IT FAILED CLOSED, so nothing was deleted and this is a robustness fix, not a
+             * containment one -- said plainly because a 500 where a refusal belongs is also the
+             * shape that lets a regression test pass for the wrong reason: a status assertion
+             * cannot tell "refused" from "crashed before it got there".
+             *
+             * THE FINDING'S CART HALF IS STALE. `CartController::abandon_carts_destroy()` already
+             * carries exactly these two guards; this leg is the one that was left, which is the same
+             * way F-SEC-09 survived F-SEC-08 here -- the fix went to the method under review.
+             * `CartStoreResolutionClusterTest` asserts both halves so the refutation cannot decay.
+             *
+             * `$store?->id` IS THE TRAP AND IS DELIBERATELY NOT WHAT THIS DOES: `wishlists.store_id`
+             * is nullable, so `where('store_id', null)` compiles to `store_id IS NULL` and would
+             * DELETE EVERY ORPHANED NULL-STORE WISHLIST ROW IN THE TABLE, across every tenant, for a
+             * caller who resolves no store. Refusing explicitly does not depend on reading
+             * `where(null)` correctly. Same reasoning as the cart twin, which records the same trap.
+             *
+             * The `isAbleTo('Delete Wishlist')` check above is untouched: this grants nobody
+             * anything, and the two predicates on the query below are unchanged, so a caller who
+             * DOES resolve a store sees identical behaviour.
+             */
+            $storeId = getCurrentStore();
+
+            if (empty($storeId)) {
+                return redirect()->back()->with('error', __('Data not found.'));
+            }
+
+            $store = Store::find($storeId);
+
+            if (! $store) {
+                return redirect()->back()->with('error', __('Data not found.'));
+            }
+
             $wishlists = Wishlist::where('customer_id', $wish_id)->where('store_id', $store->id)->get();
+
             foreach ($wishlists as $wishlist) {
                 $wishlist->delete();
             }
