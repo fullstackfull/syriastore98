@@ -2545,8 +2545,48 @@ public function store(Request $request)
             }
 
             $module = 'Status Change';
-            $store = Store::find(getCurrentStore());
-            $webhook = Utility::webhook($module, $store->id);
+
+            /*
+             * P01-B1 / P01-B2 -- THE SINK IS THE ORDER'S STORE, NOT THE CALLER'S.
+             *
+             * This read `Store::find(getCurrentStore())` and looked the webhook up by that store's
+             * id, OVERWRITING the `$store` resolved from `$d_order->store_id` forty lines above --
+             * which the e-mail template, the review event and the SMS all use correctly. So
+             * everything else on this path already followed the ORDER and only the webhook followed
+             * the ACTOR.
+             *
+             * WHO COULD REACH IT, precisely: `OrderPolicy::allow()` returns true on
+             * `isPlatformAdmin($actor)` BEFORE it compares stores, so the platform operator
+             * legitimately changes any store's order status, and `getCurrentStore()` is whichever
+             * store they have selected (CLAUDE.md records it answering the literal `1` when that is
+             * empty). The order detail -- customer name, street, city, country, postcode, e-mail,
+             * phone, every line item and total -- was then POSTed to a DIFFERENT tenant's configured
+             * endpoint. A merchant could not reach it: for them the two stores are the same one.
+             *
+             * NOT the body-vs-route defect the comment below still warns about. That half is closed:
+             * `$orderId` is `$request->route('id')` and `authorize('updateStatus')` runs on it.
+             *
+             * THE SHAPE IS COPIED FROM `Utility::paymentWebhook()`, given this same repair under
+             * P1-ORD-01 for the New Order webhook -- the order's store first, a `getCurrentStore()`
+             * fallback only when the order carries none, and a log line rather than a fatal when
+             * neither resolves. The Status Change sink beside it was missed. A SEPARATE VARIABLE, so
+             * no later reader inherits a `$store` that is not the order's.
+             */
+            $webhookStoreId = $d_order->store_id ?? null;
+
+            if (empty($webhookStoreId)) {
+                $webhookStoreId = getCurrentStore();
+            }
+
+            $webhookStore = empty($webhookStoreId) ? null : Store::find($webhookStoreId);
+
+            if (empty($webhookStore)) {
+                \Log::warning('Status Change webhook skipped: no store could be resolved for the order', [
+                    'order_id' => $orderId,
+                ]);
+            }
+
+            $webhook = empty($webhookStore) ? null : Utility::webhook($module, $webhookStore->id);
             if ($webhook) {
                 /*
                  * THE WEBHOOK PAYLOAD READS THE ROUTE ORDER. P1-ORD-04, and this sink was a LIVE

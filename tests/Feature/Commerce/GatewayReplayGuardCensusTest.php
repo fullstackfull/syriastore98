@@ -137,15 +137,25 @@ class GatewayReplayGuardCensusTest extends TestCase
             'route("store.payment.status") — the SHARED storefront return that the plan-only '
             . 'gateways also redirect to. The highest-traffic guarded path in the codebase.'],
 
-        'PayUPaymentController.php::getProductStatus' => [self::UNGUARDED,
-            'THE TRAIT IS INERT HERE. PayUPaymentController imports GuardsGatewayReturn (:23) and '
-            . 'uses it (:28) but never calls claimGatewayReturn(), so the import protects nothing. '
-            . 'It is also UNREACHABLE on the current route table — no route resolves to '
+        'PayUPaymentController.php::getProductStatus' => [self::GUARDED,
+            'PayU return. GUARDED SINCE 2026-12-01 (P01-D2), and the eighth of the eight '
+            . 'gateway-return writers to be. THE TRAIT USED TO BE INERT HERE: the file imported '
+            . 'GuardsGatewayReturn and used it in the class body and never called '
+            . 'claimGatewayReturn(), so the import protected nothing — and the census this file '
+            . 'replaced counted it among the guarded for exactly that reason, because '
+            . 'str_contains($source, "GuardsGatewayReturn") reads an import rather than a call. '
+            . 'It is STILL UNREACHABLE on the current route table — no route resolves to '
             . 'getProductStatus; the PayU routes are pay/{pay}, plan-pay-with-payu, '
             . 'plan-payu-payment/status/{plan_id} and store-payu-payment/status, and the last '
-            . 'redirects to route("store.payment.status") rather than calling this method. '
-            . 'Recorded in-repo as F94. Unreachable is why it is not urgent; unguarded is why it '
-            . 'is not listed as protected.'],
+            . 'redirects to route("store.payment.status"), i.e. into '
+            . 'PaymentController::getProductStatus, which already claims. Recorded in-repo as '
+            . 'F94. THE CLAIM WAS ADDED WHILE UNREACHABLE BECAUSE NOTHING WOULD ANNOUNCE A ROUTE '
+            . 'BEING ADDED, and removal was considered and is the owner\'s: deleting a payment '
+            . 'handler is not a conservative act. Both facts are pinned separately by '
+            . 'Tests\\Feature\\Commerce\\PayuReturnTakesItsReplayClaimTest — the claim is '
+            . 'driven (a replay is refused, a different checkout is not), and the absence of a '
+            . 'route is asserted against the real table with a reachability control — so the day '
+            . 'one of the two changes, the failure says which.'],
 
         'PaymentController.php::whatsapp' => [self::PUBLIC_NON_GATEWAY,
             'POST {storeSlug?}/whatsapp and POST {storeSlug?}/telegram (routes/customer.php:184-185), '
@@ -276,16 +286,19 @@ class GatewayReplayGuardCensusTest extends TestCase
             [
                 // ksort order, so the keys read in the order the comparison makes.
                 self::CLIENT_API => 3,
-                self::GUARDED => 7,
-                self::UNGUARDED => 1,
+                self::GUARDED => 8,
                 self::MERCHANT => 2,
                 self::NOT_A_WRITE => 2,
                 self::PUBLIC_NON_GATEWAY => 1,
             ],
             $buckets,
-            'E14 PAYMENT HALF, MEASURED 2026-10-31, re-measured 2026-11-09 — 16 customer-order '
-            . 'write sites in 11 files. Seven gateway returns claim; one (PayU) imports the trait '
-            . 'without calling it and is unreachable anyway; three client-API writers and one '
+            'E14 PAYMENT HALF, MEASURED 2026-10-31, re-measured 2026-11-09, AND RE-MEASURED '
+            . '2026-12-01 WHEN THE LAST UNGUARDED GATEWAY RETURN WAS GUARDED (P01-D2) — 16 '
+            . 'customer-order write sites in 11 files. ALL EIGHT gateway returns now claim: PayU '
+            . 'was the eighth, importing the trait without calling it, and the bucket '
+            . '`gateway-return/unguarded` is now EMPTY and its key is gone from this comparison '
+            . 'rather than left at zero, because a bucket with no members is not a finding. '
+            . 'Three client-API writers and one '
             . 'unauthenticated storefront writer have no idempotency control of any kind; two are '
             . 'merchant-typed; TWO are not writes. The sixteenth is '
             . '`OrderController::order_grid_view`, which P2.5-ORD-10 gave the same '

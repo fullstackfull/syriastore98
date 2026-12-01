@@ -2097,6 +2097,20 @@ Route::get(
         ->name('merchant.pages.favourite');
 
     /*
+     * P02-G5. ONE WORKSPACE UI PREFERENCE, FOR THE CALLER'S OWN SESSION.
+     *
+     * No permission middleware, deliberately, and the controller's class note says why: the value
+     * is the caller's own UI choice, stored in the caller's own session, disclosing nothing and
+     * affecting no other principal. The `auth` middleware on this group is the whole gate.
+     *
+     * Declared beside the favourites toggle because it is the same shape of endpoint -- a POST
+     * carrying one closed-vocabulary name, with the principal and the store taken from the session
+     * and never from the request.
+     */
+    Route::post('workspace-preference', [\App\Http\Controllers\MerchantWorkspacePreferenceController::class, 'store'])
+        ->name('merchant.workspace.preference');
+
+    /*
      * P2-06-3. The merchant's notifications on the web, against the SAME `store_notifications`
      * rows the shipped Flutter app already reads through `api/admin/notification`. No schema
      * change, and that API is untouched -- see MerchantNotificationController's class note on

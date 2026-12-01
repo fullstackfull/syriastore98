@@ -60,6 +60,16 @@ class DischargedNextActionsStayDischargedTest extends TestCase
      * leaving the row claiming a test that is gone.
      */
     private const DISCHARGED = [
+        'P02-XC-01' => [
+            'stale' => 'Re-run the harness, regenerate README.md from baseline.json rather than by hand',
+            'artefact' => 'docs/development/phase-2/tools/render-performance-baseline-readme.cjs',
+            'measured' => '12 screens / 0 skipped; readme gate 4 passed, 10 assertions',
+        ],
+        'P02-XC-02' => [
+            'stale' => 'Capture the seven missing web slices',
+            'artefact' => 'docs/development/phase-2/tools/shoot-xc02-missing-slices.cjs',
+            'measured' => '40 images captured, 0 unmet premises',
+        ],
         'P04-P1-02' => [
             'stale' => 'Build the two-language cart+checkout harness',
             'artefact' => 'tests/Feature/Commerce/BilingualCartCheckoutHarnessTest.php',
@@ -84,6 +94,11 @@ class DischargedNextActionsStayDischargedTest extends TestCase
             'stale' => 'Seed the fixture and write the reconciliation test',
             'artefact' => 'tests/Feature/Commerce/Gap143ShippingTaxOrderTotalsTest.php',
             'measured' => '15 tests, 110 assertions, inside the 67/273 run',
+        ],
+        'P02-G5' => [
+            'stale' => 'Either state explicitly that workspace UI preferences are device-local',
+            'artefact' => 'tests/Feature/Merchant/WorkspaceRailPreferenceTest.php',
+            'measured' => '13 passed, 39 assertions; 5 of 5 mutants caught',
         ],
         'P04-P8-03' => [
             'stale' => 'Schedule the shipping family',

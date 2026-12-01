@@ -39,6 +39,14 @@ const path = require('path');
 const fs = require('fs');
 
 const BASE = process.argv[2] || 'http://127.0.0.1:8899';
+
+function gitOutput(args) {
+    try {
+        return execFileSync('git', args, { cwd: REPO, encoding: 'utf8' }).trim();
+    } catch (e) {
+        return null;
+    }
+}
 const OUT_JSON = process.argv[3]
     || path.join(__dirname, '..', 'evidence', 'performance-baseline', 'baseline.json');
 
@@ -148,6 +156,7 @@ function median(xs) {
     const browser = await chromium.launch({ args: ['--no-sandbox'] });
     const results = [];
     let measured = 0, skipped = 0;
+    let debugbarInPage = null;
 
     for (const dir of ['ltr', 'rtl']) {
         setServerState('light', dir);
@@ -162,6 +171,11 @@ function median(xs) {
         await Promise.all([page.waitForLoadState('domcontentloaded'), page.click('button[type="submit"]')]);
         if (page.url().includes('/login')) throw new Error('login failed');
         await page.goto(`${BASE}/change-language/${locale}`, { waitUntil: 'domcontentloaded' }).catch(() => {});
+
+        /* Once, on the first signed-in page: is the debugbar in this application's output? */
+        if (debugbarInPage === null) {
+            debugbarInPage = await page.evaluate(() => !!document.querySelector('.phpdebugbar'));
+        }
 
         for (const screen of SCREENS) {
             const runs = [];
@@ -211,6 +225,25 @@ function median(xs) {
             php: execFileSync('php', ['-r', 'echo PHP_VERSION;'], { cwd: REPO, encoding: 'utf8' }).trim(),
             cpus: require('os').cpus().length,
             method: `median of ${KEEP} runs after discarding 1 warm-up navigation; CLS is the worst of the ${KEEP}`,
+
+            /* P02-XC-01, 2026-12-01 -- THE TWO SETTINGS THAT DECIDE WHETHER TWO RUNS ARE
+               COMPARABLE AT ALL, and the first baseline recorded neither.
+               `CLAUDE.md` section 6: with APP_DEBUG on, the Laravel Debugbar is in the page --
+               it is `position: fixed` with z-index 6000000, it collects every query, and it
+               adds its own scripts and styles to the transfer. A run with it on and a run with
+               it off differ by more than any change this phase could make, so comparing them
+               measures the setting and not the code. Recorded here so the comparison the next
+               run performs can REFUSE to compare unlike runs rather than report a 12x
+               improvement that is really a configuration difference.
+
+               MEASURED IN THE PAGE, NOT READ FROM THE SHELL. The first version of this asked
+               `php -r 'getenv("APP_DEBUG")'` in a child process -- which reads THIS process's
+               environment, not the SERVER's, and the server is a separate process started with
+               its own. It would have recorded the harness's configuration and called it the
+               application's. `.phpdebugbar` in the rendered page is the thing that actually
+               changes the numbers, and it is observed where it lands. */
+            debugbarInPage,
+            branch: gitOutput(['rev-parse', '--abbrev-ref', 'HEAD']),
         },
         screens: results,
     };
