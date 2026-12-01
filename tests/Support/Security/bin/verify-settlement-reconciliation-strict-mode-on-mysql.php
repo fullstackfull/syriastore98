@@ -78,6 +78,18 @@
  *      `COUNT(DISTINCT)`/`HAVING` reads whose behaviour over a LEFT JOIN with no matching rows is
  *      engine-specific. Each leg must report its own and only its own divergence, under the mode.
  *      Without E, a reconciler that silently matched nothing would pass A to D.
+ *   E'. AND THE CHANGED LIMB'S SEMANTICS, SEPARATELY FROM THE SYNTAX -- A HOLE A HAND REVIEW OF
+ *      THIS FILE FOUND IN ITS OWN EVIDENCE. Sections A to D prove the statement is ACCEPTED under
+ *      the mode. They do NOT prove the limb still MATCHES, and the fix rewrote that limb: if the
+ *      alias form had silently stopped matching, a currency mismatch between a financial row and
+ *      its wallet would quietly stop being reported -- a money divergence hidden by the repair.
+ *      Leg D2's `HAVING` has four OR'd limbs, so a fixture that trips several cannot answer this;
+ *      order 103 therefore trips the currency limb and NOTHING else (one ledger credit, right
+ *      wallet, one currency, exactly the amount paid), which makes `not_comparable >= 1` the only
+ *      way it can be reported. MUTATION-PROVED: with the limb neutered to `financial_currency <>
+ *      financial_currency`, this case vanishes and the bucket reads 0 -- while "leg D2 is accepted
+ *      under the mode" and "leg D2 REPORTS its seeded divergence" BOTH STAY GREEN. Two assertions
+ *      caught it and the other twenty-one did not, which is precisely why it is here.
  *
  * So this script stays on the roster: the legs are raw SQL strings that no SQLite test can
  * type-check, and the next edit that drops a column from one of those `GROUP BY` lists, or writes
@@ -386,6 +398,33 @@ try {
             is_array($buckets) && count($buckets) === 3,
             json_encode($buckets)
         );
+
+        /*
+         * THE SEMANTICS OF THE CHANGED LIMB, WHICH SECTIONS A TO D DO NOT CHECK. Those prove the
+         * statement is ACCEPTED under the mode; this proves the limb still MATCHES. Order 103 trips
+         * the currency limb and no other (see the fixture), so a `not_comparable` count of at least
+         * one is the only way it can be reported, and the bucket names the limb that fired.
+         */
+        check(
+            'AND THE CHANGED LIMB STILL FIRES: the currency-only order is reported, in not_comparable',
+            is_array($buckets) && (int) ($buckets['not_comparable'] ?? 0) >= 1,
+            json_encode($buckets)
+            . ' -- order 103 is USD against a SYP wallet with a single matching ledger credit, so '
+            . '`financial_currency <> wallet_currency` is the ONLY limb that can report it'
+        );
+
+        $sample = $byCode['D2']['detail']['sample'] ?? [];
+        $currencyOnly = array_values(array_filter(
+            $sample,
+            static fn ($r) => (int) ($r['order_id'] ?? 0) === 103
+        ));
+        check(
+            'and it is that order, with both currencies visible in the row the report hands back',
+            $currencyOnly !== []
+                && ($currencyOnly[0]['financial_currency'] ?? null) === 'USD'
+                && ($currencyOnly[0]['wallet_currency'] ?? null) === 'SYP',
+            json_encode($currencyOnly)
+        );
     }
 
     $looseItems2 = (new SettlementEntitlementReconciliation($looseConn))->items();
@@ -557,7 +596,26 @@ function seedFixture(\Illuminate\Database\ConnectionInterface $db): void
         'created_at' => $now, 'updated_at' => $now,
     ]);
 
-    // D2 -- the financial row and its wallet disagree on currency (the `not_comparable` bucket).
+    /*
+     * D2 -- THE CURRENCY LIMB ON ITS OWN, AND THE ISOLATION IS THE WHOLE POINT OF THIS CASE.
+     *
+     * Leg D2's `HAVING` has four OR'd limbs, and this is the limb whose SQL was changed to fix the
+     * 1463 error (qualified names -> SELECT aliases). A fixture that trips SEVERAL limbs cannot
+     * tell you the changed one still works: the row would be reported either way and the check
+     * would be green against a limb that had stopped matching, which is exactly the
+     * "test that cannot fail" this project keeps producing.
+     *
+     * So the order below trips the currency limb and NOTHING else: one ledger credit, on the right
+     * wallet, in one currency, for exactly the amount the financial row says was paid. That makes
+     * `foreign_wallet_rows = 0`, `ledger_currencies = 1` and the amount limb's `ABS(70 - 70) = 0`,
+     * leaving `financial_currency <> wallet_currency` (USD against the wallet's SYP) as the only
+     * reason it can be reported -- and `not_comparable` as the only bucket it can land in.
+     *
+     * MUTATION-PROVED, not reasoned: with the limb neutered to `financial_currency <>
+     * financial_currency` this case disappears from D2 and the `not_comparable` bucket reads 0,
+     * while the syntax sections A to D stay green. The syntax fix and the semantics are therefore
+     * checked by two different assertions rather than one.
+     */
     $db->table('orders')->insert([
         'id' => 103, 'store_id' => 1, 'payment_status' => 'paid',
         'product_order_id' => 'SETTLE-103', 'product_json' => '[]',
@@ -570,6 +628,16 @@ function seedFixture(\Illuminate\Database\ConnectionInterface $db): void
         'currency_code' => 'USD', 'payment_status' => 'paid',
         'customer_total' => 70, 'paid_amount' => 70, 'remaining_amount' => 0,
         'paid_at' => $now, 'created_at' => $now, 'updated_at' => $now,
+    ]);
+
+    // The ledger credit that makes order 103 trip ONLY the currency limb: right wallet, one
+    // currency, exactly the paid amount.
+    $db->table('store_wallet_transactions')->insert([
+        'store_id' => 1, 'wallet_id' => 1, 'direction' => 'credit', 'amount' => 70,
+        'currency_code' => 'USD', 'balance_before' => 0, 'balance_after' => 70,
+        'type' => 'order_settlement', 'status' => 'completed',
+        'reference_type' => 'order', 'reference_id' => 103,
+        'created_at' => $now, 'updated_at' => $now,
     ]);
 
     // D3 -- a row that disagrees with ITSELF: paid + remaining does not make the total.
