@@ -42,8 +42,10 @@ use Tests\TestCase;
  * wanted here and exactly what would be unwanted on `.table-responsive`: that class wraps the
  * grids of all 70 vendored modules, whose action dropdowns depend on escaping it, and clipping
  * them would be a far larger regression than the one being fixed. `.ss-table-wrap` is
- * first-party, is used by ten views, and none of them holds a dropdown — checked before changing
- * it. The screen's tables now use the design system's wrapper beside the design system's table.
+ * first-party, was used by **ten** views before this change and eleven with this screen, and none
+ * of the eleven holds a dropdown — checked before changing it. The count is given both ways on
+ * purpose: a reader counting today gets eleven and would otherwise read the claim as stale. The
+ * screen's tables now use the design system's wrapper beside the design system's table.
  *
  * WHAT THIS FILE CAN AND CANNOT PROVE, stated rather than implied — the same division
  * `KanbanDoesNotOverflowTest` draws for the board. The Unit suite has no browser, so it cannot

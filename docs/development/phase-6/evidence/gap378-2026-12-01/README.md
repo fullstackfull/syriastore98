@@ -55,8 +55,9 @@ clips focus rings and any deliberate overflow with them.
 **Bootstrap's `.table-responsive` is deliberately NOT changed, and a test asserts that it is not.**
 It wraps the grids of all 70 vendored modules, whose action dropdowns rely on escaping it, so
 making it a containing block would clip them — a far larger regression than the one being fixed.
-`.ss-table-wrap` is first party and used by ten views; none holds a dropdown, checked before
-changing it.
+`.ss-table-wrap` is first party and was used by **ten** views before this change, eleven with this
+screen; none of the eleven holds a dropdown, checked before changing it. The count is given both
+ways on purpose — a reader counting today gets eleven and would otherwise read the claim as stale.
 
 ## Measured after
 
