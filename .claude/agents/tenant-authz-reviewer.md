@@ -115,9 +115,14 @@ the global scope, and say which principals it protects and which it does not.
 
 - Later route declarations **replace** earlier ones for the same method+URI, silently dropping the
   earlier middleware. Check for a duplicate declaration before trusting a route's middleware.
-- `routes/api.php` 169–423 is inside `Route::prefix('admin')`. A path outside that group is the
-  **storefront** API. Getting this wrong makes a test hit a route that does not exist — it has
-  happened.
+- The admin API is what is inside `routes/api.php`'s single `Route::prefix('admin')->as('admin.')`
+  `->group(...)` declaration. A path outside that group is the
+  **storefront** API.
+  **This said "169–423" until 2026-12-01 and BOTH ENDS WERE STALE** — the declaration is one
+  line, and measured on this head it is nowhere near either number. CLAUDE.md §1 records the same
+  range going stale twice in five minutes and concludes that NO NUMBER belongs here; this file
+  carried the number anyway, which is why a rule is worth nothing until every copy follows it.
+  Getting this wrong makes a test hit a route that does not exist — it has happened.
 - A route that only **logs** (`APILog`, `AdminApiLog`) does not authenticate. Both are
   `return $next($request)` with all work in `terminate()`.
 - `ApiResponser::error()` returns **HTTP 200** with `{status: 0}`. A denial that returns 401

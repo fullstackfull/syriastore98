@@ -963,7 +963,11 @@ class GatewayReturnDurableClaimTest extends SecurityTestCase
              * BLANK field is admitted -- refusing either would refuse live payments on the shared
              * `storefront-return` label, which serves PhonePe, toyyibpay, Tap and benefit and
              * whose blank case `BenefitChargeClaimTest::test_a_blank_charge_id_is_treated_as_absent`
-             * already pinned ("twenty-odd rails reach this handler without a `tap_id`"). So those
+             * already pinned. (That parenthesis used to carry "twenty-odd rails reach this handler
+             * without a `tap_id`" as a quotation from that test. It is in no test; the figure is
+             * measured at 26 of 28 by
+             * `GatewayIdentityNormalisationTest::test_the_shared_return_label_serves_many_rails_and_most_send_no_reference`.)
+             * So those
              * shapes still write a second order, and
              * test_pin_a_fresh_checkout_that_omits_the_payment_identity_is_still_admitted PINS
              * that rather than hiding it. The ONE shape this guard refuses is a reference field

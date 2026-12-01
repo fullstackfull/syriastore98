@@ -6,7 +6,7 @@ Each mutation is one change, applied alone, run, and reverted byte-for-byte by
 `tests/Support/bin/mutate.py` (which also restores mtime, because three earlier runs in this
 repository lied for want of that).
 
-TWENTY-TWO MUTATIONS, ALL CAUGHT -- but the FIRST RUN HAD SIX SURVIVORS AND FIVE OF THEM WERE GAPS
+TWENTY-EIGHT MUTATIONS, ALL CAUGHT -- but the FIRST RUN HAD SIX SURVIVORS AND FIVE OF THEM WERE GAPS
 IN MY OWN TESTS, not safe mutations. The corrections are the useful part:
 
   - `Q1`, `Q2` and `Q3` (the whole finding-4 group) survived because the orphan case replayed with
@@ -29,10 +29,11 @@ IN MY OWN TESTS, not safe mutations. The corrections are the useful part:
 
 WHAT EACH GROUP ATTACKS.
 
-  THE NORMALISATION (N1-N5). The review predicted a form feed on `cpm_trans_id` would key the
+  THE NORMALISATION (N1-N13). The review predicted a form feed on `cpm_trans_id` would key the
       claim on a different value. END TO END IT WAS ALREADY REFUSED -- Laravel's `TrimStrings` is
-      GLOBAL middleware and `Str::trim()` strips `\\s` plus `Str::INVISIBLE_CHARACTERS` from both
-      ends, recursing into arrays. So the end-to-end cases pass for a reason OUTSIDE the control,
+      GLOBAL middleware and `Str::trim()` strips a class built from THREE pieces (`\\s` under `/u`,
+      `Str::INVISIBLE_CHARACTERS`, and a literal `" \\n\\r\\t\\v\\0"` through which U+0000 and nothing
+      else arrives) from both ends, recursing into arrays. So the end-to-end cases pass for a reason OUTSIDE the control,
       and these mutants are pointed at the UNIT file, which drives the guard's own reader on a
       `Request` built in memory. (N1) reverts the normaliser to PHP's `trim()` default, which is
       the state the review described. (N2) trims one end only. (N3) strips interior characters too,
@@ -41,11 +42,44 @@ WHAT EACH GROUP ATTACKS.
       UTF-8 fall back to a byte trim instead of refusing -- the shape that reaches a `utf8mb4`
       insert and fails OPEN as `CLAIM_UNPROTECTED_STORE_FAULT`.
 
+      (N6-N7) remove the four code points `Str::trim()` strips and NEITHER of the guard's two
+      source lists names -- U+0085, U+1680, U+2028, U+2029 -- which is the state an independent
+      review found by counting the class code point by code point. N6 is caught by the Unicode
+      sweep, N7 by the named cases, because a 1.1M-code-point loop whose failure message is a list
+      is not the same instrument as four cases with names.
+
+      (N8-N9) attack the SWEEP ITSELF. N8 blinds its own pinned set (the deliberate 27 the guard
+      strips and `Str::trim()` does not drops DEL); N9 replaces the reflected pattern with one that
+      strips nothing, which is the census-with-no-fixture failure -- a sweep satisfied by its own
+      blindness reads green for ever.
+
+      (N10-N11) pin the RAIL POPULATION the guard's docblocks quote. N10 stops one rail
+      (`processMercado`, which names the shared route exactly once) returning to
+      `store.payment.status`, so 28 becomes 27; N11 does the same for `processTap`, so the set that
+      DOES supply a `tap_id` is no longer exactly Tap and benefit. The figure needed a mutation
+      because "twenty-odd" survived three docblocks and two corrections on nothing but prose.
+
+      (N12-N13) ARE TWO DIFFERENT DEFECTS IN ONE EDIT, and separating them was the useful part.
+      N12 writes the C0 range BACKWARDS, which PCRE refuses: `preg_replace` returns null for every
+      input, `normalisedGatewayIdentity()` maps that to the empty string -- the branch written for
+      MALFORMED UTF-8 -- and every gateway return on all three rails reads its reference as ABSENT,
+      so the payment half of the key is silently gone while the padding cases still "strip
+      correctly", to nothing. N13 adds a stray `]` instead, which still COMPILES and merely matches
+      something else. **The first draft filed the stray `]` AS the compile failure and it SURVIVED
+      the compile-safety case**, which is how the two were found to be different; a roster that kept
+      them as one mutation would have reported the compile hazard as covered when it was not.
+      Raised by the authorization self-review of this change against
+      `.claude/agents/tenant-authz-reviewer.md` shape 6, because this change edits that constant
+      and nothing asserted that it still compiles.
+
   THE THREE-VALUED ANSWER (U1-U5). (U1) collapses `unusable` back to "no identity" for a
       non-scalar, which is the review's `cpm_trans_id[]=x` bypass and the ONE shape this fix
       refuses. (U2) goes the OTHER way and refuses a BLANK field -- the first version of this fix
-      did that, and `BenefitChargeClaimTest` reddened on it: "twenty-odd rails reach this handler
-      without a `tap_id`", so a blank is what they send. (U2) is pointed at the UNIT file and NOT
+      did that, and `BenefitChargeClaimTest` reddened on it. The REASON used to be written here as
+      a quotation from that file ("twenty-odd rails reach this handler without a `tap_id`") and it
+      is in no test at all; it is now measured at 26 of 28 rails by
+      `GatewayIdentityNormalisationTest::test_the_shared_return_label_serves_many_rails_and_most_send_no_reference`.
+      A blank is what those rails send. (U2) is pointed at the UNIT file and NOT
       at that behaviour test, and the reason is a finding: through the full middleware stack the
       `$normalised === ''` branch is UNREACHABLE for a blank, because `TrimStrings` reduces
       `'   '` to `''` and `ConvertEmptyStringsToNull` then makes it `null`, which returns one
@@ -84,6 +118,11 @@ SERVICE = 'app/Services/GatewayReference.php'
 CINETPAY = 'app/Http/Controllers/CinetPayController.php'
 
 UNIT = 'tests/Unit/Commerce/GatewayIdentityNormalisationTest.php'
+# NOT `SERVICE` -- that is `GatewayReference.php` fourteen lines up, and naming this one `SERVICE`
+# SHADOWED it: `Q3`'s anchor then looked for GatewayReference code in PaymentService, matched 0
+# times, and the harness reported it as a SURVIVOR rather than as a result. That is the FIRST way
+# a mutation run lies, arriving in this very file, caught by the guard mutate.py has for it.
+PAYMENTS = 'app/Services/PaymentService.php'
 BEHAVIOUR = 'tests/Feature/Commerce/GatewayReturnDurableClaimTest.php'
 CENSUS = 'tests/Feature/Commerce/GatewayReplayGuardCensusTest.php'
 
@@ -91,6 +130,8 @@ PADDING = 'test_padding_on_either_end_names_the_same_payment'
 INTERIOR = 'test_an_interior_character_is_not_padding'
 LARAVEL = 'test_the_padding_class_still_covers_everything_str_trim_strips'
 FOUR = 'test_the_four_code_points_the_old_oracle_could_not_see'
+RAILS = 'test_the_shared_return_label_serves_many_rails_and_most_send_no_reference'
+COMPILE = 'test_the_padding_class_compiles_so_a_mistyped_edit_cannot_blank_every_reference'
 PRESENT_UNUSABLE = 'test_a_present_but_unusable_field_is_unusable_and_not_absent'
 ABSENT = 'test_an_absent_field_is_not_unusable_because_one_rail_serves_many_payment_types'
 BLANK = 'test_a_blank_field_is_treated_as_absent_and_not_as_a_refusal'
@@ -189,6 +230,64 @@ MUTATIONS = [
         "",
         UNIT, FOUR,
     ),
+    Mutation(
+        'N8  THE RATCHET\'S OWN PINNED SET IS BLINDED: the deliberate extra width drops DEL, so the '
+        'set the sweep measures and the set the test expects disagree. Proves the exact-set '
+        'assertion bites -- a pin nothing can break is decoration.',
+        UNIT, "            [0x007F]                // DEL",
+        "            []                      // DEL",
+        UNIT, LARAVEL,
+    ),
+    Mutation(
+        'N9  THE SWEEP\'S READER IS BLINDED -- the reflected pattern is replaced by one that strips '
+        'nothing. This is the census-with-no-fixture failure CLAUDE.md records: a sweep satisfied '
+        'by its own blindness reads green for ever. It must be caught by the premise floor (0 code '
+        'points stripped by both, against 65) and by the property itself (all 65 become '
+        '`Str::trim()`-only).',
+        UNIT, "        return '/^[' . $padding . ']+|[' . $padding . ']+$/u';",
+        "        return '/^(?!)/u';",
+        UNIT, LARAVEL,
+    ),
+
+    Mutation(
+        'N10  ONE RAIL STOPS RETURNING TO THE SHARED ROUTE (`processMercado`, which names it '
+        'exactly once), so the population the guard\'s docblocks quote drops from 28 to 27. This '
+        'is the mutation the figure needs: "twenty-odd" survived three docblocks and two '
+        'corrections because NOTHING CHECKED IT, and a figure nothing checks is prose.',
+        PAYMENTS, "        $success_url = route('store.payment.status', ['flag' => 'success', $slug,]);",
+        "        $success_url = route('store.payment.cancel', ['flag' => 'success', $slug,]);",
+        UNIT, RAILS,
+    ),
+    Mutation(
+        'N11  `processTap` stops returning to the shared route, so the set of rails that DO supply '
+        'a `tap_id` is no longer exactly Tap and benefit -- the other half of the 26-of-28 figure',
+        PAYMENTS, "                'url' => route('store.payment.status', $slug)",
+        "                'url' => route('store.payment.cancel', $slug)",
+        UNIT, RAILS,
+    ),
+
+    Mutation(
+        'N12  THE PADDING CLASS NO LONGER COMPILES -- the C0 range is written BACKWARDS, which PCRE '
+        'refuses ("range out of order in character class"). `preg_replace` then returns null for '
+        'EVERY input and `normalisedGatewayIdentity()` maps that to the empty string -- the branch '
+        'written for MALFORMED UTF-8 -- so every gateway return on all three rails reads its '
+        'reference as ABSENT and the claim falls back to the checkout nonce alone. The payment half '
+        'of the key is silently gone while the padding cases still "strip correctly", to nothing. '
+        'Raised by the authorization self-review of this change, shape 6.',
+        TRAIT, "    private const IDENTITY_PADDING = '\\x{0000}-\\x{0020}\\x{007F}'",
+        "    private const IDENTITY_PADDING = '\\x{0020}-\\x{0000}\\x{007F}'",
+        UNIT, COMPILE,
+    ),
+    Mutation(
+        'N13  THE CLASS CLOSES EARLY -- one stray `]` after the C0 range. MEASURED while writing '
+        'N12 and it is a DIFFERENT defect, which is why it is its own case: the pattern still '
+        'COMPILES (`preg_last_error()` is clean) and simply matches something else, so the '
+        'compile-safety case above passes and only the padding cases redden. A roster that filed '
+        'these two as one mutation would have reported the compile case as covered when it is not.',
+        TRAIT, "    private const IDENTITY_PADDING = '\\x{0000}-\\x{0020}\\x{007F}'",
+        "    private const IDENTITY_PADDING = '\\x{0000}-\\x{0020}]\\x{007F}'",
+        UNIT, PADDING,
+    ),
 
     # ---- THE THREE-VALUED ANSWER -------------------------------------------------------------
     Mutation(
@@ -200,7 +299,7 @@ MUTATIONS = [
         UNIT, PRESENT_UNUSABLE,
     ),
     Mutation(
-        'U2  a BLANK normalised field REFUSES the return, which refuses the twenty-odd rails that '
+        'U2  a BLANK normalised field REFUSES the return, which refuses the 26 of 28 rails that '
         'reach the shared return without a reference',
         TRAIT, NORMALISED_EMPTY,
         """        return $normalised === ''
@@ -213,7 +312,7 @@ MUTATIONS = [
     ),
     Mutation(
         'U2b a NULL (absent, or blanked by ConvertEmptyStringsToNull) field is reported UNUSABLE, '
-        'which refuses the twenty-odd rails that reach the shared return without a reference',
+        'which refuses the 26 of 28 rails that reach the shared return without a reference',
         TRAIT, """        if ($raw === null) {
             return $absent;
         }""",

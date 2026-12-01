@@ -270,39 +270,60 @@ class Own12ScriptDelegationConditionsTest extends SecurityTestCase
         $at = 0;
 
         while (($at = strpos($source, $needle, $at)) !== false) {
-            $i = $at + strlen($needle);
-            $depth = 1;
-            $current = '';
-            $parts = [];
-            $length = strlen($source);
-
-            for (; $i < $length && $depth > 0; $i++) {
-                $c = $source[$i];
-
-                if ($c === '(' || $c === '[') {
-                    $depth++;
-                } elseif ($c === ')' || $c === ']') {
-                    $depth--;
-
-                    if ($depth === 0) {
-                        break;
-                    }
-                } elseif ($c === ',' && $depth === 1) {
-                    $parts[] = $current;
-                    $current = '';
-
-                    continue;
-                }
-
-                $current .= $c;
-            }
-
-            $parts[] = $current;
-            $found[] = trim($parts[$index] ?? '');
+            $arguments = $this->argumentsAt($source, $at + strlen($needle) - 1);
+            $found[] = $arguments[$index] ?? '';
             $at += strlen($needle);
         }
 
         return $found;
+    }
+
+    /**
+     * The arguments of the call whose opening parenthesis is at `$openParen`, verbatim and trimmed.
+     *
+     * SPLIT OUT OF `argumentsOf()` RATHER THAN COPIED. `argumentsOf()` finds its call by a literal
+     * needle, which is one spelling; the storefront census finds its calls by a case-insensitive
+     * pattern, which is the recognition axis CLAUDE.md §3's withdrawn 13-undriven-routes figure was
+     * wrong about. Both then need the same parenthesis walk, and a second copy of a walk is a
+     * second place for it to drift -- so there is one, and `argumentsOf()` is now a thin caller of
+     * it, which keeps its own premise test covering this code.
+     *
+     * Walks parentheses and brackets rather than splitting on commas, because an inner call's own
+     * commas and an array argument's commas are not argument boundaries.
+     *
+     * @return list<string>
+     */
+    private function argumentsAt(string $source, int $openParen): array
+    {
+        $depth = 1;
+        $current = '';
+        $parts = [];
+        $length = strlen($source);
+
+        for ($i = $openParen + 1; $i < $length && $depth > 0; $i++) {
+            $c = $source[$i];
+
+            if ($c === '(' || $c === '[') {
+                $depth++;
+            } elseif ($c === ')' || $c === ']') {
+                $depth--;
+
+                if ($depth === 0) {
+                    break;
+                }
+            } elseif ($c === ',' && $depth === 1) {
+                $parts[] = $current;
+                $current = '';
+
+                continue;
+            }
+
+            $current .= $c;
+        }
+
+        $parts[] = $current;
+
+        return array_map('trim', $parts);
     }
 
     /** The argument reader, on the shapes that exist here, so it cannot read nothing and pass. */
@@ -724,8 +745,8 @@ class Own12ScriptDelegationConditionsTest extends SecurityTestCase
      *   `GetValueByName('storejs')` -- ONE argument. The helper then resolves
      *       `getCurrentStore() ?: getRouteStoreId()` internally, so it is the SAME defect with the
      *       viewer's store taking precedence, and the pattern never fires.
-     *       `resources/views/front_end/common/checkout/checkout_js.blade.php:2` already writes
-     *       exactly this shape for another setting, so it is a spelling in use and not a
+     *       `resources/views/front_end/common/checkout/checkout_js.blade.php` already writes
+     *       exactly this shape for `payfast_mode`, so it is a spelling in use and not a
      *       hypothetical.
      *   `GetValByName('storejs')` -- the sibling helper, whose default is `getCurrentStore()` with
      *       NO route fallback at all, so it is strictly worse.
@@ -733,64 +754,217 @@ class Own12ScriptDelegationConditionsTest extends SecurityTestCase
      *       `$request->store_id`, a local variable -- all of which answer for somebody other than
      *       the page.
      *
-     * SO THE SAFE SHAPE IS ENUMERATED, which is this project's rule and the one the first version
-     * broke: every call of EITHER helper naming one of D10's four names, in any storefront view,
-     * must pass `$store->id` as its second argument. Anything else is a violation by default,
-     * whatever it is spelled like, including a call with no second argument at all. Read with the
-     * `argumentsOf()` parenthesis walk already used for the write path, so an inner call's commas
-     * cannot be mistaken for argument boundaries.
+     * **AND INVERTING THAT AXIS ALONE WAS STILL NOT ENOUGH -- A SAFE-SET CENSUS HAS TWO AXES.**
+     * CLAUDE.md §3 records the precedent and it is recent: a route-coverage gate inverted its safe
+     * set correctly ("a path some test names") and then keyed RECOGNITION on one spelling of the
+     * path, `/api/admin/<x>` literals. It reported **13 undriven routes where there are ZERO**, and
+     * that figure reached a requirement row and an owner-facing report before it was withdrawn. A
+     * safe set recognised through a dangerous-spellings reader is still a dangerous-spellings list.
+     *
+     * SO THE SECOND AXIS IS ENUMERATED TOO, in three places, each measured on this repository:
+     *
+     *   **THE FILE SET.** `glob()` in PHP does NOT implement `**`: it is a single path segment, so
+     *       `front_end/ * * / *.blade.php` matched depth 1 and nothing deeper. MEASURED
+     *       2026-12-01: the glob found **125** storefront views and a recursive walk finds **132**
+     *       -- and **the seven it missed include `common/checkout/checkout_js.blade.php`, the very
+     *       file this docblock cites two paragraphs above as carrying the missed spelling.** None
+     *       of the seven names one of D10's four today, so the VERDICT was unaffected; the file set
+     *       was wrong regardless, and the place a fourth viewer-keyed read would most likely appear
+     *       was outside the census that exists to find it. Now a `RecursiveDirectoryIterator` over
+     *       every `front_end` tree, with the depth-2 file asserted present as a fixture.
+     *
+     *   **THE CALL.** `str_contains($source, 'GetValueByName(')` is one spelling. PHP method names
+     *       are CASE-INSENSITIVE and whitespace before the parenthesis is legal, so
+     *       `getValueByName (` is the same call and was invisible. Recognised now by a
+     *       case-insensitive pattern tolerating whitespace, anchored so `MyGetValueByName(` is not
+     *       a match. (Measured: all 26 live storefront calls are spelled `GetValueByName(`, so this
+     *       widening changes no verdict today. That is the point -- it is the spelling nobody has
+     *       written YET that a census has to survive.)
+     *
+     *   **THE NAME ARGUMENT.** The first version read the first argument and SKIPPED anything that
+     *       was not one of the four literals -- so a call whose name is computed
+     *       (`GetValueByName($name, getCurrentStore())` inside a `foreach` over the four names)
+     *       was not a violation, it was invisible. The safe FORM is now enumerated: a single- or
+     *       double-quoted literal. Anything else is reported as UNRESOLVABLE and fails the census,
+     *       because a census cannot show that an expression it did not evaluate is not one of the
+     *       four names. Measured: zero live calls take that shape, so this costs nothing today.
+     *
+     *   **THE HELPER ITSELF -- AND THIS ONE IS NOT HYPOTHETICAL EITHER.**
+     *       `themes/stylique/views/front_end/layouts/app.blade.php` reads `storecss` through NO
+     *       HELPER AT ALL: `Setting::where('store_id', $store->id)->where('name', 'storecss')`.
+     *       That site is correct, and a helper-only reader cannot tell it from the same query
+     *       keyed on `getCurrentStore()`. So `directQueryFindings()` enumerates the safe form for
+     *       that spelling too: every occurrence of one of the four names as a quoted literal that
+     *       the helper reader did not account for must sit in a statement that also carries
+     *       `$store->id`. Four live sites use the helper and one uses the query; a census that
+     *       knew only the first would be blind to a fifth written like the second.
+     *
+     *   **AND THE OTHER DIRECTION, WHICH IS JUST AS USELESS.** The direct-query reader's first
+     *       run reported `<div class="storejs"></div>` -- an HTML CLASS ATTRIBUTE, which carries
+     *       `"storejs"` as a perfectly good double-quoted literal. A census that reports a CSS
+     *       class is one somebody switches off, and the first failure of the fix is as bad as the
+     *       defect. `phpOfView()` therefore removes the markup and reads only the view's PHP
+     *       regions (`@php`, the echo forms, raw PHP, and any directive's balanced parenthesis
+     *       group, because `@if(Utility::GetValueByName(...))` is a real call site). Six markup and
+     *       variable-echo controls pin that direction.
+     *
+     * A MEASUREMENT MADE WHILE WRITING THOSE CONTROLS, RECORDED AND NOT ACTED ON:
+     * `front_end/jQueryRoute.blade.php` prints `$storejs`, `$google_analytic` and `$fbpixel_code`,
+     * and `resources/views/front_end/layouts/app.blade.php` prints `$storecss` -- as VARIABLES.
+     * **Nothing binds any of the four for a storefront view**: the `front_end.layouts.app`
+     * composer's `$data` in `ViewServiceProvider` does not carry them and no controller passes
+     * them, so all four render empty. They are DEAD render sites, not viewer-keyed ones; a census
+     * over name literals correctly says nothing about them, and deleting dead markup is not this
+     * change's business.
      *
      * THE FILE SCOPE IS WIDER THAN THE LAYOUTS, deliberately: today the four names render only
      * from `front_end/layouts/app.blade.php`, but a theme is free to render them from a partial,
      * and a census scoped to the file where the defect happened to be found answers a narrower
      * question than the one it is quoted for.
      *
-     * NOT IN SCOPE, and it is a ledger row rather than a silent exemption: OTHER setting names
-     * read one-argument under `front_end/**` -- `payfast_mode` in `checkout_js.blade.php` and the
+     * NOT IN SCOPE, and it is a ledger row (`GAP-408`) rather than a silent exemption: OTHER
+     * setting names read one-argument under `front_end/` -- `payfast_mode` in `checkout_js` and the
      * currency symbol on two order-view sites -- give a panel-session viewer their OWN store's
      * value on another store's page. Pre-existing, outside D10's four names, and raised as its own
      * row rather than fixed inside a change about script delegation.
      */
     public function test_d10_c4_every_storefront_read_of_the_four_names_passes_the_pages_store(): void
     {
-        $views = array_merge(
-            (array) glob(base_path('themes/*/views/front_end/**/*.blade.php')),
-            (array) glob(base_path('themes/*/views/front_end/*.blade.php')),
-            (array) glob(base_path('resources/views/front_end/**/*.blade.php')),
-            (array) glob(base_path('resources/views/front_end/*.blade.php'))
-        );
+        $views = $this->storefrontViews();
 
         $this->assertNotEmpty($views, 'no storefront views were found, so this census asserts nothing.');
 
         /*
-         * THE PREMISE, AND A MUTATION RUN WROTE IT. `L6` of
-         * `tests/Support/bin/mutate-own12-d10-conditions.py` made this census's reader unable to
+         * THE FIXTURE, AND A MUTATION RUN WROTE THE FIRST HALF OF IT. `L6` of
+         * `tests/Support/bin/mutate-own12-d10-conditions.py` made the old census's reader unable to
          * find anything, and it SURVIVED: a census with no fixture is satisfied by its own
-         * blindness and reads green for ever. So the reader is driven against the four shapes that
-         * must fail and the one that must pass, before it is used on the real files.
+         * blindness and reads green for ever. So the reader is driven against every spelling that
+         * must be REPORTED and every one that must PASS, before it is used on the real files --
+         * static controls included, because a reader that reports everything is as useless as one
+         * that reports nothing.
          */
         foreach (self::DELEGATED_NAMES as $name) {
             foreach ([
-                "the one-argument call" => "\\App\\Models\\Utility::GetValueByName('{$name}')",
-                "the viewer's store" => "\\App\\Models\\Utility::GetValueByName('{$name}', getCurrentStore())",
-                'the sibling helper' => "\\App\\Models\\Utility::GetValByName('{$name}')",
-                'a request-supplied store' => "\\App\\Models\\Utility::GetValueByName('{$name}', \$request->store_id)",
+                'the one-argument call' => "@php \\App\\Models\\Utility::GetValueByName('{$name}') @endphp",
+                "the viewer's store" => "@php \\App\\Models\\Utility::GetValueByName('{$name}', getCurrentStore()) @endphp",
+                'the sibling helper' => "@php \\App\\Models\\Utility::GetValByName('{$name}') @endphp",
+                'a request-supplied store' => "@php \\App\\Models\\Utility::GetValueByName('{$name}', \$request->store_id) @endphp",
+                'the authenticated user\'s store' => "@php Utility::GetValueByName('{$name}', auth()->user()->current_store) @endphp",
+                'a local variable' => "@php Utility::GetValueByName('{$name}', \$id) @endphp",
+                'a lowercase spelling of the same method' => "@php Utility::getValueByName('{$name}', getCurrentStore()) @endphp",
+                'an UPPERCASE spelling' => "@php Utility::GETVALUEBYNAME('{$name}') @endphp",
+                'whitespace before the parenthesis' => "@php Utility::GetValueByName ('{$name}', getCurrentStore()) @endphp",
+                'a double-quoted name' => "@php Utility::GetValueByName(\"{$name}\", getCurrentStore()) @endphp",
+                'an instance call' => "@php \$utility->GetValueByName('{$name}') @endphp",
+                'the sibling helper, lowercase, with whitespace' => "@php Utility::getvalbyname ('{$name}') @endphp",
             ] as $why => $bad) {
-                $this->assertNotSame(['$store->id'], $this->delegatedStoreArguments($bad),
-                    "the census reader accepts {$why} for '{$name}', so it would read green "
+                $this->assertNotSame([], $this->delegatedStoreFindings($bad),
+                    "the census reader does not report {$why} for '{$name}', so it would read green "
                     . 'against every storefront view whatever they say. Code: ' . $bad);
             }
 
-            $this->assertSame(
-                ['$store->id'],
-                $this->delegatedStoreArguments("\\App\\Models\\Utility::GetValueByName('{$name}', \$store->id)"),
-                "the census reader rejects the CORRECT shape for '{$name}', so it cannot tell the "
-                . 'fix from the defect.'
-            );
+            foreach ([
+                'the correct shape' => "@php \\App\\Models\\Utility::GetValueByName('{$name}', \$store->id) @endphp",
+                'the correct shape, lowercase method' => "@php Utility::getvaluebyname('{$name}', \$store->id) @endphp",
+                'the correct shape with whitespace' => "@php Utility::GetValueByName ('{$name}', \$store->id) @endphp",
+                'the correct shape, double-quoted name' => "@php Utility::GetValueByName(\"{$name}\", \$store->id) @endphp",
+                'the correct shape with a trailing comma' => "@php Utility::GetValueByName('{$name}', \$store->id,) @endphp",
+            ] as $why => $good) {
+                $this->assertSame([], $this->delegatedStoreFindings($good),
+                    "the census reader reports {$why} for '{$name}', so it cannot tell the fix from "
+                    . 'the defect. Code: ' . $good);
+            }
         }
 
-        $violations = [];
+        /*
+         * THE STATIC CONTROLS -- shapes that must produce NO finding, so a reader that reports
+         * everything fails here rather than passing the assertion above for the wrong reason.
+         */
+        foreach ([
+            'another setting name, read from the viewer' => "@php Utility::GetValueByName('payfast_mode') @endphp",
+            'another setting name, correctly scoped' => "@php Utility::GetValueByName('theme_logo', \$store->id) @endphp",
+            /*
+             * THE MARKUP CONTROLS, AND THE SECOND ONE IS WHY `phpOfView()` EXISTS. An HTML class
+             * attribute carries `"storejs"` as a perfectly good double-quoted literal, and the
+             * direct-query reader DID report it before the markup was removed. A census that
+             * reports a CSS class is one somebody switches off.
+             */
+            'an HTML class attribute of the same name' => '<div class="storejs"></div>',
+            'an element id of the same name' => '<style id="storecss"></style>',
+            'a JSON blob in a data attribute' => '<div data-x=\'{"storejs":1}\'></div>',
+            /*
+             * AND THE VARIABLE ECHOES, which are what `front_end/jQueryRoute.blade.php` and the
+             * fallback layout really contain. A `$storejs` VARIABLE is not a name literal and this
+             * census has nothing to say about it -- measured 2026-12-01: nothing binds those four
+             * variables for any storefront view (the `front_end.layouts.app` composer's `$data`
+             * does not carry them), so those sites render empty and are dead markup, recorded
+             * rather than touched.
+             */
+            'a variable echo' => '{{ $storejs ?? \'\' }}',
+            'an unescaped variable echo' => '{!! $storecss ?? \'\' !!}',
+            'a variable in a directive' => '@if(isset($storejs)) x @endif',
+        ] as $why => $control) {
+            $this->assertSame([], $this->delegatedStoreFindings($control),
+                "the census reader reports {$why}, so it over-reports and its silence on the real "
+                . 'files means nothing. Code: ' . $control);
+        }
 
+        /*
+         * THE THIRD SPELLING: THE DIRECT `Setting` QUERY, which is the one actually in use.
+         * stylique reads `storecss` this way and no helper is involved, so a helper-only reader
+         * cannot tell the correct form from the viewer-keyed one.
+         */
+        foreach (self::DELEGATED_NAMES as $name) {
+            foreach ([
+                'a direct query keyed on the viewer' => "@php \$x = Setting::where('store_id', getCurrentStore())->where('name', '{$name}')->value('value') @endphp",
+                'a direct query keyed on the authenticated user' => "@php \$x = Setting::where('store_id', auth()->user()->current_store)->where('name', '{$name}')->first() @endphp",
+                'a direct query with no store predicate at all' => "@php \$x = Setting::where('name', '{$name}')->value('value') @endphp",
+                'a bare literal in no query' => "@php \$names = ['{$name}'] @endphp",
+                'a helper-LOOKALIKE whose name merely ends with the real one' => "@php Utility::MyGetValueByName('{$name}', getCurrentStore()) @endphp",
+                'a different helper entirely, reading the same name from the viewer' => "@php Utility::GetStoreByName('{$name}', getCurrentStore()) @endphp",
+            ] as $why => $bad) {
+                $this->assertNotSame([], $this->delegatedStoreFindings($bad),
+                    "the census reader does not report {$why} for '{$name}', so the direct-query "
+                    . 'spelling -- the one stylique actually uses -- is invisible to it. Code: ' . $bad);
+            }
+
+            foreach ([
+                'the direct query stylique really writes' => "@php \$x = \\App\\Models\\Setting::where('store_id', \$store->id)->where('name', '{$name}')->value('value'); @endphp",
+                'the same with the predicates in the other order' => "@php \$x = Setting::where('name', '{$name}')->where('store_id', \$store->id)->value('value'); @endphp",
+            ] as $why => $good) {
+                $this->assertSame([], $this->delegatedStoreFindings($good),
+                    "the census reader reports {$why} for '{$name}', so a correct direct query "
+                    . 'fails the census and the fix cannot be told from the defect. Code: ' . $good);
+            }
+        }
+
+        /*
+         * AND THE UNRESOLVABLE SHAPES, which must be reported BECAUSE they cannot be shown safe.
+         * A first argument the census did not evaluate may be one of the four names; skipping it
+         * is the hole the first version had.
+         */
+        foreach ([
+            'a computed name' => "@php Utility::GetValueByName(\$name, getCurrentStore()) @endphp",
+            'a concatenated name' => "@php Utility::GetValueByName('store' . 'js', \$store->id) @endphp",
+            'a name from an array' => "@php Utility::GetValueByName(\$names['js'], \$store->id) @endphp",
+        ] as $why => $unresolvable) {
+            $this->assertNotSame([], $this->delegatedStoreFindings($unresolvable),
+                "the census reader skips {$why} instead of reporting it. A name it did not evaluate "
+                . 'may be one of D10\'s four, so silence here is blindness, not a verdict. Code: '
+                . $unresolvable);
+        }
+
+        /* THE FILE-SET FIXTURE: the depth-2 file PHP's `glob('**')` could not reach. */
+        $this->assertContains(
+            base_path('resources/views/front_end/common/checkout/checkout_js.blade.php'),
+            $views,
+            'the storefront view walk does not reach depth 2 under front_end/, so the seven files '
+            . 'there -- including the one this census\'s own docblock cites as carrying the missed '
+            . 'spelling -- are outside the census. That is how `glob()` with `**` behaved, measured '
+            . 'at 125 files against a real 132.'
+        );
+
+        $violations = [];
         $read = 0;
 
         foreach ($views as $view) {
@@ -811,18 +985,20 @@ class Own12ScriptDelegationConditionsTest extends SecurityTestCase
              * read and then correctly found to contain no call. This file's own docblock quotes
              * `GetValueByName('storejs', getCurrentStore())`, so a census over raw text would
              * report itself.
+             *
+             * THE FILTER IS ALSO PART OF THE RECOGNITION AXIS, so it is deliberately WIDER than
+             * the measurement: it fires on the four names ANYWHERE in the file, including inside a
+             * comment or a CSS class, and the parse then decides. A filter keyed on the call
+             * instead would be a third spelling to get wrong.
              */
-            if (! str_contains($raw, 'storejs') && ! str_contains($raw, 'storecss')
-                && ! str_contains($raw, 'google_analytic') && ! str_contains($raw, 'fbpixel_code')) {
+            if (! $this->mentionsAnyDelegatedName($raw)) {
                 continue;
             }
 
             $read++;
 
-            foreach ($this->delegatedStoreArguments($this->sourceWithoutComments($relative)) as $argument) {
-                if ($argument !== '$store->id') {
-                    $violations[] = $relative . ' :: ' . ($argument === '' ? '(no second argument)' : $argument);
-                }
+            foreach ($this->delegatedStoreFindings($this->sourceWithoutComments($relative)) as $finding) {
+                $violations[] = $relative . ' :: ' . $finding;
             }
         }
 
@@ -832,7 +1008,7 @@ class Own12ScriptDelegationConditionsTest extends SecurityTestCase
 
         $this->assertSame([], $violations,
             'a storefront view reads one of D10\'s four script-bearing names with a store that is '
-            . "not the PAGE's.\n\n"
+            . "not the PAGE's, or with a name this census could not resolve.\n\n"
             . "`\$store->id` is the store the controller resolved from the route slug. Anything "
             . "else -- `getCurrentStore()`, no second argument at all (the helper then defaults to "
             . "`getCurrentStore() ?: getRouteStoreId()`), `GetValByName` (which has no route "
@@ -847,31 +1023,267 @@ class Own12ScriptDelegationConditionsTest extends SecurityTestCase
     private const DELEGATED_NAMES = ['storejs', 'storecss', 'google_analytic', 'fbpixel_code'];
 
     /**
-     * The store argument of every `GetValueByName`/`GetValByName` call in this source that names
-     * one of D10's four names -- `''` when the call passes no second argument.
-     *
-     * @return list<string>
+     * The two helper names, as a case-insensitive alternation. `GetValByName` is the sibling whose
+     * default store is `getCurrentStore()` with no route fallback, so it is in scope too.
      */
-    private function delegatedStoreArguments(string $source): array
+    private const DELEGATED_HELPERS = 'GetValueByName|GetValByName';
+
+    /** Does this raw text mention any of the four names at all? The census's widest filter. */
+    private function mentionsAnyDelegatedName(string $raw): bool
     {
-        $found = [];
-
-        foreach (['GetValueByName(', 'GetValByName('] as $helper) {
-            foreach ($this->argumentsOf($source, $helper, 0) as $index => $first) {
-                $name = trim($first, " '\"");
-
-                if (! in_array($name, self::DELEGATED_NAMES, true)) {
-                    continue;
-                }
-
-                $found[] = $this->argumentsOf($source, $helper, 1)[$index] ?? '';
+        foreach (self::DELEGATED_NAMES as $name) {
+            if (str_contains($raw, $name)) {
+                return true;
             }
         }
 
-        return $found;
+        return false;
     }
 
-    /** The one shape this census refuses: a script name resolved from whoever is LOOKING. */    /**
+    /**
+     * Every storefront Blade view, by a recursive walk rather than a `glob()` pattern.
+     *
+     * PHP's `glob()` HAS NO `**`. It is a single path segment, so a `front_end/<star><star>/` glob
+     * reads depth 1 and stops -- measured at 125 files against this walk's 132, the seven missing
+     * ones all at depth 2 under `common/`.
+     *
+     * @return list<string>
+     */
+    private function storefrontViews(): array
+    {
+        $roots = array_merge(
+            (array) glob(base_path('themes/*/views/front_end')),
+            [base_path('resources/views/front_end')]
+        );
+
+        $views = [];
+
+        foreach ($roots as $root) {
+            if (! is_dir($root)) {
+                continue;
+            }
+
+            /** @var \SplFileInfo $file */
+            foreach (new \RecursiveIteratorIterator(
+                new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS)
+            ) as $file) {
+                if ($file->isFile() && str_ends_with($file->getFilename(), '.blade.php')) {
+                    $views[] = $file->getPathname();
+                }
+            }
+        }
+
+        sort($views);
+
+        return array_values(array_unique($views));
+    }
+
+    /**
+     * Every reason this source is NOT a clean read of D10's four names -- empty when it is clean.
+     *
+     * Enumerates the safe set on BOTH axes. A call of either helper is recognised
+     * case-insensitively with optional whitespace before the parenthesis; its first argument is
+     * safe to IGNORE only when it is a quoted literal that is not one of the four names; and when
+     * it IS one of the four, the second argument must be exactly `$store->id`.
+     *
+     * @return list<string>
+     */
+    private function delegatedStoreFindings(string $view): array
+    {
+        $source = $this->phpOfView($view);
+        $findings = [];
+        $accountedFor = [];
+        $pattern = '/(?<![A-Za-z0-9_$])(' . self::DELEGATED_HELPERS . ')\s*\(/i';
+
+        preg_match_all($pattern, $source, $matches, PREG_OFFSET_CAPTURE);
+
+        foreach ($matches[0] ?? [] as $match) {
+            $openParen = $match[1] + strlen($match[0]) - 1;
+            $arguments = $this->argumentsAt($source, $openParen);
+            $first = $arguments[0] ?? '';
+
+            if (preg_match('/^\'([^\']*)\'$/', $first, $quoted) || preg_match('/^"([^"]*)"$/', $first, $quoted)) {
+                /*
+                 * This name literal is now ACCOUNTED FOR by the helper reader, so the direct-query
+                 * reader below must not report it a second time. Recorded by its offset rather
+                 * than by its text, because the same name appears in several calls in one file.
+                 */
+                $nameAt = strpos($source, $first, $openParen);
+
+                if ($nameAt !== false) {
+                    $accountedFor[] = $nameAt;
+                }
+
+                if (! in_array($quoted[1], self::DELEGATED_NAMES, true)) {
+                    continue; // a literal name that is not one of the four: out of scope, and SHOWN to be.
+                }
+
+                $store = $arguments[1] ?? '';
+
+                if ($store !== '$store->id') {
+                    $findings[] = $quoted[1] . ' <- ' . ($store === '' ? '(no second argument)' : $store);
+                }
+
+                continue;
+            }
+
+            /*
+             * UNRESOLVABLE, SO REPORTED. The first argument is not a literal, so this census cannot
+             * show it is not one of the four names -- and the first version SKIPPED exactly this,
+             * which made a `foreach` over the four names invisible to it.
+             */
+            $findings[] = '(name not a literal, so it cannot be ruled out: '
+                . ($first === '' ? '(no arguments)' : $first) . ')';
+        }
+
+        return array_merge($findings, $this->directQueryFindings($source, $accountedFor));
+    }
+
+    /**
+     * THE THIRD SPELLING, AND IT IS THE ONE IN USE RATHER THAN THE HYPOTHETICAL ONE.
+     *
+     * `themes/stylique/views/front_end/layouts/app.blade.php` does not call the helper at all for
+     * `storecss`. It writes the query out:
+     *
+     *     $storecss = \App\Models\Setting::where('store_id', $store->id)
+     *         ->where('name', 'storecss')->value('value');
+     *
+     * That is correct -- the store is the page's -- and a census that only recognises HELPER CALLS
+     * cannot tell it from the same query keyed on `getCurrentStore()`. Measured: it is the only
+     * such site today, so this reader changes no verdict; it exists because the spelling is
+     * demonstrably one a theme author reaches for, which is the whole content of the recognition
+     * axis.
+     *
+     * SO THE SAFE FORM IS ENUMERATED HERE TOO: every occurrence of one of the four names as a
+     * quoted literal that the helper reader did not account for must sit in a STATEMENT that also
+     * carries `'store_id', $store->id`. The statement is delimited by the nearest `;`, `{`, `}`,
+     * `@php` or `@endphp` on either side -- Blade's own boundaries, since a Blade file has no
+     * tokeniser here. Anything else is reported, including a bare literal in no query at all,
+     * because this reader cannot show what such a literal is for.
+     *
+     * @param  list<int>  $accountedFor  offsets of name literals the helper reader already judged
+     * @return list<string>
+     */
+    private function directQueryFindings(string $source, array $accountedFor): array
+    {
+        $findings = [];
+
+        foreach (self::DELEGATED_NAMES as $name) {
+            foreach (["'" . $name . "'", '"' . $name . '"'] as $literal) {
+                $at = 0;
+
+                while (($at = strpos($source, $literal, $at)) !== false) {
+                    $here = $at;
+                    $at += strlen($literal);
+
+                    if (in_array($here, $accountedFor, true)) {
+                        continue;
+                    }
+
+                    $statement = $this->enclosingStatement($source, $here);
+
+                    if (! str_contains($statement, '$store->id')) {
+                        $findings[] = $name . ' <- (not a helper call, and its statement does not '
+                            . 'carry $store->id: ' . trim(preg_replace('/\s+/', ' ', $statement) ?? '') . ')';
+                    }
+                }
+            }
+        }
+
+        return $findings;
+    }
+
+    /**
+     * THE VIEW'S PHP, WITH THE MARKUP REMOVED -- the third part of the recognition axis.
+     *
+     * A BLADE FILE IS NOT PHP, and a census that reads it as a flat string over-reports in a way
+     * that looks exactly like under-reporting's opposite and is just as useless. MEASURED while
+     * writing the direct-query reader below: `<div class="storejs"></div>` contains `"storejs"` as
+     * a perfectly good double-quoted literal, so the reader reported an HTML CLASS ATTRIBUTE as an
+     * unscoped setting read. A census that reports markup is one somebody switches off.
+     *
+     * So the markup is removed and only the view's PHP is read. The regions, in the order they are
+     * taken (the order matters -- `@php` must be recognised as a block before `@word(` can treat
+     * it as a directive with arguments):
+     *
+     *   `@php ... @endphp`   the block form, which is where stylique's `Setting` query lives
+     *   `@php( ... )`        the one-line form
+     *   `{{ ... }}` `{!! ... !!}` `{{{ ... }}}`   echo expressions
+     *   `<?php ... ?>` `<?= ... ?>`              raw PHP
+     *   `@word( ... )`       any directive's arguments -- `@if(Utility::GetValueByName(...))` is a
+     *                        real call site, so the balanced parenthesis group is PHP
+     *
+     * Newlines inside each region are kept and each region is separated by a `;` and a newline, so
+     * `enclosingStatement()` cannot run one region's statement into the next and a reader sent to
+     * a line still lands near it.
+     */
+    private function phpOfView(string $source): string
+    {
+        $regions = [];
+
+        /* `@php ... @endphp` FIRST, so `@php` is never read as a directive with arguments. */
+        $source = (string) preg_replace_callback('/@php\b(?!\s*\()(.*?)@endphp/s',
+            function (array $m) use (&$regions): string {
+                $regions[] = $m[1];
+
+                return str_repeat("\n", substr_count($m[0], "\n"));
+            }, $source);
+
+        foreach ([
+            '/<\?(?:php|=)(.*?)(?:\?>|$)/s',
+            '/\{!!(.*?)!!\}/s',
+            '/\{\{\{(.*?)\}\}\}/s',
+            '/\{\{(.*?)\}\}/s',
+        ] as $pattern) {
+            $source = (string) preg_replace_callback($pattern,
+                function (array $m) use (&$regions): string {
+                    $regions[] = $m[1];
+
+                    return str_repeat("\n", substr_count($m[0], "\n"));
+                }, $source);
+        }
+
+        /*
+         * THE DIRECTIVE FORM, by the balanced-parenthesis walk and not by a regex: `@if(f(a, b))`
+         * closes on the INNER parenthesis under any non-recursive pattern, which would cut the
+         * region in half and could leave a call's second argument outside the PHP this reader
+         * returns -- i.e. a store argument the census then cannot see.
+         */
+        $at = 0;
+
+        while (preg_match('/@([A-Za-z][A-Za-z0-9_]*)\s*\(/', $source, $m, PREG_OFFSET_CAPTURE, $at)) {
+            $openParen = $m[0][1] + strlen($m[0][0]) - 1;
+            $regions[] = implode(', ', $this->argumentsAt($source, $openParen));
+            $at = $openParen + 1;
+        }
+
+        return implode(";\n", $regions);
+    }
+
+    /** The text around `$offset` bounded by the nearest statement or Blade-block delimiter. */
+    private function enclosingStatement(string $source, int $offset): string
+    {
+        $start = 0;
+        $end = strlen($source);
+
+        foreach ([';', '{', '}', '@php', '@endphp'] as $delimiter) {
+            $before = strrpos(substr($source, 0, $offset), $delimiter);
+
+            if ($before !== false) {
+                $start = max($start, $before + strlen($delimiter));
+            }
+
+            $after = strpos($source, $delimiter, $offset);
+
+            if ($after !== false) {
+                $end = min($end, $after);
+            }
+        }
+
+        return substr($source, $start, max(0, $end - $start));
+    }
+
+    /**
      * One method's body out of already-stripped source, by brace matching from its declaration.
      *
      * It takes SOURCE and not a path on purpose: `sourceWithoutComments()` reads a path and

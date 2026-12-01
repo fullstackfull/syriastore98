@@ -86,7 +86,9 @@ trait GuardsGatewayReturn
      * The key inside the stored state holding this checkout's one-time identifier.
      *
      * Stamped ONCE, by App\Services\PaymentService::process(), which is the web checkout's single
-     * entry point to the gateways (PaymentController:1778 is its only caller). Stamping there
+     * entry point to the gateways (`PaymentController::processPayment()` is its only caller --
+     * cited as `PaymentController:1778` until 2026-12-01, where line 1778 is Paymera cache code).
+     * Stamping there
      * rather than at the 46 `Session::put('request_data', ...)` sites means every branch inherits
      * it from `$request->except('attachment','payment_receipt')` without 46 edits to keep in step.
      */
@@ -183,7 +185,7 @@ trait GuardsGatewayReturn
      *   method_id: a checkout where the shopper chose no shipping method carries none, and the
      *   handlers then take the POSTED one -- `if (!empty($request->method_id))` ->
      *   `CartController::get_shipping_method()` -> `ShippingMethod::find($request->method_id)`
-     *   (CartController.php:433), which has no store predicate and whose model is NOT in
+     *   -- which has no store predicate and whose model is NOT in
      *   config/tenancy.php's scoped_models. So the browser chose the shipping price, from any
      *   tenant's methods. MEASURED: a store-B 'Local pickup' method with cost '-500' posted on a
      *   store-A return put `-500.00SYP` into `orders.delivery_price` -- another tenant's figure,
@@ -855,8 +857,11 @@ trait GuardsGatewayReturn
      * which is what found this:
      *
      *   `self::MULTI_RAIL_RETURN` IS A RAIL, NOT A GATEWAY. `PaymentController::getProductStatus()`
-     *   claims under the single label `storefront-return` and serves **PhonePe (:3460), toyyibpay
-     *   (:3485), Tap (:3496) and benefit (:3608)**. `tap_id` is present only on the Tap and benefit
+     *   claims under the single label `storefront-return`. It carries an explicit branch for four
+     *   payment types -- `$requests_data['payment_type']` equal to **PhonePe, toyyibpay, Tap and
+     *   benefit** -- and **28 distinct `PaymentService::process*` methods return to its route**,
+     *   `store.payment.status` (measured; the branchless ones fall through to the shared write).
+     *   `tap_id` is present only on the Tap and benefit
      *   deliveries. So "this rail sends a reference, therefore a delivery without one is not its
      *   own" is FALSE for that label, and refusing on absence would have refused **every PhonePe
      *   and toyyibpay payment in production**.
@@ -890,10 +895,22 @@ trait GuardsGatewayReturn
      *
      * A BLANK VALUE AND MALFORMED UTF-8 ARE *ABSENT*, NOT UNUSABLE, and the first of those was
      * measured wrong before it was measured right: refusing a blank `tap_id` reddened
-     * `BenefitChargeClaimTest::test_a_blank_charge_id_is_treated_as_absent`; the REASON is written
-     * out one docblock over, on its neighbour `test_a_return_with_no_charge_id_mints_no_claim` --
-     * "twenty-odd rails reach this handler without a `tap_id`" -- so a blank is what those
-     * rails send. Malformed UTF-8 takes the same answer, and safely: `preg_replace` with `/u`
+     * `BenefitChargeClaimTest::test_a_blank_charge_id_is_treated_as_absent`. **THE REASON WAS
+     * ATTRIBUTED TO THAT TEST AS A QUOTATION TWICE, AND IT IS IN NO TEST AT ALL.** "Twenty-odd
+     * rails reach this handler without a `tap_id`" was presented first as that case's own docblock
+     * and then, on correction, as its neighbour `test_a_return_with_no_charge_id_mints_no_claim`'s.
+     * The string appears in NEITHER -- nor anywhere else in `BenefitChargeClaimTest` -- so both
+     * attributions were fabricated and the second was the correction of the first. It was the
+     * quoting author's own summary wearing quotation marks, which is the one shape a reader cannot
+     * check by grepping.
+     *
+     * SO IT IS MEASURED INSTEAD, and the summary was right about the magnitude:
+     * **28 distinct `PaymentService::process*` methods send the shopper back to
+     * `store.payment.status`**, i.e. to `PaymentController::getProductStatus()`, which claims under
+     * the single label `storefront-return`; `gatewayTransactionIdentity()` reads `tap_id` for that
+     * label and only the Tap and benefit rails supply one, so **26 reach it without one**. Pinned by
+     * `GatewayIdentityNormalisationTest::test_the_shared_return_label_serves_many_rails_and_most_send_no_reference`,
+     * so the figure cannot decay into another round number. A blank is what those rails send. Malformed UTF-8 takes the same answer, and safely: `preg_replace` with `/u`
      * reduces it to `''`, no key is taken, and the bytes never reach the `utf8mb4` insert that
      * MariaDB (production, `strict => true`) would refuse as a `QueryException` --
      * `CLAIM_UNPROTECTED_STORE_FAULT`, which FAILS OPEN. Degrading to "no reference" closes that
@@ -947,8 +964,8 @@ trait GuardsGatewayReturn
          * it, because `has()` is true for a null value. Testing the VALUE rather than the key is
          * both simpler and the thing that is actually true.
          *
-         * See the docblock: refusing a blank or absent reference would refuse the twenty-odd rails
-         * that reach the shared `storefront-return` handler without one.
+         * See the docblock: refusing a blank or absent reference would refuse the 26 of 28 rails
+         * that reach the shared `storefront-return` handler without one -- measured, not quoted.
          */
         if ($raw === null) {
             return $absent;
@@ -962,9 +979,11 @@ trait GuardsGatewayReturn
 
         /*
          * BLANK IS ABSENT, NOT UNUSABLE -- and a refusal here was MEASURED WRONG by
-         * `BenefitChargeClaimTest::test_a_blank_charge_id_is_treated_as_absent`, with the reason in
-         * its neighbour's docblock: "twenty-odd rails reach this handler without a `tap_id`". A blank value
-         * is what those rails send, so refusing it refuses them. It mints no key either, which is
+         * `BenefitChargeClaimTest::test_a_blank_charge_id_is_treated_as_absent`. The reason is NOT
+         * a quotation from that file -- see `gatewayTransactionReference()`'s docblock, where the
+         * fabricated attribution is recorded -- it is a measurement: 26 of the 28 rails returning
+         * to this handler send no `tap_id`. A blank is what those rails send, so refusing it
+         * refuses them. It mints no key either, which is
          * the half that test already pinned: an empty reference shared by every rail would make
          * the platform refuse its own second order.
          *
@@ -1005,21 +1024,42 @@ trait GuardsGatewayReturn
      * sentence rather than the range.)
      *
      * FOUR CODE POINTS WERE MISSING AND THE RATCHET COULD NOT SEE THEM. `\x{0085}` (NEL),
-     * `\x{1680}` (OGHAM SPACE MARK), `\x{2028}` and `\x{2029}` are stripped by `Str::trim()` --
-     * its class is `\s` PLUS `INVISIBLE_CHARACTERS` and `/u` sets `PCRE2_UCP`, so `\s` there
-     * matches Unicode whitespace -- and are in NEITHER list this class was built from. MEASURED
-     * both ways before the fix: `Str::trim("ref\u{2028}") === 'ref'` while this guard kept it.
-     * Harmless today only because `TrimStrings` removes them first -- and the entire argument for
-     * normalising HERE is that `TrimStrings` can be dropped, `skipWhen()`-ed or `except()`-ed, in
-     * which world a trailing `\x{2028}` keys the durable index and the cache key on a different
-     * value and the fresh-checkout-replays-an-old-payment shape succeeds. The bypass `B2` closes,
-     * through a character nobody enumerated.
+     * `\x{1680}` (OGHAM SPACE MARK), `\x{2028}` (LINE SEPARATOR) and `\x{2029}` (PARAGRAPH
+     * SEPARATOR) are stripped by `Str::trim()` and were in NEITHER list this class was built from.
+     *
+     * `Str::trim()`'S CLASS HAS THREE PIECES, AND A DRAFT OF THIS DOCBLOCK SAID TWO. Read the
+     * method: `'~^[\s' . INVISIBLE_CHARACTERS . " \n\r\t\v\0" . ']+|...~u'`. `\s` under `/u`
+     * (which sets `PCRE2_UCP`, so `\s` is Unicode whitespace), then the constant, then a LITERAL
+     * `" \n\r\t\v\0"`. The third piece is the only route to `\x{0000}` -- `\s` does not match
+     * NUL and the constant does not name it -- so "two halves" was wrong about the one character a
+     * reference is most likely to be padded with by a C string. The range `\x{0000}-\x{0020}`
+     * below covers it either way; the description was the defect, not the code.
+     *
+     * MEASURED EXHAUSTIVELY over EVERY code point from U+0000 to U+10FFFF except the surrogates
+     * (not valid UTF-8, so no request can carry one), 2026-12-01, both directions:
+     * **65 stripped by both, 0 stripped by `Str::trim()` and not here, 27 stripped here and not by
+     * `Str::trim()`** (the non-whitespace C0 controls and DEL -- deliberate, and pinned by name in
+     * the ratchet). Of the 65, exactly FIVE are reachable only through `\s`: `\x{000C}` FORM FEED
+     * -- the one that started this file, already inside the range -- and the four above.
+     *
+     * AND THE DIFFERENCE WAS LATENT, NOT LIVE, WHICH IS WHY IT IS WORTH WRITING DOWN RATHER THAN
+     * SMOOTHING. All three sources `gatewayTransactionIdentity()` reads are `$request->input()`,
+     * and `TransformsRequest::clean()` covers the query bag, the JSON bag and the POST bag,
+     * recursing into arrays -- so `TrimStrings` removes a trailing `\x{2028}` before this guard
+     * ever sees it, and `normalisedGatewayIdentity()` has exactly one call site. They are widened
+     * anyway: the entire argument for normalising HERE is that `TrimStrings` can be dropped from
+     * `bootstrap/app.php`, `skipWhen()`-ed or `except()`-ed, in which world a trailing `\x{2028}`
+     * keys the durable index and the cache key on a different value and the
+     * fresh-checkout-replays-an-old-payment shape succeeds -- and every test that can reach this
+     * line drives the method DIRECTLY, so a narrower guard would mean those tests assert a weaker
+     * property than this docblock claims. "Harmless through today's stack" and "correct" are
+     * different statements.
      *
      * SO THE RATCHET'S ORACLE IS NOW `Str::trim()` ITSELF and not `INVISIBLE_CHARACTERS`:
      * `GatewayIdentityNormalisationTest::test_the_padding_class_still_covers_everything_str_trim_strips`
-     * asks, for every candidate in a stated domain, "if `Str::trim()` strips it, does this guard?".
-     * The old oracle was a SUBSET of the dependency being removed, which is why it read green
-     * against a class four code points short.
+     * sweeps the whole of Unicode and asks "if `Str::trim()` strips it, does this guard?". The old
+     * oracle was a SUBSET of the dependency being removed, which is why it read green against a
+     * class four code points short.
      */
     private const IDENTITY_PADDING = '\x{0000}-\x{0020}\x{007F}'
         /* The four `Str::trim()` strips that are in neither of this class's source lists. */
@@ -1231,7 +1271,8 @@ trait GuardsGatewayReturn
      *
      *     <input type="hidden" name="response_data" value="{{ json_encode($response) }}">
      *
-     * (resources/views/front_end/payment/nmi-payment.blade.php:98). The handler on the way back
+     * (the `response_data` hidden field in
+     * resources/views/front_end/payment/nmi-payment.blade.php). The handler on the way back
      * then read the HIDDEN FIELD -- `json_decode($request->input('response_data'), true)` -- for
      * the product list, the line quantities, `total_final_price` and `total_sub_price`. So the
      * server computed the basket, handed it to the browser, and believed it back: the whole cart
@@ -1247,7 +1288,8 @@ trait GuardsGatewayReturn
      * json_decode(json_encode(...)) at several initiation sites), while the handlers index their
      * cart lines as arrays -- `$product['product_id']`. One json round trip makes the shape
      * predictable instead of leaving each caller to guess, and it is what getCartData() already
-     * does at PaymentController.php:1528.
+     * does -- `PaymentController::getCartData()`, cited as `PaymentController.php:1528` until
+     * 2026-12-01, where that line is a docblock sentence and the method is 1,100 lines further on.
      *
      * Returns an empty array when the state carries no cartlist, so the caller can refuse rather
      * than price a guess.
@@ -1277,8 +1319,8 @@ trait GuardsGatewayReturn
      * on the way back -- so a row added in between is read here for the first time. And two
      * writers that can add one are in vendored module code this project must not edit:
      *
-     *     packages/workdo/BoostSales/.../BoostSalesController.php:59 -> :183
-     *     packages/workdo/FrequentlyProduct/.../FrequentlyProductController.php:88 -> :209
+     *     packages/workdo/BoostSales/.../`BoostSalesController::product_cartlist()`
+     *     packages/workdo/FrequentlyProduct/.../`FrequentlyProductController::product_cartlist()`
      *
      * both `$qty = $request->qty` written straight to `carts.qty` with no validation, on routes
      * under plain `web`. See S30 in docs/security/P01-SECURITY-WORK-QUEUE.md.
@@ -1325,8 +1367,8 @@ trait GuardsGatewayReturn
              *
              * It needs no payment and no account. `carts.qty` is written straight from the request
              * with no validation by two vendored module routes under plain `web`
-             * (packages/workdo/BoostSales/.../BoostSalesController.php:59 and
-             * packages/workdo/FrequentlyProduct/.../FrequentlyProductController.php:88), and three
+             * (`BoostSalesController::product_cartlist()` and
+             * `FrequentlyProductController::product_cartlist()`, both vendored), and three
              * of these gateways verify nothing, so the stock moves whether or not money did. One
              * anonymous request corrupts any merchant's inventory.
              *
@@ -1492,7 +1534,8 @@ trait GuardsGatewayReturn
              * the decrement landed on it.
              *
              * The check is `product_id`, not `store_id`: `product_variants.store_id` is NULLABLE
-             * (create_product_variants_table.php:30), so a hard store predicate would drop
+             * (`$table->unsignedBigInteger('store_id')->nullable()->index()` in
+             * create_product_variants_table), so a hard store predicate would drop
              * legitimate legacy variant rows. Requiring the variant to belong to a product this
              * store owns reaches the same conclusion without that cost -- the product half above
              * has already established ownership.

@@ -451,6 +451,27 @@ run_one verify-gateway-reference-idempotency-on-mysql \
   "OGR_MYSQL_SOCKET=${SOCK}" "OGR_MYSQL_HOST=${HOST}" "OGR_MYSQL_PORT=${PORT}" \
   "OGR_MYSQL_DATABASE=ogr_verify" "OGR_MYSQL_USERNAME=${USER_NAME}" "OGR_MYSQL_PASSWORD=${PASS}"
 
+# F9 of the same review, and the ONLY instrument for it. `order_gateway_references.reference` is
+# `varchar(191)` and its value comes from the REQUEST (`cpm_trans_id`, `payload.token`, `tap_id`).
+# SQLite's type affinity makes `varchar(191)` advisory, so NEITHER failure mode is reproducible in
+# the suite -- which is the shape that let `P01-SEC-13` survive. On `mysql` (`strict => false`) an
+# over-length value is TRUNCATED and two distinct references sharing 191 characters collide on the
+# unique index, refusing a legitimate payment; on `mariadb` (`strict => true`, and PRODUCTION is
+# MariaDB) the insert RAISES with a SQLSTATE that is not 23000, so `GatewayReference::claimState()`
+# classifies it `CLAIM_UNPROTECTED_STORE_FAULT` and FAILS OPEN -- a shopper could switch the durable
+# claim off for their own return by sending a long reference. It also proves the application bound
+# survives a real column.
+#
+# ADDED 2026-12-01 BECAUSE THE MERGE REVEALED IT WAS MISSING, and the two halves came from different
+# lanes: this harness arrived with the money lane's durable-claim work and
+# `MysqlVerificationRosterIsCompleteTest` arrived separately, so neither lane's own gate could see
+# it. The roster test named it on the first Unit run after the merge -- which is the roster working,
+# not failing. Its sibling two blocks up was already invoked; this one was the gap. A separate
+# database name so the two cannot collide when both run.
+run_one verify-gateway-reference-length-on-mysql \
+  "OGR_MYSQL_SOCKET=${SOCK}" "OGR_MYSQL_HOST=${HOST}" "OGR_MYSQL_PORT=${PORT}" \
+  "OGR_MYSQL_DATABASE=ogr_length_verify" "OGR_MYSQL_USERNAME=${USER_NAME}" "OGR_MYSQL_PASSWORD=${PASS}"
+
 # F207 / D-29.2's "test concurrency, failure and retry" condition, which an adversarial sweep found
 # ARGUED RATHER THAN DRIVEN -- the row read VERIFIED while the script it pointed at contained zero
 # occurrences of concurrency, race, lock or a second connection. SQLite cannot answer it:

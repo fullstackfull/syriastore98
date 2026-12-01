@@ -9,30 +9,43 @@ where a compiled view surviving the revert reverses the result).
 
 WHAT EACH GROUP ATTACKS.
 
-  THE DEFECT ITSELF (L1-L11). (L1-L6) each revert one theme layout to
+  THE DEFECT ITSELF (L1-L14). (L1-L5) each revert one theme layout to
       `GetValueByName('<name>', getCurrentStore())` -- the state in which a merchant with a panel
       session saw their OWN store's script on every storefront they visited, and the visited
       store's not at all. Three themes times two names, because a layout-level storefront change
       made in fewer than all of them silently does nothing for the others, and nothing would say
       so: the per-theme cases must each redden on their own theme.
 
-      (L8-L10) are the THREE SPELLINGS THE FIRST CENSUS COULD NOT SEE, which an independent review
-      found: a ONE-ARGUMENT call (the helper then resolves `getCurrentStore() ?: getRouteStoreId()`
-      internally, so the viewer's store still wins -- and
-      `resources/views/front_end/common/checkout/checkout_js.blade.php:2` already writes exactly
-      that shape for another setting, so it is a spelling in use), the SIBLING helper
-      `GetValByName` with one argument (strictly worse: no route fallback at all), and a store read
-      off the authenticated user. The census was a dangerous-spellings list and is now a safe-shape
-      one: the second argument must be `$store->id`. (L11) blinds that census's own reader, which
-      its fixture exists to catch -- the first version of the earlier census had no fixture and
-      survived exactly this.
+      (L8-L11) ARE THE SPELLINGS THE FIRST CENSUS COULD NOT SEE -- three found by an independent
+      review and a fourth found by inverting the second axis. (L8) a ONE-ARGUMENT call: the helper
+      then resolves `getCurrentStore() ?: getRouteStoreId()` itself, so the viewer's store still
+      wins, and `front_end/common/checkout/checkout_js.blade.php` already writes exactly that shape
+      for `payfast_mode`, so it is a spelling in USE. (L9) the SIBLING helper `GetValByName`,
+      strictly worse: no route fallback at all. (L10) a store read off the authenticated user --
+      a fourth expression in the second argument, which a pattern naming `getCurrentStore()` can
+      never cover. (L11) a LOWERCASE spelling of the method with whitespace before the parenthesis:
+      PHP method names are case-insensitive, so this is the same call, and it is the RECOGNITION
+      axis rather than the safe-set axis.
 
-      `L6` IS GONE AND ITS LESSON IS WHY `L11` EXISTS. It made the OLD census's pattern
+      (L12-L16) ATTACK THE CENSUS ITSELF, ON EVERY AXIS, because `L6` of the first roster taught
+      that a census with no fixture is satisfied by its own blindness. (L12) makes the helper
+      alternation unmatchable, so the reader finds nothing anywhere. (L13) puts the file set back
+      to `glob('**')`, which in PHP is ONE path segment: 125 views against a real 132, losing the
+      seven at depth 2 under `common/` -- `checkout/checkout_js.blade.php` among them, the file the
+      census's own docblock cites. (L14) stops resolving the NAME argument, so a non-literal first
+      argument is skipped instead of reported and a `foreach` over the four names would be
+      invisible. (L15) removes the DIRECT-QUERY reader, so stylique's own spelling --
+      `Setting::where('name', 'storecss')`, no helper anywhere -- becomes invisible. (L16) stops
+      removing the MARKUP, which is the OVER-reporting direction: an HTML `class="storejs"` is a
+      perfectly good double-quoted literal, and a census that reports a CSS class is one somebody
+      switches off.
+
+      `L6` IS GONE AND ITS LESSON IS WHY `L12`-`L14` EXIST. It made the OLD census's pattern
       unmatchable and SURVIVED, because that census had no fixture; the case was then given one,
       and the census itself was later replaced wholesale by the safe-shape version above. A
       mutation pointed at a test that no longer exists reports "filter matched nothing", which is
-      not a result -- so it is deleted rather than carried, and `L11` attacks the replacement's
-      reader instead.
+      not a result -- so it is deleted rather than carried, and the three above attack the
+      replacement's reader, its file set and its name resolution instead.
 
   THE REMOVED DUPLICATE (L7). stylique's second `storecss` site, restored. It renders the viewer's
       CSS alongside the page's, which is the defect in its additive form -- and the shape a reader
@@ -120,6 +133,91 @@ MUTATIONS = [
         "    $admin_css = \\App\\Models\\Utility::GetValueByName('storecss', getCurrentStore());",
         OWN12, MERCHANT,
     ),
+    # ---- THE THREE SPELLINGS THE FIRST CENSUS COULD NOT SEE, AND ITS TWO BLIND SPOTS --------
+    Mutation(
+        'L8  greentic reads `storecss` with ONE argument -- the helper then resolves '
+        '`getCurrentStore() ?: getRouteStoreId()` itself, so the viewer still wins and the OLD '
+        "census's `, getCurrentStore()` pattern never fired. The spelling is in use at "
+        '`front_end/common/checkout/checkout_js.blade.php` for `payfast_mode`.',
+        GREENTIC, "    $admin_css = \\App\\Models\\Utility::GetValueByName('storecss', $store->id);",
+        "    $admin_css = \\App\\Models\\Utility::GetValueByName('storecss');",
+        OWN12, SAFE_SHAPE,
+    ),
+    Mutation(
+        'L9  techzonix reads `storejs` through the SIBLING helper `GetValByName`, whose default '
+        'store is `getCurrentStore()` with no route fallback at all -- strictly worse than the '
+        'shape the old census caught, and invisible to it',
+        TECHZONIX, "    $admin_js = \\App\\Models\\Utility::GetValueByName('storejs', $store->id);",
+        "    $admin_js = \\App\\Models\\Utility::GetValByName('storejs');",
+        OWN12, SAFE_SHAPE,
+    ),
+    Mutation(
+        "L10  stylique reads `storejs` off the AUTHENTICATED USER's store -- a fourth expression "
+        'in the second argument, which a pattern naming `getCurrentStore()` can never cover',
+        STYLIQUE, "    $admin_js = \\App\\Models\\Utility::GetValueByName('storejs', $store->id);",
+        "    $admin_js = \\App\\Models\\Utility::GetValueByName('storejs', auth()->user()->current_store);",
+        OWN12, SAFE_SHAPE,
+    ),
+    Mutation(
+        'L11  greentic reads `storecss` from the viewer under a LOWERCASE spelling of the method. '
+        'PHP method names are case-insensitive, so this is the same call -- and it is the '
+        'RECOGNITION axis, which CLAUDE.md records a route gate getting wrong after it had '
+        'inverted its safe set correctly (13 undriven routes against a real zero).',
+        GREENTIC, "    $admin_css = \\App\\Models\\Utility::GetValueByName('storecss', $store->id);",
+        "    $admin_css = \\App\\Models\\Utility::getvaluebyname ('storecss', getCurrentStore());",
+        OWN12, SAFE_SHAPE,
+    ),
+    Mutation(
+        "L12  THE CENSUS'S OWN READER IS BLINDED: the helper alternation is made unmatchable, so "
+        'the census finds nothing in any file. This is what `L6` of the first roster did to the '
+        'old pattern -- and it SURVIVED, because that census had no fixture. It must now be '
+        'caught by the reader fixture, which drives twelve must-report shapes and five '
+        'must-pass ones before the real files are read.',
+        OWN12, "    private const DELEGATED_HELPERS = 'GetValueByName|GetValByName';",
+        "    private const DELEGATED_HELPERS = 'NeverMatchesAnything';",
+        OWN12, SAFE_SHAPE,
+    ),
+    Mutation(
+        "L13  THE CENSUS'S FILE SET GOES BACK TO `glob('**')`, which in PHP is ONE path segment "
+        'and not a recursive wildcard: 125 views instead of 132, and the seven it loses are at '
+        'depth 2 under `common/` -- including `checkout/checkout_js.blade.php`, the file the '
+        "census's own docblock cites as carrying the missed spelling. Must be caught by the "
+        'file-set fixture, which names that file.',
+        OWN12, "        $views = $this->storefrontViews();",
+        "        $views = array_merge((array) glob(base_path('themes/*/views/front_end/**/*.blade.php')),"
+        " (array) glob(base_path('resources/views/front_end/**/*.blade.php')));",
+        OWN12, SAFE_SHAPE,
+    ),
+    Mutation(
+        'L14  THE NAME ARGUMENT STOPS BEING RESOLVED: a non-literal first argument is SKIPPED '
+        'again instead of reported, so a `foreach` over the four names reading them from the '
+        'viewer would be invisible. Must be caught by the three unresolvable fixtures.',
+        OWN12, "            $findings[] = '(name not a literal, so it cannot be ruled out: '\n"
+        "                . ($first === '' ? '(no arguments)' : $first) . ')';",
+        "            continue;",
+        OWN12, SAFE_SHAPE,
+    ),
+
+    Mutation(
+        'L15  THE DIRECT-QUERY READER IS REMOVED: stylique reads `storecss` through '
+        "`Setting::where('name', 'storecss')` and NOT through the helper, so a helper-only census "
+        'cannot tell that query from the same one keyed on `getCurrentStore()`. Must be caught by '
+        'the four direct-query must-report fixtures and the two must-pass ones.',
+        OWN12, "        return array_merge($findings, $this->directQueryFindings($source, $accountedFor));",
+        "        return $findings;",
+        OWN12, SAFE_SHAPE,
+    ),
+    Mutation(
+        "L16  THE MARKUP IS NO LONGER REMOVED: `phpOfView()` returns the view verbatim, so an "
+        'HTML `class="storejs"` is read as a double-quoted PHP literal and reported. This is the '
+        'OVER-reporting direction, which looks like diligence and is just as useless -- a census '
+        'that reports a CSS class is one somebody switches off. Must be caught by the six markup '
+        'and variable-echo controls.',
+        OWN12, "        $source = $this->phpOfView($view);",
+        "        $source = $view;",
+        OWN12, SAFE_SHAPE,
+    ),
+
     # ---- THE REMOVED DUPLICATE ---------------------------------------------------------------
     Mutation(
         "L7  stylique's second `storecss` site comes back, rendering the VIEWER's CSS beside "
