@@ -2546,3 +2546,44 @@ checklist and leave half (a) closed**, so the row stops reading as unfinished en
 where it is; nothing breaks either way.
 
 **Status: OPEN — a placement decision, not a build.**
+
+### J72 — may the derived `P06-NN` rows be retired now that the requirements they stand for have their own rows?
+
+**A counting decision, not a scope one — and it is lodged rather than taken because taking it would move the
+denominator.** `GAP-198` already settled the principle in the other direction: moving an untracked requirement
+*into* the matrix *"would change the asserted per-phase totals, which is a governance decision rather than a
+correction."* This is the same act in reverse, so it gets the same treatment.
+
+**What happened.** `P06-04` and `P06-05` are **derived** rows — their `Source` is `CLAUDE.md §4` and
+`PROJECT-STATE.md`, not the owner's plan. `GAP-174` established on 2026-11-25 that `P06-01`…`P06-08` appear
+**nowhere** in the recovered plan, because that numbering belongs to a summary somebody wrote *about* the plan.
+The real obligations are:
+
+- `P06-04` *"controls, operations"* → **§06-H** `CTRL-001`…`CTRL-004` and **§06-D** `OPS-001`…`OPS-003`;
+- `P06-05` *"platform admin"* → **§06-A** `ADM-001` and `ADM-002`.
+
+**All nine now have their own rows.** `ADM-001`/`ADM-002` already did; the seven `OPS`/`CTRL` rows were spliced
+in on 2026-12-01, each naming the verbatim Arabic obligation it is measured against. So `GAP-174`'s next
+action, specified on 2026-11-25 and never run, is **executed**.
+
+**The problem this leaves is arithmetic.** Both derived rows still read `NOT IMPLEMENTED` while every
+requirement they stand for is tracked separately and several are partly verified — so the published figures
+count the same obligations twice, once under a derived number as *not implemented* and once under the real ids
+at their true state. `P06-04`'s `NOT IMPLEMENTED` is actively misleading: its own `Actual behaviour` field
+measures **57** `platform/` route declarations and **four** host controllers.
+
+**Options.**
+1. **Retire both derived rows** (recommended) — the denominator falls from 386 to 384 and the Phase 05+06
+   figures change accordingly. Nothing is deleted: each row would be kept as a redirect naming the ids that
+   replaced it, so the audit trail survives and the double count stops.
+2. **Keep them and re-label** to a status meaning *"superseded by re-keyed rows"* — needs a new entry in the
+   controlled vocabulary, which the resync tool refuses to invent (*"a new status is a decision, not a
+   recount"*), so it is the same decision in a different place.
+3. **Leave as is** — the figures keep double-counting and a reader keeps meeting `NOT IMPLEMENTED` on a
+   surface that measurably exists.
+
+**Nothing is blocked either way; this is about whether the published numbers are honest.** `P06-07` is a
+separate matter and stays open on its own question (whether merchants configure payment gateways from the
+Flutter app — financial configuration, which the standing rules reserve to you).
+
+**Status: OPEN — recommendation is option 1.**
