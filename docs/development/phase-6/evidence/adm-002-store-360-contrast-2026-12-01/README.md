@@ -379,3 +379,95 @@ engineering rather than a decision — but it is not this lane's instrument to c
 first step must be the vacuity premise — `--surfaces` naming an unknown surface already exits 2, and
 a job must additionally assert that the measured-cell count equals surfaces × combinations, because
 `measured 0 of 0` once printed PASS.
+
+---
+
+## Third addendum: the `/setting` race is fixed, and the premise now refuses a moving page
+
+The scoping above ended with *"fix the race first, gate second"*. This is the fix. **Still no CI
+job** — `J69` is unchanged and remains the owner's.
+
+### What the premise now asserts
+
+Both fixed sleeps are gone — the full-page `waitForTimeout(900)` and the Tier C dialog's
+`waitForTimeout(500)`. In their place, a settler polls a **signature of the population `SCAN` will
+walk** and proceeds only once it has been **identical four times in a row** (4 × 150 ms = 600 ms of
+quiet, against the old flat 900 ms), with a 12 s deadline.
+
+The signature is a faithful **superset** of what `SCAN` counts, not a guess at it: `SCAN` iterates
+`root.querySelectorAll('*')` and takes `.btn-primary`, `.ss-btn--primary` and `.ss-btn` straight off
+selectors, so the signature is those four counts plus the visible text length. If they are all
+still, the set `SCAN` examines is still.
+
+**A longer sleep was not an option.** It makes the symptom rarer and the measurement no sounder —
+the same shape as subtracting a constant for the debug bar instead of turning `APP_DEBUG` off.
+
+### What it refuses
+
+If the signature is still moving at the deadline, the harness pushes a **premise failure** and
+**does not measure the cell**. Measuring a moving page records whatever happened to have rendered,
+which is the defect; "measure it and hope" is therefore not one of the outcomes.
+
+**Proved, not asserted — and five green runs were explicitly not accepted as proof**, because the
+old code also agreed with itself twice before it disagreed. The proof is a page that *will not*
+settle. `tests/Support/bin/verify-contrast-harness-settles.cjs` drives the harness's **own exported
+`makeSettler`** — not a copy, since a duplicate would be a different thing under test — against
+`data:` URLs it builds itself, so it cannot be made green or red by the fixture, the surface list or
+anything the application renders. **6 of 6 checks:**
+
+| check | result |
+|---|---|
+| a static page settles (self-test: a settler that refused everything would also "work") | `settled=true`, 4 polls |
+| a page growing for ~2,000 ms — **deliberately longer than the 900 ms this replaced** — still settles | `settled=true`, 17 polls |
+| …and settles on the **FINAL** count, not the one a 900 ms sleep would have caught | settler saw **11**, page really has **11** |
+| a page that never stops (`setInterval` every 120 ms) is **REFUSED** | `settled=false`, 78 polls |
+| the refusal came from the **deadline**, not a crash | 12,135 ms |
+| the refusal **carries evidence** a reader can act on | tail `99/0/0/94/738 → … → 105/0/0/100/786` |
+
+### And a second hole, found while adding the vacuity premise
+
+`bad` was `premiseFailures.length + grand`. **`reachFailures` were not in it.** So a surface that
+stopped being reachable — an HTTP status, or `redirect()->back()` landing on the previous screen,
+which is the failure this harness documents most carefully — printed `! …` under `unreachable` and
+the run still exited **0**.
+
+One assertion closes that, the `measured 0 of 0` hole and every future `continue` in the loop: the
+measured-cell count must **equal** surfaces × combinations. Deliberately not a floor — a `>=` would
+let a surface drop out quietly.
+
+**Measured in both directions** by adding one unreachable surface to the list:
+
+| | |
+|---|---|
+| **pre-fix** (`git show HEAD:…`, run in place so `__dirname` resolves) | `unreachable 1`, `measured 1 of 2` → **PASS, exit 0** |
+| **post-fix** | `FAIL (0 premise, 0 contrast, 1 unreachable, 1 vacuity)` → **exit 1** |
+
+So the second hole was real rather than theoretical, and it is now shut.
+
+### The cost of determinism, and the regression check
+
+| | |
+|---|---|
+| full list, 148 cells, before | **238 s** |
+| full list, 148 cells, after | **332 s** |
+| all 148 cell readings | **byte-identical to the pre-fix baseline** |
+
+The fix changed no reading — it made the readings deterministic. +94 s is the honest price of
+waiting on evidence instead of a clock, and it moves `J69`'s per-run figure from ~6 min to **~7.3
+min**, still roughly +20 % on CI's real ~37 min rather than a doubling.
+
+`/setting`, the formerly flaky cell, now reports `control-fail=0/15  .ss-btn--primary=2` on five
+consecutive runs — which is **not** the evidence; the refusal case above is.
+
+### What it still cannot see
+
+- **A page that settles into the WRONG state.** The premise proves the DOM stopped changing, not
+  that it stopped at the right content. A screen that silently renders an empty table settles
+  perfectly, and only the reachability and theme premises next to it have anything to say about
+  that.
+- **A population `SCAN` walks that the signature does not track.** They are tied today by the four
+  selectors plus text length; if `SCAN` were extended to count something orthogonal — an attribute,
+  a pseudo-element, a shadow root — the signature could be still while the new population moved.
+  Nothing asserts that correspondence, and it is the weakest joint in this fix.
+- **Whether anybody ran the harness at all.** Unchanged: `OperatorContrastSurfaceCensusTest` proves
+  every operator screen is on the list, and nothing proves a run happened. That is `J69`.
