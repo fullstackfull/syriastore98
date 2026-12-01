@@ -19,7 +19,7 @@ before the strip can go. `App\Http\Middleware\XSS` is **unchanged**.
 
 | | |
 |---|---|
-| Blade files in the three rendered trees | **1,358** |
+| Blade files in the three rendered trees | **1,359** |
 | …of which hold a raw print at all | **497** |
 | raw-print sites (`{!! !!}`, `<?=`, `<?php echo`) | **2,357** |
 | safe by shape (`Form::`/`Html::`, `e()`, `RichText::clean()`, a translated literal, a paginator render) | **1,979** |
@@ -245,7 +245,7 @@ also closes the decode, which is the one place the middleware creates markup tha
 | The strip itself. `GAP-370` stays **OPEN** | the owner's ruling in §6 |
 | `R` (19 sites) — a sanitiser on the rich-text writers | `P1-SEC-80 §h` C-5, the owner's |
 | `C` (60 sites) — whether merchants may supply CSS/JS/pixel code at all | a product decision, the owner's |
-| `M` (63 sites) — the vendored modules' own sinks; each needs a host-side override | the 49 `LandingPage` sites: measured anonymously reachable, writer operator-only (`GAP-391`); the other 14: **one containment statement each, 11 of them driven** — `docs/security/J43-DISPOSITION-M-CONTAINMENT.md`, `tests/Feature/Security/VendoredModuleRawPrintContainmentTest`. `P1-SEC-75 §f` and `P1-SEC-80 §h` carry the class as leads |
+| `M` (63 sites) — the vendored modules' own sinks; each needs a host-side override | the 49 `LandingPage` sites: measured anonymously reachable, writer operator-only (`GAP-391`); the other 14: **one containment statement each, and every one of the 14 is named by an executed case** (five cases cover them: the Campaigns landing render, the EMailBox/Marketing route table, the Helpdesk override pair, the mailable-only census, the ProductAffiliate column-and-writer absence). **FOUR individual CELLS are read and not executed** and the containment document says which — this cell read *"11 of them driven"* until 2026-12-01, which was a count of neither — `docs/security/J43-DISPOSITION-M-CONTAINMENT.md`, `tests/Feature/Security/VendoredModuleRawPrintContainmentTest`. `P1-SEC-75 §f` and `P1-SEC-80 §h` carry the class as leads |
 | The **three EMailBox IMAP message bodies** print an external sender's HTML raw in the mailbox owner's own panel | **MEASURED, NOT FIXED and the owner's to settle.** The reader is the merchant who configured those IMAP credentials and nobody else (`EmailboxCredentail::where('created_by', auth()->id())`), so there is no cross-tenant and no anonymous reader; but rendering mail as HTML *is* the feature, and `RichText::clean()`'s allowlist would visibly degrade every merchant's inbox. A webmail decision, not an escaping fix |
 | The four fixes are **source-and-value level**: the three views are checked through the real Blade compiler and `variantlist()` by its return value. **No browser ran**, and no rendered storefront page was driven end to end | `RichText`'s own gate (`verify-rich-text-in-chromium.php`) is the pattern if a browser lens is wanted |
 | **Ten of the 378 dispositions are `F`, classified from the sink** — a flashed session message. The flashes these print are application sentences and validator messages; a controller that flashed request text or an exception message into one would be a finding this census cannot see from the view. `P1-SEC-75` **INT-2** is the known instance (a module layout printing a flash inside a single-quoted JS string) and is recorded there as latent | a lead, unchanged by this |

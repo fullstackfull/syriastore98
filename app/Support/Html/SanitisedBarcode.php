@@ -65,6 +65,17 @@ use Milon\Barcode\DNS1D;
  * repository calls `getBarcodeSVG()` today; it is overridden so that the next caller cannot
  * reintroduce the same defect in the other spelling.
  *
+ * AND IT IS ESCAPED **AFTER** THE PARENT RUNS, NOT BEFORE -- a correction to this class, made on
+ * 2026-12-01 on reading the package rather than the diff. `getBarcodeSVG()` calls
+ * `setBarcode($code, $type)` FIRST and prints `$code` into the `<text>` element LAST, from the same
+ * variable, so escaping on the way IN would have encoded `&amp;` into the BARS of any code
+ * containing `&`, `<`, `>`, `"` or `'` -- a wrong barcode for a legitimate product code, which is
+ * the same class of damage as the corrupting `xss` strip this census exists to end. The override
+ * therefore hands the parent the code UNCHANGED and escapes only the bytes the parent printed,
+ * replacing the one anchored needle `>` + code + `</text>`. Both halves are asserted: the text
+ * element carries the escaped value, and the `<rect>` bars are IDENTICAL to the package's own
+ * output for the unescaped code.
+ *
  * NOT `DNS2D`. Every `DNS2D::getBarcodeHTML()` call site in this repository passes a server-made
  * argument and no colour at all (the ten `AutomaticOrderPrinting` templates, `ProductsPDF`), so a
  * second subclass would be code nothing exercises. Said here so the omission reads as a measurement
@@ -95,15 +106,21 @@ final class SanitisedBarcode extends DNS1D
      */
     public function getBarcodeSVG($code, $type, $w = 2, $h = 30, $color = 'black', $showCode = true, $inline = false)
     {
-        return parent::getBarcodeSVG(
-            is_string($code) ? e($code) : $code,
-            $type,
-            $w,
-            $h,
-            self::colour($color),
-            $showCode,
-            $inline
-        );
+        $svg = parent::getBarcodeSVG($code, $type, $w, $h, self::colour($color), $showCode, $inline);
+
+        if (! $showCode || ! is_string($code) || $code === '' || $code === e($code)) {
+            return $svg;
+        }
+
+        /*
+         * ONE ANCHORED REPLACEMENT, and the anchor is the closing tag. The parent emits the code
+         * as the whole text content of the only `<text>` element it builds, so `>` + code +
+         * `</text>` is the one place those bytes can appear: the rest of the document is widths,
+         * heights and the colour this class has already judged. `str_replace` works on the bytes
+         * the parent really printed, so it holds even for a code that breaks the markup -- which
+         * is the case this exists for.
+         */
+        return str_replace('>' . $code . '</text>', '>' . e($code) . '</text>', $svg);
     }
 
     /** The value as it may be printed inside a CSS declaration, or the default. */
