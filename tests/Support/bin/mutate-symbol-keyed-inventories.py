@@ -235,6 +235,74 @@ def main() -> int:
         filter='test_the_four_excluded_sites_are_untouched',
     )))
 
+    # ---------------------------------------------------------------------------------------
+    # SecurityLogInventoryTest -- 358 rows, keyed on `app/path.php:line` in a DOCUMENT until
+    # 2026-12-01. It had a repair tool and the tool was simply not run; the habit failed twice in
+    # one day, once on a comment-only change.
+    # ---------------------------------------------------------------------------------------
+    logs = 'tests/Feature/Security/SecurityLogInventoryTest.php'
+
+    cases.append((SURVIVE, Mutation(
+        name='log inventory / 22 lines of comment above a logged line',
+        path='app/Services/ProductStockService.php',
+        old='class ProductStockService\n{',
+        new='class ProductStockService\n{\n' + COMMENT_BLOCK,
+        test_file=logs,
+        filter='test_the_observability_inventory_matches_the_source',
+    )))
+
+    cases.append((CAUGHT, Mutation(
+        name='log inventory / a logged line is DELETED',
+        path='app/Services/ProductStockService.php',
+        # NOT the `Stock decremented below zero` message: it occurs TWICE in this file -- one of
+        # the 13 identical-message groups -- so the harness refused the anchor and said so instead
+        # of reporting a survivor. That is guard 1 doing its job on a real duplicate.
+        old="'Warehouse sourcing was not recorded for a stock decrement'",
+        new="'Warehouse sourcing was not recorded for a stock decrement, deleted'",
+        test_file=logs,
+        filter='test_the_observability_inventory_matches_the_source',
+    )))
+
+    # THE DIRECTION THE OLD KEY COULD NOT SEE AT ALL. Under `file:line` the key was the same
+    # before and after a reworded message, so both diffs found nothing and the document went on
+    # describing a message that no longer existed. The document's own notes complained about
+    # exactly this ("a paraphrase passes SecurityLogInventoryTest, which keys on file:line").
+    cases.append((CAUGHT, Mutation(
+        name='log inventory / a message is REWORDED in the code (invisible to the old key)',
+        path='app/Services/ProductStockService.php',
+        old="'Could not flush the model cache after a stock change'",
+        new="'Could not clear the model cache after a stock change'",
+        test_file=logs,
+        filter='test_the_observability_inventory_matches_the_source',
+    )))
+
+    cases.append((CAUGHT, Mutation(
+        name='log inventory / a NEW logged line appears',
+        path='app/Services/ProductStockService.php',
+        old='class ProductStockService\n{',
+        new="class ProductStockService\n{\n    public function anUndocumentedSignal(): void\n    {\n        \\Log::critical('an undocumented security signal with no stated destination');\n    }\n",
+        test_file=logs,
+        filter='test_the_observability_inventory_matches_the_source',
+    )))
+
+    cases.append((CAUGHT, Mutation(
+        name='log inventory / a hand-edited (n of m) ordinal',
+        path='docs/security/P01-OBSERVABILITY-INVENTORY.md',
+        old='| `app/Http/Controllers/PaymentCallbackController.php` (2 of 4) | Paytm plan callback refused at the intent. |',
+        new='| `app/Http/Controllers/PaymentCallbackController.php` (4 of 4) | Paytm plan callback refused at the intent. |',
+        test_file=logs,
+        filter='test_the_declared_ordinals_match_the_row_order',
+    )))
+
+    cases.append((CAUGHT, Mutation(
+        name='log inventory / a level heading drifts from its row count',
+        path='docs/security/P01-OBSERVABILITY-INVENTORY.md',
+        old='### `warning` — ',
+        new='### `warning` — 9999 lines, was ',
+        test_file=logs,
+        filter='test_each_level_heading_states_the_number_of_rows_beneath_it',
+    )))
+
     wrong: list[str] = []
 
     for expected, mutation in cases:

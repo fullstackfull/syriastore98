@@ -1,12 +1,26 @@
 # P01 — security and financial observability: what is logged, where it goes, and who sees it
 
-> **The `file:line` pointers below move whenever code above them does.**
-> `tests/Feature/Security/SecurityLogInventoryTest` fails when they drift, which is the
-> intended behaviour rather than a false positive. To repair them:
+> **Each row below is keyed on its FILE and its MESSAGE — not on a line number (2026-12-01).**
+> The old `file:line` keys drifted whenever anything above a logged line was edited, and
+> `(file, message)` is what the repair tool already used to identify a row in order to re-point
+> it: the message was always the stable half. So an edit above a logged line now changes nothing
+> here, and the message column is part of what
+> `tests/Feature/Security/SecurityLogInventoryTest` compares — under the old key a message could
+> be rewritten in the code or in this table and neither direction noticed.
+>
+> A file holding several identical messages disambiguates them by order, `(n of m)`.
+>
+> What still needs a person is a log line being **added or deleted**, because a new row needs a
+> stated destination and reader. To regenerate the key cells:
 > `python3 docs/development/phase-1/tools/resync-observability-inventory.py --write`.
-> It re-points rows by (file, message) and refuses to write when a log line was added or
-> deleted rather than moved -- that is a real inventory change, and a row needs a stated
-> destination and reader, which only a person can give it.
+> It refuses to write when a line was added or deleted rather than moved.
+>
+> **To find a row's code**, open the file and search the message. There is deliberately no line
+> number: a pointer that is wrong is worse than a pointer that is absent, because it sends a
+> reader to the wrong place to verify a correct statement and they conclude the statement is
+> wrong. Measured across this repository on 2026-12-01: 1,364 hard-stale line citations in
+> `docs/`, and in the worst single census 12 of 13 citations were stale while every claim they
+> carried was still true.
 
 **P1-PLT-05.** Phase 01 added a large number of refusal and anomaly log lines across the order,
 payment, refund, stock and tenancy paths. Each was added with its own package and justified there.
@@ -25,9 +39,13 @@ fails if this document and the source disagree in **either** direction — a lin
 not listed here, or a line listed here that no longer exists. So this is a ratchet, not a snapshot
 that silently rots.
 
-The two headings below carry their own row counts. They are **not** asserted by the ratchet, which
-compares the table against `app/` row by row -- so the `warning` count had drifted to 111 against 116
-actual rows before this was noticed at closure. Corrected to 117; if you add a row, fix the heading.
+The two headings below carry their own row counts, and they **are** asserted --
+`SecurityLogInventoryTest::test_each_level_heading_states_the_number_of_rows_beneath_it` counts the
+rows under each heading and fails on a disagreement. This paragraph said they were not, which was
+true when it was written and stopped being true when that test was added; both figures had drifted
+by then (the headings said 37 and 263 against 36 and 270 actual rows), which is what prompted it.
+Re-derive a heading from the rows rather than adjusting it by the difference: adjusting is how it
+drifted.
 
 **THE CENSUS READS `app/` AND NOTHING ELSE, and one load-bearing warning therefore lives outside
 it.** `routes/web.php`'s `zid/events` closure logs a warning when `application.uninstall` appears in
@@ -57,42 +75,42 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 
 | line | message |
 |---|---|
-| `app/Http/Controllers/Concerns/AppliesCartStockChanges.php:346` | Insufficient stock on an order path that cannot refuse; order kept, stock oversold |
-| `app/Http/Controllers/Concerns/AppliesCartStockChanges.php:437` | Stock compensation could not determine whether the order row survived; assuming it did and leaving the stock consumed. |
-| `app/Http/Controllers/Concerns/AppliesCartStockChanges.php:490` | Stock compensation failed: inventory was consumed and could not be returned. |
-| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php:1046` | Gateway return gave up after the capture was classified: |
-| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php:1096` | Gateway return refused: the basket names a product or variant row that no longer exists. |
-| `app/Http/Controllers/KhaltiPaymnetController.php:1376` | Khalti order written for RECONCILIATION: the gateway could not be asked whether money moved |
-| `app/Http/Controllers/PaymentCallbackController.php:327` | Paytm plan callback: the payment is verified but could not be settled. Nothing was activated and this needs a human. |
-| `app/Http/Controllers/PaymentController.php:1757` | Paymera trigger verified the payment but wrote no order; the capture is unreconciled |
-| `app/Http/Controllers/PaymentController.php:1772` | Paymera write threw and a committed order cannot be ruled out; the claim is kept so no replay can write a second order |
-| `app/Http/Controllers/PaymentController.php:4520` | Order write failed before the transaction opened; stock decrements were given back |
-| `app/Http/Controllers/PaymentController.php:4719` | Order write failed and was rolled back; stock decrements were given back |
-| `app/Http/Controllers/PaymentController.php:473` | Paymera status poll ABANDONED: no API credential is configured |
-| `app/Http/Controllers/PaymentController.php:584` | Paymera callback REJECTED: the payment status could not be established |
-| `app/Http/Controllers/PaymentController.php:6037` | Order write failed before the transaction opened; stock decrements were given back |
-| `app/Http/Controllers/PaymentController.php:6227` | Order write failed and was rolled back; stock decrements were given back |
-| `app/Http/Controllers/PaymentController.php:795` | Paymera payment verified but no order was written; the capture is unreconciled |
-| `app/Http/Controllers/PaymentController.php:829` | Paymera write threw and a committed order cannot be ruled out; the claim is kept so no replay can write a second order |
-| `app/Http/Controllers/PaymentController.php:943` | Paymera callback REJECTED: inbound signature not verified |
-| `app/Http/Controllers/PaymentController.php:972` | Paymera callback REJECTED: captured amount not verified |
-| `app/Http/Controllers/PosController.php:728` | POS sale failed after stock may have moved; the claim was released so the till can retry |
-| `app/Observers/OrderObserver.php:63` | Order financial record was not written; the wallet credit for this order is lost. |
-| `app/Providers/PackageServiceProvider.php:107` | addon loader: the dynamic add-on pass failed, so some modules are not loaded |
-| `app/Providers/PackageServiceProvider.php:171` | addon loader: a module failed to load and its features are absent |
-| `app/Services/CodCollectionService.php:187` | COD collection cannot be recorded: cod_collection_events has no table |
-| `app/Services/OrderEntitlementReversal.php:133` | Entitlement reversal failed; the order was still cancelled or refunded. |
-| `app/Services/OrderEntitlementReversal.php:256` | Entitlement reversal could not find the wallet named by the financial record. |
-| `app/Services/RefundIntegrityService.php:1077` | Refund entitlement could not read what was paid; the order total stood in |
-| `app/Services/RefundIntegrityService.php:1119` | Refund entitlement read the first of several financial records for one order |
-| `app/Services/RefundIntegrityService.php:1198` | Refund entitlement ignored the recorded payment: it is in another currency |
-| `app/Services/PaymentService.php:232` | Insufficient stock on an order path that cannot refuse; order kept, stock oversold |
-| `app/Services/PaymentService.php:3404` | Order write failed and was rolled back; stock decrements were given back |
-| `app/Services/ProductStockService.php:146` | Stock decremented below zero on an order path that cannot refuse |
-| `app/Services/ProductStockService.php:260` | Stock decremented below zero on an order path that cannot refuse |
-| `app/Support/Modules/ModuleTrust.php:132` | module trust: the review register exists and could not be read, so the package is refused |
-| `app/Support/Modules/ModuleTrust.php:207` | module trust: an upload could not be recorded because the review register is not migrated |
-| `app/Support/Modules/ModuleTrust.php:244` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
+| `app/Http/Controllers/Concerns/AppliesCartStockChanges.php` | Insufficient stock on an order path that cannot refuse; order kept, stock oversold |
+| `app/Http/Controllers/Concerns/AppliesCartStockChanges.php` | Stock compensation could not determine whether the order row survived; assuming it did and leaving the stock consumed. |
+| `app/Http/Controllers/Concerns/AppliesCartStockChanges.php` | Stock compensation failed: inventory was consumed and could not be returned. |
+| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` | Gateway return gave up after the capture was classified: |
+| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` | Gateway return refused: the basket names a product or variant row that no longer exists. |
+| `app/Http/Controllers/KhaltiPaymnetController.php` | Khalti order written for RECONCILIATION: the gateway could not be asked whether money moved |
+| `app/Http/Controllers/PaymentCallbackController.php` | Paytm plan callback: the payment is verified but could not be settled. Nothing was activated and this needs a human. |
+| `app/Http/Controllers/PaymentController.php` | Paymera trigger verified the payment but wrote no order; the capture is unreconciled |
+| `app/Http/Controllers/PaymentController.php` (1 of 2) | Paymera write threw and a committed order cannot be ruled out; the claim is kept so no replay can write a second order |
+| `app/Http/Controllers/PaymentController.php` (1 of 2) | Order write failed before the transaction opened; stock decrements were given back |
+| `app/Http/Controllers/PaymentController.php` (1 of 2) | Order write failed and was rolled back; stock decrements were given back |
+| `app/Http/Controllers/PaymentController.php` | Paymera status poll ABANDONED: no API credential is configured |
+| `app/Http/Controllers/PaymentController.php` | Paymera callback REJECTED: the payment status could not be established |
+| `app/Http/Controllers/PaymentController.php` (2 of 2) | Order write failed before the transaction opened; stock decrements were given back |
+| `app/Http/Controllers/PaymentController.php` (2 of 2) | Order write failed and was rolled back; stock decrements were given back |
+| `app/Http/Controllers/PaymentController.php` | Paymera payment verified but no order was written; the capture is unreconciled |
+| `app/Http/Controllers/PaymentController.php` (2 of 2) | Paymera write threw and a committed order cannot be ruled out; the claim is kept so no replay can write a second order |
+| `app/Http/Controllers/PaymentController.php` | Paymera callback REJECTED: inbound signature not verified |
+| `app/Http/Controllers/PaymentController.php` | Paymera callback REJECTED: captured amount not verified |
+| `app/Http/Controllers/PosController.php` | POS sale failed after stock may have moved; the claim was released so the till can retry |
+| `app/Observers/OrderObserver.php` | Order financial record was not written; the wallet credit for this order is lost. |
+| `app/Providers/PackageServiceProvider.php` | addon loader: the dynamic add-on pass failed, so some modules are not loaded |
+| `app/Providers/PackageServiceProvider.php` | addon loader: a module failed to load and its features are absent |
+| `app/Services/CodCollectionService.php` | COD collection cannot be recorded: cod_collection_events has no table |
+| `app/Services/OrderEntitlementReversal.php` | Entitlement reversal failed; the order was still cancelled or refunded. |
+| `app/Services/OrderEntitlementReversal.php` | Entitlement reversal could not find the wallet named by the financial record. |
+| `app/Services/RefundIntegrityService.php` | Refund entitlement could not read what was paid; the order total stood in |
+| `app/Services/RefundIntegrityService.php` | Refund entitlement read the first of several financial records for one order |
+| `app/Services/RefundIntegrityService.php` | Refund entitlement ignored the recorded payment: it is in another currency |
+| `app/Services/PaymentService.php` | Insufficient stock on an order path that cannot refuse; order kept, stock oversold |
+| `app/Services/PaymentService.php` | Order write failed and was rolled back; stock decrements were given back |
+| `app/Services/ProductStockService.php` (1 of 2) | Stock decremented below zero on an order path that cannot refuse |
+| `app/Services/ProductStockService.php` (2 of 2) | Stock decremented below zero on an order path that cannot refuse |
+| `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
+| `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
+| `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
 ### `warning` — 322 lines
 > **[2026-11-26] 238 -> 259. TWENTY-ONE LINES THIS DOCUMENT'S OWN RATCHET COULD NOT SEE.** Not
 > twenty-one new log calls: twenty-one that have been in `app/` all along, invisible because their
@@ -191,328 +209,328 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 
 | line | message |
 |---|---|
-| `app/Helper/helper.php:444` | paid download url not issued |
-| `app/Helper/helper.php:687` | an image upload was refused |
-| `app/Http/Controllers/AccountProfileController.php:2266` | A refund request carried attachments to a store that accepts none; nothing was stored |
-| `app/Http/Controllers/Api/ApiController.php:10244` | order: refused, basket holds a non-positive quantity |
-| `app/Http/Controllers/Api/ApiController.php:10406` | coupon: refused an implausible discounted total |
-| `app/Http/Controllers/Api/ApiController.php:10478` | ordersave refused: basket names a product this store does not sell |
-| `app/Http/Controllers/Api/ApiController.php:10579` | Storefront order intake refused as a duplicate submission |
-| `app/Http/Controllers/Api/ApiController.php:11326` | Storefront intake claim could not record the order id; a retry inside the window will be refused rather than answered. |
-| `app/Http/Controllers/Api/ApiController.php:11375` | Storefront intake claim could not be released; it will expire on its own. |
-| `app/Http/Controllers/Api/ApiController.php:135` | Coupon refused: the basket could not be priced |
-| `app/Http/Controllers/Api/ApiController.php:3704` | order: refused, basket holds a non-positive quantity |
-| `app/Http/Controllers/Api/ApiController.php:3841` | place_order refused: basket names a product this store does not sell |
-| `app/Http/Controllers/Api/ApiController.php:3919` | Storefront order intake refused as a duplicate submission |
-| `app/Http/Controllers/Api/ApiController.php:4499` | Storefront intake claim could not record the order id; a retry inside the window will be refused rather than answered. |
-| `app/Http/Controllers/Api/ApiController.php:4637` | Storefront intake claim could not be released; it will expire on its own. |
-| `app/Http/Controllers/Api/ApiController.php:6837` | shipping quote refused a cart line naming another store |
-| `app/Http/Controllers/Api/ApiController.php:8346` | order: refused, basket holds a non-positive quantity |
-| `app/Http/Controllers/Api/ApiController.php:8437` | coupon: refused an implausible discounted total |
-| `app/Http/Controllers/Api/ApiController.php:9562` | payment_sheet refused: basket names a product this store does not sell |
-| `app/Http/Controllers/Api/ApiController.php:9591` | payment_sheet: refused, basket holds a non-positive quantity |
-| `app/Http/Controllers/Api/AuthController.php:186` | register: social identity verification refused |
-| `app/Http/Controllers/Api/DashboardController.php:1070` | Payment status changed on a settled order |
-| `app/Http/Controllers/Api/DashboardController.php:2833` | api category delete refused: products would be cascade-deleted with it |
-| `app/Http/Controllers/Api/DashboardController.php:3667` | api variant delete refused: the variant is still referenced |
-| `app/Http/Controllers/Api/DeliverySyriaOrderController.php:153` | Delivery Syria invalid credentials |
-| `app/Http/Controllers/Api/DeliverySyriaOrderController.php:323` | Delivery Syria order status transition refused |
-| `app/Http/Controllers/Auth/RegisteredUserController.php:125` | Registration refused: no Role named |
-| `app/Http/Controllers/AuthorizeNetPaymnetController.php:356` | Pending partial payment refused: the balance named does not belong to this customer. |
-| `app/Http/Controllers/AuthorizeNetPaymnetController.php:398` | AuthorizeNet capture refused: no server-computed payable in the stored state. |
-| `app/Http/Controllers/CartController.php:1888` | abandoned-cart e-mail nudge failed |
-| `app/Http/Controllers/CartController.php:2091` | abandoned-cart WhatsApp nudge failed |
-| `app/Http/Controllers/CartController.php:364` | product_cart: refused a non-positive or non-integer quantity |
-| `app/Http/Controllers/CartController.php:417` | product_cart: refused a product belonging to another store |
-| `app/Http/Controllers/CashfreeController.php:170` | Cashfree plan purchase refused: the purchase intent could not be recorded. |
-| `app/Http/Controllers/CashfreeController.php:307` | Cashfree plan activation refused: the payment does not match a recorded purchase intent. |
-| `app/Http/Controllers/CashfreeController.php:322` | Cashfree plan activation refused: the intent names a plan that no longer exists. |
-| `app/Http/Controllers/CategoryController.php:212` | category update refused: the category belongs to another store |
-| `app/Http/Controllers/CategoryController.php:448` | category delete refused: the category belongs to another store |
-| `app/Http/Controllers/CategoryController.php:570` | category delete refused: products would be cascade-deleted with it |
-| `app/Http/Controllers/CinetPayController.php:535` | Pending partial payment refused: the balance named does not belong to this customer. |
-| `app/Http/Controllers/Concerns/AppliesCartStockChanges.php:179` | stock evidence not attributed: the order carries no usable id or store |
-| `app/Http/Controllers/Concerns/AppliesCartStockChanges.php:208` | stock evidence incomplete: fewer movements recorded than stock decrements applied |
-| `app/Http/Controllers/Concerns/AppliesCartStockChanges.php:230` | stock evidence not attributed: stock moved for this request and no row now owns the order |
-| `app/Http/Controllers/Concerns/AppliesCartStockChanges.php:240` | stock evidence not attributed: the attempt threw |
-| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php:1147` | Gateway return refused: basket names a product from another store. |
-| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php:1183` | Gateway return refused: the gateway request could not be built. |
-| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php:1200` | Gateway return refused: basket holds a non-positive quantity. |
-| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php:1288` | Gateway return refused: the stored checkout belongs to another rail. |
-| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php:133` | Gateway return refused: no server-stored checkout state. |
-| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php:282` | Gateway return carries no claimable identity; falling back to the session control alone. |
-| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php:296` | Gateway return refused: already claimed. |
-| `app/Http/Controllers/Concerns/GuardsPlanActivation.php:159` | Plan purchase refused before any write: the provider has no usable credentials. |
-| `app/Http/Controllers/Concerns/GuardsPlanActivation.php:576` | Plan activation refused: this provider reference has already activated a plan. |
-| `app/Http/Controllers/Concerns/GuardsPlanActivation.php:85` | Plan activation refused: provider is disabled pending verification. |
-| `app/Http/Controllers/Concerns/RefusesDeferredGateway.php:130` | Paid plan checkout refused before any charge: this gateway is deferred from Phase 02. |
-| `app/Http/Controllers/Concerns/RefusesDeferredGateway.php:180` | Paid plan activation refused: this gateway is deferred from Phase 02 and its payment evidence cannot be verified. |
-| `app/Http/Controllers/Concerns/ResolvesPendingPartialPayment.php:135` | Pending partial payment lookup failed; the payment is refused. |
-| `app/Http/Controllers/Concerns/RestoresCancelledOrderStock.php:151` | Order cancellation skipped a line whose product is not in the order |
-| `app/Http/Controllers/Concerns/RestoresCancelledOrderStock.php:208` | Order cancellation skipped a line the stock record says never took stock out |
-| `app/Http/Controllers/Concerns/RestoresCancelledOrderStock.php:252` | Order cancellation skipped a line whose variant does not belong to its product |
-| `app/Http/Controllers/Concerns/RestoresCancelledOrderStock.php:92` | Order cancellation skipped a line with an unusable product id or quantity |
-| `app/Http/Controllers/Customer/Auth/CustomerLoginController.php:1193` | Newsletter subscription failed during customer registration |
-| `app/Http/Controllers/Customer/Auth/CustomerLoginController.php:361` | Customer OTP send did not succeed. |
-| `app/Http/Controllers/Customer/Auth/CustomerLoginController.php:404` | Customer OTP send threw. |
-| `app/Http/Controllers/Customer/Auth/CustomerLoginController.php:851` | customer login: refused a social row still holding its module-assigned password |
-| `app/Http/Controllers/CyberSourceController.php:122` | CyberSource plan purchase refused: the posted plan id matches no plan. |
-| `app/Http/Controllers/DeliverySyriaStatusController.php:179` | Zid store not found for order status sync. |
-| `app/Http/Controllers/DeliverySyriaStatusController.php:95` | Delivery Syria status webhook: invalid credentials. |
-| `app/Http/Controllers/ESewaPaymentController.php:196` | Plan payment return rejected: claimed amount does not match the plan price. |
-| `app/Http/Controllers/EasebuzzController.php:405` | Pending partial payment refused: the balance named does not belong to this customer. |
-| `app/Http/Controllers/KhaltiPaymnetController.php:256` | Khalti plan purchase NOT activated: the capture was not confirmed for the server price |
-| `app/Http/Controllers/KhaltiPaymnetController.php:466` | Khalti verification refused: no server-computed payable in the stored state. |
-| `app/Http/Controllers/KhaltiPaymnetController.php:511` | Khalti order refused before any stock moved: the gateway rejected the capture |
-| `app/Http/Controllers/MolliePaymentController.php:187` | Mollie plan purchase refused: the purchase intent could not be recorded. |
-| `app/Http/Controllers/MolliePaymentController.php:285` | Mollie plan activation refused: the payment does not match a recorded purchase intent. |
-| `app/Http/Controllers/MolliePaymentController.php:298` | Mollie plan activation refused: the intent names a plan that no longer exists. |
-| `app/Http/Controllers/NMIPayController.php:436` | Pending partial payment refused: the balance named does not belong to this customer. |
-| `app/Http/Controllers/OrderController.php:1546` | order receipt could not be rendered |
-| `app/Http/Controllers/OrderController.php:1610` | order packing list could not be rendered |
-| `app/Http/Controllers/OrderController.php:2103` | Return approval withheld a line from sale: its recorded condition is not resellable |
-| `app/Http/Controllers/OrderController.php:2119` | Return approval restored no stock: order carries no readable product_json |
-| `app/Http/Controllers/OrderController.php:2165` | Return approval skipped a line whose stock was already credited |
-| `app/Http/Controllers/OrderController.php:2185` | Return approval skipped a line with an unusable product id or quantity |
-| `app/Http/Controllers/OrderController.php:2206` | Return approval skipped a line whose product is not in the order |
-| `app/Http/Controllers/OrderController.php:2244` | Return approval skipped a line whose variant does not belong to its product |
-| `app/Http/Controllers/OrderController.php:2363` | Order replacement refused. |
-| `app/Http/Controllers/OrderController.php:2828` | Payment status changed on a settled order |
-| `app/Http/Controllers/OrderController.php:2977` | Customer cancellation endpoint refused a status it does not serve |
-| `app/Http/Controllers/OrderController.php:3195` | Order assignment refused: the delivery boy is not in a store this caller owns |
-| `app/Http/Controllers/OrderController.php:516` | Manual order total did not match its components; the computed total was stored |
-| `app/Http/Controllers/OrderController.php:2658` | Status Change webhook skipped: no store could be resolved for the order |
-| `app/Http/Controllers/OrderRefundController.php:322` | Refund transition refused: illegal transition |
-| `app/Http/Controllers/OrderRefundController.php:300` | Refund transition refused: unrecognised current state |
-| `app/Http/Controllers/OrderRefundController.php:2119` | Refund settled but the order totals were left unchanged: product_json is unparseable |
-| `app/Http/Controllers/OrderRefundController.php:371` | Refund restock withheld a line from sale: its recorded condition is not resellable |
-| `app/Http/Controllers/OrderRefundController.php:754` | Refund cancellation refused: the record does not match the order |
-| `app/Http/Controllers/OrderRefundController.php:1223` | Refund restock skipped a line with an unusable quantity |
-| `app/Http/Controllers/OrderRefundController.php:1239` | Refund restock clamped to the units the order lines lost |
-| `app/Http/Controllers/OtpIntegrationController.php:536` | OTP test refused: the provider address is not a permitted outbound host. |
-| `app/Http/Controllers/OtpIntegrationController.php:632` | OTP test refused: the provider address is not a permitted outbound host. |
-| `app/Http/Controllers/OtpIntegrationController.php:685` | OTP test failed with an exception. |
-| `app/Http/Controllers/OzowController.php:217` | Ozow plan return refused: no TransactionId to key on. |
-| `app/Http/Controllers/PaidDownloadController.php:353` | paid download refused: resolved path escapes the uploads root |
-| `app/Http/Controllers/PaidDownloadController.php:373` | paid download refused |
-| `app/Http/Controllers/PaiementProPaymentController.php:357` | PaiementPro return recorded PENDING: this gateway is not provider-verified |
-| `app/Http/Controllers/PaiementProPaymentController.php:488` | Pending partial payment refused: the balance named does not belong to this customer. |
-| `app/Http/Controllers/PayHerePaymnetController.php:64` | PayHere plan checkout refused: the integration is retired (owner decision). |
-| `app/Http/Controllers/PayHerePaymnetController.php:76` | PayHere plan checkout refused: the PayHere SDK is not installed. |
-| `app/Http/Controllers/PayUPaymentController.php:345` | Pending partial payment refused: the balance named does not belong to this customer. |
-| `app/Http/Controllers/PaymentCallbackController.php:107` | Paytm plan callback refused: no usable order reference. |
-| `app/Http/Controllers/PaymentCallbackController.php:159` | Paytm plan callback refused: the provider did not confirm the payment. |
-| `app/Http/Controllers/PaymentCallbackController.php:173` | Paytm plan callback refused at the intent. |
-| `app/Http/Controllers/PaymentCallbackController.php:243` | Paytm plan callback refused at the intent. |
-| `app/Http/Controllers/PaymentCallbackController.php:260` | Paytm plan callback refused at the intent. |
-| `app/Http/Controllers/PaymentCallbackController.php:274` | Paytm plan callback refused at the intent. |
-| `app/Http/Controllers/PaymentController.php:1458` | Paymera trigger replay refused the order number: the session presenting the reference did not place the order |
-| `app/Http/Controllers/PaymentController.php:1590` | Paymera trigger refused: the caller does not own the store the pending payment belongs to |
-| `app/Http/Controllers/PaymentController.php:1669` | Paymera trigger refused: this payment is already being written. |
-| `app/Http/Controllers/PaymentController.php:1751` | Paymera trigger could not identify the order it created; the pending record names none |
-| `app/Http/Controllers/PaymentController.php:2005` | checkout: refused, basket names a product from another store |
-| `app/Http/Controllers/PaymentController.php:2045` | checkout: refused, basket holds a non-positive quantity |
-| `app/Http/Controllers/PaymentController.php:2174` | Web checkout intake refused as a duplicate submission |
-| `app/Http/Controllers/PaymentController.php:2511` | Checkout refused: the request named a customer the intake did not resolve |
-| `app/Http/Controllers/PaymentController.php:3067` | Checkout refused: this payment method cannot settle an outstanding balance. |
-| `app/Http/Controllers/PaymentController.php:3084` | Checkout refused: no recorded balance matches this pending payment. |
-| `app/Http/Controllers/PaymentController.php:3102` | Checkout refused: the posted pending-payment amount disagrees with the record. |
-| `app/Http/Controllers/PaymentController.php:3653` | Benefit return refused: the capture was not established |
-| `app/Http/Controllers/PaymentController.php:3708` | Storefront gateway return refused: the store does not offer the relay payment channel its stored checkout names |
-| `app/Http/Controllers/PaymentController.php:3839` | Pending partial payment refused: the balance named does not belong to this customer. |
-| `app/Http/Controllers/PaymentController.php:4954` | WhatsApp URL built for a cart line that is short on stock |
-| `app/Http/Controllers/PaymentController.php:4989` | WhatsApp URL built for a cart line that is short on stock |
-| `app/Http/Controllers/PaymentController.php:5113` | Telegram order message not sent: the store has no bot token or chat id |
-| `app/Http/Controllers/PaymentController.php:5129` | Telegram refused an order message |
-| `app/Http/Controllers/PaymentController.php:5135` | Telegram order message could not be sent |
-| `app/Http/Controllers/PaymentController.php:5203` | Whatsapp order writer: posted slug does not match the route slug; the route wins. |
-| `app/Http/Controllers/PaymentController.php:5343` | Order intake refused: this basket is already being written. |
-| `app/Http/Controllers/PaymentController.php:554` | Paymera replay refused: the session presenting the reference did not place the order |
-| `app/Http/Controllers/PaymentController.php:697` | Paymera callback refused: this payment is already being written. |
-| `app/Http/Controllers/PaymentController.php:787` | Paymera callback could not identify the order it created; the pending record names none |
-| `app/Http/Controllers/PaymentController.php:888` | Paymera pending record vanished before the order was created |
-| `app/Http/Controllers/PaymentController.php:958` | Paymera callback signature NOT verified and not enforced |
-| `app/Http/Controllers/PaystackPaymentController.php:290` | Paystack plan activation refused: the transaction is not a matching success. |
-| `app/Http/Controllers/PaystackPaymentController.php:377` | Paystack plan activation refused: this reference is already recorded against a different buyer or plan. |
-| `app/Http/Controllers/PaystackPaymentController.php:444` | Paystack plan activation refused: the captured payment does not match the plan being activated. |
-| `app/Http/Controllers/PaytmPaymentController.php:270` | Paytm plan purchase refused: the purchase intent could not be recorded. |
-| `app/Http/Controllers/PaytmPaymentController.php:332` | Paytm plan return refused: no merchant key is configured, so the checksum proves nothing. |
-| `app/Http/Controllers/PaytmPaymentController.php:479` | Paytm plan activation refused: the provider did not confirm the payment. |
-| `app/Http/Controllers/PaytmPaymentController.php:535` | Paytm plan activation refused: the payment does not match the recorded purchase intent. |
-| `app/Http/Controllers/PaytmPaymentController.php:563` | Paytm plan activation refused: the intent names a plan that no longer exists. |
-| `app/Http/Controllers/PaytmPaymentController.php:825` | Paytm plan return refused: the route names a plan that no longer exists. |
-| `app/Http/Controllers/PosController.php:454` | POS sale refused as a duplicate submission |
-| `app/Http/Controllers/PosController.php:536` | POS sale skipped a line whose product is not this store |
-| `app/Http/Controllers/ProductController.php:3511` | variant panel refused: the product is missing or belongs to another store |
-| `app/Http/Controllers/ProductController.php:3740` | product image delete refused: the image belongs to another store |
-| `app/Http/Controllers/ProductController.php:3794` | product image row deleted but the file was not unlinked: StoredUpload refused |
-| `app/Http/Controllers/ProductController.php:3884` | variant image upload refused: the variant is missing or belongs to another store |
-| `app/Http/Controllers/ProductController.php:3997` | variant image row replaced but the old file was not unlinked: StoredUpload |
-| `app/Http/Controllers/ProductController.php:4060` | variant image delete refused: the variant is missing or belongs to another store |
-| `app/Http/Controllers/ProductController.php:4089` | variant image row deleted but the file was not unlinked: StoredUpload refused |
-| `app/Http/Controllers/ProductController.php:4131` | attribute combination edit refused: the product belongs to another store |
-| `app/Http/Controllers/ProductController.php:4297` | product variant delete refused: the variant belongs to another store |
-| `app/Http/Controllers/ProductController.php:4391` | product variant delete refused: the variant is still referenced |
-| `app/Http/Controllers/SavedViewController.php:117` | Saved view apply refused: not the owner or no such view |
-| `app/Http/Controllers/SavedViewController.php:159` | Saved view delete refused: not the owner or no such view |
-| `app/Http/Controllers/SenangPayController.php:157` | SenangPay plan return refused: the return hash could not be verified. |
-| `app/Http/Controllers/SenangPayController.php:167` | SenangPay plan return refused: return hash mismatch. |
-| `app/Http/Controllers/SenangPayController.php:85` | SenangPay plan checkout could not be started; the merchant was returned to the plan list. |
-| `app/Http/Controllers/ShippingController.php:148` | shipping class write refused: the platform operator has read rights only |
-| `app/Http/Controllers/ShippingMethodController.php:120` | shipping method write refused: the platform operator has read rights only |
-| `app/Http/Controllers/SofortController.php:106` | Sofort return rejected: plaintext plan parameter disagrees with the signed token. |
-| `app/Http/Controllers/SofortController.php:233` | Plan payment return rejected: claimed amount does not match the plan price. |
-| `app/Http/Controllers/StoreFinanceController.php:2529` | Manual wallet change refused as a duplicate submission |
-| `app/Http/Controllers/StoreFinanceController.php:2730` | Manual wallet change refused as a duplicate submission |
-| `app/Http/Controllers/StoreFinanceController.php:365` | Financial action refused: operator has selected no merchant store |
-| `app/Http/Controllers/StoreFinanceController.php:79` | Manual wallet change refused as a duplicate submission |
-| `app/Http/Controllers/TaxMethodController.php:129` | tax method write refused: the platform operator has read rights only |
-| `app/Http/Controllers/ThemeCustomizeController.php:138` | Theme editor read refused. |
-| `app/Http/Controllers/ThemeCustomizeController.php:407` | theme settings write refused |
-| `app/Http/Controllers/ThemeVersionController.php:341` | Theme publication refused. |
-| `app/Http/Controllers/WishlistController.php:359` | abandoned-wishlist e-mail nudge failed |
-| `app/Http/Controllers/WishlistController.php:777` | abandoned-wishlist WhatsApp nudge failed |
-| `app/Http/Controllers/WoocomProductController.php:452` | woocommerce product edit refused: the mapped product is not in this store |
-| `app/Http/Controllers/ZidOAuthController.php:31` | DS exchange failed |
-| `app/Http/Middleware/ActiveTheme.php:35` | Storefront visit log failed |
-| `app/Http/Middleware/AuctionBidIdentityGuard.php:410` | P1-SEC-61 auction bid refused: products.slug collision across stores. |
-| `app/Http/Middleware/AuctionBidIdentityGuard.php:424` | P1-SEC-61 auction bid refused: bid target does not belong to this storefront. |
-| `app/Http/Middleware/BulkDeleteTenantGuard.php:677` | bulk category delete refused: products would be cascade-deleted with the categories |
-| `app/Http/Middleware/BundleProductMemberOwnershipGuard.php:222` | bundle product member write refused |
-| `app/Http/Middleware/DisabledModuleRouteGuard.php:220` | Disabled-module payment return refused: no initiation record is installed and the session holds none of the vendored payment state. |
-| `app/Http/Middleware/DisabledModuleRouteGuard.php:228` | Disabled-module payment return passed through on the vendored session state: the initiation record is not installed. |
-| `app/Http/Middleware/DisabledModuleRouteGuard.php:297` | Disabled-module payment return was allowed and then refused downstream; the initiation was put back. |
-| `app/Http/Middleware/DisabledModuleRouteGuard.php:322` | Disabled-module payment return refused. |
-| `app/Http/Middleware/FlashedMessageSafety.php:74` | an exception object was flashed to a session and was replaced before it could be rendered |
-| `app/Http/Middleware/LotteryDrawOwnershipGuard.php:260` | lottery draw refused |
-| `app/Http/Middleware/ModuleOrderMutationGuard.php:378` | module order mutation refused |
-| `app/Http/Middleware/ModuleResourceOwnershipGuard.php:701` | module resource mutation refused |
-| `app/Http/Middleware/ThemeDraftAccess.php:56` | Theme draft access refused. |
-| `app/Http/Middleware/ThemeEditorAccess.php:59` | Theme editor access refused. |
-| `app/Models/Cart.php:1532` | flat-rate shipping refused a cart line naming another store |
-| `app/Models/Order.php:1066` | Order return withheld a line from sale: its recorded condition is not resellable |
-| `app/Models/Order.php:1291` | Order return refused: the order carries no readable product_json |
-| `app/Models/Order.php:1302` | Order return refused: the order lines are not in a shape this workflow can return |
-| `app/Models/Order.php:1405` | order return refused: the order carries no store_id |
-| `app/Models/Utility.php:2374` | New Order webhook skipped: no store could be resolved for the order |
-| `app/Models/Utility.php:2384` | New Order webhook skipped: the resolved store does not exist |
-| `app/Services/CodCollectionService.php:161` | COD collection refused: the event is not verifiable |
-| `app/Services/CodCollectionService.php:176` | COD collection refused: the amount collected does not settle the order |
-| `app/Services/DeliveryBoyNotificationService.php:65` | No active Delivery Firebase devices found for delivery boy. |
-| `app/Services/GatewayReference.php:156` | gateway reference not recorded: the table is absent |
-| `app/Services/GatewayReference.php:174` | gateway reference not recorded: the store id or reference is unusable |
-| `app/Services/GatewayReference.php:198` | gateway capture replayed: the reference is already recorded |
-| `app/Services/GatewayReference.php:213` | gateway capture replayed (23000): the reference is already recorded |
-| `app/Services/ImageVariants.php:457` | an image variant could not be generated |
-| `app/Services/ImageVariants.php:492` | an image variant directory does not resolve to the folder beside its original and was not used |
-| `app/Services/Marketing/EnforceMarketingConsentOnMail.php:155` | Marketing email held by consent enforcement |
-| `app/Services/Marketing/EnforceMarketingConsentOnMail.php:157` | Marketing email would be held by consent enforcement (report mode; it was sent) |
-| `app/Services/Marketing/EnforceMarketingConsentOnMail.php:205` | Email sender is not classified for marketing consent |
-| `app/Services/Marketing/EnforceMarketingConsentOnMail.php:95` | Marketing consent listener failed |
-| `app/Services/Marketing/MarketingSendGate.php:102` | Marketing consent store could not be read |
-| `app/Services/Marketing/MarketingSendGate.php:122` | Marketing message held by consent enforcement |
-| `app/Services/Marketing/MarketingSendGate.php:134` | Marketing message would be held by consent enforcement (report mode; it was sent) |
-| `app/Services/ModulePaymentLedger.php:164` | Module payment initiation not recorded. |
-| `app/Services/ModulePaymentLedger.php:187` | Module payment initiation could not be marked abandoned. |
-| `app/Services/ModulePaymentLedger.php:237` | Module payment initiation could not be completed. |
-| `app/Services/ModulePaymentLedger.php:276` | Module payment initiation could not be reopened after a refused request. |
-| `app/Services/ModulePaymentLedger.php:371` | Module payment refusal not stored: the hourly bound for this module is reached. |
-| `app/Services/ModulePaymentLedger.php:392` | Module payment refusal not recorded. |
-| `app/Services/OrderEntitlementReversal.php:191` | Entitlement reversal found no financial record for the order. |
-| `app/Services/OrderFinancialService.php:369` | OrderFinancialService: an order line names a product that is not |
-| `app/Services/OrderFinancialService.php:587` | Refused to credit a financial record whose entitlement was reversed. |
-| `app/Services/OrderFinancialService.php:673` | Crediting a financial record whose order row could not be read; the historical total was used. |
-| `app/Services/OrderFinancialService.php:684` | Refused to credit a settled order; its goods were cancelled or returned. |
-| `app/Services/OrderFulfilment.php:140` | An order fulfilment stage could not be read; it reads as not started |
-| `app/Services/OrderFulfilment.php:179` | An order fulfilment stage was refused: it is not one this platform records |
-| `app/Services/OrderTaxResolver.php:101` | Checkout: client-supplied tax_price discarded (server value used) |
-| `app/Services/OrderTaxResolver.php:88` | Checkout: non-numeric client tax_price discarded |
-| `app/Services/OrderTotalReconciler.php:173` | Order total reconciliation mismatch (warn-only) |
-| `app/Services/PaymentFailure.php:22` | Payment could not be started |
-| `app/Services/PaymentService.php:1912` | Benefit charge returned no redirect url |
-| `app/Services/PaymentService.php:2572` | Pending partial payment refused: the balance named does not belong to this customer. |
-| `app/Services/PaymentService.php:2675` | cod/bank_transfer order writer refused: basket names a product from another store |
-| `app/Services/PaymentService.php:2694` | cod/bank_transfer order writer refused: basket holds an unusable quantity |
-| `app/Services/PaymentService.php:2787` | Checkout: client-supplied shipping_final_price discarded (server value used) |
-| `app/Services/PaymentService.php:4053` | PayHere storefront checkout refused: the integration is retired (owner decision). |
-| `app/Services/PaymentService.php:4152` | PayHere checkout could not be started; the payer was returned to the checkout. |
-| `app/Services/PaymentService.php:4684` | SenangPay checkout could not be started; the payer was returned to the checkout. |
-| `app/Services/PaymentVerificationService.php:340` | Order recorded as PENDING: no gateway verification for this payment |
-| `app/Services/PaymentVerificationService.php:365` | Order recorded as PENDING: the verification belongs to a different checkout |
-| `app/Services/PaymentVerificationService.php:378` | Order recorded as PENDING: the verification record is for another payment type |
-| `app/Services/PaymentVerificationService.php:802` | COD_SETTLEMENT=order is NO LONGER HONOURED and is ignored |
-| `app/Services/PaymentVerificationService.php:810` | Unrecognised COD settlement policy; settle-on-delivery is in force regardless |
-| `app/Services/PaytmTransactionVerifier.php:198` | Paytm transaction status could not be verified. |
-| `app/Services/PaytmTransactionVerifier.php:217` | Paytm transaction status carried a checksum that did not verify. |
-| `app/Services/PaytmTransactionVerifier.php:242` | Paytm transaction status answered for a different order than the one asked about. |
-| `app/Services/PaytmTransactionVerifier.php:248` | Paytm transaction status answered for a different merchant than the one asked about. |
-| `app/Services/PaytmTransactionVerifier.php:311` | Paytm reported a successful transaction that also mentions a refund; not verifying it. |
-| `app/Services/PlanPurchaseIntent.php:243` | Plan purchase intent not recorded: provider or currency missing. |
-| `app/Services/PlanPurchaseIntent.php:252` | Plan purchase intent not recorded: no usable purchaser or plan. |
-| `app/Services/PlanPurchaseIntent.php:263` | Plan purchase intent not recorded: the expected amount is not numeric. |
-| `app/Services/PlanPurchaseIntent.php:309` | Plan purchase intent not recorded. |
-| `app/Services/PlanPurchaseIntent.php:783` | Plan purchase intent refusal not recorded. |
-| `app/Services/PlanPurchaseIntent.php:822` | Plan purchase intent recoverable refusal not recorded. |
-| `app/Services/PlanPurchaseIntent.php:843` | Plan purchase intent order not attached. |
-| `app/Services/PlatformContentWriteGuard.php:83` | Refused a non-operator write to the official website content |
-| `app/Services/PlatformUploadPolicy.php:314` | a platform upload was refused |
-| `app/Services/ProductStockService.php:111` | Stock decrement rejected: insufficient stock |
-| `app/Services/ProductStockService.php:228` | Variant stock decrement rejected: insufficient stock |
-| `app/Services/ProductStockService.php:524` | Warehouse sourcing was not recorded for a stock decrement |
-| `app/Services/ProductStockService.php:568` | Could not flush the model cache after a stock change |
-| `app/Services/RefundIntegrityService.php:292` | Refund recorded as approved but NOT settled: no gateway refund was made |
-| `app/Services/RefundIntegrityService.php:392` | Refunds awaiting settlement could not be listed. |
-| `app/Services/RefundIntegrityService.php:641` | Refund entitlement fell back to the order total: the order carries no readable lines |
-| `app/Services/RefundIntegrityService.php:659` | Refund entitlement fell back to the order total: a line is not an array |
-| `app/Services/RefundIntegrityService.php:691` | Refund entitlement fell back to the order total: no line records what it lost |
-| `app/Services/RefundIntegrityService.php:874` | Refund entitlement is nil: the order records no payment to refund |
-| `app/Services/RefundIntegrityService.php:936` | Refund entitlement was bounded by the amount recorded as paid |
-| `app/Services/RefundIntegrityService.php:1090` | Refund entitlement bounded by the order total: the order has no financial record |
-| `app/Services/RefundIntegrityService.php:1220` | Refund entitlement bounded by the order total: the financial record states a payment but no amount |
-| `app/Services/RefundIntegrityService.php:1386` | Refund entitlement withheld the tax: the recorded tax is not a number |
-| `app/Services/RefundIntegrityService.php:1405` | Refund entitlement withheld the tax: the order records no total to bound it by |
-| `app/Services/RefundIntegrityService.php:918` | Refund entitlement is nil: no recorded amount bounds this refund |
-| `app/Services/RefundIntegrityService.php:1275` | Refund entitlement bounded by the order total: the order records a payment the ledger does not |
-| `app/Services/RefundIntegrityService.php:1662` | Refund tax withheld: the order charge does not decompose into its own components |
-| `app/Services/RefundPolicy.php:200` | A store refund policy could not be read; the action was refused |
-| `app/Services/Reports/ScheduledReportRunner.php:197` | scheduled analytics report: stored recipient differs from the owner address; using the owner |
-| `app/Services/Reports/ScheduledReportRunner.php:247` | scheduled analytics report failed |
-| `app/Services/ReturnInspection.php:155` | A return inspection was refused: the condition verdict is not one this platform knows |
-| `app/Services/ReturnInspection.php:281` | The condition of a returned line could not be read; the restock was not blocked |
-| `app/Services/ReturnInspection.php:321` | The return inspections for an order could not be listed |
-| `app/Services/ShopifyAdminApi.php:137` | a Shopify Admin API address was refused before the request was made |
-| `app/Services/ShopifyAdminApi.php:173` | a Shopify Admin API call answered with a redirect, which was not followed |
-| `app/Services/SocialIdentity/JwksProvider.php:74` | social-identity: provider key fetch failed |
-| `app/Services/SocialIdentity/SocialIdentityVerifier.php:239` | social-identity: facebook debug_token call failed |
-| `app/Services/StockMovement.php:102` | stock movement not recorded: no store |
-| `app/Services/StockMovement.php:127` | stock movement not recorded |
-| `app/Services/StockMovement.php:214` | stock movement not readable |
-| `app/Services/StockMovement.php:257` | stock movement not attributed |
-| `app/Services/StoreNotificationService.php:311` | No active Firebase devices found for store. |
-| `app/Services/StoreNotificationService.php:493` | Metric threshold alert could not be recorded |
-| `app/Services/StoredUpload.php:101` | a stored upload path points outside the uploads directory and was not touched |
-| `app/Services/StoredUpload.php:115` | a stored upload path resolved outside the folder its caller confined it to and was not touched |
-| `app/Services/StoredUpload.php:128` | a stored upload path names a platform default and was not touched |
-| `app/Services/StoredUpload.php:146` | a stored upload path names another tenant |
-| `app/Services/WarehouseInventory.php:749` | Warehouse sourcing could not be recorded |
-| `app/Services/WebuzoDomainService.php:170` | New Webuzo domain added but old domain could not be deleted |
-| `app/Support/Commerce/CartLineProduct.php:64` | shipping quote refused a basket line naming another store |
-| `app/Support/Control/FeatureControl.php:595` | FeatureControl refused a target with an unknown type or an empty key. |
-| `app/Support/Control/FeatureControl.php:765` | FeatureControl could not resolve a subject; plan and pilot targeting will not match. |
-| `app/Support/Control/FeatureControl.php:790` | FeatureControl could not read a feature flag; treating it as not controlled. |
-| `app/Support/Control/FeatureControl.php:818` | FeatureControl could not read the targets of a feature flag. |
-| `app/Support/Control/MaintenanceAnnouncements.php:79` | MaintenanceAnnouncements could not read the live announcements. |
-| `app/Support/Control/PlatformChangeLog.php:120` | PlatformChangeLog recorded an unknown subject type. |
-| `app/Support/Control/PlatformChangeLog.php:128` | PlatformChangeLog recorded an unknown action. |
-| `app/Support/Control/PlatformChangeLog.php:148` | PlatformChangeLog could not record a platform control change. |
-| `app/Support/Help/MerchantAnnouncements.php:185` | MerchantAnnouncements could not read the announcement feed. |
-| `app/Support/Modules/ModuleAvailability.php:99` | ModuleAvailability could not read the enable flag; treating the module as available. |
-| `app/Support/Modules/ModuleSeedGuard.php:117` | Refused to seed a package whose name is not a plain module name |
-| `app/Support/Modules/ModuleSeedGuard.php:127` | Refused to seed a package whose seeders require a role that does not exist |
-| `app/Support/Modules/ModuleTrust.php:176` | module trust: an uploaded package was not loaded because no approved review decision exists for it |
-| `app/Support/Security/ObjectFreeEncrypter.php:59` | a decrypted payload was not plain data and was refused |
-| `app/Support/StoreBoundFilesystem.php:170` | a delete outside the current store was refused |
-| `app/Support/Tenancy/OperatorStoreSelection.php:94` | Report refused: operator has selected no merchant store |
+| `app/Helper/helper.php` | paid download url not issued |
+| `app/Helper/helper.php` | an image upload was refused |
+| `app/Http/Controllers/AccountProfileController.php` | A refund request carried attachments to a store that accepts none; nothing was stored |
+| `app/Http/Controllers/Api/ApiController.php` (1 of 3) | order: refused, basket holds a non-positive quantity |
+| `app/Http/Controllers/Api/ApiController.php` (1 of 2) | coupon: refused an implausible discounted total |
+| `app/Http/Controllers/Api/ApiController.php` | ordersave refused: basket names a product this store does not sell |
+| `app/Http/Controllers/Api/ApiController.php` (1 of 2) | Storefront order intake refused as a duplicate submission |
+| `app/Http/Controllers/Api/ApiController.php` (1 of 2) | Storefront intake claim could not record the order id; a retry inside the window will be refused rather than answered. |
+| `app/Http/Controllers/Api/ApiController.php` (1 of 2) | Storefront intake claim could not be released; it will expire on its own. |
+| `app/Http/Controllers/Api/ApiController.php` | Coupon refused: the basket could not be priced |
+| `app/Http/Controllers/Api/ApiController.php` (2 of 3) | order: refused, basket holds a non-positive quantity |
+| `app/Http/Controllers/Api/ApiController.php` | place_order refused: basket names a product this store does not sell |
+| `app/Http/Controllers/Api/ApiController.php` (2 of 2) | Storefront order intake refused as a duplicate submission |
+| `app/Http/Controllers/Api/ApiController.php` (2 of 2) | Storefront intake claim could not record the order id; a retry inside the window will be refused rather than answered. |
+| `app/Http/Controllers/Api/ApiController.php` (2 of 2) | Storefront intake claim could not be released; it will expire on its own. |
+| `app/Http/Controllers/Api/ApiController.php` | shipping quote refused a cart line naming another store |
+| `app/Http/Controllers/Api/ApiController.php` (3 of 3) | order: refused, basket holds a non-positive quantity |
+| `app/Http/Controllers/Api/ApiController.php` (2 of 2) | coupon: refused an implausible discounted total |
+| `app/Http/Controllers/Api/ApiController.php` | payment_sheet refused: basket names a product this store does not sell |
+| `app/Http/Controllers/Api/ApiController.php` | payment_sheet: refused, basket holds a non-positive quantity |
+| `app/Http/Controllers/Api/AuthController.php` | register: social identity verification refused |
+| `app/Http/Controllers/Api/DashboardController.php` | Payment status changed on a settled order |
+| `app/Http/Controllers/Api/DashboardController.php` | api category delete refused: products would be cascade-deleted with it |
+| `app/Http/Controllers/Api/DashboardController.php` | api variant delete refused: the variant is still referenced |
+| `app/Http/Controllers/Api/DeliverySyriaOrderController.php` | Delivery Syria invalid credentials |
+| `app/Http/Controllers/Api/DeliverySyriaOrderController.php` | Delivery Syria order status transition refused |
+| `app/Http/Controllers/Auth/RegisteredUserController.php` | Registration refused: no Role named |
+| `app/Http/Controllers/AuthorizeNetPaymnetController.php` | Pending partial payment refused: the balance named does not belong to this customer. |
+| `app/Http/Controllers/AuthorizeNetPaymnetController.php` | AuthorizeNet capture refused: no server-computed payable in the stored state. |
+| `app/Http/Controllers/CartController.php` | abandoned-cart e-mail nudge failed |
+| `app/Http/Controllers/CartController.php` | abandoned-cart WhatsApp nudge failed |
+| `app/Http/Controllers/CartController.php` | product_cart: refused a non-positive or non-integer quantity |
+| `app/Http/Controllers/CartController.php` | product_cart: refused a product belonging to another store |
+| `app/Http/Controllers/CashfreeController.php` | Cashfree plan purchase refused: the purchase intent could not be recorded. |
+| `app/Http/Controllers/CashfreeController.php` | Cashfree plan activation refused: the payment does not match a recorded purchase intent. |
+| `app/Http/Controllers/CashfreeController.php` | Cashfree plan activation refused: the intent names a plan that no longer exists. |
+| `app/Http/Controllers/CategoryController.php` | category update refused: the category belongs to another store |
+| `app/Http/Controllers/CategoryController.php` | category delete refused: the category belongs to another store |
+| `app/Http/Controllers/CategoryController.php` | category delete refused: products would be cascade-deleted with it |
+| `app/Http/Controllers/CinetPayController.php` | Pending partial payment refused: the balance named does not belong to this customer. |
+| `app/Http/Controllers/Concerns/AppliesCartStockChanges.php` | stock evidence not attributed: the order carries no usable id or store |
+| `app/Http/Controllers/Concerns/AppliesCartStockChanges.php` | stock evidence incomplete: fewer movements recorded than stock decrements applied |
+| `app/Http/Controllers/Concerns/AppliesCartStockChanges.php` | stock evidence not attributed: stock moved for this request and no row now owns the order |
+| `app/Http/Controllers/Concerns/AppliesCartStockChanges.php` | stock evidence not attributed: the attempt threw |
+| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` | Gateway return refused: basket names a product from another store. |
+| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` | Gateway return refused: the gateway request could not be built. |
+| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` | Gateway return refused: basket holds a non-positive quantity. |
+| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` | Gateway return refused: the stored checkout belongs to another rail. |
+| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` | Gateway return refused: no server-stored checkout state. |
+| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` | Gateway return carries no claimable identity; falling back to the session control alone. |
+| `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` | Gateway return refused: already claimed. |
+| `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | Plan purchase refused before any write: the provider has no usable credentials. |
+| `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | Plan activation refused: this provider reference has already activated a plan. |
+| `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | Plan activation refused: provider is disabled pending verification. |
+| `app/Http/Controllers/Concerns/RefusesDeferredGateway.php` | Paid plan checkout refused before any charge: this gateway is deferred from Phase 02. |
+| `app/Http/Controllers/Concerns/RefusesDeferredGateway.php` | Paid plan activation refused: this gateway is deferred from Phase 02 and its payment evidence cannot be verified. |
+| `app/Http/Controllers/Concerns/ResolvesPendingPartialPayment.php` | Pending partial payment lookup failed; the payment is refused. |
+| `app/Http/Controllers/Concerns/RestoresCancelledOrderStock.php` | Order cancellation skipped a line whose product is not in the order |
+| `app/Http/Controllers/Concerns/RestoresCancelledOrderStock.php` | Order cancellation skipped a line the stock record says never took stock out |
+| `app/Http/Controllers/Concerns/RestoresCancelledOrderStock.php` | Order cancellation skipped a line whose variant does not belong to its product |
+| `app/Http/Controllers/Concerns/RestoresCancelledOrderStock.php` | Order cancellation skipped a line with an unusable product id or quantity |
+| `app/Http/Controllers/Customer/Auth/CustomerLoginController.php` | Newsletter subscription failed during customer registration |
+| `app/Http/Controllers/Customer/Auth/CustomerLoginController.php` | Customer OTP send did not succeed. |
+| `app/Http/Controllers/Customer/Auth/CustomerLoginController.php` | Customer OTP send threw. |
+| `app/Http/Controllers/Customer/Auth/CustomerLoginController.php` | customer login: refused a social row still holding its module-assigned password |
+| `app/Http/Controllers/CyberSourceController.php` | CyberSource plan purchase refused: the posted plan id matches no plan. |
+| `app/Http/Controllers/DeliverySyriaStatusController.php` | Zid store not found for order status sync. |
+| `app/Http/Controllers/DeliverySyriaStatusController.php` | Delivery Syria status webhook: invalid credentials. |
+| `app/Http/Controllers/ESewaPaymentController.php` | Plan payment return rejected: claimed amount does not match the plan price. |
+| `app/Http/Controllers/EasebuzzController.php` | Pending partial payment refused: the balance named does not belong to this customer. |
+| `app/Http/Controllers/KhaltiPaymnetController.php` | Khalti plan purchase NOT activated: the capture was not confirmed for the server price |
+| `app/Http/Controllers/KhaltiPaymnetController.php` | Khalti verification refused: no server-computed payable in the stored state. |
+| `app/Http/Controllers/KhaltiPaymnetController.php` | Khalti order refused before any stock moved: the gateway rejected the capture |
+| `app/Http/Controllers/MolliePaymentController.php` | Mollie plan purchase refused: the purchase intent could not be recorded. |
+| `app/Http/Controllers/MolliePaymentController.php` | Mollie plan activation refused: the payment does not match a recorded purchase intent. |
+| `app/Http/Controllers/MolliePaymentController.php` | Mollie plan activation refused: the intent names a plan that no longer exists. |
+| `app/Http/Controllers/NMIPayController.php` | Pending partial payment refused: the balance named does not belong to this customer. |
+| `app/Http/Controllers/OrderController.php` | order receipt could not be rendered |
+| `app/Http/Controllers/OrderController.php` | order packing list could not be rendered |
+| `app/Http/Controllers/OrderController.php` | Return approval withheld a line from sale: its recorded condition is not resellable |
+| `app/Http/Controllers/OrderController.php` | Return approval restored no stock: order carries no readable product_json |
+| `app/Http/Controllers/OrderController.php` | Return approval skipped a line whose stock was already credited |
+| `app/Http/Controllers/OrderController.php` | Return approval skipped a line with an unusable product id or quantity |
+| `app/Http/Controllers/OrderController.php` | Return approval skipped a line whose product is not in the order |
+| `app/Http/Controllers/OrderController.php` | Return approval skipped a line whose variant does not belong to its product |
+| `app/Http/Controllers/OrderController.php` | Order replacement refused. |
+| `app/Http/Controllers/OrderController.php` | Payment status changed on a settled order |
+| `app/Http/Controllers/OrderController.php` | Customer cancellation endpoint refused a status it does not serve |
+| `app/Http/Controllers/OrderController.php` | Order assignment refused: the delivery boy is not in a store this caller owns |
+| `app/Http/Controllers/OrderController.php` | Manual order total did not match its components; the computed total was stored |
+| `app/Http/Controllers/OrderController.php` | Status Change webhook skipped: no store could be resolved for the order |
+| `app/Http/Controllers/OrderRefundController.php` | Refund transition refused: illegal transition |
+| `app/Http/Controllers/OrderRefundController.php` | Refund transition refused: unrecognised current state |
+| `app/Http/Controllers/OrderRefundController.php` | Refund settled but the order totals were left unchanged: product_json is unparseable |
+| `app/Http/Controllers/OrderRefundController.php` | Refund restock withheld a line from sale: its recorded condition is not resellable |
+| `app/Http/Controllers/OrderRefundController.php` | Refund cancellation refused: the record does not match the order |
+| `app/Http/Controllers/OrderRefundController.php` | Refund restock skipped a line with an unusable quantity |
+| `app/Http/Controllers/OrderRefundController.php` | Refund restock clamped to the units the order lines lost |
+| `app/Http/Controllers/OtpIntegrationController.php` (1 of 2) | OTP test refused: the provider address is not a permitted outbound host. |
+| `app/Http/Controllers/OtpIntegrationController.php` (2 of 2) | OTP test refused: the provider address is not a permitted outbound host. |
+| `app/Http/Controllers/OtpIntegrationController.php` | OTP test failed with an exception. |
+| `app/Http/Controllers/OzowController.php` | Ozow plan return refused: no TransactionId to key on. |
+| `app/Http/Controllers/PaidDownloadController.php` | paid download refused: resolved path escapes the uploads root |
+| `app/Http/Controllers/PaidDownloadController.php` | paid download refused |
+| `app/Http/Controllers/PaiementProPaymentController.php` | PaiementPro return recorded PENDING: this gateway is not provider-verified |
+| `app/Http/Controllers/PaiementProPaymentController.php` | Pending partial payment refused: the balance named does not belong to this customer. |
+| `app/Http/Controllers/PayHerePaymnetController.php` | PayHere plan checkout refused: the integration is retired (owner decision). |
+| `app/Http/Controllers/PayHerePaymnetController.php` | PayHere plan checkout refused: the PayHere SDK is not installed. |
+| `app/Http/Controllers/PayUPaymentController.php` | Pending partial payment refused: the balance named does not belong to this customer. |
+| `app/Http/Controllers/PaymentCallbackController.php` | Paytm plan callback refused: no usable order reference. |
+| `app/Http/Controllers/PaymentCallbackController.php` | Paytm plan callback refused: the provider did not confirm the payment. |
+| `app/Http/Controllers/PaymentCallbackController.php` (1 of 4) | Paytm plan callback refused at the intent. |
+| `app/Http/Controllers/PaymentCallbackController.php` (2 of 4) | Paytm plan callback refused at the intent. |
+| `app/Http/Controllers/PaymentCallbackController.php` (3 of 4) | Paytm plan callback refused at the intent. |
+| `app/Http/Controllers/PaymentCallbackController.php` (4 of 4) | Paytm plan callback refused at the intent. |
+| `app/Http/Controllers/PaymentController.php` | Paymera trigger replay refused the order number: the session presenting the reference did not place the order |
+| `app/Http/Controllers/PaymentController.php` | Paymera trigger refused: the caller does not own the store the pending payment belongs to |
+| `app/Http/Controllers/PaymentController.php` | Paymera trigger refused: this payment is already being written. |
+| `app/Http/Controllers/PaymentController.php` | Paymera trigger could not identify the order it created; the pending record names none |
+| `app/Http/Controllers/PaymentController.php` | checkout: refused, basket names a product from another store |
+| `app/Http/Controllers/PaymentController.php` | checkout: refused, basket holds a non-positive quantity |
+| `app/Http/Controllers/PaymentController.php` | Web checkout intake refused as a duplicate submission |
+| `app/Http/Controllers/PaymentController.php` | Checkout refused: the request named a customer the intake did not resolve |
+| `app/Http/Controllers/PaymentController.php` | Checkout refused: this payment method cannot settle an outstanding balance. |
+| `app/Http/Controllers/PaymentController.php` | Checkout refused: no recorded balance matches this pending payment. |
+| `app/Http/Controllers/PaymentController.php` | Checkout refused: the posted pending-payment amount disagrees with the record. |
+| `app/Http/Controllers/PaymentController.php` | Benefit return refused: the capture was not established |
+| `app/Http/Controllers/PaymentController.php` | Storefront gateway return refused: the store does not offer the relay payment channel its stored checkout names |
+| `app/Http/Controllers/PaymentController.php` | Pending partial payment refused: the balance named does not belong to this customer. |
+| `app/Http/Controllers/PaymentController.php` (1 of 2) | WhatsApp URL built for a cart line that is short on stock |
+| `app/Http/Controllers/PaymentController.php` (2 of 2) | WhatsApp URL built for a cart line that is short on stock |
+| `app/Http/Controllers/PaymentController.php` | Telegram order message not sent: the store has no bot token or chat id |
+| `app/Http/Controllers/PaymentController.php` | Telegram refused an order message |
+| `app/Http/Controllers/PaymentController.php` | Telegram order message could not be sent |
+| `app/Http/Controllers/PaymentController.php` | Whatsapp order writer: posted slug does not match the route slug; the route wins. |
+| `app/Http/Controllers/PaymentController.php` | Order intake refused: this basket is already being written. |
+| `app/Http/Controllers/PaymentController.php` | Paymera replay refused: the session presenting the reference did not place the order |
+| `app/Http/Controllers/PaymentController.php` | Paymera callback refused: this payment is already being written. |
+| `app/Http/Controllers/PaymentController.php` | Paymera callback could not identify the order it created; the pending record names none |
+| `app/Http/Controllers/PaymentController.php` | Paymera pending record vanished before the order was created |
+| `app/Http/Controllers/PaymentController.php` | Paymera callback signature NOT verified and not enforced |
+| `app/Http/Controllers/PaystackPaymentController.php` | Paystack plan activation refused: the transaction is not a matching success. |
+| `app/Http/Controllers/PaystackPaymentController.php` | Paystack plan activation refused: this reference is already recorded against a different buyer or plan. |
+| `app/Http/Controllers/PaystackPaymentController.php` | Paystack plan activation refused: the captured payment does not match the plan being activated. |
+| `app/Http/Controllers/PaytmPaymentController.php` | Paytm plan purchase refused: the purchase intent could not be recorded. |
+| `app/Http/Controllers/PaytmPaymentController.php` | Paytm plan return refused: no merchant key is configured, so the checksum proves nothing. |
+| `app/Http/Controllers/PaytmPaymentController.php` | Paytm plan activation refused: the provider did not confirm the payment. |
+| `app/Http/Controllers/PaytmPaymentController.php` | Paytm plan activation refused: the payment does not match the recorded purchase intent. |
+| `app/Http/Controllers/PaytmPaymentController.php` | Paytm plan activation refused: the intent names a plan that no longer exists. |
+| `app/Http/Controllers/PaytmPaymentController.php` | Paytm plan return refused: the route names a plan that no longer exists. |
+| `app/Http/Controllers/PosController.php` | POS sale refused as a duplicate submission |
+| `app/Http/Controllers/PosController.php` | POS sale skipped a line whose product is not this store |
+| `app/Http/Controllers/ProductController.php` | variant panel refused: the product is missing or belongs to another store |
+| `app/Http/Controllers/ProductController.php` | product image delete refused: the image belongs to another store |
+| `app/Http/Controllers/ProductController.php` | product image row deleted but the file was not unlinked: StoredUpload refused |
+| `app/Http/Controllers/ProductController.php` | variant image upload refused: the variant is missing or belongs to another store |
+| `app/Http/Controllers/ProductController.php` | variant image row replaced but the old file was not unlinked: StoredUpload |
+| `app/Http/Controllers/ProductController.php` | variant image delete refused: the variant is missing or belongs to another store |
+| `app/Http/Controllers/ProductController.php` | variant image row deleted but the file was not unlinked: StoredUpload refused |
+| `app/Http/Controllers/ProductController.php` | attribute combination edit refused: the product belongs to another store |
+| `app/Http/Controllers/ProductController.php` | product variant delete refused: the variant belongs to another store |
+| `app/Http/Controllers/ProductController.php` | product variant delete refused: the variant is still referenced |
+| `app/Http/Controllers/SavedViewController.php` | Saved view apply refused: not the owner or no such view |
+| `app/Http/Controllers/SavedViewController.php` | Saved view delete refused: not the owner or no such view |
+| `app/Http/Controllers/SenangPayController.php` | SenangPay plan return refused: the return hash could not be verified. |
+| `app/Http/Controllers/SenangPayController.php` | SenangPay plan return refused: return hash mismatch. |
+| `app/Http/Controllers/SenangPayController.php` | SenangPay plan checkout could not be started; the merchant was returned to the plan list. |
+| `app/Http/Controllers/ShippingController.php` | shipping class write refused: the platform operator has read rights only |
+| `app/Http/Controllers/ShippingMethodController.php` | shipping method write refused: the platform operator has read rights only |
+| `app/Http/Controllers/SofortController.php` | Sofort return rejected: plaintext plan parameter disagrees with the signed token. |
+| `app/Http/Controllers/SofortController.php` | Plan payment return rejected: claimed amount does not match the plan price. |
+| `app/Http/Controllers/StoreFinanceController.php` (1 of 3) | Manual wallet change refused as a duplicate submission |
+| `app/Http/Controllers/StoreFinanceController.php` (2 of 3) | Manual wallet change refused as a duplicate submission |
+| `app/Http/Controllers/StoreFinanceController.php` | Financial action refused: operator has selected no merchant store |
+| `app/Http/Controllers/StoreFinanceController.php` (3 of 3) | Manual wallet change refused as a duplicate submission |
+| `app/Http/Controllers/TaxMethodController.php` | tax method write refused: the platform operator has read rights only |
+| `app/Http/Controllers/ThemeCustomizeController.php` | Theme editor read refused. |
+| `app/Http/Controllers/ThemeCustomizeController.php` | theme settings write refused |
+| `app/Http/Controllers/ThemeVersionController.php` | Theme publication refused. |
+| `app/Http/Controllers/WishlistController.php` | abandoned-wishlist e-mail nudge failed |
+| `app/Http/Controllers/WishlistController.php` | abandoned-wishlist WhatsApp nudge failed |
+| `app/Http/Controllers/WoocomProductController.php` | woocommerce product edit refused: the mapped product is not in this store |
+| `app/Http/Controllers/ZidOAuthController.php` | DS exchange failed |
+| `app/Http/Middleware/ActiveTheme.php` | Storefront visit log failed |
+| `app/Http/Middleware/AuctionBidIdentityGuard.php` | P1-SEC-61 auction bid refused: products.slug collision across stores. |
+| `app/Http/Middleware/AuctionBidIdentityGuard.php` | P1-SEC-61 auction bid refused: bid target does not belong to this storefront. |
+| `app/Http/Middleware/BulkDeleteTenantGuard.php` | bulk category delete refused: products would be cascade-deleted with the categories |
+| `app/Http/Middleware/BundleProductMemberOwnershipGuard.php` | bundle product member write refused |
+| `app/Http/Middleware/DisabledModuleRouteGuard.php` | Disabled-module payment return refused: no initiation record is installed and the session holds none of the vendored payment state. |
+| `app/Http/Middleware/DisabledModuleRouteGuard.php` | Disabled-module payment return passed through on the vendored session state: the initiation record is not installed. |
+| `app/Http/Middleware/DisabledModuleRouteGuard.php` | Disabled-module payment return was allowed and then refused downstream; the initiation was put back. |
+| `app/Http/Middleware/DisabledModuleRouteGuard.php` | Disabled-module payment return refused. |
+| `app/Http/Middleware/FlashedMessageSafety.php` | an exception object was flashed to a session and was replaced before it could be rendered |
+| `app/Http/Middleware/LotteryDrawOwnershipGuard.php` | lottery draw refused |
+| `app/Http/Middleware/ModuleOrderMutationGuard.php` | module order mutation refused |
+| `app/Http/Middleware/ModuleResourceOwnershipGuard.php` | module resource mutation refused |
+| `app/Http/Middleware/ThemeDraftAccess.php` | Theme draft access refused. |
+| `app/Http/Middleware/ThemeEditorAccess.php` | Theme editor access refused. |
+| `app/Models/Cart.php` | flat-rate shipping refused a cart line naming another store |
+| `app/Models/Order.php` | Order return withheld a line from sale: its recorded condition is not resellable |
+| `app/Models/Order.php` | Order return refused: the order carries no readable product_json |
+| `app/Models/Order.php` | Order return refused: the order lines are not in a shape this workflow can return |
+| `app/Models/Order.php` | order return refused: the order carries no store_id |
+| `app/Models/Utility.php` | New Order webhook skipped: no store could be resolved for the order |
+| `app/Models/Utility.php` | New Order webhook skipped: the resolved store does not exist |
+| `app/Services/CodCollectionService.php` | COD collection refused: the event is not verifiable |
+| `app/Services/CodCollectionService.php` | COD collection refused: the amount collected does not settle the order |
+| `app/Services/DeliveryBoyNotificationService.php` | No active Delivery Firebase devices found for delivery boy. |
+| `app/Services/GatewayReference.php` | gateway reference not recorded: the table is absent |
+| `app/Services/GatewayReference.php` | gateway reference not recorded: the store id or reference is unusable |
+| `app/Services/GatewayReference.php` | gateway capture replayed: the reference is already recorded |
+| `app/Services/GatewayReference.php` | gateway capture replayed (23000): the reference is already recorded |
+| `app/Services/ImageVariants.php` | an image variant could not be generated |
+| `app/Services/ImageVariants.php` | an image variant directory does not resolve to the folder beside its original and was not used |
+| `app/Services/Marketing/EnforceMarketingConsentOnMail.php` | Marketing email held by consent enforcement |
+| `app/Services/Marketing/EnforceMarketingConsentOnMail.php` | Marketing email would be held by consent enforcement (report mode; it was sent) |
+| `app/Services/Marketing/EnforceMarketingConsentOnMail.php` | Email sender is not classified for marketing consent |
+| `app/Services/Marketing/EnforceMarketingConsentOnMail.php` | Marketing consent listener failed |
+| `app/Services/Marketing/MarketingSendGate.php` | Marketing consent store could not be read |
+| `app/Services/Marketing/MarketingSendGate.php` | Marketing message held by consent enforcement |
+| `app/Services/Marketing/MarketingSendGate.php` | Marketing message would be held by consent enforcement (report mode; it was sent) |
+| `app/Services/ModulePaymentLedger.php` | Module payment initiation not recorded. |
+| `app/Services/ModulePaymentLedger.php` | Module payment initiation could not be marked abandoned. |
+| `app/Services/ModulePaymentLedger.php` | Module payment initiation could not be completed. |
+| `app/Services/ModulePaymentLedger.php` | Module payment initiation could not be reopened after a refused request. |
+| `app/Services/ModulePaymentLedger.php` | Module payment refusal not stored: the hourly bound for this module is reached. |
+| `app/Services/ModulePaymentLedger.php` | Module payment refusal not recorded. |
+| `app/Services/OrderEntitlementReversal.php` | Entitlement reversal found no financial record for the order. |
+| `app/Services/OrderFinancialService.php` | OrderFinancialService: an order line names a product that is not |
+| `app/Services/OrderFinancialService.php` | Refused to credit a financial record whose entitlement was reversed. |
+| `app/Services/OrderFinancialService.php` | Crediting a financial record whose order row could not be read; the historical total was used. |
+| `app/Services/OrderFinancialService.php` | Refused to credit a settled order; its goods were cancelled or returned. |
+| `app/Services/OrderFulfilment.php` | An order fulfilment stage could not be read; it reads as not started |
+| `app/Services/OrderFulfilment.php` | An order fulfilment stage was refused: it is not one this platform records |
+| `app/Services/OrderTaxResolver.php` | Checkout: client-supplied tax_price discarded (server value used) |
+| `app/Services/OrderTaxResolver.php` | Checkout: non-numeric client tax_price discarded |
+| `app/Services/OrderTotalReconciler.php` | Order total reconciliation mismatch (warn-only) |
+| `app/Services/PaymentFailure.php` | Payment could not be started |
+| `app/Services/PaymentService.php` | Benefit charge returned no redirect url |
+| `app/Services/PaymentService.php` | Pending partial payment refused: the balance named does not belong to this customer. |
+| `app/Services/PaymentService.php` | cod/bank_transfer order writer refused: basket names a product from another store |
+| `app/Services/PaymentService.php` | cod/bank_transfer order writer refused: basket holds an unusable quantity |
+| `app/Services/PaymentService.php` | Checkout: client-supplied shipping_final_price discarded (server value used) |
+| `app/Services/PaymentService.php` | PayHere storefront checkout refused: the integration is retired (owner decision). |
+| `app/Services/PaymentService.php` | PayHere checkout could not be started; the payer was returned to the checkout. |
+| `app/Services/PaymentService.php` | SenangPay checkout could not be started; the payer was returned to the checkout. |
+| `app/Services/PaymentVerificationService.php` | Order recorded as PENDING: no gateway verification for this payment |
+| `app/Services/PaymentVerificationService.php` | Order recorded as PENDING: the verification belongs to a different checkout |
+| `app/Services/PaymentVerificationService.php` | Order recorded as PENDING: the verification record is for another payment type |
+| `app/Services/PaymentVerificationService.php` | COD_SETTLEMENT=order is NO LONGER HONOURED and is ignored |
+| `app/Services/PaymentVerificationService.php` | Unrecognised COD settlement policy; settle-on-delivery is in force regardless |
+| `app/Services/PaytmTransactionVerifier.php` | Paytm transaction status could not be verified. |
+| `app/Services/PaytmTransactionVerifier.php` | Paytm transaction status carried a checksum that did not verify. |
+| `app/Services/PaytmTransactionVerifier.php` | Paytm transaction status answered for a different order than the one asked about. |
+| `app/Services/PaytmTransactionVerifier.php` | Paytm transaction status answered for a different merchant than the one asked about. |
+| `app/Services/PaytmTransactionVerifier.php` | Paytm reported a successful transaction that also mentions a refund; not verifying it. |
+| `app/Services/PlanPurchaseIntent.php` | Plan purchase intent not recorded: provider or currency missing. |
+| `app/Services/PlanPurchaseIntent.php` | Plan purchase intent not recorded: no usable purchaser or plan. |
+| `app/Services/PlanPurchaseIntent.php` | Plan purchase intent not recorded: the expected amount is not numeric. |
+| `app/Services/PlanPurchaseIntent.php` | Plan purchase intent not recorded. |
+| `app/Services/PlanPurchaseIntent.php` | Plan purchase intent refusal not recorded. |
+| `app/Services/PlanPurchaseIntent.php` | Plan purchase intent recoverable refusal not recorded. |
+| `app/Services/PlanPurchaseIntent.php` | Plan purchase intent order not attached. |
+| `app/Services/PlatformContentWriteGuard.php` | Refused a non-operator write to the official website content |
+| `app/Services/PlatformUploadPolicy.php` | a platform upload was refused |
+| `app/Services/ProductStockService.php` | Stock decrement rejected: insufficient stock |
+| `app/Services/ProductStockService.php` | Variant stock decrement rejected: insufficient stock |
+| `app/Services/ProductStockService.php` | Warehouse sourcing was not recorded for a stock decrement |
+| `app/Services/ProductStockService.php` | Could not flush the model cache after a stock change |
+| `app/Services/RefundIntegrityService.php` | Refund recorded as approved but NOT settled: no gateway refund was made |
+| `app/Services/RefundIntegrityService.php` | Refunds awaiting settlement could not be listed. |
+| `app/Services/RefundIntegrityService.php` | Refund entitlement fell back to the order total: the order carries no readable lines |
+| `app/Services/RefundIntegrityService.php` | Refund entitlement fell back to the order total: a line is not an array |
+| `app/Services/RefundIntegrityService.php` | Refund entitlement fell back to the order total: no line records what it lost |
+| `app/Services/RefundIntegrityService.php` | Refund entitlement is nil: the order records no payment to refund |
+| `app/Services/RefundIntegrityService.php` | Refund entitlement was bounded by the amount recorded as paid |
+| `app/Services/RefundIntegrityService.php` | Refund entitlement bounded by the order total: the order has no financial record |
+| `app/Services/RefundIntegrityService.php` | Refund entitlement bounded by the order total: the financial record states a payment but no amount |
+| `app/Services/RefundIntegrityService.php` | Refund entitlement withheld the tax: the recorded tax is not a number |
+| `app/Services/RefundIntegrityService.php` | Refund entitlement withheld the tax: the order records no total to bound it by |
+| `app/Services/RefundIntegrityService.php` | Refund entitlement is nil: no recorded amount bounds this refund |
+| `app/Services/RefundIntegrityService.php` | Refund entitlement bounded by the order total: the order records a payment the ledger does not |
+| `app/Services/RefundIntegrityService.php` | Refund tax withheld: the order charge does not decompose into its own components |
+| `app/Services/RefundPolicy.php` | A store refund policy could not be read; the action was refused |
+| `app/Services/Reports/ScheduledReportRunner.php` | scheduled analytics report: stored recipient differs from the owner address; using the owner |
+| `app/Services/Reports/ScheduledReportRunner.php` | scheduled analytics report failed |
+| `app/Services/ReturnInspection.php` | A return inspection was refused: the condition verdict is not one this platform knows |
+| `app/Services/ReturnInspection.php` | The condition of a returned line could not be read; the restock was not blocked |
+| `app/Services/ReturnInspection.php` | The return inspections for an order could not be listed |
+| `app/Services/ShopifyAdminApi.php` | a Shopify Admin API address was refused before the request was made |
+| `app/Services/ShopifyAdminApi.php` | a Shopify Admin API call answered with a redirect, which was not followed |
+| `app/Services/SocialIdentity/JwksProvider.php` | social-identity: provider key fetch failed |
+| `app/Services/SocialIdentity/SocialIdentityVerifier.php` | social-identity: facebook debug_token call failed |
+| `app/Services/StockMovement.php` | stock movement not recorded: no store |
+| `app/Services/StockMovement.php` | stock movement not recorded |
+| `app/Services/StockMovement.php` | stock movement not readable |
+| `app/Services/StockMovement.php` | stock movement not attributed |
+| `app/Services/StoreNotificationService.php` | No active Firebase devices found for store. |
+| `app/Services/StoreNotificationService.php` | Metric threshold alert could not be recorded |
+| `app/Services/StoredUpload.php` | a stored upload path points outside the uploads directory and was not touched |
+| `app/Services/StoredUpload.php` | a stored upload path resolved outside the folder its caller confined it to and was not touched |
+| `app/Services/StoredUpload.php` | a stored upload path names a platform default and was not touched |
+| `app/Services/StoredUpload.php` | a stored upload path names another tenant |
+| `app/Services/WarehouseInventory.php` | Warehouse sourcing could not be recorded |
+| `app/Services/WebuzoDomainService.php` | New Webuzo domain added but old domain could not be deleted |
+| `app/Support/Commerce/CartLineProduct.php` | shipping quote refused a basket line naming another store |
+| `app/Support/Control/FeatureControl.php` | FeatureControl refused a target with an unknown type or an empty key. |
+| `app/Support/Control/FeatureControl.php` | FeatureControl could not resolve a subject; plan and pilot targeting will not match. |
+| `app/Support/Control/FeatureControl.php` | FeatureControl could not read a feature flag; treating it as not controlled. |
+| `app/Support/Control/FeatureControl.php` | FeatureControl could not read the targets of a feature flag. |
+| `app/Support/Control/MaintenanceAnnouncements.php` | MaintenanceAnnouncements could not read the live announcements. |
+| `app/Support/Control/PlatformChangeLog.php` | PlatformChangeLog recorded an unknown subject type. |
+| `app/Support/Control/PlatformChangeLog.php` | PlatformChangeLog recorded an unknown action. |
+| `app/Support/Control/PlatformChangeLog.php` | PlatformChangeLog could not record a platform control change. |
+| `app/Support/Help/MerchantAnnouncements.php` | MerchantAnnouncements could not read the announcement feed. |
+| `app/Support/Modules/ModuleAvailability.php` | ModuleAvailability could not read the enable flag; treating the module as available. |
+| `app/Support/Modules/ModuleSeedGuard.php` | Refused to seed a package whose name is not a plain module name |
+| `app/Support/Modules/ModuleSeedGuard.php` | Refused to seed a package whose seeders require a role that does not exist |
+| `app/Support/Modules/ModuleTrust.php` | module trust: an uploaded package was not loaded because no approved review decision exists for it |
+| `app/Support/Security/ObjectFreeEncrypter.php` | a decrypted payload was not plain data and was refused |
+| `app/Support/StoreBoundFilesystem.php` | a delete outside the current store was refused |
+| `app/Support/Tenancy/OperatorStoreSelection.php` | Report refused: operator has selected no merchant store |
 <!-- counts: error=95 info=22 debug=1 -->
 
 ---
@@ -531,8 +549,9 @@ light. Formatting decided whether a log line had a stated destination.
 making the pattern dot-all reported **591** undeclared lines, because each call then matched from
 three overlapping windows and absorbed its neighbours' messages. The fix is an *opener-only*
 lookahead — the next line is consulted only when the current one ends in `Log::level(` with nothing
-after the parenthesis. Unambiguous, keeps the **call's** line number (what this table keys on), and
-cannot double-count.
+after the parenthesis. Unambiguous, keeps the **call's** position (which is what decides a row's
+`(n of m)` ordinal; the table stopped keying on the line itself on 2026-12-01), and cannot
+double-count.
 
 **Destination.** The default channel, as every other row here.
 
@@ -747,10 +766,14 @@ when an operator reports that a module would not enable, or alongside
 two rows first carried a PARAPHRASE in the description column (*"module seeding: a package name
 that is not a plain module name was refused…"*). The column is the **literal log message**, because
 `resync-observability-inventory.py` identifies a row by `(file, message)` — the parts that do not
-move — and corrects the line number from it. A paraphrase passes
-`SecurityLogInventoryTest`, which keys on `file:line`, and is **invisible to the tool**, which then
-reports the row as *"document has 1 row, source has 0 lines"* and cannot re-point it when the code
-moves. Found by running the resync script rather than by the ratchet.
+move.
+
+**And this entry is why the whole table was re-keyed on 2026-12-01.** As written, the paragraph was
+a complaint that one of two instruments could not see a paraphrase: *"a paraphrase passes
+`SecurityLogInventoryTest`, which keys on `file:line`, and is invisible to the tool, which then
+reports the row as 'document has 1 row, source has 0 lines'."* Found by running the resync script
+rather than by the ratchet — which is to say, found by the thing that used the right key. The
+ratchet now uses it too, so a paraphrase fails the test instead of only confusing the tool.
 
 
 ### The row added 2026-11-30 (`GAP-389` door 3, the relay channel gate), with its destination and reader
@@ -1147,9 +1170,9 @@ with the same caveat.
 ### The two rows added 2026-10-29 by the review of that change, `critical`
 
 **`PaymentController.php`, in `handlePaymeraCallback` and in `handlePaymeraTrigger` — the
-post-commit throw.** (No line numbers here on purpose: the table above carries them and is
-ratcheted; this slice rotted hand-written line references four times, so the prose names the
-methods instead.) These are `critical` where the three refusals above are `warning`, and the
+post-commit throw.** (No line numbers here on purpose: this slice rotted hand-written line
+references four times, so the prose names the methods instead — and since 2026-12-01 the table
+above names no lines either, for the same reason.) These are `critical` where the three refusals above are `warning`, and the
 difference is the whole point of the line: it fires when **a committed order cannot be ruled out**
 and the request then threw — so money may have moved, stock may have moved, and the buyer was handed
 a 500.
