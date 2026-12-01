@@ -46,12 +46,25 @@
         {{ Form::number('maximum_spend', null, ['class' => 'form-control']) }}
     </div>
     <div class="form-group col-md-6">
+        {{-- P02-D9 / P02-I2 -- THE HELP STATES THE SERVER'S RULE, AND THE SERVER AND THIS VIEW'S
+             OWN JAVASCRIPT DO NOT AGREE ON THE BOUNDARY. `CouponController::store()` refuses when
+             `$discountAmount >= $minimumSpend` for any non-percentage type; the script at the foot
+             of this file prevents submission only when `discountAmount > minimumSpend`. So a
+             discount EQUAL to the minimum spend passes the client check and is refused by the
+             server with `Discount amount is bigger than Minimum spend`. The sentence says "below",
+             which is the server's rule, because the server is what decides. The `min`/`max` of
+             1..100 the script toggles is the percentage case and was stated nowhere either. --}}
         {{ Form::label('discount_amount', __('Discount'), ['class' => 'form-label']) }}<span class="ss-label__required" aria-hidden="true">*</span>
-        {{ Form::number('discount_amount', null, ['class' => 'form-control discount_amount', 'required' => 'required', 'min' => '1', 'max' => '100', 'step' => '0.01']) }}
+        {{ Form::number('discount_amount', null, ['class' => 'form-control discount_amount', 'required' => 'required', 'min' => '1', 'max' => '100', 'step' => '0.01', 'aria-describedby' => 'discount_amount-help']) }}
+        <x-ss.field-help for="discount_amount">{{ __('For Percentage this is a share of the order between 1 and 100. For the other types it is an amount, and it must be below both the minimum and the maximum spend.') }}</x-ss.field-help>
     </div>
     <div class="form-group col-md-6">
+        {{-- P02-D9 / P02-I2 -- three numeric limits sit in this column (`coupon_limit`,
+             `coupon_limit_user`, `coupon_limit_x_item`) and on the EDIT screen this one is
+             labelled just `Limit`. The label cannot say which of the three counts what. --}}
         {{ Form::label('coupon_limit', __('Limit'), ['class' => 'form-label']) }}<span class="ss-label__required" aria-hidden="true">*</span>
-        {{ Form::number('coupon_limit', null, ['class' => 'form-control', 'min' => '1', 'required' => 'required']) }}
+        {{ Form::number('coupon_limit', null, ['class' => 'form-control', 'min' => '1', 'required' => 'required', 'aria-describedby' => 'coupon_limit-help']) }}
+        <x-ss.field-help for="coupon_limit">{{ __('How many times this coupon may be used in total, by everyone together. The next field limits one customer.') }}</x-ss.field-help>
     </div>
     <div class="form-group col-md-6">
         {{ Form::label('coupon_limit_user', __('Usage limit per user'), ['class' => 'form-label']) }}
@@ -62,8 +75,11 @@
         {{ Form::number('coupon_limit_x_item', null, ['class' => 'form-control', 'min' => '1']) }}
     </div>
     <div class="form-group col-md-6">
+        {{-- P02-D9 / P02-I2 -- a date field whose meaning (inclusive last day, not first
+             day refused) is not in its label. --}}
         {{ Form::label('coupon_expiry_date', __('Expiry Date'), ['class' => 'form-label']) }}<span class="ss-label__required" aria-hidden="true">*</span>
-        {{ Form::date('coupon_expiry_date', null, ['class' => 'form-control', 'required' => 'required', 'placeholder' => 'Select date']) }}
+        {{ Form::date('coupon_expiry_date', null, ['class' => 'form-control', 'required' => 'required', 'placeholder' => 'Select date', 'aria-describedby' => 'coupon_expiry_date-help']) }}
+        <x-ss.field-help for="coupon_expiry_date">{{ __('The last day the coupon works. Customers cannot use it after this date.') }}</x-ss.field-help>
     </div>
     <div class="form-group">
     {{-- GAP-060 / WS I4 + I5. THE FIELDSET PATTERN, not the single-field one, and the product
