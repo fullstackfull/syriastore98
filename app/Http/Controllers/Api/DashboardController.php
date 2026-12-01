@@ -6380,6 +6380,29 @@ public function DeleteReview($id)
 
             Mail::to($request->email)->send(new TestMail());
         } catch (\Exception $e) {
+            /*
+             * `P4-F117`. THE ONE CATCH IN THIS FILE THAT ANSWERED A BODY AND RECORDED NOTHING, found
+             * by the census that removed the exception messages FROM the bodies. The merchant is
+             * told "SMTP configuration" -- correctly, since the detail is a mail-server error they
+             * must not be shown -- and the operator learned nothing at all, so a store whose mail
+             * never sends was undiagnosable from either side. The point of that fix is to MOVE the
+             * detail from the body to the log, not to delete it, and this site had no log to move
+             * it to.
+             *
+             * **THE MESSAGE AND NOTHING ELSE, DELIBERATELY — this is the one line in that change
+             * with a CREDENTIAL question, so it is stated rather than left to be noticed.** The
+             * exception is a mail-transport failure and the surrounding block has just configured
+             * `mail.username` and `mail.password` from the store's settings. A Symfony Mailer
+             * message is the SERVER'S RESPONSE (`Expected response code 250 but got code "535"
+             * ...`), which is why logging it is useful and safe; the DSN, the config array and
+             * `$e->getTraceAsString()` are NOT logged and must not be added, because
+             * `CLAUDE.md` records `storage/logs/api-*.log` as already containing plaintext
+             * credentials and this handler is one of the five that touch a store's SMTP secrets
+             * (`P1-SEC-18 F5`). If a transport is ever found to echo the password in its message,
+             * this line is the one to narrow.
+             */
+            \Log::error('API Test Mail Error: ' . $e->getMessage());
+
             $smtp_error = __('E-Mail has been not sent due to SMTP configuration');
             return $this->error(['message' => $smtp_error]);
         }
@@ -8996,7 +9019,13 @@ public function CustomerList(Request $request)
             'status' => 0,
             'message' => 'fail',
             'data' => [
-                'message' => 'Debug Error: ' . $e->getMessage()
+                /* `P4-F117`. This read `'Debug Error: ' . $e->getMessage()` -- a developer
+                   leftover on `CustomerList`, which is a real merchant-facing endpoint and not a
+                   debug one. Stripping the exception left `'Debug Error.'`, which is worse prose
+                   than the siblings two handlers away ("Failed to retrieve customer orders.",
+                   "Failed to search customers."), so it now matches them. Status and response keys
+                   unchanged; the exception is in the log above. */
+                'message' => 'Failed to retrieve customers.'
             ]
         ], 500);
     }
@@ -9620,7 +9649,7 @@ if (!empty($validated['additional_note'])) {
 
         return response()->json([
             'status' => 'error',
-            'message' => 'Failed to create order: ' . $e->getMessage()
+            'message' => 'Failed to create order.'
         ], 500);
     } finally {
         /*
@@ -9921,7 +9950,7 @@ $socialMedia = $this->extractSocialMediaLinks($storeId, $store->theme_id);
         \Log::error('Get Store Owner Info Error: ' . $e->getMessage());
         return response()->json([
             'status' => 'error',
-            'message' => 'Failed to retrieve store information: ' . $e->getMessage(),
+            'message' => 'Failed to retrieve store information.',
             'data' => null
         ], 500);
     }
@@ -10284,7 +10313,7 @@ public function Top_orders(Request $request)
             'status' => 0,
             'message' => 'fail',
             'data' => [
-                'message' => 'Failed to retrieve top orders: ' . $e->getMessage()
+                'message' => 'Failed to retrieve top orders.'
             ]
         ], 500);
     }
@@ -10529,7 +10558,7 @@ public function indexAllPlan(Request $request)
     } catch (\Exception $e) {
         \Log::error('Plans API Error: ' . $e->getMessage() . ' | File: ' . $e->getFile() . ' | Line: ' . $e->getLine());
 
-        return $this->error(['message' => __('Failed to retrieve plans: ' . $e->getMessage())], 500);
+        return $this->error(['message' => __('Failed to retrieve plans.')], 500);
     }
 }
 
@@ -10679,7 +10708,7 @@ public function getCurrencyRatesApi(Request $request)
             'status' => 0,
             'message' => 'fail',
             'data' => [
-                'message' => 'Failed to retrieve currency rates: ' . $e->getMessage()
+                'message' => 'Failed to retrieve currency rates.'
             ]
         ], 500);
     }
@@ -10762,7 +10791,7 @@ public function updateCurrencyRateApi(Request $request)
             'status' => 0,
             'message' => 'fail',
             'data' => [
-                'message' => 'Failed to update currency rate: ' . $e->getMessage()
+                'message' => 'Failed to update currency rate.'
             ]
         ], 500);
     }
@@ -10851,7 +10880,7 @@ public function toggleCurrencyStatusApi(Request $request)
             'status' => 0,
             'message' => 'fail',
             'data' => [
-                'message' => 'Failed to update currency status: ' . $e->getMessage()
+                'message' => 'Failed to update currency status.'
             ]
         ], 500);
     }
@@ -10966,7 +10995,7 @@ public function updateStoreLanguage(Request $request)
         return response()->json([
             'status' => 0,
             'message' => 'fail',
-            'data' => ['message' => 'Failed to update store language: ' . $e->getMessage()]
+            'data' => ['message' => 'Failed to update store language.']
         ], 500);
     }
 }
@@ -11042,7 +11071,7 @@ public function getAvailableLanguages(Request $request)
             'status' => 0,
             'message' => 'fail',
             'data' => [
-                'message' => 'Failed to retrieve languages: ' . $e->getMessage()
+                'message' => 'Failed to retrieve languages.'
             ]
         ], 500);
     }
@@ -11182,7 +11211,7 @@ public function updateCurrencyApi(Request $request)
             'status' => 0,
             'message' => 'fail',
             'data' => [
-                'message' => 'Failed to update currency: ' . $e->getMessage()
+                'message' => 'Failed to update currency.'
             ]
         ], 500);
     }
@@ -11275,7 +11304,7 @@ public function getCurrenciesApi(Request $request)
             'status' => 0,
             'message' => 'fail',
             'data' => [
-                'message' => 'Failed to retrieve currencies: ' . $e->getMessage()
+                'message' => 'Failed to retrieve currencies.'
             ]
         ], 500);
     }
@@ -11382,7 +11411,7 @@ $currentLanguage = $settings['defult_language'] ?? ($store->default_language ?? 
             'status' => 0,
             'message' => 'fail',
             'data' => [
-                'message' => 'Failed to retrieve current language and currency: ' . $e->getMessage()
+                'message' => 'Failed to retrieve current language and currency.'
             ]
         ], 500);
     }
@@ -11657,7 +11686,7 @@ public function getCustomerOrdersApi(Request $request)
         \Log::error('API Get Customer Orders Error: ' . $e->getMessage() . ' | File: ' . $e->getFile() . ' | Line: ' . $e->getLine());
         return response()->json([
             'status' => 0, 'message' => 'fail',
-            'data' => ['message' => 'Failed to retrieve customer orders: ' . $e->getMessage()]
+            'data' => ['message' => 'Failed to retrieve customer orders.']
         ], 500);
     }
 }
@@ -12272,7 +12301,7 @@ public function updateStoreOwnerInfo(Request $request)
         return response()->json(['status' => 'error', 'message' => 'Validation failed.', 'data' => ['errors' => $e->errors()]], 422);
     } catch (\Exception $e) {
         \Log::error('Update Store Info Error: ' . $e->getMessage());
-        return response()->json(['status' => 'error', 'message' => 'Failed to update store information.', 'data' => ['error' => $e->getMessage()]], 500);
+        return response()->json(['status' => 'error', 'message' => 'Failed to update store information.', 'data' => ['error' => 'Failed to update store information.']], 500);
     }
 }
 
@@ -12649,7 +12678,7 @@ public function updateCustomerInfo(Request $request)
         return response()->json([
             'status' => 0,
             'message' => 'Failed to update customer information.',
-            'data' => ['error' => $e->getMessage()]
+            'data' => ['error' => 'Failed to update customer information.']
         ], 500);
     }
 }
@@ -12805,7 +12834,7 @@ public function searchCustomerByName(Request $request)
             'status' => 0,
             'message' => 'fail',
             'data' => [
-                'message' => 'Failed to search customers: ' . $e->getMessage()
+                'message' => 'Failed to search customers.'
             ]
         ], 500);
     }

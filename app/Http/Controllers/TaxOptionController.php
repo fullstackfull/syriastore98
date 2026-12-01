@@ -89,8 +89,41 @@ class TaxOptionController extends Controller
             // Prepare data for database insertion/update
             $post['price_type']          = $request->price_type;
             $post['round_tax']           = $request->round_tax;
-            if(!empty($request->tax_id)){
-                $post['tax_id'] = $request->tax_id;
+            /*
+             * `P4-F080`. THE POSTED `tax_id` IS CONSTRAINED TO A TAX THIS STORE OWNS.
+             *
+             * It went in verbatim: `$post['tax_id'] = $request->tax_id`. `Tax` is NOT in
+             * `config/tenancy.php`'s `scoped_models`, so nothing supplied a predicate, and a
+             * merchant holding `Manage Tax-option` could store ANOTHER store's `taxes.id` -- or a
+             * number naming no row at all -- in their own store's settings.
+             *
+             * ZERO MONEY IMPACT TODAY, and that is asserted rather than assumed:
+             * `tax_options.tax_id` is read by exactly one thing, the `Form::select` default on
+             * `setting/tax_opt_setting.blade.php`, repopulating itself; what charges tax is the tax
+             * on the PRODUCT (`Tax::TaxCount()` takes `$data['product_tax_id']`). Recorded as
+             * `GAP-060 WS5` and now pinned by `TaxOptionTaxIdOwnershipTest`, so if anything ever
+             * starts pricing from this column that test fails rather than the assessment silently
+             * becoming wrong. It is stored cross-tenant state all the same, which is a latent
+             * hazard the moment a reader appears.
+             *
+             * AN ID THE STORE DOES NOT OWN IS TREATED EXACTLY AS AN OMITTED ONE, because it is not
+             * a choice the merchant can make -- so it takes the branch that already existed rather
+             * than a new refusal, which would be a new business rule.
+             *
+             * WHAT IS DELIBERATELY NOT FIXED: the `else` arm REPLACES whatever the merchant had
+             * chosen whenever the form is saved without the field, with an unordered `->first()` or
+             * with NULL. That is the worse correctness bug `P4-F080` names, and making a save
+             * PRESERVE the value changes what a save does, with no owner decision and no
+             * user-visible benefit while nothing reads the column. It is PINNED by
+             * `test_a_save_without_the_field_replaces_the_stored_choice`, which says to invert it
+             * if that decision is taken.
+             */
+            $ssOwnedTaxId = empty($request->tax_id) ? null : Tax::where('id', $request->tax_id)
+                ->where('store_id', getCurrentStore())
+                ->value('id');
+
+            if(!empty($ssOwnedTaxId)){
+                $post['tax_id'] = $ssOwnedTaxId;
             }else{
                 $tax = Tax::where('store_id' ,getCurrentStore())->first();
                 $post['tax_id'] = $tax->id ?? null;

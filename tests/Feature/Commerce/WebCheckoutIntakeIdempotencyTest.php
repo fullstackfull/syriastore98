@@ -30,6 +30,31 @@ use Tests\Feature\Security\SecurityTestCase;
  * read the same non-empty basket and both write an order.
  *
  * ------------------------------------------------------------------------------------------------
+ * `P4-F027` IS THE SAME DEFECT UNDER A SECOND ID, AND BOTH OF ITS HALVES ARE ANSWERED HERE.
+ *
+ * The findings register lists it in the `order-write` domain as *"Web COD / bank-transfer checkout
+ * (`PaymentService::getProductStatus`) has no duplicate-submission claim, and the replay census's
+ * completeness assertion does not cover it"*, and `PHASE-04-FINDINGS-DISPOSITIONS.md` reported it
+ * as named NOWHERE but the register — while this file had been driving both halves under
+ * `P4-F018`'s id. Measured at HEAD rather than carried forward:
+ *
+ *  - **The claim EXISTS and covers this writer.** `processOrder()` takes it —
+ *    `storefrontIntakeFingerprint()` then an atomic `Cache::add()` — **before**
+ *    `processPayment()`, which is the single dispatcher for all 52 payment types, `cod` and
+ *    `bank_transfer` among them. So the claim is not in the `cod` arm; it is above every arm,
+ *    which is the stronger placement. The first half of `P4-F027` was true when it was written and
+ *    was closed by `P4-F133`/`P4-F026`, after it.
+ *  - **The completeness half is answered by case, not by census.**
+ *    `test_a_repeated_web_checkout_post_does_not_write_a_second_order` replays the real route on the
+ *    `cod` writer, and `test_bank_transfer_reaches_the_same_inline_writer` proves the other arm
+ *    lands in the same method — which is exactly the coverage the finding says a census cannot
+ *    give, supplied behaviourally instead.
+ *
+ * NO CASE IS ADDED FOR IT. What was missing was the id: the dispositions census reads where an id
+ * is NAMED, so one defect carrying two ids reads as undriven under whichever of them nobody typed.
+ * The same thing happened to `P4-F115`/`P4-F124` on the cancel path.
+ *
+ * ------------------------------------------------------------------------------------------------
  * WHY THIS IS NOT THE `claimGatewayReturn()` GAP, which is a different question on a different
  * method. `PaymentController::getProductStatus` (:2857) is the generic gateway RETURN and does
  * claim — `storedCheckoutState()` at :2870 then `claimGatewayReturn()` at :2966. The writer this

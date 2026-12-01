@@ -2534,22 +2534,53 @@ public function handlePaymeraTrigger00($orderId)
             unset($request->billing_info);
         }
         if (!isset($request->delivery_not_same)) {
+            /*
+             * `P4-F020`. EIGHT OF THESE NINE READS HAD NO `??`, so an incomplete checkout form was
+             * `Undefined array key` -- raised as an `ErrorException`, i.e. **HTTP 500** -- two
+             * statements before `validateBillingInfo()`, which exists to answer exactly this case
+             * with the shopper's own message ("Billing telephone not found."). The crash did not
+             * prevent a bad order; it PREEMPTED the refusal. `billing_postecode` on the last line
+             * was already guarded, which is what made the other eight an omission rather than a
+             * design.
+             *
+             * WHICH PRINCIPAL REACHED WHICH KEY, measured, because the two arms differ:
+             *   - a SIGNED-IN shopper reached all eight with no prior validation at all, since
+             *     `handleCustomerRegistration()` -- and its own required-field validator -- runs
+             *     only on the guest arm;
+             *   - a GUEST was pre-validated on five, so the three that method does not name still
+             *     crashed: `billing_user_telephone`, `billing_state`, `billing_city`.
+             *
+             * NO `billing_info` KEY AT ALL IS COVERED BY THE SAME NINE GUARDS and needs nothing
+             * extra -- measured, because the first version of this fix also cast `$billing` to
+             * `(array)` for that case and REVERTING THE CAST ALONE LEFT THE SUITE GREEN. PHP's
+             * `??` suppresses the array-access-on-null notice, so `null['firstname'] ?? ''` is
+             * simply `''`. The cast was removed rather than kept: an unasserted line in a payment
+             * path is worse than none, and a signed-in shopper posting nothing but a payment type
+             * is driven by
+             * `BillingInfoKeyGuardTest::test_a_signed_in_checkout_with_no_billing_info_at_all_does_not_crash`.
+             *
+             * THE DEFAULT IS `''` AND NOT A SUBSTITUTE VALUE. Empty is what
+             * `validateBillingInfo()`'s `empty($billing[$field])` test refuses, so control now
+             * reaches the refusal that was always there. Nothing is invented and no field is
+             * filled in on the shopper's behalf.
+             */
             $billing = is_string($request->billing_info) ? (array)json_decode($request->billing_info) : $request->billing_info;
-            
+
             $param['billing_info'] = [
-                'firstname' => $billing['firstname'],
-                'lastname' => $billing['lastname'],
-                'email' => $billing['email'],
-                'billing_user_telephone' => $billing['billing_user_telephone'],
-                'billing_address' => $billing['billing_address'],
-                'billing_country' => $billing['billing_country'],
-                'billing_state' => $billing['billing_state'],
-                'billing_city' => $billing['billing_city'],
+                'firstname' => $billing['firstname'] ?? '',
+                'lastname' => $billing['lastname'] ?? '',
+                'email' => $billing['email'] ?? '',
+                'billing_user_telephone' => $billing['billing_user_telephone'] ?? '',
+                'billing_address' => $billing['billing_address'] ?? '',
+                'billing_country' => $billing['billing_country'] ?? '',
+                'billing_state' => $billing['billing_state'] ?? '',
+                'billing_city' => $billing['billing_city'] ?? '',
                 'billing_postecode' => $billing['billing_postecode'] ?? '',
-                'delivery_address' => $billing['billing_address'],
-                'delivery_country' => $billing['billing_country'],
-                'delivery_state' => $billing['billing_state'],
-                'delivery_city' => $billing['billing_city'],
+                /* `P4-F020`. The same four keys again, read a second time for the delivery block. */
+                'delivery_address' => $billing['billing_address'] ?? '',
+                'delivery_country' => $billing['billing_country'] ?? '',
+                'delivery_state' => $billing['billing_state'] ?? '',
+                'delivery_city' => $billing['billing_city'] ?? '',
                 'delivery_postcode' => $billing['billing_postecode'] ?? '',
             ];
         }

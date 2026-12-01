@@ -2779,7 +2779,38 @@ $Product->cost_price = $request->cost_price;
                         $product_stock->price = $request['price_' . str_replace('.', '_', $str)];
                         $product_stock->sku = $sku;
                         $product_stock->stock = $request['stock_' . str_replace('.', '_', $str)];
-                        
+
+                        /*
+                         * `P4-F060`. THIS WRITER WAS THE ONLY ONE OF THE THREE IN THIS CONTROLLER
+                         * THAT NEVER STAMPED THE STORE, so every variant it created carried a NULL
+                         * `store_id` (the column is nullable, so the insert succeeded silently).
+                         * `store()`'s combination loop stamps `getCurrentStore()`; `update()`'s
+                         * ATTRIBUTE loop stamps `$product->store_id`; this one stamped nothing.
+                         *
+                         * A variant with no store has no tenant to attribute units to, and three
+                         * consequences are already recorded in this repository:
+                         * `ProductStockService::sourceFromWarehouse()` reads the decremented row's
+                         * own `store_id` and returns early without it, so `INV-001`/`INV-007`
+                         * warehouse sourcing records NOTHING when such a variant sells;
+                         * `WarehouseInventory::allocate()` refuses the row; and every store-scoped
+                         * reader stops seeing it --
+                         * `StorefrontGuestCartStockTenancyTest::test_a_variant_whose_own_store_id_is_null_or_drifted_is_still_served`
+                         * exists because a stock gate keyed on that column told a shopper "product
+                         * not found" about their own merchant's product.
+                         *
+                         * `$product->store_id` AND NOT `getCurrentStore()`, copied from the
+                         * attribute path's own note: the product's store is authoritative, it
+                         * self-heals a row whose column has drifted, and `getCurrentStore()` reads
+                         * the DEFAULT `web` guard and answers null for a user with no
+                         * `current_store` -- which is how the NULL rows that reader test exists for
+                         * were produced.
+                         *
+                         * NOT a cross-tenant hole: `update()` establishes ownership of `$product`
+                         * before this loop, so a merchant could only do this to their own product.
+                         * What it produced is a row no tenant owns.
+                         */
+                        $product_stock->store_id = $product->store_id;
+
                         $product_stock->save();
 
 

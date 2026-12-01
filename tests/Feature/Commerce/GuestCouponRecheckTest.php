@@ -294,6 +294,24 @@ final class GuestCouponRecheckTest extends SecurityTestCase
         $this->assertSame($before + 1, $this->orders($store),
             'the order was not written. A declined coupon means no discount, not no order — the '
             . 'shopper should pay full price and get their purchase.');
+
+        /*
+         * AND AT FULL PRICE, WHICH IS THE ASSERTION THAT MAKES THIS A MONEY TEST RATHER THAN A
+         * "DID NOT CRASH" TEST.
+         *
+         * This is the one behaviour change the fix really makes: a checkout that used to answer
+         * HTTP 500 with no order now COMPLETES. So what it completes AT has to be asserted, or a
+         * fix that wrote the order while honouring a coupon the server had already declined would
+         * pass every other case in this file — and that would be the shopper setting their own
+         * discount, which is the `P4-F062`/`P4-F063` family this change must not join.
+         */
+        $row = (array) DB::table('orders')->where('store_id', $store->id)->orderByDesc('id')->first();
+
+        $this->assertSame(0.0, (float) ($row['coupon_price'] ?? -1),
+            'the order records a coupon discount for a code the server DECLINED');
+        $this->assertGreaterThanOrEqual(self::PRICE, (float) ($row['final_price'] ?? 0),
+            'the order was written for less than the basket, so the declined coupon was honoured '
+            . 'anyway: final_price ' . var_export($row['final_price'] ?? null, true));
     }
 
     /** An EXPIRED coupon: the row exists, in this store, and `apply_coupon()` still declines it. */
