@@ -265,14 +265,16 @@ recorded not to be an RTL one.
    with every other row identical across the two languages, which reads like an RTL-only defect. A
    narrowed re-run of the same four captures (`SS_SF_ONLY=home-greentic`) reports **1** for
    Arabic/light. So greentic's home page varies by **±1 between runs**, and the asymmetry was a
-   flake rather than a finding. The cause is §3.6's: a rotating carousel changes what is focusable
-   while the walk is in progress. **greentic home's figures are therefore precise to ±1 and the
+   flake rather than a finding. **The cause is §3.6's, and §3.6's box now records what it turned out
+   to be:** a rotating carousel changes what is focusable while the walk is in progress — measured
+   2026-12-01 as Swiper taking its own arrow out of the tab order, not as a re-created node. **greentic home's figures are therefore precise to ±1 and the
    other four surfaces are stable**, which is the bound a reader needs before treating any single
    greentic-home number as a defect count. The weak stop itself is stable and real: the newsletter
    email input, whose ring is drawn on the **green brand bar** — `rgb(79,119,192)` on
    `rgb(57,132,60)` = **1.04:1** light, `rgb(104,203,225)` on the same bar = **2.47:1** dark (the
    same ring reads 7.60:1 against the element, which is `GAP-300`'s surface-specificity in one
-   line).
+   line). **That stop survives the 2026-12-01 instrument correction** and is one of the 8 greentic
+   newsletter findings in the final 104, so it is one of the readings this section got right.
 3. **`unreached = 2` per appearance is the `GAP-302` residual, and its CATEGORY has changed.** All
    four findings (2 appearances × 2 languages, greentic home only) are now `div "Next slide"` —
    **with a name**. `nameless` is **0** in both appearances, so the half of `GAP-302` that was
@@ -332,6 +334,37 @@ would settle it for good is an identity scheme that survives re-creation — a D
 than built, because the finding it would resolve is 1 of 646 stops on one surface of one theme and
 the other 645 are unaffected. `packages/workdo/` is vendored, so even if it were real the remedy
 would be a host-side name on the wrapper.
+
+> **BUILT 2026-12-01, AND IT REFUTED THE PARAGRAPH ABOVE RATHER THAN CONFIRMING IT. `unreached` IS
+> NOW 0.** Two things were wrong in it, and the second is the interesting one.
+>
+> **The remedy it named could not have worked.** A `WeakMap` keyed on the node cannot follow a
+> re-created element, because a re-created element is a *different* node — the map would miss it for
+> exactly the reason the attribute stamp did. The question that separates the two facts is
+> `document.contains(originalNode)`.
+>
+> **And the node was never re-created.** Measured, all four findings, both appearances:
+> `replaced-nodes` **0** — the node is right where it was. What HAS changed by the end of the walk
+> is its own state:
+>
+> ```
+> div "Next slide"   tabindex="-1"   class="swiper-button-next swiper-button-disabled"
+> ```
+>
+> Swiper's `updateNavigation()` takes the arrow **out of the tab order** when the slider has no next
+> slide, and the enumeration ran before that pass. So Tab was right and the enumeration was early —
+> the same shape as the closed language dropdown's `display:none` links and the roving radios, and
+> the same remedy: `stampTabbables()` already refuses `tabindex="-1"`, a disabled control, an
+> `aria-hidden` or `inert` subtree and anything not rendered, so those **same tests** are now
+> applied at the END of the walk as well as before it. It is not a new exclusion; it is the existing
+> one, not run early. The reading holds with `SS_SF_FREEZE_CAROUSEL=1` both ways, which is why §3.6's
+> autoplay control had correctly found no difference.
+>
+> `SS_SF_NO_ENDSTATE=1` restores the old behaviour (`unreached 4`) and `SS_SF_TRAP=1` injects a
+> visible, tabbable, **self-blurring** link that must still be reported, so the excuse cannot widen
+> into swallowing a real trap. Full account:
+> [`evidence/p03-a04-instrument-truth-2026-12-01/`](evidence/p03-a04-instrument-truth-2026-12-01/README.md)
+> §3.
 
 ---
 

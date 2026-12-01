@@ -319,6 +319,8 @@ labels go through the translator, because a label hard-coded in English is the g
 | **Disposition** | **ENGINEERING COMPLETE; the row's own `Gap` field is stale.** Recommend the integrator correct the field and promote. |
 | **Why** | The row is **internally inconsistent**: its `Actual behaviour` says *"KEYBOARD OPERATION IS NOW MEASURED (corrected 2026-11-30 — this clause was stale) over 60 pages"*, while its `Gap` field still says *"has no evidence of any kind on the storefront."* Both cannot be true. The measurement exists and this branch extends it from 60 to **84 pages**. |
 | **Residual** | The human a11y review is a separate owner item (Group B, `P03-D-07`) and is not the discharge of this requirement — which is what the row's `Next action` already says. |
+| **2026-12-01 — THE DEFECT SET IS NOW ONE OPEN OWNER DECISION AND NOTHING ELSE** | Re-measured over the same 84 pages with four instrument corrections, each with a negative AND a positive control: no-indicator **0**, weak-indicator **104**, offscreen **0**, nameless **0**, order-inversions **0**, click-only **0**, tabbable-never-reached **0**. The negative control reproduces the published baseline exactly (48 / 144 / 80) with every correction switched back off, and **no file under `public/css/`, `themes/` or `resources/views/front_end/` changed** — so the figures moved because the instrument did. The 104 are wholly `J15` / `GAP-300`, whose own figures were corrected in its entry because the owner was being asked to choose a remedy against partly-artefact numbers. `docs/development/phase-3/evidence/p03-a04-instrument-truth-2026-12-01/`. |
+| **Still NOT promotable, and the reason is unchanged** | INP is a field metric deferred to Phase 05 as an **engineering recommendation**, not an owner decision (`P03-E-02`), and the human accessibility review is `P03-D-07`'s. Neither is discharged by a better measurement. |
 
 ### `P03-E-02` — performance targets
 
@@ -327,7 +329,7 @@ labels go through the translator, because a label hard-coded in English is the g
 | **Disposition** | **ENGINEERING, LANDING NOW**, with one limb **RECOMMENDED (not yet decided)**. |
 | **What landed** | `PHASE-03-PERFORMANCE-TARGETS.md` — nine targets (T1–T9) covering LCP, CLS, accessibility, focus-indicator contrast and rendering correctness, each set against the figure that was actually measured and each carrying M2's caveats verbatim. |
 | **INP** | **Deferred to Phase 05 (Marketing & Analytics)**, because INP is a field metric and field instrumentation is that phase's scope. **This deferral is a recommendation, not an owner decision**, and the targets document says so. `P03-E-02` is not dischargeable as complete until the owner rules on it. |
-| **Written down failing** | **T8 (focus-indicator contrast ≥ 3:1) is currently violated 144 times** and is recorded as a target the project is failing, not omitted. T2 is deliberately set *above* a measured outlier (1456 ms on stylique) and says so. |
+| **Written down failing** | **T8 (focus-indicator contrast ≥ 3:1) is violated 104 times, corrected 2026-12-01 from 144** — the earlier figure was a same-tick read of an animated `outline-color` and the negative control reproduces it; see `P03-A-04` above. It is recorded as a target the project is failing, not omitted. T2 is deliberately set *above* a measured outlier (1456 ms on stylique) and says so. |
 
 ### `P03-ACC-05` — honesty / dispositions · **PROMOTED 2026-12-01, so it is no longer carried below**
 

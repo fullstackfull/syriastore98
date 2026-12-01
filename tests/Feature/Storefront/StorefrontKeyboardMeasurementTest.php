@@ -386,6 +386,94 @@ final class StorefrontKeyboardMeasurementTest extends TestCase
      * authority: one needs a visual-design decision, one is a layout decision, and one is in
      * vendored library behaviour.
      */
+    /**
+     * THE DECLARATION BELOW MUST EQUAL THE TRANSCRIPT, CATEGORY BY CATEGORY.
+     * =============================================================================================
+     *
+     * {@see test_the_remaining_keyboard_findings_are_declared_with_their_measured_counts()} asserts
+     * that the declared counts SUM to a number written three lines above them. That is
+     * self-consistency, not truth: the declaration read `32 + 26 + 2 = 60` and passed for weeks
+     * against a harness whose own output said `144 + 80 + 4` over a page set that had grown from 60
+     * pages to 84. `CLAUDE.md` §4 states the rule a duplicated figure lives under -- it is only safe
+     * if something checks it -- and nothing checked this one.
+     *
+     * So this case reads the COMMITTED TRANSCRIPT of the published run and compares each category.
+     * The transcript is the harness's own output, so a declaration that drifts from the measurement
+     * reddens here instead of being discovered by a reader.
+     *
+     * WHY A FILE AND NOT A RE-RUN. The harness needs Playwright, a built fixture and about ten
+     * minutes; it is `tests/Support/bin/`, manual by design, and `J78` asks the owner whether the
+     * Phase 03 harnesses become CI gates. What CAN be asserted without any of that is that the
+     * numbers in this file are the numbers in the evidence, which is the half that kept going stale.
+     */
+    #[Test]
+    public function test_the_declared_remainder_matches_the_committed_harness_transcript(): void
+    {
+        $transcript = dirname(__DIR__, 3)
+            . '/docs/development/phase-3/evidence/p03-a04-instrument-truth-2026-12-01'
+            . '/4-AFTER-every-rule-on.txt';
+
+        $this->assertFileExists($transcript, 'premise: the published keyboard transcript is missing, '
+            . 'so the declared remainder below is compared against nothing.');
+
+        $text = (string) file_get_contents($transcript);
+
+        $this->assertSame(1, preg_match(
+            '/^FINDINGS\s+no-indicator=(\d+)\s+weak-indicator=(\d+)\s+offscreen-focus=(\d+)\s+'
+            . 'nameless=(\d+)\s+order-inversions=(\d+)\s+click-only=(\d+)\s+unreached=(\d+)/m',
+            $text,
+            $m
+        ), 'premise: the transcript has no FINDINGS summary line in the expected shape, so nothing '
+            . 'was read out of it. If the harness changed that line, update this pattern '
+            . 'deliberately rather than deleting the case.');
+
+        $measured = [
+            'no-indicator' => (int) $m[1],
+            'weak-indicator' => (int) $m[2],
+            'offscreen-focus' => (int) $m[3],
+            'nameless' => (int) $m[4],
+            'order-inversions' => (int) $m[5],
+            'click-only' => (int) $m[6],
+            'unreached' => (int) $m[7],
+        ];
+
+        /* EVERY CATEGORY, INCLUDING THE ZEROES. A declaration that lists only the non-zero
+           categories cannot say whether a category went to zero or was dropped from the list, and
+           "it is not in the declaration" is how `order-inversions` sat at 26 while the harness
+           reported 80. */
+        $declared = $this->declaredRemainder();
+
+        $this->assertSame($measured, $declared, sprintf(
+            "the declared keyboard remainder is not what the committed transcript reports.\n"
+            . "  transcript %s\n  declared   %s\n"
+            . "The transcript is the harness's own output. Re-run "
+            . 'tests/Support/bin/check-storefront-keyboard-live.cjs, commit the run, and update '
+            . 'BOTH -- never one.',
+            json_encode($measured),
+            json_encode($declared)
+        ));
+    }
+
+    /**
+     * The remainder as this file declares it, category by category.
+     *
+     * @return array<string,int>
+     */
+    private function declaredRemainder(): array
+    {
+        return [
+            'no-indicator' => 0,
+            /* `J15` / `GAP-300`: one ring colour against three brand colours. See the long comment
+               in the case below for the per-surface split. */
+            'weak-indicator' => 104,
+            'offscreen-focus' => 0,
+            'nameless' => 0,
+            'order-inversions' => 0,
+            'click-only' => 0,
+            'unreached' => 0,
+        ];
+    }
+
     #[Test]
     public function test_the_remaining_keyboard_findings_are_declared_with_their_measured_counts(): void
     {
@@ -409,54 +497,65 @@ final class StorefrontKeyboardMeasurementTest extends TestCase
              * re-measurement in all four layout copies.
              */
             'weak-indicator' => [
-                'count' => 32,
-                'disposition' => 'design decision: a two-tone ring, re-measured per theme',
+                'count' => 104,
+                'disposition' => 'owner decision J15 / GAP-300: one ring colour, three brand colours',
             ],
 
             /*
-             * 2. THE FOOTER'S DOM ORDER AND ITS VISUAL ORDER DISAGREE, in greentic and techzonix.
+             * 2. TAB ORDER: ZERO. THE 80 WAS 68 GRID COLUMN ADVANCES AND 12 VIEWPORT-FIXED ENDS.
              *
-             * One stop per page, 26 in all: the social-media links (y=701) are followed by the
-             * phone link (y=648), so tab moves UP the page by ~53px inside the footer. stylique has
-             * ZERO of these, which is what says it is a per-theme layout fact rather than a shared
-             * defect. Both directions report it, so it is not an RTL-specific bug.
+             * This entry read `26`, with the disposition *"layout decision: the footer column
+             * order, greentic and techzonix"*, and it would have sent somebody to re-order a
+             * CORRECT footer. The footer is `grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4`, so at
+             * the 1440px viewport the harness drives it is four columns:
              *
-             * NOT FIXED HERE, by the standing rule: a tab order that is wrong because the visual
-             * layout puts a later column above an earlier one is a design decision, and re-ordering
-             * the footer DOM on a measurement slice's authority would change the page for everyone
-             * to satisfy a checker.
+             *   a "Social media" -> a "(555) 123-4567"   y 701 -> 648   x 184..200 -> 1080..1189
+             *
+             * The boxes do not overlap horizontally by one pixel and the move is forward on the
+             * reading axis. Finishing a grid column and starting the next at its top IS reading
+             * order; the instrument had only a vertical axis, so it called every multi-column
+             * layout broken.
+             *
+             * The last 12 are the floating WhatsApp panel's close control at x 1412..1428 on a
+             * 1440px viewport -- `position: fixed`, pinned to the viewport. The same jump read as a
+             * column advance in LTR and an inversion in RTL purely because the reading axis flips
+             * while the widget does not move, and a figure that changes sign with the page
+             * direction while the markup is identical is the instrument.
              */
             'order-inversions' => [
-                'count' => 26,
-                'disposition' => 'layout decision: the footer column order, greentic and techzonix',
+                'count' => 0,
+                'disposition' => 'closed: 68 grid column advances + 12 viewport-fixed ends, measured',
             ],
 
             /*
-             * 3. TWO SWIPER ARROWS ARE ENUMERATED AND NEVER REACHED, on greentic's home page only.
+             * 3. TABBABLE-NEVER-REACHED: ZERO, AND THE PREVIOUS HYPOTHESIS IS REFUTED.
              *
-             * `<div class="swiper-button-next …"></div>` is OUR markup (offer.blade.php:79 and
-             * eight siblings) but it is bare — no role, no tabindex, no name. Swiper's a11y module
-             * upgrades it at runtime, which is where `aria-label="Next slide"` comes from
-             * (`swiper.esm.bundle.js:6019`, `nextSlideMessage`). So its keyboard behaviour is the
-             * vendored library's, and whether a given arrow is in the tab order depends on the
-             * library's own state at the moment the DOM is read — loop mode replaces slide nodes.
-             *
-             * NOT A CONFIRMED DEFECT AND NOT FIXED: it is as likely to be this harness reading a
-             * dynamic DOM one tick too early as a real unreachable control, and `packages/workdo/`
-             * is vendored. Stated so the next pass starts from the measurement rather than from
-             * zero.
+             * This entry read `2`, *"vendored Swiper dynamic DOM; may be an instrument timing
+             * artefact"* -- the right doubt, and the wrong mechanism. A later pass reasoned from
+             * one lost stamp plus one unstamped stop that the node was being RE-CREATED and sized a
+             * WeakMap identity scheme. Measured: `document.contains(originalNode)` is TRUE for all
+             * four (`replaced-nodes 0`), and at the end of the walk the node reads
+             * `tabindex="-1" class="swiper-button-next swiper-button-disabled"`. Swiper's
+             * `updateNavigation()` takes the arrow out of the tab order when there is no next
+             * slide, and the enumeration ran before that pass. A WeakMap could never have helped:
+             * a re-created node is a different node.
              */
             'unreached' => [
-                'count' => 2,
-                'disposition' => 'vendored Swiper dynamic DOM; may be an instrument timing artefact',
+                'count' => 0,
+                'disposition' => 'closed: the arrow left the tab order during the walk, end state measured',
             ],
         ];
 
-        $this->assertSame(60, array_sum(array_column($findings, 'count')), sprintf(
-            'the declared storefront keyboard remainder changed size. It was 32 + 26 + 2 = 60 when '
-            . 'measured over 5 surfaces x 3 themes x 2 languages at 1440px. If a finding was '
-            . 'closed, say so here and re-run tests/Support/bin/check-storefront-keyboard-live.cjs; '
-            . 'if one was added, say why it is open. Counts: %s',
+        $this->assertSame(104, array_sum(array_column($findings, 'count')), sprintf(
+            'the declared storefront keyboard remainder changed size. It is 104 + 0 + 0 = 104, '
+            . 'measured over 7 surfaces x 3 themes x 2 languages x 2 appearances at 1440px -- '
+            . 'ALL of it the one open owner decision J15. It read 32 + 26 + 2 = 60 against a page '
+            . 'set of 60 that has since grown to 84, which is why '
+            . '{@see test_the_declared_remainder_matches_the_committed_harness_transcript()} now '
+            . 'compares this declaration with the harness transcript category by category rather '
+            . 'than only with its own sum. If a finding was closed, say so here and re-run '
+            . 'tests/Support/bin/check-storefront-keyboard-live.cjs; if one was added, say why it '
+            . 'is open. Counts: %s',
             json_encode(array_map(static fn ($f) => $f['count'], $findings))
         ));
 
