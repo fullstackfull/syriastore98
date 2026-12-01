@@ -1125,6 +1125,30 @@ run_one verify-gateway-reference-length-on-mysql \
   "OGR_MYSQL_SOCKET=${SOCK}" "OGR_MYSQL_HOST=${HOST}" "OGR_MYSQL_PORT=${PORT}" \
   "OGR_MYSQL_DATABASE=ogr_length_verify" "OGR_MYSQL_USERNAME=${USER_NAME}" "OGR_MYSQL_PASSWORD=${PASS}"
 
+# ---------------------------------------------------------------------------------------------
+# verify-coupon-redemption-coverage-on-mysql
+#
+# `P05-23` / `P5-5`. The second of the five items `P05-23` lists as having no real-MySQL evidence,
+# and it FOUND A LIVE DEFECT rather than confirming one.
+#
+# `config/database.php` ships the `mysql` connection with `strict => false`, whose sql_mode is
+# `NO_ENGINE_SUBSTITUTION` (measured here, not assumed -- an earlier draft of this script asserted an
+# EMPTY mode and was wrong), so MariaDB ACCEPTS `0000-00-00 00:00:00` into `orders.order_date`.
+# `MAX()` returns it, `CarbonImmutable::parse()` does NOT throw on it -- it yields `-0001-11-30` --
+# and `CouponRedemptionCoverage::completeFrom()` therefore answered 1 December in the year 2 BC with
+# `hasNothingComplete()` ALSO false. A store with an unrecorded coupon redemption was told its
+# record was sound from before any order existed: a confidently wrong figure, not a missing one.
+# Fixed by `CouponRedemptionCoverage::boundaryAfter()`, which extends the class's existing "no usable
+# date" decision to MySQL's spelling of it; a `strict => true` connection refuses the value on insert
+# and is measured beside it, so the finding is bounded rather than stated as a worst case.
+#
+# It also executes the one tenancy claim the class makes and cannot defend with a predicate --
+# `order_coupon_details` has no `store_id`, so only the join through `orders` keeps another store's
+# detail row out of this store's coverage.
+run_one verify-coupon-redemption-coverage-on-mysql \
+  "SEC13_MYSQL_SOCKET=${SOCK}" "SEC13_MYSQL_HOST=${HOST}" "SEC13_MYSQL_PORT=${PORT}" \
+  "SEC13_MYSQL_DATABASE=coupon_coverage_verify" "SEC13_MYSQL_USERNAME=${USER_NAME}" "SEC13_MYSQL_PASSWORD=${PASS}"
+
 
 echo "==========================================================================="
 echo "passed: ${#PASSED[@]}   failed: ${#FAILED[@]}   skipped: ${#SKIPPED[@]}"
