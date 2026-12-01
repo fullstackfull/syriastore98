@@ -90,6 +90,25 @@ working baseline checkout of the Phase-02-accepted tree served beside the curren
 `measure-merchant-admin-sweep.cjs` drives either — so this is a decision about what the owner wants
 to see, not about feasibility.
 
+**UPDATED 2026-12-01 — FOUR OF THE THIRTEEN ARE NOW DONE, so the question is smaller and better
+informed.** `evidence/h04-premium-before-after-2026-12-01/`: Brand list, Product label list, Own
+profile and Notifications, before and after, 8 captures each with its sidecar, the capture gate
+PASS, and the measurements beside the pixels — contrast findings **20 in 7 groups → 0**, nameless
+controls **16 → 0**. Two constraints the owner should know before choosing:
+
+1. **One combination, not four.** The 2026-11-02 tree had no server-side dark theme and did not
+   derive direction from the user's language, so `light-en` is the only combination that EXISTS on
+   the before side. No decision can produce a dark or Arabic "before" for it.
+2. **The other nine cannot be page-captured, for four different reasons** — HTTP 500 on the before
+   tree (Product list); four WorkDo module surfaces the dev fixture holds no activation for (FAQ,
+   Tag, Flash sale, Testimonial); two modals; two components. Full per-surface account in the
+   evidence README.
+
+So the remaining decision is three concrete questions rather than one open-ended one: should the
+fixture activate the four module surfaces; are the two modals and two components wanted through
+the modal and fragment harnesses; and is HTTP 500 on the before tree an acceptable answer for
+Product list?
+
 ---
 
 ## 5. `P2.5-A-04` — the merge to both mains has no cited authority
