@@ -14,8 +14,9 @@ what each run's preconditions were.
 |---|---|
 | `keyboard-7-surfaces-84-pages.txt` | the full keyboard / focus-indicator run: 7 surfaces × 3 themes × 2 locales × 2 appearances |
 | `keyboard-control-5-surfaces-product-seeded.txt` | the **control**: the original 5 surfaces with the product fixture seeded, which is what separates "the two new surfaces" from "the fixture now has a catalogue" |
-| `axe-2-stores-96-loads-by-route.txt` | axe over 96 loads with the per-route tally |
-| `axe-2-stores-96-loads-detail.txt` | the same run with `--detail`, so each violating node's markup and measured contrast ratio is on the record |
+| `axe-BEFORE-the-fixes-by-route.txt` | axe over 96 loads with the per-route tally — **104 nodes** |
+| `axe-BEFORE-the-fixes-detail.txt` | the same run with `--detail`, so each violating node's markup and measured contrast ratio is on the record |
+| `axe-AFTER-the-fixes.txt` | the same command after the second slice — **8 nodes**, all of them stylique's brand colour |
 
 ## Reproducing the keyboard run
 

@@ -93,7 +93,12 @@
                                             <div class="checkbox flex items-center mb-2 gap-2">
                                                 <input type="checkbox" id="register" name="register" value="{{ old('register') }}"
                                                     class="rounded border-gray-300 text-primary focus:ring-primary">
-                                                <label for="create-account" class="flex-1 font-medium">{{ __('Create an account?') }}</label>
+                                                {{-- `for` named `create-account`, an id that exists NOWHERE in this repository, while the
+                                                     checkbox beside it is the register one. The sibling view
+                                                     `front_end/common/checkout/checkout_form.blade.php` already writes
+                                                     `<label for="register">` against the same control, so this was one of two
+                                                     copies drifting rather than a design choice. --}}
+                                                <label for="register" class="flex-1 font-medium">{{ __('Create an account?') }}</label>
                                             </div>
                                             <p class="text-sm text-gray-500">{{ __('Create an account for faster checkout and to track your orders') }}</p>
                                         </div>
@@ -198,8 +203,14 @@
                                                         </form>
                                                     @endif
                                                     @if($payment['name'] == 'bank_transfer')
+                                                        {{-- P03-A-03. THIS IS HOW A BANK-TRANSFER ORDER GETS PAID FOR and it had
+                                                             no label, no id and no placeholder -- so it was one of only two controls on
+                                                             this whole page that axe could see at all. A file input announces its own
+                                                             button text ("Choose file") and nothing about what to choose, so a visible
+                                                             label is the fix rather than an invisible one. --}}
                                                         <div class="form-group w-100">
-                                                            <input type="file" name="payment_receipt" class="form-input max-w-md mb-3 bank_transfer_receipt">
+                                                            <label for="payment-receipt" class="block mb-2 font-medium md:text-base text-sm">{{ __('Payment receipt') }}</label>
+                                                            <input type="file" id="payment-receipt" name="payment_receipt" class="form-input max-w-md mb-3 bank_transfer_receipt">
                                                         </div>
                                                     @endif
                                                     @if($payment['name'] == 'Paiementpro')

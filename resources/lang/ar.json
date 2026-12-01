@@ -5508,5 +5508,8 @@
     "For staff": "للعاملين",
     "Support access requests for your store": "طلبات وصول الدعم إلى متجرك",
     "This figure covers all time, so it is this customer's lifetime value: what one customer is worth is answered by the payments they settled, not by the value of the orders they placed.": "يشمل هذا الرقم كامل الفترة الزمنية، فهو القيمة الدائمة لهذا الزبون: ما يستحقه الزبون الواحد تجيب عنه المبالغ التي سدَّدها فعلاً، لا قيمة الطلبات التي أنشأها.",
-    "A customer's lifetime value is the :figure figure, which reads the financial record; this one does not.": "القيمة الدائمة للزبون هي رقم :figure، وهو الذي يقرأ السجل المالي؛ أما هذا الرقم فلا يقرأه."
+    "A customer's lifetime value is the :figure figure, which reads the financial record; this one does not.": "القيمة الدائمة للزبون هي رقم :figure، وهو الذي يقرأ السجل المالي؛ أما هذا الرقم فلا يقرأه.",
+    "Decrease quantity": "إنقاص الكمية",
+    "Increase quantity": "زيادة الكمية",
+    "Payment receipt": "إيصال الدفع"
 }
