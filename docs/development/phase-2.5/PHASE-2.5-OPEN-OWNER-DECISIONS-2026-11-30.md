@@ -109,7 +109,7 @@ owner supplying or confirming the words.
 
 | row | why not |
 |---|---|
-| `P2.5-E-02`, `P2.5-E-03`, `P2.5-E-07` | D-42 follow-up repairs whose remaining limb is a decision, not a measurement. |
+| ~~`P2.5-E-02`, `P2.5-E-03`, `P2.5-E-07`~~ | **THIS LINE WAS WRONG AND THIS WORKSTREAM WROTE IT.** Read on 2026-12-01, all three have a MEASUREMENT as their remaining limb, not a decision — E-03's next action was literally "run the two finance money test classes", E-02's was "find or produce the D-42.2 closure record", and E-07's is "run GAP-167's census over every `getCurrentStore()` caller". Classifying them here without reading their rows is the same stale-bullet failure the integrator reports six times in a day. **E-02 and E-03 are now VERIFIED COMPLETE** by measurement (see the traceability rows and `tests/Unit/Security/D422SettingsWriterAndReportTest.php`, `tests/Unit/Ui/MoneyDisplayOnlyBoundaryTest.php`); **E-07's census is the remaining measurement**, and only its *audience* half — whether the operator should be ADMITTED to the abandoned-cart show and send legs rather than merely refused — is the owner's. |
 | `P2.5-I-02` (`GAP-270`) | Flutter evidence. The Flutter workstream owns it; the package carries it as `J12`. |
 | `J15` / `GAP-300` | the storefront focus ring. A separate workstream owns the storefront, and `GAP-300` is already in the package. |
 | `P2.5-B-01`'s DUPLICATE state, `P2.5-B-03`'s three unmeasured out-of-scope rows | owner-scope questions outside this workstream's lane; recorded here so they are not mistaken for closed. |

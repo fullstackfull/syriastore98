@@ -27,10 +27,10 @@
 
 ## Totals
 
-**379 requirements recovered. 193 VERIFIED COMPLETE. 186 are not.**
+**379 requirements recovered. 195 VERIFIED COMPLETE. 184 are not.**
 
 **Plus 20 recovered on 2026-11-16** and held in the gap register at `COVERAGE NOT ASSESSED`, so the
-project-wide figure is **399 known requirements, 193 verified complete, 206 not.** *(181/189 until 2026-11-26, when `P05-24` was promoted.)* It read 368/198
+project-wide figure is **399 known requirements, 195 verified complete, 204 not.** *(181/189 until 2026-11-26, when `P05-24` was promoted.)* It read 368/198
 until 2026-11-24, when `ADM-001` (the platform command dashboard) and `ADM-002` (Store 360°) were
 found tracked nowhere and became `GAP-231`/`GAP-232`: the 2026-11-16 recovery carried twenty
 never-tracked requirements, not the eighteen first counted.
@@ -197,10 +197,10 @@ against a pre-reorganization original.
 
 | status | count |
 |---|---|
-| VERIFIED COMPLETE | **193** |
+| VERIFIED COMPLETE | **195** |
 | PARTIALLY IMPLEMENTED | **114** |
 | NOT IMPLEMENTED | **7** |
-| IMPLEMENTED - VERIFICATION INCOMPLETE | **25** |
+| IMPLEMENTED - VERIFICATION INCOMPLETE | **23** |
 | OWNER-APPROVED DEFERRED | **18** |
 | OWNER DECISION REQUIRED | **11** |
 | EXTERNALLY BLOCKED | **9** |
@@ -251,10 +251,10 @@ direction of MORE delivered, not less:
 
 | published | now | what moved it |
 |---|---|---|
-| `VERIFIED COMPLETE` 183 | **193** | `P01-E3` and `P01-F4`, both closed by measurement rather than by new code — see below; `SAAS-004`, closed by an owner decision; `P03-D-05` and `P03-D-06`; then `P03-B-02`, `P03-E-01` and `P03-E-03` |
+| `VERIFIED COMPLETE` 183 | **195** | `P01-E3` and `P01-F4`, both closed by measurement rather than by new code — see below; `SAAS-004`, closed by an owner decision; `P03-D-05` and `P03-D-06`; then `P03-B-02`, `P03-E-01` and `P03-E-03`; then `P2.5-E-02` and `P2.5-E-03`, both closed by measurement — E-02's work was already delivered under its own labels and only the RECORD was missing, E-03's next action was two test runs and a boundary nobody had re-verified |
 | `PARTIALLY IMPLEMENTED` 120 | **114** | **it went 120 → 121 → 120 → 118 → 115, which is the trap in one figure:** `SUPPORT-002` and `P05-11` arrived from `NOT IMPLEMENTED`; `P01-E3`, `SAAS-004`, `P03-D-05` and `P03-D-06` left for `VERIFIED COMPLETE`. It was briefly EQUAL to the published figure by a different route, which is not the same as unchanged |
 | `NOT IMPLEMENTED` 9 | **7** | `SUPPORT-002` and `P05-11`, whose rows understated what ships |
-| `IMPLEMENTED - VERIFICATION INCOMPLETE` 26 | **25** | `P01-F4` |
+| `IMPLEMENTED - VERIFICATION INCOMPLETE` 26 | **23** | `P01-F4`; then `P2.5-E-02` and `P2.5-E-03` |
 | `399` known | **399** | unchanged |
 
 Their sum is **338 before and after**, because the movements cancel. A reader checking the published
@@ -280,7 +280,7 @@ it cannot drift silently the way a prose figure does.
 |---|---|---|---|
 | 01 Foundation — architecture, security, tenant isolation, pe | 70 | 20 | **50** |
 | 02 Merchant Experience | 114 | 100 | **14** |
-| 2.5 Premium Merchant Experience | 52 | 30 | **22** |
+| 2.5 Premium Merchant Experience | 52 | 32 | **20** |
 | 03 Storefront, Themes, Official Website and Documentation (M | 38 | 20 | **18** |
 | 04 Commerce (P4-0 .. P4-9) | 48 | 19 | **29** |
 | 05 Marketing & Analytics AND 06 SaaS & Premium Super Admin | 57 | 4 | **53** |
@@ -3182,20 +3182,22 @@ it cannot drift silently the way a prose figure does.
 
 ### `P2.5-E-02` — E. D-42 follow-up repairs (development only)
 
-**Status: IMPLEMENTED - VERIFICATION INCOMPLETE**
+**Status: VERIFIED COMPLETE**
 
 - **Requirement (original wording / faithful reference):** D-42.2 the ungated settings writer — "APPROVED, using the existing merchant settings policy. No new permission model, no WorkDo behaviour change. Also investigate and report `WebhookController` and `PixelFieldsController` without silently widening authorization."
 - **Source:** `docs/development/phase-2.5/PHASE-2.5-DECISION-REGISTER.md D-42.2`
 - **Owner decisions:** D-42.2.
 - **Expected behaviour:** The settings writer is gated by the existing policy; the two named controllers are investigated and reported, not quietly widened.
-- **Actual behaviour:** Not established from code in this pass. I did not locate a ledger row or report that closes D-42.2 with a measurement, and the closure and acceptance reports do not name it.
-- **Gap:** No evidence artefact found for D-42.2 in the Phase 2.5 documents I read. The investigation of WebhookController and PixelFieldsController is not reported anywhere I found.
+- **Actual behaviour:** **BOTH HALVES WERE ALREADY DELIVERED, under their own labels rather than under this decision id — which is why the previous pass could not find them.** `grep -rn "D-42.2"` over `app/` and `docs/development/phase-2.5/` returns ZERO hits outside the register itself. (1) THE GATE: the settings writer is gated by `App\Services\StoreSettingsAccess` (labelled P1-SEC-18 F5 / P1-SEC-27) — the EXISTING policy, not a new permission model: `PERMISSION` is `Manage Setting` and `STORE_PERMISSION` the separate `Manage Store Setting`, deliberately distinct so a role holding only the store-setting one is not handed the SMTP password. `permits()` asks the operator FIRST, because `permissions_as_gates` is false here and `isAbleTo()` alone refuses the platform operator. The same class serves the web handlers and their admin-API twins "so the two doors cannot drift apart". (2) THE REPORT D-42.2 ASKED FOR is written in full in `PixelFieldsController::callerOwnsPixel()`'s docblock (labelled P2.5-PKG-B) and the `WebhookController` half in that controller's three P1-SEC-33 notes. It states that `Route::resource('pixel-setting', …)` is ungated on all seven methods, carries the tenant-authz review's correction that a pixel permission DOES exist (`business pixel settings`, seeded by Marketing's `PermissionTableSeeder`), gives three measured reasons not to gate on it, and names the residual gap rather than leaving it implicit: "any principal INSIDE the tenant, including a staff member whose role grants nothing, can still read and rewrite their own store's pixel ids." MEASURED 2026-12-01 from the route table: both resource routes carry `web | Authenticate | XSS | SetLocate | EmailIsVerified` and **no `permission:` entry**, and neither controller contains an `isAbleTo(`, `Gate::`, `authorize(` or `can(` — so authorization was neither widened nor narrowed, which is what the decision forbade doing silently. Every id-taking method in both IS tenant-guarded, which is the half that was a real defect (a bare id used to read, rewrite and MOVE another tenant's row).
+- **Implementation:** app/Services/StoreSettingsAccess.php; app/Http/Controllers/PixelFieldsController.php; app/Http/Controllers/WebhookController.php
+- **Evidence:** `tests/Unit/Security/D422SettingsWriterAndReportTest.php` — 5 cases, 48 assertions, run by me 2026-12-01: the gate is the existing policy and asks the operator first (scoped to `permits()`, because the first `isAbleTo(` in that file belongs to a different method and an unscoped ordering assertion compares two unrelated occurrences); neither controller gained a permission check; all eight id-taking methods compare the store; the report still states its three findings; and no new line citation. Mutation-proved: `tests/Support/bin/mutate-p25-e02-d422-closure.py`, 11 one at a time, ALL CAUGHT. Two SURVIVED a first draft and the ASSERTIONS were tightened: `/store_id|callerOwnsPixel/` was satisfied by the VALIDATOR string `'unique:webhooks,module,…,store_id,'` while the row was being rewritten across tenants, and "contains P1-SEC-33" passed with two of the three notes left.
+- **Gap:** None in the work; the gap was in the RECORD. One citation inside the report was stale — `routes/web.php:685` for a declaration at 766, wrong by 81 and silent because nothing read it — now naming the declaration, with the drift recorded and a ratchet refusing a new line citation.
 - **Responsible:** phase
-- **Next action:** Find or produce the D-42.2 closure record: the gate applied, and the written report on WebhookController and PixelFieldsController.
+- **Next action:** None. If the residual gap the report names (a staff member with no role rows can still rewrite their own store's pixel ids and create its webhooks) is to be closed, that is a new owner decision about taking a capability away from staff who have it today, not a D-42.2 limb.
 
 ### `P2.5-E-03` — E. D-42 follow-up repairs (development only)
 
-**Status: IMPLEMENTED - VERIFICATION INCOMPLETE**
+**Status: VERIFIED COMPLETE**
 
 - **Requirement (original wording / faithful reference):** D-42.3 money display accuracy — "APPROVED for display only. Explicitly not stored amounts, calculations, wallet balances, settlement, payments or conversion rates. Faithful representation, not silent rounding."
 - **Source:** `docs/development/phase-2.5/PHASE-2.5-DECISION-REGISTER.md D-42.3`
@@ -3204,9 +3206,10 @@ it cannot drift silently the way a prose figure does.
 - **Actual behaviour:** Applied: the ledger records Reports "has had only its money figures corrected (D-42.3)". Dedicated ratchets exist — tests/Unit/Ui/FinanceMoneyFigureContrastTest.php and FinanceMoneyFiguresTest.php — and tools/measure-finance-money-contrast-live.cjs and measure-money-figures-live.cjs. One related behaviour change IS named rather than folded in: 'Total Spend' cast its threshold with `(int)` so "Equal 300.50" answered "Equal 300"; a spend threshold is now read as money, with the ledger stating no stored or computed amount changes.
 - **Implementation:** finance and report views
 - **Evidence:** tests/Unit/Ui/FinanceMoneyFigureContrastTest.php, FinanceMoneyFiguresTest.php (present on disk); PHASE-2.5-TASK-LEDGER.md §4.11 and §3b R-06 note
-- **Gap:** I did not run the money tests, and no single document states the full D-42.3 before/after set with its "display only" boundary re-verified at closure.
+- **Gap:** None. **BOTH halves of the next action were done on 2026-12-01.** (1) The two money test classes were RUN: `php artisan test tests/Unit/Ui/FinanceMoneyFigureContrastTest.php tests/Unit/Ui/FinanceMoneyFiguresTest.php` — **23 passed, 153 assertions**. (2) The "display only" boundary is re-verified at closure by `tests/Unit/Ui/MoneyDisplayOnlyBoundaryTest.php` (5 cases, 44 assertions), which follows D-42.4's own pattern — the one sibling decision closed by measurement rather than assertion — but as a PROPERTY rather than a diff, because a diff cannot be a ratchet and a "the diff was clean on <date>" claim decays on the next edit. Four limbs: the money classes are exactly three and declare only `font-variant-numeric` and `color`, enumerated as a SAFE SET so an unthought-of property fails by default; no PHP in `app/` names a money display class, so no code path can branch on how a figure is presented; the three finance views persist nothing; and the one behaviour change the ledger names is still exactly two-sided — `'No. of Orders'` reads `(int)` and the money fields `(float)` in `CustomerListFilter::applyNumeric()` — because a test checking only the money half would pass through an order count silently acquiring decimals. It deliberately does NOT re-verify `total_spend()`, `Ordercount()` or the AOV division, which predate D-42.3 and compute figures the decision reserves.
+- **Evidence:** tests/Unit/Ui/FinanceMoneyFigureContrastTest.php + FinanceMoneyFiguresTest.php — 23 passed, 153 assertions (run by me 2026-12-01); tests/Unit/Ui/MoneyDisplayOnlyBoundaryTest.php — 5 passed, 44 assertions. Mutation-proved: `tests/Support/bin/mutate-p25-e03-money-display-boundary.py`, 10 one at a time, ALL CAUGHT, including both halves of the threshold correction and three safe-set violations (`display: none`, `content:`, a fourth money class). Three SURVIVED first drafts and the assertions were tightened rather than the mutations weakened — twice for the same reason, prose about the thing satisfying the measurement.
 - **Responsible:** phase
-- **Next action:** Run the two finance money test classes and record the result against D-42.3 explicitly.
+- **Next action:** None.
 
 ### `P2.5-E-04` — E. D-42 follow-up repairs (development only)
 
