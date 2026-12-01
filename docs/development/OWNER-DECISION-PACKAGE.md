@@ -1183,7 +1183,20 @@ Both modes run in CI.
 
 Three further values are placeholders — duration (1440 min / 240 emergency), scopes (five, derived
 from existing permission families), approver count (2). The *existence* of a bound is enforced; the
-numbers are yours. Two sub-questions: who may approve (today `null` = any operator but the grantee;
+numbers are yours.
+
+**ONE THING TO KNOW BEFORE YOU SETTLE THE NUMBER `2`, added 2026-12-01 from the independent
+authorization review of the operator queue.** The `emergency` path authorises a cross-tenant reach
+**with no merchant involvement at all** — its entire strength is "two distinct eligible operators,
+neither of them the grantee". So the protection that number buys depends on **how many
+`users.type = 'super admin'` rows exist, and who can mint one.** If the platform runs with two
+operators, "two distinct approvers" is every operator you have; if one operator can create another,
+the bound is self-serviceable.
+
+That is a **pre-existing operator capability which this change neither widens nor narrows** — it is
+not a defect introduced here, and the review found no hole in the queue itself. It is stated because
+the number you are being asked to approve means something different at two operators than at twenty,
+and nothing else in this package says so. Two sub-questions: who may approve (today `null` = any operator but the grantee;
 **there is no support-lead role in `roles` to name, and inventing one would be inventing an org
 chart**), and whether a merchant's staff may consent (today no — tenant root only; narrow is
 reversible, wide is not). All of it is in
