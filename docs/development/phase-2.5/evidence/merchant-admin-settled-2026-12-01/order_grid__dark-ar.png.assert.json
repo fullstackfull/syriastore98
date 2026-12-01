@@ -1,0 +1,29 @@
+{
+  "capture": "order_grid__dark-ar.png",
+  "capturedAt": "2026-12-01T10:13:26.693Z",
+  "claimed": {
+    "surface": "/order-grid",
+    "theme": "dark",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/order-grid",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - بطاقات الطلبات",
+    "h1": "بطاقات الطلبات",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 1506,
+    "contentInnerTextLen": 1490,
+    "contentHead": "حالة الطلب أي حالة معلق مؤكَّد تم التقاطها تم شحنها تم تسليمها إلغاء مُرتجع مدفوع جزئياً طلب مسبق المرتجعات الكل بانتظار القرار حالة الدفع أي حالة دفع مقبوض غير",
+    "dataSsTheme": "dark",
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/rtl-style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "a8ba33d28c136b52ad88ffd85ab3b32b"
+  }
+}

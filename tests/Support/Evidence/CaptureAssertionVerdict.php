@@ -240,6 +240,20 @@ final class CaptureAssertionVerdict
          * counts and prints the unbaselined cells, the same way it already refuses to let
          * unasserted captures pass quietly.
          *
+         * THIS RULE CANNOT TELL CAUSE FROM MAGNITUDE, AND THE PATTERN ACROSS A SURFACE'S FOUR
+         * CELLS IS WHAT DOES. A capture can be short because it was taken too early, or because
+         * the surface has since GAINED content -- and the second stopped being hypothetical within
+         * hours of this rule landing. Measured over the committed evidence base: 11 cells refused,
+         * and the shape sorts them. A RACE HITS A STRICT SUBSET of a surface's four cells, because
+         * it is timing: `order`, `product` and `stock_reports` were short in `dark-en` only, with
+         * their other three cells identical to the character; `category` and `menus` in `light-ar`
+         * only. A SOURCE CHANGE HITS ALL FOUR IN LOCALE-CONSISTENT PAIRS: `merchant_help` grew by
+         * exactly 101 in both English cells and exactly 86 in both Arabic ones, which timing
+         * cannot produce -- commit `7661d8ede` had wired four published troubleshooting articles
+         * onto that screen. Seven races, four legitimate. The triage rule is in
+         * `evidence/capture-baseline/README.md`; do not try to encode it here, because a rule that
+         * guessed cause would be wrong in exactly the cases that matter.
+         *
          * THE BASELINE MUST COME FROM A SETTLED RUN, AND THE OBVIOUS SOURCE IS CONTAMINATED.
          * Seeding it from the 244 sidecars committed on 2026-12-01 would bake the defect in:
          * `/support_ticket light-en` reads 92 there against a settled 174, so that cell's
