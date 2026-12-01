@@ -87,13 +87,13 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/RefundIntegrityService.php:1119` | Refund entitlement read the first of several financial records for one order |
 | `app/Services/RefundIntegrityService.php:1198` | Refund entitlement ignored the recorded payment: it is in another currency |
 | `app/Services/PaymentService.php:232` | Insufficient stock on an order path that cannot refuse; order kept, stock oversold |
-| `app/Services/PaymentService.php:3368` | Order write failed and was rolled back; stock decrements were given back |
+| `app/Services/PaymentService.php:3404` | Order write failed and was rolled back; stock decrements were given back |
 | `app/Services/ProductStockService.php:146` | Stock decremented below zero on an order path that cannot refuse |
 | `app/Services/ProductStockService.php:260` | Stock decremented below zero on an order path that cannot refuse |
 | `app/Support/Modules/ModuleTrust.php:132` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php:207` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php:244` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 321 lines
+### `warning` — 324 lines
 > **[2026-11-26] 238 -> 259. TWENTY-ONE LINES THIS DOCUMENT'S OWN RATCHET COULD NOT SEE.** Not
 > twenty-one new log calls: twenty-one that have been in `app/` all along, invisible because their
 > message sits on the line *after* the call while the census matched one line at a time. The ratchet
@@ -355,8 +355,9 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/ProductController.php:4391` | product variant delete refused: the variant is still referenced |
 | `app/Http/Controllers/SavedViewController.php:117` | Saved view apply refused: not the owner or no such view |
 | `app/Http/Controllers/SavedViewController.php:159` | Saved view delete refused: not the owner or no such view |
-| `app/Http/Controllers/SenangPayController.php:140` | SenangPay plan return refused: the return hash could not be verified. |
-| `app/Http/Controllers/SenangPayController.php:150` | SenangPay plan return refused: return hash mismatch. |
+| `app/Http/Controllers/SenangPayController.php:157` | SenangPay plan return refused: the return hash could not be verified. |
+| `app/Http/Controllers/SenangPayController.php:167` | SenangPay plan return refused: return hash mismatch. |
+| `app/Http/Controllers/SenangPayController.php:85` | SenangPay plan checkout could not be started; the merchant was returned to the plan list. |
 | `app/Http/Controllers/ShippingController.php:148` | shipping class write refused: the platform operator has read rights only |
 | `app/Http/Controllers/ShippingMethodController.php:120` | shipping method write refused: the platform operator has read rights only |
 | `app/Http/Controllers/SofortController.php:106` | Sofort return rejected: plaintext plan parameter disagrees with the signed token. |
@@ -430,12 +431,14 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/OrderTaxResolver.php:88` | Checkout: non-numeric client tax_price discarded |
 | `app/Services/OrderTotalReconciler.php:173` | Order total reconciliation mismatch (warn-only) |
 | `app/Services/PaymentFailure.php:22` | Payment could not be started |
-| `app/Services/PaymentService.php:1876` | Benefit charge returned no redirect url |
-| `app/Services/PaymentService.php:2536` | Pending partial payment refused: the balance named does not belong to this customer. |
-| `app/Services/PaymentService.php:2639` | cod/bank_transfer order writer refused: basket names a product from another store |
-| `app/Services/PaymentService.php:2658` | cod/bank_transfer order writer refused: basket holds an unusable quantity |
-| `app/Services/PaymentService.php:2751` | Checkout: client-supplied shipping_final_price discarded (server value used) |
-| `app/Services/PaymentService.php:4017` | PayHere storefront checkout refused: the integration is retired (owner decision). |
+| `app/Services/PaymentService.php:1912` | Benefit charge returned no redirect url |
+| `app/Services/PaymentService.php:2572` | Pending partial payment refused: the balance named does not belong to this customer. |
+| `app/Services/PaymentService.php:2675` | cod/bank_transfer order writer refused: basket names a product from another store |
+| `app/Services/PaymentService.php:2694` | cod/bank_transfer order writer refused: basket holds an unusable quantity |
+| `app/Services/PaymentService.php:2787` | Checkout: client-supplied shipping_final_price discarded (server value used) |
+| `app/Services/PaymentService.php:4053` | PayHere storefront checkout refused: the integration is retired (owner decision). |
+| `app/Services/PaymentService.php:4152` | PayHere checkout could not be started; the payer was returned to the checkout. |
+| `app/Services/PaymentService.php:4684` | SenangPay checkout could not be started; the payer was returned to the checkout. |
 | `app/Services/PaymentVerificationService.php:340` | Order recorded as PENDING: no gateway verification for this payment |
 | `app/Services/PaymentVerificationService.php:365` | Order recorded as PENDING: the verification belongs to a different checkout |
 | `app/Services/PaymentVerificationService.php:378` | Order recorded as PENDING: the verification record is for another payment type |
