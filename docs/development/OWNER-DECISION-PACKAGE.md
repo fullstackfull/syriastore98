@@ -2832,3 +2832,62 @@ standing rule says engineering does not invent it.
 **Status: OPEN. Nothing is blocked** — shape 1 ships and is correct about the defect it closed. What is at risk
 is consistency: the two shapes will keep diverging, and the next person to copy one of them will copy whichever
 file they happened to open.
+
+### J77 — `P2.5-B-02`: accept the existing merchant-admin captures, or re-capture? The terms have changed
+
+**This was a blind choice this morning and it is an enumerated one now.** It is a standard-of-evidence
+question, which is why it is yours: engineering can measure what is wrong with the evidence and cannot decide
+how good the evidence has to be.
+
+**The question.** 244 committed capture cells (61 merchant-admin surfaces × 4 combinations of theme and
+language) back the Phase 2.5 verified rows. Should they be accepted as they stand, or re-captured under the
+per-capture assertion?
+
+**WHY THE OLD FRAMING WAS WRONG, and this is the part worth your attention.** It was put as *re-capture and be
+safe* versus *accept and carry risk*. Then a browser harness turned out to be reading some surfaces **before
+their ajax had finished**, and the decisive measurement was that **an under-populated capture PASSES the
+per-capture assertion**: its landmark text was 288 characters against a settled 576, and route, title, theme,
+direction and landmark were all correct. **Every check the gate applied was satisfied by a photograph of an
+empty grid.** So re-capturing under the assertion *as it stood* would not have caught this class at all, and
+the money was better spent on a content floor — which now exists, compares each cell against its own settled
+reading, and is asymmetric (content missing fails, content added does not).
+
+**What the floor found, named rather than estimated. SEVEN of the 244 committed cells are short:**
+
+| cell | committed | settled | short by |
+|---|---:|---:|---|
+| `stock_reports__dark-en` | 160 | 585 | **72.6%** |
+| `product__dark-en` | 384 | 1052 | 63.5% |
+| `category__light-ar` | 96 | 250 | 61.6% |
+| `order__dark-en` | 537 | 1331 | 59.7% |
+| `menus__light-ar` | 71 | 149 | 52.3% |
+| `support_ticket__light-en` | 92 | 174 | 47.1% |
+| `support_ticket__dark-en` | 92 | 174 | 47.1% |
+
+A race hits a **strict subset** of a surface's four cells, because it is timing — every other cell on those
+six surfaces is identical to the character. A settled sweep produced **244 of 244 cells with 0 unsettled**, and
+two independent runs hours apart agree to the character on every cell they share.
+
+**And four more refusals are a legitimate content GAIN, not a defect** — `merchant_help` grew by exactly 101 in
+both English cells and exactly 86 in both Arabic ones, traced to the commit that wired four published
+troubleshooting articles onto that screen. **Timing cannot produce a locale-consistent pair.** That
+discriminator is recorded as a triage rule for a human and **deliberately not encoded in the comparator**,
+because a rule that guessed at cause would be wrong in exactly the cases that matter.
+
+**So the choice is now:**
+1. **Accept the existing captures, with the seven named cells re-captured** (recommended). The settled readings
+   for all 244 already exist; the seven PNGs regenerate from one command. This is no longer accepting an
+   unquantified risk — it is accepting 237 cells that are confirmed correct and fixing seven that are
+   confirmed wrong.
+2. **Re-capture all 244.** Thorough, and now demonstrably *not* what makes the evidence trustworthy — the floor
+   is. Cost: one full sweep plus 42 MB of PNGs.
+3. **Accept all 244 as they stand.** Defensible only if you are content that seven cells photograph a screen
+   mid-load; the readings are in the repository either way.
+
+**A standing condition to know whichever you choose:** a baseline is only as current as its last settled
+sweep, so a surface that gains content needs the builder re-run — and the builder **raises** a short stored
+reading while **refusing a lower one by name**, so that re-run is a human decision rather than an automatic
+lowering of the bar.
+
+**Status: OPEN, and cheaper to answer than it was.** Nothing is blocked; the floor is in the suite and the
+seven are named in the evidence record.
