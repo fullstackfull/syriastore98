@@ -6392,14 +6392,34 @@ public function DeleteReview($id)
              * **THE MESSAGE AND NOTHING ELSE, DELIBERATELY — this is the one line in that change
              * with a CREDENTIAL question, so it is stated rather than left to be noticed.** The
              * exception is a mail-transport failure and the surrounding block has just configured
-             * `mail.username` and `mail.password` from the store's settings. A Symfony Mailer
-             * message is the SERVER'S RESPONSE (`Expected response code 250 but got code "535"
-             * ...`), which is why logging it is useful and safe; the DSN, the config array and
-             * `$e->getTraceAsString()` are NOT logged and must not be added, because
-             * `CLAUDE.md` records `storage/logs/api-*.log` as already containing plaintext
-             * credentials and this handler is one of the five that touch a store's SMTP secrets
-             * (`P1-SEC-18 F5`). If a transport is ever found to echo the password in its message,
-             * this line is the one to narrow.
+             * `mail.username` and `mail.password` from the store's settings. `CLAUDE.md` records
+             * `storage/logs/api-*.log` as ALREADY containing plaintext credentials, and this
+             * handler is one of the five that touch a store's SMTP secrets (`P1-SEC-18 F5`).
+             *
+             * **`getMessage()` DOES NOT CARRY THE PASSWORD — MEASURED IN THE VENDORED TRANSPORT,
+             * NOT INFERRED — BUT `getDebug()` DOES, AND AN EARLIER VERSION OF THIS LIST OMITTED
+             * THE ONE ACCESSOR THAT MATTERS.** Found by the independent review and then re-checked
+             * here: `SmtpTransport::executeCommand()` ends with
+             * `$e->appendDebug($this->stream->getDebug())`, and the authenticators write the
+             * credential INTO that buffer — `PlainAuthenticator` sends
+             * `AUTH PLAIN <base64(user\0user\0pass)>` through `executeCommand()`, which calls
+             * `AbstractStream::write($bytes, debug: true)` and appends the line verbatim to
+             * `$this->debug`. **So the exception object this line holds carries the base64-encoded
+             * username AND password, reachable through `$e->getDebug()`.**
+             *
+             * **DO NOT ADD, in order of how badly each would end:** `$e->getDebug()` (the whole
+             * credential, base64 — adding it "for diagnosability" reproduces `P1-SEC-17` with a
+             * password in it), the DSN, the config array, `$e->getTraceAsString()`.
+             *
+             * AND THE PREMISE IS NARROWER THAN "the server's response", which is how the first
+             * version of this comment put it: `getMessage()` is usually that
+             * (`Expected response code 250 but got code "535" ...`) but it can also carry
+             * `MAIL_USERNAME` (`EsmtpTransport`: *'Failed to authenticate on SMTP server with
+             * username "%s"'*), the host and port (`SocketStream`: *'Connection could not be
+             * established with host "%s"'*) and the merchant's typed driver name. Those are
+             * configuration the operator owns and the merchant typed, not a secret — which is why
+             * this stays — but a reader should know what is in it rather than a sentence that
+             * understates it.
              */
             \Log::error('API Test Mail Error: ' . $e->getMessage());
 

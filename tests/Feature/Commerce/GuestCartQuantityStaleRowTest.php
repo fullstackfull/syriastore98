@@ -278,6 +278,99 @@ class GuestCartQuantityStaleRowTest extends SecurityTestCase
         );
     }
 
+    /**
+     * `GAP-409` SIBLING — THE SAME ORACLE OVER `products`, THREE STATEMENTS FROM THE ONE CLOSED
+     * ABOVE, IN THE BRANCH THIS FILE DID NOT TOUCH.
+     *
+     * Found by the independent review of the `P4-F006` fix. The variant branch was guarded; the
+     * `else` branch still does `Product::find($request->product_id)` — unscoped, `Product` is not
+     * in `scoped_models` — and returns *"Please Select a variant in a product."* **before the
+     * basket lookup** when the id names a variant product. So an anonymous caller with no basket
+     * at all distinguishes:
+     *
+     *     a product id that exists on ANY store and is a variant product -> "Please Select a variant…"
+     *     anything else                                                  -> "Product not found."
+     *
+     * both HTTP 200 — a platform-wide oracle for *"does this `products` id exist, and is it a
+     * variant product?"*, which is the same shape and the same position as the one the main fix
+     * closed, over the other table.
+     *
+     * **THE REFUSAL IS A UX MESSAGE AND NOT A CONTROL**, which is what makes the remedy cheap: it
+     * is moved BELOW the basket lookup, so a real shopper — who has the basket row — still gets
+     * the helpful message, and a caller who has no row gets the same answer they would get for any
+     * other id. Nothing about what is permitted changes.
+     */
+    #[Test]
+    public function test_the_handler_does_not_say_whether_a_product_exists_anywhere_on_the_platform(): void
+    {
+        [, $storeA] = $this->tenant();
+        [, $storeB] = $this->tenant();
+        $basket = $this->identifier('f006-poracle-');
+
+        /* Store B's VARIANT product: the id that used to get the distinguishing message. */
+        $foreign = $this->productIn($storeB, true);
+        $this->variantFor($foreign, $storeB);
+
+        $unknownId = ((int) DB::table('products')->max('id')) + 5000;
+        $this->assertFalse(DB::table('products')->where('id', $unknownId)->exists(),
+            'premise: the "unknown" product id exists, so the comparison is vacuous');
+
+        $existing = $this->changeCart($storeA, $basket, [
+            'cart_id' => 1, 'product_id' => $foreign->id,
+            'variant_id' => 0, 'quantity_type' => 'increase',
+        ]);
+
+        $absent = $this->changeCart($storeA, $basket, [
+            'cart_id' => 1, 'product_id' => $unknownId,
+            'variant_id' => 0, 'quantity_type' => 'increase',
+        ]);
+
+        $this->assertSame($existing->status(), $absent->status(),
+            'the HTTP status differs between a product id that exists somewhere on the platform '
+            . 'and one that exists nowhere');
+        $this->assertSame(
+            (string) $existing->json('data.message'),
+            (string) $absent->json('data.message'),
+            'the MESSAGE differs between a variant product that exists on another store and an id '
+            . 'that exists nowhere, so an anonymous caller can enumerate `products` ids across '
+            . 'every store and learn which are variant products — the same oracle the variant '
+            . 'branch had, over the other table'
+        );
+    }
+
+    /**
+     * AND THE MESSAGE MUST STILL REACH A REAL SHOPPER — the control that makes the fix a move
+     * rather than a deletion. A shopper whose own basket holds a variant-product line with no
+     * variant chosen is told what to do about it.
+     */
+    #[Test]
+    public function test_a_shopper_whose_own_line_needs_a_variant_is_still_told_so(): void
+    {
+        [, $store] = $this->tenant();
+        $basket = $this->identifier('f006-needsvar-');
+
+        $product = $this->productIn($store, true);
+        $this->variantFor($product, $store);
+        /* The malformed line a cookie basket can really hold: a variant product, variant_id 0. */
+        $row = $this->guestLine($store, $product, $basket, 0);
+
+        $response = $this->changeCart($store, $basket, [
+            'cart_id' => $row->id, 'product_id' => $product->id,
+            'variant_id' => 0, 'quantity_type' => 'increase',
+        ]);
+
+        $this->assertNotSame(500, $response->status());
+        $this->assertStringContainsStringIgnoringCase('variant',
+            (string) $response->json('data.message'),
+            'the shopper whose own line needs a variant choice is no longer told so, so the fix '
+            . 'deleted the message instead of moving it: '
+            . substr((string) $response->getContent(), 0, 300));
+        /* The fixture's line starts at 2 and must still be 2: the refusal fires before the
+           increment. (This assertion read `1` first -- my own fixture default, not the handler.) */
+        $this->assertSame(2, self::qty((int) $row->id),
+            'the quantity moved on a line that cannot be priced');
+    }
+
     // ─────────────────────────────────────────────────── remove must still clear the stale line
 
     /**

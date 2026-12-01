@@ -962,6 +962,9 @@ class Cart extends Model
          * null-safe read keeps `$final_price` at 0 for a `remove`, which never uses it.
          */
         $ProductVariant = null;
+        /* `GAP-409` sibling: see the deferral below. False unless the plain arm finds a variant
+           product with no variant chosen. */
+        $ssNeedsVariantChoice = false;
         if (!empty($request->variant_id) || $request->variant_id != 0) {
             $ProductVariant = ProductVariant::find($request->variant_id);
             $final_price = $ProductVariant?->final_price ?? 0;
@@ -970,9 +973,26 @@ class Cart extends Model
             if (!empty($product)) {
                 if ($product->variant_product == 1) {
                     if (empty($request->variant_id) || $request->variant_id == 0) {
-                        return Utility::error([
-                            'message' => 'Please Select a variant in a product.'
-                        ]);
+                        /*
+                         * `GAP-409` SIBLING. THIS `return` WAS THE SAME ORACLE AS `P4-F006`'s, OVER
+                         * `products` INSTEAD OF `product_variants`, THREE STATEMENTS AWAY -- found
+                         * by the independent review of that fix.
+                         *
+                         * `Product::find()` is unscoped (`Product` carries `StoreScope` via
+                         * `BelongsToStore` but is NOT in `config/tenancy.php`'s `scoped_models`, so
+                         * the scope is inert for every principal), and this refusal ran BEFORE the
+                         * basket lookup. So an anonymous caller with no basket distinguished
+                         * *"Please Select a variant in a product."* -- the id exists SOMEWHERE on
+                         * the platform and is a variant product -- from *"Product not found."*,
+                         * both HTTP 200, one id at a time.
+                         *
+                         * **IT IS A UX MESSAGE AND NOT A CONTROL**, which is why the remedy is to
+                         * MOVE it rather than to equalise the text: deferred to below the basket
+                         * lookup, so a real shopper -- who has the row -- still gets told what to
+                         * do, and a caller who has no row gets the same answer as for any other id.
+                         * Nothing about what is PERMITTED changes.
+                         */
+                        $ssNeedsVariantChoice = true;
                     }
                 }
                 $final_price = $product->final_price;
@@ -1021,6 +1041,19 @@ class Cart extends Model
                 && (empty($product)
                     || ((!empty($request->variant_id) || $request->variant_id != 0) && empty($ProductVariant)))) {
                 return Utility::error(['message' => 'Product not found.'], 'fail', 200, 0, $cart_count);
+            }
+
+            /*
+             * `GAP-409` sibling -- THE DEFERRED VARIANT-CHOICE MESSAGE, now that the basket row has
+             * been confirmed to be this cookie's own. Reached only by a caller who really holds the
+             * line, so it is no longer an oracle; `remove` is let through for the same reason the
+             * guard above does, since a shopper must be able to clear a line that cannot be priced.
+             */
+            if ($ssNeedsVariantChoice && $request->quantity_type != 'remove') {
+                return Utility::error(
+                    ['message' => 'Please Select a variant in a product.'],
+                    'fail', 200, 0, $cart_count
+                );
             }
 
             if ($request->quantity_type == 'increase') {

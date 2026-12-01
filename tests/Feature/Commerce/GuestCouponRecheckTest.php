@@ -31,13 +31,30 @@ use Tests\Feature\Security\SecurityTestCase;
  * **THE REGISTER'S MECHANISM IS HALF WRONG AND THE DEFECT IS REAL, which is why this file records
  * what was measured rather than what was claimed.** The finding reads as though `coupon_info` were
  * caller-supplied, i.e. the `if (! auth('customers')->user()) { $id = $request->some_id; }` shape
- * `CLAUDE.md` §1 names. **On this path it is not.** `PaymentController::processOrder()` calls
- * `processCoupon()` and then `$request->merge((array) $couponData)`, and `processCoupon()` — under
- * `P1-ORD-02 criterion 2` — **discards the posted `coupon_info` and substitutes the server's own
- * resolution**. Measured with a probe inside the block: a hostile `coupon_info[coupon_id]` never
- * survives to be read, so **the per-user-cap BYPASS half of the finding is REFUTED on this route**
- * and `test_a_hostile_coupon_id_cannot_reach_the_guest_recheck_on_this_path` pins that, so the
- * negative cannot decay if `processCoupon()` ever stops overwriting the key.
+ * `CLAUDE.md` §1 names. **For the guest-cap block it is not**, because that block is gated on
+ * `$request->coupon_code != null`: `PaymentController::processOrder()` calls `processCoupon()` and
+ * then `$request->merge((array) $couponData)`, and `processCoupon()` — under `P1-ORD-02 criterion
+ * 2` — **discards the posted `coupon_info` and substitutes the server's own resolution**. Measured
+ * with a probe inside the block: a hostile `coupon_info[coupon_id]` never survives to be read, so
+ * **the per-user-cap bypass is refuted FOR THAT BLOCK** and
+ * `test_a_hostile_coupon_id_cannot_reach_the_guest_recheck_on_this_path` pins it.
+ *
+ * **AND THAT REFUTATION WAS PUBLISHED HERE AS "REFUTED ON THIS ROUTE", WHICH WAS TOO WIDE BY
+ * EXACTLY ONE BRANCH — the independent review found the hole it hid.** `processCoupon()` returns
+ * **early, with two keys and no `coupon_info` at all**, when `coupon_code` is EMPTY. The merge then
+ * has nothing to overwrite the posted array with, `$request->all()` carries it into
+ * `getProductStatus()`, and the ORDER-COUPON WRITER further down was reading it through an unscoped
+ * `Coupon::find()`. So a store-A guest posting no code and another store's `coupon_id` wrote a
+ * `user_coupons` row against **store B's** coupon — `GAP-409`, reproduced here before it was fixed
+ * (`1 is identical to 0` on the `user_coupons` count).
+ *
+ * **WHY THE WRONG CLAIM SURVIVED REVIEW ONCE: EVERY CASE IN THIS FILE POSTED A `coupon_code`.** The
+ * pinning case's own payload is `'coupon_code' => 'F064ONCE'`, so the branch that carries the
+ * defect was never driven, and a green file said "refuted" about a route one of whose branches was
+ * open. That is the *negative that passes for the wrong reason* — the same shape this lane found
+ * three times in its own censuses on the same day, in the one place it was least looked for.
+ * `test_a_guest_posting_no_coupon_code_cannot_write_another_stores_coupon` now drives it, so the
+ * narrowed claim is the one under test.
  *
  * **WHAT IS LIVE IS THE OTHER HALF, AND IT IS WORSE THAN THE CLAIM.** `processCoupon()`'s refusal
  * arm returns `'coupon_info' => []` — deliberately, so the caller's array cannot survive a declined
@@ -273,6 +290,27 @@ final class GuestCouponRecheckTest extends SecurityTestCase
         return (int) DB::table('orders')->where('store_id', $store->id)->count();
     }
 
+    /**
+     * THE ORDER A DECLINED COUPON PRODUCES MUST BE AT FULL PRICE.
+     *
+     * Raised by the independent review: this assertion was made only in the unknown-code case,
+     * where both resolvers agree, so the other two decline routes asserted that an order EXISTS
+     * and said nothing about what it cost. A fix that wrote the order while honouring a coupon the
+     * server had declined would have passed them — the `P4-F062`/`P4-F063` family this change must
+     * not join.
+     */
+    private function assertLastOrderIsFullPrice(Store $store, string $why): void
+    {
+        $row = (array) DB::table('orders')->where('store_id', $store->id)
+            ->orderByDesc('id')->first();
+
+        $this->assertSame(0.0, (float) ($row['coupon_price'] ?? -1),
+            $why . ': the order records a coupon discount for a code the server DECLINED');
+        $this->assertGreaterThanOrEqual(self::PRICE, (float) ($row['final_price'] ?? 0),
+            $why . ': the order was written for less than the basket, so the declined coupon was '
+            . 'honoured anyway — final_price ' . var_export($row['final_price'] ?? null, true));
+    }
+
     // ─────────────────────────────────────── the live crash: the server's own refusal, three ways
 
     /** A code that matches no coupon in this store. The commonest decline there is: a typo. */
@@ -334,6 +372,7 @@ final class GuestCouponRecheckTest extends SecurityTestCase
         $this->assertNotSame(500, $response->status(),
             'an expired coupon reaches the same empty-array refusal and the same crash');
         $this->assertSame($before + 1, $this->orders($store));
+        $this->assertLastOrderIsFullPrice($store, 'expired coupon');
     }
 
     /**
@@ -348,14 +387,20 @@ final class GuestCouponRecheckTest extends SecurityTestCase
 
         $id = $this->coupon($store, 'F064MINSPEND', 1);
 
-        if (\Illuminate\Support\Facades\Schema::hasColumn('coupons', 'minimum_spend')) {
-            DB::table('coupons')->where('id', $id)
-                ->update(['minimum_spend' => self::PRICE * 100]);
-        } else {
-            $this->markTestSkipped('premise: coupons.minimum_spend does not exist on this schema, '
-                . 'so this particular decline cannot be produced. The two cases above cover the '
-                . 'same empty-array arm by other routes.');
-        }
+        /*
+         * A PREMISE ASSERTION AND NOT A CONDITIONAL SKIP. This read `markTestSkipped()` when the
+         * column was absent, which the independent review flagged: a conditionally-skipped test
+         * breaks the declared outcome set `.github/known-test-outcomes.json` asserts in both
+         * directions, so the shape is wrong even while it is inert. The column is created by a
+         * migration and therefore always exists under `RefreshDatabase` — so the honest form is to
+         * assert that, and to fail loudly if it ever stops being true.
+         */
+        $this->assertTrue(\Illuminate\Support\Facades\Schema::hasColumn('coupons', 'minimum_spend'),
+            'premise: coupons.minimum_spend no longer exists, so this decline route cannot be '
+            . 'produced and this case must be rewritten rather than skipped.');
+
+        DB::table('coupons')->where('id', $id)
+            ->update(['minimum_spend' => self::PRICE * 100]);
 
         $cookie = $this->basket($store, $product);
         $before = $this->orders($store);
@@ -367,6 +412,7 @@ final class GuestCouponRecheckTest extends SecurityTestCase
         $this->assertNotSame(500, $response->status(),
             'a shopper who does not qualify for the coupon they typed crashed the checkout');
         $this->assertSame($before + 1, $this->orders($store));
+        $this->assertLastOrderIsFullPrice($store, 'minimum spend not met');
     }
 
     // ───────────────────────────────── the bypass half of the finding, REFUTED and pinned
@@ -470,6 +516,167 @@ final class GuestCouponRecheckTest extends SecurityTestCase
         $this->assertSame($before + 1, $this->orders($store),
             'the shopper could not complete the same basket after the cap refused them once, so '
             . 'the refusal left the intake claim held and locked them out of their own checkout');
+    }
+
+    /**
+     * `GAP-409` — **THE BYPASS IS REAL AFTER ALL, ON THE BRANCH THIS FILE DID NOT DRIVE, AND THE
+     * "REFUTED" ABOVE WAS NARROWER THAN ITS NAME.**
+     *
+     * Found by the independent review of the `P4-F064` fix. The refutation above holds **only when
+     * `coupon_code` IS NON-EMPTY**, which is the only case the case above posts. When no
+     * `coupon_code` is posted at all, `PaymentController::processCoupon()` returns early with
+     * **two keys and no `coupon_info` at all**, so `$request->merge((array) $couponData)` has
+     * nothing to overwrite it with and **the caller's posted `coupon_info` survives in the request
+     * bag** — `$request->all()` at the top of `getProductStatus()` then carries it into the order's
+     * coupon records.
+     *
+     * So the sibling of the block this file is about — the `order_coupon_details` / `user_coupons`
+     * writer — resolved `Coupon::find($coupon_data['coupon_id'])` with **no `coupon_id` guard and
+     * no store predicate**, and `Coupon` is not in `config/tenancy.php`'s `scoped_models`, so it
+     * reached every tenant's coupons.
+     *
+     * **WHAT AN ATTACKER CAN AND CANNOT DO, because the bound is the important part.** They CANNOT
+     * discount themselves: `$coupon_price` stays 0 on this branch and `final_price` derives from
+     * the server-built `total_sub_price`, so no money moves on their own order. What they CAN do is
+     * spend **somebody else's store's promotion**: exhaust store B's `coupon_limit` so it reads as
+     * used up for every legitimate shopper, and — by setting `billing_info.email` to a named
+     * store-B shopper, since `PerUsesCouponCount()` has no store predicate either — consume that
+     * shopper's `coupon_limit_user`.
+     *
+     * The fix is the one already applied to the sibling 70 lines down, plus the store predicate
+     * that sibling does not need because its input is server-built.
+     */
+    #[Test]
+    public function test_a_guest_posting_no_coupon_code_cannot_write_another_stores_coupon(): void
+    {
+        [, $storeA, $productA] = $this->tenant();
+        [, $storeB] = $this->tenant();
+
+        $foreign = $this->coupon($storeB, 'F064FOREIGN', 1);
+
+        $cookie = $this->basket($storeA, $productA);
+        $before = $this->orders($storeA);
+
+        /* NO `coupon_code`. That is the whole mechanism: with the key absent, `processCoupon()`
+           returns early and never overwrites the posted `coupon_info`. */
+        $response = $this->checkout($storeA, $cookie, $this->billing(
+            'f064-gap409-' . $this->uniqueFixtureRef() . '@example.test'
+        ) + ['coupon_info' => [
+            'coupon_id' => $foreign,
+            'coupon_name' => 'F064FOREIGN',
+            'coupon_code' => 'F064FOREIGN',
+            'coupon_discount_type' => 'flat',
+            'coupon_discount_number' => '10.00',
+            'coupon_discount_amount' => 10,
+            'coupon_final_amount' => '110.00',
+        ]]);
+
+        $this->assertNotSame(500, $response->status());
+        $this->assertSame($before + 1, $this->orders($storeA),
+            'premise: the order was not written, so nothing below is about what it recorded.');
+
+        $orderId = (int) DB::table('orders')->where('store_id', $storeA->id)
+            ->orderByDesc('id')->value('id');
+
+        $this->assertSame(0, (int) DB::table('user_coupons')->where('coupon_id', $foreign)->count(),
+            "a store-A guest consumed store B's coupon: a `user_coupons` row now references it, so "
+            . "store B's `coupon_limit` is one closer to spent and, with a store-B shopper's "
+            . 'e-mail in `billing_info`, that shopper\'s per-user cap is consumed too. '
+            . '`Coupon::find()` has no store predicate and `Coupon` is not in `scoped_models`.');
+        $this->assertSame(0, (int) DB::table('order_coupon_details')
+            ->where('order_id', $orderId)->where('coupon_id', $foreign)->count(),
+            "store A's order records store B's coupon with the caller's own figures");
+    }
+
+    /**
+     * AND THE SAME ABSENT-`coupon_code` REQUEST MUST STILL PRODUCE AN ORDINARY ORDER — the control
+     * without which a fix that refused the whole branch would pass the case above.
+     */
+    #[Test]
+    public function test_a_guest_posting_no_coupon_code_still_orders_at_full_price(): void
+    {
+        [, $store, $product] = $this->tenant();
+        $own = $this->coupon($store, 'F064OWN', null);
+
+        $cookie = $this->basket($store, $product);
+        $before = $this->orders($store);
+
+        $response = $this->checkout($store, $cookie, $this->billing(
+            'f064-nocode-' . $this->uniqueFixtureRef() . '@example.test'
+        ) + ['coupon_info' => ['coupon_id' => $own]]);
+
+        $this->assertNotSame(500, $response->status());
+        $this->assertSame($before + 1, $this->orders($store),
+            'a checkout posting a bare coupon_info and no code stopped producing an order');
+
+        $row = (array) DB::table('orders')->where('store_id', $store->id)->orderByDesc('id')->first();
+
+        $this->assertSame(0.0, (float) ($row['coupon_price'] ?? -1),
+            'no coupon_code was posted, so no discount may be recorded whatever coupon_info said');
+        $this->assertGreaterThanOrEqual(self::PRICE, (float) ($row['final_price'] ?? 0),
+            'the posted coupon_info moved the amount owed');
+    }
+
+    /**
+     * THE APPLIED BRANCH'S RECORDED FIELDS ARE UNCHANGED BY THE `GAP-409` FIX — ASSERTED, BECAUSE
+     * THE FIRST VERSION OF THAT FIX CHANGED THEM AND NOTHING WOULD HAVE SAID SO.
+     *
+     * `GAP-409` moved `order_coupon_details`' identity fields from the request to the resolved
+     * `Coupon` row. On the branch where a coupon really was granted, the request's `coupon_info`
+     * IS the server's own — but it is not the raw columns: `apply_coupon()` builds it with
+     * `$coupon->coupon_name ?? '-'`, `$coupon->coupon_type ?? 'percentage'` and
+     * **`SetNumber($coupon->discount_amount ?? 0)`**.
+     *
+     * **I SUSPECTED READING THE RAW COLUMN WOULD CHANGE THE RECORD, AND THE MEASUREMENT REFUTED
+     * IT — recorded because an unfounded hazard in a comment is the same defect as an
+     * over-claimed safety, in the other direction.** This case went red on `'10.00'` against a
+     * stored `'10'`, which is the answer:
+     * `2024_02_07_090758_create_order_coupon_details_table.php` declares
+     * `$table->float('coupon_discount_number')`, so the column **numericises whatever string it is
+     * handed** — `'10.00'` and `10` store identically, on MySQL too (`CLAUDE.md`: `float()` emits
+     * a `double`). So the formatting cannot reach the record and the raw-column version would have
+     * been equivalent.
+     *
+     * The fix still copies `apply_coupon()`'s expressions, for READABILITY rather than for
+     * correctness — a reader comparing the two sites sees the same shape — and this case pins the
+     * figures themselves, numerically, which is what the column actually stores.
+     */
+    #[Test]
+    public function test_an_applied_coupon_records_the_same_figures_it_always_did(): void
+    {
+        [, $store, $product] = $this->tenant();
+        $id = $this->coupon($store, 'F064APPLIED', null);
+
+        $cookie = $this->basket($store, $product);
+
+        $response = $this->checkout($store, $cookie, $this->billing(
+            'f064-applied-' . $this->uniqueFixtureRef() . '@example.test'
+        ) + ['coupon_code' => 'F064APPLIED']);
+
+        $this->assertNotSame(500, $response->status());
+
+        $orderId = (int) DB::table('orders')->where('store_id', $store->id)
+            ->orderByDesc('id')->value('id');
+        $detail = DB::table('order_coupon_details')->where('order_id', $orderId)->first();
+
+        $this->assertNotNull($detail,
+            'premise: the applied coupon recorded no `order_coupon_details` row at all, so this '
+            . 'case cannot see the fields it is about — check the coupon really applied.');
+
+        $coupon = DB::table('coupons')->where('id', $id)->first();
+
+        $this->assertSame($id, (int) $detail->coupon_id);
+        $this->assertSame('F064APPLIED', (string) $detail->coupon_name);
+        $this->assertSame('F064APPLIED', (string) $detail->coupon_code);
+        $this->assertSame('flat', (string) $detail->coupon_discount_type);
+        /* NUMERIC, because the column is a `float` and stores a number whatever it is handed —
+           see the docblock. Comparing strings here is what made this case red against a correct
+           fix. */
+        $this->assertEqualsWithDelta((float) $coupon->discount_amount,
+            (float) $detail->coupon_discount_number, 0.005,
+            'the recorded discount number is no longer the coupon\'s own `discount_amount`, so '
+            . 'the GAP-409 fix changed a financial-adjacent record on every APPLIED coupon — which '
+            . 'it had no business doing. Its only business was refusing a FOREIGN coupon.');
     }
 
     // ────────────────────────────────────────────────────────────────────────────── controls
