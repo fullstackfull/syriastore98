@@ -61,11 +61,13 @@ use PHPUnit\Framework\TestCase;
  *      to an `h2` carrying the same classes, because Tailwind's preflight resets every heading to
  *      `font-size: inherit` / `font-weight: inherit` and the three theme stylesheets declare no h2
  *      or h4 rule at all (only h6). MEASURED rather than argued, by
- *      `tools/measure-footer-heading-boxes.cjs` over 3 stores x 3 viewports, the footers flipped
- *      back with their mtimes preserved and `view:clear` run both ways: **27 footer headings
- *      compared, 24 of them with a changed rank, 0 differing in x/y/width/height, font-size,
- *      font-weight, line-height, margins or colour.** So re-introducing h4 is invisible to every
- *      pixel comparison and to every human reviewer, and only a test can see it.
+ *      `tools/measure-footer-heading-boxes.cjs` over 3 stores x 3 viewports, BOTH re-taggings
+ *      flipped back together with their mtimes preserved and `view:clear` run both ways:
+ *      **33 element measurements compared (27 footer headings + 6 announcement bars), 30 with a
+ *      changed tag, 0 differing in x/y/width/height, font-size, font-weight, line-height,
+ *      margins, colour, display, position or background-colour.** So re-introducing h4 -- or
+ *      taking the landmark back to a bare container -- is invisible to every pixel comparison and
+ *      to every human reviewer, and only a test can see it.
  *
  * AND THE NOTES IN THE BLADE FILES DO NOT QUOTE THE TAGS THEY DESCRIBE. They did when first
  * written, and it bit within the hour: the script measuring the bounding boxes above flipped

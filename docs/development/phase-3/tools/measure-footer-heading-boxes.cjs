@@ -16,7 +16,8 @@
  * by comparing 21 bounding boxes across 3 viewports rather than by reasoning about `display:
  * contents`. This is the same instrument for this change.
  *
- * WHAT IT RECORDS per footer heading, keyed by the heading's own TEXT rather than by its index --
+ * WHAT IT RECORDS per footer heading and for the announcement bar, keyed by the heading's own
+ * TEXT rather than by its index --
  * because the rank change does not reorder anything, but a future edit might, and an index-keyed
  * comparison would then report a move that is really a reorder:
  *
@@ -71,20 +72,37 @@ const VIEWPORTS = [[1440, 900], [1024, 800], [390, 844]];
 
       const rows = await page.evaluate(() => {
         const out = {};
-        const footer = document.querySelector('footer');
-        if (!footer) return out;
-        for (const h of footer.querySelectorAll('h1,h2,h3,h4,h5,h6')) {
-          const r = h.getBoundingClientRect();
-          const c = getComputedStyle(h);
-          const key = (h.textContent || '').trim().slice(0, 40);
+
+        const read = (el, key) => {
+          const r = el.getBoundingClientRect();
+          const c = getComputedStyle(el);
           out[key] = {
-            tag: h.tagName.toLowerCase(),
+            tag: el.tagName.toLowerCase(),
             x: Math.round(r.x * 100) / 100, y: Math.round(r.y * 100) / 100,
             w: Math.round(r.width * 100) / 100, h: Math.round(r.height * 100) / 100,
             fontSize: c.fontSize, fontWeight: c.fontWeight, lineHeight: c.lineHeight,
             marginTop: c.marginTop, marginBottom: c.marginBottom, color: c.color,
+            display: c.display, position: c.position, backgroundColor: c.backgroundColor,
           };
+        };
+
+        const footer = document.querySelector('footer');
+        if (footer) {
+          for (const h of footer.querySelectorAll('h1,h2,h3,h4,h5,h6')) {
+            read(h, (h.textContent || '').trim().slice(0, 40));
+          }
         }
+
+        /* THE OTHER ELEMENT THIS SLICE RE-TAGGED. The axe `region` fix changes the announcement
+           bar's root from a bare container to a named `section`, and the same question applies:
+           does the tag paint? `div` and `section` are both block-level with no default margin,
+           and Tailwind's preflight normalises the rest -- but that is the argument, and this is
+           the measurement. Its OWN box is recorded, plus `display`, `position` and background,
+           because `relative z-20` and the sticky header above it are what a tag change could
+           plausibly disturb. */
+        const bar = document.querySelector('.announcement-bar');
+        if (bar) read(bar, '[announcement-bar]');
+
         return out;
       });
 

@@ -20,10 +20,19 @@ The record names four rules and 154 nodes. Measured before any change was made:
 | `landmark-unique` | 12 | **0 — already clean** | **0** |
 | `landmark-one-main` | 6 | **0 — already clean** | **0** |
 
-**Two of the four were already satisfied and nobody had re-measured.** `landmark-one-main` fires
-when a document has no main landmark *or* more than one; **GAP-095** put `<main id="ss-main">` into
-all four copies of `front_end/layouts/app.blade.php`, which closed it. The M2 table was written from
-a sweep taken before that work landed, and the entry was carried forward unchanged.
+**Two of the four were already satisfied and nobody had re-measured.** That is the measurement, and
+it stands on its own; what follows is an ATTRIBUTION and is marked as one, because this lane did not
+re-render the old tree.
+
+`landmark-one-main` fires when a document has no main landmark *or* more than one. All four copies of
+`front_end/layouts/app.blade.php` carry a note saying that **GAP-095** added `<main id="ss-main">`
+because `@yield('content')` *"sat directly in `<body>` in all four layout copies, so the skip link
+had no target and a screen reader's landmark list was empty"* — a document with no main is exactly
+what that rule fires on, so GAP-095 is the obvious cause. **Read off that note, not measured.**
+
+**For `landmark-unique` there is no attribution at all** and none is offered. It measured 12 then and
+0 now; which change closed it is unknown, and guessing would be the kind of plausible story this
+project keeps catching. What is measured is that it is 0 before this slice's changes and 0 after.
 
 The two live counts also differ from the record, in both directions, because the matrix itself grew:
 M2 swept **4 routes / 160 loads**, and `verify-a11y-matrix.cjs` now sweeps **6 routes / 232 loads**
@@ -108,7 +117,7 @@ visible only where the preceding heading happens to be an h2.
 
 **The fix is h2 for every footer column title**, in all three themes.
 
-## 4. The rank paints nothing, and that was measured
+## 4. Neither re-tagging paints anything, and that was measured
 
 The argument is that Tailwind's preflight resets every heading to `font-size: inherit` /
 `font-weight: inherit`, the storefront loads the runtime JIT CDN, and the three theme stylesheets
@@ -118,11 +127,17 @@ which the change does not touch.
 That is an argument. `tools/measure-footer-heading-boxes.cjs` is the measurement:
 
 ```
-  27 footer headings compared   (3 stores × 3 viewports: 1440, 1024, 390)
-  24 with a changed rank
+  33 element measurements compared   (3 stores × 3 viewports: 1440, 1024, 390)
+     27 footer headings + 6 announcement bars
+  30 with a changed TAG   (24 headings h4→h2, 6 bars div→section)
    0 differing in x, y, width, height, font-size, font-weight, line-height,
-     margin-top, margin-bottom or colour
+     margin-top, margin-bottom, colour, display, position or background-colour
 ```
+
+**Both of this slice's re-taggings are in that figure, not just the headings.** `div` → `section`
+is the other one, and it had the same claim attached to it — `display`, `position` and
+`background-colour` are recorded for exactly that element, because `relative z-20` under a
+`sticky top-0` header is what a tag change could plausibly disturb. It does not.
 
 [`footer-heading-boxes-before.json`](footer-heading-boxes-before.json) ·
 [`footer-heading-boxes-after.json`](footer-heading-boxes-after.json)
@@ -163,12 +178,28 @@ the comments now say `h2` rather than the angle-bracketed form, and one mutation
 direction that matters: a comment quoting the old tag must **not** break the census (declared
 `survives`, with the reasoning beside it rather than filed among unexplained survivors).
 
-## 6. What this slice did NOT do
+## 6. Did the new landmark break anything else? Probed, not argued
 
-- **`landmark-complementary-is-top-level`, `landmark-banner-is-top-level` and the rest of axe's
-  landmark family were not swept.** Only the four rules the record names were measured. The new
-  `section` landmark is top-level in `body`, so it cannot fail those, but that is an argument and
-  not a reading.
+A new landmark can fail rules the four-rule sweep never asks about —
+`landmark-complementary-is-top-level`, `landmark-banner-is-top-level`,
+`landmark-contentinfo-is-top-level`, `landmark-no-duplicate-*`, and the rest of axe's landmark
+family. "The `section` is top-level in `body`, so it cannot fail those" is an argument, so the
+**whole `best-practice` tag** was run instead, over 8 loads covering all three themes and all five
+stores' renders (`/home`, `/cart`, `/login`, `/checkout`):
+
+```
+  8 load(s), axe tag best-practice, ALL rules in it
+    image-redundant-alt                   3 node(s)  1 page(s)
+```
+
+**Not one landmark rule fires, and neither do `region` or `heading-order`.** The single finding is
+`image-redundant-alt` on greentic's home — three category tiles whose `alt` repeats the caption
+beside them (`alt="Herbs"` on a placeholder image). It is **pre-existing** (those categories predate
+this lane), **not named in the M2 §4.2 table**, and **not fixed here**: it is outside this slice's
+four rules, and 3 nodes over 8 loads is a FLOOR, not a count — a matrix sweep would be needed before
+anyone quotes a number for it.
+
+## 7. What this slice did NOT do
 - **Zero violations is not an accessibility pass.** axe automates roughly a third of WCAG. Keyboard
   order, focus management, whether alt text is meaningful and whether a label describes its control
   all still need a person, and **human visual acceptance is the owner's** — no measurement here

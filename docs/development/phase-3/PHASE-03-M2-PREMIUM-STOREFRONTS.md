@@ -229,9 +229,11 @@ semantics on every page and is its own slice with its own verification — not a
 > | `landmark-one-main` | 6 | **0 — already clean** | **0** |
 >
 > **Two of the four were already satisfied.** `landmark-one-main` fires when a document has no main
-> landmark *or* more than one, and **GAP-095** put `<main id="ss-main">` into all four layout
-> copies; this table was written from a sweep taken before that landed and the row was carried
-> forward. So "four rules, 154 nodes" was half the work and twice the inventory, and the
+> landmark *or* more than one, and all four layout copies carry a note saying **GAP-095** added
+> `<main id="ss-main">` because `@yield('content')` had sat directly in `<body>` — which is exactly
+> what that rule fires on. **That is an attribution read off the note, not a measurement of the old
+> tree; for `landmark-unique` there is no attribution and none is offered.** What IS measured is
+> that both read 0 before this slice's changes and 0 after. So "four rules, 154 nodes" was half the work and twice the inventory, and the
 > owed-work figure in §7 inherits the same error.
 >
 > The two live counts differ from the ones above in BOTH directions, because the denominator moved
