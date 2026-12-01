@@ -121,7 +121,7 @@ None. Every confirmed finding is named by a test, the traceability matrix or the
 | `P4-F073` | tax-shipping | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F077` | tax-shipping | test | 1 file: `tests/Feature/Commerce/ShippingQuoteForeignProductTest.php` |
 | `P4-F078` | tax-shipping | test | 1 file: `tests/Feature/Commerce/DeliveryListIgnoresJurisdictionTest.php` |
-| `P4-F079` | tax-shipping | test | 2 files: `tests/Feature/Commerce/GuestTaxEndpointTest.php`, `tests/Support/bin/mutate-p04-f079-guest-tax.py` |
+| `P4-F079` | tax-shipping | test | 3 files: `tests/Feature/Commerce/GuestTaxEndpointTest.php`, `tests/Feature/Storefront/SearchDoesNotOfferUnpublishedProductsTest.php`, `tests/Support/bin/mutate-p04-f079-guest-tax.py` |
 | `P4-F080` | tax-shipping | test | 1 file: `tests/Feature/Commerce/TaxOptionTaxIdOwnershipTest.php` |
 | `P4-F081` | tax-shipping | test | 1 file: `tests/Unit/Commerce/NoDebugLoggingOnCommercePathsTest.php` |
 | `P4-F084` | refunds-returns | test | 1 file: `tests/Feature/Commerce/RefundStateMachineTest.php` |
