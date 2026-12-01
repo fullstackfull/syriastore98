@@ -228,6 +228,28 @@ class RowsDoNotNameCompletedRequirementsTest extends TestCase
          * states exist to keep visible: engineering has discharged its half and cannot discharge
          * the other.
          */
+        /*
+         * DIRECTION 2 FOR THE THIRD TIME, AND AGAIN ON THE INTEGRATOR'S OWN PROMOTION. `P04-EV-02`,
+         * `P04-P1-02` and `P04-P1-03` were promoted together on 2026-12-01 because all three
+         * deferred to ONE sentence in `P04-P1-04`, which a new journey test closed. Promoting three
+         * rows at once makes every mention between them fire at once.
+         *
+         * Both pairs are records, not claims, and promotion made each MORE accurate:
+         *
+         * `P04-P1-02` names `P04-P1-03` as part of the shared-residual chain -- the three rows cite
+         * each other precisely because they were blocked on the same thing, which is the fact the
+         * promotion established rather than removed.
+         *
+         * `P04-P1-05` names `P04-EV-02` because the Phase 04 evidence directory was BUILT FOR
+         * `P04-EV-02` and its README names that row -- which is why nobody linked it back to
+         * `P04-P1-05`, and is the sentence the integrator added to `P04-P1-05` earlier the same day.
+         * The mention is the correction, so it cannot be stale.
+         */
+        /* `P04-P1-02`'s pair is declared at its EXISTING key below. A second key here silently
+         * overwrites the first in PHP -- the SECOND time the integrator made that exact mistake
+         * today, in the file whose own comment records the first. */
+        'P04-P1-05' => ['P04-EV-02' => 'records that the Phase 04 evidence directory was built for that row and its README names it -- the mention IS the correction'],
+
         'P01-E4' => ['P01-C5' => 'records it as closed — "C5\'s two mechanisms are closed and mutation-proved", and E4 was promoted on the same evidence'],
         /* `P01-G5`'s C5 pair is declared at its EXISTING key below, not here: a second
          * 'P01-G5' => [...] key in this same literal SILENTLY OVERWRITES the first, so the
@@ -277,7 +299,10 @@ class RowsDoNotNameCompletedRequirementsTest extends TestCase
          * not stale — if the residual is ever closed, the pair fires and these two get corrected,
          * which is the behaviour wanted.
          */
-        'P04-P1-02' => ['P04-P1-04' => 'cites a residual that row\'s own Gap still records'],
+        'P04-P1-02' => [
+            'P04-P1-04' => 'cites a residual that row\'s own Gap still records',
+            'P04-P1-03' => 'records the shared-residual chain -- all three rows deferred to one sentence in `P04-P1-04`, closed 2026-12-01',
+        ],
         'P04-P1-03' => ['P04-P1-04' => 'cites a residual that row\'s own Gap still records'],
 
         /*

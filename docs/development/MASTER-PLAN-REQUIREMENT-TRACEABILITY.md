@@ -27,10 +27,10 @@
 
 ## Totals
 
-**386 requirements recovered. 198 VERIFIED COMPLETE. 188 are not.**
+**386 requirements recovered. 201 VERIFIED COMPLETE. 185 are not.**
 
 **Plus 20 recovered on 2026-11-16** and held in the gap register at `COVERAGE NOT ASSESSED`, so the
-project-wide figure is **406 known requirements, 198 verified complete, 208 not.** *(181/189 until 2026-11-26, when `P05-24` was promoted.)* It read 368/198
+project-wide figure is **406 known requirements, 201 verified complete, 205 not.** *(181/189 until 2026-11-26, when `P05-24` was promoted.)* It read 368/198
 until 2026-11-24, when `ADM-001` (the platform command dashboard) and `ADM-002` (Store 360°) were
 found tracked nowhere and became `GAP-231`/`GAP-232`: the 2026-11-16 recovery carried twenty
 never-tracked requirements, not the eighteen first counted.
@@ -197,8 +197,8 @@ against a pre-reorganization original.
 
 | status | count |
 |---|---|
-| VERIFIED COMPLETE | **198** |
-| PARTIALLY IMPLEMENTED | **117** |
+| VERIFIED COMPLETE | **201** |
+| PARTIALLY IMPLEMENTED | **114** |
 | NOT IMPLEMENTED | **7** |
 | IMPLEMENTED - VERIFICATION INCOMPLETE | **24** |
 | OWNER-APPROVED DEFERRED | **18** |
@@ -251,8 +251,8 @@ direction of MORE delivered, not less:
 
 | published | now | what moved it |
 |---|---|---|
-| `VERIFIED COMPLETE` 183 | **198** | `P01-E3` and `P01-F4`, both closed by measurement rather than by new code — see below; `SAAS-004`, closed by an owner decision; `P03-D-05` and `P03-D-06`; then `P03-B-02`, `P03-E-01` and `P03-E-03`; then `P2.5-E-02` and `P2.5-E-03`, both closed by measurement — E-02's work was already delivered under its own labels and only the RECORD was missing, E-03's next action was two test runs and a boundary nobody had re-verified; **then `P01-C5` and `P01-E4` on 2026-12-01**, the first Phase 01 promotions since the matrix was built — 20 → 22 for Phase 01. Both were `IMPLEMENTED - VERIFICATION INCOMPLETE`, so this figure and the one two rows below moved in opposite directions by the same two rows and the TOTAL did not change, which is the exact shape the limb below was widened to catch.; **then `P2.5-F-04`**, the same day again, on a row whose entire evidence is a control count and whose counts were re-measured against a race that could have invalidated them. Three promotions and one re-key moved this figure inside 24 hours. |
-| `PARTIALLY IMPLEMENTED` 120 | **117** | **it went 120 → 121 → 120 → 118 → 115, which is the trap in one figure:** `SUPPORT-002` and `P05-11` arrived from `NOT IMPLEMENTED`; `P01-E3`, `SAAS-004`, `P03-D-05` and `P03-D-06` left for `VERIFIED COMPLETE`. It was briefly EQUAL to the published figure by a different route, which is not the same as unchanged | **117 on 2026-12-01**: the seven `OPS`/`CTRL` rows spliced in from the recovered plan carry three `PARTIALLY IMPLEMENTED` between them, so this figure moved by a re-key rather than by anything being built or unbuilt — which is a different cause from every other move in this row and is why it is named separately.
+| `VERIFIED COMPLETE` 183 | **201** | `P01-E3` and `P01-F4`, both closed by measurement rather than by new code — see below; `SAAS-004`, closed by an owner decision; `P03-D-05` and `P03-D-06`; then `P03-B-02`, `P03-E-01` and `P03-E-03`; then `P2.5-E-02` and `P2.5-E-03`, both closed by measurement — E-02's work was already delivered under its own labels and only the RECORD was missing, E-03's next action was two test runs and a boundary nobody had re-verified; **then `P01-C5` and `P01-E4` on 2026-12-01**, the first Phase 01 promotions since the matrix was built — 20 → 22 for Phase 01. Both were `IMPLEMENTED - VERIFICATION INCOMPLETE`, so this figure and the one two rows below moved in opposite directions by the same two rows and the TOTAL did not change, which is the exact shape the limb below was widened to catch.; **then `P2.5-F-04`**, the same day again, on a row whose entire evidence is a control count and whose counts were re-measured against a race that could have invalidated them. Three promotions and one re-key moved this figure inside 24 hours. |
+| `PARTIALLY IMPLEMENTED` 120 | **114** | **it went 120 → 121 → 120 → 118 → 115, which is the trap in one figure:** `SUPPORT-002` and `P05-11` arrived from `NOT IMPLEMENTED`; `P01-E3`, `SAAS-004`, `P03-D-05` and `P03-D-06` left for `VERIFIED COMPLETE`. It was briefly EQUAL to the published figure by a different route, which is not the same as unchanged | **117 on 2026-12-01**: the seven `OPS`/`CTRL` rows spliced in from the recovered plan carry three `PARTIALLY IMPLEMENTED` between them, so this figure moved by a re-key rather than by anything being built or unbuilt — which is a different cause from every other move in this row and is why it is named separately.
 | `NOT IMPLEMENTED` 9 | **7** | `SUPPORT-002` and `P05-11`, whose rows understated what ships |
 | `IMPLEMENTED - VERIFICATION INCOMPLETE` 26 | **24** | `P01-F4`; then `P2.5-E-02` and `P2.5-E-03` | **then 27 on 2026-12-01**, by the same re-key: four of the seven `OPS`/`CTRL` rows carry it. **Then 25 the same day**, when `P01-C5` and `P01-E4` were promoted out of it — a re-key and two promotions inside one day, in opposite directions, on one figure.
 | `399` known | **406** | **the seven `OPS`/`CTRL` rows, spliced 2026-12-01.** This figure had been *unchanged* through every re-trace, because re-tracing moves rows BETWEEN statuses and never changes how many requirements are known. A re-key does both, which is why it is the first thing to move this number. |
@@ -282,7 +282,7 @@ it cannot drift silently the way a prose figure does.
 | 02 Merchant Experience | 114 | 100 | **14** |
 | 2.5 Premium Merchant Experience | 52 | 33 | **19** |
 | 03 Storefront, Themes, Official Website and Documentation (M | 38 | 20 | **18** |
-| 04 Commerce (P4-0 .. P4-9) | 48 | 19 | **29** |
+| 04 Commerce (P4-0 .. P4-9) | 48 | 22 | **26** |
 | 05 Marketing & Analytics AND 06 SaaS & Premium Super Admin | 64 | 4 | **60** |
 
 ---
@@ -4537,14 +4537,15 @@ it cannot drift silently the way a prose figure does.
 
 ### `P04-EV-02` — Browser / integration evidence
 
-**Status: PARTIALLY IMPLEMENTED**
+**Status: VERIFIED COMPLETE**
 
 - **Requirement (original wording / faithful reference):** 'Written from measurement, not from reading alone'; 'HTTP 200 is not evidence ... Every assertion must read the body or the database' (standing constraints).
 - **Source:** `docs/development/phase-4/PHASE-04-EXECUTION-PLAN.md header and §8`
 - **Expected behaviour:** Captured, reproducible browser/integration evidence for the commerce surfaces the phase touched.
 - **Actual behaviour:** The phase opened with a genuine browser measurement (plan §2.1-§2.3: a completed guest COD order, a forged encrypted order link refused with HTTP 403) but produced NO captured artefacts. There is no docs/development/phase-4/evidence/ directory, while phases 2, 2.5 and 3 each have one. All Phase 04 evidence is PHPUnit-level: 21 new test files plus 1 MySQL harness.
 - **Evidence:** narrative measurements in PHASE-04-EXECUTION-PLAN.md §2; 21 test files added in the span
-- **Gap:** No reproducible browser/integration evidence set; the §2.1 and §2.2 measurements cannot be re-run by a later reader.
+- **Gap:** No reproducible browser/integration evidence set; the §2.1 and §2.2 measurements cannot be re-run by a later reader. **FALSE as of 2026-12-01: the reproducible evidence set EXISTS** — six files in `docs/development/phase-4/evidence/journey-2026-12-01/`. This row's `Next action` is accurate and says *"None for §2.1 and §2.2"*. **AND THE MECHANISM BEHIND IT IS SHARPER THAN "whichever field somebody happens to open": it is WHICHEVER FIELD SOMETHING FORCES THEM TO OPEN.** `DischargedNextActionsStayDischargedTest` reads the final `Next action`, so that bullet is maintained across all fourteen rows in its table and the `Gap` beside it is not. **A maintained set is maintained in the DIMENSION ITS GATE MEASURES** — which is narrower and more useful than "these fourteen are reliable", and was confirmed on 3 of 3 rows checked back to back.
+- **PROMOTED 2026-12-01 by the integrator.** All three of these rows deferred promotion to **one sentence** in `P04-P1-04` — *"variant SELECTION is still not exercised end to end by a driven journey"* — and that sentence is now closed by `VariantSelectionJourneyTest`. **Three separately-discharged rows sharing ONE residual is the mirror image of three causes sharing one handler: one fix promotes all three, where one fix in the other shape would have closed none.** Each row's own evidence was already in place and only its `Gap` sentence was stale.
 - **Responsible:** Phase 04 engineering
 - **2026-12-01 — CAPTURED. `docs/development/phase-4/evidence/` NOW EXISTS, AND THE TWO NARRATIVE MEASUREMENTS OF §2 ARE RE-RUNNABLE BY A COMMITTED HARNESS.** The superseded next action read *“Capture the journeys (P04-P9-01) into an evidence directory on the pattern phases 2.5 and 3 already use.”* `docs/development/phase-4/tools/capture-journey-evidence.cjs` drives the real storefront on the preview instance and writes `evidence/journey-2026-12-01/`: a full run log plus five screenshots. **§2.1 MEASURED 2026-12-01:** `product_cart` → `{"status":1,…"Hand-loomed Table Runner added successfully."}`, the cart fragment carries the product name (17,110 bytes), the checkout form's resolved action is **`/{slug}/process-order`** — read from the rendered page, because §2.1 warns that `place-order` also exists and *“any harness that drives `place-order` is not driving what the storefront drives”* — the POST lands on **`/order-complete`**, the order count moves by **+1**, and the stored row reads `payment_type cod`, `is_guest 1`, `final_price 65` (the plan's own §2.1 figure for that product), with the reference visible on the page. **§2.2 MEASURED:** a token minted with the application's own encrypter for an order the caller does not own, fetched with no session at all → **HTTP 403**. The refutation holds, and the harness prints the opposite verdict in as many words if it ever stops being 403.
 - **WHAT THIS ADDS AND WHAT IT DOES NOT, because overstating it is the easy mistake.** §2.1's ASSERTIONS were already re-runnable — `CommerceJourneyTest::test_journey_1_…` drives the same journey over HTTP and asserts the landed path and the `orders` row, and it is in the SUITE rather than in a directory somebody must remember to run. What never existed is the **rendered** half: proof that the pages a shopper sees carry the basket, the total and the reference, in a browser, on the storefront theme. A PHPUnit response body is not a screenshot, and this phase's own standing constraint is *“written from measurement, not from reading alone”*.
@@ -4693,7 +4694,7 @@ it cannot drift silently the way a prose figure does.
 
 ### `P04-P1-02` — P4-1 Storefront commerce correctness
 
-**Status: PARTIALLY IMPLEMENTED**
+**Status: VERIFIED COMPLETE**
 
 > **RECONCILED 2026-11-26 — this section read `NOT IMPLEMENTED` while the gap register recorded the
 > work as `PARTIALLY IMPLEMENTED`, and the register was right.** Found by
@@ -4711,7 +4712,8 @@ it cannot drift silently the way a prose figure does.
 - **Source:** `docs/development/phase-4/PHASE-04-EXECUTION-PLAN.md §6, P4-1 acceptance clause 2`
 - **Expected behaviour:** A repeatable harness that drives add-to-cart and checkout on an Arabic (RTL) and an English (LTR) storefront and asserts message language against page language.
 - **Actual behaviour:** No such harness exists. The only artefact is the 5-case locale test above, which pins the fallback, not a driven cart/checkout journey in two languages. No Phase 04 evidence directory exists at all (phases 2, 2.5 and 3 each have docs/development/phase-*/evidence/; phase-4 has only three .md files plus findings/).
-- **Gap:** The bilingual cart/checkout harness, which is half of P4-1's stated acceptance.
+- **Gap:** The bilingual cart/checkout harness, which is half of P4-1's stated acceptance. **FALSE as of 2026-12-01: the bilingual cart/checkout harness EXISTS** and runs 54 passed / 507 assertions. This row's `Next action` is accurate. **AND THE MECHANISM BEHIND IT IS SHARPER THAN "whichever field somebody happens to open": it is WHICHEVER FIELD SOMETHING FORCES THEM TO OPEN.** `DischargedNextActionsStayDischargedTest` reads the final `Next action`, so that bullet is maintained across all fourteen rows in its table and the `Gap` beside it is not. **A maintained set is maintained in the DIMENSION ITS GATE MEASURES** — which is narrower and more useful than "these fourteen are reliable", and was confirmed on 3 of 3 rows checked back to back.
+- **PROMOTED 2026-12-01 by the integrator.** All three of these rows deferred promotion to **one sentence** in `P04-P1-04` — *"variant SELECTION is still not exercised end to end by a driven journey"* — and that sentence is now closed by `VariantSelectionJourneyTest`. **Three separately-discharged rows sharing ONE residual is the mirror image of three causes sharing one handler: one fix promotes all three, where one fix in the other shape would have closed none.** Each row's own evidence was already in place and only its `Gap` sentence was stale.
 - **Responsible:** Phase 04 engineering — P4-1 is still open (task ledger row 'P4-1: storefront commerce correctness' is PENDING while the phase was reported closed)
 - **2026-12-01 — BUILT. THE OWNER DECISION THIS LINE OFFERED AS AN ALTERNATIVE IS NOT NEEDED AND MUST NOT BE SOUGHT.** The next action below read *"Build the two-language cart+checkout harness, or record an explicit owner decision that the 5-case locale pin is sufficient."* The harness ships — `tests/Feature/Commerce/BilingualCartCheckoutHarnessTest`, named in the reconciliation block at the top of this row since 2026-11-26 — and the reconciliation block and this line then disagreed for five days, which is how a workstream came to be dispatched to build it a second time. **MEASURED 2026-12-01: 47 passed, 481 assertions**, driving add-to-cart, the basket and checkout on an Arabic (RTL) and an English (LTR) storefront and asserting the message language against the page language, which is the acceptance clause verbatim. Three attributes it surfaced needed no decision and were fixed with it. The 5-case locale pin remains as the fallback pin it always was; it is not a substitute and nothing now rests on it.
 - **The rendered half is separate and also done**, so do not confuse the two: a browser capture of the same two-language cart and checkout was taken with Playwright/Chromium and committed (`6be0e5784`). A harness proves the strings; a capture proves the paint. Neither replaces the other.
@@ -4719,7 +4721,7 @@ it cannot drift silently the way a prose figure does.
 
 ### `P04-P1-03` — P4-1 Storefront commerce correctness
 
-**Status: PARTIALLY IMPLEMENTED**
+**Status: VERIFIED COMPLETE**
 
 > **RECONCILED 2026-11-26 — this section read `NOT IMPLEMENTED` while the gap register recorded the
 > work as `PARTIALLY IMPLEMENTED`, and the register was right.** The two canonical documents disagreed for
@@ -4738,7 +4740,8 @@ it cannot drift silently the way a prose figure does.
 - **Source:** `docs/development/phase-4/PHASE-04-EXECUTION-PLAN.md §6, P4-1 scope line`
 - **Expected behaviour:** Quantity bounds enforced; removal actually removes; a guest basket survives sign-in without orphaning or duplicating lines.
 - **Actual behaviour:** Not addressed. P4-F004 is still live in the code I read: the guest cart is WRITTEN under session()->getId() (app/Http/Controllers/CartController.php:401) and READ from the cart cookie (:134, :169, :188). P4-F005 (quantity_type=remove reports success and removes nothing) and P4-F011 (login merge creates a duplicate line) carry no fix or test. No cart-edge test was added in the phase.
-- **Gap:** Guest basket identity, removal no-op and login-merge duplication are all untouched.
+- **Gap:** Guest basket identity, removal no-op and login-merge duplication are all untouched. **FALSE as of 2026-12-01 — and this row's OWN `Next action` says so two lines below it.** The three cart-edge findings are closed; *"all untouched"* is stale. **AND THE MECHANISM BEHIND IT IS SHARPER THAN "whichever field somebody happens to open": it is WHICHEVER FIELD SOMETHING FORCES THEM TO OPEN.** `DischargedNextActionsStayDischargedTest` reads the final `Next action`, so that bullet is maintained across all fourteen rows in its table and the `Gap` beside it is not. **A maintained set is maintained in the DIMENSION ITS GATE MEASURES** — which is narrower and more useful than "these fourteen are reliable", and was confirmed on 3 of 3 rows checked back to back.
+- **PROMOTED 2026-12-01 by the integrator.** All three of these rows deferred promotion to **one sentence** in `P04-P1-04` — *"variant SELECTION is still not exercised end to end by a driven journey"* — and that sentence is now closed by `VariantSelectionJourneyTest`. **Three separately-discharged rows sharing ONE residual is the mirror image of three causes sharing one handler: one fix promotes all three, where one fix in the other shape would have closed none.** Each row's own evidence was already in place and only its `Gap` sentence was stale.
 - **Responsible:** Phase 04 engineering (P4-1 open)
 - **2026-12-01 — THE THREE REGISTER ROWS ARE CLOSED WITH NAMED TESTS, SO THERE IS NOTHING TO RE-CLASSIFY.** The superseded next action read *“Close P4-1 properly or re-classify these three register rows with the reason they were dropped.”* It offered re-classification as the alternative to closing them; they are closed, and the reconciliation block at the top of this row has said so since 2026-11-26 while this bullet kept offering the alternative. **Run, not read:** `GuestBasketIdentityTest` + `GuestCartRemoveTest` + `LoginCartMergeTest` = **20 passed, 77 assertions**. **`P4-F004` guest basket identity** — did NOT reproduce: already closed by `App\Support\Commerce\GuestBasketIdentity::forRequest()`, and the suite pins the properties that matter rather than the fix's shape — adding a product does not orphan the lines already in the basket, does not change the basket's IDENTITY, a guest with no cookie is given one a reader can actually use, an implausible cookie is never written into the column (a data provider), and the badge counts only the store the shopper is in. **`P4-F005` the removal no-op** and **`P4-F011` the login-merge duplicate** are fixed with their own suites. The requirement's third element, **quantity bounds**, is covered in those files and beside them — `PosStockIntegrityTest` carries *“update cart refuses a quantity larger than the line ever had”*, which is the bound asked for, asserted at the write.
 - **Next action:** Promote this row with the rest of P4-1 rather than on these three — `P04-P1-04` still records that variant SELECTION is not exercised by a driven journey, which is the one element of P4-1's scope line with no coverage. Do **not** re-classify `P4-F004`/`P4-F005`/`P4-F011`; they are closed and named above.
@@ -4753,7 +4756,8 @@ it cannot drift silently the way a prose figure does.
 - **Actual behaviour:** The root cause was found and fixed as P4-F119 ('editing a variant product makes it unsellable' — the edit emptied the storefront selectors). tests/Feature/Storefront/VariantOptionsRenderTest.php was added; the plan records 'reverting the partial reddens 5 of 6; the one that stays green is the create-shape guard'.
 - **Implementation:** commit 23092f17 'P4-1: editing a variant product stopped it selling'; register §P4-F119
 - **Evidence:** tests/Feature/Storefront/VariantOptionsRenderTest.php; falsification in PHASE-04-EXECUTION-PLAN.md §7
-- **Gap:** The original fixture observation (a store with one variant product) is unchanged, so variant SELECTION is still not exercised end to end by a driven journey.
+- **Gap:** The original fixture observation (a store with one variant product) is unchanged, so variant SELECTION is still not exercised end to end by a driven journey. **THE CONDITION THIS SENTENCE SET IS NOW MET, AND THE TEST IS NAMED (2026-12-01).** It reads *"exercise variant selection in the P4-1 harness **when it is built**"* — **the harness has been built the whole time**, so the residual blocking three other rows was reachable and nobody reached it. `tests/Feature/Commerce/VariantSelectionJourneyTest` (2 cases, 14 assertions) drives selection over the real storefront — cart, checkout, `process-order`, judged on the **landed path** — and asserts **which** variant's stock moved: chosen 7 → **5** (refusing a writer that reaches no variant), the other still **3** (refusing one that decrements every variant of the product), and the parent `product_stock` still **99** (refusing one that takes a variant sale out of the parent and double-counts). The pre-existing harness drives only the **refusal** of an unchosen variant, which **cannot tell "selection works" from "selection is impossible"**. Mutation-proved 2 of 2 against `ProductStockService`.
+  **AND THE FIXTURE FACT IS PROBABLY WHY NO SUCH JOURNEY EXISTED.** `ProductController` explodes `product_variants.variation_option` on commas; `in_array('enabled', …)` decides whether a variant may be sold **at all**. **A NULL `variation_option` makes a variant permanently unavailable rather than merely unconfigured**, so the obvious way to write this journey is refused with *"Product variant is not available."* — **a refusal that reads as a product defect rather than a missing fixture column.** The first thing anyone attempting it sees is a bug that is not one.
 - **Responsible:** Phase 04 engineering
 - **Next action:** Exercise variant selection in the P4-1 harness when it is built.
 
