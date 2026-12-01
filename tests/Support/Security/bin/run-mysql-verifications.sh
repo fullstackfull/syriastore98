@@ -1039,6 +1039,29 @@ run_one verify-subscription-downgrade-on-mysql \
   "SUBDOWN_MYSQL_SOCKET=${SOCK}" "SUBDOWN_MYSQL_HOST=${HOST}" "SUBDOWN_MYSQL_PORT=${PORT}" \
   "SUBDOWN_MYSQL_DATABASE=subdown_verify" "SUBDOWN_MYSQL_USERNAME=${USER_NAME}" "SUBDOWN_MYSQL_PASSWORD=${PASS}"
 
+# P05-17. THE ONE ROW IN THIS DOCUMENT CLASSIFIED AS A DEPENDENCY RATHER THAN A DECISION.
+#
+# `reports-chart`, `order-reports-chart` and `order-reports-chart-data` answered HTTP 500 in all
+# four combinations during Phase 2.5 and were recorded BLOCKED, because `ReportController` builds
+# raw SQL with `MONTH()`/`YEAR()` which SQLite does not implement. Counted per handler rather than
+# taken from CLAUDE.md's sentence -- which the same file records as once having been too strong --
+# they hold 21, 6 and 16 MySQL-only constructs, so all three are genuinely suite-unreachable.
+#
+# THE NEGATIVE CONTROL IS THE RESULT. This script drives each handler on MySQL *and* on SQLite
+# `:memory:` with the same schema, and the comparison is what proves the DIALECT is the blocker:
+# measured 2026-12-01, all three return rendered chart HTML on MySQL and all three raise
+# `no such function: MONTH` on SQLite. A MySQL pass on its own would have proved only that they
+# work somewhere.
+#
+# It seeds its own minimum fixture -- a type-`admin` merchant with `current_store`, one store, and
+# orders and customers spread across six months so the `MONTH()` grouping has more than one bucket
+# -- because `database/seed-p2dev.php` REFUSES MySQL by design: `DevFixtureDatabaseGuard` rule 2
+# requires a known sqlite fixture filename, and that guard was written after the dev fixture was
+# once emptied. Widening it was not done. Nothing here writes to `uploads/`.
+run_one verify-report-chart-bodies-on-mysql \
+  "P0517_MYSQL_SOCKET=${SOCK}" "P0517_MYSQL_HOST=${HOST}" "P0517_MYSQL_PORT=${PORT}" \
+  "P0517_MYSQL_DATABASE=report_charts_verify" "P0517_MYSQL_USERNAME=${USER_NAME}" "P0517_MYSQL_PASSWORD=${PASS}"
+
 
 echo "==========================================================================="
 echo "passed: ${#PASSED[@]}   failed: ${#FAILED[@]}   skipped: ${#SKIPPED[@]}"
