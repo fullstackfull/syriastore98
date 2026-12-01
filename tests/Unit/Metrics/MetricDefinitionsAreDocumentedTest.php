@@ -74,6 +74,30 @@ class MetricDefinitionsAreDocumentedTest extends TestCase
          */
         '18' => [\App\Support\Operator\OperatorPlanRankings::class, 'popularPlan'],
         '19' => [\App\Support\Operator\OperatorPlanRankings::class, 'popularCoupon'],
+        /*
+         * SAAS-007 / GAP-192 (2026-11-30). THE PLATFORM'S OWN REVENUE, which this document defined
+         * from ONE SIDE ONLY: §1 is GMV -- the MERCHANT half of the very separation the recovered
+         * requirement «فصل إيرادات المنصة MRR/ARR عن GMV ومبيعات التجار» asks for -- and there was
+         * no section for MRR or ARR at all. So the money figures at the centre of that requirement
+         * were the most conspicuous undocumented figures on the operator surface, and `ANA-008`
+         * was open against them by omission rather than by argument.
+         *
+         * PRESENTER FIGURES RATHER THAN METRICS, for §18's and §19's reasons exactly. `Metric`
+         * reads the three money records of §11 rule 1 -- `orders`, `store_order_financials`,
+         * `store_wallet_transactions` -- and these read `plans`, `users` and `plan_orders`, which
+         * are PLATFORM subscription records and none of the three. That is not a technicality: it
+         * IS the separation. Wrapping them in a `Metric` subclass to satisfy a regex would put a
+         * false statement about their source into the result, and `SaasRevenueFigures` lives in
+         * `app/Services/`, not `app/Support/Metrics/`, so `citations()` does not see it -- which
+         * is correct rather than convenient.
+         *
+         * BOTH SECTIONS NAME THE SAME METHOD, and that is the honest mapping rather than a
+         * shortcut. `forPlatform()` returns one array carrying both figures, and ARR is derived
+         * from the unrounded MRR INSIDE that call; giving each figure its own public accessor to
+         * make the registration look tidier would invent API surface for a document's benefit.
+         */
+        '20' => [\App\Services\SaasRevenueFigures::class, 'forPlatform'],
+        '21' => [\App\Services\SaasRevenueFigures::class, 'forPlatform'],
     ];
 
     /**
@@ -100,6 +124,17 @@ class MetricDefinitionsAreDocumentedTest extends TestCase
             'tests/Feature/Saas/OperatorRankingsMirrorF257Test.php',
             'tests/Unit/Localisation/OperatorDashboardDisclosureNamesItsCardsTest.php',
             'tests/Feature/Platform/PlanCouponRankingFreshnessTest.php',
+        ],
+        '20' => [
+            'tests/Feature/Saas/PlatformRevenueFiguresTest.php',
+            'tests/Feature/Saas/PlatformRevenueScreenTest.php',
+            'tests/Feature/Saas/PlatformRevenueSeparationIsTwoSidedTest.php',
+            'tests/Feature/Saas/PlatformRevenueFiguresStateTheirSourceTest.php',
+            'tests/Feature/Saas/SubscriptionRenewalTest.php',
+        ],
+        '21' => [
+            'tests/Feature/Saas/PlatformRevenueFiguresTest.php',
+            'tests/Feature/Saas/PlatformRevenueFiguresStateTheirSourceTest.php',
         ],
     ];
 
