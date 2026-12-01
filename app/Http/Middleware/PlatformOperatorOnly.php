@@ -92,11 +92,20 @@ class PlatformOperatorOnly
          * THE PRINCIPAL MUST BE A `User` BEFORE ITS `type` MEANS ANYTHING, and that clause is the
          * second latent defect found in this one line.
          *
-         * `UserPolicy::isOperator()` takes an UNTYPED `$actor` and reads `$actor->type`
-         * (`app/Policies/UserPolicy.php:239`) -- and `customers` HAS a `type` column, with
-         * `'type'` in `Customer::$fillable` (`app/Models/Customer.php:35`). So a `Customer` row
-         * whose `type` read `super admin` passed this middleware, which is the ONLY check on
-         * 57 routes. THIS SAID "14 ... AND THE THREE `platform/*` SCREENS" UNTIL 2026-11-26, when
+         * `UserPolicy::isOperator()` takes an UNTYPED `$actor` and reads `$actor->type` -- and
+         * `customers` HAS a `type` column, with `'type'` in `Customer::$fillable`. So a `Customer`
+         * row whose `type` read `super admin` passed this middleware, which is the ONLY check on
+         * **62** routes.
+         *
+         * THIS SENTENCE SAID 57 UNTIL 2026-12-01, and an independent review of `P05-18` noticed it
+         * in passing. The partition table below and
+         * `PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_62`
+         * both said 62 and agreed with each other; this one prose sentence was the only thing
+         * behind, which is why nothing caught it -- the ratchet asserts the TABLE, not the sentence
+         * above it. The two absolute line citations that stood here
+         * (`UserPolicy.php:239`, `Customer.php:35`) are dropped in the same edit for CLAUDE.md §3's
+         * reason: cite the METHOD or the field, never the line, because an insertion above either
+         * one makes it wrong silently and no test reads a docblock citation. THIS SAID "14 ... AND THE THREE `platform/*` SCREENS" UNTIL 2026-11-26, when
          * it was measured at 37. FIVE WORKSTREAMS THEN ADDED TO THIS GATE INDEPENDENTLY, FROM
          * THAT SAME BASE, AND EACH CORRECTLY UPDATED THIS TABLE TO ITS OWN TOTAL: `ADM-002` added
          * Store 360's `platform/stores` and `platform/stores/{store}` and wrote 39; `IAM-003`

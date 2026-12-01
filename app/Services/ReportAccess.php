@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\User;
+use App\Policies\UserPolicy;
 
 /**
  * WHO MAY READ A REPORT. One predicate, so a link cannot disagree with the gate behind it.
@@ -53,7 +54,33 @@ final class ReportAccess
             return false;
         }
 
-        if (strtolower(trim((string) $user->type)) === 'super admin') {
+        /*
+         * `UserPolicy::isOperator()` AND NOT A SECOND SPELLING OF THE SAME TEST.
+         *
+         * This was `strtolower(trim((string) $user->type)) === 'super admin'`, and the difference
+         * is one character of normalisation with a measured consequence. `isOperator()` uses
+         * `strtolower(rtrim($type, ' '))` ON PURPOSE, to match MySQL's PAD SPACE: a TRAILING space
+         * is ignored by the engine, a LEADING one is not, and neither is a tab. So a `users.type`
+         * of `' super admin'` was an operator to THIS gate and a non-operator to every other gate
+         * in the codebase -- and to the engine's own comparison. Two files beside this one call
+         * `isOperator()` "the one definition", and `SavedViewPolicy` delegates to this method while
+         * its docblock names the definition it was not using.
+         *
+         * LATENT RATHER THAN LIVE, established rather than assumed: both writers of `users.type`
+         * trim the value, so the row needs hand-editing. Converged anyway, because the change
+         * TIGHTENS -- the safe direction -- and because the next reader comparing the two spellings
+         * should find one.
+         *
+         * NOTHING RATCHETS THIS. `OperatorCheckCensusTest`'s pattern requires `type` immediately
+         * followed by the operator literal and does not match `type)) === 'super admin'`, so the
+         * census never saw this site. The case that holds it is
+         * `ReportAuthorizationTest::test_a_leading_space_in_the_type_is_refused_as_every_other_gate_refuses_it`,
+         * whose premises assert the owner and permission limbs refuse the same principal -- without
+         * them a refusal here would prove nothing.
+         *
+         * Found by an independent review of `P05-18`.
+         */
+        if (UserPolicy::isOperator($user)) {
             return true;
         }
 

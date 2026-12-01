@@ -109,16 +109,91 @@ class ReportAuthorizationTest extends SecurityTestCase
 
     /**
      * creatorId() makes a CANONICALLY spelled 'super admin' its own owner, so the owner limb alone admits the operator; a non-canonical
-     * spelling ('Super Admin ') is the operator for every other check in the application (normalised comparison) and only the explicit
+     * spelling is the operator for every other check in the application (normalised comparison) and only the explicit
      * operator limb says so. Without this case the operator limb is unreachable and a removal check cannot tell it from the owner limb.
+     *
+     * THE FIXTURE WAS `' Super Admin '` -- LEADING *AND* TRAILING SPACE -- AND IT IS NOW
+     * `'Super Admin '`, trailing only. The docblock above already said `'Super Admin '` while the
+     * fixture said something else, which is the drift this edit resolves in the direction the rest
+     * of the codebase takes.
+     *
+     * `UserPolicy::isOperator()` normalises with `rtrim($type, ' ')` ON PURPOSE, matching MySQL's
+     * PAD SPACE: a TRAILING space is ignored by the engine, a LEADING one is not, and neither is a
+     * tab. So `'Super Admin '` is the operator to `isOperator()`, to MySQL and to every other gate,
+     * while `' Super Admin '` is NOT -- and this case exists to isolate the operator limb, not to
+     * assert that the report gate is more permissive than the engine.
+     *
+     * DO NOT "SIMPLIFY" THIS TO A CANONICAL SPELLING. A canonical `'super admin'` is admitted by
+     * the OWNER limb, because `creatorId()` returns its own id for that exact string -- so with a
+     * canonical fixture the operator limb becomes unreachable, deleting it leaves every case green,
+     * and this file stops being the one place that isolates it. The premise assertion below is what
+     * holds that open.
      */
     public function test_an_operator_whose_type_is_spelled_non_canonically_is_still_admitted(): void
     {
         [, $store] = $this->makeTenant();
-        $operator = $this->makePlatformAdmin(['type' => ' Super Admin ', 'current_store' => $store->id]);
+        $operator = $this->makePlatformAdmin(['type' => 'Super Admin ', 'current_store' => $store->id]);
         $this->assertNotSame((int) $operator->id, (int) $operator->creatorId(), 'Premise: the owner limb does NOT admit this principal.');
 
         $this->assertFalse($this->refused($this->actingAs($operator)->get('/order-reports-chart')));
+    }
+
+    /**
+     * A LEADING-SPACE `users.type` IS NOT THE OPERATOR, AND THE REPORT GATE USED TO THINK IT WAS.
+     *
+     * Found by the independent review of `P05-18`. `ReportAccess::permits()` normalised with
+     * `strtolower(trim(...))`; `UserPolicy::isOperator()` -- which two files beside it call *"the
+     * one definition"* -- uses `strtolower(rtrim($type, ' '))`, deliberately, to match MySQL's PAD
+     * SPACE. **So a `users.type` of `' super admin'` was an operator to the report gate and a
+     * non-operator to every other gate in the codebase, including the engine's own comparison.**
+     *
+     * LATENT RATHER THAN LIVE, and that was established rather than assumed: both writers of
+     * `users.type` trim the value, so the row needs hand-editing. It is converged anyway, because
+     * the convergence TIGHTENS -- the safe direction -- and because `SavedViewPolicy` delegates to
+     * `permits()` while its own docblock names `isOperator()` as the definition it uses.
+     *
+     * NOTHING RATCHETS THIS, which is why the case is here rather than in a census:
+     * `OperatorCheckCensusTest`'s pattern requires `type` immediately followed by the operator
+     * literal, and does not match `type)) === 'super admin'`.
+     *
+     * THE PREMISE MATTERS MORE THAN USUAL. This principal must be refused by the OWNER limb too,
+     * or the case proves nothing: `creatorId()` compares `$this->type` with the exact strings
+     * `'admin'` and `'super admin'`, so a leading space makes it return `created_by` instead of
+     * `id`. Both premises are asserted, and the principal holds no permission either. **Mutating
+     * the type to a canonical `'super admin'` makes the owner limb admit it and the premise fire --
+     * measured, CAUGHT**, which is why the fixture is a leading space and not a canonical spelling.
+     *
+     * THE EXPLICIT `created_by` IS BELT-AND-BRACES AND THE BATTERY SAYS SO. `makePlatformAdmin()`
+     * already defaults `created_by` to `null`, and `(int) null` is never a user id, so removing the
+     * line SURVIVES mutation. It is kept against a change to that helper's default rather than
+     * deleted, and recorded as a measured redundancy instead of being presented as load-bearing.
+     */
+    public function test_a_leading_space_in_the_type_is_refused_as_every_other_gate_refuses_it(): void
+    {
+        [$merchant, $store] = $this->makeTenant();
+
+        $impostor = $this->makePlatformAdmin([
+            'type' => ' super admin',
+            'current_store' => $store->id,
+            'created_by' => (int) $merchant->id,
+        ]);
+
+        $this->assertNotSame((int) $impostor->id, (int) $impostor->creatorId(),
+            'PREMISE FAILED: the owner limb admits this principal, so a refusal below would say '
+            . 'nothing about the operator limb.');
+        $this->assertFalse(\App\Policies\UserPolicy::isOperator($impostor),
+            'PREMISE FAILED: isOperator() admits a leading-space type, so there is nothing to '
+            . 'converge and this case is measuring the wrong thing.');
+        $this->assertFalse($impostor->isAbleTo('Manage Reports'),
+            'PREMISE FAILED: this principal holds Manage Reports, so the permission limb would '
+            . 'admit it whatever the operator limb says.');
+
+        $this->assertTrue(
+            $this->refused($this->actingAs($impostor->fresh())->get('/order-reports-chart')),
+            'A `users.type` of " super admin" was admitted to a report. Every other gate in this '
+            . 'codebase refuses it, and so does MySQL: `isOperator()` rtrims SPACE only, because '
+            . 'PAD SPACE ignores a trailing space and not a leading one.'
+        );
     }
 
     /** An action the map does not name is held to `Manage Reports`, not left open and not held to nothing. */
