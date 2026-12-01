@@ -4632,7 +4632,7 @@ Doing nothing when the earning is already recorded is the only one of the three 
 in the `status` column too. Evaluating it after the delete is what keeps a genuine driver *change*
 working: the delete removes the old row, `exists()` is false, the new driver's earning is written.
 
-`DeliveryEarning` is one of the 16 models that are **not** `Cachable`, so that read sees the delete
+`DeliveryEarning` is one of the models that are **not** `Cachable` (CLAUDE.md §1 names every one), so that read sees the delete
 above it rather than a cached pre-delete row.
 
 ### Proof

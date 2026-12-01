@@ -43,7 +43,7 @@ use Illuminate\Support\Facades\Schema;
  * mattered, which is this codebase's most productive false-pass mode.
  *
  * THE ROWS ARE READ WITH `DB::table()`, NOT ELOQUENT, DELIBERATELY. Per the project CLAUDE.md,
- * 79 of the 95 models are `Cachable`, and under `CACHE_STORE=array` a stale read lives for the
+ * most models are `Cachable`, and under `CACHE_STORE=array` a stale read lives for the
  * rest of the test. An "it was not written" assertion made through Eloquent can pass whether or
  * not the fix works. The raw table is the only witness that cannot be cached.
  *

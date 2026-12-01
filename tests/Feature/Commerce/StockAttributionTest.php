@@ -71,7 +71,7 @@ class StockAttributionTest extends SecurityTestCase
      * same method (`PaymentController::whatsapp`, order write at `:4956`) — and then asks the record
      * the question the cancellation asks: *did this order take stock out?*
      *
-     * Rows are read with `DB::table()`, never Eloquent: 79 of the 95 models are `Cachable` and under
+     * Rows are read with `DB::table()`, never Eloquent: most models are `Cachable` and under
      * `CACHE_STORE=array` a stale read lives for the rest of the test, so an Eloquent assertion here
      * could pass whether or not the fix works.
      */

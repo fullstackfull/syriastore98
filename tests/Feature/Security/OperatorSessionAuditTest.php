@@ -43,7 +43,7 @@ use PHPUnit\Framework\Attributes\Test;
  *      merchant sign-in writing a row would falsify that, so a case asserts it writes none.
  *
  * READ THROUGH `DB::table('audit_logs')` WHEREVER THE QUESTION IS "WHAT IS STORED". `AuditLog` is
- * one of the 16 models that is NOT `Cachable`, so an Eloquent read is safe here — but the raw read
+ * one of the models that is NOT `Cachable` (CLAUDE.md §1 names every one), so an Eloquent read is safe here — but the raw read
  * is what answers "what is in the column", which is the question for the no-caller-text case.
  */
 class OperatorSessionAuditTest extends SecurityTestCase

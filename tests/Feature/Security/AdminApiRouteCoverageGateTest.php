@@ -25,8 +25,7 @@ use Tests\TestCase;
  * -------------------------------------------------------------------------------------------------
  * SO WHAT IS ACTUALLY LEFT IS A COVERAGE QUESTION, AND NOTHING ASSERTED IT.
  *
- * Measured against the booted router rather than against a document: **127** distinct `api/admin/`
- * paths exist, **114** are named by at least one file under `tests/`, and **13 are named by none**.
+ * Measured against the booted router rather than against a document: **127** distinct `api/admin/` paths exist and **every one of them is named by at least one file under `tests/`** — {@see UNDRIVEN} is empty. **THIS PARAGRAPH SAID "114 are named ... and 13 are named by none" UNTIL 2026-12-01, AND THOSE FIGURES WERE WITHDRAWN:** all thirteen were false positives of this file own first extraction, which keyed recognition on one spelling of the path (`/api/admin/<path>` literals) while two harnesses write the path bare or pass it relative to a helper. The constant own docblock records the withdrawal; this one went on asserting the retired figures, so the file contradicted itself in the paragraph a reader opens first.
  * The four censuses were written over the population as it was; three routes have been added since,
  * and the read-only and notification endpoints were never in their scope.
  *

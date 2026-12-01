@@ -315,7 +315,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // adds SIX entry points, each with an explicit `store_id` predicate at the call site --
         // which is the only remedy this test accepts, and the reason the per-table assertion below
         // did not move. The table deliberately has no model: it is written on the checkout path
-        // where 79 of 95 models are `Cachable`, and an idempotency record read out of a cache is
+        // where most models are `Cachable`, and an idempotency record read out of a cache is
         // no record at all. See ServiceLayerRawQueryInventoryTest for the per-statement account.
         // 160 -> 162 on 2026-10-31 [F237]: `StockMovement::attributionStateFor()` adds TWO entry
         // points, each with an explicit `store_id` predicate at the call site, so the per-table
@@ -707,7 +707,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            So the unscoped halves of every table below are unchanged, which is the assertion that
            matters. `DB::table()` and not Eloquent is deliberate and the class says why: `Product`
            registers `StoreScope` but is ABSENT from `scoped_models`, so the scope would add no
-           predicate anyway, and 79 of the 95 models are `Cachable`. */
+           predicate anyway, and most models are `Cachable`. */
         /* 227 -> 228 [GAP-140]: `OrderRefundController::markRefundedLinesRestored()` re-reads
            `orders.product_json` RAW inside its stock transaction. Raw deliberately and for two
            stated reasons -- `Order` is `Cachable`, so an Eloquent read can serve the pre-write row,
@@ -921,7 +921,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         //   observed-anything fallback, :236 attributeToOrder, :266 unattributed, :283 forOrder.
         //   **Every one carries `store_id`**, so the unscoped sum does not move. Raw and not
         //   Eloquent for the same reason GatewayReference is: it is written on the checkout path
-        //   where 79 of 95 models are `Cachable`, and a movement record read out of a cache is no
+        //   where most models are `Cachable`, and a movement record read out of a cache is no
         //   record at all. Like GatewayReference's four they name the table through `self::TABLE`
         //   rather than a literal, so they do not appear in the per-table inventory below.
         // The unscoped sum does not move for any of them, which is the property that matters.

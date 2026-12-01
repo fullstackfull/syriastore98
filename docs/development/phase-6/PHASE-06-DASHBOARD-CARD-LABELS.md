@@ -190,7 +190,7 @@ PlanCoupon::query()->withCount('planUserCoupons')
 It is one query, it reads correctly in every test that does not write a redemption mid-request, and
 **it is stale.**
 
-- 79 of the 95 models in `app/Models/` use `Cachable`, `PlanCoupon` and `PlanUserCoupon` among them.
+- most models in `app/Models/` use `Cachable`, `PlanCoupon` and `PlanUserCoupon` among them.
   laravel-model-caching keys a result under **the model being queried**.
 - `withCount` is a correlated subquery inside a **`PlanCoupon`** query, so the count caches under
   `plan_coupons`.

@@ -129,7 +129,7 @@ class DisablingAvailabilityNeverDeletesDataTest extends SecurityTestCase
     /**
      * Row counts for every table that currently holds at least one row.
      *
-     * RAW `DB::table()` COUNTS, NOT ELOQUENT. 79 of the 95 models in `app/Models/` are `Cachable`
+     * RAW `DB::table()` COUNTS, NOT ELOQUENT. most models in `app/Models/` are `Cachable`
      * and the suite runs `CACHE_STORE=array`, so an Eloquent count taken before the act can be
      * served from the memo afterwards — CLAUDE.md records three measured false readings from
      * exactly that. A raw count asks the table.

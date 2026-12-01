@@ -78,7 +78,7 @@ use Tests\Feature\Security\SecurityTestCase;
  * question than this webhook.
  *
  * WHY EVERY FIGURE IS READ WITH `DB::table()`. `Product` and `Order` are both `Cachable`
- * (CLAUDE.md: 79 of 95 models are), and the handlers under test write through Eloquent while
+ * (CLAUDE.md: most models are), and the handlers under test write through Eloquent while
  * `ProductStockService` issues `increment()`. A model read here can serve a pre-write row for the
  * rest of the test under `CACHE_STORE=array`, which has produced measured false readings in this
  * repository. The database is the system of record for an inventory claim.

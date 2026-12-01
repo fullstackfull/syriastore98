@@ -295,7 +295,7 @@ did not happen. It should be first.
   `Product` is **not** in `scoped_models`; `Customer` and `Cart` are.
 * **`actingAs($x, '<guard>')` makes the principal the DEFAULT-guard user**, so a test can resolve a
   tenant production never resolves. Documented at `config/tenancy.php:338-350`.
-* **79 of 95 models are `Cachable`.** A raw `DB::table()->update()` leaves Eloquent reads —
+* **most models are `Cachable`.** A raw `DB::table()->update()` leaves Eloquent reads —
   route-model binding included — serving the pre-write row.
 * **`php -l` does not expand Blade.** Compile through `app('blade.compiler')->compileString()`.
 * **Tabler icon names must be grepped** against `public/assets/fonts/tabler-icons.min.css` before

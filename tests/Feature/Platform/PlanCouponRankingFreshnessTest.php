@@ -23,7 +23,7 @@ use Tests\Feature\Security\SecurityTestCase;
  *
  * It is also STALE, and the staleness is invisible without a second read:
  *
- *   - 79 of the 95 models in `app/Models/` use `Cachable`, `PlanCoupon` and `PlanUserCoupon` among
+ *   - most models in `app/Models/` use `Cachable`, `PlanCoupon` and `PlanUserCoupon` among
  *     them. laravel-model-caching keys a query's result under THE MODEL BEING QUERIED.
  *   - `withCount` is a correlated subquery inside a `PlanCoupon` query, so its count is cached
  *     under `plan_coupons`.

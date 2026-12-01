@@ -76,7 +76,13 @@ class CachableFigureIsNotRestatedTest extends TestCase
     /** @return array<string, list<string>> every comment in `app/`, keyed by file */
     private function commentsUnderApp(): array
     {
-        $root = dirname(__DIR__, 3) . '/app';
+        return $this->commentsUnder('app');
+    }
+
+    /** @return array<string, list<string>> every comment under one tree, keyed by file */
+    private function commentsUnder(string $tree): array
+    {
+        $root = dirname(__DIR__, 3) . '/' . $tree;
         $found = [];
 
         $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS));
@@ -95,7 +101,7 @@ class CachableFigureIsNotRestatedTest extends TestCase
             }
 
             if ($comments !== []) {
-                $found[str_replace($root . '/', 'app/', $file->getPathname())] = $comments;
+                $found[str_replace($root . '/', $tree . '/', $file->getPathname())] = $comments;
             }
         }
 
@@ -204,4 +210,260 @@ class CachableFigureIsNotRestatedTest extends TestCase
             . implode("\n  ", $offenders)
         );
     }
+    /**
+     * THE RATCHET WAS `app/`-ONLY, AND THE FIGURE HAD SURVIVED IN 38 FILES OUTSIDE IT.
+     * =============================================================================================
+     *
+     * This file's own docblock says the sweep that produced it *"removed the model-cache census
+     * figure from eleven `app/` docblocks"* — and the walk it built to keep them out reads `app/`
+     * and nothing else. Measured 2026-12-01, while reading an unrelated census:
+     *
+     *     app/        0        <- the sweep worked, and this ratchet kept it working
+     *     tests/     24 files
+     *     docs/      13 files
+     *     database/   1 file
+     *
+     * **38 files carrying `79 of 95` as a live statement of fact, none of them asserted by
+     * anything.** CLAUDE.md §1 measures the real figure at **78 of 120 with 42 exceptions**, so
+     * every one of the 38 was wrong by 11 files and 12 exceptions — and wrong in the direction that
+     * bites, because the paragraph they paraphrase tells a reader to ASSUME CACHED AND TRUST THE
+     * LIST. A test fixture written on the strength of one of those comments would have believed
+     * `ThemeVersion` or `MarketingNudgeSend` was cached and read clean for the wrong reason.
+     *
+     * The worst of them sat in `AdminApiRouteBehaviouralCensus3Test`, whose point (D) explains that
+     * every row is read through `DB::table()` *"because 79 of 95 models are `Cachable`"* — correct
+     * reasoning, retired figure, in the docblock of a 124-route authorization census.
+     *
+     * TWO FILES ARE EXEMPT AND THE EXEMPTION IS NARROW, by name and reason rather than by pattern:
+     * this file (its fixtures ARE the retired spellings, and a ratchet that forbade its own
+     * detector could not be written) and `ClaudeMdCachableModelClaimTest`, which NARRATES the
+     * drift as history — *"the paragraph said 79 of 95 … that is how it drifted"* — which is the
+     * record of the correction and must survive it. Everything else under the three trees is a
+     * restatement by default, which is the safe-set direction CLAUDE.md §3 requires.
+     *
+     * @return list<string>
+     */
+    private const RESTATEMENT_EXEMPT = [
+        'tests/Unit/Tenancy/CachableFigureIsNotRestatedTest.php',
+    ];
+
+    /**
+     * `tests/` AND `database/` ONLY — AND `docs/` IS DELIBERATELY NOT RATCHETED.
+     *
+     * Both trees here are PHP, so the unit of judgement is a DOCBLOCK and `restatementsIn()`'s
+     * conjunction — a count bound to its noun, in a comment that also names `Cachable` or
+     * `app/Models/` — lands where it is meant to. Both bite: reintroducing the retired sentence in
+     * either turns this test red, measured.
+     *
+     * **`docs/` WAS IN THIS LIST AND IS REMOVED ON MEASUREMENT, NOT ON TASTE.** Markdown has no
+     * docblock. Judging a whole document reported **43** hits, almost all other censuses sharing a
+     * file (`90-of-90` routes, `43-of-48` gateways, `314-of-314` inventory rows). Splitting on
+     * blank lines cut it to 12, and narrowing the subject to the word `Cachable` alone cut it to
+     * **8** — of which exactly **ONE** was a restatement of this claim (`P01-SECURITY-WORK-QUEUE.md`
+     * on `DeliveryEarning` and "the 16 models", fixed by hand in the same change). The other seven
+     * are Markdown TABLES, where one paragraph is forty rows of unrelated figures, and historical
+     * Phase 0 documents whose "95 models" is a repository inventory of its time rather than this
+     * caching claim.
+     *
+     * A ratchet needing seven named exemptions over documents nobody is editing is not a ratchet;
+     * it is a list that will be silenced the first time it inconveniences someone. The 13 genuine
+     * `79 of 95` restatements in `docs/` were swept in this change, and the enforced boundary stops
+     * at the trees where the recogniser is sound. **Said rather than implied, because a reader who
+     * sees two trees named will reasonably assume the third was forgotten.**
+     *
+     * @return list<list<string>>
+     */
+    public static function treesThatMustNotRestateIt(): array
+    {
+        return [['tests'], ['database']];
+    }
+
+    /**
+     * MARKDOWN HAS NO PHP COMMENTS, AND THE FIRST VERSION OF THIS ARM WAS THEREFORE INERT FOR
+     * `docs/` — found by reintroducing a restatement in each of the three trees and watching only
+     * two of them go red.
+     *
+     * `commentsUnder()` extracts comments with PHP's tokenizer, so a `.md` file contributes
+     * NOTHING. The `docs/` arm passed because it found nothing to look at, and my premise check
+     * (`assertGreaterThan(20, …)`) was satisfied for the wrong reason: `docs/development/phase-2.5/
+     * tools/` holds real `.php` scripts, so the walk found plenty of comments and none of them were
+     * the Markdown that carried 13 of the 38 restatements.
+     *
+     * A ratchet whose walker cannot see the files it names is the defect class this whole file
+     * exists for, reproduced in the file itself. So a Markdown file is read AS TEXT — the whole
+     * document is the comment — and the three-tree reintroduction is now a test of its own rather
+     * than something I did by hand once.
+     *
+     * @return array<string, list<string>>
+     */
+    private function proseUnder(string $tree): array
+    {
+        $root = dirname(__DIR__, 3) . '/' . $tree;
+        $found = $this->commentsUnder($tree);
+
+        if (! is_dir($root)) {
+            return $found;
+        }
+
+        $it = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS)
+        );
+
+        foreach ($it as $file) {
+            if (! $file->isFile() || strtolower($file->getExtension()) !== 'md') {
+                continue;
+            }
+
+            $relative = str_replace($root . '/', $tree . '/', $file->getPathname());
+
+            /*
+             * ONE PARAGRAPH IS THE UNIT, NOT ONE DOCUMENT — AND THE FIRST VERSION GOT THIS WRONG
+             * IN THE OPPOSITE DIRECTION TO THE INERT ONE.
+             *
+             * `restatementsIn()` requires a count AND a mention of `Cachable`/`app/Models/` in the
+             * SAME comment, which is the narrowing that makes it land on this claim rather than on
+             * every census in the tree. Handing it a whole 3,000-line Markdown document destroys
+             * that conjunction: any count anywhere pairs with any mention anywhere. Measured — it
+             * reported **43** hits in `docs/`, almost all of them OTHER censuses that happen to
+             * share a file: `90-of-90` routes, `43-of-48` gateways, `314-of-314` inventory rows,
+             * `29 models` from the repository inventory. Each is a real figure of its own with its
+             * own test, and none of them is this one.
+             *
+             * So a Markdown file is split on blank lines and each paragraph judged alone, which is
+             * the closest Markdown has to a docblock. **That is the same two-axis mistake twice in
+             * one change**: widening WHAT IS READ without re-deciding HOW IT IS RECOGNISED left the
+             * arm inert, and then fixing the read axis alone made it over-report by a factor of
+             * fourteen.
+             */
+            foreach (preg_split('/\n\s*\n/', (string) file_get_contents($file->getPathname())) ?: [] as $i => $block) {
+                if (trim((string) $block) !== '') {
+                    $found[$relative . '#' . $i] = [(string) $block];
+                }
+            }
+        }
+
+        return $found;
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('treesThatMustNotRestateIt')]
+    public function test_no_comment_outside_app_restates_the_model_cache_census(string $tree): void
+    {
+        $comments = $this->proseUnder($tree);
+
+        $this->assertGreaterThan(
+            20,
+            count($comments),
+            "The walk over {$tree}/ found almost no files, so \"nothing restates the figure\" "
+            . 'would be a statement about the walk rather than about the tree.'
+        );
+
+        $offenders = [];
+
+        foreach ($comments as $file => $fileComments) {
+            if (in_array($file, self::RESTATEMENT_EXEMPT, true)) {
+                continue;
+            }
+
+            foreach ($fileComments as $comment) {
+                foreach ($this->restatementsIn($comment) as $hit) {
+                    $offenders[] = $file . ' -- ' . trim($hit);
+                }
+            }
+        }
+
+        $offenders = array_values(array_unique($offenders));
+        sort($offenders);
+
+        $this->assertSame(
+            [],
+            $offenders,
+            "A comment under {$tree}/ restates the model-cache census. CLAUDE.md says DO NOT "
+            . 'RESTATE THIS FIGURE ELSEWHERE, and all 38 restatements found outside `app/` on '
+            . "2026-12-01 were already wrong by 11 files and 12 exceptions. Say \"most models\" and "
+            . "point at CLAUDE.md \u{00a7}1:\n  " . implode("\n  ", $offenders)
+        );
+    }
+
+    /**
+     * AND THE EXEMPTIONS MUST STILL BE DOING THEIR JOB — both directions.
+     *
+     * An exemption list is the standing way a census quietly stops measuring: a file named here
+     * that no longer contains the string is dead weight hiding the next restatement, and one that
+     * is not really a detector is a hole. So each exempt file must EXIST and must still contain a
+     * retired spelling.
+     */
+    public function test_every_exemption_is_one_the_detector_would_really_have_flagged(): void
+    {
+        foreach (self::RESTATEMENT_EXEMPT as $relative) {
+            $path = dirname(__DIR__, 3) . '/' . $relative;
+
+            $this->assertFileExists($path, "the exemption names {$relative}, which is gone");
+
+            $hits = [];
+            foreach ($this->commentsUnder(explode('/', $relative)[0]) as $file => $comments) {
+                if ($file !== $relative) {
+                    continue;
+                }
+                foreach ($comments as $comment) {
+                    foreach ($this->restatementsIn($comment) as $hit) {
+                        $hits[] = $hit;
+                    }
+                }
+            }
+
+            $this->assertNotSame(
+                [],
+                $hits,
+                "{$relative} is exempt from the restatement ratchet, but the DETECTOR WOULD NOT "
+                . 'FLAG IT anyway, so the exemption protects nothing and is dead weight that would '
+                . 'hide the next real restatement. Remove it from RESTATEMENT_EXEMPT.'
+            );
+        }
+    }
+
+    /**
+     * AND WHY THERE IS ONLY ONE EXEMPTION, after the first draft carried two.
+     *
+     * `ClaudeMdCachableModelClaimTest` was exempted too, on the reading that it NARRATES the drift
+     * as history — *"the paragraph said 79 of 95 … that is how it drifted"* — which is true and is
+     * the record of the correction. **But removing it from the list left this test GREEN**, measured:
+     * the detector does not flag it, because `restatementsIn()` requires a count bound to the noun
+     * (`79 of 95` has no `models` after it there) and `16 exceptions` is not `16 models`. So the
+     * exemption was protecting nothing.
+     *
+     * The first version of the liveness check above could not tell: it asserted only that the file
+     * still contained SOME `n of m` figure, which that file does. An exemption list whose liveness
+     * test is weaker than the detector it exempts from is a list that grows and never shrinks —
+     * this project's own lesson about a guard that cannot fail, applied to the guard's exceptions.
+     * It now asks the real question: would the detector have flagged this file?
+     */
+    public function test_the_narration_of_the_drift_is_not_flagged_and_so_needs_no_exemption(): void
+    {
+        $narration = 'tests/Unit/Tenancy/ClaudeMdCachableModelClaimTest.php';
+
+        $this->assertFileExists(dirname(__DIR__, 3) . '/' . $narration);
+        $this->assertNotContains(
+            $narration,
+            self::RESTATEMENT_EXEMPT,
+            'this file is not exempt and must not be: the detector does not flag it'
+        );
+
+        $hits = [];
+        foreach ($this->commentsUnder('tests') as $file => $comments) {
+            if ($file !== $narration) {
+                continue;
+            }
+            foreach ($comments as $comment) {
+                $hits = array_merge($hits, $this->restatementsIn($comment));
+            }
+        }
+
+        $this->assertSame(
+            [],
+            $hits,
+            'The detector now flags the history of the correction, which must survive it. Exempt '
+            . $narration . ' by name and record why, rather than editing the narration.'
+        );
+    }
+
 }

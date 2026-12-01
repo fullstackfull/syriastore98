@@ -128,7 +128,7 @@ class SuspendingAnAppKeepsMerchantDataTest extends SecurityTestCase
      * been created. `RemovableModule`'s own docblock records the same fact from the other side: it is
      * why every unqualified permission in this application is a `Base` row.
      *
-     * `Permission` is one of the 16 models in `app/Models/` that is NOT `Cachable`, so a raw insert
+     * `Permission` is one of the models in `app/Models/` that is NOT `Cachable` (CLAUDE.md §1 names every one), so a raw insert
      * is read back correctly here; for a `Cachable` model this would be CLAUDE.md's stale-read trap.
      */
     private function seedPermission(string $name, string $module): void

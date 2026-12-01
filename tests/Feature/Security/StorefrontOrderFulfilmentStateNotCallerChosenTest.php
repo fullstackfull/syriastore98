@@ -51,7 +51,7 @@ use Illuminate\Support\Facades\Mail;
  * WHY EACH ASSERTION IS SHAPED THE WAY IT IS
  * -------------------------------------------------------------------------------------------------
  *
- * READ RAW. `Order` is `Cachable` (CLAUDE.md: 79 of 95 models are, and three measured false
+ * READ RAW. `Order` is `Cachable` (CLAUDE.md: most models are, and three measured false
  * readings came from an Eloquent read serving a pre-write row), so every state assertion here goes
  * through `DB::table('orders')`. The Eloquent read is used only where a value is being WRITTEN.
  *

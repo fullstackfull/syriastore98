@@ -677,7 +677,7 @@ class OrderReplacementTest extends SecurityTestCase
         ]);
         $this->proveStockMovedOut($original);
 
-        /* THE CATALOGUE MOVES. Through Eloquent rather than `DB::table()`, because 79 of the 95
+        /* THE CATALOGUE MOVES. Through Eloquent rather than `DB::table()`, because most
            models here are `Cachable` and a raw write leaves Eloquent reads serving the pre-write
            row for the rest of the test. */
         $a->update(['price' => 777, 'sale_price' => 777]);

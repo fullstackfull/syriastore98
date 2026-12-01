@@ -59,7 +59,7 @@ use Illuminate\Support\Facades\Mail;
  * codebase (operator status is a string comparison on `users.type`), so "the operator still works"
  * is a real question on every authorization change here and not a formality.
  *
- * READ RAW. `Order` and `Product` are both `Cachable` (79 of 95 models are), and CLAUDE.md records
+ * READ RAW. `Order` and `Product` are both `Cachable` (most models are), and CLAUDE.md records
  * three measured false readings where an Eloquent read served the pre-write row for the rest of a
  * test. Every state assertion in this file goes through `DB::table()`.
  *

@@ -65,7 +65,7 @@ use Illuminate\Testing\TestResponse;
  *
  * (c) `Product` and `Category` carry `StoreScope` and are ABSENT from `config/tenancy.php`'s
  *     `scoped_models`, so the scope adds no predicate for any principal; `Customer`,
- *     `DeliveryBoy` and nine more DO filter, and 79 of 95 models are `Cachable`. Every row read
+ *     `DeliveryBoy` and nine more DO filter, and most models are `Cachable`. Every row read
  *     in this file goes through `DB::table()`, which is the only read that is a statement about
  *     the table rather than about whichever tenant happened to resolve.
  *
