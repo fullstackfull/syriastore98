@@ -479,8 +479,16 @@ Stated so no reader takes these exercises for more than they are.
 4. **§G step 3** — a cross-tenant attempt at *every* step of both journeys with a merchant, a
    customer **and a driver** token. The journeys make tenant assertions at several legs (the refund
    row's `store_id`, the ledger row's `store_id`, the foreign-merchant refund control, another
-   shopper's history) but do not sweep all three token classes at every step. `P01-G3` stays
-   PARTIALLY IMPLEMENTED. The per-leg structure here is what it would be built on.
+   shopper's history) but do not sweep all three token classes at every step. The per-leg structure
+   here is what it would be built on.
+   **BUILT 2026-12-01, ON EXACTLY THAT STRUCTURE** — `tests/Feature/Journeys/
+   JourneyCrossTenantSweepTest`, which reads its population out of these two files' own `leg()`
+   labels so that "every step" is a measurement rather than a claim, and fails in both directions.
+   `P01-G3` STAYS PARTIALLY IMPLEMENTED, and the reason is now a different and much narrower one:
+   not "per endpoint rather than per step", but the one step of these two journeys that does not
+   exist — the online-gateway leg of §5 above. The full account, the measurements and the mutation
+   results are on the `P01-G3` row in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md`; they are not
+   restated here, because a duplicated figure is only safe if something checks it.
 5. **The storefront API journey.** Both exercises drive the **web** storefront, which is the surface
    a shopper's browser actually uses. The API has its own equivalents —
    `POST api/{slug}/place-order`, `POST api/{slug}/product-return`,

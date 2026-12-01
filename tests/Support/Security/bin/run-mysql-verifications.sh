@@ -451,6 +451,25 @@ run_one verify-gateway-reference-idempotency-on-mysql \
   "OGR_MYSQL_SOCKET=${SOCK}" "OGR_MYSQL_HOST=${HOST}" "OGR_MYSQL_PORT=${PORT}" \
   "OGR_MYSQL_DATABASE=ogr_verify" "OGR_MYSQL_USERNAME=${USER_NAME}" "OGR_MYSQL_PASSWORD=${PASS}"
 
+# F9 OF THE THIRD FINANCIAL REVIEW -- what a real engine does with an OVER-LENGTH gateway
+# reference. `order_gateway_references.reference` is `varchar(191)` fed from request input, and the
+# two failure modes differ BY ENGINE: `mysql` here is `strict => false` and TRUNCATES (so two
+# distinct references collide on the unique key and a legitimate payment is refused as a replay),
+# while `mariadb` is strict and RAISES with a SQLSTATE that is not `23000` -- which
+# `GatewayReference::claimState()` classifies as a store fault and FAILS OPEN. SQLite's type
+# affinity makes `varchar(191)` advisory, so neither mode is reproducible in the suite: the same
+# shape that let `P01-SEC-13` survive.
+#
+# ROSTERED 2026-12-01 by the support lane. The script arrived with `5f3d61b47` and was never added
+# here, so `MysqlVerificationRosterIsCompleteTest` was RED in the CI-BLOCKING Unit suite on the dev
+# tip -- the state that test's own message says fourteen harnesses were once in while the roster
+# printed that every script had passed. A DISTINCT DATABASE NAME, deliberately: this script's env
+# prefix is `OGR_`, the same as verify-gateway-reference-idempotency-on-mysql's, so handing it
+# `ogr_verify` would have had two roster entries create and DROP each other's database.
+run_one verify-gateway-reference-length-on-mysql \
+  "OGR_MYSQL_SOCKET=${SOCK}" "OGR_MYSQL_HOST=${HOST}" "OGR_MYSQL_PORT=${PORT}" \
+  "OGR_MYSQL_DATABASE=ogr_length_verify" "OGR_MYSQL_USERNAME=${USER_NAME}" "OGR_MYSQL_PASSWORD=${PASS}"
+
 # F207 / D-29.2's "test concurrency, failure and retry" condition, which an adversarial sweep found
 # ARGUED RATHER THAN DRIVEN -- the row read VERIFIED while the script it pointed at contained zero
 # occurrences of concurrency, race, lock or a second connection. SQLite cannot answer it:

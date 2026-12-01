@@ -115,7 +115,7 @@ no document accounts for, which is the condition `P04-GOV-01` exists to make vis
 | `P4-F114` | flutter-contract | test | 2 files: `tests/Contract/FlutterOrderJourneyContractTest.php`, `tests/Unit/Security/Gap125LogoutStatusCensusTest.php` |
 | `P4-F115` | flutter-contract | register only | **named nowhere but the register itself** |
 | `P4-F116` | flutter-contract | register only | **named nowhere but the register itself** |
-| `P4-F003` | cart | test | 3 files: `tests/Feature/Security/CartStoreResolutionClusterTest.php`, `tests/Support/bin/mutate-p4-cart-store-resolution.py`, `tests/Support/bin/mutate-p4f003-module-twin.py` |
+| `P4-F003` | cart | test | 4 files: `tests/Feature/Security/CartStoreResolutionClusterTest.php`, `tests/Support/bin/mutate-p01-g3-journey-sweep.py`, `tests/Support/bin/mutate-p4-cart-store-resolution.py` +1 more |
 | `P4-F005` | cart | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F006` | cart | register only | **named nowhere but the register itself** |
 | `P4-F007` | cart | test | 3 files: `tests/Feature/Commerce/CartHandlersOnAnUnknownSlugTest.php`, `tests/Support/bin/mutate-p04-unknown-slug-guards.py`, `tests/Support/bin/mutate-p4-cart-store-resolution.py` |

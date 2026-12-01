@@ -360,6 +360,10 @@ class RowsDoNotNameCompletedRequirementsTest extends TestCase
             'P01-G1' => 'cites the phase-wide exercise; P01-G1\'s Gap still reads "No end-to-end merchant journey exercise exists"',
             'P01-C5' => 'records it as closed — "that reason is gone: both are re-assessed and mutation-proved"; G5 itself stays open on a provider-credential blocker, not on C5',
         ],
+        'P01-G3' => [
+            'P01-G1' => 'records the dependency CLEARING — this row\'s own next action read "Depends on G1/G2 existing first", and naming G1 is how the row says that half is satisfied and the sweep was therefore buildable',
+            'P01-B3' => 'routes a residual to the row that owns it — the sweep drives SESSION principals because the journeys walk the web surface, and `custom.auth`\'s bearer-token guard-class trap is B3\'s per-endpoint question, which B3\'s own Gap already states ("Proven per endpoint, not per journey step — that shortfall is tracked separately as G3")',
+        ],
         'P02-K12' => ['P02-H7' => 'cites the unread-count asymmetry; P02-H7\'s Gap records it as "unfixed"'],
         'P02-K14' => ['P02-I6' => 'cites the standing caveat that no native Arabic reviewer has signed off'],
         'P02-D6' => ['P02-K9' => 'routes parity gap G6 to the row that owns it'],
