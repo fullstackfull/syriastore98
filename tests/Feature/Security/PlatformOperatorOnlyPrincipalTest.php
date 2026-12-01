@@ -192,6 +192,17 @@ class PlatformOperatorOnlyPrincipalTest extends SecurityTestCase
      * removed, which is the only way to see the handler's own clause. The FIVE that took it to 62
      * are likewise driven elsewhere, by `Tests\Feature\Saas\SupportAccessOperatorQueueTest`,
      * which calls the handler directly for both principals for the same reason. FOUR of the six are WRITES
+     * -- AND THAT CLAIM ABOUT THE FIVE WAS FALSE FOR THE FIRST DAY IT EXISTED. It is corrected
+     * here rather than deleted, because this file is the one a reader trusts most about this gate.
+     * When it was written only the READER (`index`) was driven directly; the four WRITING routes
+     * were driven over HTTP as an operator, so a reader would have taken them as covered when they
+     * were not. An independent authorization review found it and found no hole -- this middleware
+     * aborts first and each writer has a second independent refusal inside `SupportAccessGrants`
+     * -- and the coverage was then added:
+     * `SupportAccessOperatorQueueTest::test_every_writer_refuses_a_non_operator_with_the_route_gate_removed`
+     * puts a merchant AND a `web`-guard `Customer` in front of `store`, `approve` and `revoke`
+     * with no middleware, asserting 403 on a REAL grant (a 404 would mean the gate was skipped) and
+     * that both tables are unchanged. The sentence is now true of all five.
      * that change platform CONFIGURATION, which is a narrower category than OPS-003's writes to
      * the platform's operational history and is recorded in the middleware's own docblock.
      */
