@@ -167,7 +167,7 @@
                      a WHITE background in both themes while its text colour comes from the dark cascade.
                      `layouts.global-pagination` is the paginator five other admin screens already name.
                      `MerchantAdminPaginatorViewTest` is the census. --}}
-                {!! $candidates->links('layouts.global-pagination') !!}
+                {{ $candidates->links('layouts.global-pagination') }}
                 @else
                     <p>{{ __('Nothing is waiting for follow-up.') }}</p>
                 @endif

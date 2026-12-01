@@ -390,7 +390,7 @@
                      a WHITE background in both themes while its text colour comes from the dark cascade.
                      `layouts.global-pagination` is the paginator five other admin screens already name.
                      `MerchantAdminPaginatorViewTest` is the census. --}}
-                {!! $withdrawals->links('layouts.global-pagination') !!}
+                {{ $withdrawals->links('layouts.global-pagination') }}
         </div>
 
     </div>

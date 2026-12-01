@@ -78,11 +78,17 @@ class MerchantAdminPaginatorViewTest extends TestCase
             'layouts/global-pagination.blade.php is not a paginator view, so every call site this '
             . 'file points at is pointing at nothing'
         );
-        $this->assertStringContainsString(
-            'aria-label',
-            $view,
-            'the admin paginator lost its accessible labels; the arrows are icon-only SVGs, so '
-            . 'without them the control announces nothing'
+        /* THE COUNT, NOT THE PRESENCE. Six `aria-label`s: two arrow buttons in each of the two
+           branches plus the four page-item anchors. `assertStringContainsString('aria-label')`
+           passes with five of six left, which is exactly CLAUDE.md's recorded 44px failure -- an
+           assertion not scoped to the thing that moved survives a mutation that removes it.
+           Measured 2026-12-01; if a legitimate change moves it, move the number and say why. */
+        $this->assertSame(
+            6,
+            preg_match_all('/aria-label=/', $view),
+            'the number of accessible labels in the admin paginator has moved. The arrows are '
+            . 'icon-only SVGs and the page items are bare numbers, so each one that goes missing '
+            . 'is a control that announces nothing.'
         );
         $this->assertStringNotContainsString(
             'inline-flex',

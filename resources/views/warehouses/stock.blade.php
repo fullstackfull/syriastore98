@@ -201,7 +201,7 @@
                      a WHITE background in both themes while its text colour comes from the dark cascade.
                      `layouts.global-pagination` is the paginator five other admin screens already name.
                      `MerchantAdminPaginatorViewTest` is the census. --}}
-                {!! $products->links('layouts.global-pagination') !!}
+                {{ $products->links('layouts.global-pagination') }}
             @else
                 <x-ss.empty icon="package" :title="__('You have no products yet.')"
                             :body="__('Once you add products, this screen shows where their units sit.')" />
