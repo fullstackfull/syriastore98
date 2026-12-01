@@ -3592,7 +3592,7 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
         $rules = [
             'customer_id' => 'required',
             'billing_info' => 'required',
-            'payment_type' => 'required',
+            'payment_type' => ['required', new \App\Rules\StoreOffersRelayChannel($store->id)], // GAP-389 door 4: a relay channel this store never enabled is not a payable checkout here either. ONE expression on the EXISTING line, so this change adds no line to a file two of the four `file:line` inventories name. The store is the ROUTE's, never the body's -- and on this writer it is also the store the order lands on, `$order->store_id = $store->id` below. S3, NOT S1: the status written below is the literal Unpaid and this method consults no payment-status resolver, so no money moves here -- the STOCK does, and that is the finding. Judges only the two relay spellings; `cod` and the gateways are untouched.
         ];
 
         $validator = \Validator::make($request->all(), $rules);
