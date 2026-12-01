@@ -12,6 +12,8 @@ class OrderObserver
      */
     public function created(Order $order): void
     {
+        $this->bindPendingGatewayClaim($order);
+
         try {
             // هذه الدالة ذكية: تنشئ السجل المالي، وإذا كان الطلب "Paid" تضيفه للمحفظة فوراً
             app(OrderFinancialService::class)->createForOrder($order);
@@ -66,6 +68,70 @@ class OrderObserver
                 'final_price' => $ssAttributes['final_price'] ?? null,
                 'payment_status' => $ssAttributes['payment_status'] ?? null,
                 'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /**
+     * `P01-D2` — BIND THE DURABLE GATEWAY CLAIM TO THE ORDER IT PRODUCED.
+     * =============================================================================================
+     *
+     * `GuardsGatewayReturn::claimGatewayReturnDurably()` records the capture in
+     * `order_gateway_references` BEFORE the order exists — a claim taken afterwards cannot refuse
+     * the replay that has already written the row. This is the other half: the order now exists, so
+     * the capture can say which order it produced.
+     *
+     * WHY HERE AND NOT IN THE SEVEN HANDLERS. This is the one place every order write passes
+     * through, so no branch can be missed — and the census's own history is the argument: the
+     * previous replay census read a writer as guarded *because its sibling in the same file
+     * claimed*, and `PayUPaymentController` imports the guard trait and never calls it. Two of the
+     * seven return handlers are over 1,300 lines with several write branches. A control that must
+     * be remembered at every branch is a control that will be missed at one.
+     *
+     * IT IS A NO-OP FOR EVERY OTHER WRITER. The holder is request-scoped and only the gateway-return
+     * trait ever fills it, so a merchant form, a till sale, an API post or a COD checkout reaches
+     * this line, finds nothing, and does nothing. `take()` is single-use, so a second order in the
+     * same request cannot inherit the binding either.
+     *
+     * WHAT IT IS FOR, beyond tidiness: `GatewayReference::unreconciled()` is the review queue owner
+     * decision **D-29.4** requires — *captures in this store that produced no order* — and it
+     * selects on `order_id IS NULL`. Without this bind, every successful checkout would enter that
+     * queue and the merchant finance screen would list its own successes as unreconciled money. A
+     * working replay control that breaks a different surface is not a working slice, which is why
+     * the bind ships with the claim rather than after it.
+     *
+     * IT MOVES NO MONEY. `bind()` writes `order_id` and `bound_at` and nothing else — no
+     * `payment_status`, no wallet, no stock. D-29.4 reserves all of those.
+     *
+     * FAILURE IS SWALLOWED AND LOGGED, for the same reason as the financial record below: this runs
+     * inside the order write, and letting a reconciliation bookkeeping failure roll back a paid
+     * customer's order would be a far worse outcome than an unbound row an operator can see in the
+     * queue the row is already in.
+     */
+    private function bindPendingGatewayClaim(Order $order): void
+    {
+        try {
+            $claim = app(\App\Support\Commerce\PendingGatewayClaim::class)->take();
+
+            if ($claim === null) {
+                return;
+            }
+
+            \App\Services\GatewayReference::bind(
+                $claim['store_id'],
+                $claim['gateway'],
+                $claim['reference'],
+                $order->getKey()
+            );
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Gateway capture was not bound to the order it produced.', [
+                'order_id' => $order->getKey(),
+                'error' => $e->getMessage(),
+                'reason' => 'P01-D2. The replay claim itself is unaffected -- the row exists and '
+                    . 'still refuses a replay. What is lost is the link from the capture to this '
+                    . 'order, so the capture stays in GatewayReference::unreconciled(), which is '
+                    . 'the queue an operator reads. Visible rather than silent, and not worth '
+                    . 'rolling back a paid order for.',
             ]);
         }
     }

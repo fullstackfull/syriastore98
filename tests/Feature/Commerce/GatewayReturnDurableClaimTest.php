@@ -1,0 +1,662 @@
+<?php
+
+namespace Tests\Feature\Commerce;
+
+use App\Models\Cart;
+use App\Models\Product;
+use App\Services\GatewayReference;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Tests\Feature\Security\SecurityTestCase;
+
+/**
+ * `P01-D2` / `GAP-009` — THE DURABLE GATEWAY-RETURN CLAIM, AND THE WINDOW THE CACHE CLAIM LEAVES OPEN.
+ * =================================================================================================
+ *
+ * D2's criterion is *"Replay of a gateway return cannot produce a second order or a second
+ * charge"*, and the row names `app/Services/GatewayReference.php` as its own implementation. The
+ * census established that the service was **wired into no order writer at all** — every caller of
+ * `claim()`, `claimState()` and `bind()` was a test — so the control actually in force was
+ * `GuardsGatewayReturn::claimGatewayReturn()`'s **cache** claim.
+ *
+ * ─────────────────────────────────────────────────────────────────────────────────────────────────
+ * WHY A CACHE CLAIM IS NOT THE CRITERION, STATED AS THE THING THIS TEST MEASURES
+ * ─────────────────────────────────────────────────────────────────────────────────────────────────
+ *
+ * The cache claim is a real control and this slice leaves it exactly where it is — it is FIRST, and
+ * it is what protects the one case the durable claim cannot (see
+ * {@see test_the_durable_claim_does_not_displace_the_cache_claim()}). But it has a lifetime:
+ * `GATEWAY_RETURN_CLAIM_TTL`, 48 hours, in a store that `CACHE_STORE` can flush, redeploy or
+ * evict. When the key is gone the claim is gone, and a return replayed afterwards met **nothing**.
+ *
+ * That is not a theoretical window. The stored checkout state is consumed by `Session::forget()`,
+ * so an ordinary browser replay is already refused by the state guard — but a return supplied with
+ * its state again (a gateway's own webhook re-delivery, an operator re-driving a stuck return, a
+ * restored session) reached the writer. MEASURED in
+ * {@see test_a_return_replayed_after_the_cache_claim_has_lapsed_writes_no_second_order()}: before
+ * this slice the second return wrote a **second order**.
+ *
+ * ─────────────────────────────────────────────────────────────────────────────────────────────────
+ * WHAT THE SLICE DOES, AND WHAT IT DELIBERATELY DOES NOT
+ * ─────────────────────────────────────────────────────────────────────────────────────────────────
+ *
+ * `claimGatewayReturn()` now takes the durable claim **after** the cache claim, and refuses a
+ * replay the database recognises. The identity is the one the cache claim already uses — so this
+ * makes an existing control durable rather than inventing a second one — and the row is bound to
+ * the order by `OrderObserver::created()`, which is the one place every branch of every handler
+ * passes through.
+ *
+ * It sets no `payment_status`, moves no stock, releases no claim and declares no capture
+ * successful: owner decision **D-29.4** forbids each of those, and `GatewayReference` has no
+ * method for any of them.
+ *
+ * NOT TOUCHED, DELIBERATELY: the refund paths (`GAP-398` / `J49` is an open owner decision over
+ * them) and `PayUPaymentController::getProductStatus`, which is the census's one UNGUARDED writer
+ * and is another lane's to guard. Neither appears in this slice's diff.
+ */
+class GatewayReturnDurableClaimTest extends SecurityTestCase
+{
+    use RefreshDatabase;
+
+    /** `GuardsGatewayReturn::gatewayReturnReplayRefusal()`'s sentence. */
+    private const REPLAY_REFUSAL = 'This payment has already been recorded against an order';
+
+    /**
+     * The returns whose ORDER WRITER is reachable in this environment, via the guest cart cookie.
+     *
+     * The same four, and for the same reasons, as
+     * `GatewayReturnTrustBoundaryTest::guestWriterRoutes()`: the guest branch reads its basket
+     * from `Cart::cart_list_cookie()`, so a seeded row plus the matching cookie drives a genuine
+     * checkout all the way to `new Order()`. `authorizenet` fatals before the writer here (its SDK
+     * setup throws into an empty catch) and `storefront-return` never had the state defect, so
+     * neither is in this provider — exactly as that file records.
+     *
+     * @return array<string, array{0: string, 1: string, 2: string}>
+     */
+    public static function reachableReturns(): array
+    {
+        return [
+            'khalti' => ['{slug}/order-khalti', 'post', 'khalti'],
+            'paiementpro' => ['{slug}/get-payment-paiementpro', 'post', 'paiementpro'],
+            'cinetpay' => ['{slug}/get-payment-cinetPay', 'post', 'cinetpay'],
+            'easebuzz' => ['{slug}/get-payment-easebuzz', 'post', 'easebuzz'],
+        ];
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | PREMISES — without these the cases below prove nothing
+    |--------------------------------------------------------------------------
+    */
+
+    /**
+     * THE TABLE IS THERE IN THIS ENVIRONMENT.
+     *
+     * `GatewayReference` is additive by construction: with the table absent every claim answers
+     * `CLAIM_UNPROTECTED_TABLE_ABSENT` and proceeds, which is correct for an installation whose
+     * migration has not run and useless as a test of a control. So the premise is asserted rather
+     * than assumed — a suite where this were false would read green while measuring nothing.
+     */
+    public function test_premise_the_durable_reference_table_exists_here(): void
+    {
+        $this->assertTrue(Schema::hasTable(GatewayReference::TABLE),
+            'PREMISE: ' . GatewayReference::TABLE . ' must exist, or every claim below returns '
+            . 'CLAIM_UNPROTECTED_TABLE_ABSENT, proceeds, and this whole file passes for the wrong '
+            . 'reason.');
+        $this->assertTrue(GatewayReference::available());
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | THE DEFECT
+    |--------------------------------------------------------------------------
+    */
+
+    /**
+     * THE WINDOW THE CACHE CLAIM LEAVES OPEN: A REPLAY AFTER THE CLAIM HAS LAPSED.
+     *
+     * Request 1 is a genuine return and writes its order. The cache is then cleared — which is
+     * what a 48-hour TTL expiring, a cache flush, a redeploy or an eviction does — and the SAME
+     * return is delivered again **with its state**, which is the shape a gateway webhook
+     * re-delivery or an operator re-driving a stuck return takes.
+     *
+     * MEASURED BEFORE THE FIX: the second return wrote a second order. The durable row is what
+     * refuses it, and the refusal is keyed on its REASON, because this handler family redirects
+     * for at least three different facts and "it redirected" is not one of them.
+     *
+     * ONLY THE CACHE IS CLEARED. The durable row must survive it — if the fix stored its claim in
+     * the cache too, this case would still pass while delivering nothing, so the row count is
+     * asserted as well.
+     *
+     * @dataProvider reachableReturns
+     */
+    public function test_a_return_replayed_after_the_cache_claim_has_lapsed_writes_no_second_order(
+        string $uri,
+        string $method,
+        string $gateway
+    ): void {
+        [, $store] = $this->tenant();
+        $this->bindConfirmingKhalti();
+        $product = $this->productIn($store);
+
+        $sid = 'cookie-' . uniqid();
+        $this->seedGuestCart($store, $product, $sid);
+
+        $path = '/' . str_replace('{slug}', $store->slug, $uri);
+        $state = $this->checkoutState($store, $gateway);
+        $body = $this->returnBody($gateway);
+
+        /* ---- request 1: the genuine return ---- */
+        session()->forget('error');
+        $this->withCookie('cart', $sid)
+            ->withSession(['request_data' => $state, 'easebuzz_request_data' => $state])
+            ->{$method}($path, $body);
+
+        $afterFirst = $this->orderCount();
+
+        $this->assertGreaterThan(0, $afterFirst,
+            $gateway . ': PREMISE — the first return must WRITE an order, or the replay below has '
+            . 'nothing to duplicate and this case is vacuous. Session error was: '
+            . json_encode(session('error')));
+
+        /* ---- the claim lapses: a TTL expiring, a flush, a redeploy ---- */
+        Cache::flush();
+
+        /* ---- request 2: the same return, state supplied again ---- */
+        $this->seedGuestCart($store, $product, $sid);
+
+        session()->forget('error');
+        $this->withCookie('cart', $sid)
+            ->withSession(['request_data' => $state, 'easebuzz_request_data' => $state])
+            ->{$method}($path, $body);
+
+        $this->assertSame($afterFirst, $this->orderCount(),
+            $gateway . ': A REPLAYED GATEWAY RETURN WROTE A SECOND ORDER once the cache claim had '
+            . 'lapsed. That is `P01-D2` — "replay of a gateway return cannot produce a second '
+            . 'order or a second charge" — and the cache claim alone cannot deliver it, because a '
+            . 'claim with a lifetime stops protecting anything when the lifetime ends.');
+
+        $this->assertStringContainsString(self::REPLAY_REFUSAL, (string) session('error'),
+            $gateway . ': the order count held, but the refusal must be ATTRIBUTABLE. This family '
+            . 'redirects for a missing state, a replay and an internal fault alike, so a count '
+            . 'that happens not to move is not evidence of a control. Session error was: '
+            . json_encode(session('error')));
+    }
+
+    /**
+     * AND THE REFUSAL IS THE DATABASE'S, NOT THE CACHE'S — so the row is what did it.
+     *
+     * The case above clears the cache and observes a refusal. This one asserts the mechanism: a
+     * durable row exists for this return, and it is the only claim left after the flush. Without
+     * it, "the cache claim was somehow still there" is an untested alternative explanation.
+     *
+     * @dataProvider reachableReturns
+     */
+    public function test_the_claim_that_survives_the_flush_is_a_database_row(
+        string $uri,
+        string $method,
+        string $gateway
+    ): void {
+        [, $store] = $this->tenant();
+        $this->bindConfirmingKhalti();
+        $product = $this->productIn($store);
+
+        $sid = 'cookie-' . uniqid();
+        $this->seedGuestCart($store, $product, $sid);
+
+        $path = '/' . str_replace('{slug}', $store->slug, $uri);
+
+        session()->forget('error');
+        $this->withCookie('cart', $sid)
+            ->withSession([
+                'request_data' => $this->checkoutState($store, $gateway),
+                'easebuzz_request_data' => $this->checkoutState($store, $gateway),
+            ])
+            ->{$method}($path, $this->returnBody($gateway));
+
+        $rows = DB::table(GatewayReference::TABLE)->where('store_id', $store->id)->get();
+
+        $this->assertCount(1, $rows,
+            $gateway . ': exactly one durable claim per return. None means the writer is still '
+            . 'unwired; more than one means the trait is claiming on more identities than it '
+            . 'refuses on, and the extras would sit in the operator review queue for ever.');
+
+        Cache::flush();
+
+        $this->assertSame(1, (int) DB::table(GatewayReference::TABLE)->where('store_id', $store->id)->count(),
+            $gateway . ': the row must SURVIVE a cache flush — that is the whole difference '
+            . 'between it and the claim it backs up.');
+    }
+
+    /**
+     * THE ROW IS BOUND TO THE ORDER IT PRODUCED, so the operator review queue stays honest.
+     *
+     * `GatewayReference::unreconciled()` is the review queue owner decision **D-29.4** requires:
+     * *captures in this store that produced no order.* It selects on `order_id IS NULL`. So a
+     * slice that claimed and never bound would put EVERY successful checkout into that queue —
+     * a working control that breaks a different surface, which is why binding is part of the
+     * slice and not a follow-up.
+     *
+     * @dataProvider reachableReturns
+     */
+    public function test_a_successful_return_leaves_nothing_in_the_operator_review_queue(
+        string $uri,
+        string $method,
+        string $gateway
+    ): void {
+        [, $store] = $this->tenant();
+        $this->bindConfirmingKhalti();
+        $product = $this->productIn($store);
+
+        $sid = 'cookie-' . uniqid();
+        $this->seedGuestCart($store, $product, $sid);
+
+        $path = '/' . str_replace('{slug}', $store->slug, $uri);
+
+        session()->forget('error');
+        $this->withCookie('cart', $sid)
+            ->withSession([
+                'request_data' => $this->checkoutState($store, $gateway),
+                'easebuzz_request_data' => $this->checkoutState($store, $gateway),
+            ])
+            ->{$method}($path, $this->returnBody($gateway));
+
+        $orderId = (int) DB::table('orders')->where('store_id', $store->id)->max('id');
+
+        $this->assertGreaterThan(0, $orderId,
+            $gateway . ': PREMISE — an order was written, or "the queue is empty" is satisfied by '
+            . 'the checkout having failed.');
+
+        $row = DB::table(GatewayReference::TABLE)->where('store_id', $store->id)->first();
+
+        $this->assertNotNull($row, $gateway . ': PREMISE — a durable claim was taken.');
+        $this->assertSame($orderId, (int) $row->order_id,
+            $gateway . ': the claim is not bound to the order it produced. Unbound, it sits in '
+            . 'GatewayReference::unreconciled() — the D-29.4 review queue for captures that '
+            . 'produced NO order — and a queue that lists every successful checkout is a queue '
+            . 'nobody reads.');
+
+        $this->assertCount(0, GatewayReference::unreconciled($store->id),
+            $gateway . ': the review queue must be EMPTY after a successful checkout. This is the '
+            . 'regression a claim-without-bind would introduce on the merchant finance screen.');
+    }
+
+    /**
+     * THE CACHE CLAIM IS NOT DISPLACED, AND IT PROTECTS THE CASE THE DURABLE ONE CANNOT.
+     *
+     * These handlers mostly run **outside** a database transaction, but the writer region is
+     * compensated and `PaymentService` does open transactions. A durable row written inside a
+     * transaction that later rolls back is GONE — and the cache claim, which `Cache::add()` takes
+     * outside any transaction, is what still refuses the replay in that window.
+     *
+     * So the ordering matters and is asserted: the cache claim is taken FIRST and is still taken.
+     * A rewrite that replaced it with the durable claim would pass every case above and lose this.
+     *
+     * DRIVEN, NOT READ: the durable row is deleted (the rollback's effect) and the replay is still
+     * refused, which can only be the cache claim.
+     *
+     * @dataProvider reachableReturns
+     */
+    public function test_the_durable_claim_does_not_displace_the_cache_claim(
+        string $uri,
+        string $method,
+        string $gateway
+    ): void {
+        [, $store] = $this->tenant();
+        $this->bindConfirmingKhalti();
+        $product = $this->productIn($store);
+
+        $sid = 'cookie-' . uniqid();
+        $this->seedGuestCart($store, $product, $sid);
+
+        $path = '/' . str_replace('{slug}', $store->slug, $uri);
+        $state = $this->checkoutState($store, $gateway);
+        $body = $this->returnBody($gateway);
+
+        session()->forget('error');
+        $this->withCookie('cart', $sid)
+            ->withSession(['request_data' => $state, 'easebuzz_request_data' => $state])
+            ->{$method}($path, $body);
+
+        $afterFirst = $this->orderCount();
+        $this->assertGreaterThan(0, $afterFirst, $gateway . ': PREMISE — the first return wrote an order.');
+
+        /* The rollback's effect on the durable claim: the row is not there. The cache is. */
+        DB::table(GatewayReference::TABLE)->where('store_id', $store->id)->delete();
+
+        $this->seedGuestCart($store, $product, $sid);
+
+        session()->forget('error');
+        $this->withCookie('cart', $sid)
+            ->withSession(['request_data' => $state, 'easebuzz_request_data' => $state])
+            ->{$method}($path, $body);
+
+        $this->assertSame($afterFirst, $this->orderCount(),
+            $gateway . ': with the durable row gone, the CACHE claim must still refuse the replay. '
+            . 'If this fails, the slice replaced one control with another instead of adding to it '
+            . '— and the window between them is a transaction rollback, which is exactly when a '
+            . 'replay is most likely.');
+        $this->assertStringContainsString(self::REPLAY_REFUSAL, (string) session('error'),
+            $gateway . ': and the refusal is still the replay refusal.');
+    }
+
+    /**
+     * THE STORED ROW SAYS WHAT IT KNOWS AND NO MORE: `unknown`, and a `checkout:`-prefixed key.
+     *
+     * BOTH HALVES AROSE AS MUTATION SURVIVORS, which is why they are a case rather than a sentence
+     * in a docblock. `M14` swapped `UNKNOWN` for `CONFIRMED` and every behaviour case still passed:
+     * nothing read the column, so the row could have asserted that a capture SUCCEEDED when all
+     * this path knows is that a return ARRIVED. Owner decision **D-29.4** — *"a merchant's
+     * statement alone is not payment proof"* — is exactly that distinction, and it was unasserted.
+     * `M5` dropped the `checkout:` prefix and also survived: a row keyed on OUR nonce then becomes
+     * indistinguishable from one keyed on a gateway's reference, in a table an operator reads to
+     * chase unreconciled money.
+     *
+     * `paiementpro` is the gateway driven here because it sends no transaction reference of its
+     * own, so the nonce path is the one taken. `cinetpay` is the control in the next assertion: it
+     * DOES send one, so its row must carry the gateway's value and no prefix — without that half,
+     * "the reference starts with checkout:" could be satisfied by prefixing everything.
+     */
+    public function test_the_stored_row_records_an_unverified_capture_and_says_whose_key_it_is(): void
+    {
+        /* ---- the nonce path: paiementpro sends no reference of its own ---- */
+        [, $store] = $this->tenant();
+        $this->bindConfirmingKhalti();
+        $product = $this->productIn($store);
+
+        $sid = 'cookie-' . uniqid();
+        $this->seedGuestCart($store, $product, $sid);
+
+        $state = $this->checkoutState($store, 'paiementpro');
+
+        session()->forget('error');
+        $this->withCookie('cart', $sid)
+            ->withSession(['request_data' => $state, 'easebuzz_request_data' => $state])
+            ->post('/' . $store->slug . '/get-payment-paiementpro', $this->returnBody('paiementpro'));
+
+        $row = DB::table(GatewayReference::TABLE)->where('store_id', $store->id)->first();
+
+        $this->assertNotNull($row, 'PREMISE: a durable claim was taken.');
+
+        $this->assertSame(GatewayReference::UNKNOWN, (string) $row->capture_state,
+            'THE ROW MUST NOT CLAIM THE CAPTURE SUCCEEDED. This path knows a return ARRIVED; '
+            . 'whether money was captured is the verification path\'s judgement, and D-29.4 '
+            . 'reserves it. `confirmed` here would be a payment proof manufactured from a redirect.');
+
+        $this->assertStringStartsWith('checkout:', (string) $row->reference,
+            'paiementpro sends no transaction reference, so the key is the SERVER\'s checkout '
+            . 'nonce — and it must say so. Unprefixed, an operator reading this table cannot tell '
+            . 'a gateway\'s reference from one of ours.');
+
+        /* ---- the control: cinetpay DOES send one, so its row carries the gateway's value ---- */
+        [, $other] = $this->tenant();
+        $this->bindConfirmingKhalti();
+        $otherProduct = $this->productIn($other);
+        $otherSid = 'cookie-' . uniqid();
+        $this->seedGuestCart($other, $otherProduct, $otherSid);
+
+        $otherState = $this->checkoutState($other, 'cinetpay');
+
+        session()->forget('error');
+        $this->withCookie('cart', $otherSid)
+            ->withSession(['request_data' => $otherState, 'easebuzz_request_data' => $otherState])
+            ->post('/' . $other->slug . '/get-payment-cinetPay', $this->returnBody('cinetpay'));
+
+        $otherRow = DB::table(GatewayReference::TABLE)->where('store_id', $other->id)->first();
+
+        $this->assertNotNull($otherRow, 'PREMISE: cinetpay took a claim too.');
+        $this->assertSame('cinetpay-txn-fixed', (string) $otherRow->reference,
+            'THE OTHER DIRECTION. cinetpay sends `cpm_trans_id`, which is what the table is FOR, so '
+            . 'that row carries the GATEWAY\'s value with no prefix. Without this half, prefixing '
+            . 'every reference would satisfy the assertion above.');
+    }
+
+    /**
+     * A CHECKOUT WITH NO IDENTITY AT ALL STILL WRITES ITS ORDER.
+     *
+     * A MUTATION SURVIVOR (`M12`) and a deploy-safety property. A checkout initiated before the
+     * nonce existed carries none, and four of the seven guarded returns send no transaction
+     * reference — so there is nothing either claim can key on. Refusing those would turn a deploy
+     * into a wave of failed returns **on real payments already taken**, which is a far worse
+     * outcome than the replay window the claim closes. The cache claim already fails open here and
+     * logs it; the durable claim must do the same, and nothing asserted that.
+     *
+     * The state below is the real shape: `checkout_nonce` absent, on a gateway that sends no
+     * reference. The order must be written and NO durable row may exist, because there is no honest
+     * key to write one under — a row keyed on something invented would collide with the next such
+     * checkout and refuse it as a replay.
+     */
+    public function test_a_checkout_with_no_claimable_identity_still_writes_its_order(): void
+    {
+        [, $store] = $this->tenant();
+        $this->bindConfirmingKhalti();
+        $product = $this->productIn($store);
+
+        $sid = 'cookie-' . uniqid();
+        $this->seedGuestCart($store, $product, $sid);
+
+        $state = $this->checkoutState($store, 'paiementpro');
+        unset($state['checkout_nonce']);
+
+        $this->assertArrayNotHasKey('checkout_nonce', $state,
+            'PREMISE: the state really carries no nonce, or this case drives the ordinary path.');
+
+        $before = $this->orderCount();
+
+        session()->forget('error');
+        $this->withCookie('cart', $sid)
+            ->withSession(['request_data' => $state, 'easebuzz_request_data' => $state])
+            ->post('/' . $store->slug . '/get-payment-paiementpro', $this->returnBody('paiementpro'));
+
+        $this->assertSame($before + 1, $this->orderCount(),
+            'A RETURN WITH NO CLAIMABLE IDENTITY MUST STILL BE SERVED. This is a real payment on a '
+            . 'checkout that predates the nonce; refusing it loses the order for money already '
+            . 'taken. Session error was: ' . json_encode(session('error')));
+
+        $this->assertSame(0, (int) DB::table(GatewayReference::TABLE)->where('store_id', $store->id)->count(),
+            'and NO durable row may be written, because there is no honest key for one. A row '
+            . 'keyed on an invented value would collide with the next identity-less checkout and '
+            . 'refuse that one as a replay.');
+    }
+
+    /**
+     * TWO STORES, THE SAME GATEWAY REFERENCE, BOTH LEGITIMATE — **OVER THE REAL ROUTE**.
+     *
+     * The unique key is `(store_id, gateway, reference)` because, in the owner's words on the
+     * migration, *"another order in the same store is not evidence that this operation
+     * succeeded"* — and neither is another store's. A claim keyed without the tenant turns one
+     * store's checkout into a replay refusal for another's: a cross-tenant denial of service
+     * rather than a control.
+     *
+     * **THE FIRST VERSION OF THIS CASE CALLED `GatewayReference::claimState()` DIRECTLY AND THE
+     * MUTATION SURVIVED.** `M4` replaced the trait's `(int) $storeId` argument with a literal `1`
+     * — the defect itself — and the case passed, because it was testing the SERVICE's key rather
+     * than the key the gateway-return path hands it. That is this project's most-recorded failure
+     * mode in one line: a test that proves a dependency and not the caller. It now drives two real
+     * stores through the real cinetpay route with the SAME `cpm_trans_id`, which is the shape two
+     * merchants on a shared gateway account actually produce.
+     *
+     * KEYED ON THE ORDER COUNT AND THE ROWS, not on a message: the second store's checkout must
+     * SUCCEED, so the refusal that would prove the defect is an absence of an order.
+     */
+    public function test_two_stores_sharing_a_gateway_reference_do_not_refuse_each_other(): void
+    {
+        [, $storeA] = $this->tenant();
+        [, $storeB] = $this->tenant();
+
+        $this->assertNotSame((int) $storeA->id, (int) $storeB->id, 'PREMISE: two distinct stores.');
+
+        $counts = [];
+
+        foreach ([$storeA, $storeB] as $i => $store) {
+            $this->bindConfirmingKhalti();
+            $product = $this->productIn($store);
+            $sid = 'cookie-' . uniqid();
+            $this->seedGuestCart($store, $product, $sid);
+
+            $state = $this->checkoutState($store, 'cinetpay');
+
+            session()->forget('error');
+            $this->withCookie('cart', $sid)
+                ->withSession(['request_data' => $state, 'easebuzz_request_data' => $state])
+                /* THE SAME REFERENCE BOTH TIMES -- returnBody() sends a fixed `cpm_trans_id`. */
+                ->post('/' . $store->slug . '/get-payment-cinetPay', $this->returnBody('cinetpay'));
+
+            $counts[$i] = (int) DB::table('orders')->where('store_id', $store->id)->count();
+        }
+
+        $this->assertSame(1, $counts[0], 'PREMISE: store A\'s checkout wrote its order.');
+
+        $this->assertSame(1, $counts[1],
+            'STORE B\'S CHECKOUT WAS REFUSED BECAUSE STORE A HAD ALREADY USED THAT GATEWAY '
+            . 'REFERENCE. The tenant is missing from the durable key, which makes this control a '
+            . 'cross-tenant denial of service: two merchants on a shared gateway account routinely '
+            . 'see the same transaction id space. Session error was: ' . json_encode(session('error')));
+
+        $this->assertSame(2, (int) DB::table(GatewayReference::TABLE)->count(),
+            'and there are TWO rows for the one reference, one per store — which is what the '
+            . 'composite unique key exists to allow.');
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Fixtures
+    |--------------------------------------------------------------------------
+    */
+
+    /** @return array{0: \App\Models\User, 1: \App\Models\Store} */
+    private function tenant(): array
+    {
+        [$merchant, $store] = $this->makeTenant();
+
+        $planId = DB::table('plans')->insertGetId([
+            'name' => 'gw-plan-' . uniqid(), 'price' => 0, 'themes' => '[]',
+            'storage_limit' => '100', 'shipping_method' => 'off',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $merchant->plan_id = $planId;
+        $merchant->save();
+
+        /* `admin_details` is a `Cache::remember` several handlers read; a stale one answers for
+           the pre-fixture platform admin. CLAUDE.md records this as a measured false reading. */
+        Cache::forget('admin_details');
+
+        foreach (['stock_management' => 'on', 'out_of_stock_threshold' => '0', 'notification' => '[]'] as $name => $value) {
+            DB::table('settings')->insert([
+                'name' => $name, 'value' => $value,
+                'created_by' => $merchant->id, 'store_id' => $store->id,
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+
+        return [$merchant, $store];
+    }
+
+    /**
+     * Khalti's verifier, answering success.
+     *
+     * Without it the handler answers *"Transaction has been failed"* and writes no order, so every
+     * replay case above would pass with no control at all — the vacuous-premise shape this file
+     * asserts against rather than hopes about. The same stub `GatewayReturnTrustBoundaryTest`
+     * uses, for the same reason.
+     */
+    private function bindConfirmingKhalti(): void
+    {
+        $this->app->instance(\App\Khalti\Khalti::class, new class extends \App\Khalti\Khalti {
+            public function __construct()
+            {
+            }
+
+            public function verifyPayment($secret, $token, $amount)
+            {
+                return ['status_code' => 200, 'data' => ['idx' => 'durable-claim-khalti']];
+            }
+        });
+    }
+
+    private function productIn($store, float $price = 100.00, int $stock = 50): Product
+    {
+        return Product::forceCreate([
+            'name' => 'gw-' . uniqid(), 'slug' => 'gw-' . uniqid(),
+            'product_stock' => $stock, 'track_stock' => 1, 'variant_product' => 0,
+            'price' => $price, 'sale_price' => $price,
+            'store_id' => $store->id, 'created_by' => $store->created_by,
+        ]);
+    }
+
+    /**
+     * A guest basket the return's own cart read will find.
+     *
+     * Re-seeded before each replay because the handler CONSUMES the cart (`clearCartLines()`), and
+     * an empty cart is refused by `getCartData()` for a reason that is not the control under test.
+     * Leaving it empty would make every replay case pass without any claim at all — this project
+     * has a measured false reading of exactly that shape.
+     */
+    private function seedGuestCart($store, Product $product, string $sid): void
+    {
+        Cart::forceCreate([
+            'customer_id' => 0, 'product_id' => $product->id, 'variant_id' => 0,
+            'qty' => 1, 'price' => 100.00, 'store_id' => $store->id,
+            'cookie_session_id' => $sid,
+        ]);
+    }
+
+    /**
+     * The server-stored checkout state, with the nonce the server stamps at payment initiation.
+     *
+     * `PaymentService::process()` stamps `checkout_nonce` once per checkout, and every branch
+     * inherits it. The nonce is carried here because it is the identity BOTH claims key on — the
+     * cache one already, and the durable one as of this slice.
+     *
+     * @return array<string, mixed>
+     */
+    private function checkoutState($store, string $gateway): array
+    {
+        return [
+            'slug' => $store->slug,
+            'store_id' => $store->id,
+            'customer_id' => '',
+            'payment_type' => $gateway,
+            'checkout_nonce' => 'nonce-' . $store->id . '-' . $gateway,
+            'shipping_final_price' => 0,
+            'tax_price' => 0,
+            'cartlist_final_price' => 100.00,
+            'coupon_info' => null,
+            'billing_info' => [
+                'firstname' => 'A', 'lastname' => 'B', 'email' => 'a@b.test',
+                'billing_user_telephone' => '123', 'billing_address' => 'x',
+                'billing_postecode' => '1', 'billing_country' => '101',
+                'billing_state' => '1', 'billing_city' => '1', 'billing_company_name' => '',
+                'delivery_address' => 'x', 'delivery_postcode' => '1',
+                'delivery_country' => '101', 'delivery_state' => '1', 'delivery_city' => '1',
+            ],
+        ];
+    }
+
+    /**
+     * What each gateway posts on its return.
+     *
+     * `responsecode`/`status` are what the handlers branch on. `cpm_trans_id` is CinetPay's own
+     * transaction reference, which `gatewayTransactionReference()` already reads — included so the
+     * reference-keyed path is driven as well as the nonce-keyed one.
+     *
+     * @return array<string, mixed>
+     */
+    private function returnBody(string $gateway): array
+    {
+        $body = ['responsecode' => 0, 'status' => 'success'];
+
+        if ($gateway === 'cinetpay') {
+            $body['cpm_trans_id'] = 'cinetpay-txn-fixed';
+        }
+
+        return $body;
+    }
+
+    private function orderCount(): int
+    {
+        return (int) DB::table('orders')->count();
+    }
+}

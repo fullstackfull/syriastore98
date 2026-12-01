@@ -33,6 +33,18 @@ class AppServiceProvider extends ServiceProvider
          */
         $this->app->scoped(\App\Support\Theme\ThemePreviewContext::class);
 
+        /*
+         * `P01-D2`. `scoped` FOR THE SAME REASON AS THE LINE ABOVE, and here it is a money control.
+         *
+         * This carries the durable gateway-return claim from `GuardsGatewayReturn` (which must take
+         * it BEFORE the order exists) to `OrderObserver::created()` (which can only bind it AFTER).
+         * A `singleton` survives between requests in a worker that keeps the application alive, so
+         * one shopper's capture could be bound to the NEXT shopper's order -- a cross-customer
+         * financial record, which is worse than the replay the claim exists to refuse. `scoped` is
+         * discarded per request, and `PendingGatewayClaim::take()` is single-use on top of that.
+         */
+        $this->app->scoped(\App\Support\Commerce\PendingGatewayClaim::class);
+
         // P1-SEC-77. `decrypt()` is `unserialize()` with no class restriction, APP_KEY is in git history, and over a hundred call sites hand it a value from the
         // request: an object-injection door at every one. The framework registers its encrypter before any app provider, so this EXTENDS that singleton (the key,
         // the cipher and the previous keys come from it) with one whose `decrypt()` hands PHP nothing but plain data and refuses the rest as a tampered payload.

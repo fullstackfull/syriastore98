@@ -271,10 +271,24 @@ trait GuardsGatewayReturn
      * returns on real payments; they fall back to the session control that has always been there,
      * and the fallback is logged so the window is measurable rather than invisible.
      *
+     * `$durable = false` IS FOR ONE CALLER AND ONE REASON, AND IT IS A REAL RESIDUAL, NOT A
+     * SWITCH. `P01-D2`'s durable claim has NO RELEASE: owner decision **D-29.4** forbids releasing
+     * a replay claim unsafely, `GatewayReference` has no `release()` method, and
+     * `UnreconciledCaptureReviewTest::test_the_service_still_offers_no_way_to_settle_a_capture`
+     * asserts that absence by name. But `releaseGatewayReturnClaim()` has exactly ONE call site in
+     * all of `app/` — `NMIPayController`'s DECLINED-CARD branch, which puts the stored state back
+     * so a mistyped CVV does not kill the checkout. NMI takes its claim BEFORE the charge, so a
+     * durable row there would survive the release and refuse the shopper's genuine retry.
+     * MEASURED: `UnguardedOrderWriterTrustBoundaryTest::test_a_declined_card_leaves_the_checkout_retryable`
+     * went red on exactly that, which is how this parameter came to exist. So NMI keeps the cache
+     * claim alone — its status quo, no regression — and is named as the one guarded return the
+     * durable claim does not cover.
+     *
      * @param  array<string, mixed>  $state  the server-stored checkout state
+     * @param  bool  $durable  false ONLY on a path that may release its claim; see above
      * @return bool  true if this return may proceed; false if it is a replay
      */
-    protected function claimGatewayReturn(Request $request, string $gateway, array $state): bool
+    protected function claimGatewayReturn(Request $request, string $gateway, array $state, bool $durable = true): bool
     {
         $keys = $this->gatewayReturnClaimKeys($request, $gateway, $state);
 
@@ -304,7 +318,176 @@ trait GuardsGatewayReturn
             return false;
         }
 
+        return $durable
+            ? $this->claimGatewayReturnDurably($request, $gateway, $state)
+            : true;
+    }
+
+    /**
+     * `P01-D2` — THE SAME CLAIM, IN THE DATABASE, BECAUSE A CACHE CLAIM HAS A LIFETIME.
+     * =============================================================================================
+     *
+     * The cache claim above is a real control and is deliberately left exactly where it is: FIRST,
+     * unchanged, and still the thing that answers most replays. What it cannot do is outlive its
+     * own TTL. `GATEWAY_RETURN_CLAIM_TTL` is 48 hours, in a store `CACHE_STORE` can flush, evict
+     * or lose to a redeploy — and once the key is gone the replay met NOTHING.
+     *
+     * MEASURED, not argued. `GatewayReturnDurableClaimTest` drives the four gateway returns whose
+     * writer is reachable in this environment: a genuine return, then `Cache::flush()`, then the
+     * same return with its state supplied again — the shape a gateway's own webhook re-delivery or
+     * an operator re-driving a stuck return takes. Before this method existed **all four wrote a
+     * SECOND ORDER.** That is `P01-D2`'s criterion — *"replay of a gateway return cannot produce a
+     * second order or a second charge"* — and `GAP-009`'s own next action was to name which writers
+     * the claim actually covers.
+     *
+     * THE IDENTITY IS THE ONE THE CACHE CLAIM ALREADY USES, which is the whole argument for this
+     * being the approved requirement rather than a new rule: `App\Services\GatewayReference` is
+     * what `P01-D2` names as its implementation, and this makes the EXISTING control durable rather
+     * than inventing a second one. Preference order, and it matters:
+     *
+     *   1. the gateway's own transaction reference, where the gateway sends one — khalti, cinetpay
+     *      and the multi-rail return. This is what `order_gateway_references` is FOR: it binds a
+     *      gateway capture to an order, and the capture's own id is the honest key.
+     *   2. otherwise the server's `checkout_nonce`, stamped once per checkout by
+     *      `PaymentService::process()` and inherited by every branch — written as
+     *      `checkout:<uuid>` so a row keyed on OUR identifier can never be mistaken for a row
+     *      keyed on a gateway's. The prefix is the whole reason a reader can tell them apart.
+     *
+     * ONE ROW PER RETURN, not one per key. The cache claim takes up to two keys because a cache
+     * entry is free; a durable row is an entry in the operator's review queue, and two rows for one
+     * capture would make `GatewayReference::unreconciled()` double-count every unreconciled return.
+     *
+     * FAIL-OPEN ON EVERYTHING EXCEPT A REPLAY, and the three shapes are not the same. The table
+     * absent (the production state by owner decision, the migration being a no-op there), an
+     * unusable store or reference, and a store fault all answer *proceed* — `claimState()` logs the
+     * first and third itself. Only `CLAIM_REPLAY` refuses, and only `CLAIM_RECORDED` registers a
+     * binding, because the other three wrote no row for the observer to bind.
+     *
+     * NOTHING HERE MOVES MONEY OR STOCK. `capture_state` stays `UNKNOWN`: this method knows a
+     * return ARRIVED, not that a capture succeeded, and owner decision **D-29.4** — *"a merchant's
+     * statement alone is not payment proof"* — reserves that judgement to the verification path.
+     * No `payment_status`, no stock, no claim release, no refund.
+     *
+     * @param  array<string, mixed>  $state  the server-stored checkout state
+     * @return bool  true if this return may proceed; false if the database recognises it as a replay
+     */
+    private function claimGatewayReturnDurably(Request $request, string $gateway, array $state): bool
+    {
+        $storeId = $state['store_id'] ?? null;
+
+        if (! is_numeric($storeId) || (int) $storeId <= 0) {
+            /*
+             * No store in the stored state. `GatewayReference::usable()` would refuse this anyway
+             * and answer CLAIM_UNPROTECTED_UNUSABLE_INPUT, so the outcome is identical -- but
+             * returning here keeps the reason readable instead of relying on a service's internal
+             * guard to express it.
+             */
+            return true;
+        }
+
+        $reference = $this->durableGatewayReference($request, $gateway, $state);
+
+        if ($reference === null) {
+            /*
+             * UNREACHABLE BY CONSTRUCTION TODAY, AND KEPT ANYWAY. Stated rather than left for a
+             * reader to work out, because a mutation run found it: making this branch REFUSE
+             * changed no test, and the reason is not weak coverage.
+             *
+             * `claimGatewayReturn()` returns early when `gatewayReturnClaimKeys()` yields nothing,
+             * before this method is ever called. That helper and `durableGatewayReference()` read
+             * EXACTLY the same two sources — the gateway's transaction reference and the stored
+             * `checkout_nonce` — so if either yields a key, this one yields a reference. A
+             * checkout with no identity at all therefore never reaches here; it fails open one
+             * level up, where the cache claim already logs it.
+             *
+             * The guard stays because the two helpers agreeing is a PROPERTY, not a law: a future
+             * edit that gave the cache claim a third key source would reach this line, and the
+             * fail-open direction is the one a deploy needs (refusing identity-less returns would
+             * lose real orders for money already taken). That agreement is pinned by
+             * `GatewayReplayGuardCensusTest::test_premise_both_claims_key_on_the_same_two_sources`,
+             * so the day they diverge something says so instead of this branch quietly waking up.
+             */
+            return true;
+        }
+
+        $outcome = \App\Services\GatewayReference::claimState(
+            (int) $storeId,
+            $gateway,
+            $reference,
+            $this->durableGatewayAmount($state),
+            \App\Services\GatewayReference::UNKNOWN
+        );
+
+        if (\App\Services\GatewayReference::isReplay($outcome)) {
+            Log::warning('Gateway return refused: the durable reference is already recorded.', [
+                'gateway' => $gateway,
+                'store_id' => (int) $storeId,
+                'path' => $request->path(),
+                'ip' => $request->ip(),
+                'reason' => 'P01-D2. order_gateway_references already holds this capture, so this '
+                    . 'return has been seen before even though the cache claim had lapsed. The '
+                    . 'cache claim is 48h; this row has no expiry.',
+            ]);
+
+            return false;
+        }
+
+        if (\App\Services\GatewayReference::isProtected($outcome)) {
+            /* A row exists, so there is something for OrderObserver::created() to bind. The three
+               UNPROTECTED_* outcomes wrote no row and must NOT be registered -- the observer would
+               bind a reference that is not there. */
+            app(\App\Support\Commerce\PendingGatewayClaim::class)
+                ->remember((int) $storeId, $gateway, $reference);
+        }
+
         return true;
+    }
+
+    /**
+     * The identity the durable row is keyed on: the gateway's reference, else our own nonce.
+     *
+     * THE PREFIX ON THE NONCE IS NOT COSMETIC. `order_gateway_references.reference` means "the
+     * gateway's reference for this capture" wherever a gateway supplies one, and four of the seven
+     * guarded returns supply none (see {@see gatewayTransactionReference()} -- that is a recorded
+     * finding about those gateways, not an omission here). Writing a bare UUID into the same column
+     * would leave a reader unable to tell a Khalti token from a Store Syria checkout id, in a table
+     * an operator reads to chase unreconciled money. `checkout:` says which it is, in the value, so
+     * no schema change and no second column is needed to keep the two honest.
+     *
+     * @param  array<string, mixed>  $state
+     */
+    private function durableGatewayReference(Request $request, string $gateway, array $state): ?string
+    {
+        $reference = $this->gatewayTransactionReference($request, $gateway);
+
+        if ($reference !== null) {
+            return $reference;
+        }
+
+        $nonce = $state[self::CHECKOUT_NONCE_KEY] ?? null;
+
+        if (is_string($nonce) && trim($nonce) !== '') {
+            return 'checkout:' . trim($nonce);
+        }
+
+        return null;
+    }
+
+    /**
+     * What the SERVER believes this checkout was worth, for the review queue's row.
+     *
+     * `cartlist_final_price` from the stored state -- never a posted amount, which is the defect
+     * this whole trait exists to close. It is recorded so an operator chasing an unreconciled
+     * capture has a figure to chase it with; nothing reads it as a total, and `GatewayReference`
+     * has no method that could.
+     *
+     * @param  array<string, mixed>  $state
+     */
+    private function durableGatewayAmount(array $state): ?string
+    {
+        $amount = $state['cartlist_final_price'] ?? null;
+
+        return is_numeric($amount) ? (string) $amount : null;
     }
 
     /**

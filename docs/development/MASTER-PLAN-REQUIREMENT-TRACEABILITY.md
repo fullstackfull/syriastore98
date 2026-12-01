@@ -198,9 +198,9 @@ against a pre-reorganization original.
 | status | count |
 |---|---|
 | VERIFIED COMPLETE | **193** |
-| PARTIALLY IMPLEMENTED | **114** |
+| PARTIALLY IMPLEMENTED | **115** |
 | NOT IMPLEMENTED | **7** |
-| IMPLEMENTED - VERIFICATION INCOMPLETE | **25** |
+| IMPLEMENTED - VERIFICATION INCOMPLETE | **24** |
 | OWNER-APPROVED DEFERRED | **18** |
 | OWNER DECISION REQUIRED | **11** |
 | EXTERNALLY BLOCKED | **9** |
@@ -252,9 +252,9 @@ direction of MORE delivered, not less:
 | published | now | what moved it |
 |---|---|---|
 | `VERIFIED COMPLETE` 183 | **193** | `P01-E3` and `P01-F4`, both closed by measurement rather than by new code — see below; `SAAS-004`, closed by an owner decision; `P03-D-05` and `P03-D-06`; then `P03-B-02`, `P03-E-01` and `P03-E-03` |
-| `PARTIALLY IMPLEMENTED` 120 | **114** | **it went 120 → 121 → 120 → 118 → 115, which is the trap in one figure:** `SUPPORT-002` and `P05-11` arrived from `NOT IMPLEMENTED`; `P01-E3`, `SAAS-004`, `P03-D-05` and `P03-D-06` left for `VERIFIED COMPLETE`. It was briefly EQUAL to the published figure by a different route, which is not the same as unchanged |
+| `PARTIALLY IMPLEMENTED` 120 | **115** | **it went 120 → 121 → 120 → 118 → 115 → 114 → 115, which is the trap in one figure:** `P01-D2` is the latest arrival, from `IMPLEMENTED - VERIFICATION INCOMPLETE`, when its durable gateway claim was wired and the writers it covers were finally named; `SUPPORT-002` and `P05-11` arrived from `NOT IMPLEMENTED`; `P01-E3`, `SAAS-004`, `P03-D-05` and `P03-D-06` left for `VERIFIED COMPLETE`. It was briefly EQUAL to the published figure by a different route, which is not the same as unchanged |
 | `NOT IMPLEMENTED` 9 | **7** | `SUPPORT-002` and `P05-11`, whose rows understated what ships |
-| `IMPLEMENTED - VERIFICATION INCOMPLETE` 26 | **25** | `P01-F4` |
+| `IMPLEMENTED - VERIFICATION INCOMPLETE` 26 | **24** | `P01-F4`; and `P01-D2` left for `PARTIALLY IMPLEMENTED` on 2026-12-01, when its durable gateway claim was wired and its covered writers named — the re-assessment its own next action asked for |
 | `399` known | **399** | unchanged |
 
 Their sum is **338 before and after**, because the movements cancel. A reader checking the published
@@ -506,18 +506,46 @@ it cannot drift silently the way a prose figure does.
 
 ### `P01-D2` — D. Payments and financial integrity
 
-**Status: IMPLEMENTED - VERIFICATION INCOMPLETE**
+**Status: PARTIALLY IMPLEMENTED**
+
+> **RE-ASSESSED 2026-12-01, AND THE OLD `FAIL` REASON WAS REFUTED WHILE A DIFFERENT ONE WAS TRUE.**
+> This row's next action was *"re-assess D2 against the P1-PAY-02 closure evidence, naming the
+> writers covered"*. Done by re-running the census, not by reading the closure report.
+>
+> The Final Decision Report's reason — *"no idempotency key exists anywhere"* — is **false**: seven
+> gateway returns take a cache claim and five further writers carry double-submit claims. **What was
+> true is worse and more specific: `app/Services/GatewayReference.php`, the implementation THIS ROW
+> NAMES, was wired into no order writer at all** — every caller of `claim()`, `claimState()` and
+> `bind()` in the tree was a test — so the control in force was a claim with a 48-hour TTL in a
+> cache that can be flushed, evicted or lost to a redeploy.
+>
+> **MEASURED:** a genuine return, `Cache::flush()`, then the same return delivered again with its
+> state (a gateway webhook re-delivery, or an operator re-driving a stuck return) wrote a **SECOND
+> ORDER on all four** gateway returns whose writer is reachable in this environment.
+>
+> **NOW WIRED, 6 OF 7 GUARDED RETURNS.** The claim is in
+> `GuardsGatewayReturn::claimGatewayReturnDurably()` (after the cache claim, above every write) and
+> the bind in `OrderObserver::created()` — the one place every order write passes through, so **not
+> one of the seven controllers was edited**. `NMIPayController::getNMIProductStatus` is the named
+> exception: it charges inside the handler and is the only caller of `releaseGatewayReturnClaim()`
+> in `app/`, and the durable claim cannot be released (**D-29.4**), so a row there refuses the
+> shopper's retry after a declined card — measured, not reasoned.
+>
+> **STILL NOT D2 IN FULL.** The nine non-gateway order write sites are a different control, and
+> `PayUPaymentController::getProductStatus` is still the census's one UNGUARDED writer (`F94`,
+> assigned elsewhere). Reading them as covered by this claim would be the error this row exists to
+> prevent. Full record: `GAP-009`.
 
 - **Requirement (original wording / faithful reference):** "Replay of a gateway return cannot produce a second order or a second charge" — shown by "`P1-PAY-02`"
 - **Source:** `docs/development/phase-1/14-PHASE-01-ACCEPTANCE-CRITERIA.md §D, row D2`
 - **Owner decisions:** D2 requires "replay/duplicate protection" (15-DEFERRED-OWNER-DECISIONS.md, D1…D18 table).
 - **Expected behaviour:** Replaying any gateway return produces no second order and no second charge, on every writer.
-- **Actual behaviour:** The Final Decision Report marked D2 FAIL — "No idempotency key exists anywhere" — with PaymeraCallbackIdempotencyTest the single exception. P1-PAY-02 was then "promoted from BACKLOG and closed" in PHASE-01-CLOSURE-EXECUTION.md §7a and is DONE in the final ledger. app/Services/GatewayReference.php (333 lines) exists and tests/Support/Security/bin/verify-gateway-reference-idempotency-on-mysql.php and verify-gateway-return-claim-on-mysql.php exist. I did not read the closure evidence line by line or re-run anything.
+- **Actual behaviour:** The Final Decision Report marked D2 FAIL — "No idempotency key exists anywhere" — with PaymeraCallbackIdempotencyTest the single exception. P1-PAY-02 was then "promoted from BACKLOG and closed" in PHASE-01-CLOSURE-EXECUTION.md §7a and is DONE in the final ledger. app/Services/GatewayReference.php (333 lines) exists and tests/Support/Security/bin/verify-gateway-reference-idempotency-on-mysql.php and verify-gateway-return-claim-on-mysql.php exist. I did not read the closure evidence line by line or re-run anything. **RE-MEASURED 2026-12-01 (see the block above): the FAIL reason is refuted — the cache claim and five double-submit claims exist — but `GatewayReference` itself had no production caller, so a replay after the cache claim lapsed wrote a second order on all four reachable gateway returns. It is now wired for six of the seven guarded returns, with NMI named and caused.**
 - **Implementation:** app/Services/GatewayReference.php
 - **Evidence:** tests/Support/Security/bin/verify-gateway-reference-idempotency-on-mysql.php; verify-gateway-return-claim-on-mysql.php; PaymeraCallbackIdempotencyTest
-- **Gap:** I did not establish in this pass that the idempotency claim covers all 16 order writers rather than the gateway-return family; the only full A–H assessment on disk still reads FAIL here.
-- **Responsible:** Phase 01 closure owner
-- **Next action:** Re-assess D2 against the P1-PAY-02 closure evidence, naming the writers covered, and record the verdict.
+- **Gap:** The gateway-return family is now durably protected on six of its seven writers; `NMIPayController::getNMIProductStatus` keeps the cache claim alone because its claim is legitimately released on a declined card and D-29.4 forbids releasing a durable one. The other nine of the sixteen order write sites are a DIFFERENT control (three client-API double-submit claims, two merchant/till, one public non-gateway, two not-a-write, one unguarded) and are not covered by this claim. `PayUPaymentController::getProductStatus` remains unguarded (`F94`).
+- **Responsible:** engineering (the NMI residual), plus the lane holding `F94`
+- **Next action:** Independent financial review of the durable-claim slice before integration. Then close the NMI residual with a second claim taken after a successful charge, and assess the nine non-gateway writers against D2's wording on their own terms.
 
 ### `P01-D3` — D. Payments and financial integrity
 
