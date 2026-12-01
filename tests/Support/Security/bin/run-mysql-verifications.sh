@@ -531,6 +531,26 @@ run_one verify-gateway-reference-idempotency-on-mysql \
 # it. The roster test named it on the first Unit run after the merge -- which is the roster working,
 # not failing. Its sibling two blocks up was already invoked; this one was the gap. A separate
 # database name so the two cannot collide when both run.
+#
+# AND IT WAS REGISTERED TWICE, BY TWO LANES, WITH BYTE-IDENTICAL ARGUMENTS -- removed 2026-12-01 by
+# the analytics lane, which found `MysqlVerificationRosterIsCompleteTest::
+# test_no_harness_is_invoked_more_than_once` RED on the integrated tree. That test's own message
+# predicts this exact cause ("almost always a clean merge of two lanes' identical insertions") and
+# says to keep ONE call next to the sibling it belongs with and fold both provenance notes into it,
+# which is what this paragraph is. The duplicate is invisible to every other check, because the
+# completeness ratchets ask SET MEMBERSHIP and a second identical call satisfies them; and the two
+# calls named the SAME throwaway database (`ogr_length_verify`), so a run would have created,
+# measured and dropped it twice with the second pass measuring whatever the first left.
+#
+# THE SECOND LANE'S REASON IS KEPT RATHER THAN DELETED, because it is the better record of WHY the
+# entry exists at all: the harness arrived on `wk/stage` in `5f3d61b47`, whose own subject says the
+# money lane hit a five-hour account limit mid-task -- the script landed and its roster entry did
+# not, so the roster test was red on the dev tip `ecc2e8498` and every lane tripped on it. Both
+# lanes then fixed the same red independently. The `OGR_` prefix was read off the script's own
+# `getenv()` calls by both, which is why the two insertions are identical. What it measures is its
+# own docblock's claim and nothing more: `F9` of the third independent financial review -- what a
+# real engine does with an over-length gateway reference, which SQLite cannot show because
+# `varchar(191)` is advisory there.
 run_one verify-gateway-reference-length-on-mysql \
   "OGR_MYSQL_SOCKET=${SOCK}" "OGR_MYSQL_HOST=${HOST}" "OGR_MYSQL_PORT=${PORT}" \
   "OGR_MYSQL_DATABASE=ogr_length_verify" "OGR_MYSQL_USERNAME=${USER_NAME}" "OGR_MYSQL_PASSWORD=${PASS}"
@@ -1189,25 +1209,6 @@ run_one verify-report-chart-dialect-equivalence-on-mysql \
 run_one verify-nudge-ledger-duplicate-and-race-on-mysql \
   "SEC13_MYSQL_SOCKET=${SOCK}" "SEC13_MYSQL_HOST=${HOST}" "SEC13_MYSQL_PORT=${PORT}" \
   "SEC13_MYSQL_DATABASE=nudge_ledger_verify" "SEC13_MYSQL_USERNAME=${USER_NAME}" "SEC13_MYSQL_PASSWORD=${PASS}"
-
-# ---------------------------------------------------------------------------------------------
-# verify-gateway-reference-length-on-mysql
-#
-# NOT THIS LANE'S SCRIPT, AND REGISTERED HERE BY THE ANALYTICS LANE ON 2026-12-01 FOR A STATED
-# REASON. It arrived on `wk/stage` in `5f3d61b47`, whose own subject says the money lane hit a
-# five-hour account limit mid-task; the harness landed and its roster entry did not. So
-# `MysqlVerificationRosterIsCompleteTest` was RED on the dev tip `ecc2e8498` that this lane synced
-# from -- measured, not inferred: the file exists at that commit and the runner names it zero times
-# there -- and that test is in the BLOCKING Unit suite, so every lane trips on it.
-#
-# The alternative was to leave a required gate red for the next lane to rediscover. The entry uses
-# the script's own `OGR_` prefix, read off its `getenv()` calls rather than guessed, and claims
-# nothing about what it measures beyond its own docblock: `F9` of the third independent financial
-# review -- what a real engine does with an over-length gateway reference, which SQLite cannot show
-# because `varchar(191)` is advisory there.
-run_one verify-gateway-reference-length-on-mysql \
-  "OGR_MYSQL_SOCKET=${SOCK}" "OGR_MYSQL_HOST=${HOST}" "OGR_MYSQL_PORT=${PORT}" \
-  "OGR_MYSQL_DATABASE=ogr_length_verify" "OGR_MYSQL_USERNAME=${USER_NAME}" "OGR_MYSQL_PASSWORD=${PASS}"
 
 # ---------------------------------------------------------------------------------------------
 # verify-coupon-redemption-coverage-on-mysql
