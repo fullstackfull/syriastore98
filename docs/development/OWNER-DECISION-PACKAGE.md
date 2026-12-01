@@ -2056,3 +2056,68 @@ that workspace layout is device-scoped on some other ground.
 **One shortcut is deliberately not offered:** reusing the favourites table. Its `page` column holds a
 navigation *name* and is 64 characters wide in order to make that structural, so storing a layout flag there
 would corrupt the column's meaning.
+
+### J54 — `P03-MP-01`: the platform's URL strategy for locales, and per-tenant SEO files
+
+Two items were standing separately on this row and **they are one decision** — taken apart, each produces work
+the other would redo.
+
+**(a) `hreflang` is NOT IMPLEMENTABLE as the site is currently addressed**, measured 2026-12-01. The locale is
+a **cookie and session** value (`Cookie::queue('LANGUAGE', …)`, `Session::put`) and **no route carries a locale
+segment**, so `/platform/pricing` is both the Arabic and the English page. There is no alternate URL to point
+an `hreflang` at, and emitting tags whose `href` does not vary is worse than omitting them.
+
+**AND THE LARGER FINDING IS NOT ABOUT `hreflang` AT ALL: a crawler carries no cookie, so the Arabic site is
+not separately indexable.** Every crawl sees whichever locale the server defaults to. That is a bilingual
+product's Arabic half being invisible to search, and no row currently carries it.
+
+**(b) `robots.txt` exists — the row's claim that it is missing is stale.** `public/robots.txt` is present and
+allows everything. What it lacks is a `Sitemap:` line, and that **cannot be global**: the sitemap route is
+`{storeSlug}/sitemap.xml`, per tenant, so one root file would advertise a single store's sitemap to the whole
+platform.
+
+**What is needed:** a direction on addressing. Either locales get URL segments (`/ar/...`, `/en/...`), which
+makes `hreflang` expressible and the Arabic site indexable and is the larger change; or the platform accepts
+that its public pages are single-locale to crawlers and the Arabic half is reached only by a visitor who
+switches. The per-tenant `Sitemap:` question follows from whichever is chosen.
+
+**Nothing is being built against either option.** A guess here would be rebuilt by the other answer.
+
+### J55 — `P04-CH-01`: which of section 04-G's five channel obligations are in scope this phase?
+
+**The question is NOT "what does channels mean" — that was answered on 2026-11-16 and the row had not been
+re-read against it.** `MASTER-PRODUCT-PLAN-v1.0-WITH-AMENDMENTS.md` **§04-G** carries five obligations
+verbatim, `CHAN-001`…`CHAN-004` map to them, and **all twelve `EX-*` exclusions are recovered with none
+excluding channels** — `EX-009` and `EX-010` bound *how* an integration may ship, neither removes the
+requirement.
+
+Measured against the code, so the scope question is concrete:
+
+| §04-G obligation | state today |
+|---|---|
+| per-channel visibility, publication and pricing | **nothing** — no channel column or expression anywhere |
+| governed two-way sync with clear data ownership | **one-way only** — the Shopify client exposes only `GET`; there is no outward write to Shopify or Woo, so there is no ownership rule to govern yet |
+| conflict detection | **nothing** in the integration path |
+| external order import without duplication | **implemented for Zid** — acts once per event and keys on the external order id |
+| isolate a not-ready integration | **partial** — per-event catch plus module gating, with no test asserting it |
+
+**What is needed:** which of the five are in scope now. Obligations 3 and 5 need no decision from you — they
+are properties of integrations that already exist and can simply be finished. **Obligations 1 and 2 are the
+ones that need you**: per-channel pricing changes what a merchant is charged, two-way sync decides what a third
+party may overwrite, and each would need its own table.
+
+### J56 — `P04-P9-01`: name five customer journeys
+
+The requirement names journeys **A–F**. Three end-to-end exercises exist and pass (32 tests, 417 assertions),
+and they **over-meet** the acceptance clause *"every journey asserts on state, never on HTTP 200 alone"* — both
+long exercises carry self-tests proving the exercise would catch a regression. Journey **C** is named in the
+execution plan (concurrent oversell) and its MySQL harness re-runs at 14 checks, 0 failures.
+
+**What is unrecoverable is only which letter each covers, and the obvious guess is refuted:** A–F are not the
+plan's `04-A`…`04-F` sections, because Journey C is concurrent oversell, which is **04-B**'s subject and not
+04-C's.
+
+**What is needed:** names for **A, B, D, E and F**. The row reads NOT IMPLEMENTED purely because five letters
+match nothing — not because the work is absent, which is the four-state distinction this project is required to
+keep. **If no names come, the honest disposition is to re-cast the row against the exercises that exist** rather
+than leave it reading as though nothing was built; say so and engineering will do that instead.
