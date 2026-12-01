@@ -300,7 +300,29 @@ class PlatformSupportAccessController extends Controller
             return null;
         }
 
-        return SupportAccessGrant::withoutGlobalScopes()->whereKey((int) $id)->first();
+        /*
+         * NO `withoutGlobalScopes()`, WHICH IS A CORRECTION TO MY OWN FIRST DRAFT, FOUND BY WALKING
+         * `tenant-authz-reviewer`'s shape 3 over this file.
+         *
+         * It had one, and it was a no-op that said the opposite of the truth. `SupportAccessGrant`
+         * carries NO scope in EITHER sense -- no `BelongsToStore`, so no `StoreScope` is registered
+         * at all, and it is absent from `config/tenancy.php`'s `scoped_models` -- which its own
+         * docblock states as a deliberate decision, with the consequence that *"every read in
+         * `SupportAccessGate` names `store_id` explicitly"*. So the call removed nothing, and
+         * writing it implied to a reader that there WAS a scope here to drop. That is the
+         * `Product`/`Category` trap in reverse: there, `getGlobalScopes()` answers `[StoreScope]`
+         * for a model the scope never filters, and checking it asks the wrong question.
+         *
+         * It was also the ONLY lookup in this feature spelled that way -- `SupportAccessConsent`'s
+         * `grantsFor()` and `grantFor()` and this class's `grants()` all query the model plainly --
+         * so a reviewer comparing the four had one divergence to explain and nothing behind it.
+         *
+         * WHAT ACTUALLY AUTHORISES THIS READ is `refuseAnyoneButTheOperator()` at the top of every
+         * action that calls it. There is deliberately no store predicate: the reader is the platform
+         * operator, who has no tenant, and an approver confined to one store could not answer a
+         * request about another. See `SupportAccessOperatorDesk`'s class docblock.
+         */
+        return SupportAccessGrant::query()->whereKey((int) $id)->first();
     }
 
     /** One place that turns a refusal into something an operator can read, in their own language. */
