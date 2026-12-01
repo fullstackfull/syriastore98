@@ -92,6 +92,149 @@ def main() -> int:
         filter='test_no_first_party_truncate_targets_a_scoped_model',
     )))
 
+    # ---------------------------------------------------------------------------------------
+    # SettingsRefusalNamesEveryFieldTest -- `REPAIRED` was `585 => 'saveEmailSettings'` and nine
+    # more, plus a 12-line `array_slice($lines, 1254, 12)` window for customMassage. BOTH were
+    # RED on the integration branch when this conversion started.
+    # ---------------------------------------------------------------------------------------
+    settings = 'tests/Feature/Merchant/SettingsRefusalNamesEveryFieldTest.php'
+
+    cases.append((SURVIVE, Mutation(
+        name='settings premise / 22 lines of comment inserted at the top of the controller',
+        path='app/Http/Controllers/SettingController.php',
+        old='class SettingController extends Controller\n{',
+        new='class SettingController extends Controller\n{\n' + COMMENT_BLOCK,
+        test_file=settings,
+        filter='test_premise_every_repaired_handler_carries_the_joined_expression',
+    )))
+
+    cases.append((CAUGHT, Mutation(
+        name='settings premise / one handler\'s repair is reverted to first()',
+        path='app/Http/Controllers/SettingController.php',
+        old="return redirect()->back()->with('error', implode(' ', $messages->all()));\n        }\n        $post['whatsapp_item_variable']",
+        new="return redirect()->back()->with('error', $messages->first());\n        }\n        $post['whatsapp_item_variable']",
+        test_file=settings,
+        filter='test_premise_every_repaired_handler_carries_the_joined_expression',
+    )))
+
+    cases.append((CAUGHT, Mutation(
+        name='settings premise / a SECOND joined site appears inside a named handler',
+        path='app/Http/Controllers/SettingController.php',
+        old='    public function StockSettings(Request $request)\n    {',
+        new="    public function StockSettings(Request $request)\n    {\n        if (false) { $messages = null; return implode(' ', $messages->all()); }",
+        test_file=settings,
+        filter='test_premise_every_repaired_handler_carries_the_joined_expression',
+    )))
+
+    cases.append((CAUGHT, Mutation(
+        name='settings premise / a named handler is renamed',
+        path='app/Http/Controllers/SettingController.php',
+        old='    public function StockSettings(Request $request)',
+        new='    public function StockLevelSettings(Request $request)',
+        test_file=settings,
+        filter='test_premise_every_repaired_handler_carries_the_joined_expression',
+    )))
+
+    cases.append((CAUGHT, Mutation(
+        name='settings exhaustiveness / an ELEVENTH joined site in an unnamed handler',
+        path='app/Http/Controllers/SettingController.php',
+        old='    public function StockSettings(Request $request)\n    {',
+        new="    public function anEleventhSite()\n    {\n        $messages = null;\n\n        return implode(' ', $messages->all());\n    }\n\n    public function StockSettings(Request $request)\n    {",
+        test_file=settings,
+        filter='test_the_file_carries_no_eleventh_joined_site',
+    )))
+
+    cases.append((SURVIVE, Mutation(
+        name='customMassage window / 22 lines of comment inserted at the top of the controller',
+        path='app/Http/Controllers/SettingController.php',
+        old='class SettingController extends Controller\n{',
+        new='class SettingController extends Controller\n{\n' + COMMENT_BLOCK,
+        test_file=settings,
+        filter='test_custommassage_is_gated_in_the_handler_not_on_its_route',
+    )))
+
+    cases.append((CAUGHT, Mutation(
+        name='customMassage window / the gate stops being ahead of the write',
+        path='app/Http/Controllers/SettingController.php',
+        old='    public function customMassage(Request $request, $slug = null)\n    {',
+        new="    public function customMassage(Request $request, $slug = null)\n    {\n        session()->put(['setting_tab' => 'whatsapp_msg_setting']);",
+        test_file=settings,
+        filter='test_custommassage_is_gated_in_the_handler_not_on_its_route',
+    )))
+
+    # ---------------------------------------------------------------------------------------
+    # StoreAndStaffRefusalNamesEveryFieldTest -- the four excluded sites, re-measured BY HAND
+    # FIVE TIMES in three weeks (StoreController 750 -> 786 -> 819 -> 926 -> 942 -> 985 -> 1005).
+    # ---------------------------------------------------------------------------------------
+    staff = 'tests/Feature/Merchant/StoreAndStaffRefusalNamesEveryFieldTest.php'
+
+    cases.append((SURVIVE, Mutation(
+        name='excluded sites / 22 lines of comment inserted at the top of StoreController',
+        path='app/Http/Controllers/StoreController.php',
+        old='class StoreController extends Controller\n{',
+        new='class StoreController extends Controller\n{\n' + COMMENT_BLOCK,
+        test_file=staff,
+        filter='test_the_four_excluded_sites_are_untouched',
+    )))
+
+    cases.append((SURVIVE, Mutation(
+        name='excluded sites / 22 lines of comment inserted at the top of UserController',
+        path='app/Http/Controllers/UserController.php',
+        old='class UserController extends Controller\n{',
+        new='class UserController extends Controller\n{\n' + COMMENT_BLOCK,
+        test_file=staff,
+        filter='test_the_four_excluded_sites_are_untouched',
+    )))
+
+    cases.append((CAUGHT, Mutation(
+        name='excluded sites / an exclusion is overridden without reading it',
+        path='app/Http/Controllers/StoreController.php',
+        old="$messages->first()",
+        new="implode(' ', $messages->all())",
+        test_file=staff,
+        filter='test_the_four_excluded_sites_are_untouched',
+    )))
+
+    # MIS-AIMED FIRST TIME, AND THE DISAGREEMENT WAS RIGHT. This was written as a new METHOD
+    # carrying a `first()` and declared CAUGHT; it SURVIVED, correctly -- the excluded-sites
+    # assertion asks about four named methods and a fifth method is none of them. The pair below
+    # is what the claim actually needs: a second site INSIDE an excluded method is caught by the
+    # count in that assertion, and a site in an UNNAMED method is caught by the per-file count in
+    # its sibling. Keeping both means neither test is credited with the other's coverage.
+    cases.append((CAUGHT, Mutation(
+        name='excluded sites / an excluded method gains a SECOND first() site',
+        path='app/Http/Controllers/UserController.php',
+        old='    public function editprofile(Request $request)\n    {',
+        new='    public function editprofile(Request $request)\n    {\n        if (false) { $messages = null; return $messages->first(); }',
+        test_file=staff,
+        filter='test_the_four_excluded_sites_are_untouched',
+    )))
+
+    # AND THIS ONE HAD TO BE RE-AIMED TWICE, WHICH IS ITSELF THE FINDING. The per-file count is
+    # keyed on `$messages->first())` -- WITH the closing paren -- so it counts `first()` used as
+    # the last argument of a call, i.e. a REFUSAL SITE, and not every mention of the method. A
+    # bare `return $messages->first();` is invisible to it and that is correct: it is a census of
+    # refusals, not of a method name. The mutation below is the shape a real new refusal site has,
+    # and it is caught twice over -- the `getMessageBag()` premise rises from 4 to 5, and the
+    # `first()` count from 3 to 4.
+    cases.append((CAUGHT, Mutation(
+        name='owned-file counts / a NEW REFUSAL SITE in an unnamed method is caught by the per-file count',
+        path='app/Http/Controllers/UserController.php',
+        old='    public function editprofile(Request $request)',
+        new="    public function anotherRefusalSite()\n    {\n        $messages = \\Validator::make([], [])->getMessageBag();\n\n        return redirect()->back()->with('error', $messages->first());\n    }\n\n    public function editprofile(Request $request)",
+        test_file=staff,
+        filter='test_each_owned_controller_carries_the_join_at_exactly_the_repaired_sites',
+    )))
+
+    cases.append((CAUGHT, Mutation(
+        name='excluded sites / the STATED REASON stops being true (a password site gains withErrors)',
+        path='app/Http/Controllers/StoreController.php',
+        old="$messages->first()",
+        new="$messages->first())->withErrors($validator",
+        test_file=staff,
+        filter='test_the_four_excluded_sites_are_untouched',
+    )))
+
     wrong: list[str] = []
 
     for expected, mutation in cases:
