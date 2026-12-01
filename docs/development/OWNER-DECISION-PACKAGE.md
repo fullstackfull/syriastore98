@@ -1952,6 +1952,23 @@ or say that visual regression is not wanted for this app, so the lane stops trea
 Everything else on `P2.5-I-02` is downstream of that one action. The lane declined to widen coverage and built
 a clipping census instead, which runs today — so no time was spent on count without assertion.
 
+**ONE WARNING BEFORE YOU APPROVE A BASELINE, measured 2026-12-01 and the reason this entry is not a formality.**
+At least one of the 80 images shows a defect the product does **not** have. `ErrorState` is a `CustomScrollView`
+with `SliverFillRemaining(hasScrollBody: false)`, so a box too short for it neither clips nor overflows — it
+**scrolls**, and the retry control goes below the fold. `test/golden/shared_states_golden_test.dart` already
+sets `kErrorStateBox = 300` *because* 210 is too short and its own header says so; but
+`test/screens/component_gallery_capture_test.dart` still passes **210**, so the error-state captures in
+`evidence/flutter-components2-2026-11-10/` show a clipped retry button.
+
+**The product's own call sites are safe** — they use `MediaQuery…height * .5` and `* .6`, and because the
+component's metrics are ScreenUtil-scaled the control stays visible down to 320×480 (measured at four surface
+sizes, with about 6pt of margin at the smallest). So approving that specimen as-is would freeze a defect the
+app does not have into the baseline, which is the same trap as the eight pre-framing-fix candidates.
+
+**What this adds to the decision:** the specimen constant wants correcting to 300 before any baseline is
+approved, or that one image wants excluding from the set you review. Either is small; discovering it after
+approval is not.
+
 ### J52 — `P03-A-03`: stylique's brand colour fails contrast, and changing it is a design decision
 
 The storefront accessibility sweep went from **104 axe nodes to 8**, driven, before and after committed. **All
