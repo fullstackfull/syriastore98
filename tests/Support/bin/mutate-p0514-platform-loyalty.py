@@ -13,7 +13,12 @@ really made, three times between them:
 
   - A FIGURE COMPUTED AND NEVER RENDERED (the campaign breakdown, then `retention`). M3 is that.
   - A FIGURE RENDERED AND NEVER EXPORTED, which `FigureCsv::rows()` does in SILENCE because it
-    iterates the LABEL map and skips any figure with no `value` key. M2 is that.
+    iterates the LABEL map and skips any figure with no `value` key. M2 is that -- and M2b stages
+    the SAME omission against the project's own guard, `FigureExportTest::
+    test_the_platform_file_carries_every_figure_the_platform_screen_shows`, rather than against
+    this slice's test. That pairing is the point: the claim "the export guard would have caught
+    this" is worth nothing until somebody removes the label and watches THAT test redden, because
+    the guard reads `breakdownLabels()` and the slice's own case reads it too.
 
 And the one that would ship red rather than wrong:
 
@@ -61,6 +66,14 @@ MUTATIONS = [
         new='',
         test_file=TEST,
         filter='test_the_download_the_operator_clicks_carries_the_loyalty_panel',
+    ),
+    Mutation(
+        name="M2b the same omission, measured against the project's OWN export guard",
+        path=CONTROLLER,
+        old="            'loyalty' => __('Loyalty points'),\n",
+        new='',
+        test_file='tests/Feature/Analytics/FigureExportTest.php',
+        filter='test_the_platform_file_carries_every_figure_the_platform_screen_shows',
     ),
     Mutation(
         name='M3 the panel is removed from the screen',
