@@ -248,11 +248,26 @@ its limits.
   ratios and states its viewport and `deviceScaleFactor` but **not** its debug setting — and the
   render record's own README reports that the FIRST run of that capture carried a debug bar *"and it
   covered the foot of every image"*, which can both overlay content and hide a node from the audit.
-  So *"`/analytics` passes the compositing contrast harness with `APP_DEBUG` off"* is not evidenced,
-  although both halves are evidenced separately. Closing it needs a re-shoot, and a re-shoot needs
-  the shared dev fixture frozen: `audit-merchant-screens.cjs` hard-codes the repository path and
-  drives `set-admin-preview-state.php`, which rewrites the principal's theme, direction and language
-  between rows. `OWNER-DECISION-PACKAGE.md` §6 already owns the same class for the Store 360, KYC,
+  So *"`/analytics` passes the compositing contrast harness with `APP_DEBUG` off"* was not evidenced,
+  although both halves were evidenced separately.
+  **CLOSED FOR `/analytics` ON 2026-12-01 —** `evidence/p05-06-app-debug-off-2026-12-01/`. The
+  harness was re-run over `/analytics` in all four combinations with `APP_DEBUG=false` on both the
+  server and the run: **0 overflow, 0 broken images, 0 nameless controls, 0 low contrast** in every
+  combination, and `APP_DEBUG` **observed** rather than declared — `.phpdebugbar` roots counted
+  **0** per combination, beside `data-ss-theme`, the rendered `dir`/`lang`, the computed `body`
+  background (`rgb(249,250,251)` light, `rgb(34,36,44)` dark) and a different discriminating
+  stylesheet for each of the four. *(Superseded reading: "Closing it needs a re-shoot, and a
+  re-shoot needs the shared dev fixture frozen: `audit-merchant-screens.cjs` hard-codes the
+  repository path and drives `set-admin-preview-state.php`, which rewrites the principal's theme,
+  direction and language between rows.")* It no longer hard-codes it: the repository root is
+  resolved from the harness's own location with a `--repo` override, the run holds an exclusive lock
+  on the fixture it mutates, and a missing fixture or state tool is refused — so the re-shoot ran
+  from a worktree on a fixture built there, freezing nothing shared.
+  **Two limits of that closure, stated here so it is not read wider than it is:** it covers
+  `/analytics` only — `/platform/analytics` and the four screens named in the bullet above are still
+  unaudited under this clause — and the harness asserts **no theme premise of its own**, so the
+  record supplies one beside it rather than the instrument carrying it.
+  `OWNER-DECISION-PACKAGE.md` §6 already owns the same class for the Store 360, KYC,
   CTRL and operations screens.
 - **A view that receives figures as plain variables never names the metric layer** and is invisible
   to the Table C census. Two measured examples on this tree: `superadmin/dashboard.blade.php` and
