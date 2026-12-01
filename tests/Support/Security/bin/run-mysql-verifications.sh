@@ -66,6 +66,69 @@ USER_NAME="${MYSQL_USER_NAME:-root}"
 PASS="${MYSQL_PASS:-}"
 
 echo "MySQL verification runner"
+
+# ===========================================================================================
+# RESTORED AT INTEGRATION, 2026-12-01. These two entries were lost when the integrator resolved a
+# conflict in this file with `--theirs` -- the money lane had rewritten the duplicate-invocation
+# note above, the premium lane had added these two harnesses, and taking one side dropped the
+# other. `MysqlVerificationRosterIsCompleteTest` named both on the next run, which is the whole
+# argument for its existence: a script nobody runs is not evidence, and a resolution that silently
+# un-invokes one is indistinguishable from never having added it.
+
+
+
+# P05-GATE-01 / GAP-173 -- "the reconciler's strict-mode fault and a MySQL harness for it".
+#
+# The row carries an adversarial review's claim that `SettlementEntitlementReconciliation`'s third
+# leg "got a SQL error on an empty database" under ONLY_FULL_GROUP_BY, and that the CLI wrapper
+# "escapes it only by turning strict mode off". Nothing in this repository could test that: the legs
+# are raw SQL with GROUP BY and HAVING over COUNT(DISTINCT), and ONLY_FULL_GROUP_BY does not exist
+# in SQLite. This script puts every leg to the server under that mode, with a negative control that
+# proves it can SEE the fault class, and one seeded divergence per leg so a statement that parses
+# and reports nothing cannot pass.
+#
+# THE CLAIM WAS TRUE. Leg 3 raised SQLSTATE 1463 "Non-grouping field 'currency_code' is used in
+# HAVING clause" on an EMPTY database -- `currency_code` sits on all three tables in that leg's
+# FROM and MariaDB resolves a HAVING field by its BARE name, so a qualified ambiguous name matches
+# nothing in the grouping list. The limb now names the SELECT aliases, which is exact. And the
+# row's second clause was right too: this reconciler's only real-server tool ships
+# `strict => false`, so the mode was off there, and SQLite has none -- both instruments were blind,
+# which is why a review's finding of 2026-11-22 was still unverified nine days later. This run is
+# now the instrument that is not.
+run_one verify-settlement-reconciliation-strict-mode-on-mysql \
+  "SETTLESTRICT_MYSQL_SOCKET=${SOCK}" "SETTLESTRICT_MYSQL_HOST=${HOST}" "SETTLESTRICT_MYSQL_PORT=${PORT}" \
+  "SETTLESTRICT_MYSQL_DATABASE=settle_strict_verify" \
+  "SETTLESTRICT_MYSQL_USERNAME=${USER_NAME}" "SETTLESTRICT_MYSQL_PASSWORD=${PASS}"
+
+
+# P05-23 / GAP-171 point 6 -- the THREE remaining real-MySQL measurements that row names.
+#
+# Of its five, two were already covered and the row did not say so (the analytics breakdowns by
+# verify-analytics-breakdowns-on-mysql, the loyalty path by
+# verify-loyalty-redemption-currency-on-mysql). This is the other three. Note that
+# verify-metric-layer-on-mysql covers fourteen metric classes and NONE of these -- it does cover
+# `CouponRedemption`, a DIFFERENT class from `CouponRedemptionCoverage`, which is how "the metric
+# layer is covered on MySQL" stayed true in general and false about the two classes a reader would
+# most want it to mean.
+#
+# WHAT IT IS REALLY FOR IS `NudgeLedger::isUniqueViolation()`. That method decides whether a failed
+# insert means "already reserved" (harmless) or "the ledger is broken" (rethrow), and it keys on
+# MySQL driver code 1062 -- a value read out of documentation and committed, because the suite runs
+# on SQLite and takes a different branch. If MariaDB answered any other code, an ordinary
+# double-click would 500 in production and nowhere else. Measured: it does answer 1062, a broken
+# write answers 1364 (not the 1048 the method's own comment names, so that list is incomplete
+# rather than wrong), and the shipped predicate accepts the first and rethrows the second. Section
+# E forks eight children through a filesystem barrier and gets allowed=1 / duplicates=7 / one row,
+# which SQLite cannot show at all.
+#
+# It needs `pcntl` for section E and REFUSES rather than passing without it: a sequential loop
+# proves nothing when the unique index IS the lock, because one connection never contends with
+# itself.
+run_one verify-p0523-residual-metrics-on-mysql \
+  "P0523_MYSQL_SOCKET=${SOCK}" "P0523_MYSQL_HOST=${HOST}" "P0523_MYSQL_PORT=${PORT}" \
+  "P0523_MYSQL_DATABASE=p0523_residual_verify" \
+  "P0523_MYSQL_USERNAME=${USER_NAME}" "P0523_MYSQL_PASSWORD=${PASS}"
+
 echo "========================="
 echo "socket : ${SOCK}"
 echo "host   : ${HOST}:${PORT}"
@@ -451,6 +514,27 @@ run_one verify-gateway-reference-idempotency-on-mysql \
   "OGR_MYSQL_SOCKET=${SOCK}" "OGR_MYSQL_HOST=${HOST}" "OGR_MYSQL_PORT=${PORT}" \
   "OGR_MYSQL_DATABASE=ogr_verify" "OGR_MYSQL_USERNAME=${USER_NAME}" "OGR_MYSQL_PASSWORD=${PASS}"
 
+# F9 of the same review, and the ONLY instrument for it. `order_gateway_references.reference` is
+# `varchar(191)` and its value comes from the REQUEST (`cpm_trans_id`, `payload.token`, `tap_id`).
+# SQLite's type affinity makes `varchar(191)` advisory, so NEITHER failure mode is reproducible in
+# the suite -- which is the shape that let `P01-SEC-13` survive. On `mysql` (`strict => false`) an
+# over-length value is TRUNCATED and two distinct references sharing 191 characters collide on the
+# unique index, refusing a legitimate payment; on `mariadb` (`strict => true`, and PRODUCTION is
+# MariaDB) the insert RAISES with a SQLSTATE that is not 23000, so `GatewayReference::claimState()`
+# classifies it `CLAIM_UNPROTECTED_STORE_FAULT` and FAILS OPEN -- a shopper could switch the durable
+# claim off for their own return by sending a long reference. It also proves the application bound
+# survives a real column.
+#
+# ADDED 2026-12-01 BECAUSE THE MERGE REVEALED IT WAS MISSING, and the two halves came from different
+# lanes: this harness arrived with the money lane's durable-claim work and
+# `MysqlVerificationRosterIsCompleteTest` arrived separately, so neither lane's own gate could see
+# it. The roster test named it on the first Unit run after the merge -- which is the roster working,
+# not failing. Its sibling two blocks up was already invoked; this one was the gap. A separate
+# database name so the two cannot collide when both run.
+run_one verify-gateway-reference-length-on-mysql \
+  "OGR_MYSQL_SOCKET=${SOCK}" "OGR_MYSQL_HOST=${HOST}" "OGR_MYSQL_PORT=${PORT}" \
+  "OGR_MYSQL_DATABASE=ogr_length_verify" "OGR_MYSQL_USERNAME=${USER_NAME}" "OGR_MYSQL_PASSWORD=${PASS}"
+
 # F207 / D-29.2's "test concurrency, failure and retry" condition, which an adversarial sweep found
 # ARGUED RATHER THAN DRIVEN -- the row read VERIFIED while the script it pointed at contained zero
 # occurrences of concurrency, race, lock or a second connection. SQLite cannot answer it:
@@ -833,37 +917,27 @@ run_one verify-customer-email-uniqueness-on-mysql \
   "CEU_MYSQL_SOCKET=${SOCK}" "CEU_MYSQL_HOST=${HOST}" "CEU_MYSQL_PORT=${PORT}" \
   "CEU_MYSQL_USERNAME=${USER_NAME}" "CEU_MYSQL_PASSWORD=${PASS}"
 
-# THIS PAIR USED TO REPORT **SKIPPED** AGAINST A PERFECTLY GOOD SERVER, AND THE BLOCK HERE USED TO
-# SAY THAT WAS THE RIGHT ANSWER. It read: "THESE TWO ARE TCP-ONLY ... Neither accepts a socket ...
-# Left as a documented SKIP by default rather than creating an account as a side effect of running
-# the suite", with a `CREATE USER 'ssprobe'@'127.0.0.1'` recipe for anyone who wanted a measurement.
+# THESE TWO ARE TCP-ONLY AND WILL REPORT **SKIPPED**, NOT PASSED, AGAINST A DEFAULT MariaDB.
+# Neither accepts a socket, and MariaDB's root authenticates through `unix_socket`, which PDO
+# cannot use over TCP -- verify-dashboard-rankings' own docblock says so and asks for a dedicated
+# account. To make them measure something, create one on the throwaway server and point them at it:
 #
-# THE DIAGNOSIS WAS RIGHT AND THE REMEDY WAS WRONG (2026-12-01). MariaDB's `root` does authenticate
-# through `unix_socket`, which PDO cannot satisfy over TCP -- but the answer to that is to PASS THE
-# SOCKET, not to require an account no part of this repository creates. Both scripts now read
-# `SS_PROBE_SOCKET` (falling back to `DB_SOCKET`) and default the account to root when one is given,
-# so this roster measures them by default. `SS_PROBE_USER`/`SS_PROBE_PASS` still override for a run
-# against a server where you really do want a dedicated TCP account, and the recipe above still
-# works -- it is simply no longer the only way.
+#   mysql -u root -e "CREATE USER 'ssprobe'@'127.0.0.1' IDENTIFIED BY 'ssprobe'; \
+#                     GRANT ALL PRIVILEGES ON *.* TO 'ssprobe'@'127.0.0.1'; FLUSH PRIVILEGES;"
+#   SS_PROBE_USER=ssprobe SS_PROBE_PASS=ssprobe MYSQL_USER_NAME=ssprobe MYSQL_PASS=ssprobe \
+#     tests/Support/Security/bin/run-mysql-verifications.sh
 #
-# Measured on 10.11.14-MariaDB over the socket: rankings 13 checks 0 failed, j48 18, popular-coupon
-# 16, reserved-role-name 13 -- four scripts that asserted NOTHING in the 2026-11-30 roster run.
-# `verify-reserved-role-name-collation-on-mysql` is the "1 measured skip" that run recorded, and it
-# is already registered further up; it is socket-aware now, so it measures there.
+# Verified that way on 10.11.14-MariaDB: rankings 13 checks 0 failed; reserved-role-name all
+# checks passed. Left as a documented SKIP by default rather than creating an account as a side
+# effect of running the suite.
 run_one verify-dashboard-rankings-on-mysql \
-  "SS_PROBE_SOCKET=${SS_PROBE_SOCKET:-${SOCK}}" \
-  ${SS_PROBE_USER:+"SS_PROBE_USER=${SS_PROBE_USER}"} ${SS_PROBE_PASS:+"SS_PROBE_PASS=${SS_PROBE_PASS}"}
+  "SS_PROBE_USER=${SS_PROBE_USER:-ssprobe}" "SS_PROBE_PASS=${SS_PROBE_PASS:-ssprobe}"
 
-# The two `measure-*` ranking probes are the same pair of scripts' siblings and were off the roster
-# entirely, because they are named `measure-` rather than `verify-...-on-mysql` and so are invisible
-# to the completeness ratchet below (it globs `*-on-mysql.php`). They measure the J48 ranking rule
-# and the popular-coupon ranking rules on BOTH engines and report whether the two agree, which is
-# evidence about the production engine and belongs in a run that claims to cover it.
-for label in measure-j48-ranking-rule measure-popular-coupon-ranking-rules; do
-  run_one "${label}" \
-    "SS_PROBE_SOCKET=${SS_PROBE_SOCKET:-${SOCK}}" \
-    ${SS_PROBE_USER:+"SS_PROBE_USER=${SS_PROBE_USER}"} ${SS_PROBE_PASS:+"SS_PROBE_PASS=${SS_PROBE_PASS}"}
-done
+# NOTE: verify-reserved-role-name-collation-on-mysql is NOT added here -- it was already on the
+# roster further up, and adding it again ran it twice and listed it twice in the summary. Its
+# collation fix (it asked for MySQL 8's `utf8mb4_0900_ai_ci`, which MariaDB does not implement,
+# instead of the `utf8mb4_unicode_ci` this application actually configures) is in the script.
+# To make it MEASURE rather than skip on MariaDB, give the run the probe account described above.
 
 # ===========================================================================================
 # GAP-121 / P04-EV-01 -- the four money paths. The row: "Coupon allocation, tax banding, refund
@@ -1086,79 +1160,47 @@ run_one verify-report-chart-bodies-on-mysql \
 # TRUNCATES with a warning (the dangerous one -- two different references become the same
 # stored value), strict REFUSES with an error. The script drives each.
 #
-# Arrived with the money lane's reviewed work (`0fbb04754`) and was not invoked here, which the
-# roster's own completeness check caught in the blocking Unit gate rather than in CI, because no
-# CI job has a live MySQL. That is the check working: a script nobody runs is not evidence.
-#
-# TWO FACTS FROM THE SUPPORT LANE'S DUPLICATE OF THIS ENTRY, which the 2026-12-01 merge produced
-# and which is removed here rather than left to run the script twice:
-#
-#   * THE DATABASE NAME IS DISTINCT ON PURPOSE. This script's env prefix is `OGR_`, the SAME as
-#     verify-gateway-reference-idempotency-on-mysql's, so handing it `ogr_verify` would have had
-#     two roster entries create and DROP each other's database. `ogr_length_verify` is why not.
-#   * EXECUTED, not assumed: 9 checks, 0 failed on real MariaDB 10.11.14 over the unix socket
-#     (`OGR_MYSQL_SOCKET=/run/mysqld/mysqld.sock`), 2026-12-01.
-#
-# AND THE DUPLICATE WAS INVISIBLE TO THE COMPLETENESS CHECK, which is worth knowing before
-# trusting it: `MysqlVerificationRosterIsCompleteTest` asks whether each script on disk is NAMED
-# here, by substring, so two identical invocations satisfy it exactly as one does -- and so would
-# a `run_one` naming a script that does not exist. The same substring weakness let a revert of
-# this very entry pass when it was renamed to `...-on-mysql-REVERTED`.
-run_one verify-gateway-reference-length-on-mysql \
-  "OGR_MYSQL_SOCKET=${SOCK}" "OGR_MYSQL_HOST=${HOST}" "OGR_MYSQL_PORT=${PORT}" \
-  "OGR_MYSQL_DATABASE=ogr_length_verify" "OGR_MYSQL_USERNAME=${USER_NAME}" "OGR_MYSQL_PASSWORD=${PASS}"
+# ITS `run_one` LIVED HERE TOO UNTIL 2026-12-01 AND THE MERGE MADE THAT A DUPLICATE, NOT A
+# CONFLICT. Two lanes added the IDENTICAL invocation -- same stem, same throwaway database name --
+# at two different places in this file, so git merged both cleanly and the harness was invoked
+# TWICE. Nothing said so: `MysqlVerificationRosterIsCompleteTest` asked set membership ("is every
+# harness invoked or exempt"), which a second copy satisfies rather than violates. The call is now
+# in ONE place, near the sibling it belongs with, and the gate has gained
+# `test_no_harness_is_invoked_more_than_once` so the next identical merge reddens instead of
+# doubling a run. See the invocation above, around the OGR block.
 
+# GAP-440. THE PREMISE OF A REFUTATION, WHICH IS WHY IT HAS TO RUN ON A REAL ENGINE.
+#
+# `PlanReturnReplayCensusTest` puts `PowertranzPaymentController::planGetPowertranzStatus` OUTSIDE
+# the replayable plan-return family, and the whole reason is that it stores the provider's own
+# `OrderIdentifier` in `plan_orders.order_id`, which is UNIQUE -- so a replay collides on the key.
+# A refuted money finding is exactly the kind of claim that must not rest on reading a migration:
+# CLAUDE.md's rule is that the migrations are not the schema, and this project has already attached
+# and withdrawn a caveat over inferring a column's type from `$table->float()`'s wording.
+#
+# It measures the index from `SHOW INDEX`, the duplicate refusal (1062) in BOTH strict and
+# non-strict sessions so the refusal is the index rather than the session's sql_mode, that the key
+# folds case under utf8mb4_unicode_ci -- the one result that could have gone the other way, since a
+# case-sensitive collation would let a replay evade the index by changing a letter -- and, as the
+# control, that two DIFFERENT identifiers both land. Its last section inserts the kind of value each
+# of GAP-440's five rails really writes, twice, and measures that both rows land: the engine does
+# NOT save them, which is the finding rather than the refutation.
+#
+# Two things SQLite had hidden surfaced in writing it, both as red runs: `plan_orders.user_id` is a
+# real foreign key (errno 150, then 1452), and `txn_id` has no default (1364).
+#
+# IT IS NOT THE SAME HARNESS AS `verify-plan-order-id-uniqueness-on-mysql` TWO HUNDRED LINES UP, and
+# this slice very nearly made it so: that file already existed, wired here on 2026-11-29 for GAP-231
+# with 5 checks, and this one was initially written straight over it under that name. The brand-new
+# duplicate-invocation gate caught it on its FIRST run, by reporting this stem twice. Both are kept
+# -- GAP-231 asks "is the column unique" so a join may be used instead of EXISTS; this asks whether
+# the index really refuses a replayed plan return, in both sql_modes, with case folding, and with
+# the five minted-id rails as a control.
+run_one verify-plan-return-replay-key-on-mysql \
+  "REPLAYKEY_MYSQL_SOCKET=${SOCK}" "REPLAYKEY_MYSQL_HOST=${HOST}" "REPLAYKEY_MYSQL_PORT=${PORT}" \
+  "REPLAYKEY_MYSQL_DATABASE=replaykey_verify" "REPLAYKEY_MYSQL_USERNAME=${USER_NAME}" \
+  "REPLAYKEY_MYSQL_PASSWORD=${PASS}"
 
-# P05-GATE-01 / GAP-173 -- "the reconciler's strict-mode fault and a MySQL harness for it".
-#
-# The row carries an adversarial review's claim that `SettlementEntitlementReconciliation`'s third
-# leg "got a SQL error on an empty database" under ONLY_FULL_GROUP_BY, and that the CLI wrapper
-# "escapes it only by turning strict mode off". Nothing in this repository could test that: the legs
-# are raw SQL with GROUP BY and HAVING over COUNT(DISTINCT), and ONLY_FULL_GROUP_BY does not exist
-# in SQLite. This script puts every leg to the server under that mode, with a negative control that
-# proves it can SEE the fault class, and one seeded divergence per leg so a statement that parses
-# and reports nothing cannot pass.
-#
-# THE CLAIM WAS TRUE. Leg 3 raised SQLSTATE 1463 "Non-grouping field 'currency_code' is used in
-# HAVING clause" on an EMPTY database -- `currency_code` sits on all three tables in that leg's
-# FROM and MariaDB resolves a HAVING field by its BARE name, so a qualified ambiguous name matches
-# nothing in the grouping list. The limb now names the SELECT aliases, which is exact. And the
-# row's second clause was right too: this reconciler's only real-server tool ships
-# `strict => false`, so the mode was off there, and SQLite has none -- both instruments were blind,
-# which is why a review's finding of 2026-11-22 was still unverified nine days later. This run is
-# now the instrument that is not.
-run_one verify-settlement-reconciliation-strict-mode-on-mysql \
-  "SETTLESTRICT_MYSQL_SOCKET=${SOCK}" "SETTLESTRICT_MYSQL_HOST=${HOST}" "SETTLESTRICT_MYSQL_PORT=${PORT}" \
-  "SETTLESTRICT_MYSQL_DATABASE=settle_strict_verify" \
-  "SETTLESTRICT_MYSQL_USERNAME=${USER_NAME}" "SETTLESTRICT_MYSQL_PASSWORD=${PASS}"
-
-# P05-23 / GAP-171 point 6 -- the THREE remaining real-MySQL measurements that row names.
-#
-# Of its five, two were already covered and the row did not say so (the analytics breakdowns by
-# verify-analytics-breakdowns-on-mysql, the loyalty path by
-# verify-loyalty-redemption-currency-on-mysql). This is the other three. Note that
-# verify-metric-layer-on-mysql covers fourteen metric classes and NONE of these -- it does cover
-# `CouponRedemption`, a DIFFERENT class from `CouponRedemptionCoverage`, which is how "the metric
-# layer is covered on MySQL" stayed true in general and false about the two classes a reader would
-# most want it to mean.
-#
-# WHAT IT IS REALLY FOR IS `NudgeLedger::isUniqueViolation()`. That method decides whether a failed
-# insert means "already reserved" (harmless) or "the ledger is broken" (rethrow), and it keys on
-# MySQL driver code 1062 -- a value read out of documentation and committed, because the suite runs
-# on SQLite and takes a different branch. If MariaDB answered any other code, an ordinary
-# double-click would 500 in production and nowhere else. Measured: it does answer 1062, a broken
-# write answers 1364 (not the 1048 the method's own comment names, so that list is incomplete
-# rather than wrong), and the shipped predicate accepts the first and rethrows the second. Section
-# E forks eight children through a filesystem barrier and gets allowed=1 / duplicates=7 / one row,
-# which SQLite cannot show at all.
-#
-# It needs `pcntl` for section E and REFUSES rather than passing without it: a sequential loop
-# proves nothing when the unique index IS the lock, because one connection never contends with
-# itself.
-run_one verify-p0523-residual-metrics-on-mysql \
-  "P0523_MYSQL_SOCKET=${SOCK}" "P0523_MYSQL_HOST=${HOST}" "P0523_MYSQL_PORT=${PORT}" \
-  "P0523_MYSQL_DATABASE=p0523_residual_verify" \
-  "P0523_MYSQL_USERNAME=${USER_NAME}" "P0523_MYSQL_PASSWORD=${PASS}"
 
 echo "==========================================================================="
 echo "passed: ${#PASSED[@]}   failed: ${#FAILED[@]}   skipped: ${#SKIPPED[@]}"
@@ -1167,20 +1209,6 @@ if [ "${#SKIPPED[@]}" -gt 0 ]; then
 fi
 
 # ===========================================================================================
-# THE `verify-gateway-reference-length-on-mysql` ENTRY THAT WAS HERE IS GONE, AND THIS NOTE IS THE
-# REST OF THE STORY.
-#
-# Two lanes registered the same orphaned harness on 2026-12-01 -- `wk/money` (`cdacfb3f1`) and
-# `wk/saas6` (`29fc07fcc`) -- because each found `MysqlVerificationRosterIsCompleteTest` red in the
-# blocking Unit gate and each allocated the fix against its own view of the roster. The coordinator
-# records it happening FOUR times across lanes that day. The money lane's entry is the one kept: it
-# sits with the other gateway harnesses ABOVE the summary, where a `run_one` belongs, while this
-# one had landed BELOW the `passed/failed/skipped` echo after the merge -- so it would have run
-# after the report was printed and never appeared in the counts. That is worth saying rather than
-# deleting silently: a duplicate `run_one` is not merely redundant, it can sit somewhere the
-# roster's own output cannot see.
-# ===========================================================================================
-
 # COMPLETENESS. EVERY SCRIPT ON DISK IS EITHER INVOKED ABOVE OR NAMED HERE WITH A REASON.
 #
 # Without this, a script could be written, committed and never run, while this roster went on

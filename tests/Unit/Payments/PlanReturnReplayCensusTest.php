@@ -1,0 +1,938 @@
+<?php
+
+namespace Tests\Unit\Payments;
+
+use Illuminate\Support\Facades\Route;
+use PHPUnit\Framework\Attributes\Test;
+use Tests\Support\Commerce\OrderWriteCensus;
+use Tests\Support\StripsSourceComments;
+use Tests\TestCase;
+
+/**
+ * THE PLAN-ORDER REPLAY POSTURE, PER WRITER — THE HALF `P01-D2`'s CENSUS EXCLUDES.
+ * =================================================================================================
+ *
+ * WHY THIS FILE EXISTS, AND IT IS A GAP IN AN INSTRUMENT RATHER THAN A GAP IN CODE.
+ *
+ * `P01-D2`'s criterion is *"Replay of a gateway return cannot produce a second order or a second
+ * charge"*, and the matrix row expands it to *"on every writer"*. The instrument that answers it is
+ * `Tests\Feature\Commerce\GatewayReplayGuardCensusTest`, which censuses **16 write sites** and
+ * classifies each. That census is correct and deliberately scoped: it reads
+ * `OrderWriteCensus::customerOrderSites()`, i.e. sites whose resolved class is `App\Models\Order`,
+ * and its sibling case `test_plan_purchases_are_counted_separately_and_are_not_order_writers()`
+ * pushes the plan population out with the sentence
+ *
+ *   > "The plan control is the fail-closed plan_activation map in config/payments.php, proven by
+ *   > PlanPaymentFailClosedTest — not the gateway-return replay claim."
+ *
+ * This is `LIMB-D2-PLAN` in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md`'s `P01-D2` row, and the
+ * exclusion is BY CONSTRUCTION rather than by oversight: `customerOrderSites()` is
+ * `array_filter(self::sites(), fn ($s) => $s['class'] === 'App\Models\Order')`, a class
+ * equality test, so no `PlanOrder` site can enter that population however the census is
+ * improved. `P01-D2`'s *every writer* criterion therefore needs a SECOND population, which is
+ * what this file is — making the first census stricter could never discharge it.
+ *
+ * **That sentence is true of a MINORITY of the plan-order writing methods and silent about the rest.**
+ * The figures are asserted by `test_the_fail_closed_map_is_the_control_for_a_minority_of_the_plan_
+ * population()` and are deliberately NOT restated here: this sentence read "24 of the 64" for the
+ * first draft of this file against an asserted 23, which is the duplicated-figure hazard CLAUDE.md
+ * records for the model-caching census — **a figure duplicated into a second place is only safe if
+ * something checks it**, and prose in a docblock is not checked. Read the case.
+ *
+ * So "every writer" cannot be read off the 16-site census: `plan_orders` is an order
+ * table, a subscription activation is a charge, and `assignPlan()` moves an entitlement — a replayed
+ * plan return is exactly the thing `P01-D2` forbids, on a population that census does not look at.
+ *
+ * THIS FILE DOES NOT FIX ANYTHING, AND MUST NOT BE READ AS CLAIMING THE POPULATION IS SAFE.
+ * `GAP-326` records one member of the unguarded family (`TapPaymnetController::planGetTapStatus`)
+ * and states that its fix waits on owner question `B1` — whether `assignPlan()` should accumulate
+ * expiry rather than reset it — because a refusal on that door touches `B1` before it touches the
+ * defect. `GAP-440` widens that row from one rail to the **five** this census measures. Adopting the
+ * guards is three calls per rail and is **not** done here.
+ *
+ * **AND THE FIRST READING SAID SEVEN. THREE RAILS CAME OUT OF THE FAMILY WHEN THEY WERE MEASURED
+ * RATHER THAN CLASSIFIED, WHICH IS THE MOST USEFUL THING IN THIS FILE.** Asking "does the method
+ * call a `GuardsPlanActivation` control" is the wrong question, because it is not the only control
+ * in play. `plan_orders.order_id` is UNIQUE, so a rail that writes a payment-constant value there
+ * cannot write a second row for one payment at all — and `Powertranz` writes the provider's own
+ * `OrderIdentifier`. That was found by DRIVING it and getting **one** plan order where the
+ * classification predicted two, then proving the mechanism: same identifier twice -> 1 row, two
+ * different identifiers -> 2 rows. `Paynow` forgets its `pollUrl` on the statement after it reads
+ * it, and `MyFatoorah` forgets its session key before any branch. So the real discriminator is
+ * **what lands in the unique `order_id` column, and whether the reference is single-use** — and
+ * both halves are now asserted rather than described.
+ *
+ * WHAT IT PINS, AND WHY EACH LIMB EXISTS.
+ *
+ *   1. THE POPULATION, IN BOTH DIRECTIONS. Every plan-order write method is declared below with a
+ *      bucket and a reason. A new rail that lands undeclared reddens; a declared rail that is
+ *      removed or renamed reddens too. The order census learned this the hard way — its own
+ *      regression case records four rewrites that each produced a wrong number.
+ *
+ *   2. THE CONTROL, PER METHOD AND COMMENT-STRIPPED. `OrderWriteCensus::methodCalls()` is reused
+ *      rather than a second scanner. A file-wide `str_contains()` credits an inert `use` statement
+ *      — which is precisely how the previous order census counted `PayUPaymentController` among the
+ *      guarded — and an un-stripped body credits a docblock that merely NAMES the control.
+ *
+ *   3. THE GUARDED AND UNGUARDED SETS ARE ASSERTED AGAINST EACH OTHER. Declaring a rail
+ *      `REPLAYABLE_UNGUARDED` is only evidence if nothing in it calls a control, and declaring one
+ *      guarded is only evidence if it really does. Both directions, or the declaration is a label.
+ *
+ * ONE HOP OF INDIRECTION IS WHY THE DECLARATION NAMES THE CALL AND NOT JUST THE TRAIT.
+ * `PaystackPaymentController::getPaymentStatus` reaches the replay guard through a private wrapper,
+ * `paystackExistingPlanOrder()`. A census keyed on the four trait method names reads it as
+ * **UNGUARDED** — measured, and it was the first thing this census got wrong. The declaration below
+ * therefore carries the symbol each rail actually calls, so a wrapper is named rather than guessed
+ * at, and `test_every_guarded_rail_really_calls_the_control_it_declares` can check the real one.
+ *
+ * AND ONE CANDIDATE WAS REFUTED BY READING IT, WHICH IS THE HALF WORTH KEEPING.
+ * `MyFatoorahController::paymentCallback` has the family's exact shape — a provider status lookup
+ * (`InvoiceStatus == 'Paid'`) followed by `new PlanOrder` and `assignPlan()`, with no trait guard
+ * anywhere — and it is **not** in the unguarded bucket, because its plan branch is gated on
+ * `$MyFatoorahSession['plan_id']` and the method `forget()`s that session key on its FIRST
+ * statement, before any branch. A replay therefore finds no session and falls to the
+ * `Oops something went wrong.` arm. It is declared `SINGLE_USE_SESSION` with that reason, and the
+ * assertion that it clears the key is what keeps the refutation honest: delete the `forget()` and
+ * this file says so rather than the rail silently joining the family.
+ *
+ * WHAT THIS CENSUS CANNOT DO, STATED SO THE PASS IS NOT OVER-READ. It reads source and the route
+ * table. It does not drive a provider. `Tests\Feature\Security\PlanReturnReplayFamilyTest` drives
+ * the one member whose verification goes through Laravel's own HTTP client and can therefore be
+ * faked; for the rest the outbound call is a raw cURL or a vendor SDK, which is the same reason
+ * `GAP-326` is read rather than driven and the reason `PlanActivationReplayGuardTest` records that
+ * twelve of its own cases once passed against unguarded code by measuring the network failure.
+ */
+class PlanReturnReplayCensusTest extends TestCase
+{
+    use StripsSourceComments;
+
+    /**
+     * The activation map in `config/payments.php` refuses the route outright, so there is nothing
+     * for a replay to repeat. Proven behaviourally per provider by `PlanPaymentFailClosedTest` and
+     * structurally by `PlanPaymentPostureTest`. This is the bucket the order census's one sentence
+     * about the plan population describes.
+     */
+    private const FAIL_CLOSED = 'fail-closed/plan_activation map';
+
+    /** One of `GuardsPlanActivation`'s replay controls is called on this path. */
+    private const REPLAY_GUARDED = 'replay-guarded';
+
+    /**
+     * Not a browser return at all: the method that OPENS the checkout. It writes a plan order only
+     * on a coupon-covers-everything or free-plan shortcut, which no provider arrival reaches, so a
+     * gateway-return replay claim is the wrong control for it. Several of these are additionally
+     * fail-closed through the same map; where they are, the fail-closed bucket is the stronger
+     * statement and is the one declared.
+     */
+    private const INITIATOR = 'initiator/not-a-provider-return';
+
+    /**
+     * A human with a panel session does the activating: the platform operator approving a bank
+     * transfer or a plan request, or assigning a plan by hand. No third-party arrival to replay.
+     */
+    private const AUTHORISED_ACTOR = 'operator-or-merchant-authorised';
+
+    /**
+     * The provider call on this path CREATES or CAPTURES the charge rather than reporting on one.
+     * Repeating it is a fresh authorisation attempt against the provider — a new charge, or the
+     * provider's own duplicate refusal — not a silent second activation off one payment. That is a
+     * different risk and a different control; it is not this census's finding, and saying so here
+     * keeps the finding's membership honest rather than inflated.
+     */
+    private const ONE_SHOT_CHARGE = 'one-shot-provider-charge';
+
+    /**
+     * The reference lives only in the session and the session key is cleared before it is used, so
+     * the path is single-use by construction rather than by a guard.
+     */
+    private const SINGLE_USE_SESSION = 'single-use-session';
+
+    /**
+     * THE ENGINE REFUSES THE SECOND ROW, AND THIS BUCKET IS THE CENSUS'S OWN CORRECTION.
+     * =============================================================================================
+     *
+     * `plan_orders.order_id` is `$table->string('order_id', 100)->unique()`
+     * (`2023_12_11_102124_create_plan_orders_table`). A rail that writes a value which is CONSTANT
+     * for one payment therefore cannot write a second row for that payment at all: the insert
+     * violates the unique key, the handler's own `catch` turns it into a redirect, and nothing is
+     * recorded. That is real idempotency, enforced where this repository already says idempotency
+     * belongs — `2026_10_30_000100_create_order_gateway_references_table`'s own docblock:
+     * *"idempotency → the same unique key, enforced by the engine rather than by a read-then-write"*.
+     *
+     * **THIS BUCKET EXISTS BECAUSE THE FIRST VERSION OF THIS CENSUS WAS WRONG AND DRIVING IT SAID
+     * SO.** The first reading classified seven rails as replayable on the ground that none calls a
+     * `GuardsPlanActivation` control — which is true and is not the question. `PlanReturnReplay
+     * FamilyTest` drove Powertranz expecting a second activation and measured **one** plan order,
+     * and the mechanism was then proved rather than guessed: the same `OrderIdentifier` twice
+     * gives **1** row, two different identifiers give **2**. So the discriminator is not "does the
+     * rail call a guard" but **"what lands in the unique `order_id` column, and is the reference
+     * single-use"**. Three of the seven came out of the family on that measurement.
+     *
+     * AND THE CONTROL IS INCIDENTAL, WHICH IS WHY IT IS ASSERTED RATHER THAN TRUSTED. Nothing in
+     * either rail says "this value is the replay key". Five sibling rails mint their own order id
+     * with `uniqid()` or `time()`, so changing one of these two to match them would read as
+     * consistency and would silently move it into the family.
+     * `test_every_engine_refused_rail_still_writes_a_payment_constant_order_id` is the only thing
+     * that would say so.
+     *
+     * **AND THE REFUTATION IS BOUNDED, WHICH IS STATED HERE RATHER THAN LEFT TO BE NOTICED.** What
+     * is established is that THIS REPOSITORY'S migrations build an index that refuses the replay,
+     * measured on MariaDB 10.11.14 by `verify-plan-return-replay-key-on-mysql.php` (11 checks, 0
+     * failures) — this is `CAVEAT-440-PROD`, named in `GAP-440` so that a promotion citing the
+     * three refutations has to confront it rather than meet it as prose. It is NOT established
+     * that the LIVE `plan_orders` carries that index: the table
+     * dates from 2023, CLAUDE.md's rule is that the migrations are not the schema, and GATE F's
+     * promotion is a no-op against production by design. The sibling harness
+     * `verify-plan-order-id-uniqueness-on-mysql.php` (GAP-231) already says exactly this, and it
+     * is why its own caller uses `EXISTS` rather than a join. So if production's table lacks the
+     * unique key, Powertranz is in `GAP-440`'s family THERE and this bucket is a statement about
+     * this repository only. `GAP-440` carries that caveat.
+     */
+    private const ENGINE_REFUSED = 'engine-refused/unique order_id';
+
+    /**
+     * THE FINDING. A provider STATUS LOOKUP — which answers the same way on every replay for a
+     * genuinely paid transaction — followed by `new PlanOrder` and `assignPlan()`, with none of
+     * `GuardsPlanActivation`'s four controls anywhere on the path and no fail-closed entry.
+     */
+    private const REPLAYABLE_UNGUARDED = 'REPLAYABLE-UNGUARDED';
+
+    /**
+     * Every plan-order write method, its bucket, the symbol it calls for its control (null where it
+     * declares none), and the reason.
+     *
+     * @var array<string,array{0:string,1:?string,2:string}>
+     */
+    private const RAILS = [
+        'AamarpayController.php::paywithaamarpay' => [self::INITIATOR, null,
+            'The checkout opener. Builds the Aamarpay request and publishes pay.aamarpay.success; '
+            . 'its plan-order write is the coupon-covers-the-price shortcut, which no provider '
+            . 'arrival reaches.'],
+        'AamarpayController.php::aamarpaysuccess' => [self::FAIL_CLOSED, 'assertPlanActivationEnabled',
+            'config/payments.php `aamarpay`.'],
+
+        'AuthorizeNetPaymnetController.php::planPayWithAuthorizeNetData' => [self::ONE_SHOT_CHARGE, null,
+            'The SDK authCapture runs HERE, on a posted card: `getResultCode() == "Ok"` is the '
+            . 'result of creating the charge, not a lookup on an existing one. Classified by '
+            . 'PlanPaymentVerificationInventoryTest as provider-verified.'],
+
+        'BankTransferController.php::planPayWithbank' => [self::AUTHORISED_ACTOR, null,
+            'Bank transfer. PlanPaymentVerificationInventoryTest::test_bank_transfer_activation_is_'
+            . 'gated_by_platform_operator_authorization owns this door.'],
+
+        'BenefitPaymentController.php::initiatePayment' => [self::INITIATOR, null,
+            'The checkout opener for the Tap/Benefit rail.'],
+        'BenefitPaymentController.php::call_back' => [self::REPLAY_GUARDED, 'refusePlanActivationReplay',
+            'Closed by PlanActivationReplayGuardTest; `$request->tap_id` is in hand before the '
+            . 'outbound charges lookup.'],
+
+        'BraintreeController.php::planGetBraintreeStatus' => [self::ONE_SHOT_CHARGE, null,
+            '`$gateway->transaction()->sale(...)` — the sale is created on this request from a '
+            . 'posted nonce. A Braintree payment nonce is itself single-use.'],
+
+        'CashfreeController.php::cashfreePayment' => [self::INITIATOR, null, 'The checkout opener.'],
+        'CashfreeController.php::cashfreePaymentSuccess' => [self::REPLAY_GUARDED, 'refusePlanActivationReplay',
+            'Closed by PlanActivationReplayGuardTest; `$request->order_id` is in hand before the '
+            . 'outbound order-status lookup.'],
+
+        'CinetPayController.php::return_url' => [self::REPLAYABLE_UNGUARDED, null,
+            'route plan.cinetpay.return. `$request->transaction_id` goes to CinetPay, the gate is '
+            . '`$response_body[\'code\'] == \'00\'`, and `$request->plan_id` names the plan. The '
+            . 'in-handler comment licenses it as safe on the ground that "a forged return cannot '
+            . 'activate a plan" — which answers FORGERY and is silent on REPLAY. order_id is '
+            . 'MINTED here (`uniqid()`), so the unique key on plan_orders.order_id — which refuses '
+            . 'the replay on two sibling rails — cannot refuse this one.'],
+
+        'CoingateController.php::coingatePaymentPrepare' => [self::INITIATOR, null,
+            'The checkout opener; its write is the free-plan shortcut that '
+            . 'PlanPaymentFailClosedTest drives directly.'],
+        'CoingateController.php::coingatePlanGetPayment' => [self::FAIL_CLOSED, 'assertPlanActivationEnabled',
+            'config/payments.php `coingate`.'],
+
+        'CyberSourceController.php::planPayWithCyberSourceData' => [self::ONE_SHOT_CHARGE, null,
+            'Posts to the CyberSource payments API from this request and requires "AUTHORIZED"; the '
+            . 'authorisation is created here.'],
+
+        'DPOPayController.php::planGetDPOPayStatus' => [self::FAIL_CLOSED, 'assertPlanActivationEnabled',
+            'config/payments.php `dpopay`.'],
+
+        'ESewaPaymentController.php::success' => [self::ONE_SHOT_CHARGE, null,
+            'One of the two handlers that DO refuse an amount mismatch (PlanPaymentBypassTest), '
+            . 'because this server builds their success_url so the units and field names are '
+            . 'server-generated. Not on the map and not replay-keyed; recorded here with that '
+            . 'reason rather than silently.'],
+
+        'EasebuzzController.php::notify_url' => [self::FAIL_CLOSED, 'assertPlanActivationEnabled',
+            'config/payments.php `easebuzz`, the PLAN path only.'],
+
+        'FedPayPaymentController.php::planGetFedPayStatus' => [self::FAIL_CLOSED, 'assertPlanActivationEnabled',
+            'config/payments.php `fedpay`.'],
+
+        'FlutterwaveController.php::addpayment' => [self::INITIATOR, null, 'The checkout opener.'],
+        'FlutterwaveController.php::getPaymentStatus' => [self::REPLAYABLE_UNGUARDED, null,
+            'route plan.flaterwave, GET `/plan-flaterwave-payment/{txref}/{plan_id}`. The reference '
+            . 'and the plan are both URL SEGMENTS, so the whole replay is a browser back button. '
+            . 'The gate is a verify lookup answering `status == success`. order_id is `time()`, so '
+            . 'the unique key refuses only a replay landing in the SAME SECOND — a collision '
+            . 'window, not a control, and the one rail where the engine half-protects by accident.'],
+
+        'IyziPayController.php::iyzipayCallback' => [self::FAIL_CLOSED, 'assertPlanActivationEnabled',
+            'config/payments.php `iyzipay`.'],
+
+        'KhaltiPaymnetController.php::planGetKhaltiStatus' => [self::REPLAYABLE_UNGUARDED, null,
+            'route plan.get.khalti.status. `verifyPayment($secret, $token, $expectedPaisa)` is a '
+            . 'lookup on a token taken from the posted payload. order_id is MINTED (`uniqid()`), '
+            . 'so the unique key cannot refuse the second row. The STOREFRONT Khalti path is a '
+            . 'separate writer and is guarded by GuardsGatewayReturn; this plan twin is not.'],
+
+        'MercadoPaymentController.php::planPayWithMercado' => [self::INITIATOR, null, 'The checkout opener.'],
+        'MercadoPaymentController.php::getPaymentStatus' => [self::FAIL_CLOSED, 'assertPlanActivationEnabled',
+            'config/payments.php `mercado`.'],
+
+        'MidtransController.php::paywithMidtrans' => [self::INITIATOR, null,
+            'The checkout opener; two write sites, both shortcuts.'],
+
+        'MolliePaymentController.php::planPayWithMollie' => [self::INITIATOR, null, 'The checkout opener.'],
+        'MolliePaymentController.php::getPaymentStatus' => [self::REPLAY_GUARDED, 'refusePlanActivationReplay',
+            'Closed by PlanActivationReplayGuardTest, which also found that this rail\'s own '
+            . '`session()->forget(\'mollie_payment_id\')` is UNREACHABLE — every branch above it '
+            . 'returns. That is why a session-keyed rail is not credited as single-use unless the '
+            . 'clear is asserted; see MyFatoorah below.'],
+
+        'MyFatoorahController.php::paymentCallback' => [self::SINGLE_USE_SESSION, null,
+            'The plan branch requires `$MyFatoorahSession[\'plan_id\']` and the method forgets that '
+            . 'session key on its first statement, so a replay reaches the "Oops something went '
+            . 'wrong." arm. REFUTED as a family member by reading it. It also records '
+            . '`txn_id = time()`, so a replay would not be visible in plan_orders if it did occur. '
+            . 'One method serves BOTH myfatoorah.call_back (plan) and store.myfatoorah.call_back.'],
+
+        'NMIPayController.php::planPayWithNMI' => [self::ONE_SHOT_CHARGE, null,
+            'The outbound sale is created on this request; `$parsedResponse[\'response\'] == 1` is '
+            . 'its result.'],
+
+        'NepalstePaymnetController.php::planGetNepalsteStatus' => [self::FAIL_CLOSED, 'assertPlanActivationEnabled',
+            'config/payments.php `nepalste`.'],
+
+        'OzowController.php::planGetOzowStatus' => [self::REPLAY_GUARDED, 'existingPlanOrderForProviderTxn',
+            'Fail-closed on the map AND replay-keyed on `$request->TransactionId`. '
+            . 'PlanPaymentFailClosedTest::test_ozow_retrying_the_same_transaction_succeeds_without_'
+            . 'a_second_purchase drives it; the stronger of the two buckets is declared.'],
+
+        'PaddlePaymentController.php::planGetPaddleStatus' => [self::FAIL_CLOSED, 'assertPlanActivationEnabled',
+            'config/payments.php `paddle`.'],
+
+        'PaiementProPaymentController.php::planGetPaiementproStatus' => [self::FAIL_CLOSED, 'assertPlanActivationEnabled',
+            'config/payments.php `paiementpro`.'],
+
+        'PayFastController.php::success' => [self::FAIL_CLOSED, 'assertPlanActivationEnabled',
+            'config/payments.php `payfast`.'],
+
+        'PayHerePaymnetController.php::planGetPayHereStatus' => [self::FAIL_CLOSED, 'assertPlanActivationEnabled',
+            'config/payments.php `payhere` — RETIRED by owner decision, not merely disabled.'],
+
+        'PayUPaymentController.php::planGetPayUStatus' => [self::FAIL_CLOSED, 'assertPlanActivationEnabled',
+            'config/payments.php `payu`. The PayU STOREFRONT twin is the writer P01-D2 guarded on '
+            . '2026-12-01; this is the plan one and its control is the map.'],
+
+        'PaymentWallPaymentController.php::planPayWithPaymentWall' => [self::FAIL_CLOSED, 'assertPlanActivationEnabled',
+            'config/payments.php `paymentwall`.'],
+
+        'PaynowController.php::planGetPaynowStatus' => [self::SINGLE_USE_SESSION, null,
+            'route plan.get.Paynow.status. REFUTED as a family member, on two independent grounds, '
+            . 'and the first reading of this census had it wrong. (1) `paynowgetstatus()` polls '
+            . '`Session::get(\'pollUrl\')` and `Session::forget(\'pollUrl\')`s it on the NEXT '
+            . 'statement, so the poll target is single-use per session — the Paynow equivalent of '
+            . 'MyFatoorah\'s cleared key, and the opposite of Mollie\'s, whose clear existed and '
+            . 'was unreachable. (2) It writes `order_id = $request->order_id`, which is also the '
+            . 'value sent to the provider, so a pure replay collides on the unique key AND an '
+            . 'evasion that varies it changes what Paynow is asked about.'],
+
+        'PaypalPaymentController.php::planGetPaymentStatus' => [self::ONE_SHOT_CHARGE, null,
+            '`capturePaymentOrder()` captures the PayPal order on this request. A second capture of '
+            . 'one order is PayPal\'s own duplicate refusal, not a silent second activation.'],
+
+        'PaystackPaymentController.php::planPayWithPaystack' => [self::INITIATOR, null, 'The checkout opener.'],
+        'PaystackPaymentController.php::getPaymentStatus' => [self::REPLAY_GUARDED, 'paystackExistingPlanOrder',
+            'D-12/F87. THE CONTROL IS REACHED THROUGH A PRIVATE WRAPPER, which is why this table '
+            . 'names the symbol each rail calls: a census keyed on the four trait method names '
+            . 'reads this rail as unguarded, measured.'],
+
+        'PaytabsController.php::PaytabsPaymentPrepare' => [self::INITIATOR, null,
+            'The checkout opener; PlanPaymentFailClosedTest drives its zero-price arm.'],
+        'PaytabsController.php::planGetPaymentStatus' => [self::FAIL_CLOSED, 'assertPlanActivationEnabled',
+            'config/payments.php `paytabs`.'],
+
+        'PaytmPaymentController.php::planPayWithPaytm' => [self::INITIATOR, null, 'The checkout opener.'],
+        'PaytmPaymentController.php::getPaymentStatus' => [self::REPLAY_GUARDED, 'refusePlanActivationReplay',
+            'F241. PlanActivationReplayGuardTest::test_paytm_refuses_a_transaction_id_that_already_'
+            . 'activated_a_plan drives it.'],
+
+        'PaytrController.php::PlanpayWithPaytr' => [self::INITIATOR, null,
+            'The checkout opener. PlanPaymentVerificationInventoryTest records why it LOOKS '
+            . 'verified and is not: it assigns `$request[\'payment_status\']` from its own curl '
+            . 'result, in a different Request and a different HTTP lifecycle to the callback\'s.'],
+        'PaytrController.php::paytrsuccessCallback' => [self::FAIL_CLOSED, 'assertPlanActivationEnabled',
+            'config/payments.php `paytr`.'],
+
+        'PhonePePaymentController.php::planGetPhonePeStatus' => [self::FAIL_CLOSED, 'assertPlanActivationEnabled',
+            'config/payments.php `phonepe`.'],
+
+        'PlanRequestController.php::acceptRequest' => [self::AUTHORISED_ACTOR, null,
+            'The operator accepting a merchant\'s plan request from the panel.'],
+
+        'PowertranzPaymentController.php::planGetPowertranzStatus' => [self::ENGINE_REFUSED, null,
+            'route plan.get.Powertranz.status. REFUTED as a family member BY DRIVING IT, which is '
+            . 'why this bucket exists: it writes `order_id = $response_data[\'OrderIdentifier\']` '
+            . '— the PROVIDER\'s identifier, constant for one payment — so the second insert '
+            . 'violates the unique key on plan_orders.order_id and the handler\'s catch turns it '
+            . 'into a redirect. MEASURED by PlanReturnReplayFamilyTest: same identifier twice -> 1 '
+            . 'row; two different identifiers -> 2 rows. It is the ONE rail of the seven whose '
+            . 'provider call goes through Laravel\'s own Http client, so it is the one that could '
+            . 'be driven rather than read — and driving it is what corrected the census. It has no '
+            . 'GuardsPlanActivation control and records `txn_id = time()` then OVERWRITES it with '
+            . 'the empty string, so if the order_id ever became a minted value there would be '
+            . 'nothing left to key on; that is the hazard the engine-refused premise case pins.'],
+
+        'RazorpayPaymentController.php::planPayWithRazorpay' => [self::INITIATOR, null, 'The checkout opener.'],
+        'RazorpayPaymentController.php::getPaymentStatus' => [self::FAIL_CLOSED, 'assertPlanActivationEnabled',
+            'config/payments.php `razorpay`.'],
+
+        'SSLCommerzPaymentController.php::planPayWithSSLCommerz' => [self::INITIATOR, null,
+            'The checkout opener. The SSLCommerz RETURN is planGetSSLCommerzStatus, which is '
+            . 'fail-closed on the map and writes no plan order of its own.'],
+
+        'SenangPayController.php::paymentCallback' => [self::REPLAY_GUARDED, 'existingPlanOrderForProviderTxn',
+            'Fail-closed AND replay-keyed on `$request->transaction_id`; '
+            . 'PlanPaymentFailClosedTest::test_senangpay_replaying_the_same_transaction_leaves_one_'
+            . 'order drives it. The `slug` branch of this same method is the STOREFRONT path and '
+            . 'does not consult the map at all.'],
+
+        'SkrillPaymentController.php::planPayWithSkrill' => [self::INITIATOR, null, 'The checkout opener.'],
+        'SkrillPaymentController.php::getPaymentStatus' => [self::FAIL_CLOSED, 'assertPlanActivationEnabled',
+            'config/payments.php `skrill`.'],
+
+        'SofortController.php::success' => [self::ONE_SHOT_CHARGE, null,
+            'The second of the two amount-refusing handlers (PlanPaymentBypassTest), for the same '
+            . 'reason as eSewa: this server builds its success_url.'],
+
+        'SspayController.php::SspayPlanGetPayment' => [self::FAIL_CLOSED, 'assertPlanActivationEnabled',
+            'config/payments.php `sspay`; three write sites in one method.'],
+
+        'StoreController.php::activePlan' => [self::AUTHORISED_ACTOR, null,
+            'A plan assigned from the panel, not a provider arrival.'],
+
+        'StripePaymentController.php::addpayment' => [self::ONE_SHOT_CHARGE, null,
+            '`Stripe\Charge::create` runs here against a posted token. A Stripe card token is '
+            . 'single-use, and a replay would be a NEW charge rather than a second activation off '
+            . 'one payment.'],
+
+        'TapPaymnetController.php::planGetTapStatus' => [self::REPLAYABLE_UNGUARDED, null,
+            'route plan.get.tap.status — `GAP-326`, the member that was already on the register. '
+            . '`isset($request->tap_id)` then `getCharge()` then `!= "CAPTURED"` then activate, '
+            . 'with no claim on the charge id. order_id is MINTED (`uniqid()`), so nothing — not '
+            . 'even the unique key that refuses Powertranz — stands between one captured charge '
+            . 'and unlimited activations. Its storefront twin was `GAP-285` and is closed. The fix '
+            . 'waits on owner question `B1`, not on effort.'],
+
+        'ToyyibpayController.php::toyyibpayPlanGetPayment' => [self::FAIL_CLOSED, 'assertPlanActivationEnabled',
+            'config/payments.php `toyyibpay`; three write sites in one method.'],
+
+        'XenditPaymentController.php::planGetXenditStatus' => [self::REPLAYABLE_UNGUARDED, null,
+            'route plan.xendit.status. `Invoice::retrieve(Session()->get(\'invoice\')[\'id\'])` and '
+            . '`status == \'PAID\'`. SESSION-SCOPED rather than URL-replayable, and still a family '
+            . 'member: the key is put at XenditPaymentController::planPayWithXendit and there is NO '
+            . '`forget()` anywhere in the file, so one paid invoice stays spendable for the life of '
+            . 'the session. That is the identical finding PlanActivationReplayGuardTest recorded '
+            . 'against Mollie, whose clear existed and was unreachable. AND THE UNIQUE KEY CANNOT '
+            . 'HELP HERE EITHER, FOR A THIRD REASON WORTH NAMING: order_id is `$request->orderId`, '
+            . 'CALLER-SUPPLIED and NOT the value verified, so a replay simply varies it while the '
+            . 'session invoice still reads PAID. The handler also computes `$orderID = time()` and '
+            . 'never uses it, which is how that looks from the outside like a minted id.'],
+
+        'YookassaController.php::paywithyookassa' => [self::FAIL_CLOSED, 'assertPlanActivationEnabled',
+            'config/payments.php `yookassa` — RETIRED, and the INITIATOR is gated too so no '
+            . 'checkout can be opened at all.'],
+        'YookassaController.php::planGetYooKassaStatus' => [self::FAIL_CLOSED, 'assertPlanActivationEnabled',
+            'config/payments.php `yookassa` — RETIRED.'],
+    ];
+
+    /** The four controls a rail may declare, for the "declares none" direction. */
+    private const CONTROLS = [
+        'assertPlanActivationEnabled',
+        'refusePlanActivationReplay',
+        'existingPlanOrderForProviderTxn',
+        'existingPlanOrderForProviderReference',
+        'paystackExistingPlanOrder',
+    ];
+
+    /** @return array<string,array{file:string,method:string}> site key => site */
+    private function measured(): array
+    {
+        $methods = [];
+
+        foreach (OrderWriteCensus::planOrderSites() as $site) {
+            $methods[$site['file'] . '::' . $site['method']] = $site;
+        }
+
+        return $methods;
+    }
+
+    #[Test]
+    public function test_every_plan_order_write_method_is_classified(): void
+    {
+        $undeclared = array_values(array_diff(array_keys($this->measured()), array_keys(self::RAILS)));
+
+        $this->assertSame(
+            [],
+            $undeclared,
+            'A method writes a plan order and this census does not classify it. A new plan rail '
+            . 'must be read and declared — including whether a replayed provider return can '
+            . 'activate a second subscription — not added silently. P01-D2 depends on this '
+            . 'population being enumerated.'
+        );
+    }
+
+    #[Test]
+    public function test_no_classified_rail_has_disappeared(): void
+    {
+        $gone = array_values(array_diff(array_keys(self::RAILS), array_keys($this->measured())));
+
+        $this->assertSame(
+            [],
+            $gone,
+            'A rail declared here no longer writes a plan order under that name. If it was renamed '
+            . 'or removed, re-read it and move its entry; do not delete the entry alone, because '
+            . 'the reason it carried is the only record of why that rail was safe or unsafe.'
+        );
+    }
+
+    /**
+     * THE FINDING, PINNED BY NAME. `GAP-440` (widening `GAP-326`).
+     *
+     * This is deliberately an exact set rather than a count. When a rail is guarded, this case
+     * fails and names it, and the fix is to move its entry and amend `GAP-440` — not to edit the
+     * expected list until it is green.
+     */
+    #[Test]
+    public function test_the_unguarded_replayable_family_is_exactly_the_five_rails_gap_440_names(): void
+    {
+        $this->assertSame(
+            [
+                'CinetPayController.php::return_url',
+                'FlutterwaveController.php::getPaymentStatus',
+                'KhaltiPaymnetController.php::planGetKhaltiStatus',
+                'TapPaymnetController.php::planGetTapStatus',
+                'XenditPaymentController.php::planGetXenditStatus',
+            ],
+            $this->railsIn(self::REPLAYABLE_UNGUARDED),
+            'The unguarded plan-return family has changed. `GAP-326` named ONE member (Tap); this '
+            . 'census read SEVEN on its first pass and `GAP-440` records FIVE, because driving '
+            . 'Powertranz refuted it, Paynow\'s poll URL is single-use, and MyFatoorah clears its '
+            . 'session key. If a rail has been guarded, move its entry with the symbol it calls '
+            . 'and amend GAP-440. If a rail has JOINED, that is a new live money defect and must '
+            . 'be raised, not absorbed — and note that a rail can join WITHOUT ANY CODE BEING '
+            . 'REMOVED, simply by changing what it writes to plan_orders.order_id.'
+        );
+    }
+
+    /**
+     * WHY EACH FAMILY MEMBER IS REPLAYABLE, STATED AS A PROPERTY RATHER THAN AS A BUCKET NAME.
+     *
+     * The unique key on `plan_orders.order_id` refuses a second row for a payment-constant value.
+     * Every rail in the family writes a value the engine cannot object to — `uniqid()`, `time()`,
+     * or a caller-supplied field that is not the one verified — which is the mechanical reason the
+     * family is a family. Asserted so the bucket is not a label: if a rail started writing a
+     * payment-constant id, it would leave the family and this case says which.
+     *
+     * `$request->orderId` (Xendit) counts as MINTED-OR-FREE for this purpose, with the reason in
+     * its entry: it is caller-supplied and is NOT the value the verification reads, so the caller
+     * chooses it freely while the provider still reports PAID.
+     */
+    #[Test]
+    public function test_every_replayable_rail_writes_an_order_id_the_unique_key_cannot_refuse(): void
+    {
+        $free = [
+            'CinetPayController.php::return_url' => '$order->order_id = $orderID',
+            'FlutterwaveController.php::getPaymentStatus' => '$orderID = time()',
+            'KhaltiPaymnetController.php::planGetKhaltiStatus' => '$order->order_id = $orderID',
+            'TapPaymnetController.php::planGetTapStatus' => '$order->order_id = $orderID',
+            'XenditPaymentController.php::planGetXenditStatus' => '$order->order_id       = $request->orderId',
+        ];
+
+        $this->assertSame(
+            $this->railsIn(self::REPLAYABLE_UNGUARDED),
+            array_keys($free),
+            'premise: this case must cover exactly the declared family, or a new member could be '
+            . 'added to the bucket without its order_id provenance ever being read.'
+        );
+
+        foreach ($free as $key => $spelling) {
+            [$file, $method] = explode('::', $key, 2);
+
+            $this->assertTrue(
+                OrderWriteCensus::methodCalls($file, $method, $spelling),
+                $key . ' no longer writes its order_id as `' . $spelling . '`. Re-read it: if the '
+                . 'value is now constant for one payment, the unique key on plan_orders.order_id '
+                . 'refuses the replay and the rail belongs in ENGINE_REFUSED, not here.'
+            );
+        }
+    }
+
+    /**
+     * AND THE OTHER HALF OF THE SAME PROPERTY — THE ONE THAT IS A STANDING HAZARD.
+     *
+     * Powertranz is outside the family only because it stores the provider's own identifier. Five
+     * siblings mint their own, so "make Powertranz consistent with the others" is a change a
+     * reasonable person would make, and it would turn a refuted rail into a live money defect with
+     * nothing to announce it. This case is that announcement.
+     */
+    #[Test]
+    public function test_every_engine_refused_rail_still_writes_a_payment_constant_order_id(): void
+    {
+        $constant = [
+            'PowertranzPaymentController.php::planGetPowertranzStatus'
+                => "\$order->order_id = \$response_data['OrderIdentifier']",
+        ];
+
+        $this->assertSame(
+            $this->railsIn(self::ENGINE_REFUSED),
+            array_keys($constant),
+            'premise: this case must cover exactly the ENGINE_REFUSED bucket.'
+        );
+
+        foreach ($constant as $key => $spelling) {
+            [$file, $method] = explode('::', $key, 2);
+
+            $this->assertTrue(
+                OrderWriteCensus::methodCalls($file, $method, $spelling),
+                $key . ' no longer writes the PROVIDER\'s identifier into the unique order_id '
+                . 'column, which is the only thing keeping it out of GAP-440\'s family. If this '
+                . 'was a deliberate change, the rail now needs one of GuardsPlanActivation\'s '
+                . 'replay controls before it ships — and note it records `txn_id = \'\'`, so a '
+                . 'txn-keyed guard would have nothing to find until the reference is recorded too.'
+            );
+        }
+    }
+
+    /**
+     * THE ENGINE CONTROL'S OWN PREMISE. Without the unique key, ENGINE_REFUSED means nothing.
+     *
+     * Read from the migration rather than from the live schema deliberately: this runs on SQLite
+     * (`phpunit.xml`), and CLAUDE.md's rule is that the migrations are not the schema. The
+     * behaviour is driven on SQLite by `PlanReturnReplayFamilyTest` and confirmed on a real
+     * MariaDB by `tests/Support/Security/bin/verify-plan-return-replay-key-on-mysql.php`, so the
+     * three readings are independent and this one is only the declaration.
+     */
+    #[Test]
+    public function test_the_unique_key_the_engine_refused_bucket_rests_on_is_declared(): void
+    {
+        $migration = file_get_contents(
+            base_path('database/migrations/2023_12_11_102124_create_plan_orders_table.php')
+        );
+
+        $this->assertStringContainsString(
+            "\$table->string('order_id', 100)->unique()",
+            (string) $migration,
+            'plan_orders.order_id is no longer declared unique, so the ENGINE_REFUSED bucket has '
+            . 'no control behind it and every rail in it must be re-read as part of GAP-440\'s '
+            . 'family.'
+        );
+    }
+
+    #[Test]
+    public function test_every_guarded_rail_really_calls_the_control_it_declares(): void
+    {
+        $missing = [];
+
+        foreach (self::RAILS as $key => [$bucket, $control, $why]) {
+            if ($control === null) {
+                continue;
+            }
+
+            [$file, $method] = explode('::', $key, 2);
+
+            if (! OrderWriteCensus::methodCalls($file, $method, '$this->' . $control)) {
+                $missing[] = $key . ' declares ' . $control;
+            }
+        }
+
+        $this->assertSame(
+            [],
+            $missing,
+            'A rail is declared as calling a control that its method does not call. Measured '
+            . 'per-method with comments stripped, because a file-wide search credits an inert '
+            . '`use` statement — which is exactly how the previous order census counted '
+            . 'PayUPaymentController among the guarded.'
+        );
+    }
+
+    /**
+     * AND THE OTHER DIRECTION, WHICH IS THE ONE THAT MAKES THE FINDING EVIDENCE.
+     *
+     * A rail in the unguarded bucket must call NONE of the controls. Without this the bucket is a
+     * label somebody typed, and a rail that acquired a guard would sit in it unnoticed — the same
+     * stale-prose failure this project has recorded eight times.
+     */
+    #[Test]
+    public function test_every_unguarded_rail_calls_none_of_the_controls(): void
+    {
+        $found = [];
+
+        foreach ($this->railsIn(self::REPLAYABLE_UNGUARDED) as $key) {
+            [$file, $method] = explode('::', $key, 2);
+
+            foreach (self::CONTROLS as $control) {
+                if (OrderWriteCensus::methodCalls($file, $method, '$this->' . $control)) {
+                    $found[] = $key . ' calls ' . $control;
+                }
+            }
+        }
+
+        $this->assertSame(
+            [],
+            $found,
+            'A rail declared REPLAYABLE-UNGUARDED calls one of GuardsPlanActivation\'s controls. '
+            . 'Either it has been guarded — move it and amend GAP-440 — or the declaration was '
+            . 'wrong.'
+        );
+
+        /*
+         * AND THE SAME QUESTION AT FILE LEVEL, BECAUSE A PER-METHOD READ HAS A KNOWN BLIND SPOT AND
+         * THIS REPOSITORY HAS ALREADY WALKED INTO IT ONCE.
+         *
+         * `PaystackPaymentController::getPaymentStatus` reaches its control through a private
+         * wrapper (`paystackExistingPlanOrder()`), so the per-method loop above reads it as
+         * unguarded — measured, and it is why the declaration table names the symbol each rail
+         * calls. The same wrapper placed in one of these five files would leave the loop above
+         * green while the rail had in fact been guarded, and the family assertion would go on
+         * claiming a closed defect is open. That is the recognition axis of the safe-set rule:
+         * inverting WHAT COUNTS AS SAFE is not enough if the thing is still RECOGNISED one way.
+         *
+         * Measured on this tree: all five files contain none of the four control names anywhere, so
+         * a whole-file read is available and is strictly stronger. Comments stripped — these files
+         * carry prose about `GuardsPlanActivation` in their own docblocks.
+         */
+        foreach ($this->railsIn(self::REPLAYABLE_UNGUARDED) as $key) {
+            [$file] = explode('::', $key, 2);
+            $source = $this->sourceWithoutComments('app/Http/Controllers/' . $file);
+
+            foreach (self::CONTROLS as $control) {
+                $this->assertStringNotContainsString(
+                    $control,
+                    $source,
+                    $key . ': ' . $file . ' now mentions ' . $control . ' somewhere, which a '
+                    . 'per-method read may not see — a private wrapper over it is how Paystack '
+                    . 'reaches its own control. Re-read the rail: if it is guarded now, move its '
+                    . 'entry and name the symbol it calls, and amend GAP-440.'
+                );
+            }
+        }
+    }
+
+    /**
+     * AND THE SESSION-SCOPED FAMILY MEMBER'S PREMISE — THE OTHER HALF OF THE SAME ASYMMETRY.
+     * =============================================================================================
+     *
+     * **ADDED BECAUSE A MUTATION SURVIVED.** The census asserted that MyFatoorah DOES clear its
+     * session key (the reason it is out of the family) and asserted nothing about Xendit NOT
+     * clearing its invoice key (part of the reason it is in). So giving `planGetXenditStatus` a
+     * `Session()->forget('invoice')` left this file green while the rail's declared reason had
+     * become false. One direction asserted and the other described is exactly the shape this
+     * project records as prose outliving the code.
+     *
+     * READ OVER THE WHOLE FILE, not the one method, because that is what the entry claims — "there
+     * is NO `forget()` anywhere in the file" — and because the key is PUT in a different method
+     * (`planPayWithXendit`), so a clear placed beside the put would be just as decisive and a
+     * per-method read would miss it. Comments stripped with the project's own helper: a census that
+     * reads comments can be satisfied, or broken, by prose about the thing it measures, and this
+     * entry's own reason names `forget()` in prose a few lines away.
+     */
+    #[Test]
+    public function test_the_session_scoped_family_member_still_never_clears_its_invoice_key(): void
+    {
+        $source = $this->sourceWithoutComments('app/Http/Controllers/XenditPaymentController.php');
+
+        $this->assertStringContainsString(
+            "Session()->put('invoice'",
+            $source,
+            'premise: the Xendit invoice is no longer kept in the session at all, so the reason '
+            . 'this rail is declared session-scoped no longer describes it. Re-read the rail.'
+        );
+
+        $this->assertStringNotContainsString(
+            "forget('invoice')",
+            $source,
+            'XenditPaymentController now clears its invoice session key. That is GOOD NEWS and it '
+            . 'changes this rail\'s classification: a cleared key makes it single-use by '
+            . 'construction, like MyFatoorah and Paynow, so move it to SINGLE_USE_SESSION and '
+            . 'amend GAP-440 — the family would then be FOUR. Check the clear is REACHABLE before '
+            . 'crediting it: Mollie had one and every branch above it returned, which '
+            . 'PlanActivationReplayGuardTest records.'
+        );
+    }
+
+    /**
+     * THE REFUTATION'S OWN PREMISE.
+     *
+     * MyFatoorah is kept OUT of the family because it clears its session key before use. If that
+     * `forget()` goes, the rail joins the family and this case is the only thing that would say so.
+     */
+    #[Test]
+    public function test_the_single_use_session_rail_still_clears_its_key_before_using_it(): void
+    {
+        $this->assertTrue(
+            OrderWriteCensus::methodCalls(
+                'MyFatoorahController.php',
+                'paymentCallback',
+                "session()->forget('MyFatoorahSession')"
+            ),
+            'MyFatoorahController::paymentCallback no longer forgets its session key, so the reason '
+            . 'it is not in the REPLAYABLE-UNGUARDED family no longer holds. Re-read it: its plan '
+            . 'branch is gated on $MyFatoorahSession[\'plan_id\'] and nothing else keys the replay.'
+        );
+
+        $this->assertTrue(
+            OrderWriteCensus::methodCalls(
+                'MyFatoorahController.php',
+                'paymentCallback',
+                "\$MyFatoorahSession['plan_id']"
+            ),
+            'the plan branch no longer depends on the session value whose single use is this '
+            . 'rail\'s only replay control.'
+        );
+    }
+
+    /**
+     * EVERY RAIL IN THE FAMILY IS ROUTED, ASSERTED AGAINST THE BOOTED TABLE.
+     *
+     * `P01-D2`'s PayU half is the precedent for why this is a separate assertion: that writer was
+     * guarded while UNREACHABLE, and the two facts were pinned apart so a route appearing would say
+     * so. Here the direction is the opposite — every one of these IS reachable, and a reader who
+     * assumed otherwise would under-rate the family.
+     */
+    #[Test]
+    public function test_every_rail_in_the_family_is_reachable_on_the_route_table(): void
+    {
+        $actions = [];
+
+        foreach (Route::getRoutes() as $route) {
+            $actions[$route->getActionName()] = true;
+        }
+
+        foreach ($this->railsIn(self::REPLAYABLE_UNGUARDED) as $key) {
+            [$file, $method] = explode('::', $key, 2);
+            $class = 'App\\Http\\Controllers\\' . substr($file, 0, -4);
+
+            $this->assertArrayHasKey(
+                $class . '@' . $method,
+                $actions,
+                $key . ' is declared as a live unguarded plan-return rail but no route resolves to '
+                . 'it. If it has become unreachable that is good news and the entry must say so — '
+                . 'as PayUPaymentController::getProductStatus does on the storefront side — but it '
+                . 'must not be claimed as live.'
+            );
+        }
+
+        // The control: a method NOT on the table reads as absent, so the assertions above are not
+        // passing because every lookup succeeds.
+        $this->assertArrayNotHasKey(
+            'App\\Http\\Controllers\\PayUPaymentController@getProductStatus',
+            $actions,
+            'premise: the PayU storefront return is the repository\'s known unrouted payment '
+            . 'handler (F94). If it is now routed, this control is void — and PayuReturnTakesIts'
+            . 'ReplayClaimTest will have said so first.'
+        );
+    }
+
+    /**
+     * AND EVERY RAIL IN THE FAMILY REALLY MOVES AN ENTITLEMENT.
+     *
+     * A census of writers is not the finding; the finding is that a replay activates a plan. If a
+     * rail stopped calling `assignPlan()` it would write an orphan plan_orders row, which is a
+     * different and smaller thing.
+     */
+    #[Test]
+    public function test_every_rail_in_the_family_activates_a_plan(): void
+    {
+        foreach ($this->railsIn(self::REPLAYABLE_UNGUARDED) as $key) {
+            [$file, $method] = explode('::', $key, 2);
+
+            $this->assertTrue(
+                OrderWriteCensus::methodCalls($file, $method, 'assignPlan'),
+                $key . ' no longer calls assignPlan(), so its replay would write a plan order '
+                . 'without moving an entitlement. Re-read the rail before leaving it in this '
+                . 'bucket.'
+            );
+        }
+    }
+
+    /**
+     * THE SENTENCE THIS CENSUS EXISTS BECAUSE OF, MEASURED.
+     *
+     * `GatewayReplayGuardCensusTest` pushes the plan population out with "the plan control is the
+     * fail-closed plan_activation map". That is true of the FAIL_CLOSED bucket and of nothing else,
+     * and the numbers are asserted here so the scope of that sentence cannot be over-read again.
+     */
+    #[Test]
+    public function test_the_fail_closed_map_is_the_control_for_a_minority_of_the_plan_population(): void
+    {
+        $total = count(self::RAILS);
+        $failClosed = count($this->railsIn(self::FAIL_CLOSED));
+
+        $this->assertSame(64, $total, 'the plan-order write population');
+
+        $this->assertSame(23, $failClosed, 'the rails whose control really is the activation map');
+
+        /*
+         * AND THE FIGURE IS 23 RATHER THAN 25 FOR A REASON THAT MUST NOT BE LOST IN A COUNT.
+         *
+         * TWENTY-FIVE methods call `assertPlanActivationEnabled()`. Two of them — Ozow and
+         * SenangPay — ALSO key on a provider transaction id, so they are declared under
+         * REPLAY_GUARDED, which is the stronger statement: the map's protection evaporates the day
+         * the owner sets that provider's env key to true, and the replay key does not. Asserting
+         * only the bucket count would hide which two those are, and "the map is their control"
+         * would then be the surviving record of rails whose real control is better than that.
+         */
+        $alsoFailClosed = ['OzowController.php::planGetOzowStatus', 'SenangPayController.php::paymentCallback'];
+
+        foreach ($alsoFailClosed as $key) {
+            [$file, $method] = explode('::', $key, 2);
+
+            $this->assertTrue(
+                OrderWriteCensus::methodCalls($file, $method, '$this->assertPlanActivationEnabled'),
+                $key . ' is declared REPLAY_GUARDED on the understanding that it is fail-closed '
+                . 'TOO. It no longer calls the map gate, so it now rests on its replay key alone '
+                . 'and this census\'s fail-closed figure means something different.'
+            );
+        }
+
+        $this->assertSame(
+            25,
+            $failClosed + count($alsoFailClosed),
+            'the rails that consult the activation map at all'
+        );
+
+        $this->assertLessThan(
+            $total / 2,
+            $failClosed,
+            'If the map ever did become the control for most of this population, re-read '
+            . 'GatewayReplayGuardCensusTest\'s plan sentence and this file\'s premise with it.'
+        );
+    }
+
+    /** @return string[] sorted site keys in one bucket */
+    private function railsIn(string $bucket): array
+    {
+        $keys = [];
+
+        foreach (self::RAILS as $key => [$declared, $control, $why]) {
+            if ($declared === $bucket) {
+                $keys[] = $key;
+            }
+        }
+
+        sort($keys);
+
+        return $keys;
+    }
+}

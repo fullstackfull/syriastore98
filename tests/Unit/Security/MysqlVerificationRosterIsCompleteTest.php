@@ -157,8 +157,14 @@ class MysqlVerificationRosterIsCompleteTest extends TestCase
     /**
      * The three ways a harness is accounted for, parsed from the runner's CODE.
      *
-     * Returns [invoked, exempt]. `invoked` covers an explicit `run_one <stem>` and membership of a
-     * `for label in ... do` list; `exempt` is the named array whose entries each carry a reason.
+     * Returns [invoked, exempt, invokedRaw]. `invoked` covers an explicit `run_one <stem>` and
+     * membership of a `for label in ... do` list; `exempt` is the named array whose entries each
+     * carry a reason.
+     *
+     * `invokedRaw` KEEPS THE DUPLICATES, and it is the third element rather than a second parser
+     * on purpose: this file's own docblock records a wrong answer produced by a parser that read
+     * the runner slightly differently from the runner, and two scanners over one file is how that
+     * happens again. Existing callers destructure two elements and are unaffected.
      */
     private function accountedFor(?string $content = null): array
     {
@@ -222,7 +228,64 @@ class MysqlVerificationRosterIsCompleteTest extends TestCase
             }
         }
 
-        return [array_values(array_unique($invoked)), array_values(array_unique($exempt))];
+        return [
+            array_values(array_unique($invoked)),
+            array_values(array_unique($exempt)),
+            $invoked,
+        ];
+    }
+
+    /**
+     * NO HARNESS IS INVOKED TWICE — AND THIS CASE EXISTS BECAUSE A MERGE DID IT.
+     * =============================================================================================
+     *
+     * MEASURED 2026-12-01. Two lanes independently added the IDENTICAL `run_one` for
+     * `verify-gateway-reference-length-on-mysql` — same stem, same throwaway database name — at two
+     * different places in the runner. Git merged both cleanly: there is no textual conflict between
+     * two insertions in different hunks, so the integrator's own prediction of a conflict was wrong
+     * in the direction that hides the problem. The harness was then invoked TWICE per roster run.
+     *
+     * NOTHING COULD SEE IT. The ratchet above asks SET MEMBERSHIP — "is every harness invoked or
+     * exempt" — and a second copy SATISFIES that rather than violating it. The runner's own
+     * completeness guard has the same shape. So the roster would have kept double-running a MySQL
+     * harness indefinitely, inflating its PASSED count and its runtime, and for a harness whose
+     * throwaway database name is shared the second run silently drops and rebuilds the first run's
+     * database — which is harmless here only because each script creates its own from scratch.
+     *
+     * This is the generalisation the project already states for censuses: a count that can only go
+     * up is not a measurement of a set. Keyed on the stem, not on the line, so moving an invocation
+     * is free and duplicating one is not.
+     */
+    #[Test]
+    public function test_no_harness_is_invoked_more_than_once(): void
+    {
+        [, , $raw] = $this->accountedFor();
+
+        $counts = array_count_values($raw);
+        $duplicated = [];
+
+        foreach ($counts as $stem => $times) {
+            if ($times > 1) {
+                $duplicated[] = $stem . ' x' . $times;
+            }
+        }
+
+        sort($duplicated);
+
+        $this->assertSame(
+            [],
+            $duplicated,
+            "A MySQL harness is invoked more than once by run-mysql-verifications.sh:\n"
+            . '  ' . implode("\n  ", $duplicated) . "\n"
+            . "This is almost always a clean merge of two lanes' identical insertions rather than "
+            . "a deliberate second run — it happened on 2026-12-01 and no other check could see "
+            . "it, because the completeness ratchets ask set membership and a duplicate satisfies "
+            . "them. Keep ONE invocation, next to the sibling it belongs with, and fold both "
+            . "lanes' provenance notes into it rather than deleting either. If a harness genuinely "
+            . "must run twice — different modes, different databases — give the second call its "
+            . "own stem or say so here, because two identical calls cannot be told apart from the "
+            . "accident."
+        );
     }
 
     /**

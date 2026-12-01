@@ -131,15 +131,27 @@ final class CitedTestMethodsExistTest extends TestCase
      * @var list<array{file: string, class: string, method: string, why: string}>
      */
     private const DECLARED_STALE = [
-        [
-            'file' => 'docs/development/MASTER-PLAN-REQUIREMENT-TRACEABILITY.md',
-            'class' => 'GatewayReplayGuardCensusTest',
-            'method' => 'test_the_durable_reference_exists_and_is_wired_into_no_order_writer_yet',
-            'why' => 'SENSE INVERTED, twice in the P01-D2 row — the citation that prompted this '
-                . 'file. The live case is named `..._is_wired_into_the_gateway_return_claim` and it '
-                . 'passes, so the row\'s own Next action ("wired into no order writer yet") '
-                . 'contradicts the test it cites. P01-D2\'s owner.',
-        ],
+        /*
+         * DELETED AT INTEGRATION, 2026-12-01 -- the entry this file was WRITTEN FOR, discharged by
+         * the money lane's correction to `P01-D2` and by this gate's own prescribed remedy.
+         *
+         * It named the class `GatewayReplayGuardCensusTest` and, separately, a method called
+         * `test_the_durable_reference_exists_and_is_wired_into_no_order_writer_yet` -- which never
+         * existed, and which asserted the OPPOSITE of what the code now does. The two are written
+         * apart here ON PURPOSE: joined by `::` this sentence would itself be a citation, and the
+         * sibling gate would report it. I wrote it joined on the first attempt and that gate caught
+         * me, which is the cheapest possible demonstration that it works. The row
+         * no longer carries it in citation shape: it names the class and the method SEPARATELY and
+         * says the method does not exist, which is exactly the second remedy this gate's own
+         * failure message offers ("keep the sentence and take it out of the citation shape"). So the
+         * detector correctly no longer sees a citation there, the entry became a declaration of
+         * something that is no longer true, and the both-directions assertion above required it to
+         * be DELETED rather than left as a parking space. That is this comment.
+         *
+         * The lesson is worth more than the row: the first citation this gate ever caught was
+         * discharged by REWORDING rather than by renaming, because the sentence was about a method's
+         * ABSENCE and a citation cannot say that. Eight sites in this corpus already read that way.
+         */
         [
             'file' => 'docs/development/MASTER-PLAN-GAP-REGISTER.md',
             'class' => 'CustomerJourneyTest',
