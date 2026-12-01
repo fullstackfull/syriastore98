@@ -3745,7 +3745,7 @@ it cannot drift silently the way a prose figure does.
 - **Actual behaviour:** The gates exist and were run: check-distinct-surface-captures.py, detect-refusal-toast-captures.py and a new Phase 03 tool check-cross-store-captures.py, which PROJECT-STATE records as finding 28 collisions on the first Phase 03 evidence run (and records that the Phase 2.5 tool had hardcoded its own path and silently ignored arguments). M7's premise model is stricter still: a row counts only if the page is not the error page, the content area holds real text, dir agrees with the locale, the surface's own content marker is present and nothing was fetched off-origin — and the light/dark pair is compared AS A PAIR.
 - **Implementation:** docs/development/phase-3/tools/
 - **Evidence:** docs/development/phase-3/tools/check-cross-store-captures.py; PHASE-03-M2-PREMIUM-STOREFRONTS.md:314; PHASE-03-M7-INTEGRATION.md §3; PROJECT-STATE.md §Phase 03 tooling
-- **Gap:** The gates ran over the evidence that exists; they cannot speak for the surface that was never captured (P03-E-03).
+- **Gap:** The gates ran over the evidence that exists; they could not speak for the surface that was **never captured at the time this row was written** — `P03-E-03`, **which is now VERIFIED COMPLETE: the capture exists, 20 PNG cells, counted (corrected 2026-12-01, found by `CrossReferencedRowsStayOutstandingTest`)**.
 - **Responsible:** phase 03
 - **Next action:** None.
 
@@ -5074,7 +5074,7 @@ it cannot drift silently the way a prose figure does.
 - **Evidence:** tests/Feature/Commerce/CartTaxJurisdictionTest.php (8 cases, two of them premises)
 - **Gap:** Money arithmetic verified on SQLite decimals only (final report §7).
 - **Responsible:** Phase 04 engineering
-- **Next action:** Carry to P04-EV-01.
+- **Next action:** **CORRECTED 2026-12-01 — THIS ROUTED WORK INTO A ROW THAT IS ITSELF CLOSED.** It read *'Carry to `P04-EV-01`'*, and `P04-EV-01` is VERIFIED COMPLETE: its own Gap records *'CLOSED 2026-11-29, BY EXECUTION — and this row's own Gap line had gone stale.'* So this next action was discharged by pointing at somewhere also finished, which is `DischargedNextActionsStayDischargedTest`'s failure mode from the other side: that test asks whether a row's next action has been run, and cannot see one that was satisfied by a redirection. Found by `CrossReferencedRowsStayOutstandingTest`. **What is actually owed here, if anything, is whatever `P04-EV-01`'s own closure did NOT cover** — re-measure this row against the MySQL verification that landed on 2026-11-29 rather than forwarding it again.
 
 ### `P04-P8-02` — P4-8 Shipping, tax and totals — fixture and reconciliation
 
