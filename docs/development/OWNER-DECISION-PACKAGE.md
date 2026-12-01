@@ -2234,3 +2234,53 @@ produce different totals on the same basket.
 
 **What is needed:** which rule, and whether a merchant chooses per bundle. Nothing is built; a guess becomes
 the rule the moment a merchant prices a bundle with it.
+
+### J67 — `P01-D2` / `GAP-403`: a part-payment settled online leaves a "needs follow-up" note the merchant cannot clear
+
+**ONE QUESTION, MEASURED, AND DELIBERATELY NOT DECIDED BY ENGINEERING.** Raised 2026-12-01 by the
+**third** independent financial review of the gateway replay claim. *(The id `J67` was allocated by
+the integration coordinator; `J63`–`J66` belong to other lanes in flight, so there is no missing
+text here.)*
+
+---
+
+**WHAT A SHOPPER DOES.** They owe a balance on an order they already placed — a part payment — and
+they pay it online. The gateway sends them back to the site, the balance is marked settled, and
+they are done. **No new order is created, because there is no new order: they are finishing an old
+one.**
+
+**WHAT THE MERCHANT NOW SEES, since the replay protection shipped.** The platform records every
+payment that comes back from a gateway, so the same payment cannot be counted twice. It then ties
+that record to the order it paid for. A part payment has no new order to tie it to, so the record
+stays untied — and an untied payment is what the platform shows the merchant as **"needs follow-up"**
+on their finance screen.
+
+So every online part payment now adds a note to that list. **The merchant has no way to tick it
+off**, because by your earlier decision **D-29.4** the platform may not mark a payment settled on
+its own — that was deliberate, to stop the system declaring money received without proof.
+
+Measured on a real part payment: the balance **was** settled, no order was written, and the
+follow-up list went from **0 to 1**. Before the replay protection it stayed at 0, because nothing
+was being recorded at all.
+
+---
+
+**WHY ENGINEERING HAS NOT CHOSEN.** The three ways out are all decisions rather than fixes:
+
+| | what it would mean |
+|---|---|
+| **Leave it** | Every online part payment needs a merchant to look at it. That may be RIGHT — the money arrived from an unverified return, against a balance, with no order — but it is a new routine task for the merchant, on every part payment. |
+| **Tie it to the original order** | Tidy, and it would say the payment produced that order, which it did not. The record would be wrong in a ledger. |
+| **Let the platform tick it off** | Needs the platform to mark a payment settled by itself — the one thing **D-29.4** forbids, and the absence of that ability is asserted in the test suite by name. |
+
+**What is being asked:** should an online part payment appear on the merchant's follow-up list?
+
+If yes, nothing changes and the answer is recorded. If no, the third option is what it takes, and
+that is an exception to D-29.4 that only you can grant.
+
+---
+
+**The behaviour is PINNED while this is open** —
+`PartialPaymentCaptureQueueTest::test_pin_a_settled_partial_payment_leaves_an_unclearable_queue_row`
+— so it cannot change without this entry being answered. Answering it either way is a visible,
+tested change. Full measurement: `GAP-403`.
