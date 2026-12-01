@@ -105,6 +105,39 @@ class ChoiceGuidanceCoverageTest extends TestCase
         'role edit — permissions' => [
             'resources/views/roles/edit.blade.php', 'permissions', "Form::checkbox('permissions[]'",
         ],
+        /*
+         * THE PRODUCT EDITOR'S TWO GROUPS, ON BOTH SCREENS, ADDED 2026-12-01 -- AND THIS TABLE
+         * BEING GREEN WITHOUT THEM IS WHY A LIVE DEFECT SHIPPED.
+         *
+         * `product/edit.blade.php` carried `:hint= + HINT1 +` and `:hint= + HINT2 +` -- placeholder
+         * text left behind by a paused checkpoint. Blade compiles an unquoted attribute to
+         * `'hint' => true`, so `@if ($hint)` passed, `{{ $hint }}` printed `1`, and
+         * `aria-describedby` resolved to `<p class="ss-field__hint" id="stock_status-group-help">1</p>`.
+         * No syntax error, HTTP 200, nothing red.
+         *
+         * THIS FILE WAS GREEN AND HONEST: neither product view was in any of its three tables, so
+         * it had no opinion. That is the shape this project keeps paying for -- a census that
+         * passes because the broken file is not in its list -- and it is the half that outlasts
+         * the repair, because the next unfinished edit on these screens is now visible.
+         *
+         * `test_every_choice_set_is_a_named_group_that_encloses_its_controls` asserts
+         * `:hint="__(` on each of these four blocks, which is the assertion the placeholder would
+         * have failed: `+ HINT1 +` is not a `__()` call. The rendered half is
+         * `ChoiceGroupGuidanceTest`, which drives both screens and now reads the instruction
+         * element's OWN text.
+         */
+        'product create — stock status' => [
+            'resources/views/product/create.blade.php', 'stock_status', 'id="in_stock"',
+        ],
+        'product create — allow backorders' => [
+            'resources/views/product/create.blade.php', 'stock_order_status', 'id="not_allow"',
+        ],
+        'product edit — stock status' => [
+            'resources/views/product/edit.blade.php', 'stock_status', 'id="in_stock"',
+        ],
+        'product edit — allow backorders' => [
+            'resources/views/product/edit.blade.php', 'stock_order_status', 'id="not_allow"',
+        ],
     ];
 
     /**
@@ -123,6 +156,12 @@ class ChoiceGuidanceCoverageTest extends TestCase
         'Pick every shipping method a customer in this zone may choose at checkout. You can pick more than one.',
         'Choose Manual to type your own coupon code, or Auto Generate to have one created for you.',
         'Tick only what this role needs. Anyone you give this role can do everything ticked here.',
+        /* The product editor's three, used by both screens' two groups (the backorder hint is two
+           sentences joined in the view, so it is two entries here -- the literals are what `__()`
+           is actually passed, and the translation check below compares exactly those). */
+        'This is what customers see on the product page. It does not change the quantity you hold.',
+        'Decide what happens when this product runs out of stock.',
+        'Allowing backorders means customers can still order and pay for it.',
     ];
 
     /** Every view this row touches, for the file-wide both-ways checks. */
@@ -139,6 +178,53 @@ class ChoiceGuidanceCoverageTest extends TestCase
         }
 
         return array_keys($views);
+    }
+
+    /**
+     * The `<x-ss.choice-group>` block NAMED `$name`, not the first one in the file.
+     *
+     * THIS USED TO BE `strpos($source, '<x-ss.choice-group')` -- THE FIRST GROUP -- AND IT WAS
+     * CORRECT ONLY BY ACCIDENT OF WHICH VIEWS WERE ENUMERATED. Measured: every view in `GROUPED`
+     * before 2026-12-01 (`coupon/create`, `coupon/edit`, `roles/create`, `roles/edit`) has
+     * EXACTLY ONE choice group, so "the first" and "the named one" were the same block and
+     * nothing distinguished them.
+     *
+     * `product/create.blade.php` and `product/edit.blade.php` have TWO each -- `stock_status` and
+     * `stock_order_status` -- so adding them under the old locator would have examined
+     * `stock_status`'s block twice and `stock_order_status`'s never, and the `name="..."`
+     * assertion would have failed on the second entry for a reason that has nothing to do with
+     * the view. That is why the product views could not simply be appended to the table, and it
+     * is the reason worth recording: a census whose locator is right for every file it happens to
+     * list is a census that cannot be extended without re-deriving it.
+     *
+     * THE PREMISE IS INSIDE THE LOCATOR, so a name that matches nothing fails loudly here rather
+     * than returning the whole file and letting the containment check pass on some other group's
+     * controls.
+     */
+    private function namedGroup(string $source, string $name, string $label, string $view): string
+    {
+        $offset = 0;
+
+        while (($open = strpos($source, '<x-ss.choice-group', $offset)) !== false) {
+            $close = strpos($source, '</x-ss.choice-group>', $open);
+
+            $this->assertNotFalse($close,
+                $label . ': a choice group in ' . $view . ' is never closed');
+
+            $block = substr($source, $open, $close - $open);
+            $tag = substr($block, 0, strpos($block, '>') === false ? strlen($block) : strpos($block, '>'));
+
+            if (preg_match('~name="' . preg_quote($name, '~') . '"~', $tag)) {
+                return $block;
+            }
+
+            $offset = $close + 1;
+        }
+
+        $this->fail($label . ': ' . $view . ' has no `<x-ss.choice-group name="' . $name . '">`. '
+            . 'Either the group is not there -- so its options are a bare block of controls with '
+            . 'no group name and no instruction -- or it was renamed, in which case its '
+            . 'instruction id is no longer the one this ratchet and the component agree on.');
     }
 
     /**
@@ -259,19 +345,7 @@ class ChoiceGuidanceCoverageTest extends TestCase
         foreach (self::GROUPED as $label => [$view, $name, $inner]) {
             $source = $this->sourceWithoutComments($view);
 
-            $open = strpos($source, '<x-ss.choice-group');
-            $this->assertNotFalse($open,
-                $label . ': ' . $view . ' has no `x-ss.choice-group`, so its options are a bare '
-                . 'block of controls with no group name and no instruction');
-
-            $close = strpos($source, '</x-ss.choice-group>', $open);
-            $this->assertNotFalse($close, $label . ': the choice group is never closed');
-
-            $group = substr($source, $open, $close - $open);
-
-            $this->assertMatchesRegularExpression('~name="' . preg_quote($name, '~') . '"~', $group,
-                $label . ': the group is not named `' . $name . '`, so its instruction id is not '
-                . 'the one this ratchet and the component agree on');
+            $group = $this->namedGroup($source, $name, $label, $view);
 
             $this->assertMatchesRegularExpression('~:legend="__\(~', $group,
                 $label . ': the group has no translated legend, so its name reaches the screen '
@@ -291,6 +365,20 @@ class ChoiceGuidanceCoverageTest extends TestCase
     /**
      * EVERY INSTRUCTION IS REALLY ON A SCREEN. A string listed here and used nowhere would make
      * the translation check below assert about copy that no merchant can read.
+     *
+     * WHAT IT DELIBERATELY DOES NOT ASSERT, measured by a mutation that SURVIVED on 2026-12-01 and
+     * is recorded rather than chased: this concatenates every covered view and asks whether each
+     * declared literal appears in ANY of them. So shortening the stock-status hint in
+     * `product/edit.blade.php` alone left this green -- `product/create.blade.php` still carries
+     * the same literal.
+     *
+     * That is the question this case was written for ("used nowhere"), not a hole in it, and the
+     * per-view half is covered next door: `test_every_choice_set_is_a_named_group_that_encloses_
+     * its_controls` asserts `:hint="__(` on EACH enumerated block, so a hint removed or replaced
+     * by a placeholder on one screen fails there. What nothing asserts is that two screens WORD a
+     * shared hint identically -- and that is not obviously a defect, since the create and edit
+     * screens could legitimately differ, so widening this on engineering's own judgement would be
+     * inventing a rule.
      */
     public function test_every_instruction_is_on_its_screen(): void
     {
