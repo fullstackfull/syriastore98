@@ -90,7 +90,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php:132` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php:207` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php:244` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 307 lines
+### `warning` — 309 lines
 > **[2026-11-26] 238 -> 259. TWENTY-ONE LINES THIS DOCUMENT'S OWN RATCHET COULD NOT SEE.** Not
 > twenty-one new log calls: twenty-one that have been in `app/` all along, invisible because their
 > message sits on the line *after* the call while the census matched one line at a time. The ratchet
@@ -491,6 +491,8 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Control/PlatformChangeLog.php:148` | PlatformChangeLog could not record a platform control change. |
 | `app/Support/Help/MerchantAnnouncements.php:185` | MerchantAnnouncements could not read the announcement feed. |
 | `app/Support/Modules/ModuleAvailability.php:99` | ModuleAvailability could not read the enable flag; treating the module as available. |
+| `app/Support/Modules/ModuleSeedGuard.php:117` | module seeding: a package name that is not a plain module name was refused before it reached a path or a command line |
+| `app/Support/Modules/ModuleSeedGuard.php:127` | module seeding: a module enable was refused because its installer expects a role this platform does not have |
 | `app/Support/Modules/ModuleTrust.php:176` | module trust: an uploaded package was not loaded because no approved review decision exists for it |
 | `app/Support/Security/ObjectFreeEncrypter.php:59` | a decrypted payload was not plain data and was refused |
 | `app/Support/StoreBoundFilesystem.php:170` | a delete outside the current store was refused |
@@ -660,6 +662,42 @@ same ordinary reasons (a COD bag handed over on a returned order, a bank transfe
 cancellation), which is why it is `warning` and not `critical`. If it fires on an order whose
 financial row is non-terminal, that is the `GAP-257` shape and the wallet is worth checking against
 `payments:reconcile`.
+
+### The two rows added 2026-12-01 (`MARKET-002`, the `package:seed` guard), with their destination and reader
+
+`app/Support/Modules/ModuleSeedGuard.php` — *a package name that is not a plain module name was
+refused before it reached a path or a command line*, and *a module enable was refused because its
+installer expects a role this platform does not have*.
+
+**Why they exist.** `ModuleController::enable()` runs a vendored package's seeder through
+`Artisan::call('package:seed <name>')`, and **38 of the literal `Role::where('name', …)->first()`
+sites across 36 packages under `packages/workdo/` dereference that lookup with no null check** —
+measured, and asserted in both directions by `tests/Unit/Modules/VendoredSeederRoleLookupCensusTest`
+(40 sites in 38 of the 217 seeder files; `admin` 35, `super admin` 4, `company` 1). On an
+installation without the role each names, the enable was a **fatal error**. The guard refuses
+before running anything, and a refusal that leaves no record is a refusal a reader cannot
+reconcile against the operator's report that "enabling the app did nothing".
+
+**Both lines carry the module name, and the role line carries the missing roles.** That is the whole
+actionable content: the operator is told on screen which role to create, and the log says which
+package asked for it, so the two halves can be matched afterwards.
+
+**The thrown and non-zero-exit arms log at `error`, not here.** `Log::error` is outside this
+document's declared census (`SecurityLogInventoryTest::LEVELS` is `critical` and `warning`), and
+those two arms deliberately keep the exception's own text **out of the operator's screen** and in
+the log, because a seeder's message can carry a SQL statement and column values while the screen is
+reachable by a permission-holder rather than only by the platform owner.
+
+**Expected to fire for an ordinary reason: a fresh installation that has no `admin` role yet.** That
+is why both are `warning` and not `critical`, and why the guard **creates no role** — which
+permissions a new one would carry is a business rule, not a guard's decision.
+
+**Destination.** The default channel, as every other row in this inventory.
+
+**Reader: a human, after the fact.** Nothing on this platform alerts anybody (`J42`). These are read
+when an operator reports that a module would not enable, or alongside
+`tests/Feature/Modules/ModuleSeedGuardTest` when somebody asks what the guard refused and why.
+
 
 ### The row added 2026-11-30 (`GAP-389` door 3, the relay channel gate), with its destination and reader
 
