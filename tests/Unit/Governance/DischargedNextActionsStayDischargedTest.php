@@ -70,6 +70,11 @@ class DischargedNextActionsStayDischargedTest extends TestCase
             'artefact' => 'docs/development/phase-2/tools/shoot-xc02-missing-slices.cjs',
             'measured' => '40 images captured, 0 unmet premises',
         ],
+        'P04-EV-02' => [
+            'stale' => 'Capture the journeys (P04-P9-01) into an evidence directory',
+            'artefact' => 'docs/development/phase-4/tools/capture-journey-evidence.cjs',
+            'measured' => 'journey-2026-12-01: order +1, landed on /order-complete, forged link 403',
+        ],
         'P04-P1-02' => [
             'stale' => 'Build the two-language cart+checkout harness',
             'artefact' => 'tests/Feature/Commerce/BilingualCartCheckoutHarnessTest.php',
