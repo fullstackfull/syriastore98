@@ -50,6 +50,78 @@ trait ScansPhpMethods
     }
 
     /**
+     * A census names its subject by repository-relative path; a TEST OF THIS SCANNER needs an
+     * absolute one, because its fixtures are written outside the repository on purpose (a fixture
+     * committed under `app/` would be scanned by every census that walks `app/`). An already
+     * absolute path is therefore taken as given.
+     */
+    private function resolvePath(string $relative): string
+    {
+        return str_starts_with($relative, '/')
+            ? $relative
+            : $this->repositoryRoot() . '/' . $relative;
+    }
+
+    /**
+     * IS THIS TOKEN A CURLY OPENER? A plain `{` is not the only one, and that cost a real defect.
+     *
+     * `"a{$x}b"` tokenises as `T_CURLY_OPEN` -- an ARRAY token whose text is `{` -- and `${x}` as
+     * `T_DOLLAR_OPEN_CURLY_BRACES`. BOTH close with a PLAIN `}` string token. So a walk that counts
+     * `$token === '{'` sees the closer and not the opener: depth reaches zero inside the string
+     * literal, the method is reported as ending there, and because the outer loop resumes at the
+     * reported end, every method after it in the file is windowed from the wrong place.
+     *
+     * Found 2026-12-01 while converting `SecurityLogInventoryTest` to symbol keys: seven of 358
+     * log calls resolved to "file scope" in files that are all classes, including the manual-order
+     * total mismatch inside `OrderController::store()`. A log line cannot be at file scope in a
+     * controller.
+     * `MethodSpanScannerTest` pins both shapes.
+     */
+    private function isCurlyOpener(array|string $token): bool
+    {
+        if ($token === '{') {
+            return true;
+        }
+
+        return is_array($token)
+            && in_array($token[0], [T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES], true);
+    }
+
+    /**
+     * The token index of the `}` closing the body of the method declared at `$from`, or -1 for an
+     * abstract or interface method, which has a `;` where its brace would be.
+     *
+     * @param  array<int, array|string>  $tokens
+     * @return array{0: int, 1: int}  [body-open index, body-close index], both -1 when there is none
+     */
+    private function methodBodyBounds(array $tokens, int $from): array
+    {
+        $count = count($tokens);
+        $depth = 0;
+        $start = -1;
+
+        for ($j = $from + 1; $j < $count; $j++) {
+            if ($this->isCurlyOpener($tokens[$j])) {
+                if ($start < 0) {
+                    $start = $j;
+                }
+
+                $depth++;
+            } elseif ($tokens[$j] === '}') {
+                $depth--;
+
+                if ($depth === 0) {
+                    return [$start, $j];
+                }
+            } elseif ($tokens[$j] === ';' && $start < 0) {
+                return [-1, -1];
+            }
+        }
+
+        return [-1, -1];
+    }
+
+    /**
      * Every method in a file, as a list of `{name, body}`, cut by brace matching.
      *
      * An abstract or interface method (no body brace) is skipped. A closure is skipped: it has no
@@ -61,7 +133,7 @@ trait ScansPhpMethods
      */
     protected function methodsIn(string $relative): array
     {
-        $path = $this->repositoryRoot() . '/' . $relative;
+        $path = $this->resolvePath($relative);
 
         $this->assertFileExists($path, 'the census names a file that is not there: ' . $relative);
 
@@ -91,28 +163,7 @@ trait ScansPhpMethods
                 continue;
             }
 
-            $depth = 0;
-            $start = -1;
-            $end = -1;
-
-            for ($j = $i + 1; $j < $count; $j++) {
-                if ($tokens[$j] === '{') {
-                    if ($start < 0) {
-                        $start = $j;
-                    }
-
-                    $depth++;
-                } elseif ($tokens[$j] === '}') {
-                    $depth--;
-
-                    if ($depth === 0) {
-                        $end = $j;
-                        break;
-                    }
-                } elseif ($tokens[$j] === ';' && $start < 0) {
-                    break;
-                }
-            }
+            [$start, $end] = $this->methodBodyBounds($tokens, $i);
 
             if ($start < 0 || $end < 0) {
                 continue;
@@ -139,6 +190,136 @@ trait ScansPhpMethods
         }
 
         return $methods;
+    }
+
+    /** @var array<string, list<array{name: string, from: int, to: int}>> */
+    private array $methodSpanCache = [];
+
+    /**
+     * Every method in a file as `{name, from, to}` LINE SPANS, so a hit found by line can be
+     * renamed after the symbol that contains it.
+     *
+     * -------------------------------------------------------------------------------------------
+     *  WHY THIS EXISTS: A LINE-KEYED INVENTORY'S KEY ROTS WHILE ITS CLAIM STAYS TRUE
+     * -------------------------------------------------------------------------------------------
+     *
+     * Measured 2026-12-01 across `tests/` and `docs/`: SIX inventories key an assertion on
+     * `path:line`, and every one of them carries a ledger of re-pointing notes rather than of
+     * findings -- `EloquentScopeBypassInventoryTest` has SIX ("+56, +58, +2, +22, +24, +56"), each
+     * one a human verifying that a construct had MOVED and not CHANGED. The decisive case was a
+     * `\Log::warning` that went from `AccountProfileController.php:2014` to `:2096`: same file,
+     * same message, same call, and the ratchet reported it as an UNDOCUMENTED site. The entry did
+     * not rot; the KEY rotted. CLAUDE.md's rule -- cite the METHOD, not the line -- is what this
+     * returns, and these six inventories are where it had never been applied.
+     *
+     * The span is the DECLARATION line to the line of the closing brace, both inclusive, counted
+     * from the raw token text so that a comment or an attribute inside the method is inside the
+     * span. A line in a method's signature belongs to that method; a line between two methods
+     * (a property, a constant, a class docblock) belongs to none and resolves to `null`.
+     *
+     * @return list<array{name: string, from: int, to: int}>
+     */
+    protected function methodSpansIn(string $relative): array
+    {
+        $path = $this->resolvePath($relative);
+
+        $this->assertFileExists($path, 'the census names a file that is not there: ' . $relative);
+
+        $tokens = token_get_all((string) file_get_contents($path));
+        $count = count($tokens);
+        $spans = [];
+
+        for ($i = 0; $i < $count; $i++) {
+            if (! is_array($tokens[$i]) || $tokens[$i][0] !== T_FUNCTION) {
+                continue;
+            }
+
+            $name = null;
+
+            for ($j = $i + 1; $j < $count; $j++) {
+                if (is_array($tokens[$j]) && $tokens[$j][0] === T_STRING) {
+                    $name = $tokens[$j][1];
+                    break;
+                }
+
+                if ($tokens[$j] === '(') {
+                    break;
+                }
+            }
+
+            if ($name === null) {
+                continue;
+            }
+
+            [$start, $end] = $this->methodBodyBounds($tokens, $i);
+
+            if ($start < 0 || $end < 0) {
+                continue;
+            }
+
+            /*
+             * The end line is COUNTED from the raw text between the two tokens rather than read
+             * off the closing brace, because a bare `}` is a string token and carries no line.
+             * Every token's text is contiguous, so the newline count is exact.
+             */
+            $raw = '';
+
+            for ($k = $i; $k <= $end; $k++) {
+                $raw .= is_array($tokens[$k]) ? $tokens[$k][1] : $tokens[$k];
+            }
+
+            $from = (int) $tokens[$i][2];
+
+            $spans[] = [
+                'name' => $name,
+                'from' => $from,
+                'to' => $from + substr_count($raw, "\n"),
+            ];
+
+            $i = $end;
+        }
+
+        return $spans;
+    }
+
+    /**
+     * The method containing `$line` in `$relative`, or null when the line sits between methods.
+     *
+     * The spans of a file are cached PER TEST INSTANCE -- not in a `static`, which a trait copies
+     * into each using class and which would then outlive a fixture of the same name.
+     */
+    protected function enclosingMethodAt(string $relative, int $line): ?string
+    {
+        if (! array_key_exists($relative, $this->methodSpanCache)) {
+            $this->methodSpanCache[$relative] = $this->methodSpansIn($relative);
+        }
+
+        foreach ($this->methodSpanCache[$relative] as $span) {
+            if ($line >= $span['from'] && $line <= $span['to']) {
+                return $span['name'];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * How a census NAMES a site once it has stopped naming it by coordinate:
+     * `relative/path.php::method() -> the statement`, whitespace-collapsed.
+     *
+     * Both halves are load-bearing and neither alone is enough. The METHOD survives any insertion
+     * above it, which is what the line could not do. The STATEMENT keeps the precision a line gave
+     * for free: two raw queries in one method are two distinct keys, so converting the key does
+     * not quietly loosen the claim to "this method contains at least one of these". A site outside
+     * any method is named `::(file scope)`, which is a real place in `app/Helper/helper.php`.
+     */
+    protected function siteName(string $relative, int $line, string $statement): string
+    {
+        $method = $this->enclosingMethodAt($relative, $line);
+
+        return $relative
+            . '::' . ($method === null ? '(file scope)' : $method . '()')
+            . ' -> ' . trim((string) preg_replace('/\s+/', ' ', $statement));
     }
 
     /** @return list<string> every `.php` under `app/`, relative to the repository root */

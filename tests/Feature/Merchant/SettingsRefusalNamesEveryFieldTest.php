@@ -8,6 +8,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Route;
 use Tests\Feature\Security\SecurityTestCase;
+use Tests\Support\ScansPhpMethods;
 
 /**
  * F-validation-errors-lose-the-modal, THE SETTINGS GROUP (9 refusal sites in one file).
@@ -28,6 +29,11 @@ use Tests\Feature\Security\SecurityTestCase;
  * merchant was shown ONE**, so seven reasons their SMTP config was rejected were discarded. With a
  * password already stored the conditional `secretRule` relaxes and the bag is seven; either way
  * the merchant saw one.
+ *
+ * ------------------------------------------------------------------------------------------------
+ * THE LINE NUMBERS IN THIS DOCBLOCK ARE HISTORICAL AND KEY NOTHING (2026-12-01). They record where
+ * each site sat when its bag was MEASURED, which is the part worth keeping. The assertions below
+ * are keyed on the handler's NAME, not on a coordinate: see `REPAIRED`. Do not re-point these.
  *
  * ------------------------------------------------------------------------------------------------
  * EVERY BAG SIZE WAS COUNTED BY RUNNING `Validator::make`, NOT BY COUNTING RULE KEYS -- the
@@ -111,30 +117,47 @@ use Tests\Feature\Security\SecurityTestCase;
 class SettingsRefusalNamesEveryFieldTest extends SecurityTestCase
 {
     use RefreshDatabase;
+    use ScansPhpMethods;
 
     private const SOURCE = 'app/Http/Controllers/SettingController.php';
 
     /**
-     * The TEN repaired sites, by line, with the handler each sits in.
+     * THE TEN REPAIRED HANDLERS, BY NAME, WITH HOW MANY JOINED REFUSALS EACH MUST CARRY.
      *
-     * RE-POINTED 2026-11-04. `customMassage`'s 9-line gate went in at :1257-:1265, so every site
-     * BELOW it in the file moved down by exactly 9 (measured, not assumed: 1319->1328, 1362->1371,
-     * 1432->1441, 1511->1520, 1667->1676). The four sites above :1255 are unmoved. This array is
-     * one of the `file:line` inventories the tenancy skill warns about -- an edit anywhere above a
-     * row breaks it, which is the most common way an unrelated change turns CI red here.
+     * KEYED ON THE SYMBOL SINCE 2026-12-01. This was `line => handler` -- `585 =>
+     * 'saveEmailSettings'` and nine more -- and it had already been re-pointed once by hand (the
+     * 2026-11-04 note: `customMassage`'s 9-line gate moved five rows down by exactly 9). It was
+     * RED on the integration branch when this conversion started, for the same reason again.
+     *
+     * NOTHING IS LOST BY DROPPING THE LINE, and that was checked rather than assumed. PHP forbids
+     * two methods of one name in one class, so within this file a method name identifies a
+     * handler exactly as precisely as a coordinate did. What a line gave for free was WHICH SITE
+     * inside the handler, and the COUNT keeps it: each of the ten carries exactly one joined
+     * refusal (measured), so a handler that gained a second unrepaired site would read 1 where 2
+     * is now expected, and a handler whose site was reverted would read 0.
+     *
+     * The three assertions together are what the old line list asserted:
+     *   - this map, per handler, by count;
+     *   - `test_the_file_carries_no_eleventh_joined_site`, so a site in an UNNAMED handler is
+     *     caught -- the exhaustiveness the enumerated line list used to supply;
+     *   - `test_no_first_call_remains_on_a_repaired_handler`, already whole-file, so a reverted
+     *     repair is caught wherever it is.
      */
     private const REPAIRED = [
-        585 => 'saveEmailSettings',
-        692 => 'testSendMail',
-        1092 => 'WoocommerceSettings',
-        1160 => 'shopifySettings',
-        1278 => 'customMassage',
-        1328 => 'StockSettings',
-        1371 => 'WhatsappSettings',
-        1441 => 'whatsapp_notification_setting',
-        1520 => 'testSendwhatsappmassage',
-        1676 => 'TwilioSettings',
+        'saveEmailSettings' => 1,
+        'testSendMail' => 1,
+        'WoocommerceSettings' => 1,
+        'shopifySettings' => 1,
+        'customMassage' => 1,
+        'StockSettings' => 1,
+        'WhatsappSettings' => 1,
+        'whatsapp_notification_setting' => 1,
+        'testSendwhatsappmassage' => 1,
+        'TwilioSettings' => 1,
     ];
+
+    /** The joined expression the repair installed, in one place so the premise and the total agree. */
+    private const JOINED = "implode(' ', \$messages->all())";
 
     private User $merchant;
 
@@ -164,18 +187,96 @@ class SettingsRefusalNamesEveryFieldTest extends SecurityTestCase
         return (string) file_get_contents(base_path(self::SOURCE));
     }
 
-    public function test_premise_every_repaired_line_carries_the_joined_expression(): void
+    /** @return array<string, string> handler name => its body, comments removed, by the tokeniser */
+    private function handlerBodies(): array
     {
-        $lines = explode("\n", $this->source());
+        $bodies = [];
 
-        foreach (self::REPAIRED as $line => $handler) {
-            $this->assertStringContainsString(
-                "implode(' ', \$messages->all())",
-                $lines[$line - 1] ?? '',
-                "{$handler} at :{$line} should carry the joined expression; found: "
-                . trim($lines[$line - 1] ?? '(past end of file)')
+        foreach ($this->methodsIn(self::SOURCE) as $method) {
+            $bodies[$method['name']] = $method['body'];
+        }
+
+        return $bodies;
+    }
+
+    public function test_premise_every_repaired_handler_carries_the_joined_expression(): void
+    {
+        $bodies = $this->handlerBodies();
+
+        foreach (self::REPAIRED as $handler => $expected) {
+            $this->assertArrayHasKey(
+                $handler,
+                $bodies,
+                "{$handler} is no longer a method on " . self::SOURCE . '. A RENAME is a real '
+                . 'change to where this finding lives and has to reach this list -- which is '
+                . 'exactly what a line number could not tell you.'
+            );
+
+            $this->assertSame(
+                $expected,
+                substr_count($bodies[$handler], self::JOINED),
+                "{$handler} must carry exactly {$expected} joined refusal(s). A count of 0 is a "
+                . 'reverted repair; a higher count means a second refusal site appeared in this '
+                . 'handler and the expectation above has to be re-measured by running its '
+                . 'validator, not by reading its rules.'
             );
         }
+
+        // The bodies come from the TOKENISER, so a docblock quoting the joined expression cannot
+        // satisfy any of the above. That is not tidiness: this file's own class docblock quotes it
+        // twice, and the controller discusses its refusals at length.
+        $this->assertStringNotContainsString(
+            self::JOINED,
+            implode("\n", array_map(
+                fn (array $m) => $m['name'],
+                $this->methodsIn(self::SOURCE)
+            )),
+            'premise: a method NAME cannot contain the joined expression, so the count above is '
+            . 'over bodies and nothing else'
+        );
+    }
+
+    /**
+     * The exhaustiveness half. The old enumerated line list gave this for free: ten lines, and an
+     * eleventh site anywhere produced an eleventh entry the assertion did not expect.
+     */
+    public function test_the_file_carries_no_eleventh_joined_site(): void
+    {
+        $bodies = $this->handlerBodies();
+        $total = 0;
+        $where = [];
+
+        foreach ($bodies as $handler => $body) {
+            $here = substr_count($body, self::JOINED);
+
+            if ($here > 0) {
+                $total += $here;
+                $where[$handler] = $here;
+            }
+        }
+
+        $this->assertSame(
+            array_sum(self::REPAIRED),
+            $total,
+            'The number of joined refusal sites in ' . self::SOURCE . ' changed. Found: '
+            . json_encode($where)
+        );
+
+        $found = array_keys($where);
+        $named = array_keys(self::REPAIRED);
+        sort($found);
+        sort($named);
+
+        // SORTED, because `methodsIn()` answers in FILE order and this list is in the order the
+        // old line map had. Comparing them unsorted would make a method MOVE within the file
+        // read as a change -- which is the line-keyed failure mode wearing a different hat.
+        $this->assertSame(
+            $named,
+            $found,
+            'A joined refusal appeared in a handler this inventory does not name, or vanished '
+            . 'from one it does. Either way the list above is the thing to update -- after '
+            . 'running the handler\'s validator to count its real bag.'
+        );
     }
 
     public function test_no_first_call_remains_on_a_repaired_handler(): void
@@ -239,18 +340,28 @@ class SettingsRefusalNamesEveryFieldTest extends SecurityTestCase
      */
     public function test_custommassage_is_gated_in_the_handler_not_on_its_route(): void
     {
-        $lines = explode("\n", $this->source());
+        // THE HANDLER'S OWN BODY, CUT BY THE TOKENISER (2026-12-01). This was
+        // `array_slice($lines, 1254, 12)` -- a 12-line window from a hard-coded offset -- and it
+        // was RED on the integration branch, the window having drifted onto an array of settings
+        // keys. Two things change by cutting the method instead:
+        //
+        //   - the window cannot drift, and a RENAME of the handler now fails loudly where a
+        //     moved line failed confusingly;
+        //   - comments are gone, so the gate expression cannot be satisfied by the handler's own
+        //     docblock discussing it. The old window INCLUDED the six comment lines above the
+        //     gate, and those lines name `StoreSettingsAccess` and `CustomMassageAuthorizationTest`
+        //     in prose. That is CLAUDE.md's census-satisfied-by-prose hazard, and the old window
+        //     was one line of drift away from passing on it.
+        $bodies = $this->handlerBodies();
 
-        // The gate, inside customMassage and AHEAD of its session write, exactly as StockSettings
-        // does it. Sliced from the declaration so a copy of the expression elsewhere in the file
-        // cannot satisfy this.
-        $handler = implode("\n", array_slice($lines, 1254, 12));
-
-        $this->assertStringContainsString(
-            'public function customMassage',
-            $handler,
-            'premise: customMassage still starts at :1255; re-point this slice if it moved.'
+        $this->assertArrayHasKey(
+            'customMassage',
+            $bodies,
+            'premise: customMassage is still a method on ' . self::SOURCE
         );
+
+        $handler = $bodies['customMassage'];
+
         $this->assertStringContainsString(
             'StoreSettingsAccess::permits(auth()->user())',
             $handler,
@@ -262,6 +373,27 @@ class SettingsRefusalNamesEveryFieldTest extends SecurityTestCase
             $handler,
             'customMassage must refuse the way its nine siblings do: a redirect carrying the '
             . '`Permission denied.` flash, never a 401 (the Flutter app force-logs-out on any 401).'
+        );
+
+        /*
+         * AND THE GATE IS AHEAD OF THE WRITE -- ASSERTED, NOT IMPLIED.
+         *
+         * The 12-line window used to imply this: a gate below line 12 of the method would have
+         * fallen outside it. That was an accident of the window's length, not a claim, and it
+         * disappears with the window. The claim it stood for is real and is worth keeping, so it
+         * is written down: a permission check AFTER `session()->put()` would already have let an
+         * unpermitted caller change the merchant's settings tab, and after the `updateOrCreate`
+         * loop it would be no gate at all.
+         */
+        $gateAt = strpos($handler, 'StoreSettingsAccess::permits(auth()->user())');
+        $writeAt = strpos($handler, 'session()->put(');
+
+        $this->assertNotFalse($writeAt, 'premise: customMassage still writes the settings tab');
+        $this->assertLessThan(
+            $writeAt,
+            $gateAt,
+            'customMassage\'s authorization gate must come BEFORE its first write. A gate below '
+            . 'the write refuses nothing the write already did.'
         );
 
         $route = collect(Route::getRoutes())->first(
