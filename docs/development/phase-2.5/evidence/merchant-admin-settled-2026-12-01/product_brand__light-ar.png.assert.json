@@ -1,0 +1,29 @@
+{
+  "capture": "product_brand__light-ar.png",
+  "capturedAt": "2026-12-01T10:11:40.212Z",
+  "claimed": {
+    "surface": "/product-brand",
+    "theme": "light",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/product-brand",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - علامة المنتج",
+    "h1": "علامة المنتج",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 242,
+    "contentInnerTextLen": 251,
+    "contentHead": "10 25 50 100 إدخالات لكل صفحة الاسم المعرّف الشعار الوضع شعبية الإجراءات Homs Cotton homs-cotton - تم تمكينها شعبية Aleppo Weave aleppo-weave - تم تمكينها شعبية",
+    "dataSsTheme": null,
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-rtl.css",
+    "debugbarRoots": 0,
+    "contentSha256": "5312aab42eea85fbdf7d98d5effb77b6"
+  }
+}

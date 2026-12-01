@@ -1,0 +1,29 @@
+{
+  "capture": "finance__light-ar.png",
+  "capturedAt": "2026-12-01T10:11:02.721Z",
+  "claimed": {
+    "surface": "/finance",
+    "theme": "light",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/finance",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - المالية",
+    "h1": "المالية",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 4600,
+    "contentInnerTextLen": 2596,
+    "contentHead": "طلب سحب اضافة رصيد سحب رصيد طلبات السحب المتاح للسحب ⁦18,450.00 USD⁩ الآن رصيد جارٍ، وليس إيراداً. هذا الرقم بلا فترة زمنية: إنه الرصيد في هذه اللحظة، لذلك لا ت",
+    "dataSsTheme": null,
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-rtl.css",
+    "debugbarRoots": 0,
+    "contentSha256": "183844ba4ff6b5ef858ac5920a3a1db5"
+  }
+}

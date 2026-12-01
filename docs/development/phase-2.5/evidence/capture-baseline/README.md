@@ -72,19 +72,78 @@ was short, which is the defect), a smaller one is **refused and not written**, a
 The gate refuses an empty baseline too (`exit 2`), because a baseline that loaded nothing would make
 the floor silently inert — the one failure mode this whole mechanism exists to avoid.
 
+## Seeded over all 244 cells, and the committed evidence base holds **eleven** short captures
+
+**The settled sweep produced 244 of 244 cells** — 61 surfaces × 4 combinations, **0 unsettled at
+the ceiling, 0 premise failures, 0 renderer crashes, PASS**. No surface failed to settle, so there
+is no finding about any surface here and no shortfall in the sweep.
+
+The baseline is now **244 cells**, keyed on the capture file name (244 unique names, verified, so
+one file covers all four combinations without collision). Built by merging the 13 `light-en` cells
+measured independently hours earlier: **231 added, 13 unchanged, 0 raised, 0 refused** — the two
+runs agree to the character on every cell they share, which is an independent confirmation of the
+settle fix rather than a restatement of it.
+
+Run against the **committed** 244 sidecars, the floor refuses **11 cells across 8 surfaces**:
+
+| cell | committed | settled | short by |
+|---|---:|---:|---|
+| `stock_reports__dark-en` | 160 | 585 | 72.6% |
+| `product__dark-en` | 384 | 1052 | 63.5% |
+| `category__light-ar` | 96 | 250 | 61.6% |
+| `order__dark-en` | 537 | 1331 | 59.7% |
+| `menus__light-ar` | 71 | 149 | 52.3% |
+| `support_ticket__light-en` | 92 | 174 | 47.1% |
+| `support_ticket__dark-en` | 92 | 174 | 47.1% |
+| `merchant_help__light-en` | 567 | 668 | 15.1% |
+| `merchant_help__dark-en` | 567 | 668 | 15.1% |
+| `merchant_help__light-ar` | 445 | 531 | 16.2% |
+| `merchant_help__dark-ar` | 445 | 531 | 16.2% |
+
+### Seven of those are races and four are a real content gain — and the PATTERN says which
+
+This is the first blind spot below ("a surface whose content shrank legitimately") arriving for
+real, in the mirror: the product *grew*, which makes an older capture look short. The floor cannot
+tell the two apart. **The shape of the refusal across a surface's four cells can**, and that is the
+triage rule:
+
+- **A RACE HITS A STRICT SUBSET of a surface's four cells**, because it is timing. `order`,
+  `product` and `stock_reports` changed in **`dark-en` only** — their other three cells are
+  identical to the character. `category` and `menus` changed in **`light-ar` only**.
+  `support_ticket` changed in **both English cells** and neither Arabic one. **Seven cells, six
+  surfaces, all genuine under-populated captures.**
+- **A CONTENT CHANGE HITS ALL FOUR, in locale-consistent pairs**, because it is the source.
+  `merchant_help` grew by **exactly 101 in both English cells and exactly 86 in both Arabic ones**.
+  Timing cannot do that. Traced to commit `7661d8ede` (`SUPPORT-002`), which wired four published
+  troubleshooting articles onto that screen — they had been reachable only through the
+  documentation centre. **Four cells, one surface, a legitimate gain and not a defect.**
+
+So the committed evidence base holds **seven under-populated captures**, not the three known
+before: `/customer` and `/dashboard` (found in the racy run) plus `/support_ticket` — and now
+`order__dark-en`, `product__dark-en`, `stock_reports__dark-en`, `category__light-ar`,
+`menus__light-ar` and `support_ticket__dark-en`. Every one of them **passes every other rule the
+gate applies.**
+
+**Cells remaining unbaselined: 0.** All 244 committed cells are judged against a settled reading.
+
 ## What it still cannot see
 
-1. **A surface whose content shrank legitimately.** Removing a column, retiring a filter or
-   shortening a label all look exactly like an under-populated capture. The rule cannot tell them
-   apart and does not try: the disposition is to re-run the builder, which *raises* nothing and
-   **refuses** the lower reading by name, so a human reads the refusal and decides. That is
-   deliberate — auto-lowering a baseline would let the floor erode one legitimate change at a time.
+1. **A surface whose content changed legitimately.** Removing a column, retiring a filter or
+   shortening a label all look exactly like an under-populated capture, and so does the mirror case
+   — the product gaining content, which makes an older capture look short. **This stopped being
+   hypothetical within hours:** `merchant_help` grew on all four cells and the floor refused all
+   four. The rule cannot tell cause from magnitude and does not try. Two things carry the weight
+   instead: the **four-cell pattern** above (a race hits a subset, a source change hits all four in
+   locale-consistent pairs), and the builder, which *raises* a short stored reading and **refuses**
+   a lower one by name so a human decides. Auto-lowering a baseline would let the floor erode one
+   legitimate change at a time.
 2. **A first capture, with no previous reading.** Counted and printed as `cells with no baseline`,
    never passed silently and never failed. Both other dispositions are wrong: refusing would redden
    every new surface on the day it is added, passing quietly would let coverage rot.
-3. **The 231 cells of the committed 244 that are not `light-en`.** The baseline holds **13** cells,
-   all `light-en`, because those are the only ones with a settled reading. A full baseline needs one
-   settled sweep; until then the other cells report as unbaselined rather than as passing.
+3. ~~**The 231 cells that are not `light-en`.**~~ **CLOSED.** The settled sweep produced all 244
+   and the baseline covers all 244; no cell reports as unbaselined. What remains is that a baseline
+   is only as current as its last settled sweep — a cell whose surface gains content needs the
+   builder re-run, which is the `merchant_help` case above.
 4. **A capture that is short by less than 5% or 16 characters.** By construction. A page missing one
    ajax row out of forty is inside the tolerance.
 5. **A page whose ajax arrived but wrong** — the right *volume* of the wrong content. Length is a
@@ -105,10 +164,10 @@ PORT=8931 docs/development/phase-2.5/tools/serve-dev.sh &
 node docs/development/phase-2.5/tools/measure-merchant-admin-sweep.cjs \
   --base http://127.0.0.1:8931 --combos light-en --label settled --out /tmp/settled
 php docs/development/phase-2.5/tools/build-capture-baseline.php /tmp/settled \
-  --merge docs/development/phase-2.5/evidence/capture-baseline/merchant-admin-light-en.json \
-  --out   docs/development/phase-2.5/evidence/capture-baseline/merchant-admin-light-en.json
+  --merge docs/development/phase-2.5/evidence/capture-baseline/merchant-admin.json \
+  --out   docs/development/phase-2.5/evidence/capture-baseline/merchant-admin.json
 php docs/development/phase-2.5/tools/verify-capture-assertions.php <evidence-dir> \
-  --baseline docs/development/phase-2.5/evidence/capture-baseline/merchant-admin-light-en.json
+  --baseline docs/development/phase-2.5/evidence/capture-baseline/merchant-admin.json
 ```
 
 `tests/Unit/Ui/CaptureAssertionVerdictTest` — 28 tests, 51 assertions, every figure in the new cases

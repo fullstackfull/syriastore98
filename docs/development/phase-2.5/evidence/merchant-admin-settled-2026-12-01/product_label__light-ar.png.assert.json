@@ -1,0 +1,29 @@
+{
+  "capture": "product_label__light-ar.png",
+  "capturedAt": "2026-12-01T10:11:42.143Z",
+  "claimed": {
+    "surface": "/product-label",
+    "theme": "light",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/product-label",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - ملصق المنتج",
+    "h1": "ملصق المنتج",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 190,
+    "contentInnerTextLen": 194,
+    "contentHead": "10 25 50 100 إدخالات لكل صفحة الاسم المعرّف الوضع الإجراءات Limited limited تم تمكينها Clearance clearance تم تمكينها New Arrival new-arrival تم تمكينها تظهر 1 ",
+    "dataSsTheme": null,
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8931/assets/css/style-rtl.css",
+    "debugbarRoots": 0,
+    "contentSha256": "fe855502d7cc9795a997003b15477333"
+  }
+}
