@@ -24,15 +24,15 @@ Measured 2026-12-01 against the register's own confirmed sections.
 
 | disposition | count | what it means |
 |---|---|---|
-| **undisposed** | **14** | named nowhere but the findings register — no test, no matrix row, no gap row |
-| driven by a test | 40 | at least one file under `tests/` names the id |
+| **undisposed** | **13** | named nowhere but the findings register — no test, no matrix row, no gap row |
+| driven by a test | 41 | at least one file under `tests/` names the id |
 | written disposition | 37 | named in the traceability matrix |
 | registered | 3 | named in the gap register |
 | **total confirmed** | **94** | the register's confirmed sections |
 
 ## 1. Undisposed — named nowhere but the register
 
-**14 of 94.** Each needs a disposition: a test that drives it, a matrix row that states what was
+**13 of 94.** Each needs a disposition: a test that drives it, a matrix row that states what was
 decided, or a gap row that registers it as open. Until then the phase has confirmed defects that
 no document accounts for, which is the condition `P04-GOV-01` exists to make visible.
 
@@ -48,7 +48,6 @@ no document accounts for, which is the condition `P04-GOV-01` exists to make vis
 | `P4-F020` | checkout | processBillingInfo dereferences eight unguarded billing keys before any validator runs — CONFIRMED, with corrections |
 | `P4-F028` | order-write | ordersave discards the per-customer order reference it computes, but the blast radius and the is_guest half of the claim are overstated |
 | `P4-F060` | inventory-stock | ProductController::update's choice_no variant upsert creates ProductVariant rows with no store_id — real and uncovered, but two of the claim's supporting citat… |
-| `P4-F079` | tax-shipping | CONFIRMED: Api\ApiController::tax_guest() never passes a tax group to Tax::TaxCount(), so POST /api/{slug}/tax-guest returns zero tax for every store, product … |
 | `P4-F080` | tax-shipping | taxSettings persists an unvalidated caller-supplied tax_id — real and uncovered, but zero impact; the same five lines hide a worse correctness bug |
 | `P4-F093` | refunds-returns | A shopper-initiated refund request reaches the merchant with no notification — but the claim's cited contrast is wrong and the merchant-side half is overstated |
 | `P4-F117` | flutter-contract | Three api/admin commerce handlers concatenate $e->getMessage() into the JSON response body — confirmed, uncovered, and 20 sites not 3 |
@@ -140,7 +139,7 @@ no document accounts for, which is the condition `P04-GOV-01` exists to make vis
 | `P4-F073` | tax-shipping | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F077` | tax-shipping | test | 1 file: `tests/Feature/Commerce/ShippingQuoteForeignProductTest.php` |
 | `P4-F078` | tax-shipping | test | 1 file: `tests/Feature/Commerce/DeliveryListIgnoresJurisdictionTest.php` |
-| `P4-F079` | tax-shipping | register only | **named nowhere but the register itself** |
+| `P4-F079` | tax-shipping | test | 2 files: `tests/Feature/Commerce/GuestTaxEndpointTest.php`, `tests/Support/bin/mutate-p04-f079-guest-tax.py` |
 | `P4-F080` | tax-shipping | register only | **named nowhere but the register itself** |
 | `P4-F081` | tax-shipping | test | 1 file: `tests/Unit/Commerce/NoDebugLoggingOnCommercePathsTest.php` |
 | `P4-F084` | refunds-returns | test | 1 file: `tests/Feature/Commerce/RefundStateMachineTest.php` |

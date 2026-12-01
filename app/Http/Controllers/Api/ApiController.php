@@ -9290,6 +9290,52 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
         $data['slug'] = $request->slug;
         $data['store_id'] = $store->id;
         $data['sub_total'] = $request->sub_total;
+
+        /*
+         * P4-F079 -- THIS ENDPOINT QUOTED ZERO TAX FOR EVERY STORE, PRODUCT AND BASKET.
+         * =========================================================================================
+         *
+         * `$data` was exactly `['slug', 'store_id', 'sub_total']`. `Tax::TaxCount()` opens with
+         * `$product_tax_id = !empty($data['product_tax_id']) ? ... : 0;` and then `Tax::find(0)`,
+         * which is null -- so its whole computation was gated off and the answer was always
+         * `total_tax_price` 0.00 with `final_price` equal to the subtotal.
+         *
+         * AND A CLIENT COULD NOT WORK AROUND IT: this handler read no product or tax identifier
+         * from the request at all, so there was nothing to send.
+         *
+         * WHY A PRODUCT AND NOT A TAX GROUP. Tax here is PER PRODUCT -- `products.tax_id` names the
+         * group -- and `taxes` carries no default-group flag, so there is no "the store's tax" to
+         * look up from a subtotal alone and inventing one would be a new business rule. Both
+         * siblings already derive it from a store-owned product: `variant_list()` in this file
+         * resolves `Product::where('id', ...)->where('store_id', $store->id)` and passes
+         * `$product->tax_id`, and the web twin `CartController::get_tax_data()` takes `product_id`,
+         * resolves it against the slug's store and reads `$Product->tax_id`. This endpoint was the
+         * only one of the three with no way to say which product it was quoting for.
+         *
+         * NO CALLER INPUT REACHES `Tax::find()`, which is the reason the group is derived here
+         * rather than forwarded. `Tax` is absent from `config/tenancy.php`'s `scoped_models` and
+         * registers no `StoreScope`, so passing a posted `product_tax_id` straight through would
+         * feed an unscoped lookup -- inert today, because `Tax::tax_methods()` scopes its methods to
+         * the group's own store and a foreign group yields an empty set, but wrong. Taking the id
+         * off a STORE-SCOPED product row means the shared `TaxCount()` is untouched and its other
+         * call sites are unaffected.
+         *
+         * A SUBTOTAL-ONLY CALL STILL ANSWERS ZERO, deliberately, and so does an unknown or foreign
+         * product id -- there is no group to apply and borrowing one would be the cross-tenant read
+         * the predicate exists to stop. All three are pinned in `GuestTaxEndpointTest`, along with
+         * the merchant-token and driver-token legs, because `custom.auth` admits both and a
+         * customer-only probe could not show the answer is the same for all three.
+         */
+        if (! empty($request->product_id)) {
+            $taxedProduct = Product::where('id', $request->product_id)
+                ->where('store_id', $store->id)
+                ->first();
+
+            if ($taxedProduct) {
+                $data['product_tax_id'] = $taxedProduct->tax_id;
+            }
+        }
+
         $cart_array  = Tax::TaxCount($data);
 
         return $this->success($cart_array, __('Tax data get successfully.'));
