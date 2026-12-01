@@ -158,6 +158,37 @@ const TIER_A = [
   ['/platform/maintenance', 'resources/views/platform/maintenance.blade.php'],
   ['/platform/support-access', 'resources/views/superadmin/support_access_queue.blade.php'],
   /*
+   * TWO MORE, AND THESE WERE NOT FOUND BY HAND. `OperatorContrastSurfaceCensusTest` computes the
+   * operator-gated GET set from the booted route table and compares it with THIS LIST, so it
+   * reported them by itself the first time it ran:
+   *
+   *   /platform/incidents/{incident}            SuperAdminIncidentsController::show
+   *                                             -> view('superadmin.platform_incidents.show')
+   *
+   * A THIRD WAS FOUND AND IS DELIBERATELY NOT HERE: `/platform/documentation/{category}/{article}`
+   * (`DocumentationEditorialController::preview`). It renders `platform.docs.article` in the
+   * PUBLIC platform layout, not the admin chrome -- MEASURED: `data-ss-theme="auto"`, which
+   * follows `prefers-color-scheme` rather than the `cust_darklayout` SETTING this harness drives,
+   * so both dark combinations fail this harness's own theme premise and both light ones report a
+   * gradient-background false positive. It is declared in
+   * `OperatorContrastSurfaceCensusTest::NOT_THE_ADMIN_CHROME` with that measurement, rather than
+   * left on this list to fail forever -- a harness that always fails is a harness somebody
+   * switches off.
+   *
+   * BOTH ARE DETAIL PAGES WHOSE INDEX WAS ALREADY ON THIS LIST, which is the shape to watch for:
+   * `/platform/incidents` and `/platform/documentation` were both here, so the list LOOKED complete
+   * for those two features while the screen where the data actually renders was unmeasured. An
+   * index is a table of links; the detail page is the content.
+   *
+   * THE IDS ARE THE FIXTURE'S. `seed-p2dev.php` seeds `platform_incidents=1` (its own comment:
+   * "+history, so platform/incidents renders a row"), and the documentation article is the first
+   * published one in `resources/docs/{en,ar}/01-getting-started/`. A wrong id does not read as a
+   * clean surface here: the harness compares the landed url with the requested one and counts a
+   * mismatch as a premise failure, which is what `redirect()->back()` on an unresolvable row would
+   * produce.
+   */
+  ['/platform/incidents/1', 'resources/views/superadmin/platform_incidents/show.blade.php'],
+  /*
    * NAV-004. FOUR SURFACES THAT MET THIS LIST'S OWN DERIVATION RULE AND WERE NOT ON IT.
    *
    * Every one is a parameterless GET carrying `App\Http\Middleware\PlatformOperatorOnly` that
