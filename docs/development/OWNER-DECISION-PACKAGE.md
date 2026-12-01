@@ -61,7 +61,7 @@ Engineering may not answer any of these, by the standing rule at the top of this
 
 ### 3. Commercial and product policy
 
-~~`J27` grace-period length~~ **DECIDED 2026-11-30 — 14 days; implemented, `SAAS-004` closed. The mechanism is no longer inert: the period ships 14 and day 15 restricts new selling** · `J33` the marketplace's commercial model — **not actionable by the plan's own words**, which make it conditional on an approval that is nowhere in the repository · `J34` the app review standard · `J37` activate the existing referral engine or leave referrals unbuilt · `J40` must a returned item be inspected before restock (mandating it would **stop every restock on day one**, since every store has zero verdicts) · `J19` must a product review require a purchase · `J14` may a basket holding another store's product complete without it · `J35` must the platform dashboard carry operator decision queues · `J45` may a maintenance announcement target a subset · `J47` may a merchant see which pilots they are in · `H1` `H2` `H4` `D1` `D2`.
+~~`J27` grace-period length~~ **DECIDED 2026-11-30 — 14 days; implemented, `SAAS-004` closed. The mechanism is no longer inert: the period ships 14 and day 15 restricts new selling** · `J33` the marketplace's commercial model — **not actionable by the plan's own words**, which make it conditional on an approval that is nowhere in the repository · `J34` the app review standard · `J37` activate the existing referral engine or leave referrals unbuilt · `J40` must a returned item be inspected before restock (mandating it would **stop every restock on day one**, since every store has zero verdicts) · `J19` must a product review require a purchase · `J14` may a basket holding another store's product complete without it · `J35` must the platform dashboard carry operator decision queues · `J45` may a maintenance announcement target a subset · `J47` may a merchant see which pilots they are in · `J170` what does an authorised warehouse override MEAN once a sale has already sourced the units · `H1` `H2` `H4` `D1` `D2`.
 
 ### 4. Text only the owner can write
 
@@ -3655,3 +3655,44 @@ alone. It does **not** add an approval requirement, so nothing about the manual 
 
 **Status: OPEN. Nothing is blocked.** The suite is green. What is waiting is whether operator-created manual
 orders are a two-person action.
+
+### J170 — `INV-007`: what does an authorised warehouse override MEAN once a sale has already sourced the units?
+
+**MEASURED 2026-12-01, and the reason this is a question rather than a wiring job.** `P04-P4-02`'s gap (a) says
+*"`INV-007`'s override still has no door … the picking surface `ORD-008` asks for does not exist"*. **That
+blocker is now half stale: the surface exists.** `POST order-fulfilment-stage` (`routes/web.php:2678`) and
+`POST api/admin/orders/fulfilment-stage` (`routes/api.php:267`) both ship, and `App\Services\OrderFulfilment`
+already **records a `warehouse_id`** per order — *"where the goods were PICKED FROM"*, in its own words, with an
+absent key deliberately preserving whatever the row holds.
+
+**What is still true, and it is what makes the remaining work a decision.** `OrderFulfilment` moves no stock:
+its own docblock says *"this record GATES NOTHING: no money, no stock, no order transition depends on it"*, and
+a grep for `ProductStockService`, `WarehouseInventory::sourceFrom` and `decrement` across that file returns
+**one hit, in a comment**. And nothing threads the override into the stock path either:
+`ProductStockService::sourceFromWarehouse()` READS `$evidence['warehouse_id']` and
+`$evidence['warehouse_override_by']` at `:505`, and a repository-wide search for a WRITER of either key finds
+**no caller outside that file and its own docblock** — so the service's statement *"no shipped caller threads
+either yet"* is still exact.
+
+**THE DECISION.** By the time a merchant records a pick, the units have **already left**: the sale decremented
+`products.product_stock` or `product_variants.stock` at checkout, and `WarehouseSelector::planFor()` already
+chose depots and `WarehouseInventory::sourceFrom()` already debited them. So an override recorded at pick time
+cannot *choose* the source — it can only **re-attribute units between depots after the fact**, which is a new
+stock-accounting behaviour and not the delivery of an existing one. Three answers are defensible and engineering
+must not pick:
+
+1. **The pick record stays a log.** `warehouse_id` on `order_fulfilment_stages` says where the merchant says
+   they picked from, the depot allocations keep whatever the automatic selection debited, and the two may
+   disagree. Cheapest, and it means the merchant's own statement never corrects the books.
+2. **The pick record re-sources.** Recording a pick from Bay 2 moves the already-debited units from whatever
+   `WarehouseSelector` chose onto Bay 2. This makes the allocations match reality and it **changes stock
+   accounting on a fulfilment path** — `CLAUDE.md` §2 reserves material changes to stock rules — and it needs
+   its own answer for what happens when Bay 2 did not hold them (clamp, go negative, refuse the pick).
+3. **The override moves to the SALE**, where `WarehouseSelector` can still honour it, and the pick record stays
+   a log. That is the literal reading of `INV-007` («اختيار مستودع التنفيذ تلقائياً مع تعديل مصرح به» —
+   automatic fulfilment-warehouse selection with an authorised override) but there is no merchant at a checkout
+   to authorise anything, so it only exists for the manual-order and POS writers.
+
+**Status: OPEN. Nothing is blocked and nothing is waiting on it today** — `P04-P4-02` stays
+`PARTIALLY IMPLEMENTED` on (a), (b) and (d) either way, and gap (c) was closed on 2026-12-01 without touching
+the sourcing path. What the answer decides is whether (a) is a slice at all or belongs to a later phase.
