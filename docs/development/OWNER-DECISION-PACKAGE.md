@@ -2587,3 +2587,42 @@ separate matter and stays open on its own question (whether merchants configure 
 Flutter app — financial configuration, which the standing rules reserve to you).
 
 **Status: OPEN — recommendation is option 1.**
+
+### J73 — `GAP-404`: the newsletter insert writes a column no migration declares, and ignores the one it does
+
+**This is a schema decision with live rows behind it, which is why it is not being fixed on anyone's
+initiative.** Found while testing an authorization bug on the same handler; it is independent of that bug and
+would outlive its fix.
+
+**Measured on the booted container.** `newsletters` declares exactly `id, customer_id, email, store_id,
+created_at, updated_at`. The subscribe handler writes **`user_id`** — a column **no migration declares**. It is
+one of the two acknowledged GATE F skips, named in `2026_11_02_001400_create_zid_orders_table.php`.
+
+**What that means in each environment, stated separately because they differ:**
+- **production** — the column presumably exists, having been added outside the migrations (this is the
+  documented "the migrations are not the schema" condition), so the insert works there;
+- **CI, staging, and every NEW tenant database** — the column does not exist, so **this insert 500s for every
+  caller**, authorization bug or not.
+
+**And the second half is the one that matters for tenancy.** `newsletters.store_id` **is** declared and is
+**never written**, so on a platform whose entire discriminator is `store_id`, a newsletter subscription is
+attributed to **no store**. Whatever is decided about `user_id`, this one is a data-model defect on a shared
+table.
+
+**Why engineering has not simply repointed the write.** The obvious repair — write the declared `customer_id`
+instead of the undeclared `user_id` — **needs a data migration for the existing live rows**, and this session
+holds no production access and no authority to run one. Choosing instead to declare `user_id` in a migration
+is the opposite decision and equally yours. Either way it is a persistent migration, which the standing rules
+reserve.
+
+**A test-discipline note worth keeping, because it is why this was found at all.** A Feature test that simply
+drove the route would have gone **green for the wrong reason in the opposite direction**: it would have seen a
+missing-column 500 and concluded the authorization fix had not worked, when the 500 was the schema. The
+shipped test therefore **asserts the column's absence first, then adds it** — so the authorization assertion is
+about authorization.
+
+**Requested: (a) which repair for `user_id`, and (b) confirmation that `store_id` should be populated** — it
+is declared, unused, and the discriminator.
+
+**Status: OPEN. Not blocking: the authorization defects on that handler are fixed and tested independently of
+this.**
