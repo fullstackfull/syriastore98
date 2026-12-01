@@ -93,7 +93,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php:132` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php:207` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php:244` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 319 lines
+### `warning` — 322 lines
 > **[2026-11-26] 238 -> 259. TWENTY-ONE LINES THIS DOCUMENT'S OWN RATCHET COULD NOT SEE.** Not
 > twenty-one new log calls: twenty-one that have been in `app/` all along, invisible because their
 > message sits on the line *after* the call while the census matched one line at a time. The ratchet
@@ -220,10 +220,10 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/Auth/RegisteredUserController.php:125` | Registration refused: no Role named |
 | `app/Http/Controllers/AuthorizeNetPaymnetController.php:356` | Pending partial payment refused: the balance named does not belong to this customer. |
 | `app/Http/Controllers/AuthorizeNetPaymnetController.php:398` | AuthorizeNet capture refused: no server-computed payable in the stored state. |
-| `app/Http/Controllers/CartController.php:1627` | abandoned-cart e-mail nudge failed |
-| `app/Http/Controllers/CartController.php:1830` | abandoned-cart WhatsApp nudge failed |
-| `app/Http/Controllers/CartController.php:262` | product_cart: refused a non-positive or non-integer quantity |
-| `app/Http/Controllers/CartController.php:315` | product_cart: refused a product belonging to another store |
+| `app/Http/Controllers/CartController.php:1678` | abandoned-cart e-mail nudge failed |
+| `app/Http/Controllers/CartController.php:1881` | abandoned-cart WhatsApp nudge failed |
+| `app/Http/Controllers/CartController.php:304` | product_cart: refused a non-positive or non-integer quantity |
+| `app/Http/Controllers/CartController.php:357` | product_cart: refused a product belonging to another store |
 | `app/Http/Controllers/CashfreeController.php:170` | Cashfree plan purchase refused: the purchase intent could not be recorded. |
 | `app/Http/Controllers/CashfreeController.php:307` | Cashfree plan activation refused: the payment does not match a recorded purchase intent. |
 | `app/Http/Controllers/CashfreeController.php:322` | Cashfree plan activation refused: the intent names a plan that no longer exists. |
