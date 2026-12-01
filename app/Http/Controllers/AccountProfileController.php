@@ -305,11 +305,75 @@ class AccountProfileController extends Controller
             return redirect()->back()->with('error', __("Old Password Does not match!"));
         }
 
+        /*
+         * F2 -- `withoutGlobalScopes()`, AND IT IS NOT DEFENSIVE NOISE: THE WRITE LANDED ZERO ROWS.
+         *
+         * `Customer` IS one of the eleven models `config/tenancy.php` really scopes. On a plain
+         * shopper request no tenant resolves and `null_tenant => 'open'` adds no predicate, so the
+         * bare write worked -- but in the DUAL-SESSION case (`web` holding a merchant, `customers`
+         * holding a shopper, which one browser can hold because registration is open and the
+         * guards are separate sessions) `StoreScope` resolves the MERCHANT's store and adds
+         * `store_id IN (...)`. A shopper whose `customers.store_id` is NULL -- which
+         * `shopper($store)` deliberately admits, because imports write that table and such rows are
+         * real -- then matches nothing, the update affects ZERO rows, and the handler answers
+         * "Password update succefully." The shopper's password is unchanged and they are told it
+         * changed.
+         *
+         * This is the convention `ownedAddress()` and `ownedTicket()` already follow in this
+         * controller for the same reason: the row is identified by the signed-in principal, so the
+         * scope can only ever subtract.
+         */
         #Update the new Password
-        Customer::whereId($customer->id)->update([
+        Customer::withoutGlobalScopes()->whereId($customer->id)->update([
             'password' => Hash::make($request->new_password)
         ]);
 
+        /*
+         * F1 -- AND EVERY OTHER SESSION ON THE ACCOUNT ENDS HERE.
+         * =========================================================================================
+         *
+         * This handler wrote the hash and stopped. `Customer` carries `HasApiTokens`, customer
+         * tokens are minted at three sites in `Api\AuthController`, and this project configures NO
+         * Sanctum expiry -- there is no `config/sanctum.php` and `config('sanctum.expiration')` is
+         * null -- so a bearer token lives for ever unless a row is deleted. `remember_token` is the
+         * second credential: the storefront login calls `auth('customers')->login($customer, true)`
+         * when "remember me" is ticked and Laravel's remember cookie defaults to five years.
+         *
+         * SO AN ATTACKER HOLDING EITHER ONE KEPT FULL ACCESS AFTER THE VICTIM CHANGED THEIR
+         * PASSWORD FOR PRECISELY THAT REASON, and the product told them it had worked. Raised by
+         * the independent authorization review of the `P4-F102` fix as the larger finding behind it.
+         *
+         * MIRRORED FROM THE RESET PATHS RATHER THAN INVENTED. Both already do this:
+         * `Customer\Auth\CustomerLoginController::resetPasswordWithOtp()` rotates
+         * `remember_token` and calls `$customer->tokens()->delete()`, and
+         * `Api\AuthController::forgot_password_save()` deletes every token except the one the
+         * caller holds and rotates `remember_token`.
+         *
+         * ALL OF THEM GO ON THIS PATH, unlike the API one. The caller here is a browser on a
+         * session cookie, so there is no in-flight API session to preserve -- and a shopper who
+         * changes their password in a browser SHOULD be signed out of the mobile app. That is the
+         * intended security behaviour.
+         *
+         * THE SHOPPER'S OWN SESSION SURVIVES, and that is measured rather than hoped for: no
+         * `AuthenticateSession` middleware is registered anywhere in this application (zero
+         * occurrences in `app/`, `config/`, `routes/`, `bootstrap/`), so neither the rotated
+         * `remember_token` nor the new password hash evicts the session making the request.
+         * `PasswordChangeRevokesOtherSessionsTest` drives a follow-up request to prove it.
+         *
+         * AFTER THE WRITE, NEVER BESIDE THE ATTEMPT. A revocation placed before the
+         * `Hash::check()` above would let anyone who can reach this form sign a shopper out of
+         * every device by guessing. A control case asserts a refused change revokes nothing.
+         *
+         * NO OBSERVER, DELIBERATELY. The write above is a builder `update()`, which fires no model
+         * events at all -- CLAUDE.md's measurement is that `Model::query()->…` flushes the caching
+         * package's cache but dispatches nothing -- so an observer would never run and would read
+         * as covered.
+         *
+         * `forceFill` on the model, not a second builder write, so the caching package invalidates
+         * the row the same way the reset paths do.
+         */
+        $customer->forceFill(['remember_token' => \Illuminate\Support\Str::random(60)])->save();
+        $customer->tokens()->delete();
 
         return redirect()->back()->with('success', __('Password update succefully.'));
     }
@@ -638,11 +702,52 @@ public function city_list(Request $request, $slug)
 
         $newsletter                 = new Newsletter();
         $newsletter->email         = $request->email;
-        if (auth()->user()) {
-            $newsletter->user_id         = auth('customers')->user()->id;
-        } else {
-            $newsletter->user_id         = '0';
-        }
+
+        /*
+         * F3 -- THE QUESTION WAS ASKED OF ONE GUARD AND ANSWERED FROM ANOTHER.
+         * =========================================================================================
+         *
+         * This read:
+         *
+         *     if (auth()->user()) {
+         *         $newsletter->user_id = auth('customers')->user()->id;
+         *     } else {
+         *         $newsletter->user_id = '0';
+         *     }
+         *
+         * `auth()` is the DEFAULT guard, which is `web`. So the condition asked "is a MERCHANT
+         * signed in?" and the body used "the SHOPPER's id". Two defects fall out of that, in
+         * opposite directions, and both are measured in `NewsletterSubscribeGuardTest`:
+         *
+         *   A CRASH ON AN UNGATED ROUTE. A browser holding only a panel session -- which one
+         *   browser legitimately holds, because registration is open and `web` and `customers` are
+         *   separate sessions -- took the TRUE branch and dereferenced null. `add-newsletter`
+         *   carries no gate at all, so that HTTP 500 was reachable by anyone who had ever signed
+         *   into the panel in the same browser.
+         *
+         *   AND THE ATTRIBUTION WAS BACKWARDS IN THE COMMON CASE. A signed-in SHOPPER on the
+         *   storefront has no `web` session, so the condition was false and their subscription was
+         *   recorded as a guest's (`'0'`). The ONLY case that attributed correctly was the dual
+         *   session -- the one nobody designs for.
+         *
+         * The mirror image of `P4-F102`'s `else` arm in this same controller: there the default
+         * guard produced the WRONG principal and the handler wrote to it; here it produces NO
+         * principal and the handler crashed on it. One guard, asked and answered.
+         *
+         * `user_id` NAMES A CUSTOMER, so a merchant is `'0'` and not their own id: `users` and
+         * `customers` are different tables with different id spaces, and a merchant id written here
+         * would silently name some other shopper.
+         *
+         * TWO THINGS ABOUT THIS WRITE ARE REPORTED AND NOT CHANGED, because both are schema
+         * decisions rather than a lane's: `newsletters.user_id` is declared by NO migration (one of
+         * the two GATE F skips, named in `2026_11_02_001400_create_zid_orders_table.php`), so in any
+         * fresh environment this insert names a column that is not there and 500s for every caller;
+         * and `newsletters.store_id` IS declared and is never written, so a subscription is
+         * attributed to no store.
+         */
+        $shopper = auth('customers')->user();
+        $newsletter->user_id = $shopper instanceof Customer ? (string) $shopper->id : '0';
+
         $newsletter->save();
 
         $return['status'] = 'success';

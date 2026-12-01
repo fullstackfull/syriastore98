@@ -32,7 +32,7 @@ use PHPUnit\Framework\Attributes\Test;
  * succefully."*
  *
  * THE PROJECT ALREADY KNOWS THE ANSWER, WHICH IS WHY THIS MIRRORS RATHER THAN INVENTS. Both RESET
- * paths revoke both halves: `Customer\Auth\CustomerLoginController::password_otp_reset_save()`
+ * paths revoke both halves: `Customer\Auth\CustomerLoginController::resetPasswordWithOtp()`
  * rotates `remember_token` and then calls `$customer->tokens()->delete()`, and
  * `Api\AuthController::forgot_password_save()` deletes every token except the one the caller is
  * holding and rotates `remember_token`. A premise case below asserts both are still there, so
