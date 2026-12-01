@@ -163,6 +163,82 @@ class DischargedNextActionsStayDischargedTest extends TestCase
         return (string) end($m[0]);
     }
 
+    /**
+     * EVERY GATED ROW MUST CARRY EXACTLY ONE `Next action` BULLET, BECAUSE {@see nextAction()} READS
+     * THE LAST ONE.
+     * ---------------------------------------------------------------------------------------------
+     *
+     * The `end($m[0])` above is deliberate and the reason is good: each discharge entry QUOTES the
+     * sentence it replaced, so a whole-row search would fire on the very entry that discharges it —
+     * `CLAUDE.md` §3's census-reads-its-own-prose trap. **But a row with TWO bullets then has one the
+     * gate cannot see**, and on 2026-12-01 exactly that was found: `P04-P7-01` carries a *"revised"*
+     * bullet and a later *"[NINE-FAMILY SCHEDULE … DISCHARGED]"* bullet, the gate covers the second,
+     * and **its live residual was sitting in the first** — invisible to this file for as long as it
+     * has existed.
+     *
+     * **MEASURED ACROSS THE WHOLE TABLE: thirteen of the fourteen rows carry one bullet and
+     * `P04-P7-01` alone carries two.** That decided the resolution. The alternative — teaching the
+     * gate to read every bullet — would reintroduce the quoting problem the `end()` exists to avoid,
+     * for the benefit of a single row; and a coordinator assigning work reads the LAST bullet, so a
+     * live action in an earlier one is unreachable by the reading this project has standardised on,
+     * whatever a test does. **So the ROW is what should change, not the gate** — the live content
+     * belongs in the final bullet, with the discharged schedule above it.
+     *
+     * Until that edit is made (the matrix is the integrator's), `P04-P7-01` is declared below with
+     * the date. The declaration is asserted in BOTH directions: a row that is NOT declared may not
+     * have two, and the declared row must still have two — so when the row is restructured this
+     * case says to delete the entry rather than silently excusing a row that no longer needs it.
+     *
+     * @var array<string,string>
+     */
+    private const MULTIPLE_BULLETS_PENDING_A_ROW_EDIT = [
+        'P04-P7-01' => 'two bullets, 2026-12-01: the "revised" one is LIVE and the later "nine-family '
+            . 'schedule" one is discharged, so the gate reads the discharged one. The row should be '
+            . 'restructured so the live content is last; see this constant\'s docblock.',
+    ];
+
+    #[Test]
+    public function test_no_gated_row_hides_a_second_next_action_bullet_from_this_gate(): void
+    {
+        $offenders = [];
+
+        foreach (array_keys(self::DISCHARGED) as $id) {
+            preg_match_all('/^- \*\*Next action.*?(?=^- \*\*|\z)/ms', $this->section($id), $m);
+
+            if (count($m[0]) > 1 && ! array_key_exists($id, self::MULTIPLE_BULLETS_PENDING_A_ROW_EDIT)) {
+                $offenders[] = $id . ' (' . count($m[0]) . ' bullets)';
+            }
+        }
+
+        $this->assertSame([], $offenders, sprintf(
+            "These gated rows carry more than one `- **Next action` bullet, and this file reads only "
+            . "the LAST one — so whatever is in the earlier bullets is invisible to every assertion "
+            . "here:\n  %s\n\n"
+            . "That is not a hypothetical: `P04-P7-01` hid a live residual in its first bullet for "
+            . "as long as this gate has existed. Move the live content into the final bullet, or add "
+            . "the row to MULTIPLE_BULLETS_PENDING_A_ROW_EDIT with the date and the reason.",
+            implode("\n  ", $offenders)));
+    }
+
+    #[Test]
+    public function test_every_declared_multiple_bullet_row_still_has_more_than_one(): void
+    {
+        $settled = [];
+
+        foreach (array_keys(self::MULTIPLE_BULLETS_PENDING_A_ROW_EDIT) as $id) {
+            preg_match_all('/^- \*\*Next action.*?(?=^- \*\*|\z)/ms', $this->section($id), $m);
+
+            if (count($m[0]) <= 1) {
+                $settled[] = $id;
+            }
+        }
+
+        $this->assertSame([], $settled, 'These rows are declared as carrying more than one `Next '
+            . 'action` bullet and no longer do, so the declaration is now excusing nothing and the '
+            . 'gate reads them in full: remove them from MULTIPLE_BULLETS_PENDING_A_ROW_EDIT. '
+            . implode(', ', $settled));
+    }
+
     #[Test]
     public function test_the_premise_the_document_and_every_declared_row_were_read(): void
     {
