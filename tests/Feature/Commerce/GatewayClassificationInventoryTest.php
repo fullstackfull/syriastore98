@@ -48,7 +48,7 @@ use Tests\TestCase;
  *     section 8;
  *   - `AuthorizeNetPaymnetController.php:1183` and `KhaltiPaymnetController.php:1037` both name
  *     `recordVerification()` in prose about where the call must NOT be placed;
- *   - `PaymentController.php:5231` says "no `claimGatewayReturn`, no `Cache::lock`, no
+ *   - `PaymentController.php:5303` says "no `claimGatewayReturn`, no `Cache::lock`, no
  *     `Cache::add`" -- a sentence that would satisfy a grep for all three.
  *
  * So: `sourceWithoutComments()` everywhere, and every `file:line` assertion reads THAT ONE LINE
@@ -618,9 +618,11 @@ class GatewayClassificationInventoryTest extends TestCase
         /*
          * OFFLINE_PAYMENT_TYPES is what resolves to Paid with no gateway involved, so every member
          * must be a NO GATEWAY row and no gateway row may cite the offline branch. This is the
-         * assertion that would have caught the telegram/whatsapp asymmetry the document records in
-         * section 8: `whatsapp` is a member and `telegram` is not, although the two are written by
-         * the same writer.
+         * assertion that would have caught the telegram/whatsapp asymmetry the document recorded in
+         * section 8 -- `whatsapp` was a member and `telegram` was not, although the two are written
+         * by the same writer -- and it is what carried the decision that closed it into the
+         * document: `telegram` joined the constant on 2026-11-30 (I15), so its row had to move off
+         * the no-verification-record branch and onto this one.
          */
         $offlineBranch = array_keys(array_filter(
             $rows,
@@ -888,7 +890,7 @@ class GatewayClassificationInventoryTest extends TestCase
             $this->assertNotNull($needle,
                 $type . ' cites ' . $row['replay'] . ' as its replay claim, and that line of '
                 . $file . ' holds no claim construct at all. Comment-stripped it reads: '
-                . trim($line) . ' -- note that PaymentController.php:5231 is PROSE saying "no '
+                . trim($line) . ' -- note that PaymentController.php:5303 is PROSE saying "no '
                 . 'claimGatewayReturn, no Cache::lock, no Cache::add", so a citation that drifted '
                 . 'onto it would have satisfied a census that read comments.');
 
@@ -969,12 +971,15 @@ class GatewayClassificationInventoryTest extends TestCase
      * the resulting status asserted. Without this the table could describe a derivation the service
      * no longer performs and every structural assertion would still pass.
      *
-     * `telegram` IS DELIBERATELY HERE, and this is the only test in the repository that pins it.
-     * Section 8 of the document records why that matters: `whatsapp` is in OFFLINE_PAYMENT_TYPES
-     * and `telegram` is not, although both are relays with no payment API written by the same
-     * writer, so Telegram orders are born Pending and WhatsApp orders are born Paid. That is a
-     * business decision for the owner, not something to fix from a test -- but it must not be
-     * invisible, and an unpinned asymmetry is invisible.
+     * `telegram` IS DELIBERATELY HERE. Section 8 item 1 recorded why: `whatsapp` was in
+     * OFFLINE_PAYMENT_TYPES and `telegram` was not, although both are relays with no payment API
+     * written by the same writer, so Telegram orders were born Pending and WhatsApp orders Paid.
+     * That asymmetry was a business decision for the owner rather than something to fix from a
+     * test, and it is now DECIDED -- 2026-11-30, I15, verbatim "Add telegram to the carve-out" --
+     * so this expectation reads STATUS_PAID and no longer records a defect. The pair is pinned
+     * jointly, on the order row and on the merchant's wallet, by
+     * `Tests\Feature\Commerce\TelegramOrderPaymentStatusTest`, which is where a drift between the
+     * two relays fails; this case keeps the DOCUMENT honest about the same fact.
      */
     public function test_the_derivation_the_table_describes_is_what_the_service_does(): void
     {
@@ -1000,8 +1005,9 @@ class GatewayClassificationInventoryTest extends TestCase
             'lottery product' => PaymentVerificationService::STATUS_PAID,
             // NO GATEWAY -- COD has its own state machine and is Pending until collection.
             'cod' => PaymentVerificationService::STATUS_PENDING,
-            // NO GATEWAY -- the asymmetry section 8 item 1 records.
-            'telegram' => PaymentVerificationService::STATUS_PENDING,
+            // NO GATEWAY -- the asymmetry section 8 item 1 recorded, closed by owner decision I15
+            // on 2026-11-30 ("Add telegram to the carve-out"): the two relays now settle alike.
+            'telegram' => PaymentVerificationService::STATUS_PAID,
         ];
 
         foreach ($expected as $type => $status) {

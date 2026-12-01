@@ -482,26 +482,29 @@ final class MerchantJourneyTest extends SecurityTestCase
     }
 
     /**
-     * LEG 0/1 — A MEASURED DEFECT, PINNED RATHER THAN FIXED, because the code is not this task's.
+     * LEG 0/1 — A MEASURED DEFECT, FIXED 2026-11-30 BY OWNER DECISION I17, AND THIS CASE INVERTED.
      * =============================================================================================
      *
-     * `User::assignPlan()` ends in a SEAT CASCADE:
+     * `User::assignPlan()` ends in a SEAT CASCADE, which now reads:
      *
-     *     $users = User::where('created_by', '=', $this->id)->where('type','!=','super admin')->get();
-     *     ... foreach: $userCount <= $plan->max_users ? is_active = 1 : is_active = 0
+     *     $users = User::where('created_by', '=', $this->id)
+     *         ->whereKeyNot($this->id)->where('type','!=','super admin')->get();
+     *     ... foreach: $userCount <= $seatsOffered ? is_active = 1 : is_active = 0
+     *     ... and a plan offering fewer than one seat writes nothing at all
      *
-     * (`app/Models/User.php:487-519`). It is guarded for the case where the SUBJECT is the platform
-     * operator (`$subjectIsPlatformOperator`), and the guard's own comment records why: every
-     * merchant is created with `created_by = 1`, so an operator subject selects every merchant on
-     * the platform.
+     * (`User::assignPlan()` — cited by method, because this range moved when it was fixed and four
+     * documents had to be re-pointed). It is also guarded for the case where the SUBJECT is the
+     * platform operator (`$subjectIsPlatformOperator`), and that guard answers a different
+     * question: every merchant is created with `created_by = 1`, so an operator subject selects
+     * every merchant on the platform rather than itself.
      *
-     * WHAT IS STILL OPEN. The predicate selects a row whose `created_by` equals the SUBJECT'S OWN
-     * id — so a user for whom `id === created_by` is their own staff. `Auth\RegisteredUserController`
-     * hard-codes `created_by => 1` (:133 and :286), and the one `type = 'admin'` row that the
-     * operator guard does not cover is a merchant who IS id 1. For that merchant, registration's
-     * own `assignPlan(1)` counts them as their own first seat, and any `max_users` below 1 writes
-     * `is_active = 0` on the account that was just created. `SuspendedAccountGuard` then logs them
-     * out of the very next request.
+     * WHAT WAS OPEN UNTIL I17. The predicate selected a row whose `created_by` equals the SUBJECT'S
+     * OWN id — so a user for whom `id === created_by` was their own staff.
+     * `Auth\RegisteredUserController` hard-codes `created_by => 1` (:133 and :286), and the one
+     * `type = 'admin'` row the operator guard does not cover is a merchant who IS id 1. For that
+     * merchant, registration's own `assignPlan(1)` counted them as their own first seat, and any
+     * `max_users` below 1 wrote `is_active = 0` on the account that had just been created.
+     * `SuspendedAccountGuard` then logged them out of the very next request.
      *
      * MEASURED, on this file's first run, with a `plans` row inserted without `max_users` (the
      * column is `string` DEFAULT 0, so it held '0', and `1 <= '0'` is false):
@@ -511,20 +514,21 @@ final class MerchantJourneyTest extends SecurityTestCase
      *     GET  /dashboard  -> 302 to /login, flash "Your Account is de-activate,please contact
      *                         your Administrator."
      *
-     * HOW REACHABLE IT IS, STATED HONESTLY AND NOT OVERSTATED. On a seeded install user 1 is the
-     * platform operator (`type = 'super admin'`), so a merchant is never id 1 and the path is
-     * LATENT. It is live wherever the first `users` row is a merchant — a from-zero database, a
-     * restored install whose operator row was recreated, a tenant-only import — and it is live for
+     * HOW REACHABLE IT WAS, STATED HONESTLY AND NOT OVERSTATED. On a seeded install user 1 is the
+     * platform operator (`type = 'super admin'`), so a merchant is never id 1 and the path was
+     * LATENT. It was live wherever the first `users` row is a merchant — a from-zero database, a
+     * restored install whose operator row was recreated, a tenant-only import — and live for
      * ANY plan whose `max_users` is 0, which is the column default, so a plan inserted or imported
      * without that field.
      *
-     * WHY IT IS PINNED HERE RATHER THAN FIXED. `app/Models/User.php` is outside the files this task
-     * owns, and the fix is a product decision as well as a code change (the right predicate is
-     * "rows this user created OTHER THAN itself", and whether a 0-seat plan should deactivate
-     * existing staff at all is the owner's). This test records the behaviour so it cannot change
-     * silently, in EITHER direction: if the cascade is corrected, it fails and says so.
+     * THE DECISION, verbatim: *"Never select the subject; floor at 1 seat."* Both halves are
+     * implemented and both are isolated from each other by
+     * `Tests\Feature\Security\PlanSeatCascadeSelfLockoutTest`, which also drives this same
+     * registration path end to end over HTTP. This case keeps its own, narrower measurement — the
+     * COLUMN, on a subject built by hand — because a journey control that can only fail together
+     * with another file's cases is not a control.
      */
-    public function test_control_the_plan_seat_cascade_can_deactivate_the_subject_itself(): void
+    public function test_control_the_plan_seat_cascade_does_not_deactivate_the_subject_itself(): void
     {
         $this->platformPrerequisites();
 
@@ -555,12 +559,12 @@ final class MerchantJourneyTest extends SecurityTestCase
         $subject->assignPlan($zeroSeatPlan);
 
         $this->assertSame(
-            '0',
+            '1',
             (string) DB::table('users')->where('id', $subject->id)->value('is_active'),
-            'THE CASCADE NO LONGER DEACTIVATES THE SUBJECT ITSELF. That is an improvement, not a '
-            . 'failure -- but it means `User::assignPlan()` has changed, so delete this test and '
-            . 'the paragraph above it, and tell whoever is tracking GAP-020 that the finding is '
-            . 'closed. app/Models/User.php:487-519.'
+            'THE CASCADE DEACTIVATED THE SUBJECT OF ITS OWN PLAN AGAIN. That is GAP-266 / GAP-020, '
+            . 'closed on 2026-11-30 by owner decision I17 ("Never select the subject; floor at 1 '
+            . 'seat") in `User::assignPlan()`. Do not re-open it by widening the `super admin` '
+            . 'exemption: the predicate excludes the subject for every principal.'
         );
     }
 
@@ -818,8 +822,9 @@ final class MerchantJourneyTest extends SecurityTestCase
          * =========================================================================================
          * `plans.max_users` and `max_stores` are `string` columns with DEFAULT 0 and no null, so a
          * plan row inserted without them carries '0'. `User::assignPlan()` then runs its seat
-         * cascade: `User::where('created_by', $this->id)->where('type','!=','super admin')->get()`,
-         * and for each row past `max_users` writes `is_active = 0`.
+         * cascade over the subject's staff -- every user it created EXCEPT itself, since I17 -- and
+         * for each row past `max_users` writes `is_active = 0`. Since I17 a plan offering fewer than
+         * one seat writes nothing, so the default no longer deactivates anybody at all.
          *
          * MEASURED on the first run of this file, with `max_users` left at the column default: the
          * merchant who had just registered came out of `/register` with `users.is_active = '0'` and
@@ -827,8 +832,9 @@ final class MerchantJourneyTest extends SecurityTestCase
          * `SuspendedAccountGuard` logging out the account registration had just created. The reason
          * is that `RegisteredUserController` hard-codes `created_by => 1` and in a from-zero
          * database the registered merchant IS id 1, so the cascade selected the merchant as their
-         * own staff. See `test_control_the_plan_seat_cascade_can_deactivate_the_subject_itself`,
-         * which pins that measurement rather than leaving it in this comment.
+         * own staff -- which is what owner decision I17 closed on 2026-11-30. See
+         * `test_control_the_plan_seat_cascade_does_not_deactivate_the_subject_itself`, which pins
+         * the corrected behaviour rather than leaving it in this comment.
          *
          * Mirroring the seeder is the right fixture because it is the production precondition: a
          * seeded install has these numbers, and user 1 is the platform operator rather than a

@@ -35,6 +35,28 @@
         <p class="ss-muted">
             {{ __('Every store on the platform, together. Each figure states the period it covers and what it leaves out.') }}
         </p>
+
+        {{--
+            SAAS-007, THE OTHER HALF OF THE SEPARATION. «فصل إيرادات المنصة MRR/ARR عن GMV
+            ومبيعات التجار» is a separation, so it has two sides, and until this paragraph existed
+            only one side said so: `superadmin/platform_revenue.blade.php` names this screen as
+            where merchant sales live, and this screen said nothing at all about the platform's own
+            revenue. An operator landing here read a cross-tenant money figure with nothing telling
+            them it is not what the platform earns -- which is how the two eventually get added.
+
+            NOTHING ELSE ON THIS SCREEN CHANGES, and in particular no figure from
+            `SaasRevenueFigures` is printed here. The separation is kept by saying where the other
+            kind of money is reported, not by bringing it onto this page.
+        --}}
+        <p class="ss-muted">
+            {{ __('These are MERCHANT sales: what shoppers pay the stores on this platform, in each store\'s own currency. They are NOT Store Syria\'s own revenue — what merchants pay for their subscriptions is a different kind of money, from a different payer, and is reported separately as MRR and ARR on the platform revenue screen.') }}
+        </p>
+
+        <p class="ss-muted">
+            <a class="ss-breadcrumb__link" href="{{ route('platform.revenue') }}">
+                {{ __('Store Syria\'s own revenue (MRR and ARR)') }}
+            </a>
+        </p>
     </div>
 </div>
 

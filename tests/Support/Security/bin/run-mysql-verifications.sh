@@ -695,6 +695,25 @@ run_one verify-saas-revenue-on-mysql \
   "SAASREV_MYSQL_SOCKET=${SOCK}" "SAASREV_MYSQL_HOST=${HOST}" "SAASREV_MYSQL_PORT=${PORT}" \
   "SAASREV_MYSQL_DATABASE=saasrev_verify" "SAASREV_MYSQL_USERNAME=${USER_NAME}" "SAASREV_MYSQL_PASSWORD=${PASS}"
 
+# ITS SIBLING, ON THE OTHER HALF OF THE SAME PRODUCER -- GAP-192 / SAAS-007, added 2026-11-30.
+# `verify-saas-revenue-on-mysql` builds `plan_orders` and measures the RECEIPTS query; the query
+# that decides WHICH SUBSCRIPTIONS ARE MRR was never run on MySQL at all. Three things about it
+# are engine-specific and the suite's SQLite cannot see any of them: it groups by `case`-expression
+# SELECT ALIASES (the class docblock claims all three engines accept that and only the OTHER
+# query's aliased GROUP BY had been measured); both expiry comparisons are STRING comparisons on a
+# VARCHAR, so MySQL's collation and PAD SPACE apply where SQLite's bytewise compare does not; and
+# `users.plan_id` comes out of `create_users_table`'s `else` branch as a VARCHAR -- `plans` does not
+# exist yet when it runs -- so the producer's left join is VARCHAR-to-BIGINT, which is what
+# separates a counted subscription from the `plan_missing` bucket.
+#
+# It classifies eleven rows, one per limb plus BOTH SIDES of the owner's grace boundary (`J27`, 14
+# days), on MySQL and SQLite in one run, and requires the two engines to answer identically. 17
+# checks, 0 failures on 10.11.14-MariaDB.
+run_one verify-saas-subscription-buckets-on-mysql \
+  "SESSION_DRIVER=array" \
+  "SAASREV_MYSQL_SOCKET=${SOCK}" "SAASREV_MYSQL_HOST=${HOST}" "SAASREV_MYSQL_PORT=${PORT}" \
+  "SAASREV_MYSQL_DATABASE=saasbuckets_verify" "SAASREV_MYSQL_USERNAME=${USER_NAME}" "SAASREV_MYSQL_PASSWORD=${PASS}"
+
 # GAP-150 / `P05-02` -- the store's inventory valuation, moved out of `StoreFinanceController::index()`
 # into the metric layer. Its precision disclosure is a CLAIM ABOUT COLUMN TYPES, and those differ by
 # engine: `products.cost_price` is `decimal(15,2)` (exact, no caveat) while `products.price`,
@@ -750,8 +769,20 @@ fi
 # Now a two-phase handshake (the child writes `.racer-ready` BEFORE waiting; the parent blocks on
 # it), an assertion that the child really was parked, every check unconditional, and the check COUNT
 # declared and asserted so an aborted section is a named shortfall instead of a quieter pass.
+# verify-ord008-migration-on-mysql joins this group on 2026-11-30 because it takes the SAME CLI
+# flags (--socket/--host/--port/--user/--pass) and no environment at all. It answers the owner's
+# five conditions for promoting 2026_11_29_000100_create_order_fulfilment_stages_table into the
+# normal development and test sequence -- fresh installation, upgrade compatibility, rollback
+# safety, existing order integrity, backward API compatibility -- and carries its own NEGATIVE
+# CONTROL, which is why it belongs on a roster rather than in a report: it shows the PRE-PROMOTION
+# revision of the same file accepting four corrupted tables and recording itself as Ran, so a
+# future change that quietly removed the guard would make the control fail instead of the evidence
+# silently becoming a tautology. It was run by hand first (53 checks, 0 failed on 10.11.14-MariaDB)
+# and then wired here. PRODUCTION MIGRATION EXECUTION IS NOT AUTHORISED and the script performs
+# none; every database it touches it created, and its names must contain 'verify'.
 for label in \
   verify-gate-f-migrations-on-mysql \
+  verify-ord008-migration-on-mysql \
   verify-interrupted-theme-migration-on-mysql \
   verify-theme-cache-flush-after-commit-on-mysql \
   verify-theme-order-theme-id-migration-on-mysql \
@@ -900,6 +931,46 @@ run_one verify-refund-entitlement-cap-on-mysql \
 run_one verify-settled-order-credit-on-mysql \
   "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
   "FRESH_MYSQL_DATABASE=settled_order_credit_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" "FRESH_MYSQL_PASSWORD=${PASS}"
+
+# J17 -- ADDED 2026-11-30 BY THE ORD-008 WORKSTREAM, AND IT IS NOT ORD-008's SCRIPT. The closing
+# ratchet below reported it as the ONLY unaccounted script on the branch, which made the runner exit
+# 1 and would have made every other result on it ambiguous. Measured against this branch's own base
+# commit: `verify-j17-sale-price-base-on-mysql.php` arrived with `e92d864b5` and the roster was never
+# updated, so the gap is PRE-EXISTING and nothing to do with ORD-008. It went unnoticed because the
+# four blocking CI gates are Unit, Contract, Feature and the known-outcome gate -- THIS RUNNER IS
+# NOT ONE OF THEM, so "all four gates pass on the integrated tree" is true and silent about it.
+#
+# RUN BY HAND FIRST, not wired blind: 25 checks, 0 failed on 10.11.14-MariaDB ("J17's guard holds on
+# this engine"). It reads the `FRESH_MYSQL_*` convention its neighbours use and takes no flags.
+run_one verify-j17-sale-price-base-on-mysql \
+  "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
+  "FRESH_MYSQL_DATABASE=j17_sale_price_base_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" "FRESH_MYSQL_PASSWORD=${PASS}"
+
+# P05-19 -- THE STORE-ANALYTICS SCREEN'S SIX VISIT READS, ADDED 2026-11-30.
+#
+# WHY IT IS A SCRIPT AND NOT A TEST, and it is not the usual reason. `/themean-alytic` is the OTHER
+# member of `KnownUnrenderableRoutesTest`'s "ENVIRONMENT, NOT DEFECTS" pair: its page-URL filter ends
+# in an `orWhere` on the `regexp` OPERATOR, which SQLite does not implement. That statement is the
+# FIRST of the handler's six reads, so under the suite it throws before the device, browser and
+# platform reads ever run -- `ThemeAnalyticVisitPredicateTest` reaches the first read's bindings
+# (via `DB::beforeExecuting`, which fires before the refusal) and the chart's two by a direct call,
+# and the three it cannot reach are measured here with the screen actually rendering.
+#
+# WHAT IT MEASURED. Pre-repair, on 10.11.14-MariaDB: 31 checks, 10 failed -- `4 of 34` statements
+# compiled to `store_id IS NULL` (exactly the four reads in `index()`), the merchant's own four
+# dimensions were ABSENT from their page and the platform's four UNATTRIBUTED ones were present.
+# Post-repair: 31 checks, 0 failed. `shetabit_visits.store_id` is nullable and the application
+# writes null rows (`AppServiceProvider`'s `Visit::creating` hook -> `SanitisedVisitor`), which is
+# why the empty-column predicate selected rows rather than none.
+#
+# IT SETS TWO THINGS FOR ITSELF, both recorded in its own docblock because each one first arrived as
+# a run that reported "all absences green" for a screen it had never rendered: `SESSION_DRIVER=array`
+# (the ANA-005 reason) and a RANDOM per-run `APP_KEY` -- it drives the real route through the HTTP
+# kernel, so the cookie and session middleware need an encrypter and a container with no `.env` has
+# none. Its POSITIVE CONTROLS are what caught both.
+run_one verify-theme-analytic-visit-predicate-on-mysql \
+  "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
+  "FRESH_MYSQL_DATABASE=theme_analytic_visit_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" "FRESH_MYSQL_PASSWORD=${PASS}"
 
 
 echo "==========================================================================="

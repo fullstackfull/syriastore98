@@ -129,6 +129,24 @@ final class SitemapController extends Controller
             ];
         }
 
+        $remaining = StorefrontSeo::SITEMAP_MAX_URLS - count($entries);
+
+        foreach ($this->articlesOf($store, $remaining) as $article) {
+            $entries[] = [
+                'loc' => route('page.article', [$store->slug, $article->slug]),
+                'lastmod' => $article->updated_at?->toAtomString(),
+            ];
+        }
+
+        $remaining = StorefrontSeo::SITEMAP_MAX_URLS - count($entries);
+
+        foreach ($this->customPagesOf($store, $remaining) as $page) {
+            $entries[] = [
+                'loc' => route('page.custom', [$store->slug, $page->page_slug]),
+                'lastmod' => $page->updated_at?->toAtomString(),
+            ];
+        }
+
         return response($this->toXml($entries), 200)
             ->header('Content-Type', 'application/xml; charset=UTF-8');
     }
@@ -217,6 +235,77 @@ final class SitemapController extends Controller
             ->orderBy('id')
             ->limit($limit)
             ->get(['id', 'slug', 'updated_at']);
+    }
+
+    /**
+     * This store's articles.  P03-MP-01 — the addition this class's own header called "only work".
+     *
+     * `Blog` IS A HOST MODEL (`app/Models/Blog.php`), imported by `HomeController`, and
+     * `article_page()` already reads it with an explicit `store_id` predicate. The header's earlier
+     * claim that it "lives in a vendored module table that does not load in any test run" was
+     * retracted in the same header as false; nothing blocked this but the work.
+     *
+     * `where('store_id', …)` IS THE WHOLE TENANCY CONTROL. `Blog` carries no global scope and is
+     * absent from `config/tenancy.php`'s `scoped_models` — the same position as `Product` and
+     * `Category` — so an unscoped enumeration here would publish every tenant's articles under
+     * every tenant's slug, in an anonymous public document. There is no `status` column on
+     * `blogs`, so every row the store owns is content the shop shows (`article_page()` applies no
+     * further predicate either): the sitemap claims exactly what the shop claims.
+     *
+     * `disableCache()` for the reason `categoriesOf()` records: `Blog` is `Cachable`, the
+     * production cache store is not taggable, and serialising up to the cap's worth of rows into
+     * one `cache` row that the next write throws away turns a read amplifier into a write
+     * amplifier.
+     *
+     * @return \Illuminate\Support\Collection<int,\App\Models\Blog>
+     */
+    private function articlesOf(Store $store, int $limit)
+    {
+        if ($limit <= 0) {
+            return collect();
+        }
+
+        return \App\Models\Blog::query()
+            ->disableCache()
+            ->where('store_id', $store->id)
+            ->whereNotNull('slug')
+            ->where('slug', '!=', '')
+            ->orderBy('id')
+            ->limit($limit)
+            ->get(['id', 'slug', 'updated_at']);
+    }
+
+    /**
+     * This store's published custom pages.  P03-MP-01.
+     *
+     * THE HEADER'S REASON FOR OMITTING THESE WAS A LIVE LEAK, AND IT IS CLOSED.
+     * `HomeController::customPage()` read `Page` with **no `store_id` predicate**, so any store's
+     * page rendered under any slug; listing them here would have turned an obscure URL into a
+     * document the platform publishes for every store. That handler now carries the predicate
+     * (`->where('store_id', …)->where('page_status', 1)`), so enumerating it is only work — and
+     * this method mirrors both halves of that handler's own predicate.
+     *
+     * `page_status = 1` is not decoration: `customPage()` answers only for a published page, so a
+     * draft listed here would be a published link to a page the handler refuses. `Page` carries no
+     * scope either, so again the explicit `store_id` is the only control there is.
+     *
+     * @return \Illuminate\Support\Collection<int,\App\Models\Page>
+     */
+    private function customPagesOf(Store $store, int $limit)
+    {
+        if ($limit <= 0) {
+            return collect();
+        }
+
+        return \App\Models\Page::query()
+            ->disableCache()
+            ->where('store_id', $store->id)
+            ->where('page_status', 1)
+            ->whereNotNull('page_slug')
+            ->where('page_slug', '!=', '')
+            ->orderBy('id')
+            ->limit($limit)
+            ->get(['id', 'page_slug', 'updated_at']);
     }
 
     /**

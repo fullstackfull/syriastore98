@@ -10076,7 +10076,7 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
         // product_order_id, the order's customer_id and the UserCoupon attribution -- now use
         // `$customer_id` directly, so they do not depend on the mutation at all.
         $rules = [
-            'payment_type' => 'required',
+            'payment_type' => ['required', new \App\Rules\StoreOffersRelayChannel($store->id)], // GAP-389: a relay channel the store never enabled is not a payable checkout. ONE LINE on purpose -- see the rule's docblock and the `:10743`/`:10792` note below. Judges only the two relay spellings; `cod` and the gateways are untouched.
             'delivery_id' => 'required',
         ];
         $customer = $this->resolveStoreCustomer($store);

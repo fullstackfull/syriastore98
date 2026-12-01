@@ -1164,8 +1164,8 @@ private function paymeraOrderHighWaterMark(mixed $storeId): int
  * `$pending['processed']` still false, and **no in-process marker of either**: not a return
  * value, not a binding, not a flag. The only witness is the row.
  *
- * (Measured anchors: `DB::beginTransaction()` :4473, `DB::commit()` :4648, `$owner->email`
- * :4704, `OrderCompleteBinding::remember()` :4793. Re-measured twice on 2026-10-30: F210's
+ * (Measured anchors: `DB::beginTransaction()` :4529, `DB::commit()` :4704, `$owner->email`
+ * :4760, `OrderCompleteBinding::remember()` :4849. Re-measured twice on 2026-10-30: F210's
  * ownership gate moved them 71 lines, then F216's guard above this method moved them 49 more.
  * Re-measured TWICE MORE on 2026-10-31, and the second time is the lesson: F237's attribution
  * call inside this very transaction moved the last three by 4; correcting THIS COMMENT then added
@@ -3662,6 +3662,62 @@ public function handlePaymeraTrigger00($orderId)
         }
 
         /*
+         * GAP-389, THE THIRD DOOR: THE STORE MUST OFFER THE RELAY CHANNEL ITS OWN CHECKOUT NAMED.
+         * =========================================================================================
+         * Owner-authorised 2026-11-30, as the narrow extension of the same flag check already on
+         * `whatsapp()` and on `Api\ApiController::ordersave()`. The reasoning, the refusal reason
+         * and why the stored state rather than the body supplies the `payment_type` are all in
+         * App\Support\Commerce\RelayChannel::flagRefusalFor().
+         *
+         * MEASURED HERE, on the tree that had already closed the other two doors: a store with ZERO
+         * channel-flag rows, no principal on any guard. The shopper initiates a real `whatsapp`
+         * checkout -- `PaymentService::processWhatsapp()` writes `request_data` itself -- and then
+         * fetches this url instead of posting the relay view's AJAX to `{slug}/whatsapp`. Result:
+         * 302 to order-complete, orders 0 -> 1 (`payment_type` whatsapp, `payment_status` Paid,
+         * `final_price` 100.0), stock 50 -> 49, one `store_order_financials` row,
+         * `store_wallets.available_balance` 100, one `order_paid` credit. The same end state door 1
+         * produced, through a handler that names no channel anywhere.
+         *
+         * NO CHANNEL LIMB, BECAUSE THERE IS NO MATCHED CHANNEL. This is the return for roughly forty
+         * rails on one route name, so there is nothing to resolve a channel FROM -- the flag limb is
+         * the whole of the owner's authorisation, and widening it into a general `payment_type`
+         * allowlist here was offered and NOT taken.
+         *
+         * PLACED ABOVE `claimGatewayReturn()` AND ABOVE `Session::forget('request_data')`, for the
+         * reason the block below it gives: the claim lasts 48 hours and nothing on this path
+         * releases it, so a refusal taken below it would refuse the order AND strand the checkout
+         * for two days. Above it, a shopper refused at 10:00 completes the same checkout the moment
+         * the merchant switches the channel on -- driven, not asserted in prose, by
+         * `RelayChannelOrderGateTest::test_a_refused_storefront_return_consumes_neither_the_state
+         * _nor_the_claim`.
+         *
+         * THE REFUSAL IS A 302 TO THE STORE'S CHECKOUT, which is this region's own envelope rather
+         * than the `$this->error()` the handler uses further down: the five refusals beside it (the
+         * cancel marker, PhonePe, toyyibpay, Tap, benefit) are all redirects, the caller is a
+         * browser mid-redirect from a hosted gateway page, and success here is itself a 302. Never
+         * a 401 -- the shipped admin Flutter app force-logs-out on any 401.
+         *
+         * THE STORE IS THE ONE THE ORDER LANDS ON: `$requests_data['slug']`, resolved exactly as
+         * the handler re-resolves it below the claim -- NOT the `$store` above, which is the ROUTE's
+         * slug and can name a different tenant on this very request.
+         */
+        $ssRelaySlug = $requests_data['slug'] ?? null;
+        $ssRelayStore = is_scalar($ssRelaySlug) && ! empty($ssRelaySlug) ? getStore((string) $ssRelaySlug) : null;
+
+        if ($ssRelayFlagRefusal = \App\Support\Commerce\RelayChannel::flagRefusalFor($ssRelayStore->id ?? null, $requests_data['payment_type'] ?? null)) {
+            \Illuminate\Support\Facades\Log::warning('Storefront gateway return refused: the store does not offer the relay payment channel its stored checkout names', [
+                'route_slug' => $slug,
+                'stored_slug' => is_scalar($ssRelaySlug) ? (string) $ssRelaySlug : null,
+                'store_id' => $ssRelayStore->id ?? null,
+                'payment_type' => $requests_data['payment_type'] ?? null,
+                'ip' => $request->ip(),
+                'authenticated_customer' => optional(auth('customers')->user())->id,
+            ]);
+
+            return redirect()->route('checkout', $slug)->with('error', __($ssRelayFlagRefusal));
+        }
+
+        /*
          * P01-COMMERCE-SEC-01. This was a bare `$request->merge($requests_data)`, and a bare merge
          * is not enough: Request::merge() can only overwrite a key the stored state CARRIES. A
          * checkout where the shopper chose no shipping method carries no `method_id`, so the
@@ -5159,6 +5215,22 @@ $result = app(\App\Services\StoreNotificationService::class)
 
         if (empty($store)) {
             return $this->error(['message' => __('Store not found.')]);
+        }
+
+        /*
+         * GAP-389. THE CHANNEL IS THE MATCHED ROUTE'S, AND THE STORE MUST OFFER IT.
+         *
+         * Both additions, before anything is priced, destroyed or locked -- and before
+         * `Session::forget('request_data')` below, so a shopper refused here can retry the moment
+         * the merchant switches the channel on. The reasoning, the two refusal reasons and why the
+         * route rather than the body decides the channel are all in the gate's own class,
+         * App\Support\Commerce\RelayChannel; the gate that already existed on the adjacent
+         * `get-massage` route is getWhatsappUrl(). Answered with the JSON envelope this method uses
+         * ($this->error() is HTTP 200 {status: 0}), because the only browser caller is the AJAX in
+         * payment/{whatsapp,telegram}.blade.php and it reads `status`.
+         */
+        if ($ssRelayRefusal = \App\Support\Commerce\RelayChannel::refusalFor($request, $store->id, $requests_data['payment_type'] ?? null)) {
+            return $this->error(['message' => __($ssRelayRefusal)]);
         }
 
         /*

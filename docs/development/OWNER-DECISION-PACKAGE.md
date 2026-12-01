@@ -61,7 +61,7 @@ Engineering may not answer any of these, by the standing rule at the top of this
 
 ### 3. Commercial and product policy
 
-`J27` grace-period length (the mechanism is **inert**: the period ships NULL) · `J33` the marketplace's commercial model — **not actionable by the plan's own words**, which make it conditional on an approval that is nowhere in the repository · `J34` the app review standard · `J37` activate the existing referral engine or leave referrals unbuilt · `J40` must a returned item be inspected before restock (mandating it would **stop every restock on day one**, since every store has zero verdicts) · `J19` must a product review require a purchase · `J14` may a basket holding another store's product complete without it · `J35` must the platform dashboard carry operator decision queues · `J45` may a maintenance announcement target a subset · `J47` may a merchant see which pilots they are in · `H1` `H2` `H4` `D1` `D2`.
+~~`J27` grace-period length~~ **DECIDED 2026-11-30 — 14 days; implemented, `SAAS-004` closed. The mechanism is no longer inert: the period ships 14 and day 15 restricts new selling** · `J33` the marketplace's commercial model — **not actionable by the plan's own words**, which make it conditional on an approval that is nowhere in the repository · `J34` the app review standard · `J37` activate the existing referral engine or leave referrals unbuilt · `J40` must a returned item be inspected before restock (mandating it would **stop every restock on day one**, since every store has zero verdicts) · `J19` must a product review require a purchase · `J14` may a basket holding another store's product complete without it · `J35` must the platform dashboard carry operator decision queues · `J45` may a maintenance announcement target a subset · `J47` may a merchant see which pilots they are in · `H1` `H2` `H4` `D1` `D2`.
 
 ### 4. Text only the owner can write
 
@@ -89,6 +89,41 @@ Engineering may not answer any of these, by the standing rule at the top of this
 ### 7. Scope and mapping
 
 `J11` is `P06-05` a derived duplicate of `ADM-001` + `ADM-002`? — **rule on the mapping before the scope**, because it may dissolve the requirement · `E4` two recovered requirements whose scope cannot be read from their text · `J36` which of 26 storefront product reads must filter `status` (several **must not**: an order already placed must still resolve its product) · `J38` what "dynamic filters" means · `J10` the theme editor's generated form · `J12` the web and the app disagree in Arabic · `J13` `D-25`'s corrected inputs · `J15` the storefront focus ring · `A1` the disabled-application boundary · `B2` `F1`, and section I's scope questions.
+
+### DECIDED 2026-11-30 — eight more approvals, recorded verbatim
+
+**These are CLOSED. Do not re-ask them.** Four were taken on the consolidated-verification report and
+four on the first batch of outstanding decisions.
+
+| | decision | the owner's conditions, verbatim |
+|---|---|---|
+| `ORD-008` migration | **Authorize promotion into the normal development and test migration sequence.** | *"Verify fresh installation, upgrade compatibility, rollback safety, existing order integrity and backward API compatibility on real MySQL/MariaDB. **Production migration execution is NOT authorized.**"* |
+| `J39` tax residual | **A full refund must include the tax actually paid.** | *"A full refund must include the applicable tax actually paid by the customer, in addition to the refundable goods and shipping amounts. **Use the original recorded order amounts, not current tax settings.** Preserve partial-refund accounting, remaining refundable balance, rounding, idempotency and financial reconciliation. **Never refund more than the eligible amount actually paid.** Obtain independent financial and security review."* |
+| Flutter stage write | **Authorize an additive, backward-compatible admin API endpoint.** | *"Complete the Flutter-side workflow, **not merely the endpoint**. Enforce tenant isolation, merchant permissions, valid transitions, audit attribution and compatibility with existing clients. Verify Arabic/English, RTL/LTR, light/dark and relevant user journeys."* |
+| Acceptance & `#137` | **Prepare the evidence and execute the audit at final integration.** | *"Prepare the required visual acceptance evidence and execute the existing #137 comprehensive audit obligation at the final integration stage. **Do not fabricate human approval.**"* |
+| `I15` | **Add `telegram` to the carve-out.** | Treat it as a settle-by-arrangement relay exactly like `whatsapp`. |
+| `I17` | **Never select the subject; floor at 1 seat.** | Exclude the subject from its own cascade **unconditionally — not by widening the `super admin` exemption** — and treat a plan offering fewer than 1 seat as deactivating nobody. |
+| `J43` | **Replace the strip with escaping on output.** | Behind a census proving every affected surface escapes on output **before** removing the strip, plus tests for the measured strings. Independent review required. |
+| `J31` | **Owner supplies the document list; engineering wires the rest.** | The document kinds per subject type and authority unblock every upload. Validity periods, approvers beyond the platform operator, and what a lapse costs stay **explicitly open**. |
+
+**`J31` IS THE ONE WAITING ON THE OWNER RATHER THAN ON ENGINEERING.** `config('kyc.document_kinds')`
+ships empty and refuses every upload, so no merchant can be verified at all; the structural half is
+done and asserted. **Do not invent a document list** — that is the `CLAUDE.md` §4.1 prohibition the
+three missing GOV/ARCH texts are the standing example of. Wire it from the owner's list when it
+arrives, leave validity periods configurable-but-unset, keep approval at operator-only, and let a
+lapse cost nothing until ruled otherwise.
+
+**TWO CONDITIONS THAT ARE EASY TO READ PAST.** `J39`'s *"use the original recorded order amounts,
+not current tax settings"* means the order's own stored figures — tax settings may have changed
+since the sale, and recomputing would refund an amount the customer never paid. And the Flutter
+decision says *"not merely the endpoint"*: an endpoint with no app workflow does not satisfy it.
+
+**ANSWERED BY EVIDENCE RATHER THAN BY RULING, so do not put these to the owner again:** `I7`
+(add the loyalty slice or defer it) — `P5-9` was added to the plan on 2026-11-17 and the loyalty
+metric and merchant surface shipped 2026-11-29; and `I1` (was multi-warehouse `EX-*` excluded or
+still required) — the owner has directed warehouse work three times, including the merchant door
+that shipped 2026-11-29, so the capability is approved scope by conduct. `I12` is not a scope
+question at all but a production action, and production execution is unauthorised.
 
 ### DECIDED 2026-11-29 — four approvals, recorded verbatim
 
@@ -149,6 +184,128 @@ stops the measured crash. It does not close the structural window behind it: in
 `PaymentService::getProductStatus()` the stock decrement runs before `DB::beginTransaction()`, so
 `restoreStockDecrements()` in the `catch` cannot reach it and **any other throw in that region still
 loses stock**. That is a separate finding and remains open.
+
+### DECIDED 2026-11-30 — `ORD-008`'s migration promotion, recorded verbatim
+
+**CLOSED. Do not re-ask it.** The owner answered on 2026-11-30:
+
+| | decision | the owner's conditions, verbatim |
+|---|---|---|
+| `ORD-008` migration | **Authorize migration promotion into the normal development and test migration sequence.** | *"Verify fresh installation, upgrade compatibility, rollback safety, existing order integrity and backward API compatibility on real MySQL/MariaDB. Production migration execution is NOT authorized."* |
+
+**The id cell is deliberately NOT bolded**, for the reason the 2026-11-29 block gives: this records
+an approval against an existing decision and does not declare a new one, so it must not wear the
+declaration's shape that `OwnerDecisionPackageIntegrityTest` reads.
+
+**THE CONDITION THAT IS EASY TO READ PAST IS THE LAST SENTENCE.** The authorisation covers the
+**development and test** sequence. **Production migration execution is not authorised and has not
+been performed.** Until an owner runs it, `OrderFulfilment::available()` answers false in production
+and no order path behaves differently — the posture `App\Services\OrderFulfilment`'s own docblock
+describes.
+
+**What was delivered against it**, all five conditions measured on 10.11.14-MariaDB by
+`tests/Support/Security/bin/verify-ord008-migration-on-mysql.php` (**53 checks, 0 failed**, on
+`run-mysql-verifications.sh`'s roster), each section named for its condition: FRESH INSTALLATION,
+UPGRADE COMPATIBILITY, ROLLBACK SAFETY, EXISTING ORDER INTEGRITY, BACKWARD API COMPATIBILITY. The
+promotion also replaced the migration's blind `Schema::hasTable()` early return with
+`App\Support\Database\OrderFulfilmentStageSchema::assertCompatible()`, which compares the live
+structure against a measured `SHOW CREATE TABLE` and throws naming every disagreement rather than
+recording the migration as Ran against a structure nobody verified. `down()` remains a documented
+no-op, now asserted rather than read. **Two items of `ORD-008` are still outstanding and are not
+this decision's**: the Flutter client half, and human acceptance.
+
+### DECIDED 2026-11-30 (batch four) — four approvals, recorded verbatim
+
+All four were answered. **Recorded as given; a recommendation of mine is not an approval, and the
+words below are the owner's.** Ids are unbolded on purpose: `OwnerDecisionPackageIntegrityTest`
+reads a bolded id cell as a DECLARATION and all four are declared in their own sections above.
+
+| decision | the owner's answer | what it authorises, and what it does not |
+|---|---|---|
+| `J31` KYC document kinds | **"Store Syria cells only, for now."** | Fill `individual.store_syria` and `company.store_syria` with the candidate kinds. `payment_provider` and `government_licence` stay **EMPTY** until a provider is actually contracted and what it demands is known. Store Syria's own verification goes live; the other two authorities keep refusing every upload, which is honest rather than broken — and `KYC-003`'s separation is then provable by one authority working while two do not. **No deployment authorised.** |
+| `J30` support access | **"Measure first, then enforce."** | Leave `support_access.enforce` **false**; build the merchant consent screen; report the `support_access_ungranted` count over a real period so enforcement is decided against a number. **The unconstrained door at `StoreController::LoginWithAdmin()` stays open meanwhile — that is the stated cost of this answer, not an oversight.** The consent screen is a prerequisite for enforcement either way. Enforcement itself is NOT authorised by this answer. |
+| `J44` the five public policies | **"Keep them owed, block release on them."** | All five stay empty. They become a **named release blocker** rather than a silent gap: nothing misleading is ever published, and `CTRL-003` stays open and visibly waiting on the owner's words. No placeholder, no draft, no interim notice. |
+| `MARKET-003` / `J33` marketplace | **"Defer it explicitly, as a recorded decision."** | `MARKET-003` moves `OWNER DECISION REQUIRED` → `OWNER-APPROVED DEFERRED` — a real disposition, not an open question. `MARKET-001`'s developer-submission half is deferred **with it and for the same stated reason**. The 70 manifests' `monthly_price`/`yearly_price` columns stay unused. **This is a deferral with an owner decision behind it**, which is the distinction §4.1 insists on: an engineering report deferring something is not one. |
+
+**What `J31` does NOT settle, stated because the mechanism has no axis for it.** The config is an
+allowlist of what MAY be collected. It has no required/optional dimension, so "every merchant must
+supply X before selling" is not expressible there and remains unbuilt. The owner has approved which
+papers may be collected, not that any of them is mandatory.
+
+### DECIDED 2026-11-30 (batch five) — `J39` is NOT COMPLETE, and four rulings on completing it
+
+**The independent financial review the owner required on `J39` found that the requirement was not
+met, and the integrator verified the load-bearing claim independently before reporting it.** This
+block records the owner's four answers and the finding that prompted them, because a decision read
+without it looks arbitrary.
+
+**WHAT THE REVIEW FOUND.** The owner's ruling was *"A full refund **must include** the applicable
+tax actually paid"* — a requirement on the refund. What shipped raises the **ceiling** from 520.00 to
+540.00 and changes nothing about what any client sends. Measured end to end on the canonical 540.00
+order with the shipping box ticked: the screen posts **520.00**, the settlement stores **520.00**,
+`capped = false`, and the tax does not come back. Verified independently by the integrator:
+`resources/views/order/refund_details.blade.php` contains **zero** occurrences of `tax`
+(case-insensitive), **zero** editable `refund_amount` inputs, and posts the figure read out of a
+rendered cell. **So a merchant cannot cause the tax to be refunded.** The test that looks like proof
+passes `'540'` straight to the handler, so it proves the ceiling admits 540 — not that a full refund
+recovers the tax. **This is the clearest instance in the project of a passing test over an unmet
+requirement, and it is exactly what §4.1's "CI success alone does not establish product-scope
+completeness" is about.**
+
+| decision | the owner's answer | what it authorises |
+|---|---|---|
+| `J39`-a scope | **"Complete it: the figure must carry the tax."** | Add the tax term **server-side** so a full refund's amount INCLUDES the recorded tax, rather than relying on a client to send it. Needs its own regression tests, Arabic and English strings, and **a further independent financial review of the new figure** — explicitly not to be shipped on the existing `J39` tests, which drive the handler directly and did not catch this. |
+| `J39`-b the bound | **"Clamp against what was actually paid."** | Read `store_order_financials.paid_amount` — written once at order creation, `decimal(15,2)` in production, never updated by any refund path (verified). Implements the ruling's last sentence literally. **Measured gap being closed:** a delivered, `Unpaid`, `cod` order admits **540.00** while `paid_amount` is **0.00**, and neither refund door reads `payment_status` anywhere. Must fail closed for an order with no financial row **without** refusing legitimate refunds on historical ones. |
+| `J39`-c the residual | **"Drop tax from the recomputation on a full refund."** | On the `Refunded` branch, stop adding `tax_price` back into the recomputed total when the whole order came back. **Measured:** the platform pays 540.00 and leaves `orders.final_price` at **40.00** — exactly delivery + tax — and that residual **doubled** from 20.00 with the `J39` change, while `orders.final_price` is what revenue reporting reads. The **shipping** half of the same residual is pre-existing and stays, by this decision's own wording. |
+| `J39`-d three cleanups | **"Fix all three as engineering corrections."** | (a) Compare the clamp at two decimal places or in cents — it fires spuriously on **14.40%** of taxed full returns, measured over 40,000 consistent synthetic orders; no money moves (largest reduction 9.1e-13) but it writes a misleading `cap_basis` into `audit_logs` and emits a warning naming three causes that apply to none of them, and that warning is the control's only observability. (b) Document and test the partial-return clamp as deliberate — it applies there too, which the docblock and tests present as whole-order-only. (c) Correct the `is_numeric` claim: `TAX_WITHHELD_UNREADABLE` is dead on the live path because `$casts['tax_price'] => 'float'` runs first. |
+
+**`J39` therefore stays PARTIALLY IMPLEMENTED until (a) lands and is reviewed.** It must not be
+recorded as VERIFIED COMPLETE on the ceiling alone; doing so is the silent scope reduction §4.1
+forbids, and the owner was offered that option explicitly and declined it.
+
+### DECIDED 2026-11-30 (batch six) — four rulings, recorded verbatim
+
+Chosen on one criterion: **each is the whole of a row that no amount of engineering moves.** The
+reconciliation earlier the same day found 12 rows carrying `OWNER DECISION REQUIRED` that read, in
+the published five-figure list, as part of the 120 partial. These are four of them.
+
+| decision | the owner's answer | what it authorises, and the cost named with it |
+|---|---|---|
+| `J27` / `SAAS-004` grace days | **"14 days."** | `config/saas.php`'s grace value becomes **14**. The mechanism is already built and wired at exactly the three doors that open a new order from outside the panel; the ~20 gateway callbacks are deliberately NOT gated, because each continues a checkout that already passed the door. **On day 15 after `plan_expire_date` a lapsed merchant's storefront stops accepting new orders** — existing orders, fulfilment, refunds and the panel are untouched. A non-whole-number reads as unset and never as zero, so a typo cannot start stopping sales. This is the whole of `SAAS-004`'s restriction half. |
+| `D-25` + `P05-16` shared chrome | **"Fix both — contrast now, tap targets now."** | Repaint the ONE colour pair behind all 22 remaining contrast findings (`span.dash-mtext` and the settings tab rail, 2.58:1 dark against a 4.5:1 floor, re-measured over 27 surfaces × 4 combinations, 108 of 108 cells, `APP_DEBUG=false`), and raise the three shared-chrome tap targets to the 44px floor (sidebar search 188×39, rail toggle 30×30, breadcrumb link 35×20). **The cost the owner accepted explicitly: this changes the appearance of every merchant's screen across all 70 modules**, so it needs AR/EN × light/dark captures before and after, and **the owner looks at them before it is called done** — that is part of the decision, not an engineering nicety. |
+| `J21` courier returns | **"No — the courier may not declare a return."** | Remove `return` from the `DeliveryBoy`'s permitted transitions out of `STATE_SHIPPED`. **Why:** measured, no vocabulary rule and no permission applies to a `DeliveryBoy` on that path — a third party to the merchant, admitted with no permission at all, holding a Sanctum token that never expires — and a return credits stock and reverses the merchant's entitlement. **The cost is a real workflow gap and the owner accepted it:** a genuine doorstep refusal has no path and the courier must contact the merchant. The "record it as the courier's claim" option was offered and not taken, so **do not build an intermediate claim state** on this decision. |
+| `P2.5-K-04` operator rights | **"Decline §8.1; the grant stays; gate the merchant-identity door."** | Three parts. (1) Directive **§8.1 is declined as superseded**. (2) The operator's automatic per-login user-management grant **is intended and stays** — an operator who cannot manage users cannot run the platform; the "narrow it" option was offered and not taken. (3) **`StoreController::edit()`/`update()` gets a permission and a policy**: it rewrites a merchant's NAME and EMAIL gated on `type == 'super admin'` alone, and in this codebase that string comparison is the only control on the door. Identity change with no permission, no policy and no audit basis. |
+
+**`J27`'s 14 and the 44px floor are the only two NUMBERS in this batch, and both are now owner
+figures rather than engineering ones** — which is the distinction §4.1 draws between a deferral with
+a decision behind it and an engineering report deferring something.
+
+### ASKED 2026-11-30 — the fourth batch, put to the owner and awaiting an answer
+
+Four decisions were put to the owner on 2026-11-30, chosen on one criterion: **each unblocks a whole
+family rather than a single row, and none of them is engineering's to answer.** Ids are written
+unbolded here on purpose — `OwnerDecisionPackageIntegrityTest` reads a bolded id cell as a
+DECLARATION, and these are already declared in their own sections.
+
+- `J31` — the KYC document list. The owner answered on 2026-11-29 *"Send me the document list; I'll
+  wire the rest."* That list is now
+  `docs/development/phase-6/KYC-DOCUMENT-KINDS-FOR-OWNER-DECISION.md`: six cells (two subject types
+  × three authorities), with the limit of engineering's own knowledge stated **before** the list
+  rather than after it — nothing in it asserts what Syrian law requires or what any contracted
+  payment provider demands. Until a cell is filled, every upload is refused, which is the safe
+  default and is deliberate.
+- `J30` — support access: whether to enforce at the door, and the four values. The point that makes
+  this answerable rather than a guess is that enforcement being off is **not silent**: every
+  ungranted support login already writes a `support_access_ungranted` row, so the size of the gap is
+  countable before it is enforced.
+- `J44` — the text of the five public policies. The one blank in the package that is purely the
+  owner's words.
+- `MARKET-003` / `J33` — the marketplace's commercial model. The requirement's own text makes it
+  conditional on an approval that is nowhere in this repository, so building would be inventing the
+  approval.
+
+**A recommendation is not an approval and this section records none.** When answers arrive they are
+recorded verbatim in a dated DECIDED block above, as the three earlier batches were.
 
 ### Already decided — do not re-ask
 
@@ -549,9 +706,9 @@ commercial choice inside them.
 | **I13** | `P04-P8-02` (`GAP-262`) — shipping cost is chosen by the method's NAME | Decide the cost arm from `calculation_type`/`shipping_requires` instead of from three hardcoded English names? | **It changes what shoppers are charged on live orders.** Every merchant whose method is named anything other than `Delivery Syria`, `Flat Rate` or `Local pickup` currently ships **free** — including every method named in Arabic, which on a bilingual product is the ordinary case. Measured on one row, name the only variable: `Local pickup` charges 25.00, `استلام من المتجر` charges 0.00. The engineering is obvious; starting to charge shipping that is not being charged today is a price change, which the standing rules reserve to you. The present behaviour is pinned by a test, so whichever way this goes it shows as a diff. **ONE INPUT CORRECTED 2026-11-26, and it changes the COST of this decision rather than the answer: the platform already charges that cost on its other door.** There is a second copy of the same name-based decision in `Api\ApiController::delivery_charge`, and measured on ONE row with only the name changed, the web checkout quotes **0.00** while the storefront API quotes the configured **25.00**. That API arm also knows only two of the three names, so `Delivery Syria` falls through it too. So "merchants would start charging what they do not charge today" is true of the web door and already false of the API door -- the two doors disagree about the same merchant's row. Both answers are now pinned, with an assertion that fails if they ever converge. The free-text premise is also confirmed from the markup rather than assumed: the zone form's method control is a `tagsinput`, and the store validator has no `in:` rule. Nothing was changed. |
 | **I14** | `P05-01` (`GAP-149`) — which entitlement states the finance door accepts | Carried already as `D-N43` in the Phase 05 decision register; listed here so the one package shows it. | The finance screen **renders** all six states correctly in both languages, but the door accepts only `paid` and `unpaid`. Admitting `cancelled` or `refunded` would let the finance screen declare a reversal the refund engine never recorded, and `P5-FIN-3` already settled that a refund REQUEST is not a refund COMPLETION. The three copies of that list are now one constant, so whichever option you choose is a single edit. |
 
-| **I15** | `P04-P5-01` (`GAP-263`) — every order taken over Telegram sits unpaid | Is `telegram` a settle-by-arrangement relay like `whatsapp`, or should it stay Pending until collection is confirmed? | **Live, and it decides when a merchant's wallet is credited.** `OFFLINE_PAYMENT_TYPES` lists `whatsapp` but not `telegram`, while `POST {slug}/telegram` routes to the **same handler** — so two identical relay channels resolve to Paid and Pending respectively. The asymmetry was invisible until your no-unverified-Paid decision inverted the default; the constant's docblock shows `pos` and `lottery product` were added for exactly this reason and `telegram` was missed. The fix is one list entry, but it changes a money rule for every store taking Telegram orders. The opposite reading is equally coherent: if the carve-out is meant to be narrow, it is `whatsapp`'s entry that needs re-examining. Pinned by a ratchet, so either choice shows as a failing test. |
+| **I15** | `P04-P5-01` (`GAP-263`) — every order taken over Telegram sits unpaid | Is `telegram` a settle-by-arrangement relay like `whatsapp`, or should it stay Pending until collection is confirmed? | **DECIDED 2026-11-30 — the owner's words, verbatim: "Add telegram to the carve-out." IMPLEMENTED.** `telegram` is in `PaymentVerificationService::OFFLINE_PAYMENT_TYPES`, so a Telegram order is born `Paid` and credits the merchant's wallet at creation exactly as a WhatsApp order already did: measured on one 100.00 basket through the one writer, `orders.payment_status` Pending → **Paid**, `store_order_financials` pending/100.00 outstanding → **paid/0.00 outstanding**, wallet **0.00 → 100.00** with a matching credit transaction. The deliverable is that the two relays are now pinned TO ONE OUTCOME AS A PAIR (`TelegramOrderPaymentStatusTest`, 7 cases, 46 assertions) rather than each against a literal, so a future drift between them fails on the equality; dropping either entry is caught, including the "both drifted together" case. `UnpaidOrders`' three buckets read 0.00 either way and its unclassified-pending disclosure went 1 row → 0; the refund seam already listed `telegram`. Not a widening of the no-unverified-gateway-`Paid` directive — no Telegram payment API exists in this platform, so no such order reaches the branch that directive governs. **As put to you:** **Live, and it decides when a merchant's wallet is credited.** `OFFLINE_PAYMENT_TYPES` lists `whatsapp` but not `telegram`, while `POST {slug}/telegram` routes to the **same handler** — so two identical relay channels resolve to Paid and Pending respectively. The asymmetry was invisible until your no-unverified-Paid decision inverted the default; the constant's docblock shows `pos` and `lottery product` were added for exactly this reason and `telegram` was missed. The fix is one list entry, but it changes a money rule for every store taking Telegram orders. The opposite reading is equally coherent: if the carve-out is meant to be narrow, it is `whatsapp`'s entry that needs re-examining. Pinned by a ratchet, so either choice shows as a failing test. |
 | **I16** | `P01-DEFECT-REG`, `P02-A-01` (`GAP-264`) — a merchant with no resolvable store is signed out of the panel | What should a storeless merchant see: a store-creation screen, an explanatory page that KEEPS the session, or the present sign-out? | **It is the first screen the affected merchant sees, and today it is a closed door.** `HomeController::index()` signs out any merchant whose `current_store` resolves to nothing and sends them to `/login`; they can sign in, and are bounced again, indefinitely. This PREDATES GAP-013 — `getOrderChart()` already did it — and GAP-013 only replaced the HTTP 500 that used to happen on the way, so **the present behaviour is strictly better than what it replaced and nothing is urgent.** Registration always creates a store, so the reachable population is a merchant whose only store was deleted or whose `current_store` was cleared. Engineering is small either way; which of the three a merchant should get is a product call, not a defect fix, so it is not taken here. The redirect is pinned by its own test, so whichever way this goes it shows as a diff rather than as silence. |
-| **I17** | `P06-01`, `P01-G1` (`GAP-266`) — a plan's seat cascade can deactivate the account it is applied to | Should a plan with fewer seats than 1 deactivate anybody, and should the cascade ever be able to select the subject itself? | **It locks a real merchant out of the product, and the suspension guard completes it one request later.** `User::assignPlan()` selects `where('created_by', '=', $this->id)`, so a user whose `created_by` is their own id is their own staff. Registration hard-codes `created_by => 1`, and the existing exemption covers only `type = 'super admin'`, so a MERCHANT who is id 1 is the uncovered row. Measured end to end: `POST /register` provisioned the user, store, wallet and role, left `users.is_active = '0'`, and `GET /dashboard` then redirected to `/login` flashing "Your Account is de-activate". Latent on a seeded install, live wherever the first `users` row is a merchant, and the `max_users` half is live for any plan carrying the column default of 0. **Two questions, and only the first is a bug:** the predicate should exclude the subject itself (a one-line fix engineering can make on your word), but whether a 0-seat plan should deactivate existing staff at all is a product rule about what customers get for their money, which the standing rules reserve to you. Pinned by a test that fails in either direction, so neither answer can land silently. |
+| **I17** | `P06-01`, `P01-G1` (`GAP-266`) — a plan's seat cascade can deactivate the account it is applied to | Should a plan with fewer seats than 1 deactivate anybody, and should the cascade ever be able to select the subject itself? | **DECIDED 2026-11-30 — the owner's words, verbatim: "Never select the subject; floor at 1 seat." IMPLEMENTED.** Both halves are in `User::assignPlan()`. The subject is excluded with `whereKeyNot($this->id)`, which covers EVERY principal, because the owner's reasoning constrained the fix: *a cascade that can select its own subject is wrong for every principal, not just id 1*, and widening the `super admin` exemption *is the same special-case shape that left this row uncovered in the first place*. A plan offering fewer than one seat now writes nothing at all — not a deactivation and not an activation, since granting seats a plan does not offer is the opposite error; `max_users == -1` is still tested first so the unlimited sentinel is untouched. The measured path is driven end to end over HTTP: `POST /register` with plan 1 at the column default now leaves `users.is_active = '1'` and `GET /dashboard` answers 200, where before it read `'0'` and redirected to `/login` with the suspension flash. The cascade still works — one seat and three staff is still `[1, 0, 0]` — and an ordinary merchant is byte-identical, asserted as a control. Five mutants, including the shape you refused (exempt id 1 instead of fixing the predicate), each caught by the case that names it. **One residual for you, not fixed:** the twin STORE cascade is not floored, so a plan offering fewer than one store still deactivates the subject's stores — your decision names seats, and extending it to stores would be a product change nobody asked for. **As put to you:** **It locks a real merchant out of the product, and the suspension guard completes it one request later.** `User::assignPlan()` selects `where('created_by', '=', $this->id)`, so a user whose `created_by` is their own id is their own staff. Registration hard-codes `created_by => 1`, and the existing exemption covers only `type = 'super admin'`, so a MERCHANT who is id 1 is the uncovered row. Measured end to end: `POST /register` provisioned the user, store, wallet and role, left `users.is_active = '0'`, and `GET /dashboard` then redirected to `/login` flashing "Your Account is de-activate". Latent on a seeded install, live wherever the first `users` row is a merchant, and the `max_users` half is live for any plan carrying the column default of 0. **Two questions, and only the first is a bug:** the predicate should exclude the subject itself (a one-line fix engineering can make on your word), but whether a 0-seat plan should deactivate existing staff at all is a product rule about what customers get for their money, which the standing rules reserve to you. Pinned by a test that fails in either direction, so neither answer can land silently. |
 | **I18** | `P03-B-06` (`GAP-099`) — the themes' reorder tokens do not describe the themes | Align each theme's declared `orders` tokens with its real sections, and does greentic gain the control at all? | **It decides how much of their own shop a merchant can actually rearrange.** The storefront now honours a saved ordering, so the control works — but a stylique merchant can reorder **5 of 9** top-level sections and a techzonix merchant **6 of 9**; four stylique sections (logo, collection, blog, service) cannot be moved at all, and greentic declares no orderable page. The declared tokens list four names that match no block and omit four blocks that exist. Exact proposed strings are in `docs/development/phase-3/PHASE-03-SECTION-ORDERING-STOREFRONT-CONSUMPTION.md` §7. Not engineering's call: it changes what the merchant editor shows, and giving greentic the control is a NEW capability rather than a correction. Nothing in the delivered mechanism has to move whichever way you decide — stored rows stay valid either way. |
 | **I19** | `P03-D-04`, `P03-D-05` (`GAP-107`, `GAP-108`) — the documentation workflow's three unnamed things | Who owns the documentation, who reviews the Arabic, may review be delegated to a non-operator — and what version should an article say it describes? | **A review process with no named reviewer is a document, not a process.** The mechanism is built and enforced: drafts are invisible to readers on all four read paths, every article must declare a recognised status in both locales, and the operator gets an editorial screen with preview. What it does not have is people. Delegation to a non-operator additionally needs a permission seeded in `Utility.php::$arrPermissions`, which was deliberately NOT added because an unseeded permission refuses everybody. On the version: `version:` parses and renders, but **nothing in this repository carries a version to populate it from** — `composer.json` and `config/app.php` both have none — so the question is partly "does this product version itself at all". A test re-measures that and will say so if it ever changes. |
 
@@ -609,11 +766,12 @@ baselines awaiting human review, and `I1`–`I19` above.
 
 | | |
 |---|---|
-| **Where** | `GAP-300`; measured by `tests/Support/bin/check-storefront-keyboard-live.cjs`, 884 checks over 30 pages |
+| **Where** | `GAP-300`; measured by `tests/Support/bin/check-storefront-keyboard-live.cjs` — 884 checks over 30 pages when this row was written, **re-measured 2026-11-30 over 60 pages (1,798 checks) once the harness gained the second appearance** |
 | **The choice** | A second ring tone, an outline-plus-shadow pair, or per-theme ring tokens? |
 | **Why it is yours** | It is a visual-design decision across **three** themes, and the engineering is trivial next to it. |
 | **Measured** | 32 of 534 focus stops fall below WCAG 1.4.11's 3:1 — techzonix purple `rgb(153,82,224)` **1.02:1**, greentic green `rgb(57,132,60)` **1.04:1**, stylique's coral arrow **2.64:1**. Read with the runtime Tailwind JIT's 216–263 injected rules present, because a ring read without them is read against a cascade no shopper sees. |
-| **And a figure in the repository was surface-specific** | The focus layer records "4.44:1 / 8.27:1". That is true **against the page background only** — the one surface that existed when it was written. A contrast figure taken on one surface and recorded as a property of the ring is how 32 failures sat behind a documented pass, and it is the same shape as `GAP-272`'s "dark passes throughout". |
+| **AND THAT FIGURE WAS LIGHT MODE ONLY, WHICH CHANGES WHAT YOU ARE DECIDING** | The harness measured one appearance and did not say so: the storefront writes `data-ss-theme="auto"` for a shopper who has chosen nothing, `auto` follows the operating system, and the browser it was driven in was light. Re-measured 2026-11-30 with both appearances, 646 focus stops each, the re-theming of every capture asserted as a premise: **33 below 3:1 in light, 50 in dark** — and the direction is not uniform across the themes. **stylique, the theme the product ships as active, goes from 2 to 28** and fails on all five measured surfaces in dark, where in light it fails only on the home page's coral arrow; greentic goes 3 → 2 and techzonix 28 → 20. So a remedy chosen against the light figure alone would be chosen against the better half of the problem, on the theme most of your merchants are using. Worst single reading: 1.00:1 light (techzonix), 1.13:1 dark (stylique). Full per-theme table and the stated uncertainty: `docs/development/phase-3/PHASE-03-SEO-ROLE-DOCS-AND-KEYBOARD-APPEARANCE.md` §3. |
+| **And a figure in the repository was surface-specific** | The focus layer records "4.44:1 / 8.27:1". That is true **against the page background only** — the one surface that existed when it was written. A contrast figure taken on one surface and recorded as a property of the ring is how 32 failures sat behind a documented pass, and it is the same shape as `GAP-272`'s "dark passes throughout". **The 2026-11-30 run settles the second half of that figure too:** "8.27:1 dark" is the ring against the dark page background, and per surface dark is the WORSE appearance, not the better one. One greentic stop shows both numbers at once — the newsletter input's ring reads 2.47:1 against the green brand bar it is drawn on and 7.60:1 against the element beside it. |
 | **What engineering did and did not do** | The *other* half of this surface is fixed: a closed off-canvas menu was in the tab order of **every** page, focus leaving the visible page after the footer, and that is closed using the themes' own `hidden` convention with offscreen stops 90 → 0. The ring is left alone. |
 | **The closing condition is executable** | The pinning test fails the moment the focus layer declares a `box-shadow`, so whichever remedy you choose announces itself rather than needing to be noticed. |
 | **Blocked** | Nothing. The measurement, the fix to the menu, and the declarations all ship without you. |
@@ -898,7 +1056,7 @@ fix, and are assigned or queued as such.
 ---
 
 **What is already decided and must not be re-asked:** `H1`–`H5` above, and everything in sections
-A–G. Section `J` is new on 2026-11-26; `J20`, `J32`, `J39`, `J48` and the four rows of *DECIDED 2026-11-29* are the only entries in it that have been decided. A recommendation in this file is a recommendation; only a dated `DECIDED` line is an answer.
+A–G. Section `J` is new on 2026-11-26; `J20`, `J32`, `J39`, `J48` and the four rows of *DECIDED 2026-11-29* are the only entries in it that have been decided. In section `I`, `I15` and `I17` were decided on 2026-11-30 and are implemented. A recommendation in this file is a recommendation; only a dated `DECIDED` line is an answer.
 
 ### J26 — `GAP-342`: a field your Flutter app receives is permanently null, and its column does not exist
 
@@ -1467,6 +1625,49 @@ opted out and documented it; `CTRL-003` independently hit the identical defect a
 more routes. Neither registered the general case, so the next workstream finds it again — and every
 route nobody has reached yet is still silently corrupting text. Any of (1) or (2) changes what every
 panel write stores, which is why it is yours.
+
+**ANSWERED 2026-11-30, AND THE CENSUS IT WAS CONDITIONED ON SAYS THE CONDITION CANNOT BE MET.**
+(Written as a bolded paragraph and not as a `###` heading on purpose: a second `### J43` would
+be a duplicate id, and `OwnerDecisionPackageIntegrityTest` refuses one — two entries carrying
+the same number make one of them un-findable by its own number.)
+
+The ruling was option 1, *"behind a census proving every affected surface escapes on output before
+removing the strip"*. The census was executed first, and **`App\Http\Middleware\XSS` is unchanged**,
+because its answer is no: `tests/Unit/Security/UnescapedOutputCensusTest` reads every raw print in
+the three rendered view trees and both spellings — **2,357 sites, 1,979 safe by shape, 378
+dispositioned, 144 that render typed input without escaping it.**
+
+**Zero of the 144 are accidents.** Four were, and all four are closed with a failing test first
+(`tests/Feature/Security/StorefrontFreeTextEscapingTest`): two shipped themes printed a **shopper's**
+review text raw on the store's home page (`themes/greentic` prints the same column with `{{ }}`, and
+`config('theme.active')` is the affected `stylique`); the storefront FAQ printed `$detail->answer`
+raw beside an already-escaped `$detail->question`; and `ProductVariant::variantlist()` concatenated a
+merchant-written attribute name into HTML that the cart, the checkout, the order detail and the
+refund page print raw.
+
+**The other 144 are three design decisions**, which is why the condition as worded cannot become
+true: 19 rich-text fields the product edits and renders as HTML (C-5 in `P1-SEC-80`, already on your
+desk), 60 sites printing code a merchant or operator supplies on purpose (`storecss`, `storejs`,
+pixel snippets, chat widgets — and the strip silently mangles a merchant's own `alert(` there), and
+65 sinks inside vendored modules that must not be edited. Theme settings print raw as well and do
+**not** block: `ThemeConfigurationService::writeSettings()` refuses markup at the writer.
+
+**And the strip protects none of them.** Measured: `<img src=x onerror=confirm(1)>`,
+`<svg onload=print()>`, `JavaScript:confirm(1)` and `<script>fetch(...)</script>` all pass through
+byte-for-byte, and on an already-escaped payload the middleware is **worse than nothing** —
+`&lt;script&gt;alert(1)&lt;/script&gt;` is stored as `<script>(1)</script>`, tags live. It changes an
+attacker's spelling, not their capability.
+
+**So one narrow question remains yours, and it is the whole of what is left of J43:** are the
+rich-text feature, merchant-supplied code and the vendored module sinks **excluded** from *"every
+affected surface"*? If yes, the removal is mechanical and the recipe is written down
+(`docs/security/J43-OUTPUT-ESCAPING-CENSUS.md` §7). If no, the strip stays until a rich-text
+sanitiser, a decision about merchant code, and a host-side override per module are delivered — three
+pieces of work larger than this one, two of them product decisions.
+
+The twelve strings in the table above are no longer prose: they are executed and pinned
+(`tests/Feature/Security/XssStripMutatesMerchantProseTest`), as are the five
+`->withoutMiddleware('xss')` exemptions, in both directions, so a sixth cannot be added quietly.
 
 ---
 

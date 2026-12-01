@@ -464,6 +464,11 @@
             "commented": false
         },
         {
+            "field": "updateFulfilmentStageUrl",
+            "path": "/orders/fulfilment-stage",
+            "commented": false
+        },
+        {
             "field": "announcementsUrl",
             "path": "/announcements",
             "commented": false

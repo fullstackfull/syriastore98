@@ -1,0 +1,72 @@
+ABSENT   merchant /dashboard light-en tabrail (.dash-content .list-group)
+merchant /dashboard light-en  theme=null dir=ltr bodyBg=rgb(249, 250, 251) debugbar=0
+    active nav label  ink rgb(255, 255, 255) on fill rgb(51, 93, 168)
+    settings tab rail ink null on fill null
+    targets           search 174x44  toggle 44x44  breadcrumb 44x44
+ABSENT   merchant /order light-en tabrail (.dash-content .list-group)
+merchant /order light-en  theme=null dir=ltr bodyBg=rgb(249, 250, 251) debugbar=0
+    active nav label  ink rgb(255, 255, 255) on fill rgb(51, 93, 168)
+    settings tab rail ink null on fill null
+    targets           search 174x44  toggle 44x44  breadcrumb 44x44
+ABSENT   merchant /dashboard dark-en tabrail (.dash-content .list-group)
+merchant /dashboard dark-en  theme=dark dir=ltr bodyBg=rgb(34, 36, 44) debugbar=0
+    active nav label  ink rgb(255, 255, 255) on fill rgb(51, 93, 168)
+    settings tab rail ink null on fill null
+    targets           search 175x44  toggle 44x44  breadcrumb 44x44
+ABSENT   merchant /order dark-en tabrail (.dash-content .list-group)
+merchant /order dark-en  theme=dark dir=ltr bodyBg=rgb(34, 36, 44) debugbar=0
+    active nav label  ink rgb(255, 255, 255) on fill rgb(51, 93, 168)
+    settings tab rail ink null on fill null
+    targets           search 175x44  toggle 44x44  breadcrumb 44x44
+ABSENT   merchant /dashboard light-ar tabrail (.dash-content .list-group)
+merchant /dashboard light-ar  theme=null dir=rtl bodyBg=rgb(249, 250, 251) debugbar=0
+    active nav label  ink rgb(255, 255, 255) on fill rgb(51, 93, 168)
+    settings tab rail ink null on fill null
+    targets           search 175x44  toggle 44x44  breadcrumb 44x44
+ABSENT   merchant /order light-ar tabrail (.dash-content .list-group)
+merchant /order light-ar  theme=null dir=rtl bodyBg=rgb(249, 250, 251) debugbar=0
+    active nav label  ink rgb(255, 255, 255) on fill rgb(51, 93, 168)
+    settings tab rail ink null on fill null
+    targets           search 175x44  toggle 44x44  breadcrumb 44x44
+ABSENT   merchant /dashboard dark-ar tabrail (.dash-content .list-group)
+merchant /dashboard dark-ar  theme=dark dir=rtl bodyBg=rgb(34, 36, 44) debugbar=0
+    active nav label  ink rgb(255, 255, 255) on fill rgb(51, 93, 168)
+    settings tab rail ink null on fill null
+    targets           search 175x44  toggle 44x44  breadcrumb 44x44
+ABSENT   merchant /order dark-ar tabrail (.dash-content .list-group)
+merchant /order dark-ar  theme=dark dir=rtl bodyBg=rgb(34, 36, 44) debugbar=0
+    active nav label  ink rgb(255, 255, 255) on fill rgb(51, 93, 168)
+    settings tab rail ink null on fill null
+    targets           search 175x44  toggle 44x44  breadcrumb 44x44
+operator /setting light-en  theme=null dir=ltr bodyBg=rgb(249, 250, 251) debugbar=0
+    active nav label  ink rgb(255, 255, 255) on fill rgb(51, 93, 168)
+    settings tab rail ink null on fill null
+    targets           search 174x44  toggle 44x44  breadcrumb 44x44
+operator /profile light-en  theme=null dir=ltr bodyBg=rgb(249, 250, 251) debugbar=0
+    active nav label  ink null on fill null
+    settings tab rail ink rgb(255, 255, 255) on fill rgb(51, 93, 168)
+    targets           search 174x44  toggle 44x44  breadcrumb 44x44
+operator /setting dark-en  theme=dark dir=ltr bodyBg=rgb(34, 36, 44) debugbar=0
+    active nav label  ink rgb(255, 255, 255) on fill rgb(51, 93, 168)
+    settings tab rail ink null on fill null
+    targets           search 175x44  toggle 44x44  breadcrumb 44x44
+operator /profile dark-en  theme=dark dir=ltr bodyBg=rgb(34, 36, 44) debugbar=0
+    active nav label  ink null on fill null
+    settings tab rail ink rgb(255, 255, 255) on fill rgb(51, 93, 168)
+    targets           search 175x44  toggle 44x44  breadcrumb 44x44
+operator /setting light-ar  theme=null dir=rtl bodyBg=rgb(249, 250, 251) debugbar=0
+    active nav label  ink rgb(255, 255, 255) on fill rgb(51, 93, 168)
+    settings tab rail ink null on fill null
+    targets           search 175x44  toggle 44x44  breadcrumb 44x44
+operator /profile light-ar  theme=null dir=rtl bodyBg=rgb(249, 250, 251) debugbar=0
+    active nav label  ink null on fill null
+    settings tab rail ink rgb(255, 255, 255) on fill rgb(51, 93, 168)
+    targets           search 175x44  toggle 44x44  breadcrumb 44x44
+operator /setting dark-ar  theme=dark dir=rtl bodyBg=rgb(34, 36, 44) debugbar=0
+    active nav label  ink rgb(255, 255, 255) on fill rgb(51, 93, 168)
+    settings tab rail ink null on fill null
+    targets           search 175x44  toggle 44x44  breadcrumb 44x44
+operator /profile dark-ar  theme=dark dir=rtl bodyBg=rgb(34, 36, 44) debugbar=0
+    active nav label  ink null on fill null
+    settings tab rail ink rgb(255, 255, 255) on fill rgb(51, 93, 168)
+    targets           search 175x44  toggle 44x44  breadcrumb 44x44

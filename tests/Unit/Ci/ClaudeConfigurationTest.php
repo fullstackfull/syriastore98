@@ -652,6 +652,150 @@ class ClaudeConfigurationTest extends TestCase
         }
     }
 
+    /**
+     * CLAUDE.md's routing bullet said "`routes/api.php` lines 182-436 sit inside
+     * `Route::prefix('admin')`" from the day it was written until 2026-11-30, and BOTH numbers
+     * were wrong: the group really spans 206-506, so the range named neither end and silently
+     * excluded 70 lines of admin routes. Nothing said so, which is the whole point -- CLAUDE.md
+     * itself records that an absolute line citation goes stale on any insertion above it and that
+     * only the ones a TEST covers will say so.
+     *
+     * This asserts the CLAIM rather than the numbers, so it cannot itself rot:
+     *
+     *   1. the premise -- there is exactly ONE such group declaration to talk about;
+     *   2. the claim -- `adminlogin` is INSIDE it and a `{slug}` storefront route is OUTSIDE,
+     *      computed by brace-matching the real declaration rather than by hardcoded lines;
+     *   3. the guard -- the bullet may not go back to citing a line range for this file.
+     *
+     * On (2), the span is found from the DECLARATION and not from the first textual match,
+     * because a grep for `Route::prefix('admin')` lands on a COMMENT about it 32 lines earlier --
+     * the comment-census trap CLAUDE.md records being hit eight times. Comments are stripped
+     * before any brace is counted, so that comment cannot open or close the span either.
+     */
+    public function test_claude_md_cites_the_admin_route_group_rather_than_a_line_range(): void
+    {
+        $claudeMd = (string) file_get_contents($this->root() . '/CLAUDE.md');
+        $routes   = (string) file_get_contents($this->root() . '/routes/api.php');
+
+        $declaration = "Route::prefix('admin')->as('admin.')->group(";
+
+        $lines      = explode("\n", $routes);
+        $stripped   = [];
+        $inBlock    = false;
+
+        foreach ($lines as $line) {
+            $clean = $line;
+
+            if ($inBlock) {
+                $end = strpos($clean, '*/');
+                if ($end === false) { $stripped[] = ''; continue; }
+                $clean = substr($clean, $end + 2);
+                $inBlock = false;
+            }
+
+            $clean = preg_replace('~/\*.*?\*/~s', '', $clean) ?? $clean;
+
+            if (($open = strpos($clean, '/*')) !== false) {
+                $clean   = substr($clean, 0, $open);
+                $inBlock = true;
+            }
+
+            $clean = preg_replace('~//.*$~', '', $clean) ?? $clean;
+            $stripped[] = $clean;
+        }
+
+        $declarationLines = [];
+
+        foreach ($stripped as $i => $clean) {
+            if (str_contains($clean, $declaration)) {
+                $declarationLines[] = $i;
+            }
+        }
+
+        $this->assertCount(1, $declarationLines,
+            "PREMISE: routes/api.php must hold exactly one {$declaration} for CLAUDE.md's bullet "
+            . 'to name "its single" group. Found ' . count($declarationLines) . '.');
+
+        $start = $declarationLines[0];
+        $depth = 0;
+        $began = false;
+        $end   = null;
+
+        foreach (array_slice($stripped, $start, null, true) as $i => $clean) {
+            foreach (str_split($clean === '' ? ' ' : $clean) as $ch) {
+                if ($ch === '{') { $depth++; $began = true; }
+                elseif ($ch === '}') {
+                    $depth--;
+                    if ($began && $depth === 0) { $end = $i; break 2; }
+                }
+            }
+        }
+
+        $this->assertNotNull($end, 'the admin group never closes -- brace matching failed');
+
+        $inside  = array_slice($stripped, $start, $end - $start + 1);
+        $outside = array_merge(array_slice($stripped, 0, $start), array_slice($stripped, $end + 1));
+
+        $this->assertStringContainsString('adminlogin', implode("\n", $inside),
+            "CLAUDE.md says the admin app's routes are the ones inside this group, so the admin "
+            . 'login must be one of them. It is not, and the bullet is now wrong.');
+        /*
+         * NOT "adminlogin appears nowhere else". It appears TWICE and the second one is
+         * legitimate: `api/adminlogin`, declared before the group, is a legacy alias onto the same
+         * DashboardController::login. I wrote the not-outside assertion first and it reddened,
+         * which is how the alias was found -- and the question it raised was whether the alias is
+         * an UNTHROTTLED admin login, i.e. a credential-stuffing door past the group's
+         * `throttle:auth`. Measured: it is not. Both declarations carry
+         * ['AdminApiLog', 'throttle:auth'].
+         *
+         * So the assertion worth keeping is the security property, not the uniqueness: wherever an
+         * adminlogin route is declared, it is throttled. An alias added later without the throttle
+         * would be the real defect, and this is what says so.
+         */
+        foreach ($stripped as $i => $clean) {
+            if (! str_contains($clean, 'adminlogin') || ! str_contains($clean, 'Route::')) {
+                continue;
+            }
+
+            $declarationText = $clean . "\n" . ($stripped[$i + 1] ?? '') . "\n" . ($stripped[$i + 2] ?? '');
+
+            $this->assertStringContainsString('throttle:auth', $declarationText,
+                'an adminlogin route is declared without throttle:auth, which makes the admin '
+                . 'login reachable for credential stuffing. Every declaration of it must be '
+                . 'throttled, inside the admin group or not.');
+        }
+
+        $slugOutside = 0;
+
+        foreach ($outside as $clean) {
+            if (str_contains($clean, 'Route::') && str_contains($clean, '{slug}')) {
+                $slugOutside++;
+            }
+        }
+
+        $this->assertGreaterThan(0, $slugOutside,
+            'CLAUDE.md says routes outside the admin group are the storefront API '
+            . '(api/{slug}/...). No {slug} route was found outside it.');
+
+        /*
+         * THE GUARD. Keyed on the backticked path followed by "lines", which is the exact shape
+         * the stale citation had -- and deliberately NOT on "lines \d+" anywhere, because the
+         * bullet now QUOTES the old range in order to record that it drifted. A guard that
+         * matched the quote would force the warning to be deleted to stay green, which is the
+         * census-satisfied-by-prose-about-itself failure in reverse.
+         */
+        $this->assertDoesNotMatchRegularExpression('~`routes/api\.php`\s+lines\s+\d~', $claudeMd,
+            'CLAUDE.md is citing a LINE RANGE for routes/api.php again. Both ends of the last one '
+            . 'were stale and nothing noticed. Cite the declaration instead.');
+
+        $this->assertStringContainsString('NO NUMBER belongs here', $claudeMd,
+            'the note recording that the old line range was stale at both ends has been removed. '
+            . 'It is the evidence for the cite-the-declaration convention; keep it. And keep it '
+            . 'WITHOUT a number: routes/api.php records a previous correction to this very '
+            . 'citation going stale twice in five minutes, each draft invalidating the number it '
+            . 'had just measured.');
+    }
+
     // ===================================================================================
     // PORTABILITY -- P1-TOOL-01 / #66
     //

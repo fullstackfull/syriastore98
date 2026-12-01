@@ -1020,6 +1020,11 @@ class StockAttributionTest extends SecurityTestCase
             DB::table($table)->insertOrIgnore($row + ['created_at' => now(), 'updated_at' => now()]);
         }
 
+        /* `GAP-389`: the relay order writer refuses a `payment_type` naming a channel the store
+           has not enabled, so a fixture that drives `POST {slug}/whatsapp` is a merchant who
+           offers it. The gate's own two directions are `RelayChannelOrderGateTest`'s. */
+        $this->enableRelayChannel($store);
+
         return [$merchant, $store];
     }
 }

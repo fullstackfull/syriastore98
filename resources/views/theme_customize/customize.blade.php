@@ -9,81 +9,63 @@
 @endsection
 
 @push('css')
-<style>
-    /* GAP-098. FOUR LIGHT-ONLY LITERALS, IN A SERVER-SIDE DARK THEME.
-     *
-     * The admin's appearance is `[data-ss-theme]` on <html> plus the host's style-dark.css -- not
-     * `prefers-color-scheme` -- so `#f8f9fa` and `#e9ecef` stayed LIGHT in dark mode: a near-white
-     * hover surface under dark-theme ink, and two light hairlines on a dark card.
-     *
-     * NO MEASURED PROOF IS CLAIMED FOR THIS CHANGE, and that is the honest scope. The 16-cell
-     * four-combination capture found none of them, because `.icon-item:hover` is a hover state
-     * inside a dropdown closed on first paint and `[data-repeater-item]` needs a theme page that
-     * declares a repeater. The precedent runs both ways here: setting/index.blade.php:283 was
-     * converted and produced BYTE-IDENTICAL captures from a display:none block, and 23 of GAP-179
-     * slice 1's 30 conversions closed no measured failure either.
-     *
-     * WHAT IS CLAIMED IS ARITHMETIC. --ss-surface-hover is #f6f7f8 light / #2d323b dark, so the
-     * light screen does not move (one step off the #f8f9fa it replaces) and the dark one stops
-     * painting a white surface. --ss-border is #dddfe3 light / #363b44 dark. Both are declared on
-     * :root, so a var() in this view's OWN block resolves with no specificity contest -- which is
-     * why this conversion cannot be inert in the way three earlier ones were. */
+{{-- P03-B-02. THE RULES THAT USED TO BE A `<style>` BLOCK HERE now live in
+     `public/css/store-syria-theme-editor.css`, additive over the design system and token-only.
 
-    /* Icon picker improvements */
-    .icon-dropdown {
-        border-radius: 4px;
-        /* `--ss-shadow-md` is a COMPLETE box-shadow value with its own dark variant, so the
-         * whole declaration moves rather than only the colour: a shadow tuned for a white
-         * page is invisible on a dark one, which the literal `rgba(0,0,0,.1)` was. */
-        box-shadow: var(--ss-shadow-md);
-        z-index: 1050;
-    }
-    
-    .icon-item {
-        cursor: pointer;
-        padding: 10px;
-        border-radius: 4px;
-    }
-    
-    .icon-item:hover {
-        background-color: var(--ss-surface-hover);
-    }
-    
-    /* Image upload styling */
-    .choose-files img {
-        border-radius: 4px;
-        border: 1px solid var(--ss-border);
-        padding: 3px;
-    }
-    
-    /* Repeater items */
-    [data-repeater-item] {
-        padding: 15px;
-        margin-bottom: 10px;
-        border: 1px solid var(--ss-border);
-        border-radius: 4px;
-    }
-</style>
+     A `<style>` pushed from a view is the thing the design system exists instead of: it is
+     re-sent on every render, cannot be cached, and is invisible to the token audit that would
+     otherwise have caught the four light-only literals GAP-098 found in it. The rules themselves
+     are unchanged in substance -- the icon picker's dropdown and hover surface, the upload
+     thumbnail's border and the repeater item's border -- and the behaviour-hook class names they
+     select on are deliberately kept, because `customize-script.blade.php` and `repeater.js` bind
+     to exactly those names. --}}
+<link rel="stylesheet" href="{{ asset('css/store-syria-theme-editor.css') }}">
 @endpush
 
 @section('content')
-<div class="card">
-    <div class="card-header p-3">
-        <h2 class="h3">{{ ucfirst($theme) }}</h2>
-        <span>{{ __('Organize and adjust all settings about') }} {{ $theme }}.</span>
+{{--
+    P03-B-02 — THE SECTION EDITOR, ON THE DESIGN SYSTEM.
+
+    THIS VIEW WAS 301 OF THE SHELL'S 544 CLASS TOKENS and 34 of its distinct host component
+    classes (`PHASE-03-THEME-EDITOR-SHELL-DISPOSITION.md` §3). It is not a hand-written page: the
+    `@switch` below renders 23 field types GENERATED from each theme's own JSON, so every control
+    here is the control three themes' settings are drawn with.
+
+    THE TWO NAVIGATION RAILS were `nav nav-pills flex-column` with `.active` on the current link.
+    `.active` is a CLASS and tells assistive technology nothing, so the current page was carried by
+    colour alone — and the host's filled pill is the same shape that measured 2.59:1 on the stock
+    report, which is the only reason `.ss-tabrail` exists. `.ss-navlist` paints `aria-current`
+    instead, so the state the stylesheet shows and the state a screen reader announces are one fact.
+
+    THE `switch` FIELD RENDERED THE SECTION TITLE AS AN `<h4>` INSIDE EVERY FIELD, so a section
+    with three switches printed its own name three times, and the two radios shared one group with
+    no legend at all — announced as two unrelated radios called "On" and "Off". They are a
+    `<fieldset>` with the FIELD's label as the legend now.
+
+    AND BOTH RADIOS CARRIED `class` TWICE (`class="m-0" … class="custom-control-input"`). A
+    duplicate attribute is ignored by every parser, so `custom-control-input` never applied to
+    either — which is also why nothing changed when it went.
+--}}
+<div class="ss-card">
+    <div class="ss-card__header">
+        <div class="ss-page-header__text">
+            <h2 class="ss-card__title">{{ ucfirst($theme) }}</h2>
+            <p class="ss-page-header__subtitle">{{ __('Organize and adjust all settings about') }} {{ $theme }}.</p>
+        </div>
     </div>
-    <div class="card-body p-3">
-        <div class="row row-gap-2">
+    <div class="ss-card__body">
+        <div class="row row-gap-3">
             <div class="col-xxl-2 col-sm-6 col-12">
-                <div class="card mb-0">
-                    <div class="card-header p-3">
-                        <h4 class="mb-0">{{ __('Jump To Page') }}</h4>
+                <div class="ss-card">
+                    <div class="ss-card__header">
+                        <h3 class="ss-card__title">{{ __('Jump To Page') }}</h3>
                     </div>
-                    <div class="card-body setting-tab p-3">
-                        <ul class="nav nav-pills flex-column gap-1">
+                    <div class="ss-card__body">
+                        <ul class="ss-navlist" aria-label="{{ __('Jump To Page') }}">
                             @foreach ($page_json as $page)
-                            <li class="nav-item"><a href="{{ route('theme.customize', [$theme, $page['slug']]) }}"
-                                    class="nav-link {{ $page['slug'] == $slug ? 'active' : '' }}">{{ __($page['title']) }}</a>
+                            <li><a href="{{ route('theme.customize', [$theme, $page['slug']]) }}"
+                                    class="ss-navlist__link"
+                                    @if ($page['slug'] == $slug) aria-current="page" @endif>{{ __($page['title']) }}</a>
                             </li>
                             @endforeach
                         </ul>
@@ -91,17 +73,18 @@
                 </div>
             </div>
             <div class="col-xxl-2 col-sm-6 col-12">
-                <div class="card mb-0">
-                    <div class="card-header p-3">
-                        <h4 class="mb-0">{{ __('Jump To Settings') }}</h4>
+                <div class="ss-card">
+                    <div class="ss-card__header">
+                        <h3 class="ss-card__title">{{ __('Jump To Settings') }}</h3>
                     </div>
-                    <div class="card-body setting-tab p-3">
-                        <ul class="nav nav-pills flex-column gap-1">
+                    <div class="ss-card__body">
+                        <ul class="ss-navlist" aria-label="{{ __('Jump To Settings') }}">
                             @if (isset($theme_json['slug']) && $slug == $theme_json['slug'])
                             @foreach ($theme_json['sections'] as $json_setting)
-                            <li class="nav-item"><a
+                            <li><a
                                     href="{{ route('theme.customize', [$theme, $theme_json['slug'], $json_setting['slug']]) }}"
-                                    class="nav-link {{ $json_setting['slug'] == $sub_slug ? 'active' : '' }}">{{ __($json_setting['title']) }}</a>
+                                    class="ss-navlist__link"
+                                    @if ($json_setting['slug'] == $sub_slug) aria-current="page" @endif>{{ __($json_setting['title']) }}</a>
                             </li>
                             @endforeach
                             @endif
@@ -116,72 +99,87 @@
                 {!! Form::open(['route' => ['theme.customize.update', $theme], 'enctype' => 'multipart/form-data', 'id'
                 => 'setting-form']) !!}
                 @csrf
-                <div class="card mb-0" id="settings-card">
-                    <div class="card-header p-3 d-flex justify-content-between align-items-center">
-                        <h4 class="mb-0">{{ __($theme_json['title']) }} {{ __('Settings') }}</h4>
-                        {{-- GAP-098: 2.58:1 dark on the host fill; `.ss-btn--primary` 7.92:1. --}}
-                        <button type="submit" class="ss-btn ss-btn--primary ss-btn--sm">{{ __('Save') }}</button>
+                <div class="ss-card" id="settings-card">
+                    <div class="ss-card__header">
+                        <div class="ss-page-header__text">
+                            <h3 class="ss-card__title">{{ __($theme_json['title']) }} {{ __('Settings') }}</h3>
+                            <p class="ss-page-header__subtitle">{{ __($theme_json['detail']) }}</p>
+                        </div>
                     </div>
-                    <div class="card-body p-3">
-                        <p class="text-muted mb-4">{{ __($theme_json['detail']) }}</p>
-                        
-                        <div class="settings-container">
+                    {{-- ONE `Save`, NOT TWO. The header and the footer each carried a submit with
+                         the identical label, posting the identical form: a screen-reader user
+                         heard "Save, button" twice with nothing to tell them apart, and a sighted
+                         one had to decide whether the two did different things. The footer keeps
+                         it, beside `Back`, which is where every converted settings panel in this
+                         admin puts it. --}}
+                    <div class="ss-card__body">
+                        <div class="ss-stack">
                             @foreach ($theme_json['sections'] as $json_setting)
                             @if ($json_setting['slug'] == $sub_slug)
                             @foreach ($json_setting['settings'] as $key => $fields)
-                            <div class="setting-item mb-4">
+                            <div>
                                 @switch($fields['type'])
                                 @case('switch')
-                                <div class="d-flex flex-column">
-                                    <div class="form-group mb-2">
-                                        <div class="section-title mb-2">
-                                            <h4 class="h5">{{ __($json_setting['title']) }}</h4>
+                                @php
+                                    $switchKey = $json_setting['key'] . '_' . $fields['key'];
+
+                                    /*
+                                     * THE LEGEND IS THE SECTION'S NAME WHEN THE FIELD'S OWN LABEL SAYS
+                                     * NOTHING. Measured across stylique's 91 switch fields: 83 are
+                                     * labelled exactly "On/Off", which is the answer rather than the
+                                     * question, and 8 carry a real name ("Wishlist On/Off",
+                                     * "Account Details On/Off"). So a legend taken from the field label
+                                     * would read "On/Off" on 91% of them, and one taken from the section
+                                     * title would print that title three times in a section with three
+                                     * switches. The test is on the RAW JSON value, which is theme data in
+                                     * English and not a translated string.
+                                     */
+                                    $switchLabel = (($fields['label'] ?? '') === '' || ($fields['label'] ?? '') === 'On/Off')
+                                        ? $json_setting['title']
+                                        : $fields['label'];
+                                @endphp
+                                <fieldset class="ss-choicegroup">
+                                    <legend class="ss-choicegroup__legend">{{ __($switchLabel) }}</legend>
+                                    <div class="ss-row">
+                                        <div class="ss-choice">
+                                            <input class="ss-choice__input" type="radio"
+                                                id="{{ $switchKey }}"
+                                                name="{{ $switchKey }}"
+                                                value="1"
+                                                @if(isset($settings[$switchKey]) && $settings[$switchKey] == '1')
+                                                {{ 'checked' }} @elseif ($fields['value']=='1' ) {{ 'checked' }} @endif>
+                                            <label class="ss-choice__label" for="{{ $switchKey }}">{{ __('On') }}</label>
                                         </div>
-                                        <div class="form-group-wrp d-flex gap-3">
-                                            <div class="form-check radio-btn p-0 m-0 d-flex align-items-center gap-2">
-                                                <input class="m-0" type="radio"
-                                                    id="{{ $json_setting['key'] . '_' . $fields['key'] }}"
-                                                    name="{{ $json_setting['key'] . '_' . $fields['key'] }}"
-                                                    class="custom-control-input" value="1"
-                                                    @if(isset($settings[$json_setting['key'] . '_' . $fields['key']]) &&
-                                                    $settings[$json_setting['key'] . '_' . $fields['key']]=='1' )
-                                                    {{ 'checked' }} @elseif ($fields['value']=='1' ) {{ 'checked' }} @endif>
-                                                <label for="{{ $json_setting['key'] . '_' . $fields['key'] }}">{{ __('On') }}
-                                                </label>
-                                            </div>
-                                            <div class="form-check radio-btn p-0 m-0 d-flex align-items-center gap-2">
-                                                <input class="m-0" type="radio"
-                                                    id="{{ $json_setting['key'] . '_' . $fields['key'] }}2"
-                                                    name="{{ $json_setting['key'] . '_' . $fields['key'] }}"
-                                                    class="custom-control-input" value="0"
-                                                    {{ isset($settings[$json_setting['key'] . '_' . $fields['key']]) && $settings[$json_setting['key'] . '_' . $fields['key']] == '0' ? 'checked' : '' }}>
-                                                <label for="{{ $json_setting['key'] . '_' . $fields['key'] }}2">{{ __('Off') }}
-                                                </label>
-                                            </div>
+                                        <div class="ss-choice">
+                                            <input class="ss-choice__input" type="radio"
+                                                id="{{ $switchKey }}2"
+                                                name="{{ $switchKey }}"
+                                                value="0"
+                                                {{ isset($settings[$switchKey]) && $settings[$switchKey] == '0' ? 'checked' : '' }}>
+                                            <label class="ss-choice__label" for="{{ $switchKey }}2">{{ __('Off') }}</label>
                                         </div>
                                     </div>
-                                </div>
+                                </fieldset>
                             @break
 
                             @case('textarea')
-                            <div class="form-group mb-2">
+                            <div class="ss-field">
                                 {!! Form::label($json_setting['key'] . '_' . $fields['key'], __($fields['label']), [
-                                'class' => 'form-label',
+                                'class' => 'ss-label',
                                 ]) !!}
                                 {!! Form::textarea( $json_setting['key'] . '_' . $fields['key'],
                                 isset($settings[$json_setting['key'] . '_' . $fields['key']]) ?
                                 $settings[$json_setting['key'] . '_' . $fields['key']] : $fields['value'], [ 'id' =>
-                                $json_setting['key'] . '_' . $fields['key'], 'class' => 'form-control summernote-simple
-                                h-auto',
+                                $json_setting['key'] . '_' . $fields['key'], 'class' => 'ss-textarea summernote-simple',
                                 'rows' => $fields['rows'] ? $fields['rows'] : 5, 'placeholder' =>
                                 $fields['placeholder'], ], ) !!}
                             </div>
                             @break
 
                             @case('text')
-                            <div class="form-group mb-2">
+                            <div class="ss-field">
                                 {!! Form::label($json_setting['key'] . '_' . $fields['key'], __($fields['label']), [
-                                'class' => 'form-label',
+                                'class' => 'ss-label',
                                 ]) !!}
                                 {!! Form::text(
                                 $json_setting['key'] . '_' . $fields['key'],
@@ -190,28 +188,52 @@
                                 : $fields['value'],
                                 [
                                 'id' => $json_setting['key'] . '_' . $fields['key'],
-                                'class' => 'form-control',
-                                'placeholder' => $fields['placeholder'] ?? __('Enetr here...'),
+                                'class' => 'ss-input',
+                                'placeholder' => $fields['placeholder'] ?? __('Enter here...'),
                                 ],
                                 ) !!}
                             </div>
                             @break
 
                             @case('image')
-                            <div class="form-group">
-                                <label class="form-label mb-2">{{ __($fields['label']) }}</label>
-                                <div class="choose-files mt-2">
-                                    <img src="{{ isset($settings[$json_setting['key'] . '_' . $fields['key']])
-                                    ? get_file($settings[$json_setting['key'] . '_' . $fields['key']])
-                                    : get_file($fields['value']) }}" width="100" height="100" class="me-2">
-                                    <label for="{{ $json_setting['key'] . '_' . $fields['key'] }}">
-                                        <div class="bg-primary">
-                                            <i class="ti ti-upload px-1"></i>{{ __('Choose file here') }}
-                                        </div>
-                                        <input type="file" class="form-control file"
-                                            name="{{ $json_setting['key'] }}_{{ $fields['key'] }}"
-                                            id="{{ $json_setting['key'] . '_' . $fields['key'] }}"
-                                            data-filename="{{ $settings[$json_setting['key'] . '_' . $fields['key']] ?? '' }}">
+                            @php $imageKey = $json_setting['key'] . '_' . $fields['key']; @endphp
+                            <div class="ss-field">
+                                {{-- THE UPLOAD TRIGGER WAS A BARE `<div class="bg-primary">` INSIDE A LABEL,
+                                     so the thing that looked like a button was a block of text on a brand
+                                     fill with no role, no focus ring and no keyboard affordance of its own;
+                                     the only focusable element was the raw file input beside it. The label
+                                     still wraps the input -- which is what keeps the native picker and its
+                                     announcement -- but it is painted as a control and takes the focus ring
+                                     through `:focus-within`.
+
+                                     The preview `<img>` carries `alt=""` and `aria-hidden`: it duplicates the
+                                     field's own label and the file name below it, and an image whose only
+                                     description is the label beside it is noise in the accessibility tree.
+                                     Same decision as `brand_setting.blade.php`'s three previews. --}}
+                                <label class="ss-label" for="{{ $imageKey }}">{{ __($fields['label']) }}</label>
+                                <div class="choose-files ss-filepick">
+                                    <img src="{{ isset($settings[$imageKey])
+                                    ? get_file($settings[$imageKey])
+                                    : get_file($fields['value']) }}" width="100" height="100" alt="" aria-hidden="true">
+                                    {{-- A `<label>`, NOT A `<span>`, AND THAT IS THE WHOLE CONTROL. The input is
+                                         visually hidden, so the only thing a person can click is this; a `<span>`
+                                         would be a piece of text that looks like a button and activates nothing.
+                                         Two labels point at one input on purpose: the accessible name becomes the
+                                         field's own name followed by the action ("Logo Choose file here"), which
+                                         is better than either alone. --}}
+                                    {{-- The input is FIRST, which is a focus decision rather than a layout
+                                         one: it is clipped to a pixel, so DOM order changes nothing on
+                                         screen, and it lets the stylesheet draw the focus ring on the label
+                                         with `.ss-filepick__input:focus-visible + .ss-filepick__trigger`.
+                                         A sibling combinator cannot reach backwards, and without it a
+                                         keyboard user's focus would land on something with no visible
+                                         indicator at all. --}}
+                                    <input type="file" class="ss-filepick__input file"
+                                        name="{{ $json_setting['key'] }}_{{ $fields['key'] }}"
+                                        id="{{ $imageKey }}"
+                                        data-filename="{{ $settings[$imageKey] ?? '' }}">
+                                    <label class="ss-filepick__trigger" for="{{ $imageKey }}">
+                                        <i class="ti ti-upload" aria-hidden="true"></i>{{ __('Choose file here') }}
                                     </label>
                                 </div>
                                 <input type="hidden" name="slug" value="{{ $json_setting['key'] }}">
@@ -222,10 +244,10 @@
                             @php
                             $menus = getWebNavMenu();
                             @endphp
-                            <div class="form-group mb-0">
+                            <div class="ss-field">
                                 <label for="{{ $json_setting['key'] . '_' . $fields['key'] }}"
-                                    class="form-label">{{ __($fields['label']) }}</label>
-                                <select id="{{ $json_setting['key'] . '_' . $fields['key'] }}" class="form-control"
+                                    class="ss-label">{{ __($fields['label']) }}</label>
+                                <select id="{{ $json_setting['key'] . '_' . $fields['key'] }}" class="ss-select"
                                     name="{{ $json_setting['key'] . '_' . $fields['key'] }}">
                                     @foreach ($menus as $menu)
                                     <option value="{{ $menu->id }}" @if (isset($settings[$json_setting['key'] . '_' .
@@ -239,61 +261,61 @@
                             @break
 
                             @case('icon')
-                            <div class="form-group mb-0">
-                                {!! Form::label($json_setting['key'] . '_' . $fields['key'], __($fields['label']), [
-                                'class' => 'form-label',
-                                ]) !!}
-                                <div class="form-group">
-                                    <div class="mb-2 input-group">
-                                        <div class="input-group-prepend">
-                                            <div class="input-group-text iconpicker-component">
-                                                <i
-                                                    class="@if (isset($settings[$json_setting['key'] . '_' . $fields['key']]))  {{ $settings[$json_setting['key'] . '_' . $fields['key']] }} @else {{ $fields['class'] }} @endif"></i>
-                                            </div>
-                                            {!! Form::button(
-                                            Form::hidden(
-                                            $json_setting['key'] . '_' . $fields['key'],
-                                            isset($settings[$json_setting['key'] . '_' . $fields['key']])
-                                            ? $settings[$json_setting['key'] . '_' . $fields['key']]
-                                            : $fields['class'],
-                                            ['id' => ''],
-                                            ),
-                                            [
-                                            'class' => 'icp icp-dd btn bg-whight btn-outline-light text-dark
-                                            dropdown-toggle',
-                                            'data-placement' => 'bottomLeft',
-                                            'data-selected' => $fields['class'],
-                                            'data-bs-toggle' => 'dropdown',
+                            @php $iconKey = $json_setting['key'] . '_' . $fields['key']; @endphp
+                            <div class="ss-stack">
+                                {{-- TWO DEFECTS IN ONE CONTROL, AND THE SECOND IS WHY THE FIRST NEVER SHOWED.
 
-                                            ],
-                                            ) !!}
-                                            <div class="dropdown-menu"></div>
-                                        </div>
+                                     THE TRIGGER WAS A DEAD CONTROL. `icp icp-dd` with
+                                     `data-bs-toggle="dropdown"` is bootstrap-iconpicker's trigger, and
+                                     MEASURED REPO-WIDE: the string `iconpicker` appears in no JavaScript, no
+                                     stylesheet and no other view in this repository, and `icp-dd` appeared in
+                                     this file alone. The plugin is not installed, so the button opened an
+                                     empty `<div class="dropdown-menu"></div>` through Bootstrap's own
+                                     dropdown handler -- a control that does nothing, which is exactly what
+                                     the version panel's rule forbids. It is a non-interactive PREVIEW now,
+                                     and the hidden input that actually carries the value is untouched.
+
+                                     AND TWO CONTROLS SHARED ONE `id`: the trigger and the title text field
+                                     were both built from `$iconKey`, so the label pointed at whichever the
+                                     browser found first. The text field owns that id now. --}}
+                                <div class="ss-field">
+                                    {!! Form::label($iconKey . '_title', __($fields['label']), ['class' => 'ss-label']) !!}
+                                    <div class="ss-input-group">
+                                        {!! Form::hidden(
+                                        $iconKey,
+                                        isset($settings[$iconKey]) ? $settings[$iconKey] : $fields['class'],
+                                        ['id' => ''],
+                                        ) !!}
                                         {!! Form::text(
-                                        $json_setting['key'] . '_' . $fields['key'] . '_title',
-                                        isset($settings[$json_setting['key'] . '_' . $fields['key'] . '_title'])
-                                        ? $settings[$json_setting['key'] . '_' . $fields['key'] . '_title']
+                                        $iconKey . '_title',
+                                        isset($settings[$iconKey . '_title'])
+                                        ? $settings[$iconKey . '_title']
                                         : $fields['value'],
                                         [
-                                        'id' => $json_setting['key'] . '_' . $fields['key'],
-                                        'class' => 'form-control',
-                                        'placeholder' => $fields['placeholder'] ?? __('Enetr here...'),
+                                        'id' => $iconKey . '_title',
+                                        'class' => 'ss-input',
+                                        'placeholder' => $fields['placeholder'] ?? __('Enter here...'),
                                         ],
                                         ) !!}
+                                        <span class="ss-input-group__suffix">
+                                            <i aria-hidden="true"
+                                               class="{{ isset($settings[$iconKey]) ? $settings[$iconKey] : $fields['class'] }}"></i>
+                                            <span class="ss-visually-hidden">{{ __('Current icon') }}</span>
+                                        </span>
                                     </div>
                                 </div>
                                 @if (isset($fields['text']))
-                                {!! Form::label($json_setting['key'] . '_' . $fields['key'] . '_text',
-                                __($fields['label']) . ' ' . __('Text'), [
-                                'class' => 'form-label',
-                                ]) !!}
-                                {!! Form::text(
-                                $json_setting['key'] . '_' . $fields['key'] . '_text',
-                                isset($settings[$json_setting['key'] . '_' . $fields['key'] . '_text'])
-                                ? $settings[$json_setting['key'] . '_' . $fields['key'] . '_text']
-                                : $fields['text'],
-                                ['id' => '', 'class' => 'form-control'],
-                                ) !!}
+                                <div class="ss-field">
+                                    {!! Form::label($iconKey . '_text',
+                                    __($fields['label']) . ' ' . __('Text'), ['class' => 'ss-label']) !!}
+                                    {!! Form::text(
+                                    $iconKey . '_text',
+                                    isset($settings[$iconKey . '_text'])
+                                    ? $settings[$iconKey . '_text']
+                                    : $fields['text'],
+                                    ['id' => $iconKey . '_text', 'class' => 'ss-input'],
+                                    ) !!}
+                                </div>
                                 @endif
                             </div>
                             @break
@@ -304,41 +326,44 @@
                                     <div data-repeater-item>
                                         <div class="row align-items-center">
                                             <div class="col-10">
-                                                <div class="form-group">
-                                                    <div class="choose-files mt-3">
-                                                        <label for="image">
-                                                            <div class="bg-primary ">
-                                                                <i
-                                                                    class="ti ti-upload px-1"></i>{{ __('Choose file here') }}
-                                                            </div>
-                                                            <input type="file" class="form-control file" name="image"
-                                                                id="image" data-filename="image">
+                                                <div class="ss-field">
+                                                    <div class="choose-files ss-filepick">
+                                                        <label class="ss-filepick__trigger">
+                                                            <i class="ti ti-upload" aria-hidden="true"></i>{{ __('Choose file here') }}
+                                                            <input type="file" class="ss-filepick__input file" name="image"
+                                                                data-filename="image">
                                                         </label>
-                                                        <img src="" width="100" height="100">
+                                                        <img src="" width="100" height="100" alt="" aria-hidden="true">
 
                                                         <input type="hidden" name="image" class="selected-files">
                                                     </div>
                                                 </div>
                                             </div>
-                                            <div class="text-center col-2">
-                                                <div class="action-btn">
-                                                    <a href="#" class="btn btn-sm bg-danger" data-repeater-delete>
-                                                        <i class="text-white ti ti-trash"></i>
-                                                    </a>
-                                                </div>
+                                            <div class="col-2 text-center">
+                                                {{-- NAMELESS BEFORE. An `<i>` glyph contributes no accessible
+                                                     name, and there was no aria-label, no title and no hidden
+                                                     text -- so all three delete controls on this screen were
+                                                     announced as "button" and nothing else. And this one was
+                                                     an `<a href="#">`: a link that performs an action, which
+                                                     also moves the page to the top on activation. --}}
+                                                <button type="button" class="ss-btn ss-btn--danger-quiet ss-btn--sm ss-btn--icon"
+                                                        data-repeater-delete>
+                                                    <i class="ti ti-trash" aria-hidden="true"></i>
+                                                    <span class="ss-visually-hidden">{{ __('Remove this item') }}</span>
+                                                </button>
                                             </div>
                                         </div>
                                     </div>
                                 </div>
-                                <div class="mb-0">
+                                <div class="ss-repeater__add">
                                     <p id="repeaters-data" data-json='{!! isset($settings[$json_setting['key'] . '_' .
                                         $fields['key']]) ? $settings[$json_setting['key'] . '_' . $fields['key']] : ""
                                         !!}' class="d-none">
 
                                     </p>
-                                    <button type="button" class="btn btn-outline-primary align-items-center"
+                                    <button type="button" class="ss-btn ss-btn--secondary"
                                         data-repeater-create>
-                                        <i class="ti ti-plus me-1"></i>
+                                        <i class="ti ti-plus" aria-hidden="true"></i>
                                         <span>{{ __('Add More') }}</span>
                                     </button>
                                 </div>
@@ -357,31 +382,27 @@
                                     <div data-repeater-item>
                                         <div class="d-flex gap-3 flex-wrap flex-sm-nowrap justify-content-between align-items-center">
                                             @if(in_array('image', $fields['fields']))
-                                            <div class="form-group mb-0 w-100">
-                                                <div class="choose-files mt-3">
-                                                    <label for="image">
-                                                        <div class="bg-primary ">
-                                                            <i class="ti ti-upload px-1"></i>{{ __('Choose file here') }}
-                                                        </div>
-                                                        <input type="file" class="form-control file" name="image"
-                                                            id="image" data-filename="image">
+                                            <div class="ss-field w-100">
+                                                <div class="choose-files ss-filepick">
+                                                    <label class="ss-filepick__trigger">
+                                                        <i class="ti ti-upload" aria-hidden="true"></i>{{ __('Choose file here') }}
+                                                        <input type="file" class="ss-filepick__input file" name="image"
+                                                            data-filename="image">
                                                     </label>
-                                                    <img src="" width="100" height="100">
+                                                    <img src="" width="100" height="100" alt="" aria-hidden="true">
                                                     <input type="hidden" name="image" class="selected-files">
                                                 </div>
                                             </div>
                                             @endif
                                             @if(in_array('background_image', $fields['fields']))
-                                            <div class="form-group mb-0 w-100">
-                                                <div class="choose-files mt-3">
-                                                    <label for="background_image">
-                                                        <div class="bg-primary ">
-                                                            <i class="ti ti-upload px-1"></i>{{ __('Choose file here') }}
-                                                        </div>
-                                                        <input type="file" class="form-control file" name="background_image"
-                                                            id="background_image" data-filename="background_image">
+                                            <div class="ss-field w-100">
+                                                <div class="choose-files ss-filepick">
+                                                    <label class="ss-filepick__trigger">
+                                                        <i class="ti ti-upload" aria-hidden="true"></i>{{ __('Choose file here') }}
+                                                        <input type="file" class="ss-filepick__input file" name="background_image"
+                                                            data-filename="background_image">
                                                     </label>
-                                                    <img src="" width="100" height="100">
+                                                    <img src="" width="100" height="100" alt="" aria-hidden="true">
                                                     <input type="hidden" name="background_image" class="selected-files">
                                                 </div>
                                             </div>
@@ -391,80 +412,82 @@
                                             || in_array('content', $fields['fields']) || in_array('button_text',
                                             $fields['fields']) || in_array('button_link', $fields['fields'])
                                             || in_array('menu', $fields['fields']) || in_array('link', $fields['fields']))
-                                            <div class="form-group-wrp d-flex flex-column gap-3">
+                                            <div class="ss-stack ss-grow">
                                                 @if(in_array('title', $fields['fields']))
-                                                <div class="form-group mb-0">
+                                                <div class="ss-field">
                                                     {!! Form::label('form-repeater-1-1', __('Title'),
-                                                    ['class' => 'form-label']) !!}
+                                                    ['class' => 'ss-label']) !!}
                                                     {!! Form::text('title', null, [
                                                     'id' => 'form-repeater-1-1',
-                                                    'class' => 'form-control',
+                                                    'class' => 'ss-input',
                                                     'placeholder' => __('Enter here...'),
                                                     ]) !!}
                                                 </div>
                                                 @endif
                                                 @if(in_array('small_text', $fields['fields']))
-                                                <div class="form-group mb-0">
+                                                <div class="ss-field">
                                                     {!! Form::label('form-repeater-1-1', __('Small Text'),
-                                                    ['class' => 'form-label']) !!}
+                                                    ['class' => 'ss-label']) !!}
                                                     {!! Form::text('small_text', null, [
                                                     'id' => 'form-repeater-1-1',
-                                                    'class' => 'form-control',
+                                                    'class' => 'ss-input',
                                                     'placeholder' => __('Enter here...'),
                                                     ]) !!}
                                                 </div>
                                                 @endif
                                                 @if(in_array('big_text', $fields['fields']))
-                                                <div class="form-group mb-0">
+                                                <div class="ss-field">
                                                     {!! Form::label('form-repeater-1-2', __('Big Text'),
-                                                    ['class' => 'form-label']) !!}
+                                                    ['class' => 'ss-label']) !!}
                                                     {!! Form::text('big_text', null, [
                                                     'id' => 'form-repeater-1-2',
-                                                    'class' => 'form-control',
+                                                    'class' => 'ss-input',
                                                     'placeholder' => __('Enter here...'),
                                                     ]) !!}
                                                 </div>
                                                 @endif
                                                 @if(in_array('content', $fields['fields']))
-                                                <div class="form-group mb-0">
+                                                <div class="ss-field">
                                                     {!! Form::label('form-repeater-1-6', __('Content'),
-                                                    ['class' => 'form-label']) !!}
+                                                    ['class' => 'ss-label']) !!}
                                                     {!! Form::textarea('content', null, [
                                                     'id' => 'form-repeater-1-2',
-                                                    'class' => 'form-control',
+                                                    'class' => 'ss-textarea',
                                                     'rows' => '3',
                                                     'placeholder' => __('Enter here...'),
                                                     ]) !!}
                                                 </div>
                                                 @endif
                                                 @if(in_array('button_text', $fields['fields']))
-                                                <div class="form-group mb-0">
+                                                <div class="ss-field">
                                                     {!! Form::label('form-repeater-1-3', __('Button text'),
-                                                    ['class' => 'form-label']) !!}
+                                                    ['class' => 'ss-label']) !!}
                                                     {!! Form::text('button_text', null, [
                                                     'id' => 'form-repeater-1-3',
-                                                    'class' => 'form-control',
+                                                    'class' => 'ss-input',
                                                     'placeholder' => __('Enter here...'),
                                                     ]) !!}
                                                 </div>
                                                 @endif
                                                 @if(in_array('button_link', $fields['fields']))
-                                                <div class="form-group mb-0">
-                                                    {!! Form::label('form-repeater-1-4', __('Button Link'), ['class' => 'form-label']) !!}
-                                                    <div class="link-type-container" id="staticLinkContainer">
-                                                        <select name="button_link" class="form-control" id="form-repeater-1-4">
-                                                            @foreach(getPredefinedLinks() as $link)
-                                                                <option value="{{ $link['url'] }}">{{ $link['label'] }}</option>
-                                                            @endforeach
-                                                        </select>
-                                                    </div>
+                                                <div class="ss-field">
+                                                    {!! Form::label('form-repeater-1-4', __('Button Link'), ['class' => 'ss-label']) !!}
+                                                    {{-- The wrapper was `<div class="link-type-container"
+                                                         id="staticLinkContainer">`. Measured: neither the class
+                                                         nor the id is read by any script or stylesheet in this
+                                                         repository, and the div wrapped one select. --}}
+                                                    <select name="button_link" class="ss-select" id="form-repeater-1-4">
+                                                        @foreach(getPredefinedLinks() as $link)
+                                                            <option value="{{ $link['url'] }}">{{ $link['label'] }}</option>
+                                                        @endforeach
+                                                    </select>
                                                 </div>
                                                 @endif
                                                 @if(in_array('menu', $fields['fields']))
-                                                <div class="form-group mb-0">
+                                                <div class="ss-field">
                                                     <label for="form-repeater-1-5"
-                                                        class="form-label">{{ __('Menu') }}</label>
-                                                    <select id="form-repeater-1-5" class="form-control" name="menu">
+                                                        class="ss-label">{{ __('Menu') }}</label>
+                                                    <select id="form-repeater-1-5" class="ss-select" name="menu">
                                                         @foreach ($menus as $menu)
                                                         <option value="{{ $menu->id }}">
                                                             {{ $menu->name }}
@@ -474,66 +497,71 @@
                                                 </div>
                                                 @endif
                                                 @if(in_array('link', $fields['fields']))
-                                                <div class="form-group mb-0">
+                                                <div class="ss-field">
                                                     {!! Form::label('form-repeater-1-6', __('Link'),
-                                                    ['class' => 'form-label']) !!}
+                                                    ['class' => 'ss-label']) !!}
                                                     {!! Form::text('link', null, [
                                                     'id' => 'form-repeater-1-6',
-                                                    'class' => 'form-control',
+                                                    'class' => 'ss-input',
                                                     'placeholder' => __('Enter here...'),
                                                     ]) !!}
                                                 </div>
                                                 @endif
                                                 @if(in_array('icon', $fields['fields']))
-                                                <div class="form-group mb-0 position-relative">
-                                                    <label class="form-label icon-field-label">{{ __('Icon') }}</label>
-                                                    <div class="input-group">
+                                                <div class="ss-field position-relative">
+                                                    {{-- THE PICKER TRIGGER WAS A `<span>` WITH `style="cursor:pointer"`,
+                                                         which is a click target and nothing else: not focusable, not
+                                                         in the tab order, not announced as a control, and with no
+                                                         name. `customize-script.blade.php` binds to the CLASS, so a
+                                                         real `<button>` carrying the same class keeps the behaviour
+                                                         and gains the keyboard path and the name. --}}
+                                                    <label class="ss-label icon-field-label">{{ __('Icon') }}</label>
+                                                    <div class="ss-input-group">
                                                         {!! Form::text('icon', null, [
-                                                        'class' => 'form-control icon-input',
+                                                        'class' => 'ss-input icon-input',
                                                         'placeholder' => __('Choose icon...'),
                                                         ]) !!}
-                                                        <span class="input-group-text icon-picker-button" style="cursor: pointer;">
-                                                            <i class="ti ti-apps"></i>
-                                                        </span>
+                                                        <button type="button" class="ss-btn ss-btn--secondary ss-btn--icon icon-picker-button">
+                                                            <i class="ti ti-apps" aria-hidden="true"></i>
+                                                            <span class="ss-visually-hidden">{{ __('Choose icon...') }}</span>
+                                                        </button>
                                                     </div>
-                                                    <div class="icon-preview mt-2" style="font-size: 24px;">
+                                                    <div class="icon-preview ss-icon-preview">
                                                         <i class=""></i>
                                                     </div>
                                                 </div>
                                                 @endif
                                                 
                                                 @if(in_array('summernote', $fields['fields']))
-                                                    <div class="form-group mb-0">
+                                                    <div class="ss-field">
                                                         {!! Form::label('form-repeater-1-7', __('Content'),
-                                                        ['class' => 'form-label']) !!}
-                                                        {{-- {!! Form::text('summernote', null, [
-                                                        'id' => 'form-repeater-1-7',
-                                                        'class' => 'form-control summernote-simple',
-                                                        'placeholder' => __('Enter here...'),
-                                                        ]) !!} --}}
+                                                        ['class' => 'ss-label']) !!}
                                                         {!! Form::textarea('summernote', null, [
-                                                            'class' => 'form-control summernote-simple',
+                                                            'id' => 'form-repeater-1-7',
+                                                            'class' => 'ss-textarea summernote-simple',
                                                             'placeholder' => __('Enter here...'),
                                                         ]) !!}
                                                     </div>
                                                 @endif
                                             </div>
                                             @endif
-                                            <div class="action-btn">
-                                                <button type="button" class="btn btn-sm bg-danger" data-repeater-delete>
-                                                    <i class="text-white ti ti-trash"></i>
+                                            <div>
+                                                <button type="button" class="ss-btn ss-btn--danger-quiet ss-btn--sm ss-btn--icon"
+                                                        data-repeater-delete>
+                                                    <i class="ti ti-trash" aria-hidden="true"></i>
+                                                    <span class="ss-visually-hidden">{{ __('Remove this item') }}</span>
                                                 </button>
                                             </div>
                                         </div>
                                     </div>
                                 </div>
-                                <div class="mb-0">
-                                <p id="repeaters-data"
+                                <div class="ss-repeater__add">
+                                    <p id="repeaters-data"
                                         data-json='{!! $settings[$json_setting["key"] . "_" . $fields["key"]] ?? "" !!}'
                                         class="d-none">
-                                        </p>
-                                <button type="button" class="btn btn-outline-primary align-items-center" data-repeater-create>
-                                        <i class="ti ti-plus me-1"></i>
+                                    </p>
+                                    <button type="button" class="ss-btn ss-btn--secondary" data-repeater-create>
+                                        <i class="ti ti-plus" aria-hidden="true"></i>
                                         <span>{{ __('Add More') }}</span>
                                     </button>
                                 </div>
@@ -541,9 +569,9 @@
                             @break
 
                             @case('select_category')
-                            <div class="form-group mb-2">
+                            <div class="ss-field">
                                 {!! Form::label($json_setting['key'] . '_' . $fields['key'], __($fields['label']), [
-                                'class' => 'form-label',
+                                'class' => 'ss-label',
                                 ]) !!}
                                 @php $is_multiple = ($fields['multiple']) ? '[]' : ''; @endphp
                                 {!! Form::select(
@@ -553,23 +581,22 @@
                                 ? explode(',', $settings[$json_setting['key'] . '_' . $fields['key']])
                                 : [],
                                 [
-                                'class' => 'form-control select2',
+                                'class' => 'ss-select select2',
                                 'id' => $json_setting['key'] . '_' . $fields['key'],
                                 'multiple' => $fields['multiple'],
                                 'data-placeholder' => __('Select an option'),
                                 ],
                                 ) !!}
                                 @if ($fields['multiple'])
-                                <small
-                                    class="form-text text-muted">{{ __('Leave blank for show all active categories.') }}</small>
+                                <p class="ss-field__hint">{{ __('Leave blank for show all active categories.') }}</p>
                                 @endif
                             </div>
                             @break
 
                             @case('meta_keywords')
-                            <div class="form-group mb-0">
+                            <div class="ss-field">
                                 {!! Form::label($json_setting['key'] . '_' . $fields['key'], __($fields['label']), [
-                                'class' => 'form-label',
+                                'class' => 'ss-label',
                                 ]) !!}
                                 @php $is_multiple = ($fields['multiple']) ? '[]' : ''; @endphp
                                 {!! Form::select(
@@ -577,7 +604,7 @@
                                 $map_area_meta_keywords,
                                 array_keys($map_area_meta_keywords),
                                 [
-                                'class' => 'form-control select2',
+                                'class' => 'ss-select select2',
                                 'data-tags' => 'true',
                                 'id' => $json_setting['key'] . '_' . $fields['key'],
                                 'multiple' => $fields['multiple'],
@@ -587,9 +614,9 @@
                             </div>
                             @break
                             @case('date')
-                            <div class="form-group mb-0">
+                            <div class="ss-field">
                                 {!! Form::label($json_setting['key'] . '_' . $fields['key'], __($fields['label']), [
-                                    'class' => 'form-label',
+                                    'class' => 'ss-label',
                                 ]) !!}
 
                                 {!! Form::date(
@@ -600,7 +627,12 @@
                                                 \App\Models\Utility::dateFormat('date_format')
                                             )  
                                         : null,
-                                    ['class' => 'form-control date-input', 'placeholder' => 'Select Date']
+                                    {{-- `date-input` went with the conversion: MEASURED REPO-WIDE, the only
+                                         `.date-input` rules in this repository are inside three vendored
+                                         Marketing EMAIL-TEMPLATE stylesheets, and no JavaScript anywhere
+                                         selects it. This is `<input type="date">`, which needs no
+                                         initialiser. --}}
+                                    ['class' => 'ss-input', 'placeholder' => __('Select Date')]
                                 ) !!}
                             </div>
                             @break
@@ -614,38 +646,37 @@
 
                                                 <div class="row">
                                                     <div class="col-6">
-                                                        <div class="form-group">
-                                                            {!! Form::label('form-repeater-1-1', 'Title', ['class'
-                                                            => 'form-label']) !!}
+                                                        <div class="ss-field">
+                                                            {!! Form::label('form-repeater-1-1', __('Title'), ['class'
+                                                            => 'ss-label']) !!}
                                                             {!! Form::text('title', null, [
                                                             'id' => 'form-repeater-1-1',
-                                                            'class' => 'form-control',
+                                                            'class' => 'ss-input',
                                                             'placeholder' => __('Enter Text'),
                                                             ]) !!}
                                                         </div>
                                                     </div>
                                                 </div>
                                             </div>
-                                            <div class="text-center col-2">
-                                                <div class="action-btn me-2">
-                                                    <button type="button" class="btn btn-sm bg-danger"
+                                            <div class="col-2 text-center">
+                                                <button type="button" class="ss-btn ss-btn--danger-quiet ss-btn--sm ss-btn--icon"
                                                         data-repeater-delete>
-                                                        <i class="text-white ti ti-trash"></i>
-                                                    </button>
-                                                </div>
+                                                    <i class="ti ti-trash" aria-hidden="true"></i>
+                                                    <span class="ss-visually-hidden">{{ __('Remove this item') }}</span>
+                                                </button>
                                             </div>
                                         </div>
                                         <hr>
                                     </div>
                                 </div>
-                                <div class="mb-0">
+                                <div class="ss-repeater__add">
                                     <p id="repeater-data" data-json='{!! isset($settings[$json_setting['key'] . '_' .
                                         $fields['key']]) ? $settings[$json_setting['key'] . '_' . $fields['key']] : ""
                                         !!}' class="d-none"> {!! isset($settings['announce_bar_repeater']) ?
                                         $settings['announce_bar_repeater'] : '' !!} </p>
-                                    <button type="button" class="btn btn-outline-primary align-items-center"
+                                    <button type="button" class="ss-btn ss-btn--secondary"
                                         data-repeater-create>
-                                        <i class="ti ti-plus me-1"></i>
+                                        <i class="ti ti-plus" aria-hidden="true"></i>
                                         <span>{{ __('Add More') }}</span>
                                     </button>
                                 </div>
@@ -659,8 +690,8 @@
                             @endforeach
                         </div>
                     </div>
-                    <div class="card-footer p-3 d-flex justify-content-between">
-                        <a href="{{ route('theme.pages', $theme) }}" class="btn btn-light">{{ __('Back') }}</a>
+                    <div class="ss-card__footer ss-card__footer--between">
+                        <a href="{{ route('theme.pages', $theme) }}" class="ss-btn ss-btn--secondary">{{ __('Back') }}</a>
                         {{-- GAP-098: same conversion. `Form::button` renders the class verbatim. --}}
                         {!! Form::button(__('Save'), ['type' => 'submit', 'class' => 'ss-btn ss-btn--primary']) !!}
                     </div>
