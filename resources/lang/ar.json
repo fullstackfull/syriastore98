@@ -5557,5 +5557,6 @@
     "Your refusal has been recorded. This request cannot now be approved.": "تم تسجيل رفضك. لا يمكن الموافقة على هذا الطلب الآن.",
     "Requests to reach a merchant's data. A support request waits for that merchant's own consent; emergency access waits for other operators, and nobody can approve their own.": "طلبات الوصول إلى بيانات تاجر. طلب الدعم ينتظر موافقة التاجر نفسه، والوصول في حالات الطوارئ ينتظر مشغّلين آخرين، ولا يمكن لأحد الموافقة على طلبه الخاص.",
     "Refund requested": "طلب استرداد جديد",
-    "A customer has asked to return items from order #:order_id.": "طلب أحد العملاء إرجاع منتجات من الطلب رقم #:order_id."
+    "A customer has asked to return items from order #:order_id.": "طلب أحد العملاء إرجاع منتجات من الطلب رقم #:order_id.",
+    "Payment reference": "مرجع الدفعة"
 }

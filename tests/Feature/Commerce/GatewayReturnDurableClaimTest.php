@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Tests\Feature\Security\SecurityTestCase;
+use Tests\Support\StripsSourceComments;
 
 /**
  * `P01-D2` / `GAP-009` — THE DURABLE GATEWAY-RETURN CLAIM, AND THE WINDOW THE CACHE CLAIM LEAVES OPEN.
@@ -58,6 +59,9 @@ use Tests\Feature\Security\SecurityTestCase;
  */
 class GatewayReturnDurableClaimTest extends SecurityTestCase
 {
+    /* A census over source must not be satisfied by prose about what it measures. */
+    use StripsSourceComments;
+
     use RefreshDatabase;
 
     /** `GuardsGatewayReturn::gatewayReturnReplayRefusal()`'s sentence. */
@@ -952,6 +956,72 @@ class GatewayReturnDurableClaimTest extends SecurityTestCase
             'and an order in the claim\'s OWN store still binds — without this half, the '
             . 'assertion above passes for an observer that binds nothing at all.'
         );
+    }
+
+    /**
+     * `F8` — THE OPERATOR-FACING SURFACES DO NOT CALL EVERY REFERENCE THE GATEWAY'S.
+     *
+     * Three shapes reach `order_gateway_references.reference`: the gateway's own id, the server's
+     * `checkout:<uuid>` where the gateway sends none, and `sha1:<digest>` where the gateway's is
+     * too long for the column. **The reviewer judged the prefix the right call and said so** — the
+     * finding was the LABEL and the JUSTIFICATION, not the value.
+     *
+     * Two surfaces asserted the old meaning: the review screen's column header read *"Provider
+     * Reference"*, in both language files, and `StoreFinanceController`'s own no-secrets argument
+     * said `reference` *"is the gateway's own public transaction id"*. Both were false for two of
+     * the three shapes — and the header is the worse one, because it sends a merchant to look for
+     * a value on the gateway's dashboard that is not there.
+     *
+     * ASSERTED, so the label cannot drift back while the prefix stays. The no-secrets CONCLUSION
+     * is unchanged and is not re-litigated here: a server-generated checkout UUID authorises
+     * nothing and a digest discloses less than the value it stands for.
+     */
+    public function test_the_review_surfaces_do_not_claim_every_reference_is_the_gateways(): void
+    {
+        $view = (string) file_get_contents(
+            base_path('resources/views/finance/unreconciled-captures.blade.php')
+        );
+
+        /* Blade comments stripped: this view's own note explains the correction and names the old
+           label, which is CLAUDE.md's prose-satisfies-a-census trap in its Blade spelling. */
+        $markup = (string) preg_replace('/\{\{--.*?--\}\}/s', '', $view);
+
+        $this->assertStringNotContainsString("__('Provider Reference')", $markup,
+            'THE REVIEW SCREEN STILL CALLS THE COLUMN "Provider Reference". Two of the three '
+            . 'shapes that reach it are NOT the provider\'s: `checkout:<uuid>` is the server\'s '
+            . 'own checkout id, and `sha1:<digest>` stands in for an over-length one. That label '
+            . 'sends a merchant to the gateway\'s dashboard for a value that is not there.');
+
+        $this->assertStringContainsString("__('Payment reference')", $markup,
+            'and it names something true of all three while still saying what the column is for');
+
+        /*
+         * THE RAW SOURCE FOR THIS HALF, AND THE TWO HALVES NEED OPPOSITE TREATMENT -- which I got
+         * wrong first and a mutation caught. The LABEL lives in markup, so its assertion strips
+         * Blade comments (the view's own note names the old label). The JUSTIFICATION *is* a
+         * docblock, so stripping PHP comments removed the very thing being asserted and the
+         * mutation that restored the false claim SURVIVED.
+         *
+         * A census over prose has to read prose. The rule is not "always strip" -- it is "strip
+         * when the prose would satisfy a census about CODE", and invert it when the prose is the
+         * subject.
+         */
+        $controller = (string) file_get_contents(
+            base_path('app/Http/Controllers/StoreFinanceController.php')
+        );
+
+        $this->assertStringNotContainsString(
+            "`reference` is the gateway's own public transaction id",
+            $controller,
+            'the no-secrets argument must not rest on every reference being the gateway\'s. Two '
+            . 'of the three shapes that reach this screen are not -- `checkout:<uuid>` is the '
+            . 'server\'s own checkout id and `sha1:<digest>` stands in for an over-length one. '
+            . 'The CONCLUSION holds for all three; the REASON given for it did not.'
+        );
+
+        $this->assertStringContainsString('NO LONGER ALWAYS', $controller,
+            'and the correction is recorded where the argument is, so the next reader of that '
+            . 'docblock is not told something false about the column it projects');
     }
 
     /*

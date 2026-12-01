@@ -5592,5 +5592,6 @@
     "Your refusal has been recorded. This request cannot now be approved.": "Your refusal has been recorded. This request cannot now be approved.",
     "Requests to reach a merchant's data. A support request waits for that merchant's own consent; emergency access waits for other operators, and nobody can approve their own.": "Requests to reach a merchant's data. A support request waits for that merchant's own consent; emergency access waits for other operators, and nobody can approve their own.",
     "Refund requested": "Refund requested",
-    "A customer has asked to return items from order #:order_id.": "A customer has asked to return items from order #:order_id."
+    "A customer has asked to return items from order #:order_id.": "A customer has asked to return items from order #:order_id.",
+    "Payment reference": "Payment reference"
 }

@@ -2,7 +2,7 @@
 """
 `P01-D2` / `GAP-009` — MUTATIONS FOR THE DURABLE GATEWAY-RETURN CLAIM.
 
-TWENTY-SIX one-change mutations, 24 CAUGHT and TWO DECLARED SURVIVORS, each applied alone, run, and
+TWENTY-EIGHT one-change mutations, 26 CAUGHT and TWO DECLARED SURVIVORS, each applied alone, run, and
 reverted byte-for-byte by `tests/Support/bin/mutate.py` (which also restores mtime, because three
 earlier runs in this repository lied for want of that).
 
@@ -72,6 +72,15 @@ WHAT EACH GROUP ATTACKS.
          binds without consuming, so a second order in the same request inherits the first's
          capture. (M11) registers a binding for the UNPROTECTED outcomes too, where no row was
          written, so the observer binds a reference that does not exist.
+
+  `F8` -- THE OPERATOR-FACING SURFACES (27-28). Three shapes reach
+         `order_gateway_references.reference`: the gateway's own id, the server's `checkout:<uuid>`
+         where the gateway sends none, and `sha1:<digest>` where the gateway's is too long. The
+         review JUDGED THE PREFIX THE RIGHT CALL; the finding was the label and the justification.
+         (F8a) restores the column header "Provider Reference", which sends a merchant to the
+         gateway's dashboard for a value that is not there. (F8b) restores the no-secrets
+         argument's claim that `reference` "is the gateway's own public transaction id" -- the
+         conclusion holds for all three shapes, the reason given for it did not.
 
   `F4` -- THE DIVERGENCE CENSUS CAN SEE A DIVERGENCE (25-26). It compared two hard-coded booleans
          and so stayed green when a third key source was added; it now compares the discovered set
@@ -389,6 +398,23 @@ MUTATIONS = [
         "        if (is_string($nonce) && trim($nonce) !== '') {\n"
         "            $candidates[] = $this->boundedDurableReference('checkout:' . trim($nonce));",
         CENSUS, 'test_premise_both_claims_key_on_the_same_two_sources',
+    ),
+
+    # ---- `F8`: the operator-facing surfaces ------------------------------------------------
+    Mutation(
+        'F8a the column header goes back to "Provider Reference"',
+        'resources/views/finance/unreconciled-captures.blade.php',
+        "<th scope=\"col\">{{ __('Payment reference') }}</th>",
+        "<th scope=\"col\">{{ __('Provider Reference') }}</th>",
+        BEHAVIOUR, 'test_the_review_surfaces_do_not_claim_every_reference_is_the_gateways',
+    ),
+    Mutation(
+        'F8b the no-secrets argument claims every reference is the gateway\'s again',
+        'app/Http/Controllers/StoreFinanceController.php',
+        '         * `amount` and `capture_state` are values the merchant already owns',
+        "         * `reference` is the gateway's own public transaction id, `amount` and "
+        '`capture_state` are values the merchant already owns',
+        BEHAVIOUR, 'test_the_review_surfaces_do_not_claim_every_reference_is_the_gateways',
     ),
 ]
 
