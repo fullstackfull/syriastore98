@@ -2169,3 +2169,55 @@ the two separate permissions a merchant grants independently?
 
 **Engineering will not choose this.** Either reading is defensible, they produce different merchant-visible
 behaviour on the same screen, and a guess becomes the rule the moment a merchant relies on it.
+
+### J59 — `P2.5` density: 4,293 controls are below the 44px touch target, and 656 of them below WCAG's own 24px floor
+
+Measured 2026-12-01 over the rendered merchant admin, with `APP_DEBUG` off and the debug bar excluded by ancestor.
+**4,293 findings against the 44px floor you set, in 121 distinct control signatures.** Of those, **656 findings in
+15 signatures are also under WCAG 2.5.8's 24×24 AA floor** — `input.select-row` at 152 findings across 11
+surfaces, `a.ss-link` at 92 across 5.
+
+**Nothing has been changed for it**, because raising them makes every merchant table taller. That is a decision
+about what the product feels like to use all day, not an accessibility bug to be silently fixed: a merchant
+working a hundred-row order list has a different interest in row height from a merchant tapping on a phone.
+
+**What is needed:** a direction, with three options costed in
+`PHASE-2.5-OPEN-OWNER-DECISIONS-2026-11-30.md` §8 — raise everything to 44, raise only the 656 that fail the
+WCAG floor, or accept the current density with the measurement recorded. Any of the three is defensible; the
+one thing engineering will not do is pick.
+
+### J60 — `PlanController`: the reserved 53-file decrypt set contains a cheap half that cannot currently be approved
+
+The standing escalation covers 53 files whose `Crypt::decrypt` over caller input sits outside any `try`, so a
+malformed id answers HTTP 500. It is framed as *"a payment-path change at 53 files, 47 of them the identical
+gateway-callback head"* — and that framing is why it has not moved: it offers only an all-or-nothing approval
+on a payment path.
+
+**Measured 2026-12-01, the set is not uniform.** `PlanController::planTrial()` is **not a gateway callback** —
+it is the merchant's own free-trial door, reached from the panel. Converting its 500 into the `'Plan not
+found.'` refusal the same controller already returns **moves no money and changes no payment behaviour.**
+`planPrepareAmount()`, beside it, computes a coupon price and is genuinely a money path.
+
+**What is needed:** permission to fix the panel-door subset separately from the gateway-callback subset. The
+cheap half is a crash becoming an existing refusal; the expensive half stays reserved and reviewed. Nothing has
+been changed, because the set is reserved as a whole and no lane may narrow your reservation on its own.
+
+### J61 — `PRD-002`: what are the business types?
+
+Confirmed unrecoverable, and **checked rather than assumed**: three rows today rested on a "cannot be
+recovered" claim that the 2026-11-16 plan recovery had falsified, so this one was re-tested against the
+recovered plan. It holds. §04-A states the requirement — *«خصائص وقوالب حسب نوع النشاط»*, properties and
+templates by business type — and **nowhere enumerates the types**.
+
+**What is needed:** the list. It is a product-catalogue decision, and no enumeration can be inferred from the
+code without inventing the product's market segmentation.
+
+### J62 — `PRD-005`: what does a "flexible" bundle mean, and how is one priced?
+
+The fixed half of bundle pricing exists. The flexible half is reserved because **bundle pricing changes what a
+customer is charged**, which your standing rules put with you, and because "flexible" admits several pricing
+rules (sum of components, a discount on the sum, a fixed bundle price, or the cheapest-component rule) that
+produce different totals on the same basket.
+
+**What is needed:** which rule, and whether a merchant chooses per bundle. Nothing is built; a guess becomes
+the rule the moment a merchant prices a bundle with it.
