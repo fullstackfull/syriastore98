@@ -132,12 +132,26 @@ class CartStoreResolutionClusterTest extends SecurityTestCase
      * showed `plan_id` appearing once in that file, at the decrypt, and I read "computed" as
      * "persisted". Found by independent review.
      *
-     * IT IS STILL NOT FIXED HERE, for a better reason than the one I first gave: the fix is
-     * SUSPENDED UNDER AN OWNER RULING (relayed to this lane as `D-13`/`D-18`, with a narrowed
-     * condition for lifting it; I have not read that text, which is not on this branch at this
-     * head, so it is named rather than quoted). The defect is **live, availability-only** -- it
-     * crashes a quote, it discloses nothing and it crosses no tenant boundary. Labelled this way
-     * so the next reader does not helpfully repair something an owner has held.
+     * IT IS STILL NOT FIXED HERE, AND THE REASON IS AN OWNER RULING WITH A NARROWED CONDITION.
+     * `docs/development/phase-2/PHASE-02-DECISION-REGISTER.md`, the section headed
+     * *"D-18 - D-13: inventory security on the four named paths (owner, 2026-10-26)"*, states
+     * **"The `$plan` fix stays suspended"** and then narrows what would lift it: E13's **full
+     * replacement path is NOT a prerequisite** -- only the stock-security dependency must close
+     * first -- after which *"`$plan` may then land as its own reviewed commit, with tests proving
+     * no illegitimate decrement path was opened."* That is a materially lower bar than "finish
+     * E13", and it is the bar to aim at when this is picked up.
+     *
+     * CITE THE DOCUMENT AND THE RULING TEXT, NOT A BARE `D-` ID, and this comment is why. An
+     * earlier version named `D-13`/`D-18` alone. They are not two rulings: `D-18` is that
+     * register's own SECTION number and `D-13` is the owner's decision id, double-labelled in one
+     * heading. Searching for them as two ids finds neither -- and a bare `D-13` is ambiguous
+     * across registers, because this branch also carries an unrelated `D-13` block in
+     * `KhaltiPaymnetController` about gateway returns. Same failure as a bare line number, and the
+     * same remedy as citing a METHOD: name the document and quote the sentence.
+     *
+     * THE DEFECT IS **LIVE, AVAILABILITY-ONLY** -- it crashes a quote, discloses nothing and
+     * crosses no tenant boundary. Labelled that way so the next reader neither dismisses it as
+     * latent nor helpfully repairs something an owner has held.
      */
     private function planForOwner($merchant): void
     {

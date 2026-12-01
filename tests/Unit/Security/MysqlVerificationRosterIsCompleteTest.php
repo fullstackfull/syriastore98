@@ -247,14 +247,26 @@ class MysqlVerificationRosterIsCompleteTest extends TestCase
         $this->assertStringContainsString('INCOMPLETE ROSTER', $code,
             "the runner's completeness block no longer reports an incomplete roster");
 
-        $guardAt = strpos($code, 'INCOMPLETE ROSTER');
-        $this->assertStringContainsString(
-            'exit 1',
-            substr($code, $guardAt, 400),
+        /*
+         * SCOPED TO THE GUARD'S OWN `if` BLOCK, and the first version was not -- it searched a
+         * fixed 400-character window after `INCOMPLETE ROSTER`, which reaches past the block's
+         * `fi` and into the NEXT `if [ "${#FAILED[@]}" ... ]` branch, whose own `exit 1` satisfied
+         * the assertion. A mutation that removed the guard's `exit 1` SURVIVED on that.
+         *
+         * THE SAME ROOT CAUSE AS THE SURVIVOR BEFORE IT, which is why it is written out: both were
+         * an assertion whose window was wider than the thing it measured -- first the whole file,
+         * then the block plus its neighbour. CLAUDE.md states the rule for exactly this ("scope
+         * the search to the block too"), and a half-scoped window is still the same mistake. The
+         * slice now ends at the first `fi`, so only this branch's own statements can satisfy it.
+         */
+        $block = substr($code, strpos($code, 'INCOMPLETE ROSTER'));
+        $endOfBlock = strpos($block, "\nfi");
+        $block = $endOfBlock === false ? $block : substr($block, 0, $endOfBlock);
+
+        $this->assertStringContainsString('exit 1', $block,
             'the runner reports an incomplete roster and then carries on. A completeness guard '
             . 'that does not fail the run is a log line, and the roster would go on printing that '
-            . 'every script passed.'
-        );
+            . 'every script passed — which is the original defect, not a cosmetic one.');
 
         $this->assertStringContainsString('NOT_RUNNABLE_WITHOUT_A_PRODUCTION_RESTORE', $code,
             'the exemption array has been renamed or removed; this test parses it by name');
