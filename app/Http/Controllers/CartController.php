@@ -687,11 +687,33 @@ class CartController extends Controller
 if ($shipp_name == 'Delivery Syria') {
     $totalWeight = 0;
 foreach ($response->data->product_list as $item) {
-    $product = Product::find($item->product_id);
-    
+    /*
+     * P4-F077. STORE-SCOPED. This was a bare `Product::find($item->product_id)`.
+     *
+     * `Product` is absent from config/tenancy.php's scoped_models, so StoreScope adds no
+     * predicate for any principal, and a `carts` row CAN name another tenant's product --
+     * ForeignProductCartChainTest records that the poisoned row survives the refusal that
+     * stops it being ordered, and both cart readers keep it in the priced basket. So this
+     * sum weighed another merchant's catalogue and this method's own
+     * P01-COMMERCE-SEC-01 note explains why that is money: the figure becomes
+     * cartlist_final_price, the payable.
+     *
+     * MEASURED before this predicate: a store-A basket of one 1kg own line plus one
+     * 10kg foreign line quoted 55.00 where the store's own basket is 5.00.
+     *
+     * A foreign line is SKIPPED, not 500ed -- the remaining lines still get a quote, which
+     * is what a shopper with one bad row should see. The decision itself lives in
+     * CartLineProduct::ofStore() so this quote and Api\ApiController::delivery_charge
+     * cannot drift. Pinned by ShippingQuoteForeignProductTest, controls included.
+     */
+    $product = \App\Support\Commerce\CartLineProduct::ofStore($item->product_id, $store->id ?? null);
+    if ($product === null) {
+        continue;
+    }
+
     // التعديل هنا: استخدام 'product_weight' بدلاً من 'weight'
-    $itemWeight = ($product && $product->product_weight > 0) ? $product->product_weight : 1;
-    
+    $itemWeight = ($product->product_weight > 0) ? $product->product_weight : 1;
+
     // حساب الوزن الإجمالي
     $totalWeight += ($itemWeight * $item->qty);
 }
@@ -744,9 +766,28 @@ foreach ($response->data->product_list as $item) {
                 }
             }
 
+            /*
+             * P4-F077, SECOND AND THIRD SITES. The classification below decides whether the
+             * carriage is zeroed -- it is only zeroed when EVERY line is digital -- so an
+             * unscoped `Product::find()` here let another tenant's product decide this store's
+             * shipping charge, in the direction the shopper notices.
+             *
+             * MEASURED before this predicate: a store-A basket holding nothing but this store's
+             * own download, plus one row naming store B's physical product, was charged 25.00
+             * where the store's own basket ships free. The foreign line was counted into
+             * `$product_digital_not_id` and defeated the test.
+             *
+             * `$products_datas->product_type` was also dereferenced with no null guard, while the
+             * weight branch above guarded it -- two readings of the same lookup in one method.
+             * `CartLineProduct::ofStore()` answers null for both a foreign and a missing row and
+             * the line is skipped, which is how the API twin already behaves.
+             */
             $product_digital_id = $product_digital_not_id = [];
             foreach ($response->data->product_list as $item) {
-                $products_datas = Product::find($item->product_id);
+                $products_datas = \App\Support\Commerce\CartLineProduct::ofStore($item->product_id, $store->id ?? null);
+                if ($products_datas === null) {
+                    continue;
+                }
                 if ($products_datas->product_type == 'digital') {
                     $product_digital_id[] = $products_datas->id;
                 } else {
@@ -804,9 +845,14 @@ foreach ($response->data->product_list as $item) {
             $return['message'] = 'Add Shipping success';
             return response()->json($return);
         } else {
+            /* P4-F077, the same classification on the no-method arm. See the note on the first
+               copy above; both arms are driven by `ShippingQuoteForeignProductTest`. */
             $product_digital_id = $product_digital_not_id = [];
             foreach ($response->data->product_list as $item) {
-                $products_datas = Product::find($item->product_id);
+                $products_datas = \App\Support\Commerce\CartLineProduct::ofStore($item->product_id, $store->id ?? null);
+                if ($products_datas === null) {
+                    continue;
+                }
                 if ($products_datas->product_type == 'digital') {
                     $product_digital_id[] = $products_datas->id;
                 } else {

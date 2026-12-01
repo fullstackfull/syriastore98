@@ -36,7 +36,7 @@ final class DataTableRawColumnsTest extends TestCase
         'app/DataTables/AbandonCartDataTable.php' => ['customer_id' => ['E'], 'email' => ['E'], 'product' => ['V']],
         'app/DataTables/BlogDataTable.php' => ['cover_image_path' => ['E']],
         'app/DataTables/CategoryDataTable.php' => ['image_path' => ['E'], 'status' => ['B'], 'icon_path' => ['E'], 'parent_id' => ['E']],
-        'app/DataTables/CouponDataTable.php' => ['discount_amount' => ['E']],
+        'app/DataTables/CouponDataTable.php' => ['discount_amount' => ['E'], 'status' => ['B']],
         'app/DataTables/CustomerDataTable.php' => ['first_name' => ['E'], 'last_active' => ['S'], 'regiester_date' => ['S'], 'orders' => ['S', 'a link built from a route and an integer count'], 'total_spend' => ['S'], 'aov' => ['S'], 'status' => ['V']],
         'app/DataTables/DeliveryBoyDataTable.php' => ['avatar' => ['E']],
         'app/DataTables/FlashSaleDataTable.php' => ['status' => ['V']],

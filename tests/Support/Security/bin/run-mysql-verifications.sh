@@ -195,6 +195,17 @@ run_one verify-cart-quantity-guard-on-mysql \
   "MYSQL_SOCKET=${SOCK}" "MYSQL_HOST=${HOST}" "MYSQL_PORT=${PORT}" \
   "MYSQL_USER=${USER_NAME}" "MYSQL_PASSWORD=${PASS}"
 
+# P4-F074 -- which tax band `ORDER BY priority ASC` actually CHARGES. `tax_methods.priority` is a
+# VARCHAR, and `Tax::tax_methods()` returns every row at the first row's priority, so the sort does
+# not reorder bands, it selects one and excludes the rest. NOT a convenience: it is a money
+# column's ordering, and the suite-level reading of it was WRONG the first time -- bands 1, 2 and 10
+# AGREE under both orderings (`'1' < '10' < '2'`), so a fixture built that way pins nothing. The
+# discriminating pairs are 2/10, 9/10 and 2/100, and this script measures all of them plus what a
+# numeric cast would charge instead. Measured on this container's MariaDB: 14 checks, 0 failed.
+run_one verify-tax-band-priority-ordering-on-mysql \
+  "TAXPRIORITY_MYSQL_SOCKET=${SOCK}" "TAXPRIORITY_MYSQL_HOST=${HOST}" "TAXPRIORITY_MYSQL_PORT=${PORT}" \
+  "TAXPRIORITY_MYSQL_DATABASE=taxpriority_verify" "TAXPRIORITY_MYSQL_USERNAME=${USER_NAME}" "TAXPRIORITY_MYSQL_PASSWORD=${PASS}"
+
 run_one verify-category-product-cascade-on-mysql \
   "CASCADE_MYSQL_SOCKET=${SOCK}" "CASCADE_MYSQL_HOST=${HOST}" "CASCADE_MYSQL_PORT=${PORT}" \
   "CASCADE_MYSQL_DATABASE=cascade_verify" "CASCADE_MYSQL_USERNAME=${USER_NAME}" "CASCADE_MYSQL_PASSWORD=${PASS}"
