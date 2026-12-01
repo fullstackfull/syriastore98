@@ -90,17 +90,34 @@ class TestUploadsStayOutOfTheWorkingTreeTest extends TestCase
     /**
      * The classes that opt OUT, by declaring `$usesTheRealThemeDisk = true`.
      *
-     * **MEASURED EMPTY.** Every test in `tests/` that both carries a file and names `base_path()`
-     * -- 23 classes, enumerated rather than sampled -- was RUN against the fake disk: 623 tests
-     * passed and the working tree stayed clean. So no class needs the real disk, and the mechanism
-     * exists for the one that might.
+     * **ONE ENTRY, AND IT WAS MEASURED BY MUTATION RATHER THAN BY RUNNING THE SUITE.**
      *
-     * This differs from the terminated workstream's note, which expected one class to need it. It
-     * was run, not reasoned about.
+     * THIS LIST SAID `[]` UNTIL 2026-12-01, on the evidence that "623 tests passed and the working
+     * tree stayed clean". That is a FALSE READING of a real run, and the correction is worth
+     * keeping here because the shape recurs: *the suite still passing* is a different question from
+     * *whether an assertion can still fail*. `CLAUDE.md` §3 lists it as one of the four ways a test
+     * passes for the wrong reason.
+     *
+     * WHAT SEPARATED THEM. One mutation in `CategoryController::update()` -- an unconditional
+     * `Utility::upload_file(...)` inserted immediately ABOVE the ownership guard, which is the
+     * "guard placed too late" shape the assertion exists to catch -- driven twice against
+     * `MerchantCategoryOwnershipTest::test_a_cross_store_update_with_an_image_unlinks_nothing_and_debits_nobody`
+     * with nothing else changed:
+     *
+     *     fake disk (the harness default)   -> 1 passed, 6 assertions  <- THE DEFECT IS INVISIBLE
+     *     real disk (the declaration below) -> 1 FAILED, 5 assertions, naming
+     *                                          uploads/1/31_..._attacker.jpg
+     *
+     * So exactly one class in the suite holds an assertion the fake makes vacuous, which is the
+     * figure the unintegrated half of this change reported and this half had overwritten.
      *
      * A class added here must remove whatever it and the handler it drives write, pass or fail.
+     * `MerchantCategoryOwnershipTest` does: on the FAILING run above, `find uploads -type f` stayed
+     * at 443 and `git status --short uploads/` was empty.
      */
-    private const DECLARED_REAL_DISK_USERS = [];
+    private const DECLARED_REAL_DISK_USERS = [
+        'tests/Feature/Security/MerchantCategoryOwnershipTest.php',
+    ];
 
     /**
      * The one disk whose production root is the working tree, and the only one this harness
