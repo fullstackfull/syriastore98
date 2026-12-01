@@ -3,15 +3,18 @@
 <div class="row">
     <div class="form-group col-md-12">
         {!! Form::label('name', __('Name'), ['class' => 'form-label']) !!}
-        {!! Form::text('name', null, ['class' => 'form-control', 'placeholder' => 'Enter Name', 'required' => 'true']) !!}
+        {!! Form::text('name', null, ['class' => 'form-control', 'placeholder' => 'Enter Name', 'required' => 'true', 'aria-describedby' => 'name-help']) !!}
+        <x-ss.field-help for="name" />
     </div>
     <div class="form-group col-md-12">
         {!! Form::label('code', __('Code'), ['class' => 'form-label']) !!}
-        {!! Form::text('code', null, ['class' => 'form-control', 'placeholder' => 'Enter Currency Code', 'required' => 'true']) !!}
+        {!! Form::text('code', null, ['class' => 'form-control', 'placeholder' => 'Enter Currency Code', 'required' => 'true', 'aria-describedby' => 'code-help']) !!}
+        <x-ss.field-help for="code" context="currency" />
     </div>
     <div class="form-group col-md-12">
         {!! Form::label('symbol', __('Symbol'), ['class' => 'form-label']) !!}
-        {!! Form::text('symbol', null, ['class' => 'form-control', 'placeholder' => 'Enter Currency Symbol', 'required' => 'true']) !!}
+        {!! Form::text('symbol', null, ['class' => 'form-control', 'placeholder' => 'Enter Currency Symbol', 'required' => 'true', 'aria-describedby' => 'symbol-help']) !!}
+        <x-ss.field-help for="symbol" />
     </div>
     <div class="modal-footer pb-0">
         <input type="button" value="{{__('Cancel')}}" class="btn btn-badge btn-secondary" data-bs-dismiss="modal">

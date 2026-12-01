@@ -3,11 +3,13 @@
 
     <div class="form-group  col-md-12">
         {!! Form::label('title', __('Title'), ['class' => 'form-label']) !!}
-        {!! Form::text('title', null, ['class' => 'form-control']) !!}
+        {!! Form::text('title', null, ['class' => 'form-control', 'aria-describedby' => 'title-help']) !!}
+        <x-ss.field-help for="title" />
     </div>
     <div class="form-group  col-md-12">
         {!! Form::label('description', __('Description'), ['class' => 'form-label']) !!}
-        {!! Form::textarea('description', null, ['class' => 'form-control autogrow', 'rows' => '3']) !!}
+        {!! Form::textarea('description', null, ['class' => 'form-control autogrow', 'rows' => '3', 'aria-describedby' => 'description-help']) !!}
+        <x-ss.field-help for="description" />
     </div>
     <div class="form-group  col-md-6">
         {{-- P2.5-WAVE-25: the label sat BESIDE the select without a `for`, so it named nothing.
@@ -72,8 +74,9 @@
         <div class="form-check form-switch">
             <input type="hidden" name="status" value="0">
             <input type="checkbox" name="status" class="form-check-input input-primary" id="customCheckdef1" value="1"
-                checked>
+                checked aria-describedby="status-help">
             <label class="form-check-label" for="customCheckdef1">{{ __('Status') }}</label>
+            <x-ss.field-help for="status" />
         </div>
     </div>
 

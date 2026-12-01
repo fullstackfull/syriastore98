@@ -125,7 +125,8 @@
                                                         </div>
                                                         <div class="col-md-12">
                                                             {{Form::label('email',__('Email'),array('class'=>'ss-label')) }}
-                                                            {{Form::text('email',$userDetail->email,array('class'=>'ss-input','placeholder'=>__('Enter User Email')))}}
+                                                            {{Form::text('email',$userDetail->email,array('class'=>'ss-input','placeholder'=>__('Enter User Email'),'aria-describedby'=>'email-help'))}}
+                                                            <x-ss.field-help for="email" />
                                                             @error('email')
                                                             <span class="invalid-email" role="alert">
                                                                     <strong class="text-danger">{{ $message }}</strong>
@@ -134,7 +135,8 @@
                                                         </div>
                                                         <div class="col-md-12">
                                                             {{Form::label('mobile',__('Mobile No.'),array('class'=>'ss-label')) }}
-                                                            {{Form::text('mobile',$userDetail->mobile,array('class'=>'ss-input','placeholder'=>__('Enter User Mobile')))}}
+                                                            {{Form::text('mobile',$userDetail->mobile,array('class'=>'ss-input','placeholder'=>__('Enter User Mobile'),'aria-describedby'=>'mobile-help'))}}
+                                                            <x-ss.field-help for="mobile" />
                                                             @error('mobile')
                                                             <span class="invalid-mobile" role="alert">
                                                                     <strong class="text-danger">{{ $message }}</strong>
@@ -149,7 +151,8 @@
                                     <div class="card-footer">
                                         <div class="col-sm-12 ">
                                             <div class="text-end">
-                                                {{ Form::submit(__('Save Changes'), ['class' => 'ss-btn ss-btn--primary ss-btn--sm']) }}
+                                                {{ Form::submit(__('Save Changes'), ['class' => 'ss-btn ss-btn--primary ss-btn--sm', 'aria-describedby' => 'name-help']) }}
+                                                                <x-ss.field-help for="name" />
                                             </div>
                                         </div>
                                     </div>

@@ -3,15 +3,17 @@
 
     <div class="form-group  col-md-12">
         {!! Form::label('title', __('Title'), ['class' => 'form-label']) !!}
-        {!! Form::text('title', null, ['class' => 'form-control']) !!}
+        {!! Form::text('title', null, ['class' => 'form-control', 'aria-describedby' => 'title-help']) !!}
+        <x-ss.field-help for="title" />
     </div>
     <div class="form-group  col-md-12">
         {!! Form::label('description', __('Description'), ['class' => 'form-label']) !!}
-        {!! Form::textarea('description', null, ['class' => 'form-control autogrow', 'rows' => '3']) !!}
+        {!! Form::textarea('description', null, ['class' => 'form-control autogrow', 'rows' => '3', 'aria-describedby' => 'description-help']) !!}
+        <x-ss.field-help for="description" />
     </div>
     <div class="form-group  col-md-6">
         <label for="category_id" class="form-label">{{ __('Category') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
-        <select name="category_id" class="form-control" data-role="tagsinput" id="category_id">
+        <select name="category_id" class="form-control" data-role="tagsinput" id="category_id" aria-describedby="category_id-help">
             <option value="">{{ __('Select Category') }}</option>
             @foreach ($categoryTree as $cat)
                 <option value="{{ $cat['id'] }}" {{ $cat['id'] ==  $Testimonial->category_id ? 'selected' : ''}}>
@@ -19,6 +21,7 @@
                 </option>
             @endforeach
         </select>
+        <x-ss.field-help for="category_id" />
     </div>
     <div class="form-group  col-md-6 product_id_div" data_val='{{ $Testimonial->product_id }}'>
         {!! Form::label('product_id', __('Product'), ['class' => 'form-label']) !!}
@@ -62,8 +65,9 @@
     <div class="form-group col-md-4">
         {{-- Caption inside the already-associated label -- see category/create.blade.php:132. --}}
         <div class="form-check form-switch">
-            <input type="checkbox" name="status" class="form-check-input input-primary" id="customCheckdef1" value="1" @if($Testimonial->status == '1') checked @endif>
+            <input type="checkbox" name="status" class="form-check-input input-primary" id="customCheckdef1" value="1" aria-describedby="status-help" @if($Testimonial->status == '1') checked @endif>
             <label class="form-check-label" for="customCheckdef1">{{ __('Status') }}</label>
+            <x-ss.field-help for="status" />
         </div>
     </div>
 

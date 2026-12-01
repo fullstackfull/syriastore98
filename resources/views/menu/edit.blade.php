@@ -279,8 +279,8 @@
                                                 {!! Form::text('name', null, [
                                                     'id' => 'menu_name',
                                                     'class' => 'form-control',
-                                                    'placeholder' => __('e.g.: Header'),
-                                                ]) !!}
+                                                    'placeholder' => __('e.g.: Header'), 'aria-describedby' => 'name-help']) !!}
+                                                <x-ss.field-help for="name" />
                                                 {!! Form::label('pageCheck' . $page_id, $page, ['class' => 'custom-control-label']) !!}
                                             </div>
                                          
@@ -401,7 +401,8 @@
                             <div class="form-group">
                                 {!! Form::label('menu-name', __('Menu Name'), ['class' => 'form-label']) !!}
                                 {!! Form::text('name', $menu->name ?? '', ['class' => 'form-control', 'required', 'id'
-                                => 'menu-name']) !!}
+                                => 'menu-name', 'aria-describedby' => 'name-help']) !!}
+                                <x-ss.field-help for="name" />
                             </div>
                             <div id="menu-content">
                                 <div class="menu-accordion-wrp">

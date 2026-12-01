@@ -1865,12 +1865,12 @@ it cannot drift silently the way a prose figure does.
 - **Source:** `docs/development/phase-2/PHASE-02-MASTER-EXECUTION-PROMPT.md §5 Workstream D (audit: MISSING on 2026-10-25; same gap as I2)`
 - **Owner decisions:** None found.
 - **Expected behaviour:** Help attached to the field it is about via aria-describedby, in both languages, on the merchant's forms.
-- **Actual behaviour:** Measured here: resources/views/components/ss/field-help.blade.php is used by exactly three forms — product/create.blade.php, product/edit.blade.php and customer/create.blade.php. The ledger row P2-06-10 says so itself: 'DONE on the product editor; the other screens remain.'
-- **Implementation:** resources/views/components/ss/field-help.blade.php; product/{create,edit}, customer/create
-- **Evidence:** tests/Feature/Merchant/ContextualFieldHelpTest.php
-- **Gap:** Every other merchant form (orders, categories, attributes, staff, settings, shipping, taxes, coupons) has no contextual field help. No owner decision defers this.
-- **Responsible:** Phase 2.5 or a later merchant-experience slice
-- **Next action:** Either extend field-help to the remaining merchant forms or obtain an explicit owner decision scoping it to the product and customer forms.
+- **Actual behaviour:** EXTENDED 2026-12-01 as one coverage decision with I2/I4/I5. The denominator is now MEASURED from the booted route table rather than read off a list: **150 merchant form views** (`Tests\Support\Ui\MerchantFormCensus`; GET and POST panel routes, the operator's own screens excluded, each route's view plus the views it `@include`s, a view counting when it holds an editable control). Coverage went **27 -> 81** of those 150, i.e. **54 views added**: the catalogue (categories, attributes, attribute options, brands, labels, tags, flash sales), taxes and tax rules, locations (countries, states, cities, currencies, languages), content (blog, blog categories, pages, FAQs, testimonials, menus, email templates), people (staff profile, delivery drivers, contacts), stores and store users, shipping methods and the SEO settings tab. This row's own figure of "three forms" was the 2026-10-25 reading and was already stale by then: GAP-060 had carried the two patterns onto the order, shipping, role and coupon screens and seven settings tabs had field help.
+- **Implementation:** app/Support/Ui/FieldGuidance.php (one sentence per FIELD, not per form — `name` alone is on 43 of the uncovered views, so a bespoke sentence each would be three hundred strings in two languages and the failure mode of a help sweep is filler); resources/views/components/ss/field-help.blade.php (an empty slot resolves from the registry; a slot still wins, so no earlier caller changes); 55 merchant views; resources/lang/{ar,en}.json (+35 sentences each, ar-only still 0)
+- **Evidence:** tests/Feature/Merchant/ContextualFieldHelpTest.php; tests/Feature/Ui/MerchantFormGuidanceCoverageTest.php (8 cases, 3,545 assertions — the coverage ratchet: GUIDED ∪ AWAITING must EQUAL the measured set, so a new merchant form in neither fails); tests/Feature/Ui/MerchantFormGuidanceRendersTest.php (3 cases, rendered, DOM-read, ar and en); tests/Support/Ui/MerchantFormCensus.php (the denominator, computed from the booted route table); tests/Support/bin/mutate-p02-form-guidance.py (10 mutations, 10 caught)
+- **Gap:** **69 of the 150 remain, each NAMED with a measured reason** in the ratchet's `AWAITING` map rather than left as a count: 27 list/filter/read surfaces whose controls are a search box or a row action, 26 integration and credential forms whose every field is a provider's own key or token, 5 plan-payment forms that are a gateway's own card inputs, 5 platform-operator screens (Phase 06 scope), 5 files the PREM lane owns this cycle, and 1 storefront view reached from a panel route (Phase 03 scope). None is owner-deferred; the integration tabs are the named next slice.
+- **Responsible:** Phase 2.5 (the named remainder)
+- **Next action:** The integration and credential settings tabs, which need each provider's own naming rather than a generic sentence.
 
 ### `P02-E1` — E — Order Management Experience
 
@@ -2388,12 +2388,12 @@ it cannot drift silently the way a prose figure does.
 - **Source:** `docs/development/phase-2/PHASE-02-MASTER-EXECUTION-PROMPT.md §5 Workstream I (audit: MISSING on 2026-10-25; same gap as D9)`
 - **Owner decisions:** None found.
 - **Expected behaviour:** Help attached to the field via aria-describedby, in both languages, across the merchant's forms.
-- **Actual behaviour:** Same measurement as P02-D9: three forms only (product create, product edit, customer create).
-- **Implementation:** resources/views/components/ss/field-help.blade.php
-- **Evidence:** tests/Feature/Merchant/ContextualFieldHelpTest.php; grep of resources/views for x-ss.field-help (3 consumers)
-- **Gap:** The ledger row P2-06-10 says it: 'DONE on the product editor; the other screens remain.' No owner decision scopes it there.
-- **Responsible:** Phase 2.5 or a later merchant-experience slice
-- **Next action:** Decide explicitly: extend to the remaining merchant forms, or record an owner-approved scope limit.
+- **Actual behaviour:** Same measurement as P02-D9, and resolved with it as ONE coverage decision (2026-12-01): **81 of 150** merchant form views carry field help bound to their control, up from 27. A grep for `x-ss.field-help` now finds **73 consumer views** (3 when this row was written).
+- **Implementation:** app/Support/Ui/FieldGuidance.php; resources/views/components/ss/field-help.blade.php; 55 merchant views
+- **Evidence:** tests/Feature/Ui/MerchantFormGuidanceCoverageTest.php (8 cases, 3,545 assertions — the coverage ratchet: GUIDED ∪ AWAITING must EQUAL the measured set, so a new merchant form in neither fails); tests/Feature/Ui/MerchantFormGuidanceRendersTest.php (3 cases, rendered, DOM-read, ar and en); tests/Support/Ui/MerchantFormCensus.php (the denominator, computed from the booted route table); tests/Support/bin/mutate-p02-form-guidance.py (10 mutations, 10 caught)
+- **Gap:** The 69 named in P02-D9's gap, with a measured reason each.
+- **Responsible:** Phase 2.5 (the named remainder)
+- **Next action:** As P02-D9.
 
 ### `P02-I3` — I — Onboarding and Contextual Help
 
@@ -2419,9 +2419,9 @@ it cannot drift silently the way a prose figure does.
 - **Actual behaviour:** Measured here: resources/views/components/ss/choice-group.blade.php is used only by the product screens (create, edit, attribute_combinations, attribute_combinations_data, attribute_combinations_edit). Ledger P2-06-12 says 'DONE on the product editor's two choice groups; other screens' choice groups remain.'
 - **Implementation:** resources/views/components/ss/choice-group.blade.php
 - **Evidence:** tests/Feature/Merchant/ChoiceGroupGuidanceTest.php; grep of resources/views for x-ss.choice-group
-- **Gap:** Choice groups on orders, settings, shipping, staff and the rest carry no task-oriented instruction.
-- **Responsible:** Phase 2.5 or a later slice
-- **Next action:** Extend or obtain an explicit scope decision; do not let the ledger's DONE-with-a-caveat read as complete.
+- **Gap:** CLOSED for the forms in P02-D9's coverage figure and NAMED for the rest. GAP-060 carried `x-ss.choice-group` onto the order, shipping, role-permission and coupon screens; the 2026-12-01 slice added short task-oriented instructions to the 54 further views, through a registry whose every sentence is held to one rule — **it must say something the label does not** (where the value shows up, who sees it, whether it can be changed later), because a hint that restates its label is the filler a sweep like this produces. The 69 that remain are named with a reason each in `MerchantFormGuidanceCoverageTest::AWAITING`.
+- **Responsible:** Phase 2.5 (the named remainder)
+- **Next action:** As P02-D9.
 
 ### `P02-I5` — I — Onboarding and Contextual Help
 
@@ -2431,12 +2431,12 @@ it cannot drift silently the way a prose figure does.
 - **Source:** `docs/development/phase-2/PHASE-02-MASTER-EXECUTION-PROMPT.md §5 Workstream I (audit: MISSING on 2026-10-25)`
 - **Owner decisions:** None found.
 - **Expected behaviour:** Guidance reachable by assistive technology wherever it is offered.
-- **Actual behaviour:** Where guidance exists it is accessible (aria-describedby on field help, choice-group semantics, live-region announcements). Its COVERAGE is the same partial set as I2/I4.
-- **Implementation:** resources/views/components/ss/{field-help,choice-group,help}.blade.php
-- **Evidence:** tests/Feature/Merchant/ChoiceGroupGuidanceTest.php, ContextualFieldHelpTest.php; tests/Unit/Ui/TransientFeedbackContractTest.php
-- **Gap:** Tied to I2/I4: accessible guidance exists only on the surfaces that have guidance at all.
-- **Responsible:** Phase 2.5 or a later slice
-- **Next action:** Resolve with I2 and I4 as one coverage decision.
+- **Actual behaviour:** RESOLVED WITH I2 AND I4 AS ONE COVERAGE DECISION (2026-12-01), which is what this row asked for. Where guidance exists it is accessible, and that is now asserted in BOTH DIRECTIONS over every covered view rather than on the surfaces that happened to have tests: an orphan hint (nothing references it) and a dangling `aria-describedby` (nothing answers it) each fail the ratchet, and so does a reference hung on a LABEL instead of the control — which is not a hypothetical, it is the one mistake the sweep made (a Blade comment in `taxes/create.blade.php` writing out `Form::text('name', ...)` while explaining an earlier label fix, matched by a script that read comments; CLAUDE.md §3's hazard, in the write direction). Three forms are also driven through a real request in BOTH languages and read from the DOM, because a census over source is a census of a different document than the merchant gets.
+- **Implementation:** resources/views/components/ss/{field-help,choice-group,help}.blade.php; app/Support/Ui/FieldGuidance.php
+- **Evidence:** tests/Feature/Merchant/ChoiceGroupGuidanceTest.php, ContextualFieldHelpTest.php; tests/Unit/Ui/TransientFeedbackContractTest.php; tests/Feature/Ui/MerchantFormGuidanceCoverageTest.php (8 cases, 3,545 assertions — the coverage ratchet: GUIDED ∪ AWAITING must EQUAL the measured set, so a new merchant form in neither fails); tests/Feature/Ui/MerchantFormGuidanceRendersTest.php (3 cases, rendered, DOM-read, ar and en); tests/Support/Ui/MerchantFormCensus.php (the denominator, computed from the booted route table); tests/Support/bin/mutate-p02-form-guidance.py (10 mutations, 10 caught)
+- **Gap:** The same 69 named views as I2/I4 — accessible guidance still exists only where guidance exists at all, and the set is now declared rather than counted.
+- **Responsible:** Phase 2.5 (the named remainder)
+- **Next action:** As P02-D9.
 
 ### `P02-I6` — I — Onboarding and Contextual Help
 

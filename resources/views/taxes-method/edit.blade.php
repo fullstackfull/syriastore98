@@ -3,7 +3,8 @@
 <div class="row">
     <div class="form-group col-md-6">
         {!! Form::label('name', __('Name'), ['class' => 'form-label']) !!}
-        {!! Form::text('name', null, ['class' => 'form-control']) !!}
+        {!! Form::text('name', null, ['class' => 'form-control', 'aria-describedby' => 'name-help']) !!}
+        <x-ss.field-help for="name" />
     </div>
     <div class="form-group col-md-6">
         {!! Form::label('tax_rate', __('Rate %'), ['class' => 'form-label']) !!}
@@ -13,8 +14,8 @@
         <label>{{ __('Country') }}</label>
         {!! Form::label('country_id', __(''), ['class' => 'form-label']) !!}
         {!! Form::select('country_id', $country_option, null, [
-            'class' => 'form-control country_change',
-        ]) !!}
+            'class' => 'form-control country_change', 'aria-describedby' => 'country_id-help']) !!}
+        <x-ss.field-help for="country_id" />
     </div>
     <div class="form-group list_height_css col-md-12">
         <label>{{ __('State') }}</label>
@@ -22,8 +23,8 @@
             {!! Form::select('state_id', $state_option, null, [
                 'class' => 'form-control state_name state_chage',
                 'placeholder' => 'Select State',
-                'data-select' => 0,
-            ]) !!}
+                'data-select' => 0, 'aria-describedby' => 'state_id-help']) !!}
+            <x-ss.field-help for="state_id" />
         </div>
     </div>
     <div class="form-group list_height_css col-md-12">
@@ -38,7 +39,8 @@
     </div>
     <div class="form-group col-md-6">
         {!! Form::label('priority', __('Priority'), ['class' => 'form-label']) !!}
-        {!! Form::number('priority', 0, ['class' => 'form-control']) !!}
+        {!! Form::number('priority', 0, ['class' => 'form-control', 'aria-describedby' => 'priority-help']) !!}
+        <x-ss.field-help for="priority" context="tax-rule" />
     </div>
     <div class="form-group col-md-6">
         {!! Form::label('', __('Shipping'), ['class' => 'form-label']) !!}

@@ -21,7 +21,8 @@
 <div class="row">
     <div class="ss-field col-md-12">
         <span class="ss-label-line">{{ Form::label('terms', __('Name'), ['class' => 'ss-label']) }}<span class="ss-label__required" aria-hidden="true">*</span></span>
-        {{ Form::text('terms', null, ['class' => 'ss-input font-style', 'id' => 'terms', 'required' => 'required']) }}
+        {{ Form::text('terms', null, ['class' => 'ss-input font-style', 'id' => 'terms', 'required' => 'required', 'aria-describedby' => 'terms-help']) }}
+        <x-ss.field-help for="terms" />
     </div>
     <div class="ss-dialog__footer modal-footer pb-0">
         <input type="button" value="{{__('Cancel')}}" class="ss-btn ss-btn--secondary ss-btn--sm" data-bs-dismiss="modal">

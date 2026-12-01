@@ -50,7 +50,9 @@
                     <label class="ss-label" for="metakeyword">{{ __('Meta Keywords') }}</label>
                     <textarea class="ss-input" id="metakeyword" name="metakeyword" rows="3"
                               placeholder="{{ __('Meta Keyword') }}"
-                              @error('metakeyword') aria-describedby="metakeyword-error" aria-invalid="true" @enderror>{{ $setting['metakeyword'] ?? '' }}</textarea>
+                              aria-describedby="metakeyword-help @error('metakeyword')metakeyword-error @enderror"
+                              @error('metakeyword') aria-invalid="true" @enderror>{{ $setting['metakeyword'] ?? '' }}</textarea>
+                    <x-ss.field-help for="metakeyword" />
                     @error('metakeyword')
                         <p class="ss-field__error" id="metakeyword-error" role="alert">{{ $message }}</p>
                     @enderror
@@ -60,7 +62,9 @@
                     <label class="ss-label" for="metadesc">{{ __('Meta Description') }}</label>
                     <textarea class="ss-input" id="metadesc" name="metadesc" rows="3"
                               placeholder="{{ __('Meta Description') }}"
-                              @error('metadesc') aria-describedby="metadesc-error" aria-invalid="true" @enderror>{{ $setting['metadesc'] ?? '' }}</textarea>
+                              aria-describedby="metadesc-help @error('metadesc')metadesc-error @enderror"
+                              @error('metadesc') aria-invalid="true" @enderror>{{ $setting['metadesc'] ?? '' }}</textarea>
+                    <x-ss.field-help for="metadesc" />
                     @error('metadesc')
                         <p class="ss-field__error" id="metadesc-error" role="alert">{{ $message }}</p>
                     @enderror
@@ -88,7 +92,9 @@
                            accept="image/png, image/gif, image/jpeg, image/jpg"
                            id="metaimage" name="metaimage" data-filename="full_logo"
                            onchange="if (this.files[0]) { document.getElementById('meta_image').src = window.URL.createObjectURL(this.files[0]); }"
-                           @error('metaimage') aria-describedby="metaimage-error" aria-invalid="true" @enderror>
+                           aria-describedby="metaimage-help @error('metaimage')metaimage-error @enderror"
+                           @error('metaimage') aria-invalid="true" @enderror>
+                    <x-ss.field-help for="metaimage" />
 
                     @error('metaimage')
                         <p class="ss-field__error" id="metaimage-error" role="alert">{{ $message }}</p>

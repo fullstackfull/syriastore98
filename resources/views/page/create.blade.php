@@ -12,8 +12,8 @@
             {!! Form::text('page_name', null, [
                 'class' => 'form-control page_name',
                 'placeholder' => __('Page Name'),
-                'required',
-            ]) !!}
+                'required', 'aria-describedby' => 'page_name-help']) !!}
+            <x-ss.field-help for="page_name" />
         </div>
         <div class="form-group col-md-6 col-12">
             {!! Form::label('page_slug', __('Slug'), ['class' => 'col-form-label']) !!} <span class="validation-required">*</span>

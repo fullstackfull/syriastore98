@@ -77,15 +77,18 @@
         @if (auth()->user()->type == 'super admin')
             <div class="form-group col-md-12">
                 {!! Form::label('name', __('Name'), ['class' => 'form-label']) !!}
-                {!! Form::text('name', null, ['class' => 'form-control', 'id' => 'name', 'placeholder' => __('Enter Name')]) !!}
+                {!! Form::text('name', null, ['class' => 'form-control', 'id' => 'name', 'placeholder' => __('Enter Name'), 'aria-describedby' => 'name-help']) !!}
+                <x-ss.field-help for="name" context="store" />
             </div>
             <div class="form-group col-md-12">
                 {!! Form::label('email', __('Email'), ['class' => 'form-label']) !!}
-                {!! Form::email('email', null, ['class' => 'form-control', 'id' => 'email', 'placeholder' => __('Enter Email')]) !!}
+                {!! Form::email('email', null, ['class' => 'form-control', 'id' => 'email', 'placeholder' => __('Enter Email'), 'aria-describedby' => 'email-help']) !!}
+                <x-ss.field-help for="email" />
             </div>
             <div class="form-group col-md-12">
                 {!! Form::label('password', __('Password'), ['class' => 'form-label']) !!}
-                {{ Form::password('password', ['class' => 'form-control', 'id' => 'password', 'placeholder' => __('Enter Password')]) }}
+                {{ Form::password('password', ['class' => 'form-control', 'id' => 'password', 'placeholder' => __('Enter Password'), 'aria-describedby' => 'password-help']) }}
+                <x-ss.field-help for="password" />
             </div>
         @endif
 

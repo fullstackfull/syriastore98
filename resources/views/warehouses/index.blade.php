@@ -158,12 +158,15 @@
                              attribute (`RequiredFieldMarkerTest`). --}}
                         <label class="form-label" for="warehouse-name">{{ __('Name') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
                         <input class="form-control" type="text" id="warehouse-name" name="name"
-                               maxlength="255" placeholder="{{ __('e.g. Damascus depot') }}" required>
+                               maxlength="255" placeholder="{{ __('e.g. Damascus depot') }}" required
+                               aria-describedby="name-help">
+                        <x-ss.field-help for="name" context="warehouse" />
                     </div>
 
                     <div class="col-md-2 mb-3">
                         <label class="form-label" for="warehouse-code">{{ __('Code') }}</label>
-                        <input class="form-control" type="text" id="warehouse-code" name="code" maxlength="64">
+                        <input class="form-control" type="text" id="warehouse-code" name="code" maxlength="64" aria-describedby="code-help">
+                        <x-ss.field-help for="code" context="warehouse" />
                     </div>
 
                     <div class="col-md-4 mb-3">
@@ -174,7 +177,8 @@
                     <div class="col-md-2 mb-3">
                         <label class="form-label" for="warehouse-priority">{{ __('Order of use') }}</label>
                         <input class="form-control ss-num" type="number" id="warehouse-priority"
-                               name="priority" value="0" min="0" max="9999" step="1">
+                               name="priority" value="0" min="0" max="9999" step="1" aria-describedby="priority-help">
+                        <x-ss.field-help for="priority" />
                     </div>
                 </div>
 

@@ -2,7 +2,8 @@
 <div class="row">
     <div class="form-group col-12">
         {{ Form::label('password', __('Password'),array('class'=>'form-label'))}}<span class="ss-label__required" aria-hidden="true">*</span>
-        <input id="password" type="password" class="form-control @error('password') is-invalid @enderror" name="password" placeholder="{{ __('Enter Password') }}" required autocomplete="new-password">
+        <input id="password" type="password" class="form-control @error('password') is-invalid @enderror" name="password" placeholder="{{ __('Enter Password') }}" required autocomplete="new-password" aria-describedby="password-help">
+        <x-ss.field-help for="password" />
         @error('password')
         <span class="invalid-feedback" role="alert">
                <strong>{{ $message }}</strong>

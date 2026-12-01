@@ -25,7 +25,8 @@
 <div class="row">
     <div class="ss-field col-md-12">
         {!! Form::label('name', __('Name'), ['class' => 'ss-label']) !!}
-        {!! Form::text('name', null, ['class' => 'ss-input', 'required' => 'true', 'id' => 'name', 'placeholder' => __('Enter Brand Name')]) !!}
+        {!! Form::text('name', null, ['class' => 'ss-input', 'required' => 'true', 'id' => 'name', 'placeholder' => __('Enter Brand Name'), 'aria-describedby' => 'name-help']) !!}
+        <x-ss.field-help for="name" />
         <span id="nameError" style="color: red; display: none;">{{ __('This field is required.') }}</span>
     </div>
     <div class="ss-field col-md-12">
@@ -62,8 +63,9 @@
              The `d-flex align-items-center gap-2` wrapper went with the caption it seated. --}}
         <div class="form-check form-switch">
             <input type="hidden" name="status" value="0">
-            <input type="checkbox" class="form-check-input status mb-1" name="status" id="status" value="1">
+            <input type="checkbox" class="form-check-input status mb-1" name="status" id="status" value="1" aria-describedby="status-help">
             <label class="ss-label form-check-label" for="status">{{ __('Status') }}</label>
+            <x-ss.field-help for="status" />
         </div>
     </div>
     <div class="ss-field col-md-6">
