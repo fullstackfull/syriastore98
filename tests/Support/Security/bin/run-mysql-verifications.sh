@@ -1117,6 +1117,34 @@ run_one verify-settlement-reconciliation-strict-mode-on-mysql \
   "SETTLESTRICT_MYSQL_DATABASE=settle_strict_verify" \
   "SETTLESTRICT_MYSQL_USERNAME=${USER_NAME}" "SETTLESTRICT_MYSQL_PASSWORD=${PASS}"
 
+# P05-23 / GAP-171 point 6 -- the THREE remaining real-MySQL measurements that row names.
+#
+# Of its five, two were already covered and the row did not say so (the analytics breakdowns by
+# verify-analytics-breakdowns-on-mysql, the loyalty path by
+# verify-loyalty-redemption-currency-on-mysql). This is the other three. Note that
+# verify-metric-layer-on-mysql covers fourteen metric classes and NONE of these -- it does cover
+# `CouponRedemption`, a DIFFERENT class from `CouponRedemptionCoverage`, which is how "the metric
+# layer is covered on MySQL" stayed true in general and false about the two classes a reader would
+# most want it to mean.
+#
+# WHAT IT IS REALLY FOR IS `NudgeLedger::isUniqueViolation()`. That method decides whether a failed
+# insert means "already reserved" (harmless) or "the ledger is broken" (rethrow), and it keys on
+# MySQL driver code 1062 -- a value read out of documentation and committed, because the suite runs
+# on SQLite and takes a different branch. If MariaDB answered any other code, an ordinary
+# double-click would 500 in production and nowhere else. Measured: it does answer 1062, a broken
+# write answers 1364 (not the 1048 the method's own comment names, so that list is incomplete
+# rather than wrong), and the shipped predicate accepts the first and rethrows the second. Section
+# E forks eight children through a filesystem barrier and gets allowed=1 / duplicates=7 / one row,
+# which SQLite cannot show at all.
+#
+# It needs `pcntl` for section E and REFUSES rather than passing without it: a sequential loop
+# proves nothing when the unique index IS the lock, because one connection never contends with
+# itself.
+run_one verify-p0523-residual-metrics-on-mysql \
+  "P0523_MYSQL_SOCKET=${SOCK}" "P0523_MYSQL_HOST=${HOST}" "P0523_MYSQL_PORT=${PORT}" \
+  "P0523_MYSQL_DATABASE=p0523_residual_verify" \
+  "P0523_MYSQL_USERNAME=${USER_NAME}" "P0523_MYSQL_PASSWORD=${PASS}"
+
 echo "==========================================================================="
 echo "passed: ${#PASSED[@]}   failed: ${#FAILED[@]}   skipped: ${#SKIPPED[@]}"
 if [ "${#SKIPPED[@]}" -gt 0 ]; then
