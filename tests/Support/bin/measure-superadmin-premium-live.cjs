@@ -41,8 +41,15 @@
  * WCAG 2.1 AA: 4.5:1 for body text, 3:1 for large text (>=24px, or >=18.66px at weight >=700).
  *
  * PRECONDITIONS, all of which fail loudly rather than silently:
- *   - a dev server on 127.0.0.1:8899 serving database/p2dev.sqlite with CACHE_STORE=file
- *     (docs/development/phase-2.5/tools/serve-dev.sh, or the same four variables by hand)
+ *   - a dev server YOU STARTED, serving THIS worktree's public/ and database/p2dev.sqlite with
+ *     CACHE_STORE=file (PORT=<yours> docs/development/phase-2.5/tools/serve-dev.sh, or the same
+ *     four variables by hand), named with --base. **PICK A PORT NO OTHER WORKTREE IS USING AND
+ *     VERIFY THE DOCROOT BEFORE TRUSTING A NUMBER.** This line said "127.0.0.1:8899" until
+ *     2026-12-01, which is the default below; on that date 8899 was another lane's server, so a
+ *     run that took the default would have measured ANOTHER WORKTREE'S CODE and reported it
+ *     against this one -- a wrong reading that passes, with nothing in the output to show it.
+ *     `ls -l /proc/<pid>/cwd` for the serving process, and fetch one stylesheet and count its
+ *     rules, before reading a single contrast figure.
  *   - `operator@example.test` present, type `super admin` (database/seed-p2dev.php)
  *   - that operator holding production's `super admin` role
  *     (tests/Support/bin/grant-dev-operator-role.php -- WITHOUT IT MOST SCREENS ANSWER
