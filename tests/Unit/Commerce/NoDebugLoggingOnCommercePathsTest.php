@@ -87,17 +87,30 @@ final class NoDebugLoggingOnCommercePathsTest extends TestCase
             . 'where it happens',
 
         /*
-         * REPORTED SIBLINGS, NOT APPROVED. Found by this census while closing `P4-F081` and left
-         * alone, because the payment path is another lane's and a gateway payload is not something
-         * to edit on the way past. Reported with evidence; see the gap register.
+         * THE TWO REPORTED SIBLINGS ARE NOW CLOSED BY THE LANE THAT OWNED THEM, 2026-12-01, and
+         * this list records the closure rather than being resynced around it.
+         *
+         * This census found both while closing `P4-F081` and correctly left them alone -- a
+         * gateway payload is not something to edit on the way past. The money lane then fixed
+         * exactly what was reported, so each entry moves from REPORTED to deliberate, which is
+         * what these entries are for: the first because the message changed, the second because
+         * the LEVEL did and `debug` is no longer on this path at all.
          */
-        'PAYMERA DEBUG - Final Payload:'
-            => 'SIBLING, REPORTED NOT FIXED: a gateway payload logged in full on a payment path, '
-            . "and the message still says DEBUG. Same family as `P4-F081`, found by this census",
-        '$e->getMessage('
-            => 'SIBLING, REPORTED NOT FIXED: two `\\Log::debug($e->getMessage())` sites that '
-            . 'swallow a gateway exception to debug level and redirect with a generic error -- the '
-            . 'message a human would need is at the level nobody reads',
+        'Paymera outgoing request'
+            => 'deliberate, and it is the CLOSURE of the sibling this census reported as '
+            . '`PAYMERA DEBUG - Final Payload:`. That call logged the whole outgoing payload, '
+            . "whose `terminalId` is the merchant's gateway credential; it is now REDACTED on "
+            . 'purpose -- a presence flag and a terminal_id LENGTH, never the value -- following '
+            . "the `Delivery Syria outgoing request` pattern above. The record is KEPT rather "
+            . 'than deleted because it is the reconciliation trail for an outgoing payment '
+            . 'request. Pinned by `PaymentPathLoggingTest`; `GAP-402` carries the residual that '
+            . 'remains (an unredacted gateway ERROR message, which also reaches the payer).'
+            . ' MEASURED AND WORTH KNOWING: `KNOWN` membership exempts a message at ANY level, so '
+            . 'dropping this call back to `Log::debug` is NOT caught here -- it is caught by '
+            . '`PaymentPathLoggingTest::test_no_payment_path_logs_a_failure_below_the_observability_floor`, '
+            . 'which bounds the LEVEL rather than allow-listing the message. The two censuses are '
+            . 'complementary and neither is sufficient alone: this one catches an UNDECLARED call, '
+            . 'that one catches a DECLARED call at the wrong level. Both directions mutation-proved.',
     ];
 
     /**
