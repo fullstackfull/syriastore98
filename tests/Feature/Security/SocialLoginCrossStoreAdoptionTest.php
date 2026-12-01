@@ -343,8 +343,13 @@ final class SocialLoginCrossStoreAdoptionTest extends SecurityTestCase
             $helperWouldRead = $hasStoreSlugParam
                 || ($hasSlugParam && in_array($segments[0] ?? '', ['{slug}', '{slug?}'], true));
 
-            /* Bind the route with a value for every parameter, so the control has something to read. */
-            $request = \Illuminate\Http\Request::create('/' . $route->uri());
+            /* The control reads the ROUTE only -- never the request's own path -- so one constant
+             * request serves every route here. Building one per route URI instead was a harness
+             * fault: the root route's `uri()` is `/`, so `'/' . $route->uri()` is `//`, which
+             * Symfony parses as an empty authority and refuses with `Invalid URI` (measured:
+             * 1 of 1496 routes). `bind()` is still needed, because `setParameter()` calls
+             * `parameters()`, which throws on an unbound route. */
+            $request = \Illuminate\Http\Request::create('/');
             $bound = clone $route;
             $bound->bind($request);
             $bound->setParameter('slug', 'a-slug');

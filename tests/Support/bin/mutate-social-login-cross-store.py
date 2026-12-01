@@ -16,6 +16,15 @@ three preservation arms go red because a legitimate shopper is refused, and the 
 GREEN for the wrong reason — so each preservation arm is named individually rather than relying on
 one filter.
 
+A TEXT-KEYED BATTERY IS AN INVENTORY, AND IT GOES STALE ON THE CODE IT MUTATES. Measured
+2026-12-01: the F1/F2 review rewrote `handle()`, and FIVE of these anchors stopped matching --
+the comparison gained F2's `$storeId !== null &&` on the same line, and `logout()` became
+`logoutCurrentDevice()`. The harness said so (`anchor appears 0 times -- NOT APPLIED, proves
+nothing`) rather than reporting a kill, which is the only reason this was visible; but they were
+then listed among the SURVIVORS, where a reader could take five unapplied mutants for five weak
+ones. Re-point anchors in the same change that edits the control, and read the `!!` lines before
+the summary -- an unapplied mutant is not a survivor, it is no measurement at all.
+
 Run from the repository root:  python3 tests/Support/bin/mutate-social-login-cross-store.py
 """
 
@@ -70,7 +79,7 @@ MUTATIONS = [
     Mutation(
         name='the-store-comparison-is-dropped',
         path=GUARD,
-        old="""        if ((int) $customer->store_id === (int) $storeId) {
+        old="""        if ($storeId !== null && (int) $customer->store_id === (int) $storeId) {
             // The ordinary case, and the one the preservation tests drive.
             return $response;
         }""",
@@ -81,7 +90,7 @@ MUTATIONS = [
     Mutation(
         name='the-logout-is-dropped',
         path=GUARD,
-        old="        Auth::guard('customers')->logout();",
+        old="        Auth::guard('customers')->logoutCurrentDevice();",
         new='',
         test_file=TEST,
         filter=SLACK,
@@ -116,24 +125,24 @@ MUTATIONS = [
     Mutation(
         name='the-comparison-runs-backwards-vs-google-preservation',
         path=GUARD,
-        old='        if ((int) $customer->store_id === (int) $storeId) {',
-        new='        if ((int) $customer->store_id !== (int) $storeId) {',
+        old='        if ($storeId !== null && (int) $customer->store_id === (int) $storeId) {',
+        new='        if ($storeId !== null && (int) $customer->store_id !== (int) $storeId) {',
         test_file=TEST,
         filter=KEEP_GOOGLE,
     ),
     Mutation(
         name='the-comparison-runs-backwards-vs-new-shopper-preservation',
         path=GUARD,
-        old='        if ((int) $customer->store_id === (int) $storeId) {',
-        new='        if ((int) $customer->store_id !== (int) $storeId) {',
+        old='        if ($storeId !== null && (int) $customer->store_id === (int) $storeId) {',
+        new='        if ($storeId !== null && (int) $customer->store_id !== (int) $storeId) {',
         test_file=TEST,
         filter=KEEP_NEW,
     ),
     Mutation(
         name='the-comparison-runs-backwards-vs-slack-preservation',
         path=GUARD,
-        old='        if ((int) $customer->store_id === (int) $storeId) {',
-        new='        if ((int) $customer->store_id !== (int) $storeId) {',
+        old='        if ($storeId !== null && (int) $customer->store_id === (int) $storeId) {',
+        new='        if ($storeId !== null && (int) $customer->store_id !== (int) $storeId) {',
         test_file=TEST,
         filter=KEEP_SLACK,
     ),
