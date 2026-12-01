@@ -600,4 +600,77 @@ class RowsDoNotNameCompletedRequirementsTest extends TestCase
         $this->assertSame([], $empty,
             'a declared pair with no reason is an unexplained exemption: ' . implode(', ', $empty));
     }
+
+    /**
+     * A DECLARED-SET CENSUS CAN BE DEFEATED BY A DUPLICATE KEY, AND NOTHING ANYWHERE SAID SO.
+     *
+     * Measured 2026-12-01, on the integrator, minutes after this file landed. They promoted a row,
+     * this census reddened on two rows naming it — direction 2, which the docblock above predicts
+     * will fire on *"the integrator"* specifically — and they declared the pair. **The run stayed
+     * red.** A second `'P01-G5' => [...]` key had been added to this array literal while one
+     * already existed further down, and **PHP silently keeps only the last**: no error, no notice,
+     * no duplicate-key diagnostic at any error level. The new declaration simply was not there, and
+     * the failure message said the pair was undeclared — which was true, and unexplainable from the
+     * source, because the source plainly contains it.
+     *
+     * THAT IS THE WORST SHAPE A SAFE-SET CENSUS CAN FAIL IN. Every other way of getting this array
+     * wrong is loud: a missing reason fails above, a pair pointing at a row that is no longer
+     * VERIFIED COMPLETE fails above that. A duplicate key is the one edit that changes the array's
+     * MEANING while leaving the file looking correct — and the natural next move, when a
+     * declaration you can see does not take, is to doubt the census rather than the literal.
+     *
+     * SO IT IS CHECKED AGAINST THE SOURCE AND NOT THE ARRAY. By the time `self::LEGITIMATE` exists
+     * the collision has already happened and the evidence is gone: the constant holds 34 keys
+     * whether the file declares 34 or 35. The only place the duplicate survives is the text.
+     */
+    #[Test]
+    public function test_the_declared_set_declares_each_naming_row_exactly_once(): void
+    {
+        $source = file_get_contents(__FILE__);
+
+        $this->assertIsString($source);
+
+        $start = strpos((string) $source, 'private const LEGITIMATE = [');
+        $this->assertNotFalse($start,
+            'The LEGITIMATE literal cannot be located, so this scan proves nothing about it.');
+
+        $end = strpos((string) $source, "\n    ];", (int) $start);
+        $this->assertNotFalse($end, 'The LEGITIMATE literal has no closing bracket at this indent.');
+
+        $literal = substr((string) $source, (int) $start, (int) $end - (int) $start);
+
+        /* Top-level keys only: eight spaces of indent inside the literal. A nested (naming row ->
+           named row) key sits deeper and is a different question — repeating one of those is
+           visible as a repeated pair, and the array built from it would carry one entry either way. */
+        preg_match_all("/^        '([A-Za-z0-9._-]+)' =>/m", $literal, $matches);
+
+        $declared = $matches[1];
+
+        $this->assertGreaterThanOrEqual(count(self::LEGITIMATE), count($declared), sprintf(
+            'The scan found %d top-level keys in the literal but the constant holds %d. The regular '
+            . 'expression has stopped matching the way they are written, so a duplicate could no '
+            . 'longer be seen and this assertion is vacuous.',
+            count($declared),
+            count(self::LEGITIMATE)
+        ));
+
+        $duplicates = [];
+
+        foreach (array_count_values($declared) as $key => $times) {
+            if ($times > 1) {
+                $duplicates[] = "{$key} is declared {$times} times";
+            }
+        }
+
+        sort($duplicates);
+
+        $this->assertSame([], $duplicates, implode("\n", array_merge(
+            ['A naming row is declared more than once in LEGITIMATE. PHP keeps only the LAST of '
+                . 'them, with no error, so every pair in the earlier entries is silently NOT '
+                . 'declared and the census above will report them as undeclared while the source '
+                . 'visibly contains them. Merge them into one key — do not delete either set of '
+                . 'pairs, and leave a comment at the site you emptied:'],
+            $duplicates
+        )));
+    }
 }
