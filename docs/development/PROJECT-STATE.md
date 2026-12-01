@@ -193,7 +193,7 @@ branch name does not narrow it.
 >
 > #### FIGURES AS AT `1d1a12285`
 >
-> 386 tracked requirements: **195 verified complete, 117 partial, 7 not implemented**, plus 20
+> 386 tracked requirements: **197 verified complete, 117 partial, 7 not implemented**, plus 20
 > recovered-and-untracked. Phase 03 **19 of 38**; Phase 04 **19 of 48**; Phases 05+06 **4 of 57**.
 > Gap register **404 rows**. `resources/lang`: ar **5558**, en **5593**. Tracked `uploads/`: **443**
 > — check this first after any suite run, and never `git add -A`.
@@ -580,7 +580,7 @@ branch name does not narrow it.
 > disposition exactly; a recorded question or recommendation is not an approval, and an engineering
 > report deferring something is not an owner deferral.**
 >
-> **Current figures (gate-enforced): 406 known requirements, 195 verified complete, 211 not.** The
+> **Current figures (gate-enforced): 406 known requirements, 197 verified complete, 209 not.** The
 > register holds **404** rows. Remaining: NOT IMPLEMENTED 7, PARTIALLY IMPLEMENTED 117.
 >
 > > **THE ROW COUNT WAS STALE AT 279 AND NOTHING ASSERTED IT — corrected 2026-11-26, and now
