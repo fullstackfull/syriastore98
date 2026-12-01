@@ -3509,9 +3509,9 @@ class Utility extends Model
 
     public static function city_insert()
     {
-        \DB::statement('SET FOREIGN_KEY_CHECKS=0;');
+        \Schema::disableForeignKeyConstraints();  // MySQL grammar emits this verbatim; SQLite has no SET.
         City::truncate();
-        \DB::statement('SET FOREIGN_KEY_CHECKS=1;');
+        \Schema::enableForeignKeyConstraints();
 
         $csvData = fopen(base_path('country/cities.csv'), 'r');
         $ca = [];
@@ -3534,9 +3534,9 @@ class Utility extends Model
 
     public static function state_insert()
     {
-        \DB::statement('SET FOREIGN_KEY_CHECKS=0;');
+        \Schema::disableForeignKeyConstraints();  // MySQL grammar emits this verbatim; SQLite has no SET.
         State::truncate();
-        \DB::statement('SET FOREIGN_KEY_CHECKS=1;');
+        \Schema::enableForeignKeyConstraints();
         $csvData = fopen(base_path('country/states.csv'), 'r');
         while (($data = fgetcsv($csvData, 555, ',')) !== false) {
             State::create([
@@ -3550,9 +3550,9 @@ class Utility extends Model
 
     public static function country_insert()
     {
-        \DB::statement('SET FOREIGN_KEY_CHECKS=0;');
+        \Schema::disableForeignKeyConstraints();  // MySQL grammar emits this verbatim; SQLite has no SET.
         Country::truncate();
-        \DB::statement('SET FOREIGN_KEY_CHECKS=1;');
+        \Schema::enableForeignKeyConstraints();
         $csvData = fopen(base_path('country/countries.csv'), 'r');
         while (($data = fgetcsv($csvData, 555, ',')) !== false) {
             Country::create([
