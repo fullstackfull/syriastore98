@@ -76,7 +76,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/PaymentController.php:829` | Paymera write threw and a committed order cannot be ruled out; the claim is kept so no replay can write a second order |
 | `app/Http/Controllers/PaymentController.php:943` | Paymera callback REJECTED: inbound signature not verified |
 | `app/Http/Controllers/PaymentController.php:972` | Paymera callback REJECTED: captured amount not verified |
-| `app/Http/Controllers/PosController.php:664` | POS sale failed after stock may have moved; the claim was released so the till can retry |
+| `app/Http/Controllers/PosController.php:728` | POS sale failed after stock may have moved; the claim was released so the till can retry |
 | `app/Observers/OrderObserver.php:63` | Order financial record was not written; the wallet credit for this order is lost. |
 | `app/Providers/PackageServiceProvider.php:107` | addon loader: the dynamic add-on pass failed, so some modules are not loaded |
 | `app/Providers/PackageServiceProvider.php:171` | addon loader: a module failed to load and its features are absent |
@@ -337,8 +337,8 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/PaytmPaymentController.php:535` | Paytm plan activation refused: the payment does not match the recorded purchase intent. |
 | `app/Http/Controllers/PaytmPaymentController.php:563` | Paytm plan activation refused: the intent names a plan that no longer exists. |
 | `app/Http/Controllers/PaytmPaymentController.php:825` | Paytm plan return refused: the route names a plan that no longer exists. |
-| `app/Http/Controllers/PosController.php:405` | POS sale refused as a duplicate submission |
-| `app/Http/Controllers/PosController.php:487` | POS sale skipped a line whose product is not this store |
+| `app/Http/Controllers/PosController.php:454` | POS sale refused as a duplicate submission |
+| `app/Http/Controllers/PosController.php:536` | POS sale skipped a line whose product is not this store |
 | `app/Http/Controllers/ProductController.php:3511` | variant panel refused: the product is missing or belongs to another store |
 | `app/Http/Controllers/ProductController.php:3740` | product image delete refused: the image belongs to another store |
 | `app/Http/Controllers/ProductController.php:3794` | product image row deleted but the file was not unlinked: StoredUpload refused |
@@ -491,8 +491,8 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Control/PlatformChangeLog.php:148` | PlatformChangeLog could not record a platform control change. |
 | `app/Support/Help/MerchantAnnouncements.php:185` | MerchantAnnouncements could not read the announcement feed. |
 | `app/Support/Modules/ModuleAvailability.php:99` | ModuleAvailability could not read the enable flag; treating the module as available. |
-| `app/Support/Modules/ModuleSeedGuard.php:117` | module seeding: a package name that is not a plain module name was refused before it reached a path or a command line |
-| `app/Support/Modules/ModuleSeedGuard.php:127` | module seeding: a module enable was refused because its installer expects a role this platform does not have |
+| `app/Support/Modules/ModuleSeedGuard.php:117` | Refused to seed a package whose name is not a plain module name |
+| `app/Support/Modules/ModuleSeedGuard.php:127` | Refused to seed a package whose seeders require a role that does not exist |
 | `app/Support/Modules/ModuleTrust.php:176` | module trust: an uploaded package was not loaded because no approved review decision exists for it |
 | `app/Support/Security/ObjectFreeEncrypter.php:59` | a decrypted payload was not plain data and was refused |
 | `app/Support/StoreBoundFilesystem.php:170` | a delete outside the current store was refused |
@@ -697,6 +697,15 @@ permissions a new one would carry is a business rule, not a guard's decision.
 **Reader: a human, after the fact.** Nothing on this platform alerts anybody (`J42`). These are read
 when an operator reports that a module would not enable, or alongside
 `tests/Feature/Modules/ModuleSeedGuardTest` when somebody asks what the guard refused and why.
+
+**A CORRECTION TO THIS DOCUMENT'S OWN CONVENTION, made the same day and worth recording.** These
+two rows first carried a PARAPHRASE in the description column (*"module seeding: a package name
+that is not a plain module name was refused…"*). The column is the **literal log message**, because
+`resync-observability-inventory.py` identifies a row by `(file, message)` — the parts that do not
+move — and corrects the line number from it. A paraphrase passes
+`SecurityLogInventoryTest`, which keys on `file:line`, and is **invisible to the tool**, which then
+reports the row as *"document has 1 row, source has 0 lines"* and cannot re-point it when the code
+moves. Found by running the resync script rather than by the ratchet.
 
 
 ### The row added 2026-11-30 (`GAP-389` door 3, the relay channel gate), with its destination and reader
