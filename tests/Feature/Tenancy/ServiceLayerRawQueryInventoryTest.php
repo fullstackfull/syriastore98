@@ -720,7 +720,24 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
              * store-less set staying put is the evidence that the refund-cap and settled-credit
              * rulings added no cross-tenant reach; the total would have moved either way.
              */
-            113,
+            /* 113 -> 114 on 2026-12-01 [`wk/money`, MEASURED ON THE MERGED TREE]: ONE more raw
+             * statement, `GatewayReference::recorded()`'s read of `order_gateway_references`. It
+             * names `store_id` AS A PREDICATE (`->where('store_id', (int) $storeId)`, with
+             * `gateway` and `reference`), and that store id reaches it from
+             * `GuardsGatewayReturn::claimGatewayReturnDurably()`'s `$state['store_id']`, where
+             * `$state` is `Session::get(...)` -- the server-side checkout state, never
+             * `$request->store_id`, which is not a tenant check at all. So it lands in `$scoped`
+             * (62 -> 63) and `$storeLess` is UNCHANGED at 51: 63 + 51 = 114, and the split is the
+             * evidence that the durable-reference read added no cross-tenant reach.
+             *
+             * RAW AND NOT ELOQUENT, DELIBERATELY: `order_gateway_references` has no model, and the
+             * table's whole purpose is the `UNIQUE (store_id, gateway, reference)` key that decides
+             * a replay -- a value that must be read fresh, where a cached pre-write row would let a
+             * replayed gateway return write a second order. `recorded()` also returns false when
+             * the reference is empty, so a caller with nothing to look up reads nothing rather than
+             * reading everything.
+             */
+            114,
             $total,
             "The number of raw query-builder statements in app/Services moved. Every one is "
             . "invisible to every Eloquent global scope, so a new one needs a `store_id` "

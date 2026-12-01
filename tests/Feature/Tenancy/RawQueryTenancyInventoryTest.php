@@ -857,7 +857,21 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            CLAUDE.md §6b warns that an edit ABOVE a line-keyed inventory breaks it -- the sharper
            half is that a REMOVAL breaks it too, and a removal reads as a tidy-up rather than as a
            census edit. */
-        $this->assertSame(['app' => 280, 'packages' => 45], $perDir,
+        /* 280 -> 281 on 2026-12-01 [`wk/money`, MEASURED ON THE MERGED TREE]: ONE new raw entry
+           point, `GatewayReference::recorded()`'s read of `order_gateway_references`. It carries
+           `->where('store_id', (int) $storeId)` at the call site, plus `gateway` and `reference`,
+           so it is SCOPED and lands nowhere near the store-less half.
+           WHERE THAT STORE ID COMES FROM IS THE WHOLE QUESTION, and it is not request input: the
+           only caller is `GuardsGatewayReturn::claimGatewayReturnDurably()`, which takes it from
+           `$state['store_id']` where `$state` is `Session::get(...)` -- the server-side checkout
+           state the store itself wrote at initiation. CLAUDE.md's rule is that a predicate built
+           from caller-supplied input (`$request->store_id`) is not a tenant check at all, having
+           produced four separate defects; a session value the server wrote is.
+           `ServiceLayerRawQueryInventoryTest` moves 113 -> 114 with `$storeLess` UNCHANGED at 51,
+           so two censuses agree the delta is scoped -- which is more than either says alone.
+           MEASURED ON THE MERGED TREE and not added up from the branches: it moved on the merge of
+           `0fbb04754`, and neither branch's own figure predicted it. */
+        $this->assertSame(['app' => 281, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -1024,7 +1038,11 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            `app/Models/Utility.php` by `e0133187d`, counted in the per-directory note above. This
            is the same delta read through the other total, which is why both move together; a
            disagreement between them would mean the enumeration itself had changed. */
-        $this->assertSame(325, array_sum($perDir));
+        /* 325 -> 326 [2026-12-01, `wk/money`]: the one `order_gateway_references` read counted in
+           the per-directory note above -- `GatewayReference::recorded()`, first-party and
+           `store_id`-predicated from the server-written checkout session state. This is the same
+           delta read through the other total, which is why both move together. */
+        $this->assertSame(326, array_sum($perDir));
     }
 
     /**
