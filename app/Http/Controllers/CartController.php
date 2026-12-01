@@ -268,10 +268,7 @@ class CartController extends Controller
          * crash, because nothing can read it back.
          */
         if (empty($store)) {
-            return response()->json([
-                'status' => 0,
-                'message' => __('Something went wrong'),
-            ]);
+            return Utility::error(['message' => __('Something went wrong')]);
         }
 
         $customer = auth('customers')->user();
@@ -311,18 +308,32 @@ class CartController extends Controller
          * cookie-identified branch below and has no `store_id` to compare; the condition fires
          * only when somebody IS signed in.
          *
-         * THE ROUTE'S OWN REFUSAL SHAPE -- `status: 0` with a message -- so no new status or
-         * envelope reaches any client, and the storefront JS already renders the message.
+         * THE REFUSAL SHAPE IS `Utility::error()`, AND THE FIRST VERSION OF THIS FIX GOT IT WRONG
+         * IN A WAY THAT HURT AN ORDINARY SHOPPER. It returned a bare
+         * `response()->json(['status' => 0, 'message' => ...])`, copied from
+         * `cart_list_sidebar()` -- A DIFFERENT ENDPOINT WITH A DIFFERENT CONSUMER -- and the
+         * comment here claimed that envelope was what this route's client reads. It is not.
+         * `public/assets/js/front-theme.js` dereferences `response.data.count` on the FIRST line
+         * of its success handler, BEFORE it looks at `status`, so an envelope with no `data` key
+         * threw a TypeError and aborted the handler: no toast, no count update, a dead button and
+         * no explanation. The refused shopper is not a prober -- the `customers` cookie is
+         * per-host and storefronts are path-prefixed (see the session note later in this file),
+         * so somebody with an account at one store who browses another is signed in and now
+         * correctly refused, and the refusal has to be legible to them.
+         *
+         * Every other refusal in this handler returns `Utility::error(['message' => ...])`, which
+         * renders `{status, message, data: {message}}` -- the shape that JS reads, and the one
+         * `BilingualCartCheckoutHarnessTest` already pins as `data.message`. Still HTTP 200,
+         * still `status: 0`, no 401, nothing new for the Flutter client. Found by independent
+         * review, not by me; the lesson is that "the route's own shape" means the shape THIS
+         * route's consumer parses, not the shape of the nearest handler in the same file.
          */
         if (
             $customer
             && $customer->store_id !== null
             && (int) $customer->store_id !== (int) $store->id
         ) {
-            return response()->json([
-                'status' => 0,
-                'message' => __('Something went wrong'),
-            ]);
+            return Utility::error(['message' => __('Something went wrong')]);
         }
 
 
@@ -699,11 +710,18 @@ class CartController extends Controller
 
         /*
          * P4-F013(b), THE SIBLINGS. The census in `CartStoreResolutionClusterTest` enumerates
-         * every handler in this file that takes a `$slug` and resolves a store from it, and
-         * found FOUR -- `product_cartlist`, `get_tax_data`, and these two. The first two were
-         * guarded; these were the members nobody had posted an unknown slug to, which is the
-         * same way F-SEC-09 survived F-SEC-08 in `WishlistController`: the fix goes to the
-         * method under review and the siblings that return no HTML are not looked at.
+         * every handler in this file that calls `getStore()`, and finds SEVEN. These two were
+         * the members nobody had posted an unknown slug to, which is the same way F-SEC-09
+         * survived F-SEC-08 in `WishlistController`: the fix goes to the method under review and
+         * the siblings that return no HTML are not looked at.
+         *
+         * IT SAID "FOUR" AND KEYED ON THE PARAMETER SPELLING UNTIL INDEPENDENT REVIEW. Filtering
+         * on a `$slug` parameter made it blind to `cart_list_sidebar($storeSlug)`,
+         * `change_cart($storeSlug)` and `cart_remove()`, which reads `route('storeSlug')` and
+         * has no slug parameter at all -- three handlers in this same file, outside a population
+         * whose entire purpose was to be exhaustive. None was an open hole, so the cost was
+         * ratchet quality rather than product, but a new handler in either spelling would have
+         * joined the family silently. Cite the census, not this figure.
          *
          * Same stack, same group in `routes/customer.php`, same shape: `getStore($slug)` is
          * null for a slug no store carries, and the dereference follows with no guard. The
@@ -1012,17 +1030,37 @@ foreach ($response->data->product_list as $item) {
     {
         $totalCouponAmount = $request['total_coupon_amount'];
         $Products = $request['product_id'];
-        $Product = Product::find($Products);
+
+        /*
+         * P4-F013(c) -- A DEAD UNSCOPED `Product::find($Products)` WAS DELETED HERE, not scoped.
+         *
+         * The row it fetched was never read: `$Product` was assigned on this line and appears
+         * nowhere else in the handler. Scoping it would have left a store-predicated query whose
+         * result is still discarded; deleting it removes the hazard outright.
+         *
+         * AND THE HAZARD WAS NEVER THE READ. It is that the next person who needs a product in
+         * this handler copies the nearest line, and the nearest line had no predicate -- the
+         * reasoning already written against `get_shipping_method()`'s own scoped lookup a few
+         * hundred lines above. Found by independent review of the P4-F013 fix, which scoped the
+         * live sibling in `get_tax_data()` and left this one standing.
+         */
 
         $store = getStore($slug);
 
         /*
          * P4-F013(b), THE SIBLINGS. The census in `CartStoreResolutionClusterTest` enumerates
-         * every handler in this file that takes a `$slug` and resolves a store from it, and
-         * found FOUR -- `product_cartlist`, `get_tax_data`, and these two. The first two were
-         * guarded; these were the members nobody had posted an unknown slug to, which is the
-         * same way F-SEC-09 survived F-SEC-08 in `WishlistController`: the fix goes to the
-         * method under review and the siblings that return no HTML are not looked at.
+         * every handler in this file that calls `getStore()`, and finds SEVEN. These two were
+         * the members nobody had posted an unknown slug to, which is the same way F-SEC-09
+         * survived F-SEC-08 in `WishlistController`: the fix goes to the method under review and
+         * the siblings that return no HTML are not looked at.
+         *
+         * IT SAID "FOUR" AND KEYED ON THE PARAMETER SPELLING UNTIL INDEPENDENT REVIEW. Filtering
+         * on a `$slug` parameter made it blind to `cart_list_sidebar($storeSlug)`,
+         * `change_cart($storeSlug)` and `cart_remove()`, which reads `route('storeSlug')` and
+         * has no slug parameter at all -- three handlers in this same file, outside a population
+         * whose entire purpose was to be exhaustive. None was an open hole, so the cost was
+         * ratchet quality rather than product, but a new handler in either spelling would have
+         * joined the family silently. Cite the census, not this figure.
          *
          * Same stack, same group in `routes/customer.php`, same shape: `getStore($slug)` is
          * null for a slug no store carries, and the dereference follows with no guard. The

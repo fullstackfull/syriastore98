@@ -176,6 +176,107 @@ MUTATIONS = [
         test_file=TEST,
         filter='test_the_shipping_handlers_do_not_crash_on_an_unknown_slug',
     ),
+
+    # ---- INDEPENDENT REVIEW, FINDING 1: the refusal envelope the client actually parses ----
+    #
+    # The live regression this change shipped and then fixed. A bare `response()->json` refusal is
+    # a correct refusal that the storefront JS cannot read: it dereferences `response.data.count`
+    # before it tests `status`, so a missing `data` key threw and the shopper saw nothing. The
+    # mutation restores the broken envelope; the new case must notice.
+    Mutation(
+        name='F1: restore the bare json envelope on the P4-F003 refusal',
+        path=CART,
+        old="""        ) {
+            return Utility::error(['message' => __('Something went wrong')]);
+        }""",
+        new="""        ) {
+            return response()->json([
+                'status' => 0,
+                'message' => __('Something went wrong'),
+            ]);
+        }""",
+        test_file=TEST,
+        filter='test_the_cross_store_refusal_is_readable_by_the_storefront_client',
+    ),
+    Mutation(
+        name='F1: restore the bare json envelope on the inherited P4-F007 refusal',
+        path=CART,
+        old="""        if (empty($store)) {
+            return Utility::error(['message' => __('Something went wrong')]);
+        }
+
+        $customer = auth('customers')->user();""",
+        new="""        if (empty($store)) {
+            return response()->json([
+                'status' => 0,
+                'message' => __('Something went wrong'),
+            ]);
+        }
+
+        $customer = auth('customers')->user();""",
+        test_file=TEST,
+        filter='test_the_unknown_slug_refusal_is_readable_by_the_same_client',
+    ),
+
+    # ---- FINDING 2: the refusal is keyed on its REASON, not its status ----
+    #
+    # `destroy()`'s permission branch and its store branch are both 302s that leave the row in
+    # place. Making the store guard answer the PERMISSION message is the precise confusion the
+    # review identified, and a status-only assertion cannot see it.
+    Mutation(
+        name='F2: make the wishlist store guard answer the permission message',
+        path=WISH,
+        old="""            $storeId = getCurrentStore();
+
+            if (empty($storeId)) {
+                return redirect()->back()->with('error', __('Data not found.'));
+            }""",
+        new="""            $storeId = getCurrentStore();
+
+            if (empty($storeId)) {
+                return redirect()->back()->with('error', __('Permission denied.'));
+            }""",
+        test_file=TEST,
+        filter='test_a_storeless_caller_deleting_a_wishlist_is_refused_rather_than_500ed',
+    ),
+
+    # ---- FINDING 4: the census must see handlers named in the OTHER spelling ----
+    #
+    # `cart_list_sidebar($storeSlug)` was invisible to the census until it was re-keyed on
+    # `getStore(`. Dropping ITS guard is the mutation the old census could not catch by
+    # construction, and it is the proof the re-keying is load-bearing rather than cosmetic.
+    Mutation(
+        name='F4: drop cart_list_sidebar\'s guard (invisible to the pre-review census)',
+        path=CART,
+        old="""        if (empty($store)) {
+            $return['status'] = false;
+            $return['message'] = __('Something went wrong');
+            $return['sub_total'] = 0;
+            return response()->json($return);
+        }
+        $slug  = $store->slug;""",
+        new="""        $slug  = $store->slug;""",
+        test_file=TEST,
+        filter='test_every_slug_resolving_cart_handler_guards_its_store',
+    ),
+    # AND THE "NEVER DEREFERENCES" EXEMPTION MUST BE EARNED, NOT ASSUMED.
+    #
+    # `change_cart()` resolves a store and reads no property off it, so the census exempts it
+    # rather than crying wolf. That exemption is a second branch of the census's logic and needs
+    # its own mutation: an earlier draft of this entry merely shadowed `$store`, which changed
+    # the census's answer not at all and would have reported SURVIVED against working code --
+    # the second of the three ways a mutation run lies. This one makes the handler dereference
+    # the store it never guards, which is exactly the defect the exemption must not hide.
+    Mutation(
+        name='F4: make change_cart dereference its unguarded store (the never-dereferenced exemption must be earned)',
+        path=CART,
+        old="""        $cart_id = $request->cart_id;
+        $quantity_type = $request->quantity_type;""",
+        new="""        $cart_id = $request->cart_id . $store->slug;
+        $quantity_type = $request->quantity_type;""",
+        test_file=TEST,
+        filter='test_every_slug_resolving_cart_handler_guards_its_store',
+    ),
 ]
 
 if __name__ == '__main__':

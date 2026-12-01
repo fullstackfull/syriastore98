@@ -102,9 +102,41 @@ class CartStoreResolutionClusterTest extends SecurityTestCase
     }
 
     /** A store with a product, plus its merchant. */
+    /**
+     * A PLAN ON THE STORE OWNER, because `get_tax_data()` DEREFERENCES IT UNGUARDED.
+     *
+     * `$plan = Plan::find($user->plan_id)` is followed by `$plan->shipping_method` in three
+     * branches, the guest one included, with no null test — so a store whose owner has no plan
+     * answers HTTP 500 on this route. `makeTenant()` sets no `plan_id`, and the first form of
+     * the two HTTP cases below met exactly that: BOTH of them 500ed, the cross-store case and
+     * the store's-own-product control alike.
+     *
+     * THE CONTROL IS WHAT CAUGHT IT, and that is the whole argument for having one. A
+     * cross-tenant case that 500s satisfies "the foreign tax id did not come back" perfectly —
+     * the register's own test spec warned that a null `$plan` would make this pass for the wrong
+     * reason, and it was right. The control 500ed in the same run and said so.
+     *
+     * The unguarded `$plan` read is NOT fixed here. It is a separate latent defect in a handler
+     * this change already touches, it needs its own refusal-shape decision, and silently fixing
+     * it inside a tenancy change would hide it. Recorded, not absorbed.
+     */
+    private function planForOwner($merchant): void
+    {
+        $planId = DB::table('plans')->insertGetId([
+            'name' => 'cluster-plan-' . $this->uniqueFixtureRef(),
+            'price' => 0, 'themes' => '[]', 'storage_limit' => '100',
+            'shipping_method' => 'off',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $merchant->plan_id = $planId;
+        $merchant->save();
+    }
+
     private function storeWithProduct(string $label): array
     {
         [$merchant, $store] = $this->makeTenant();
+        $this->planForOwner($merchant);
 
         $product = Product::forceCreate([
             'name' => 'cluster-' . $label . '-' . $this->uniqueFixtureRef(),
@@ -312,6 +344,24 @@ class CartStoreResolutionClusterTest extends SecurityTestCase
 
         $this->actingAs($storeless);
 
+        /*
+         * THE PERMISSION IS A PREMISE, AND WITHOUT IT THIS CASE CAN PASS AGAINST THE VULNERABLE
+         * CODE. `destroy()`'s own `else` branch returns `redirect()->back()->with('error',
+         * 'Permission denied.')` -- a 302, no 500, row intact -- which satisfies all three
+         * assertions below with the fix reverted, if `isAbleTo('Delete Wishlist')` is false here.
+         * It is not obviously true: `grantPermission()` builds the role with
+         * `store_id = $user->current_store`, and this fixture's `current_store` is deliberately
+         * NULL. The mutation run shows the premise holds TODAY -- reverting the guards fails this
+         * case, which could not happen if the `else` branch were taken -- but nothing asserted it,
+         * so a change to `grantPermission()` or to Laratrust's role lookup would turn this case
+         * into a tautology silently. Raised by independent review.
+         */
+        $this->assertTrue($storeless->isAbleTo('Delete Wishlist'),
+            'premise: the caller must HOLD `Delete Wishlist`, or `destroy()` answers from its '
+            . 'permission `else` branch and this case stops measuring the store guard at all. '
+            . 'Note `isAbleTo`, not `can` -- Laratrust runs with `permissions_as_gates => false`, '
+            . 'so `$user->can()` is always false here.');
+
         $this->assertNull(getCurrentStore(),
             'premise: this caller must resolve NO store, or the dereference never fires and this '
             . 'test passes for the wrong reason. `getCurrentStore()` falls back to a store '
@@ -332,6 +382,15 @@ class CartStoreResolutionClusterTest extends SecurityTestCase
 
         $this->assertSame(302, $response->getStatusCode(),
             'the refusal should be the redirect-with-error its siblings return');
+
+        /*
+         * AND THE REFUSAL IS KEYED ON ITS REASON, not its status. `Data not found.` is the store
+         * guard speaking; `Permission denied.` is the permission branch. Both are 302s with the
+         * row intact, so the status alone cannot tell "refused for the right reason" from
+         * "never reached the code under test" -- which is CLAUDE.md's rule verbatim and the
+         * second half of the same review finding.
+         */
+        $response->assertSessionHas('error', __('Data not found.'));
 
         $this->assertNotNull(
             Wishlist::withoutGlobalScopes()->find($wishlist->id),
@@ -478,26 +537,63 @@ class CartStoreResolutionClusterTest extends SecurityTestCase
         for ($i = 1; $i + 2 <= count($parts); $i += 3) {
             [$name, $params, $body] = [$parts[$i], $parts[$i + 1], $parts[$i + 2] ?? ''];
 
-            if (! str_contains($params, '$slug') || ! preg_match('/getStore\s*\(/', $body)) {
+            /*
+             * KEYED ON `getStore(`, NOT ON THE PARAMETER SPELLING, and the first version of this
+             * census got that wrong in exactly the way this file lectures about. It filtered on
+             * `str_contains($params, '$slug')`, so it could never see `cart_list_sidebar(...,
+             * $storeSlug)` or `change_cart(..., $storeSlug)` -- `"$storeSlug"` does not contain
+             * `"$slug"` -- nor `cart_remove()`, which takes no slug parameter at all and reads
+             * `$request->route('storeSlug')`. Three handlers in THIS VERY FILE were outside a
+             * population whose whole purpose was to be exhaustive, and a new handler written in
+             * either spelling already present here would have joined the family silently.
+             * The rule this breaks is the one this project states as "enumerate the safe set":
+             * a filter keyed on one spelling of the thing you are looking for is short by every
+             * other spelling. Raised by independent review.
+             */
+            if (! preg_match('/getStore\s*\(/', $body)) {
                 continue;
             }
 
-            $isSafe = (bool) preg_match(
+            $hasGuard = (bool) preg_match(
                 '/if\s*\(\s*(empty\(\s*\$store\s*\)|!\s*\$store\b|\$store\s*==\s*null|is_null\(\s*\$store\s*\))/',
                 $body
             );
 
-            $isSafe ? $guarded[] = $name : $unguarded[] = $name;
+            /*
+             * NEVER DEREFERENCING IS ALSO SAFE, and saying otherwise would make this ratchet cry
+             * wolf. `change_cart()` resolves a store and never reads a property off it, so it
+             * cannot meet the null dereference this census is about; demanding a guard there
+             * would be a false alarm, and a ratchet that fires on a non-defect gets disabled.
+             *
+             * THE LIMIT, STATED RATHER THAN HIDDEN: this is a source census, so it sees
+             * `$store->x` in the handler's own body. A handler that passes a bare `$store` to a
+             * callee which dereferences it would read as safe here. No handler in the population
+             * does that today; a transitive version of this question needs a different
+             * instrument than a regex over one file.
+             */
+            $dereferences = (bool) preg_match('/\$store\s*->/', $body);
+
+            ($hasGuard || ! $dereferences) ? $guarded[] = $name : $unguarded[] = $name;
         }
 
         $population = count($guarded) + count($unguarded);
 
-        $this->assertSame(4, $population, sprintf(
-            'the census found %d slug-resolving handlers in `CartController`, not the 4 measured '
-            . 'when it was written (`product_cartlist`, `get_tax_data`, `get_shipping_data`, '
-            . '`get_shipping_method`). If a handler was added, guard it and raise this figure; if '
-            . 'one was removed or renamed, lower it. A census that finds nothing also passes, '
-            . 'which is why this is asserted rather than left implicit. Found: %s',
+        /*
+         * SEVEN, re-measured after the spelling filter was removed: `cart_list_sidebar`,
+         * `cart_remove`, `change_cart`, `product_cartlist`, `get_shipping_method`,
+         * `get_shipping_data`, `get_tax_data`. The first version of this census asserted FOUR.
+         *
+         * AND A RAW RE-COUNT SAID EIGHT, WHICH WAS WRONG FOR THE REASON THIS FILE ALREADY NAMES:
+         * a quick scan that did NOT strip comments also matched `cartClear()`, whose only
+         * `getStore(` is inside a comment. The stripped census is the measurement; the
+         * comment-reading one was the eighth-handler illusion. Recorded because it is the same
+         * trap twice in one change, once in the instrument and once in the check of it.
+         */
+        $this->assertSame(7, $population, sprintf(
+            'the census found %d store-resolving handlers in `CartController`, not the 7 measured '
+            . 'when this was last re-keyed. If a handler was added, guard it and raise this '
+            . 'figure; if one was removed or renamed, lower it. A census that finds nothing also '
+            . 'passes, which is why this is asserted rather than left implicit. Found: %s',
             $population,
             $population === 0 ? '(none)' : implode(', ', array_merge($guarded, $unguarded))
         ));
@@ -619,6 +715,90 @@ class CartStoreResolutionClusterTest extends SecurityTestCase
             'P4-F013 positive control: the store\'s OWN product no longer resolves through the handler, so every legitimate '
             . 'quote falls through to the caller-supplied `tax_id_value` branch. Without this '
             . 'control, a fix that refuses every product satisfies the case above. Body: %s',
+            json_encode($body)
+        ));
+    }
+
+    /**
+     * THE REFUSAL MUST BE LEGIBLE TO THE SHOPPER, AND THE FIRST VERSION OF THIS FIX WAS NOT.
+     * =============================================================================================
+     *
+     * This case exists because the fix above shipped a live, user-visible regression that every
+     * other assertion in this file was blind to. The guard returned
+     * `response()->json(['status' => 0, 'message' => ...])`, which is a correct refusal and a
+     * broken one: `public/assets/js/front-theme.js` reads `response.data.count` on the FIRST line
+     * of the add-to-cart success handler, BEFORE it tests `status`, so an envelope with no `data`
+     * key threw a TypeError and aborted the handler. The shopper got no toast, no count update
+     * and a dead button with no explanation.
+     *
+     * THE VICTIM IS AN ORDINARY PERSON. The `customers` cookie is per-host and storefronts are
+     * path-prefixed, so somebody holding an account at one store who browses another is signed in
+     * on that guard -- correctly refused by the fix, and entitled to be told why.
+     *
+     * SO THE ASSERTION IS ON `data.message`, THE KEY THE CLIENT PARSES, not on the status. Every
+     * other refusal in the handler returns `Utility::error(['message' => ...])`, which renders
+     * `{status, message, data: {message}}`; `BilingualCartCheckoutHarnessTest` already pins
+     * `data.message` for those. A status-only assertion is exactly what let this through: the
+     * refusal WAS a 200 with `status: 0`, and the row WAS absent, and the feature was broken.
+     */
+    #[Test]
+    public function test_the_cross_store_refusal_is_readable_by_the_storefront_client(): void
+    {
+        [, $storeA, $productA] = $this->storeWithProduct('envelope-a');
+        [, $storeB] = $this->storeWithProduct('envelope-b');
+        $shopperB = $this->shopperIn($storeB, 'Envelope');
+
+        $response = $this->asAShopper($shopperB)
+            ->post('/' . $storeA->slug . '/product_cart', [
+                'product_id' => $productA->id, 'qty' => 1, 'variant_id' => 0,
+            ]);
+
+        $body = (array) $response->json();
+
+        $this->assertSame(0, (int) ($body['status'] ?? -1),
+            'the refusal must still be `status: 0` — HTTP 200 with a status flag is what this '
+            . 'route and the Flutter client both expect; a 401 here would force a logout in the '
+            . 'shipped app.');
+
+        $this->assertArrayHasKey('data', $body, sprintf(
+            'the refusal carries no `data` key, so `front-theme.js` throws on `response.data.count` '
+            . 'BEFORE it reads `status` and the shopper sees nothing at all — no toast, dead '
+            . 'button. Body: %s',
+            json_encode($body)
+        ));
+
+        $this->assertIsString($body['data']['message'] ?? null, sprintf(
+            'the refusal carries no `data.message`, which is the key the add-to-cart success '
+            . 'handler renders into the error toast. Use `Utility::error([\'message\' => ...])`, '
+            . 'as every other refusal in this handler does. Body: %s',
+            json_encode($body)
+        ));
+
+        $this->assertNotSame('', trim((string) $body['data']['message']),
+            'the message is empty, so the toast would render blank');
+    }
+
+    /**
+     * THE SAME ENVELOPE FOR THE UNKNOWN-SLUG GUARD IN THE SAME HANDLER (`P4-F007`, inherited).
+     *
+     * It had the identical mismatch and the identical consumer, and it is fixed in the same
+     * change — a refusal shape is a property of the endpoint, not of the finding that happened
+     * to add one guard.
+     */
+    #[Test]
+    public function test_the_unknown_slug_refusal_is_readable_by_the_same_client(): void
+    {
+        $slug = 'no-such-store-' . $this->uniqueFixtureRef();
+
+        $this->assertNull(Store::where('slug', $slug)->first(), 'premise: no store owns this slug.');
+
+        $body = (array) $this->post('/' . $slug . '/product_cart', [
+            'product_id' => 1, 'qty' => 1, 'variant_id' => 0,
+        ])->json();
+
+        $this->assertIsString($body['data']['message'] ?? null, sprintf(
+            '`product_cartlist`\'s unknown-slug refusal carries no `data.message`, so the same '
+            . 'TypeError aborts the client handler. Body: %s',
             json_encode($body)
         ));
     }
