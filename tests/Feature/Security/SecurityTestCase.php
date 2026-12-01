@@ -398,4 +398,44 @@ abstract class SecurityTestCase extends TestCase
             'store_id' => null,
         ]);
     }
+
+    /**
+     * SWITCH A RELAY PAYMENT CHANNEL ON FOR A STORE. `GAP-389`.
+     *
+     * A PREMISE, NOT A CONVENIENCE. Since `GAP-389` closed, the relay order writer
+     * (`PaymentController::whatsapp()`, behind `POST {storeSlug?}/whatsapp` and `/telegram`) and
+     * `Api\ApiController::ordersave()` both refuse a `payment_type` naming a channel the store has
+     * never enabled — the business rule the owner approved on 2026-11-30. So a fixture that drives
+     * either door is a fixture for a merchant who OFFERS the channel, and it has to say so, exactly
+     * as a fixture that drives a stock path says `stock_management => on`.
+     *
+     * DELIBERATELY NOT IN `makeTenant()`. Over five hundred test files call that helper and almost
+     * none of them is about a relay checkout; seeding two payment-method rows into every one of
+     * them would make "this store offers WhatsApp" an invisible property of the whole suite, and
+     * `RelayChannelOrderGateTest`'s refusal cases need a store that offers neither. Each relay
+     * fixture calls this by name instead, so the premise is visible in the file that depends on it.
+     *
+     * WRITTEN THROUGH `Setting::putForStore()`, the canonical store-scoped writer: it goes through
+     * the model, so the `Cachable` read the handler performs is flushed by the write (a raw
+     * `DB::table()->insert()` would leave `Utility::GetValueByName()` serving the pre-write set for
+     * the rest of the test under `CACHE_STORE=array`), and it lands on the row the readers serve.
+     *
+     * @param  \App\Models\Store  $store
+     * @param  string  $channel  'whatsapp' or 'telegram'
+     * @param  string  $value    the stored flag; only the literal 'on' enables the channel
+     */
+    protected function enableRelayChannel($store, string $channel = 'whatsapp', string $value = 'on'): void
+    {
+        /* A misspelled channel would write a setting named '' and the fixture would look enabled
+           while enabling nothing — the silently-wrong premise this helper exists to make visible. */
+        $this->assertContains($channel, \App\Support\Commerce\RelayChannel::CHANNELS,
+            'enableRelayChannel() was given "' . $channel . '", which names no relay channel');
+
+        \App\Models\Setting::putForStore(
+            \App\Support\Commerce\RelayChannel::flagName($channel),
+            $value,
+            $store->id,
+            $store->created_by
+        );
+    }
 }

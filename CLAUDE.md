@@ -70,10 +70,11 @@ Each of these has produced a real defect. Do not assume the framework default.
 
 **Routing**
 
-- `routes/api.php` lines 182–436 sit inside `Route::prefix('admin')`, so those paths are
-  `api/admin/<x>`. The admin app's base URL is `https://storesyria.com/api/admin`. Routes outside
-  that group are the **storefront** API (`api/{slug}/...`), which no client in either repository
-  calls.
+- Admin routes are those inside `routes/api.php`'s single `Route::prefix('admin')->as('admin.')`
+  `->group(...)` — paths `api/admin/<x>`, the admin app's base URL; outside it is the **storefront**
+  API (`api/{slug}/...`), which no client calls. **This cited a line RANGE until 2026-11-30 and
+  BOTH ends were stale**; the in-file note at `random-product` records a previous correction going
+  stale twice in five minutes, so NO NUMBER belongs here — cite the declaration. A test asserts it.
 - Later route declarations **replace** earlier ones for the same method+URI, silently dropping the
   earlier middleware. Check for duplicates before trusting a route's middleware.
 - `APP_KEY` is in git history and unrotated, so **`Crypt::encrypt()` is an encoding, not a control** — an encrypted id in a URL is forgeable — and a `decrypt()` over request bytes is a deserialization door: the container's encrypter is `ObjectFreeEncrypter` (P1-SEC-77): it hands PHP nothing but plain data (`allowed_classes` alone does not stop an enum) and refuses the rest like a tampered payload, so never write `unserialize()` over input.
@@ -195,7 +196,7 @@ Evidence that cannot live in the suite goes in `tests/Support/Security/bin/` as 
 | 01 Foundation | security, CI, regression gates, design-system foundation | engineering complete (2026-10-24), **NOT release-ready or accepted** |
 | 02 Merchant Experience | merchant dashboard, product/order UX, preferences, search, notifications, onboarding, web and Flutter parity | **owner authorised isolated engineering (2026-10-25); not authorised to merge/release** |
 | 02.5 Premium Merchant UI/UX | a separately approved FUTURE polish stage over Phase 02's surfaces | **not started — must not be merged into Phase 02** |
-| 03 Storefront | themes, visual editor, shopper experience, checkout UX, SEO, **plus a separately scoped Official Website and a bilingual Documentation Center** | engineering under way on the branch; **19 of 38** requirements verified. Not authorised to merge or release |
+| 03 Storefront | themes, visual editor, shopper experience, checkout UX, SEO, **plus a separately scoped Official Website and a bilingual Documentation Center** | engineering under way on the branch; **20 of 38** requirements verified. Not authorised to merge or release |
 | 04 Commerce | products, multi-warehouse stock, pricing, fulfilment, COD, returns, channels | engineering under way on the branch; **19 of 48** requirements verified. Not authorised to merge or release |
 | 05 Marketing & Analytics | campaigns, loyalty, reports and trustworthy analytics | engineering under way on the branch; counted with 06 below. Not authorised to merge or release |
 | 06 SaaS & Super Admin | SaaS subscriptions, support, controls, operations, platform admin, **plus premium Super Admin UX** | engineering under way on the branch (28 documents under `docs/development/phase-6/`, asserted); **05 and 06 together: 4 of 57** requirements verified. Not authorised to merge or release |
@@ -239,7 +240,7 @@ exception; `PHASE-02-COVERAGE-AUDIT-2026-10-25.md` traces which do and which do 
 
 | | |
 |---|---|
-| **the plan, and traceability** (read all four) | **`docs/development/master-plan/`** — base (historical, unchanged), +amendments (consolidated), `DECISION-ID-REGISTER.md` (181 ids, exclusions, reconciliation) — then `docs/development/MASTER-PLAN-{SOURCE-VERIFICATION,REQUIREMENT-TRACEABILITY,GAP-REGISTER}.md`: 379 requirements, **192 verified complete, 187 not, +20 recovered and untracked = 207 open** |
+| **the plan, and traceability** (read all four) | **`docs/development/master-plan/`** — base (historical, unchanged), +amendments (consolidated), `DECISION-ID-REGISTER.md` (181 ids, exclusions, reconciliation) — then `docs/development/MASTER-PLAN-{SOURCE-VERIFICATION,REQUIREMENT-TRACEABILITY,GAP-REGISTER}.md`: 379 requirements, **193 verified complete, 186 not, +20 recovered and untracked = 206 open** |
 | open security findings | `docs/security/P01-SECURITY-WORK-QUEUE.md` |
 | the next work package | `docs/development/phase-1/10-NEXT-WORK-PACKAGES.md` |
 | token lifetime | `docs/security/P01-TOKEN-EXPIRY-PROPOSAL.md` |

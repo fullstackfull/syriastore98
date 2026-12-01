@@ -55,6 +55,11 @@
  *   - php on PATH: the captures come from `StorefrontKeyboardMeasurementTest`, which asserts the
  *     landed path, the theme and the direction of every one of them before writing it out.
  *
+ * BOTH APPEARANCES, SINCE 2026-11-30. The first version measured one -- see `APPEARANCES`, which
+ * records why that made `GAP-300`'s figure a light-mode figure that did not say so, and what the
+ * dark row sets. Every finding is attributed to an appearance in the per-page table and totalled
+ * per appearance at the end, because one combined number cannot answer "is dark worse".
+ *
  * usage: node tests/Support/bin/check-storefront-keyboard-live.cjs
  *        SS_SF_SELFTEST=1 node ...   (positive control: must report failures)
  */
@@ -75,6 +80,58 @@ const MIN_INDICATOR_CONTRAST = 3.0;
 
 /** Enough presses to leave any storefront header and reach content; pages here use 120-260. */
 const MAX_TAB_PRESSES = Number(process.env.SS_SF_MAX_TABS || 420);
+
+/**
+ * BOTH APPEARANCES, AND THE SECOND ONE WAS MISSING UNTIL 2026-11-30.
+ *
+ * The first run of this harness measured ONE appearance -- the default. `front_end/partials/
+ * appearance.blade.php` writes `data-ss-theme="auto"` when a shopper has chosen nothing, `auto`
+ * means "follow `prefers-color-scheme`", and Playwright's default context is LIGHT. So
+ * `GAP-300`'s "32 of 534 focus stops below 3:1" is a LIGHT-MODE figure, and the gap's own
+ * reusable finding is that a contrast figure taken on one surface and recorded as a property of
+ * the ring is how 32 failures sat behind a documented pass. Measuring one of two appearances and
+ * reporting the number without the word "light" is the same mistake one level up.
+ *
+ * The dark row sets BOTH knobs, deliberately:
+ *   - `colorScheme: 'dark'` -- the real `prefers-color-scheme` signal, which is what the design
+ *     system's `auto` arm and Tailwind's own media-based `dark:` utilities respond to. The runtime
+ *     JIT injects those utilities, so a context left light would keep painting the light ones.
+ *   - `data-ss-theme="dark"` on the root after load -- the EXPLICIT arm, the one a shopper who
+ *     used the appearance toggle gets. `public/css/storefront-appearance.css` and
+ *     `store-syria-ds.css` each declare the two arms separately (`[data-ss-theme="dark"]` and
+ *     `prefers-color-scheme` scoped to `[data-ss-theme="auto"]`), so setting both measures the
+ *     state a dark-OS shopper who also chose dark is in, and leaves no arm unexercised between
+ *     the two rows.
+ *
+ * THE PREMISE IS THAT THE PAGE REALLY RE-THEMED. `darkDidNotApply` compares the composited body
+ * background of the two rows for the same capture and reports a FAILURE when they are equal --
+ * because a dark run that silently rendered light would report the light answer twice and read as
+ * "dark is clean", which is precisely the shape CLAUDE.md records for `GAP-272`'s "dark passes
+ * throughout".
+ */
+/**
+ * TWO OPT-IN KNOBS, ADDED TO SETTLE `GAP-302` AND LEFT IN PLACE AS CONTROLS.
+ *
+ * `SS_SF_ONLY=<substring>` measures only the captures whose filename contains it, so a single
+ * surface can be re-measured in seconds instead of re-running all 60 pages. It narrows the run,
+ * so a figure produced with it set is NOT the published figure -- the run prints the filter it
+ * used for exactly that reason.
+ *
+ * `SS_SF_FREEZE_CAROUSEL=1` stops every Swiper instance's autoplay after load. It is OFF by
+ * default, deliberately: the published measurement must be of the page as a shopper gets it. It
+ * exists because `GAP-302`'s residual is on greentic's home page, where a ROTATING CAROUSEL
+ * re-creates its slide DOM while the Tab walk is in progress -- so a stamped element can cease to
+ * exist between the enumeration and the press that would have reached it, which is an instrument
+ * artefact that looks exactly like a keyboard defect. Running the same captures with the knob on
+ * and off is what tells the two apart.
+ */
+const ONLY = process.env.SS_SF_ONLY || '';
+const FREEZE_CAROUSEL = process.env.SS_SF_FREEZE_CAROUSEL === '1';
+
+const APPEARANCES = [
+    { name: 'light', colorScheme: 'light', attr: null },
+    { name: 'dark', colorScheme: 'dark', attr: 'dark' },
+];
 
 function playwright() {
     const candidates = [
@@ -621,7 +678,18 @@ async function main() {
         }
     );
 
-    const captures = fs.readdirSync(captureDir).filter((f) => f.endsWith('.html')).sort();
+    let captures = fs.readdirSync(captureDir).filter((f) => f.endsWith('.html')).sort();
+
+    if (ONLY !== '') {
+        captures = captures.filter((f) => f.includes(ONLY));
+        console.log(`SS_SF_ONLY="${ONLY}" -- NARROWED RUN. These figures are not the published `
+            + 'set; re-run with the variable unset for that.');
+    }
+
+    if (FREEZE_CAROUSEL) {
+        console.log('SS_SF_FREEZE_CAROUSEL=1 -- Swiper autoplay is stopped after load. This is a '
+            + 'CONTROL for the dynamic-DOM question, not the shopper\'s page.');
+    }
 
     if (captures.length === 0) {
         throw new Error('PRECONDITION: the Feature test wrote no captures, so this run proves nothing.');
@@ -641,6 +709,9 @@ async function main() {
     };
     const perPage = [];
 
+    /** capture -> appearance -> composited body background, for the re-theming premise. */
+    const bodyBackgrounds = {};
+
     try {
         for (const capture of captures) {
             const m = capture.match(/^storefront-(.+)-(stylique|greentic|techzonix)-(en|ar)\.html$/);
@@ -650,10 +721,13 @@ async function main() {
             }
 
             const [, surface, theme, lang] = m;
-            const label = `${surface} ${theme}/${lang}`;
+
+            for (const appearance of APPEARANCES) {
+            const label = `${surface} ${theme}/${lang}/${appearance.name}`;
             const context = await browser.newContext({
                 viewport: { width: 1440, height: 900 },
                 deviceScaleFactor: 1,
+                colorScheme: appearance.colorScheme,
             });
             const page = await context.newPage();
 
@@ -674,8 +748,42 @@ async function main() {
             });
 
             await page.goto(`http://127.0.0.1:${PORT}/__capture/${capture}`, { waitUntil: 'load' });
+
+            /* The EXPLICIT appearance arm, set after the inline pre-paint script has run. CSS
+               attribute selectors respond immediately, so nothing needs to be re-fetched. */
+            if (appearance.attr !== null) {
+                await page.evaluate(
+                    `document.documentElement.setAttribute('data-ss-theme', ${JSON.stringify(appearance.attr)})`
+                );
+            }
+
             await page.waitForTimeout(400);     // the runtime JIT writes its sheet after load
+
+            /* THE CONTROL, OFF BY DEFAULT. See `FREEZE_CAROUSEL`. Swiper's own instance handle is
+               on the element, so this needs no bundled API beyond what the page already loaded. */
+            if (FREEZE_CAROUSEL) {
+                await page.evaluate(`(function () {
+                    document.querySelectorAll('.swiper, .swiper-container').forEach(function (el) {
+                        var s = el.swiper;
+                        if (s && s.autoplay && typeof s.autoplay.stop === 'function') {
+                            s.autoplay.stop();
+                        }
+                    });
+                })()`);
+                await page.waitForTimeout(200);
+            }
+
             await page.addScriptTag({ content: INSTRUMENT });
+
+            /* THE APPEARANCE PREMISE. Recorded per capture, compared across the two rows below:
+               a dark run whose body background equals the light one did not re-theme, and every
+               contrast reading from it is a light-mode reading wearing a dark label. */
+            const bodyBackground = await page.evaluate(
+                'getComputedStyle(document.body).backgroundColor'
+            );
+
+            bodyBackgrounds[capture] = bodyBackgrounds[capture] || {};
+            bodyBackgrounds[capture][appearance.name] = bodyBackground;
 
             /* ---------------------------------------------------- premises, before any reading */
             const dir = await page.evaluate('window.__sfkb.dir()');
@@ -905,6 +1013,7 @@ async function main() {
 
             perPage.push({
                 label,
+                appearance: appearance.name,
                 dir,
                 injected,
                 tabbable: before.length,
@@ -920,6 +1029,7 @@ async function main() {
             });
 
             await context.close();
+            }
         }
     } finally {
         await browser.close();
@@ -927,13 +1037,32 @@ async function main() {
         fs.rmSync(captureDir, { recursive: true, force: true });
     }
 
+    /* ------------------------------------------------------------- the appearance premise, first */
+    let darkDidNotApply = 0;
+
+    for (const [capture, byAppearance] of Object.entries(bodyBackgrounds)) {
+        if (byAppearance.light === undefined || byAppearance.dark === undefined) {
+            continue;
+        }
+
+        checks++;
+
+        if (byAppearance.light === byAppearance.dark) {
+            darkDidNotApply++;
+            failures++;
+            console.log(`  FAIL ${capture}: the dark row's body background is ${byAppearance.dark}, `
+                + 'identical to the light row\'s, so the page did not re-theme and every dark '
+                + 'reading from it is a light reading wearing a dark label.');
+        }
+    }
+
     /* ------------------------------------------------------------------------------- the report */
     console.log('\nPER PAGE');
-    console.log('surface/theme/lang                 dir  inj  tabbable stops  noInd weak offsc namel inver unre click  minRing');
+    console.log('surface/theme/lang/appearance            dir  inj  tabbable stops  noInd weak offsc namel inver unre click  minRing');
 
     for (const p of perPage) {
         console.log(
-            p.label.padEnd(34)
+            p.label.padEnd(40)
             + p.dir.padEnd(5)
             + String(p.injected).padEnd(5)
             + String(p.tabbable).padEnd(9)
@@ -977,8 +1106,32 @@ async function main() {
         }
     }
 
-    console.log(`\n${checks} checks on ${perPage.length} pages. `
-        + `${failures} premise/structural failure(s). ${externalAborted} off-origin request(s) aborted.`);
+    /* PER APPEARANCE, because one total cannot answer "is dark worse than light". The whole
+       reason this dimension was added is that the recorded figure was light-only and did not say
+       so; a combined total would repeat that mistake with a bigger number. */
+    console.log('\nPER APPEARANCE');
+
+    for (const appearance of APPEARANCES) {
+        const rows = perPage.filter((p) => p.appearance === appearance.name);
+        const sum = (key) => rows.reduce((t, r) => t + r[key], 0);
+        const ringFloors = rows.map((r) => r.minRatio).filter((r) => r !== null);
+
+        console.log(`  ${appearance.name.padEnd(6)} pages=${String(rows.length).padEnd(3)}`
+            + ` stops=${String(sum('stops')).padEnd(5)}`
+            + ` no-indicator=${String(sum('noIndicator')).padEnd(4)}`
+            + ` weak-indicator=${String(sum('weak')).padEnd(4)}`
+            + ` offscreen=${String(sum('offscreen')).padEnd(4)}`
+            + ` nameless=${String(sum('nameless')).padEnd(4)}`
+            + ` order-inversions=${String(sum('inversions')).padEnd(4)}`
+            + ` click-only=${String(sum('clickOnly')).padEnd(4)}`
+            + ` unreached=${String(sum('unreached')).padEnd(4)}`
+            + ` worst-ring=${ringFloors.length ? Math.min(...ringFloors).toFixed(2) + ':1' : 'n/a'}`);
+    }
+
+    console.log(`\n${checks} checks on ${perPage.length} pages `
+        + `(${APPEARANCES.length} appearances x ${perPage.length / APPEARANCES.length} captures). `
+        + `${failures} premise/structural failure(s), of which ${darkDidNotApply} are captures that `
+        + `did not re-theme. ${externalAborted} off-origin request(s) aborted.`);
     console.log('FINDINGS  no-indicator=' + totals.noIndicator
         + '  weak-indicator=' + totals.weak
         + '  offscreen-focus=' + totals.offscreenFocus

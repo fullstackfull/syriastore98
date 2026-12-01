@@ -486,10 +486,55 @@ class User extends Authenticatable implements LaratrustUser, MustVerifyEmail, \L
              */
             $subjectIsPlatformOperator = strtolower(trim((string) $this->type)) === 'super admin';
 
+            /*
+             * AND THE CASCADE NEVER SELECTS ITS OWN SUBJECT. Owner decision I17, 2026-11-30,
+             * verbatim: "Never select the subject; floor at 1 seat." (GAP-266 / GAP-020 / GAP-324.)
+             *
+             * `created_by = $this->id` means "the rows this subject created", so a row whose
+             * `created_by` equals its own `id` SELECTED ITSELF and was then switched off past the
+             * allowance. Registration hard-codes `created_by => 1`
+             * (`Auth\RegisteredUserController::store()`), so on any database whose first `users` row
+             * is a merchant that row is its own creator: measured end to end, `POST /register`
+             * provisioned the user, store, wallet and role and left `users.is_active = '0'`, after
+             * which `SuspendedAccountGuard` sent the brand-new merchant to `/login` with the
+             * operator's deactivation message. On a paid path that is a customer who has just paid.
+             *
+             * THE PREDICATE IS THE FIX, NOT A WIDER EXEMPTION, and that was the owner's own
+             * constraint: a cascade that can select its own subject is wrong for EVERY principal,
+             * not just id 1, and extending the `super admin` exemption is the same special-case
+             * shape that left this row uncovered. So `whereKeyNot()` here, and the operator
+             * exemption above untouched -- it answers a different question (every merchant carries
+             * `created_by = 1`, so an operator subject selects the whole platform, not itself).
+             *
+             * NOTHING LEGITIMATE IS LOST. The subject's own entitlement is its `plan_id` and
+             * `plan_expire_date`, written by `$this->save()` above; its `is_active` is the
+             * operator's suspension control and was never a seat. A merchant whose `created_by` is
+             * the operator -- production's ordinary shape -- is byte-identical before and after,
+             * which `PlanSeatCascadeSelfLockoutTest` asserts as a control rather than assuming.
+             */
             $users    = $subjectIsPlatformOperator
                 ? collect()
-                : User::where('created_by', '=', $this->id)->where('type', '!=', 'super admin')->get();
-           
+                : User::where('created_by', '=', $this->id)
+                    ->whereKeyNot($this->id)
+                    ->where('type', '!=', 'super admin')->get();
+
+            /*
+             * AND A PLAN OFFERING FEWER THAN ONE SEAT DEACTIVATES NOBODY -- the second half of I17.
+             *
+             * `plans.max_users` is a `string` column, DEFAULT 0 and NOT nullable, so a plan inserted
+             * or imported without that field holds `'0'` and `1 <= '0'` is false: the cascade
+             * switched off EVERY staff member of every merchant such a plan was applied to. The
+             * floor reads "the account itself always has a seat", so a sub-one allowance can no
+             * longer be read as "zero seats, switch everybody off".
+             *
+             * IT WRITES NOTHING, deliberately: it does not activate staff either, because granting
+             * seats a plan does not offer is the opposite error. `max_users = -1` remains the
+             * branch that activates, and it is tested FIRST so that the sentinel is never caught by
+             * the floor. A non-numeric value casts to 0 and therefore lands here too, which is the
+             * safe direction for a column with no validation on it.
+             */
+            $seatsOffered = (int) $plan->max_users;
+
             if($plan->max_users == -1)
             {
                 foreach($users as $user)
@@ -498,13 +543,18 @@ class User extends Authenticatable implements LaratrustUser, MustVerifyEmail, \L
                     $user->save();
                 }
             }
+            elseif($seatsOffered < 1)
+            {
+                // I17's floor: fewer than one seat deactivates nobody. No write at all -- see the
+                // block above for why this is not an activation.
+            }
             else
             {
                 $userCount = 0;
                 foreach($users as $user)
                 {
                     $userCount++;
-                    if($userCount <= $plan->max_users)
+                    if($userCount <= $seatsOffered)
                     {
                         $user->is_active = 1;
                         $user->save();

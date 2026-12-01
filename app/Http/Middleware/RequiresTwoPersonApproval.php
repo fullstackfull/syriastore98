@@ -56,6 +56,15 @@ use Symfony\Component\HttpFoundation\Response;
  * and a success toast beside an unchanged switch is a lie to the operator. HTTP 200 with the
  * error key, because that is the envelope that handler already uses — and never 401, because
  * repo B's `lib/network/network.dart` turns any 401 into a forced logout.
+ *
+ * `plan.delete` IS THE OTHER SHAPE, AND `refuse()` ALREADY ANSWERS IT WITHOUT A CHANGE.
+ * `PlanController::destroy()` answers `redirect()->back()->with('error'|'success', …)` and its
+ * affordance is a real `<form method="DELETE">` that `public/js/custom.js`'s `.show_confirm`
+ * handler submits with `form.submit()` — a native submit, NOT an `$.ajax` call, measured by
+ * reading that handler. So `expectsJson() || ajax()` is false and the non-JSON branch below
+ * answers the redirect-with-flash the handler itself would have. For a non-operator that is
+ * byte-for-byte the handler's own refusal: both flash `__('Permission denied.')` on a 302 back,
+ * which is why wiring this door changes nothing a merchant can observe.
  */
 class RequiresTwoPersonApproval
 {
@@ -63,12 +72,23 @@ class RequiresTwoPersonApproval
      * `Controller@method` (as `getActionName()` reports it) => the action key in
      * `config/operator_approvals.php`.
      *
-     * ONE ENTRY. `config/operator_approvals.php`'s `proposed_actions` is the list this workstream
-     * proposes and has NOT wired, each with the measured reason — it is an owner decision, and
-     * inventing the rest of the list here is what that config file exists to avoid.
+     * TWO ENTRIES, AND THEY ARE THE SAME EFFECT THROUGH TWO DOORS. `plan.delete` was added after
+     * it was MEASURED that an operator held at `POST /plan-disable` could reach
+     * `DELETE /plan/{plan}` and withdraw the plan alone — see `config/operator_approvals.php`'s
+     * `actions` block for the measurement. Everything else stays in that file's
+     * `proposed_actions`, each with its measured reason: that list is an owner decision, and
+     * inventing the rest of it here is what the config file exists to avoid.
+     *
+     * KEYED ON THE HANDLER, SO A SECOND DECLARATION OF EITHER URI IS STILL GOVERNED. And the two
+     * halves cannot drift apart silently:
+     * `OperatorPlanDeletionApprovalTest::test_premise_every_wired_action_has_exactly_one_door_and_every_door_is_wired`
+     * asserts this map and the config's `actions` describe the same set, in both directions — an
+     * action with no door is ungoverned while the config says otherwise, and a door naming an
+     * unwired action passes every request through.
      */
     private const GOVERNED = [
         'App\Http\Controllers\PlanController@planDisable' => 'plan.disable',
+        'App\Http\Controllers\PlanController@destroy' => 'plan.delete',
     ];
 
     public function handle(Request $request, Closure $next): Response
@@ -142,6 +162,15 @@ class RequiresTwoPersonApproval
      * from the body, so `input()` on those two names is the same two values the handler would
      * have used, and nothing else is stored.
      *
+     * **AND THE TWO GOVERNED HANDLERS READ THE IDENTIFIER FROM OPPOSITE PLACES, WHICH IS WHY
+     * THERE IS A BRANCH PER ACTION RATHER THAN ONE SHARED READ.** `planDisable` reads
+     * `$request->id` — the BODY. `destroy(Request $request, $id)` takes its identifier as a
+     * METHOD ARGUMENT, so it reads the ROUTE PARAMETER and a body key cannot change it. A shared
+     * `input('id')` would therefore record, for a deletion, whatever the requester put in the
+     * body: an approval would then perform the effect on a plan no URL named and no screen
+     * showed. `test_the_door_records_the_route_parameter_and_not_a_posted_body_key` drives exactly
+     * that request.
+     *
      * STRICT INTEGER PARSING, not `is_numeric`: the skill records that `is_numeric` accepts
      * `'5.9'` and rejects `'5abc'` while MySQL coerces `'5abc'` to row 5 in a `WHERE id = ?`.
      *
@@ -149,18 +178,38 @@ class RequiresTwoPersonApproval
      */
     private function payloadFor(string $action, Request $request): ?array
     {
-        if ($action !== 'plan.disable') {
-            return null;
+        if ($action === 'plan.disable') {
+            $planId = filter_var($request->input('id'), FILTER_VALIDATE_INT);
+            $isDisable = filter_var($request->input('is_disable'), FILTER_VALIDATE_INT);
+
+            if ($planId === false || $planId <= 0 || ! in_array($isDisable, [0, 1], true)) {
+                return null;
+            }
+
+            return ['plan_id' => $planId, 'is_disable' => $isDisable];
         }
 
-        $planId = filter_var($request->input('id'), FILTER_VALIDATE_INT);
-        $isDisable = filter_var($request->input('is_disable'), FILTER_VALIDATE_INT);
+        if ($action === 'plan.delete') {
+            /*
+             * THE ROUTE PARAMETER, BY NAME. `Route::resource('plan', PlanController::class)`
+             * declares `{plan}`, and the premise case
+             * `…_the_governed_delete_handler_and_its_parameter_are_what_the_door_keys_on` asserts
+             * it still does — because the failure mode of a rename here is not an ungoverned
+             * action but the OPPOSITE: this returns null, the request fails closed, and no
+             * operator can delete any plan while enforcement is on. That is the lockout CLAUDE.md
+             * names as a failure that has already happened once in this repository, so it gets a
+             * test rather than a comment.
+             */
+            $planId = filter_var($request->route()?->parameter('plan'), FILTER_VALIDATE_INT);
 
-        if ($planId === false || $planId <= 0 || ! in_array($isDisable, [0, 1], true)) {
-            return null;
+            if ($planId === false || $planId <= 0) {
+                return null;
+            }
+
+            return ['plan_id' => $planId];
         }
 
-        return ['plan_id' => $planId, 'is_disable' => $isDisable];
+        return null;
     }
 
     /**

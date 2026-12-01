@@ -246,6 +246,14 @@ $theme_url = App\Http\Controllers\HomeController::getThemeUrl($store);
                          reasoning; this partial gains one line, as its sibling above did. --}}
                     <x-ss.announcements-link />
 
+                    {{-- SUPPORT-004 / J30: the merchant's support-access consent screen was the
+                         THIRD delivered screen in this project reachable only by typing its uri.
+                         The component gates itself on `SupportAccessConsent::permits()` -- the same
+                         predicate the handler refuses 403 on -- so the link never advertises a
+                         screen that would refuse the reader. The gate is still the handler's; this
+                         is a courtesy. One line here, as its two siblings above. --}}
+                    <x-ss.support-access-link />
+
                     @if (auth()->user() && auth()->user()->type == 'admin')
                     <li class="web-browse-icon">
                         {{-- `rel="noopener noreferrer"`: this opens the merchant's own storefront

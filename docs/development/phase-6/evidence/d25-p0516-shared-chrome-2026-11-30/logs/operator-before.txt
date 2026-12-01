@@ -1,0 +1,390 @@
+
+=== light-en  (theme=light dir=ltr lang=en) ===
+    state: store=1 cust_darklayout=off SITE_RTL=off users.language=en (operator@example.test, type=super admin, current_store=NULL)
+  /platform/revenue                    theme=light bg=rgb(249, 250, 251) dir=ltr | text-fail=0 control-fail=0/0 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=0
+  /platform/resources                  theme=light bg=rgb(249, 250, 251) dir=ltr | text-fail=0 control-fail=0/0 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=0
+  /platform/analytics                  theme=light bg=rgb(249, 250, 251) dir=ltr | text-fail=0 control-fail=0/1 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=0
+  /platform/documentation              theme=light bg=rgb(249, 250, 251) dir=ltr | text-fail=0 control-fail=0/0 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=0
+  /platform/site-content               theme=light bg=rgb(249, 250, 251) dir=ltr | text-fail=0 control-fail=0/0 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=0
+  /platform/site-content/home          theme=light bg=rgb(249, 250, 251) dir=ltr | text-fail=0 control-fail=0/2 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=1
+  /plan-coupon                         theme=light bg=rgb(249, 250, 251) dir=ltr | text-fail=0 control-fail=0/0 icon-fail=0/9 | .btn-primary=0 .ss-btn--primary=1
+  /plan-coupon/1                       theme=light bg=rgb(249, 250, 251) dir=ltr | text-fail=0 control-fail=0/0 icon-fail=0/5 | .btn-primary=0 .ss-btn--primary=0
+  /super-admin/lynomia-integration     theme=light bg=rgb(249, 250, 251) dir=ltr | text-fail=0 control-fail=0/0 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=1
+  /platform/verification               theme=light bg=rgb(249, 250, 251) dir=ltr | text-fail=0 control-fail=0/4 icon-fail=0/0 | .btn-primary=2 .ss-btn--primary=0
+  /platform/approvals                  theme=light bg=rgb(249, 250, 251) dir=ltr | text-fail=0 control-fail=0/3 icon-fail=0/0 | .btn-primary=1 .ss-btn--primary=0
+  /platform/incidents                  theme=light bg=rgb(249, 250, 251) dir=ltr | text-fail=0 control-fail=0/1 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=1
+  /platform/operations                 theme=light bg=rgb(249, 250, 251) dir=ltr | text-fail=0 control-fail=0/0 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=0
+  /dashboard                           theme=light bg=rgb(249, 250, 251) dir=ltr | text-fail=0 control-fail=0/0 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=0
+  /plan                                theme=light bg=rgb(249, 250, 251) dir=ltr | text-fail=0 control-fail=0/0 icon-fail=0/7 | .btn-primary=0 .ss-btn--primary=1
+  /plan/create                         theme=light bg=rgb(249, 250, 251) dir=ltr | text-fail=0 control-fail=0/3 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=1
+  /plan/1/edit                         theme=light bg=rgb(249, 250, 251) dir=ltr | text-fail=0 control-fail=0/3 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=1
+  /plan-request                        theme=light bg=rgb(249, 250, 251) dir=ltr | text-fail=0 control-fail=0/0 icon-fail=0/5 | .btn-primary=0 .ss-btn--primary=0
+  /stores                              theme=light bg=rgb(249, 250, 251) dir=ltr | text-fail=0 control-fail=0/5 icon-fail=0/3 | .btn-primary=0 .ss-btn--primary=5
+  /stores/create                       theme=light bg=rgb(249, 250, 251) dir=ltr | text-fail=0 control-fail=0/2 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=1
+  /users                               theme=light bg=rgb(249, 250, 251) dir=ltr | text-fail=0 control-fail=0/2 icon-fail=0/2 | .btn-primary=0 .ss-btn--primary=2
+  /setting                             theme=light bg=rgb(249, 250, 251) dir=ltr | text-fail=0 control-fail=0/15 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=2
+  /countries                           theme=light bg=rgb(249, 250, 251) dir=ltr | text-fail=0 control-fail=0/0 icon-fail=0/6 | .btn-primary=0 .ss-btn--primary=3
+  /currency                            theme=light bg=rgb(249, 250, 251) dir=ltr | text-fail=0 control-fail=0/0 icon-fail=0/6 | .btn-primary=0 .ss-btn--primary=1
+  /modules/list                        theme=light bg=rgb(249, 250, 251) dir=ltr | text-fail=0 control-fail=0/73 icon-fail=0/69 | .btn-primary=0 .ss-btn--primary=5
+  /modules/add                         theme=light bg=rgb(249, 250, 251) dir=ltr | text-fail=0 control-fail=0/0 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=0
+  /profile                             theme=light bg=rgb(249, 250, 251) dir=ltr | text-fail=0 control-fail=0/2 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=2
+  /users#create                        theme=light bg=rgb(249, 250, 251) dir=ltr | text-fail=0 control-fail=0/2 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=1
+  /plan-coupon#create                  theme=light bg=rgb(249, 250, 251) dir=ltr | text-fail=0 control-fail=0/3 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=1
+  /plan-coupon#edit                    theme=light bg=rgb(249, 250, 251) dir=ltr | text-fail=0 control-fail=0/3 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=1
+  /stores#user-create                  theme=light bg=rgb(249, 250, 251) dir=ltr | text-fail=0 control-fail=0/2 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=1
+
+=== dark-en  (theme=dark dir=ltr lang=en) ===
+    state: store=1 cust_darklayout=on SITE_RTL=off users.language=en (operator@example.test, type=super admin, current_store=NULL)
+  /platform/revenue                    theme=dark bg=rgb(34, 36, 44) dir=ltr | text-fail=1 control-fail=0/0 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=0
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "Across the platform"
+  /platform/resources                  theme=dark bg=rgb(34, 36, 44) dir=ltr | text-fail=1 control-fail=0/0 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=0
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "Across the platform"
+  /platform/analytics                  theme=dark bg=rgb(34, 36, 44) dir=ltr | text-fail=1 control-fail=0/1 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=0
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "Across the platform"
+  /platform/documentation              theme=dark bg=rgb(34, 36, 44) dir=ltr | text-fail=1 control-fail=0/0 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=0
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "Across the platform"
+  /platform/site-content               theme=dark bg=rgb(34, 36, 44) dir=ltr | text-fail=1 control-fail=0/0 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=0
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "Across the platform"
+  /platform/site-content/home          theme=dark bg=rgb(34, 36, 44) dir=ltr | text-fail=0 control-fail=0/2 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=1
+  /plan-coupon                         theme=dark bg=rgb(34, 36, 44) dir=ltr | text-fail=1 control-fail=0/0 icon-fail=0/9 | .btn-primary=0 .ss-btn--primary=1
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "Coupons"
+  /plan-coupon/1                       theme=dark bg=rgb(34, 36, 44) dir=ltr | text-fail=0 control-fail=0/0 icon-fail=0/5 | .btn-primary=0 .ss-btn--primary=0
+  /super-admin/lynomia-integration     theme=dark bg=rgb(34, 36, 44) dir=ltr | text-fail=1 control-fail=0/0 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=1
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "Lynomia Chat Integration"
+  /platform/verification               theme=dark bg=rgb(34, 36, 44) dir=ltr | text-fail=1 control-fail=2/4 icon-fail=0/0 | .btn-primary=2 .ss-btn--primary=0
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "Across the platform"
+        CTRL  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  button.btn.btn-primary  "Approve document"
+        CTRL  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  button.btn.btn-primary  "Approve verification"
+  /platform/approvals                  theme=dark bg=rgb(34, 36, 44) dir=ltr | text-fail=1 control-fail=1/3 icon-fail=0/0 | .btn-primary=1 .ss-btn--primary=0
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "Across the platform"
+        CTRL  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  button.btn.btn-sm.btn-primary  "Approve and perform"
+  /platform/incidents                  theme=dark bg=rgb(34, 36, 44) dir=ltr | text-fail=1 control-fail=0/1 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=1
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "Across the platform"
+  /platform/operations                 theme=dark bg=rgb(34, 36, 44) dir=ltr | text-fail=1 control-fail=0/0 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=0
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "Across the platform"
+  /dashboard                           theme=dark bg=rgb(34, 36, 44) dir=ltr | text-fail=1 control-fail=0/0 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=0
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "Dashboard"
+  /plan                                theme=dark bg=rgb(34, 36, 44) dir=ltr | text-fail=1 control-fail=0/0 icon-fail=0/7 | .btn-primary=0 .ss-btn--primary=1
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "Plan"
+  /plan/create                         theme=dark bg=rgb(34, 36, 44) dir=ltr | text-fail=0 control-fail=0/3 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=1
+  /plan/1/edit                         theme=dark bg=rgb(34, 36, 44) dir=ltr | text-fail=0 control-fail=0/3 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=1
+  /plan-request                        theme=dark bg=rgb(34, 36, 44) dir=ltr | text-fail=1 control-fail=0/0 icon-fail=0/5 | .btn-primary=0 .ss-btn--primary=0
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "Plan Request"
+  /stores                              theme=dark bg=rgb(34, 36, 44) dir=ltr | text-fail=1 control-fail=0/5 icon-fail=0/3 | .btn-primary=0 .ss-btn--primary=5
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "Users"
+  /stores/create                       theme=dark bg=rgb(34, 36, 44) dir=ltr | text-fail=0 control-fail=0/2 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=1
+  /users                               theme=dark bg=rgb(34, 36, 44) dir=ltr | text-fail=0 control-fail=0/2 icon-fail=0/2 | .btn-primary=0 .ss-btn--primary=2
+  /setting                             theme=dark bg=rgb(34, 36, 44) dir=ltr | text-fail=1 control-fail=0/15 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=2
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "Settings"
+  /countries                           theme=dark bg=rgb(34, 36, 44) dir=ltr | text-fail=1 control-fail=0/0 icon-fail=0/6 | .btn-primary=0 .ss-btn--primary=3
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "Country"
+  /currency                            theme=dark bg=rgb(34, 36, 44) dir=ltr | text-fail=1 control-fail=0/0 icon-fail=0/6 | .btn-primary=0 .ss-btn--primary=1
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "Currency"
+  /modules/list                        theme=dark bg=rgb(34, 36, 44) dir=ltr | text-fail=1 control-fail=0/73 icon-fail=0/69 | .btn-primary=0 .ss-btn--primary=5
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "Add-on Manager"
+  /modules/add                         theme=dark bg=rgb(34, 36, 44) dir=ltr | text-fail=1 control-fail=0/0 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=0
+        TEXT  2.66:1 (needs 4.5)  rgb(120,148,198) on rgb(216,244,247)  a.alert-link  "Open the review register"
+  /profile                             theme=dark bg=rgb(34, 36, 44) dir=ltr | text-fail=1 control-fail=0/2 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=2
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  a.list-group-item.list-group-item-action.border-0.active  "Personal Info"
+  /users#create                        theme=dark bg=rgb(34, 36, 44) dir=ltr | text-fail=0 control-fail=0/2 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=1
+  /plan-coupon#create                  theme=dark bg=rgb(34, 36, 44) dir=ltr | text-fail=0 control-fail=0/3 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=1
+  /plan-coupon#edit                    theme=dark bg=rgb(34, 36, 44) dir=ltr | text-fail=0 control-fail=0/3 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=1
+  /stores#user-create                  theme=dark bg=rgb(34, 36, 44) dir=ltr | text-fail=0 control-fail=0/2 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=1
+
+=== light-ar  (theme=light dir=rtl lang=ar) ===
+    state: store=1 cust_darklayout=off SITE_RTL=on users.language=ar (operator@example.test, type=super admin, current_store=NULL)
+  /platform/revenue                    theme=light bg=rgb(249, 250, 251) dir=rtl | text-fail=0 control-fail=0/0 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=0
+  /platform/resources                  theme=light bg=rgb(249, 250, 251) dir=rtl | text-fail=0 control-fail=0/0 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=0
+  /platform/analytics                  theme=light bg=rgb(249, 250, 251) dir=rtl | text-fail=0 control-fail=0/1 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=0
+  /platform/documentation              theme=light bg=rgb(249, 250, 251) dir=rtl | text-fail=0 control-fail=0/0 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=0
+  /platform/site-content               theme=light bg=rgb(249, 250, 251) dir=rtl | text-fail=0 control-fail=0/0 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=0
+  /platform/site-content/home          theme=light bg=rgb(249, 250, 251) dir=rtl | text-fail=0 control-fail=0/2 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=1
+  /plan-coupon                         theme=light bg=rgb(249, 250, 251) dir=rtl | text-fail=0 control-fail=0/0 icon-fail=0/9 | .btn-primary=0 .ss-btn--primary=1
+  /plan-coupon/1                       theme=light bg=rgb(249, 250, 251) dir=rtl | text-fail=0 control-fail=0/0 icon-fail=0/5 | .btn-primary=0 .ss-btn--primary=0
+  /super-admin/lynomia-integration     theme=light bg=rgb(249, 250, 251) dir=rtl | text-fail=0 control-fail=0/0 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=1
+  /platform/verification               theme=light bg=rgb(249, 250, 251) dir=rtl | text-fail=0 control-fail=0/4 icon-fail=0/0 | .btn-primary=2 .ss-btn--primary=0
+  /platform/approvals                  theme=light bg=rgb(249, 250, 251) dir=rtl | text-fail=0 control-fail=0/3 icon-fail=0/0 | .btn-primary=1 .ss-btn--primary=0
+  /platform/incidents                  theme=light bg=rgb(249, 250, 251) dir=rtl | text-fail=0 control-fail=0/1 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=1
+  /platform/operations                 theme=light bg=rgb(249, 250, 251) dir=rtl | text-fail=0 control-fail=0/0 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=0
+  /dashboard                           theme=light bg=rgb(249, 250, 251) dir=rtl | text-fail=0 control-fail=0/0 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=0
+  /plan                                theme=light bg=rgb(249, 250, 251) dir=rtl | text-fail=0 control-fail=0/0 icon-fail=0/7 | .btn-primary=0 .ss-btn--primary=1
+  /plan/create                         theme=light bg=rgb(249, 250, 251) dir=rtl | text-fail=0 control-fail=0/3 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=1
+  /plan/1/edit                         theme=light bg=rgb(249, 250, 251) dir=rtl | text-fail=0 control-fail=0/3 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=1
+  /plan-request                        theme=light bg=rgb(249, 250, 251) dir=rtl | text-fail=0 control-fail=0/0 icon-fail=0/5 | .btn-primary=0 .ss-btn--primary=0
+  /stores                              theme=light bg=rgb(249, 250, 251) dir=rtl | text-fail=0 control-fail=0/5 icon-fail=0/3 | .btn-primary=0 .ss-btn--primary=5
+  /stores/create                       theme=light bg=rgb(249, 250, 251) dir=rtl | text-fail=0 control-fail=0/2 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=1
+  /users                               theme=light bg=rgb(249, 250, 251) dir=rtl | text-fail=0 control-fail=0/2 icon-fail=0/2 | .btn-primary=0 .ss-btn--primary=2
+  /setting                             theme=light bg=rgb(249, 250, 251) dir=rtl | text-fail=0 control-fail=0/15 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=2
+  /countries                           theme=light bg=rgb(249, 250, 251) dir=rtl | text-fail=0 control-fail=0/0 icon-fail=0/6 | .btn-primary=0 .ss-btn--primary=3
+  /currency                            theme=light bg=rgb(249, 250, 251) dir=rtl | text-fail=0 control-fail=0/0 icon-fail=0/6 | .btn-primary=0 .ss-btn--primary=1
+  /modules/list                        theme=light bg=rgb(249, 250, 251) dir=rtl | text-fail=0 control-fail=0/73 icon-fail=0/69 | .btn-primary=0 .ss-btn--primary=5
+  /modules/add                         theme=light bg=rgb(249, 250, 251) dir=rtl | text-fail=0 control-fail=0/0 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=0
+  /profile                             theme=light bg=rgb(249, 250, 251) dir=rtl | text-fail=0 control-fail=0/2 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=2
+  /users#create                        theme=light bg=rgb(249, 250, 251) dir=rtl | text-fail=0 control-fail=0/2 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=1
+  /plan-coupon#create                  theme=light bg=rgb(249, 250, 251) dir=rtl | text-fail=0 control-fail=0/3 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=1
+  /plan-coupon#edit                    theme=light bg=rgb(249, 250, 251) dir=rtl | text-fail=0 control-fail=0/3 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=1
+  /stores#user-create                  theme=light bg=rgb(249, 250, 251) dir=rtl | text-fail=0 control-fail=0/2 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=1
+
+=== dark-ar  (theme=dark dir=rtl lang=ar) ===
+    state: store=1 cust_darklayout=on SITE_RTL=on users.language=ar (operator@example.test, type=super admin, current_store=NULL)
+  /platform/revenue                    theme=dark bg=rgb(34, 36, 44) dir=rtl | text-fail=1 control-fail=0/0 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=0
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "على مستوى المنصة"
+  /platform/resources                  theme=dark bg=rgb(34, 36, 44) dir=rtl | text-fail=1 control-fail=0/0 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=0
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "على مستوى المنصة"
+  /platform/analytics                  theme=dark bg=rgb(34, 36, 44) dir=rtl | text-fail=1 control-fail=0/1 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=0
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "على مستوى المنصة"
+  /platform/documentation              theme=dark bg=rgb(34, 36, 44) dir=rtl | text-fail=1 control-fail=0/0 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=0
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "على مستوى المنصة"
+  /platform/site-content               theme=dark bg=rgb(34, 36, 44) dir=rtl | text-fail=1 control-fail=0/0 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=0
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "على مستوى المنصة"
+  /platform/site-content/home          theme=dark bg=rgb(34, 36, 44) dir=rtl | text-fail=0 control-fail=0/2 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=1
+  /plan-coupon                         theme=dark bg=rgb(34, 36, 44) dir=rtl | text-fail=1 control-fail=0/0 icon-fail=0/9 | .btn-primary=0 .ss-btn--primary=1
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "كوبونات"
+  /plan-coupon/1                       theme=dark bg=rgb(34, 36, 44) dir=rtl | text-fail=0 control-fail=0/0 icon-fail=0/5 | .btn-primary=0 .ss-btn--primary=0
+  /super-admin/lynomia-integration     theme=dark bg=rgb(34, 36, 44) dir=rtl | text-fail=1 control-fail=0/0 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=1
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "تكامل Lynomia Chat"
+  /platform/verification               theme=dark bg=rgb(34, 36, 44) dir=rtl | text-fail=1 control-fail=2/4 icon-fail=0/0 | .btn-primary=2 .ss-btn--primary=0
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "على مستوى المنصة"
+        CTRL  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  button.btn.btn-primary  "الموافقة على الوثيقة"
+        CTRL  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  button.btn.btn-primary  "الموافقة على التوثيق"
+  /platform/approvals                  theme=dark bg=rgb(34, 36, 44) dir=rtl | text-fail=1 control-fail=1/3 icon-fail=0/0 | .btn-primary=1 .ss-btn--primary=0
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "على مستوى المنصة"
+        CTRL  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  button.btn.btn-sm.btn-primary  "الموافقة والتنفيذ"
+  /platform/incidents                  theme=dark bg=rgb(34, 36, 44) dir=rtl | text-fail=1 control-fail=0/1 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=1
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "على مستوى المنصة"
+  /platform/operations                 theme=dark bg=rgb(34, 36, 44) dir=rtl | text-fail=1 control-fail=0/0 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=0
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "على مستوى المنصة"
+  /dashboard                           theme=dark bg=rgb(34, 36, 44) dir=rtl | text-fail=1 control-fail=0/0 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=0
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "لوحة التحكم"
+  /plan                                theme=dark bg=rgb(34, 36, 44) dir=rtl | text-fail=1 control-fail=0/0 icon-fail=0/7 | .btn-primary=0 .ss-btn--primary=1
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "خطة"
+  /plan/create                         theme=dark bg=rgb(34, 36, 44) dir=rtl | text-fail=0 control-fail=0/3 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=1
+  /plan/1/edit                         theme=dark bg=rgb(34, 36, 44) dir=rtl | text-fail=0 control-fail=0/3 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=1
+  /plan-request                        theme=dark bg=rgb(34, 36, 44) dir=rtl | text-fail=1 control-fail=0/0 icon-fail=0/5 | .btn-primary=0 .ss-btn--primary=0
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "طلب الخطة"
+  /stores                              theme=dark bg=rgb(34, 36, 44) dir=rtl | text-fail=1 control-fail=0/5 icon-fail=0/3 | .btn-primary=0 .ss-btn--primary=5
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "المستخدمون"
+  /stores/create                       theme=dark bg=rgb(34, 36, 44) dir=rtl | text-fail=0 control-fail=0/2 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=1
+  /users                               theme=dark bg=rgb(34, 36, 44) dir=rtl | text-fail=0 control-fail=0/2 icon-fail=0/2 | .btn-primary=0 .ss-btn--primary=2
+  /setting                             theme=dark bg=rgb(34, 36, 44) dir=rtl | text-fail=1 control-fail=0/15 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=2
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "الإعدادات"
+  /countries                           theme=dark bg=rgb(34, 36, 44) dir=rtl | text-fail=1 control-fail=0/0 icon-fail=0/6 | .btn-primary=0 .ss-btn--primary=3
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "البلد"
+  /currency                            theme=dark bg=rgb(34, 36, 44) dir=rtl | text-fail=1 control-fail=0/0 icon-fail=0/6 | .btn-primary=0 .ss-btn--primary=1
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "العملة"
+  /modules/list                        theme=dark bg=rgb(34, 36, 44) dir=rtl | text-fail=1 control-fail=0/73 icon-fail=0/69 | .btn-primary=0 .ss-btn--primary=5
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  span.dash-mtext  "مدير الإضافات"
+  /modules/add                         theme=dark bg=rgb(34, 36, 44) dir=rtl | text-fail=1 control-fail=0/0 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=0
+        TEXT  2.66:1 (needs 4.5)  rgb(120,148,198) on rgb(216,244,247)  a.alert-link  "فتح سجل المراجعة"
+  /profile                             theme=dark bg=rgb(34, 36, 44) dir=rtl | text-fail=1 control-fail=0/2 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=2
+        TEXT  2.58:1 (needs 4.5)  rgb(4,34,42) on rgb(51,93,168)  a.list-group-item.list-group-item-action.border-0.active  "معلومات شخصية"
+  /users#create                        theme=dark bg=rgb(34, 36, 44) dir=rtl | text-fail=0 control-fail=0/2 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=1
+  /plan-coupon#create                  theme=dark bg=rgb(34, 36, 44) dir=rtl | text-fail=0 control-fail=0/3 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=1
+  /plan-coupon#edit                    theme=dark bg=rgb(34, 36, 44) dir=rtl | text-fail=0 control-fail=0/3 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=1
+  /stores#user-create                  theme=dark bg=rgb(34, 36, 44) dir=rtl | text-fail=0 control-fail=0/2 icon-fail=0/0 | .btn-primary=0 .ss-btn--primary=1
+
+
+================ GROUPED CENSUS (colour, background, theme) ================
+
+DARK  TEXT    rgb(4,34,42) on rgb(51,93,168)  2.58:1 (needs 4.5)  x40 on 20 surfaces
+      surfaces: /platform/revenue /platform/resources /platform/analytics /platform/documentation /platform/site-content /plan-coupon /super-admin/lynomia-integration /platform/verification /platform/approvals /platform/incidents /platform/operations /dashboard /plan /plan-request /stores /setting /countries /currency /modules/list /profile
+      selectors: span.dash-mtext | a.list-group-item.list-group-item-action.border-0.active
+      e.g.: "Across the platform" "Coupons" "Lynomia Chat Integration" "Dashboard"
+
+DARK  CONTROL rgb(4,34,42) on rgb(51,93,168)  2.58:1 (needs 4.5)  x6 on 2 surfaces
+      surfaces: /platform/verification /platform/approvals
+      selectors: button.btn.btn-primary | button.btn.btn-sm.btn-primary
+      e.g.: "Approve document" "Approve verification" "Approve and perform" "الموافقة على الوثيقة"
+
+DARK  TEXT    rgb(120,148,198) on rgb(216,244,247)  2.66:1 (needs 4.5)  x2 on 1 surfaces
+      surfaces: /modules/add
+      selectors: a.alert-link
+      e.g.: "Open the review register" "فتح سجل المراجعة"
+
+
+================ PER-SURFACE SUMMARY ================
+surface (t=text c=control-label i=icon)light-en       dark-en        light-ar       dark-ar        
+A /platform/revenue                 0t/0c/0i       1t/0c/0i       0t/0c/0i       1t/0c/0i       
+A /platform/resources               0t/0c/0i       1t/0c/0i       0t/0c/0i       1t/0c/0i       
+A /platform/analytics               0t/0c/0i       1t/0c/0i       0t/0c/0i       1t/0c/0i       
+A /platform/documentation           0t/0c/0i       1t/0c/0i       0t/0c/0i       1t/0c/0i       
+A /platform/site-content            0t/0c/0i       1t/0c/0i       0t/0c/0i       1t/0c/0i       
+A /platform/site-content/home       0t/0c/0i       0t/0c/0i       0t/0c/0i       0t/0c/0i       
+A /plan-coupon                      0t/0c/0i       1t/0c/0i       0t/0c/0i       1t/0c/0i       
+A /plan-coupon/1                    0t/0c/0i       0t/0c/0i       0t/0c/0i       0t/0c/0i       
+A /super-admin/lynomia-integration  0t/0c/0i       1t/0c/0i       0t/0c/0i       1t/0c/0i       
+A /platform/verification            0t/0c/0i       1t/2c/0i       0t/0c/0i       1t/2c/0i       
+A /platform/approvals               0t/0c/0i       1t/1c/0i       0t/0c/0i       1t/1c/0i       
+A /platform/incidents               0t/0c/0i       1t/0c/0i       0t/0c/0i       1t/0c/0i       
+A /platform/operations              0t/0c/0i       1t/0c/0i       0t/0c/0i       1t/0c/0i       
+B /dashboard                        0t/0c/0i       1t/0c/0i       0t/0c/0i       1t/0c/0i       
+B /plan                             0t/0c/0i       1t/0c/0i       0t/0c/0i       1t/0c/0i       
+B /plan/create                      0t/0c/0i       0t/0c/0i       0t/0c/0i       0t/0c/0i       
+B /plan/1/edit                      0t/0c/0i       0t/0c/0i       0t/0c/0i       0t/0c/0i       
+B /plan-request                     0t/0c/0i       1t/0c/0i       0t/0c/0i       1t/0c/0i       
+B /stores                           0t/0c/0i       1t/0c/0i       0t/0c/0i       1t/0c/0i       
+B /stores/create                    0t/0c/0i       0t/0c/0i       0t/0c/0i       0t/0c/0i       
+B /users                            0t/0c/0i       0t/0c/0i       0t/0c/0i       0t/0c/0i       
+B /setting                          0t/0c/0i       1t/0c/0i       0t/0c/0i       1t/0c/0i       
+B /countries                        0t/0c/0i       1t/0c/0i       0t/0c/0i       1t/0c/0i       
+B /currency                         0t/0c/0i       1t/0c/0i       0t/0c/0i       1t/0c/0i       
+B /modules/list                     0t/0c/0i       1t/0c/0i       0t/0c/0i       1t/0c/0i       
+B /modules/add                      0t/0c/0i       1t/0c/0i       0t/0c/0i       1t/0c/0i       
+B /profile                          0t/0c/0i       1t/0c/0i       0t/0c/0i       1t/0c/0i       
+C /users#create                     0t/0c/0i       0t/0c/0i       0t/0c/0i       0t/0c/0i       
+C /plan-coupon#create               0t/0c/0i       0t/0c/0i       0t/0c/0i       0t/0c/0i       
+C /plan-coupon#edit                 0t/0c/0i       0t/0c/0i       0t/0c/0i       0t/0c/0i       
+C /stores#user-create               0t/0c/0i       0t/0c/0i       0t/0c/0i       0t/0c/0i       
+
+================ CAPTURES (sha256 prefix -- four must differ) ================
+  45dae578fedf741a  light-en   /platform/revenue
+  b715d2ff25acbc4b  light-en   /platform/resources
+  a9e8eee8c93f83a7  light-en   /platform/analytics
+  4b6eaaaace2b8187  light-en   /platform/documentation
+  6ad9d96af6c30b98  light-en   /platform/site-content
+  a8e1be9b5d7489b2  light-en   /platform/site-content/home
+  4de83d050f42726b  light-en   /plan-coupon
+  cd94453e0734d603  light-en   /plan-coupon/1
+  6956efb04b68e5db  light-en   /super-admin/lynomia-integration
+  47fbc3ed70a2fee6  light-en   /platform/verification
+  2c17e0d6317aa2f3  light-en   /platform/approvals
+  c9ced5e058f6074d  light-en   /platform/incidents
+  68eb2bef8fa109c4  light-en   /platform/operations
+  589bb5f6a060f530  light-en   /dashboard
+  1ee2a92782bad396  light-en   /plan
+  51442c1184b79778  light-en   /plan/create
+  f0fbc68a1fb46a86  light-en   /plan/1/edit
+  3f5fb65f0f10b84d  light-en   /plan-request
+  2d8c115a2de060af  light-en   /stores
+  e02f5c1eeee37268  light-en   /stores/create
+  f8bbe784ce419d74  light-en   /users
+  730d45d108288f6c  light-en   /setting
+  7de98c99962dfa5d  light-en   /countries
+  db6245f7cbde761e  light-en   /currency
+  ed6b85053dc1b241  light-en   /modules/list
+  9ed1d0f2886217b8  light-en   /modules/add
+  ec109faa4cca838d  light-en   /profile
+  457c65bf094a9cd5  light-en   /users#create
+  02fb45fb4406940b  light-en   /plan-coupon#create
+  20d487bbb4648c53  light-en   /plan-coupon#edit
+  1815e90bb483c1b5  light-en   /stores#user-create
+  1749adadc388a6bb  dark-en    /platform/revenue
+  88261c2477d4a370  dark-en    /platform/resources
+  92cc7766d17f5589  dark-en    /platform/analytics
+  d05a413fdc27ea47  dark-en    /platform/documentation
+  92e6a1706040bb60  dark-en    /platform/site-content
+  89adf8e3b1188fe2  dark-en    /platform/site-content/home
+  c867db126c99b2de  dark-en    /plan-coupon
+  6aa9663a968632b2  dark-en    /plan-coupon/1
+  ba40c628c66b969b  dark-en    /super-admin/lynomia-integration
+  7c34db202743192c  dark-en    /platform/verification
+  ca4b21fed80dded0  dark-en    /platform/approvals
+  37c6b643d9910cb7  dark-en    /platform/incidents
+  bda74b71254eae85  dark-en    /platform/operations
+  54b29b1f97f431ab  dark-en    /dashboard
+  67f1d3b77ae9afa7  dark-en    /plan
+  0ae721bee9042957  dark-en    /plan/create
+  305a2f5e136cca77  dark-en    /plan/1/edit
+  8883a66f6dc8d0b3  dark-en    /plan-request
+  152bb19f59e0d562  dark-en    /stores
+  f2115496df4762be  dark-en    /stores/create
+  fc26ffc864080441  dark-en    /users
+  fa4acf09593a11d8  dark-en    /setting
+  bfc8955e525c795a  dark-en    /countries
+  ffd3aedbad2144e4  dark-en    /currency
+  9d5d53b742569750  dark-en    /modules/list
+  519d753071893b39  dark-en    /modules/add
+  aea56b9f8637509b  dark-en    /profile
+  bba05760b02f74d6  dark-en    /users#create
+  8c0d595e58217585  dark-en    /plan-coupon#create
+  8363f6ce9022615b  dark-en    /plan-coupon#edit
+  506da7689b46cac5  dark-en    /stores#user-create
+  11e26935582fb833  light-ar   /platform/revenue
+  f072cbf492fef721  light-ar   /platform/resources
+  854d11d8006dbda3  light-ar   /platform/analytics
+  9a945f777108a59e  light-ar   /platform/documentation
+  6d12865741a7abe1  light-ar   /platform/site-content
+  9133198d9e57b170  light-ar   /platform/site-content/home
+  caa9bf36038feeb5  light-ar   /plan-coupon
+  fd4308babd9bddb2  light-ar   /plan-coupon/1
+  6415d3a2e8c35e27  light-ar   /super-admin/lynomia-integration
+  e47d7704398b1119  light-ar   /platform/verification
+  92a48de4ab529005  light-ar   /platform/approvals
+  49c1622046cb1913  light-ar   /platform/incidents
+  0add94c2fdbf1bff  light-ar   /platform/operations
+  ba427cc3d80849fc  light-ar   /dashboard
+  156f835fe95b378d  light-ar   /plan
+  e77854aeb2aebf59  light-ar   /plan/create
+  833c25bfc3db629f  light-ar   /plan/1/edit
+  adfa256bca335c48  light-ar   /plan-request
+  962682d8f841c42c  light-ar   /stores
+  a549845d60b2c97c  light-ar   /stores/create
+  26817dae201a4d7b  light-ar   /users
+  595a660a9692ffdf  light-ar   /setting
+  f94da85de9d2daf5  light-ar   /countries
+  08597bd500971531  light-ar   /currency
+  c4ec8a326c9d4fd1  light-ar   /modules/list
+  9af4877c448a1582  light-ar   /modules/add
+  5642d5afbfb5e773  light-ar   /profile
+  65ce28bffd2e47d2  light-ar   /users#create
+  c88344aca20aa1cb  light-ar   /plan-coupon#create
+  e30eceae5d91e4f2  light-ar   /plan-coupon#edit
+  524f7a20e3684bc1  light-ar   /stores#user-create
+  4fd2893491d7341e  dark-ar    /platform/revenue
+  f2a11d9fa19c4d61  dark-ar    /platform/resources
+  b98b7f07f0f691e9  dark-ar    /platform/analytics
+  2cf8ff507f6ce59e  dark-ar    /platform/documentation
+  40c0deafaf4f2306  dark-ar    /platform/site-content
+  3b3d8a4e6b0635eb  dark-ar    /platform/site-content/home
+  1d00522a1dec43dc  dark-ar    /plan-coupon
+  b52899db7b0d3c5b  dark-ar    /plan-coupon/1
+  ce1aeed8ae89961f  dark-ar    /super-admin/lynomia-integration
+  4e14eaa06598d7a5  dark-ar    /platform/verification
+  3bde87b21cda71ba  dark-ar    /platform/approvals
+  5f10177971eba048  dark-ar    /platform/incidents
+  58e12aa0457a9972  dark-ar    /platform/operations
+  18bc990f18b9baa9  dark-ar    /dashboard
+  1ed1a7cb0cfd0620  dark-ar    /plan
+  4c1153bb350699b9  dark-ar    /plan/create
+  dfa8a12af62172e5  dark-ar    /plan/1/edit
+  a6e8828683d23f3c  dark-ar    /plan-request
+  b329c4d12ba9d670  dark-ar    /stores
+  01bd1aa68d21be2f  dark-ar    /stores/create
+  5b5f7453502c5c75  dark-ar    /users
+  18d353d1b0420329  dark-ar    /setting
+  8a02448e0c471a75  dark-ar    /countries
+  3b9205457e73492d  dark-ar    /currency
+  793d4155aba3c5d1  dark-ar    /modules/list
+  0c9d7f85bda1b6eb  dark-ar    /modules/add
+  d0c6d12287f46642  dark-ar    /profile
+  1a2c8e9fe74ad5eb  dark-ar    /users#create
+  fdf8eae0c6a334bb  dark-ar    /plan-coupon#create
+  7cd6cb74f7812ccf  dark-ar    /plan-coupon#edit
+  2cc07626b75a34ff  dark-ar    /stores#user-create
+
+================ RESULT ================
+surfaces requested      31
+combinations            4 (light-en, dark-en, light-ar, dark-ar)
+measured (surface x combo) 124 of 124
+premise failures        0
+unreachable             0
+contrast findings       48 in 3 groups
+off-origin requests aborted 414
+   ! light-en https://unpkg.com x32 -- ABORTED; a measurement that depended on it is not safe
+   ! light-en https://cdnjs.cloudflare.com x64 -- ABORTED; a measurement that depended on it is not safe
+   ! light-en https://workdo.io x2 -- ABORTED; a measurement that depended on it is not safe
+   ! light-en https://ecom-demo.workdo.io x6 -- ABORTED; a measurement that depended on it is not safe
+   ! dark-en https://unpkg.com x32 -- ABORTED; a measurement that depended on it is not safe
+   ! dark-en https://cdnjs.cloudflare.com x64 -- ABORTED; a measurement that depended on it is not safe
+   ! dark-en https://workdo.io x2 -- ABORTED; a measurement that depended on it is not safe
+   ! dark-en https://ecom-demo.workdo.io x6 -- ABORTED; a measurement that depended on it is not safe
+   ! light-ar https://unpkg.com x32 -- ABORTED; a measurement that depended on it is not safe
+   ! light-ar https://cdnjs.cloudflare.com x64 -- ABORTED; a measurement that depended on it is not safe
+   ! light-ar https://workdo.io x1 -- ABORTED; a measurement that depended on it is not safe
+   ! light-ar https://ecom-demo.workdo.io x6 -- ABORTED; a measurement that depended on it is not safe
+   ! dark-ar https://unpkg.com x32 -- ABORTED; a measurement that depended on it is not safe
+   ! dark-ar https://cdnjs.cloudflare.com x64 -- ABORTED; a measurement that depended on it is not safe
+   ! dark-ar https://workdo.io x1 -- ABORTED; a measurement that depended on it is not safe
+   ! dark-ar https://ecom-demo.workdo.io x6 -- ABORTED; a measurement that depended on it is not safe
+
+FAIL (0 premise, 48 contrast)

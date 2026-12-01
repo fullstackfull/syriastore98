@@ -1,0 +1,12 @@
+RESTORE, byte-for-byte. 2026-11-30.
+
+the hashes taken before the revert:
+92e44531c7624db7d921ffe3fc11593651bdb4bc68415efc7d502f1d975991d4  public/css/store-syria-ds.css
+9f2d52110fc8729c0659b92dd9c572e98abbc532c68b1d2ef1bfd50f49734688  resources/views/partision/sidebar.blade.php
+
+the hashes after the restore:
+92e44531c7624db7d921ffe3fc11593651bdb4bc68415efc7d502f1d975991d4  public/css/store-syria-ds.css
+9f2d52110fc8729c0659b92dd9c572e98abbc532c68b1d2ef1bfd50f49734688  resources/views/partision/sidebar.blade.php
+
+public/css/store-syria-ds.css: OK
+resources/views/partision/sidebar.blade.php: OK

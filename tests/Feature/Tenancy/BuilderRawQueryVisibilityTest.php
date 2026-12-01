@@ -32,7 +32,9 @@ use Tests\TestCase;
  *
  * THE INSTRUMENT IS VALIDATED AGAINST THE LIVE CENSUS IN BOTH DIRECTIONS, which is the only reason
  * the blind-spot figures below can be trusted: counting the same pattern over the same enumeration
- * reproduces `['app' => 253, 'packages' => 45]` EXACTLY -- the figures that test asserts. (Its
+ * reproduces that test's `['app' => N, 'packages' => 45]` EXACTLY -- the premise test derives
+ * both sides rather than restating a figure, because the pair written here read `253` against a
+ * live `285` and nothing checked it. (Its
  * 2026-11-26 NOTE: this pair was 229/45 until the integration checkpoint, and it moved because the
  * sibling census legitimately moved, not because this instrument drifted. FOUR raw sites arrived
  * across two branches and each is named in that file's own chain of notes: `RefundPolicy::allows()`
@@ -245,19 +247,20 @@ class BuilderRawQueryVisibilityTest extends TestCase
            moved this number and no two of them could see each other -- 278 at the candidate, 281
            after ORD-008, 282 after J48 (that one the integrator's own lockForUpdate), 283 now.
            Measured on the integrated tree every time; never added up from the branches. */
-            ['app' => 283, 'packages' => 45],
+            ['app' => 285, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight, '
-            . 'whose assertion is `[app => 283, packages => 45]`. A disagreement means one of the '
+            . 'whose assertion is `[app => 285, packages => 45]`. A disagreement means one of the '
             . 'two moved, and the blind-spot figures below are measured against nothing until it is '
             . 'resolved. Do NOT adjust this to match: find out which census changed.'
         );
     }
 
     /**
-     * THE BLIND SPOT, RATCHETED. 115 sites of raw SQL that no inventory counts (113 when GAP-253
-     * was written; the assertion below carries the live figure and its history).
+     * THE BLIND SPOT, RATCHETED. The assertion below carries the live figure and its history; no
+     * count is restated in this sentence, because the three that were restated in this file had
+     * all gone stale (CLAUDE.md: a duplicated figure is only safe if something checks it).
      */
     public function test_the_builder_raw_blind_spot_is_exactly_this_many_sites(): void
     {
@@ -288,7 +291,26 @@ class BuilderRawQueryVisibilityTest extends TestCase
                      `1 = 0` can only narrow, and the alternative the method's own docblock rejects
                      -- skipping the rule -- would have widened a merchant's segment to every
                      customer the other rules allow. */
-                'app builder-raw' => 71,
+                /* 71 -> 72 on 2026-11-30 [`J30` / `P06-SUPPORT`]: ONE builder-raw line,
+                   `app/Support/SupportAccess/SupportAccessConsent.php` --
+
+                       if ($storeIds === []) {
+                           return SupportAccessGrant::query()->whereRaw('1 = 0')->get();
+                       }
+
+                   A static REFUSAL, classified below, and the same site that moves the `refusal`
+                   bucket by one: a principal who resolves NO store gets an empty grant set rather
+                   than every grant on the platform. `1 = 0` can only narrow, and the alternative
+                   -- omitting the predicate -- is the cross-tenant read this idiom exists to
+                   prevent. It is also the direction this project has had to correct before:
+                   `OperatorStoreSelection` records that a null sentinel "would not match nothing;
+                   it would match the orphaned rows, which is a different leak rather than a
+                   refusal", which is why a literal `1 = 0` is used here instead.
+
+                   The two `audit_logs` reads of the same J30 slice are NOT here: they are `DB::`
+                   facade entry points with bound parameters, so the live census sees them and
+                   this file does not. */
+                'app builder-raw' => 72,
                 'app DB::raw' => 23,
                 'packages builder-raw' => 17,
                 'packages DB::raw' => 4,
@@ -302,14 +324,25 @@ class BuilderRawQueryVisibilityTest extends TestCase
             . json_encode($actual)
         );
 
-        /* 113 -> 115 [2026-11-26]: the two lines named above. The VISIBLE figure in the message
-           moves with them -- 298 now (253 + 45), per the premise test -- so the coverage sentence
-           is re-derived rather than left to read as though nothing moved. */
+        /* 113 -> 115 [2026-11-26], 115 -> 116 [2026-11-30, `J30`]: `SupportAccessConsent`'s
+           `whereRaw('1 = 0')`, the one line named above.
+
+           AND THE COVERAGE SENTENCE IS NOW DERIVED, NOT WRITTEN. It used to read "298 sites are
+           visible, so the inventory reaches about 72%". The premise test above asserted 328 at
+           that moment (283 + 45), so the pair was stale by 30 and by two points, and nothing
+           checked it -- the figures sit inside an assertion MESSAGE, which only renders on
+           failure. That is the third stale restated figure found in this one file, after the class
+           docblock's `['app' => 253, ...]` and the blind-spot docblock's own count. Both sides now
+           come from the census, so the sentence cannot disagree with the assertion above it. */
+        $visible = $census['app']['visible'] + $census['packages']['visible'];
+        $blind = array_sum($actual);
+
         $this->assertSame(
-            115,
-            array_sum($actual),
-            'the blind spot total; 298 sites are visible, so the inventory reaches about 72% of the '
-            . 'raw SQL in this codebase'
+            116,
+            $blind,
+            'the blind spot total. ' . $visible . ' sites are visible, so the inventory reaches '
+            . 'about ' . (int) round(100 * $visible / ($visible + $blind)) . '% of the raw SQL in '
+            . 'this codebase. Both figures are DERIVED from the census, so they move with it.'
         );
     }
 
@@ -732,10 +765,16 @@ class BuilderRawQueryVisibilityTest extends TestCase
            `conjunctive filter` and `can widen` are UNCHANGED at 84 and 2. Had either moved, the
            sibling assertions above would have had something to say first: a new widening-capable
            fragment fails `test_no_undeclared_raw_fragment_can_widen_a_row_set` by name. */
+        /* 2026-11-30 [`J30` / `P06-SUPPORT`]: refusal 18 -> 19, and it is again a bucket that
+           CANNOT widen a row set -- `SupportAccessConsent`'s `whereRaw('1 = 0')` for a principal
+           that resolves no store. `projection`, `conjunctive filter` and `can widen` are UNCHANGED
+           at 112, 84 and 2. Had `can widen` moved,
+           `test_no_undeclared_raw_fragment_can_widen_a_row_set` would have failed by name first,
+           which is the control that makes this figure safe to move. */
         $this->assertSame(
             [
                 'projection' => 112,
-                'refusal' => 18,
+                'refusal' => 19,
                 'conjunctive filter' => 84,
                 'can widen' => 2,
             ],

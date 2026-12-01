@@ -119,26 +119,26 @@ class PaymentVerificationService
         'bank_transfer',
         'whatsapp',
         /*
-         * 'pos' AND 'lottery product' ARE NEW HERE, and they are a correction forced by the owner's
-         * no-unverified-Paid decision rather than a widening of it.
+         * 'pos', 'lottery product' AND 'telegram' ARE CORRECTIONS forced by the owner's no-unverified-Paid decision
+         * rather than widenings of it: each settles OFF-GATEWAY, so "not verified by a gateway" is its normal state
+         * rather than a failure, which is this list's whole meaning. Nor is any of them a hole in that decision, which
+         * governs GATEWAY payments: a counter sale, a lottery settlement and a relay message are not gateway payments,
+         * because no gateway ever confirms one. All lowercase, because the comparison in resolveOrderPaymentStatus() is
+         * `strtolower(trim($paymentType))` with a STRICT in_array -- an entry spelled 'Telegram' would be inert.
          *
-         * Both settle OFF-GATEWAY and both write a literal 'Paid' at their own unwired sites --
-         * PosController for money taken at the counter, and the vendored LotteryResultController
-         * for a lottery settlement. While every unenforced type resolved to Paid the derivation
-         * happened to agree with those literals, and PaymentStatusDerivationTest
-         * ::test_the_pos_and_lottery_literals_are_equivalent_to_the_derivation_today existed
-         * precisely to keep that equivalence falsifiable.
+         * 'pos' and 'lottery product' each write a literal 'Paid' at their own unwired site -- PosController for cash
+         * taken at the counter, the vendored LotteryResultController for a lottery settlement. While every unenforced
+         * type resolved to Paid the derivation agreed with those literals by accident, and PaymentStatusDerivationTest
+         * ::test_the_pos_and_lottery_literals_are_equivalent_to_the_derivation_today existed to keep that falsifiable.
+         * Flipping the default to Pending broke it and the test caught it: POS orders would have been recorded Pending
+         * while the cash was in the drawer. Neither site can be edited from here (one is vendored), so the constant is
+         * where the two are reconciled.
          *
-         * Flipping the default to Pending broke it, and the test caught it: POS orders would have
-         * been recorded Pending while the cash was already in the drawer, and the derivation would
-         * have disagreed with the literal the write site uses. Neither site can be edited from here
-         * (one is vendored), so the constant is where the two are reconciled.
-         *
-         * This is not a hole in the decision. The decision governs GATEWAY payments -- "any
-         * unverified GATEWAY payment must remain Pending" -- and a counter sale is not one: no
-         * gateway ever confirms it, which is exactly what this list means. Lowercase, because the
-         * comparison is against `strtolower(trim($paymentType))`.
+         * 'telegram' JOINS 2026-11-30 -- owner decision I15 / GAP-263, verbatim: "Add telegram to the carve-out." SAME
+         * WRITER as 'whatsapp' (both uris reach PaymentController::whatsapp()) and no Telegram payment API exists here,
+         * so it credits wallets for orders that were Pending before; the pair is pinned by TelegramOrderPaymentStatusTest.
          */
+        'telegram',
         'pos',
         'lottery product',
     ];

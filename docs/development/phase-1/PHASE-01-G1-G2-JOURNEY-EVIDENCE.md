@@ -114,8 +114,9 @@ the other way, so the green journey is discriminating rather than merely green:
   merchant wallet"*);
 * a merchant of another store cannot accept this store's refund.
 
-The ninth, `test_control_the_plan_seat_cascade_can_deactivate_the_subject_itself`, is not a control
-on a leg — it pins finding **J-2** in §7.
+The ninth, `test_control_the_plan_seat_cascade_does_not_deactivate_the_subject_itself`, is not a
+control on a leg — it pins finding **J-2** in §7, and was inverted (and renamed) when I17 closed it
+on 2026-11-30.
 
 ---
 
@@ -325,13 +326,22 @@ no view under any `themes/<t>/views` may shadow a `resources/views` file outside
 different name. There is deliberately **no allowlist entry for a single path** — an exception for
 one file is how the next one gets added.
 
-### J-2 · `User::assignPlan()`'s seat cascade can deactivate the subject itself
+### J-2 · `User::assignPlan()`'s seat cascade could deactivate the subject itself — **CLOSED 2026-11-30, owner decision I17**
 
-`app/Models/User.php:487-519`:
+`User::assignPlan()`, as found (cited by method: this range moved when it was fixed):
 
 ```php
 $users = User::where('created_by', '=', $this->id)->where('type', '!=', 'super admin')->get();
 // ... foreach: $userCount <= $plan->max_users ? is_active = 1 : is_active = 0
+```
+
+and as it reads now — *"Never select the subject; floor at 1 seat."*:
+
+```php
+$users = User::where('created_by', '=', $this->id)
+    ->whereKeyNot($this->id)->where('type', '!=', 'super admin')->get();
+// ... a plan offering fewer than one seat writes nothing at all
+// ... otherwise foreach: $userCount <= $seatsOffered ? is_active = 1 : is_active = 0
 ```
 
 The predicate selects rows whose `created_by` equals **the subject's own id**, so a user for whom
@@ -357,12 +367,18 @@ operator row was recreated, a tenant-only import — and the `max_users` half is
 whose `max_users` is `0`, which is the column default, so any plan inserted or imported without that
 field.
 
-**Not fixed here**, because `app/Models/User.php` is outside the files this task owns and the fix is
-a product decision as well as a code change: the right predicate is "rows this user created *other
-than itself*", and whether a 0-seat plan should deactivate existing staff at all is the owner's call.
-**Pinned** by `MerchantJourneyTest::test_control_the_plan_seat_cascade_can_deactivate_the_subject_itself`,
-which fails in either direction — if the cascade is corrected it says so and tells the reader to
-delete it.
+**Not fixed when this was written**, because `app/Models/User.php` was outside the files that task
+owned and the fix was a product decision as well as a code change: the right predicate is "rows this
+user created *other than itself*", and whether a 0-seat plan should deactivate existing staff at all
+was the owner's call. **Both were decided on 2026-11-30 (I17) and are implemented** — the subject is
+excluded for every principal (`whereKeyNot`, not a wider exemption) and a plan offering fewer than
+one seat writes nothing. **Pinned** by
+`PlanSeatCascadeSelfLockoutTest`, which drives this exact `/register` path and asserts
+`users.is_active = '1'` and `GET /dashboard` = 200, and by the inverted
+`MerchantJourneyTest::test_control_the_plan_seat_cascade_does_not_deactivate_the_subject_itself`.
+Both fail in either direction. **The store half is NOT floored**: a plan offering fewer than one
+STORE still deactivates the subject's stores, which is carried to the owner as a lead rather than
+decided here.
 
 ### J-3 · Observations, not defects
 
@@ -428,15 +444,20 @@ Offered for whoever owns `docs/development/MASTER-PLAN-GAP-REGISTER.md` and
 > `GAP-265`, whose register row still describes the OPEN state and needs updating by whoever owns
 > `docs/development/MASTER-PLAN-GAP-REGISTER.md`.
 >
-> **`GAP-J2`** — `User::assignPlan()`'s seat cascade (`app/Models/User.php:487-519`) selects rows
-> whose `created_by` equals the subject's own id, so a user who is their own `created_by` is their
-> own staff and a plan with `max_users` below 1 deactivates them. Registration hard-codes
-> `created_by => 1`; the existing guard exempts only `type = 'super admin'`. Measured: a registered
-> merchant who is id 1 came out of `/register` with `is_active = '0'` and was signed out of
-> `/dashboard`. Latent on a seeded install, live wherever the first `users` row is a merchant or a
-> plan carries the column-default `max_users`. Pinned by
-> `MerchantJourneyTest::test_control_the_plan_seat_cascade_can_deactivate_the_subject_itself`.
-> Needs an owner decision on the 0-seat rule plus a one-predicate fix.
+> **`GAP-J2`** — **CLOSED 2026-11-30 by owner decision I17 (`GAP-266`).** As found:
+> `User::assignPlan()`'s seat cascade selected rows whose `created_by` equals the subject's own id,
+> so a user who is their own `created_by` was their own staff and a plan with `max_users` below 1
+> deactivated them. Registration hard-codes `created_by => 1`; the existing guard exempts only
+> `type = 'super admin'`. Measured: a registered merchant who is id 1 came out of `/register` with
+> `is_active = '0'` and was signed out of `/dashboard`. Latent on a seeded install, live wherever
+> the first `users` row is a merchant or a plan carries the column-default `max_users`. The owner's
+> words, verbatim: *"Never select the subject; floor at 1 seat."* Both halves are implemented in
+> `User::assignPlan()` — `whereKeyNot($this->id)` for every principal rather than a wider
+> exemption, and a sub-one allowance that writes nothing — and both are isolated from each other
+> and from the cascade that must keep working by
+> `PlanSeatCascadeSelfLockoutTest` (9 cases, which also drives this same `/register` path end to
+> end) plus the inverted
+> `MerchantJourneyTest::test_control_the_plan_seat_cascade_does_not_deactivate_the_subject_itself`.
 
 ---
 

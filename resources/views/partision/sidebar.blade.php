@@ -96,7 +96,19 @@ if (! empty($company_logo)) {
                      that IS one would be treated as a navigation entry. --}}
                 @include('partision.workspace-chip')
 
-                <div class="d-flex align-items-center sidebar-input position-relative">
+                {{-- P05-16. `ss-chrome-search-row` is a DESIGN-SYSTEM HOOK, not a style.
+                     The owner's batch-six decision raises this row's two controls to a 44px
+                     floor, and the sizing has to live in `store-syria-ds.css` -- but that sheet
+                     may not name a host class (`DesignSystemStylesheetScopeTest` requires every
+                     selector in it to be confined by an `.ss-` class or a `data-ss-` attribute),
+                     and the host's own rules for `.sidebar-input` are in `public/css/custom.css`,
+                     which this slice does not own. So the hook goes on the element.
+
+                     THE ROW'S hook is separate from the FIELD's because the magnifier is
+                     positioned absolutely against the ROW: `custom.css` pins it at a literal
+                     `top: 20px`, the centre line of the old 39px field, so a taller field leaves
+                     the icon above the text it labels unless the row can be addressed too. --}}
+                <div class="d-flex align-items-center sidebar-input ss-chrome-search-row position-relative">
                     <i class="ti ti-search"></i>
                     {{-- AN EXPLICIT `aria-label` ALONGSIDE THE PLACEHOLDER, and the reason is narrower than
                          it first looked -- MEASURED IN A BROWSER, which refuted my first justification.
@@ -120,7 +132,10 @@ if (! empty($company_logo)) {
                                what they are typing into.
 
                          The visible placeholder stays, because it still helps sighted users. --}}
-                    <input type="text" class="form-control" id="sideBarsearch"
+                    {{-- `ss-chrome-search` is the second half of the hook above: it is what
+                         `store-syria-ds.css` raises to the 44px floor. Measured at 188x39 in
+                         English and 189x39 in Arabic before this slice. --}}
+                    <input type="text" class="form-control ss-chrome-search" id="sideBarsearch"
                         aria-label="{{ __('Search here...') }}" placeholder="{{ __('Search here...') }}">
                     {{-- The collapsed rail is NOT new code. public/assets/js/dash.js:71
                          has listened for #vertical-nav-toggle since before this

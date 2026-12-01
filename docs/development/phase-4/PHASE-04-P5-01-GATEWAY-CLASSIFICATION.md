@@ -166,63 +166,63 @@ Column notes, so nothing here is read as more than it is:
 
 | # | payment type | kind | class | classification | what decides it (`file:line`) | amount reconciled | replay claim (`file:line`) | own check on the order return | test | verification blocker |
 |---|---|---|---|---|---|---|---|---|---|---|
-| 1 | `aamarpay` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `aamarpay` keys |
+| 1 | `aamarpay` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `aamarpay` keys |
 | 2 | `authorizenet` | gateway | C | EXTERNALLY BLOCKED | `AuthorizeNetPaymnetController.php:1206` | no | `AuthorizeNetPaymnetController.php:280` | — | AuthorizeNetCredentialFailureTest (refusal only) | sandbox authorizenet_login_id + authorizenet_transaction_key (E2) |
 | 3 | `bank_transfer` | offline | D | NO GATEWAY | `PaymentVerificationService.php:303` | no | `PaymentController.php:2169` | — | PaymentStatusDerivationTest:165 | — |
-| 4 | `benefit` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `benefit` keys |
-| 5 | `braintree` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | BraintreeController.php:197 provider call, answer discarded | UnverifiedGatewayStaysPendingTest | first-party: provider answer discarded |
-| 6 | `cashfree` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `cashfree` keys |
+| 4 | `benefit` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `benefit` keys |
+| 5 | `braintree` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | BraintreeController.php:197 provider call, answer discarded | UnverifiedGatewayStaysPendingTest | first-party: provider answer discarded |
+| 6 | `cashfree` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `cashfree` keys |
 | 7 | `cinetpay` | gateway | C | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `CinetPayController.php:455` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `cinetpay` keys |
 | 8 | `cod` | cash on delivery | D | NO GATEWAY | `PaymentVerificationService.php:265` | no | `PaymentController.php:2169` | — | CodStateMachineTest | — |
-| 9 | `coingate` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `coingate` keys |
-| 10 | `cybersource` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | CyberSourceController.php:296 provider call, answer discarded | UnverifiedGatewayStaysPendingTest | first-party: provider answer discarded |
-| 11 | `dpo` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | DPOPayController.php:521 request field only | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `dpopay` keys |
-| 12 | `dpopay` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | DPOPayController.php:521 request field only | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `dpopay` keys |
+| 9 | `coingate` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `coingate` keys |
+| 10 | `cybersource` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | CyberSourceController.php:296 provider call, answer discarded | UnverifiedGatewayStaysPendingTest | first-party: provider answer discarded |
+| 11 | `dpo` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | DPOPayController.php:521 request field only | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `dpopay` keys |
+| 12 | `dpopay` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | DPOPayController.php:521 request field only | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `dpopay` keys |
 | 13 | `easebuzz` | gateway | C | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `EasebuzzController.php:316` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `easebuzz` keys |
-| 14 | `esewa` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `esewa` keys |
-| 15 | `fedpay` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `fedpay` keys |
-| 16 | `flutterwave` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `flutterwave` keys |
-| 17 | `iyzipay` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `iyzipay` keys |
+| 14 | `esewa` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `esewa` keys |
+| 15 | `fedpay` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `fedpay` keys |
+| 16 | `flutterwave` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `flutterwave` keys |
+| 17 | `iyzipay` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `iyzipay` keys |
 | 18 | `khalti` | gateway | C | VERIFIED | `KhaltiPaymnetController.php:1055` | yes | `KhaltiPaymnetController.php:332` | — | KhaltiAmountBindingTest:207 + GatewayStockBeforeVerificationTest:371 | test khalti_public_key/khalti_secret_key (E3; provider half only) |
 | 19 | `lottery product` | off-gateway literal | — | NO GATEWAY | `PaymentVerificationService.php:303` | no | `—` | — | PaymentStatusDerivationTest:260 | — |
-| 20 | `mercado` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `mercado` keys |
-| 21 | `midtrans` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `midtrans` keys |
-| 22 | `mollie` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `mollie` keys |
-| 23 | `myfatoorah` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | MyFatoorahController.php:115 provider call, answer discarded | UnverifiedGatewayStaysPendingTest | first-party: provider answer discarded |
-| 24 | `nepalste` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `nepalste` keys |
+| 20 | `mercado` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `mercado` keys |
+| 21 | `midtrans` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `midtrans` keys |
+| 22 | `mollie` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `mollie` keys |
+| 23 | `myfatoorah` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | MyFatoorahController.php:115 provider call, answer discarded | UnverifiedGatewayStaysPendingTest | first-party: provider answer discarded |
+| 24 | `nepalste` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `nepalste` keys |
 | 25 | `nmi` | gateway | C | VERIFIED | `NMIPayController.php:348` | yes | `NMIPayController.php:322` | — | UnguardedOrderWriterTrustBoundaryTest:404 | live nmi_api_private_key (provider half only) |
 | 26 | `other_payment` | not selectable | — | NO GATEWAY | `Models/Setting.php:124` | no | `—` | — | RetiredProviderSurfaceTest:243 | — |
-| 27 | `ozow` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | OzowController.php:302 request field only | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `ozow` keys |
-| 28 | `paddle` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `paddle` keys |
+| 27 | `ozow` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | OzowController.php:302 request field only | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `ozow` keys |
+| 28 | `paddle` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `paddle` keys |
 | 29 | `paiementpro` | gateway | C | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaiementProPaymentController.php:399` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `paiementpro` keys |
-| 30 | `payfast` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `payfast` keys |
-| 31 | `payhere` | gateway | B | RETIRED | `RetiredGateways.php:63` | no | `PaymentController.php:3701` | — | RetiredProviderSurfaceTest | — |
-| 32 | `paymentwall` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `paymentwall` keys |
+| 30 | `payfast` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `payfast` keys |
+| 31 | `payhere` | gateway | B | RETIRED | `RetiredGateways.php:63` | no | `PaymentController.php:3757` | — | RetiredProviderSurfaceTest | — |
+| 32 | `paymentwall` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `paymentwall` keys |
 | 33 | `paymera` | gateway | C | VERIFIED | `PaymentController.php:733, :1689` | yes | `PaymentController.php:696` | — | PaymentStatusDerivationTest + PaymeraCallbackVerificationTest + PaymeraStatusPollTest | GATE G(4): live signature field, algorithm, secret, captured-amount field |
-| 34 | `paynow` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | PaynowController.php:228 provider call, answer discarded | UnverifiedGatewayStaysPendingTest | first-party: provider answer discarded |
-| 35 | `paypal` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `paypal` keys |
-| 36 | `paystack` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `paystack` keys |
-| 37 | `paytabs` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `paytabs` keys |
-| 38 | `paytm` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `paytm` keys |
-| 39 | `paytr` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `paytr` keys |
-| 40 | `payu` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | PayUPaymentController.php:204 request field only | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `payu` keys |
-| 41 | `phonepe` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | PaymentController.php:3469 provider call, answer discarded | UnverifiedGatewayStaysPendingTest | first-party: provider answer discarded |
+| 34 | `paynow` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | PaynowController.php:228 provider call, answer discarded | UnverifiedGatewayStaysPendingTest | first-party: provider answer discarded |
+| 35 | `paypal` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `paypal` keys |
+| 36 | `paystack` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `paystack` keys |
+| 37 | `paytabs` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `paytabs` keys |
+| 38 | `paytm` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `paytm` keys |
+| 39 | `paytr` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `paytr` keys |
+| 40 | `payu` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | PayUPaymentController.php:204 request field only | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `payu` keys |
+| 41 | `phonepe` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | PaymentController.php:3469 provider call, answer discarded | UnverifiedGatewayStaysPendingTest | first-party: provider answer discarded |
 | 42 | `pos` | off-gateway literal | — | NO GATEWAY | `PaymentVerificationService.php:303` | no | `—` | — | PaymentStatusDerivationTest:260 | — |
-| 43 | `powertranz` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | PowertranzPaymentController.php:413 provider call, answer discarded | UnverifiedGatewayStaysPendingTest | first-party: provider answer discarded |
-| 44 | `razorpay` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `razorpay` keys |
-| 45 | `senagepay` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | SenangPayController.php:122 request field only | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `Senangpay` keys |
-| 46 | `senangpay` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | SenangPayController.php:122 request field only | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `Senangpay` keys |
-| 47 | `skrill` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `skrill` keys |
-| 48 | `sofort` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `sofort` keys |
-| 49 | `sslcommerz` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `sslcommerz` keys |
-| 50 | `sspay` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `sspay` keys |
-| 51 | `stripe` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `stripe` keys |
-| 52 | `tap` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | PaymentController.php:3501 provider call, answer discarded | UnverifiedGatewayStaysPendingTest | first-party: provider answer discarded |
-| 53 | `telegram` | relay | D | NO GATEWAY | `PaymentVerificationService.php:339` | no | `PaymentController.php:5268` | — | GatewayClassificationInventoryTest | — |
-| 54 | `toyyibpay` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | PaymentController.php:3487 request field only | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `toyyibpay` keys |
-| 55 | `whatsapp` | relay | D | NO GATEWAY | `PaymentVerificationService.php:303` | no | `PaymentController.php:5268` | — | PaymentStatusDerivationTest:165 | — |
-| 56 | `xendit` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3701` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `Xendit` keys |
-| 57 | `yookassa` | gateway | B | RETIRED | `RetiredGateways.php:63` | no | `PaymentController.php:3701` | — | RetiredProviderSurfaceTest | — |
+| 43 | `powertranz` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | PowertranzPaymentController.php:413 provider call, answer discarded | UnverifiedGatewayStaysPendingTest | first-party: provider answer discarded |
+| 44 | `razorpay` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `razorpay` keys |
+| 45 | `senagepay` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | SenangPayController.php:122 request field only | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `Senangpay` keys |
+| 46 | `senangpay` | gateway | A | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | SenangPayController.php:122 request field only | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `Senangpay` keys |
+| 47 | `skrill` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `skrill` keys |
+| 48 | `sofort` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `sofort` keys |
+| 49 | `sslcommerz` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `sslcommerz` keys |
+| 50 | `sspay` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `sspay` keys |
+| 51 | `stripe` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `stripe` keys |
+| 52 | `tap` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | PaymentController.php:3501 provider call, answer discarded | UnverifiedGatewayStaysPendingTest | first-party: provider answer discarded |
+| 53 | `telegram` | relay | D | NO GATEWAY | `PaymentVerificationService.php:303` | no | `PaymentController.php:5340` | — | GatewayClassificationInventoryTest + TelegramOrderPaymentStatusTest | — |
+| 54 | `toyyibpay` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | PaymentController.php:3487 request field only | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `toyyibpay` keys |
+| 55 | `whatsapp` | relay | D | NO GATEWAY | `PaymentVerificationService.php:303` | no | `PaymentController.php:5340` | — | PaymentStatusDerivationTest:165 | — |
+| 56 | `xendit` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService.php:339` | no | `PaymentController.php:3757` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `Xendit` keys |
+| 57 | `yookassa` | gateway | B | RETIRED | `RetiredGateways.php:63` | no | `PaymentController.php:3757` | — | RetiredProviderSurfaceTest | — |
 
 ---
 
@@ -436,14 +436,26 @@ Each belongs on its own row; none is fixed here, because `GAP-136` is an artefac
 and `app/` was not touched.
 
 1. **`telegram` orders silently became `Pending` when the default inverted, and nothing records it.**
-   Measured by executing the derivation: `whatsapp` → `Paid`, `telegram` → **`Pending`**. Both are
-   relays with no payment API, both are written by the *same* writer
+   **DECIDED AND CLOSED 2026-11-30 — owner decision `I15`, verbatim: *"Add telegram to the
+   carve-out."*** As found: measured by executing the derivation, `whatsapp` → `Paid`, `telegram` →
+   **`Pending`**. Both are relays with no payment API, both are written by the *same* writer
    (`PaymentController::whatsapp`, route `POST {slug}/telegram`), and
-   `OFFLINE_PAYMENT_TYPES` lists `whatsapp` but not `telegram`. Before the no-unverified-`Paid`
+   `OFFLINE_PAYMENT_TYPES` listed `whatsapp` but not `telegram`. Before the no-unverified-`Paid`
    inversion every unenforced type resolved `Paid`, so the asymmetry was invisible; the constant's
    own docblock records that `pos` and `lottery product` were added *for exactly this reason* and
-   `telegram` was missed. A merchant taking orders over Telegram now has every order sit unpaid. It
-   is a business decision (it governs when a wallet is credited), so it is reported, not changed.
+   `telegram` was missed. A merchant taking orders over Telegram had every order sit unpaid. It was
+   a business decision (it governs when a wallet is credited), so it was reported and not changed.
+   **As decided:** `telegram` is now in the constant, row 53 above cites the offline branch, and the
+   two relays are pinned to ONE outcome as a pair — on the order row, on
+   `store_order_financials` and on the merchant's wallet to the cent — by
+   `TelegramOrderPaymentStatusTest`. The entry was added **without changing
+   `PaymentVerificationService.php`'s line count** (920 lines before and after; the offline branch
+   is still `:303`), because **85** `file:line` citations across this repository point into that
+   file below the constant — **51 of this document's own 55**, plus the two findings documents, the
+   observability inventory, the inventory test's own match arms and five more. Counted, after the
+   first version of this note said 57, which was this document's **payment-type identifier** count
+   from §1 reused from memory for a different question: a figure is only safe if somebody measures
+   it, which is the rule §8's item 3 is about.
 2. **`findings/payments-gateways.md` mis-attributes the fifth verification path to PaiementPro.** It
    says "only five code paths produce such a record (Paymera, AuthorizeNet, Khalti, NMI,
    PaiementPro)". There are five paths, but they name **four** types: Paymera has two
@@ -453,8 +465,13 @@ and `app/` was not touched.
    derived claim "43 of 48 providers write Pending orders" is therefore one short: it is **44 of
    50 rows / 44 of 48 providers**.
 3. **The same document says "only `bank_transfer`/`whatsapp`/`telegram` are Paid on arrangement".**
-   `telegram` is not; `pos` and `lottery product` are. The constant has four members and the
-   sentence names three, one of them wrong.
+   When this was written `telegram` was not, while `pos` and `lottery product` were: the constant had
+   four members and the sentence named three, one of them wrong. **Half of it came true on
+   2026-11-30** — `telegram` joined under `I15`, so the constant now has **five** members
+   (`bank_transfer`, `whatsapp`, `telegram`, `pos`, `lottery product`) and the sentence is still
+   wrong, now by omitting two rather than by naming one that was absent. The constant itself is the
+   authority; `GatewayClassificationInventoryTest::test_the_offline_and_cod_rows_are_exactly_the_constants`
+   is what keeps this table equal to it.
 4. **`P01-ORD-13-GATEWAY-TEST-REQUIREMENTS.md` has drifted and now mis-points a reader.** Its §1
    cites `getValidPaymentTypes` at `PaymentController.php:1563-1574` (now `:2584`),
    `getPaymentGateways` at `:183-447` (now `:630`), the generic writer at `:2138` (now `:3274`), and
