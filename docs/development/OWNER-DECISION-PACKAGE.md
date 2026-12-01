@@ -1827,3 +1827,80 @@ larger exclusion than "unpaid", and nothing on the screen tells the two exclusio
 **One ruling should cover `Popular Plan` too.** The same commit applied the same predicate to
 `Plan::most_purchese_plan()` on the same argument. Splitting the ruling would leave two cards
 side by side counting differently.
+
+### J49 — `RET-005` / `GAP-398`: must the tax completion require the payout to be a FULL refund, and does a storefront-path return count as a whole-order return?
+
+**TWO QUESTIONS, ONE RULING ASKED FOR, BOTH MEASURED AND NEITHER DECIDED BY ENGINEERING.** Raised
+2026-12-01 by the **third** independent financial review of the refund figure, which returned
+*INTEGRATE WITH NAMED CONDITIONS*. Both change a **payout**, which is reserved to you — and both are
+**pinned** in the test suite meanwhile, so neither behaviour can move without this entry being
+answered.
+
+Your ruling of 2026-11-30 was: *"A full refund must include the applicable tax actually paid by the
+customer, in addition to the refundable goods and shipping amounts. … Never refund more than the
+eligible amount actually paid."* The two questions below are the two places that sentence turns out
+not to settle.
+
+---
+
+**(A) A PARTIAL PAYOUT ON A WHOLE-ORDER RETURN RECEIVES THE ORDER'S WHOLE RECORDED TAX.**
+
+The completion fires when the GOODS all came back. Nothing in it requires the amount being paid out
+to be a full refund. Measured through the real service on goods 500 / shipping 20 / tax 20, order
+total 540, recorded `Paid`:
+
+| posted | settled | tax added | over the ceiling? | merchant told "tax added" |
+|---|---|---|---|---|
+| 0.01 | **20.01** | 20.00 | no (ceiling 540.00) | yes |
+| 1.00 | **21.00** | 20.00 | no | yes |
+| 100.00 | 120.00 | 20.00 | no | yes |
+| 500.00 | 520.00 | 20.00 | no | yes — *this is what the screen posts* |
+| 520.00 | 540.00 | 20.00 | no | yes — *the screen, shipping ticked* |
+
+A merchant paying back 1.00 pays back 21.00. **Nothing is ever paid above the ceiling or above what
+the customer paid**, and **the shipped screen cannot produce these rows** — it has no editable
+amount box, so only 500.00 and 520.00 are reachable and both are correct. The shape needs a
+hand-crafted request.
+
+*The reviewer proposed requiring the posted amount to be at least the goods plus the shipping.* That
+is a **tightening** — it would pay out **less** in those rows — and it is not applied, because it
+changes a payout.
+
+**What is being asked:** should the tax completion require a full-refund payout, or is "the goods all
+came back" enough?
+
+---
+
+**(B) A WHOLE RETURN MADE PARTLY THROUGH THE STOREFRONT'S OWN RETURN PATH IS NOT TREATED AS A WHOLE
+RETURN AT ALL, SO IT GETS NEITHER THE SHIPPING NOR THE TAX.**
+
+The whole-order test asks whether every line has **zero quantity left**. The storefront's return
+path records the return and reduces the order total, but never sets a line's quantity to zero. So
+however much comes back through that door, the order never qualifies. Measured on the same
+500 / 20 / 20 order with every unit returned that way and the total reduced to 340:
+
+| the order's record | treated as whole? | ceiling | owed goods+shipping+tax | **short by** |
+|---|---|---|---|---|
+| a payment of 540 recorded | no | 500.00 | 540.00 | **40.00** |
+| no payment record (older orders) | no | 340.00 | 540.00 | **200.00** |
+
+**This is a shortfall to the customer, never an over-refund**, and it is consistent with the cautious
+reading taken everywhere else. But your sentence *"a full refund must include the applicable tax
+actually paid"* **is not being honoured for these orders**, which is why it is in front of you rather
+than argued away.
+
+Both remedies — zeroing a fully returned line's quantity, or asking "has as much come back as was
+ordered" instead of "is the line empty" — would pay out **more** on live orders.
+
+**What is being asked:** should a return made through the storefront path count as a whole-order
+return, and the shipping and tax be paid on it?
+
+---
+
+**Full evidence, with the measurements and why neither was decided here:** `GAP-398` in
+`MASTER-PLAN-GAP-REGISTER.md`, and §9 of
+`docs/development/phase-4/PHASE-04-J39-REFUND-FIGURE-COMPLETION.md`. The present behaviour of both
+is pinned by `RefundSettlementCarriesTheTaxTest::test_pin_a_partial_payout_on_a_whole_order_return_still_receives_the_whole_tax`
+and `::test_pin_a_storefront_path_whole_return_is_not_a_whole_order_return`, and the reviewer's own
+suggested change for (A) was driven against that pin to confirm it reddens — so answering this
+entry either way is a visible, tested change rather than a quiet one.
