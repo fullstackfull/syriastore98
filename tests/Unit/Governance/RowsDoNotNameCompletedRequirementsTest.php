@@ -189,6 +189,19 @@ class RowsDoNotNameCompletedRequirementsTest extends TestCase
         'P04-P5-02' => ['P04-P5-01' => 'cites the classification table that row\'s own Gap still records'],
 
         /*
+         * ARRIVED ON A MERGE, 2026-12-01, WHICH IS THIS CENSUS WORKING RATHER THAN A COST. The COD
+         * work merged while this file was being written and direction 2 fired at once. Read before
+         * declaring, and the citation is mutual and accurate: `P04-COD-02`'s own `Gap` says
+         * *"Guards the CREATION door only; a merchant can still move a COD order to Paid later
+         * with no collection event, because no collection event can exist (P04-COD-01)"*, and
+         * `P04-COD-01` cites precisely that residual. Declaring it is the intended workflow --
+         * a pair appears, a human reads the sentence AND the named row's Gap, and records why.
+         * The two undeclared pairs above were read the same way and are NOT accurate, which is
+         * why they are still red.
+         */
+        'P04-COD-01' => ['P04-COD-02' => 'cites the creation-door-only residual that row\'s own Gap states in words'],
+
+        /*
          * PHASES 01 AND 02 USE A DIFFERENT ID SHAPE (`P01-F4`, `P02-D12` -- no second hyphen), and
          * a first probe of this census used a hand-written `P0\d-[A-Z]+-\d+` pattern that matched
          * NEITHER of those families. It reported 38 cross-references where there are 58, and found
