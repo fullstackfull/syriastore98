@@ -427,6 +427,45 @@ public function city_list(Request $request, $slug)
             $data['store_id'] = $store->id;
             $data['default_address'] = $request->has('default_address') ? 1 : 0;
 
+            /*
+             * P4-F097 / P4-F098 -- THE TWO FIELDS THE FORM ASKS FOR AND THIS HANDLER THREW AWAY.
+             * =====================================================================================
+             *
+             * `resources/views/front_end/pages/address-form.blade.php` posts `address_type` (the
+             * label, and `'required'` in the validator above) and `instructions` (the shopper's
+             * delivery guidance). The columns are `type` and `delivery_instructions`, and
+             * `DeliveryAddress::$fillable` lists the COLUMNS -- so mass-assigning `$request->all()`
+             * dropped both in silence, on every create and every update. The label was required and
+             * discarded; the instructions were shipping guidance that never reached the merchant.
+             *
+             * AN EXPLICIT MAP, NOT A WIDER `$fillable`. Adding the posted spellings to `$fillable`
+             * would make the request key authoritative over the column name, and a second spelling
+             * of a column is how this bug exists at all. The merchant API already does it this way
+             * (`Api\DashboardController::addCustomer()` writes
+             * `'type' => $validated['address_type']`), so this is the established direction.
+             *
+             * GUARDED ON `has()` so a caller that sends neither key -- the branch above skips
+             * validation for one -- does not have a stored label or stored instructions wiped by an
+             * update that was never about them.
+             *
+             * THE FORM'S NAME WINS over a request that also carries the column spelling. Whichever
+             * way round it resolved it had to be ONE way: the form's name is the input the product
+             * actually has, and leaving both live would make the authoritative name depend on the
+             * caller. Nothing posted can still name the owner or the store -- those two are
+             * assigned above, after the post is read (P1-SEC-12).
+             *
+             * Pinned in both directions by `tests/Feature/Commerce/StorefrontAddressLabelTest`,
+             * which also asserts the two VIEW reads, because a write-only fix leaves the card
+             * heading blank and every address re-opening as "Home".
+             */
+            if ($request->has('address_type')) {
+                $data['type'] = (int) $request->input('address_type');
+            }
+
+            if ($request->has('instructions')) {
+                $data['delivery_instructions'] = $request->input('instructions');
+            }
+
             // If setting as default, update all other addresses to not default
             if ($data['default_address'] == 1) {
                 DeliveryAddress::where('customer_id', $data['customer_id'])

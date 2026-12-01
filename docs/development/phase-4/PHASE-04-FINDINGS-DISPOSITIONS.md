@@ -24,15 +24,15 @@ Measured 2026-12-01 against the register's own confirmed sections.
 
 | disposition | count | what it means |
 |---|---|---|
-| **undisposed** | **33** | named nowhere but the findings register — no test, no matrix row, no gap row |
-| driven by a test | 24 | at least one file under `tests/` names the id |
+| **undisposed** | **29** | named nowhere but the findings register — no test, no matrix row, no gap row |
+| driven by a test | 28 | at least one file under `tests/` names the id |
 | written disposition | 34 | named in the traceability matrix |
 | registered | 3 | named in the gap register |
 | **total confirmed** | **94** | the register's confirmed sections |
 
 ## 1. Undisposed — named nowhere but the register
 
-**33 of 94.** Each needs a disposition: a test that drives it, a matrix row that states what was
+**29 of 94.** Each needs a disposition: a test that drives it, a matrix row that states what was
 decided, or a gap row that registers it as open. Until then the phase has confirmed defects that
 no document accounts for, which is the condition `P04-GOV-01` exists to make visible.
 
@@ -49,7 +49,6 @@ no document accounts for, which is the condition `P04-GOV-01` exists to make vis
 | `P4-F064` | pricing-discounts | Guest coupon re-check in PaymentService::getProductStatus crashes the cod/bank_transfer web checkout |
 | `P4-F069` | pricing-discounts | ProductPricing and WholesaleProduct rewrite the cart line price in both readers with zero test coverage — CONFIRMED, with two evidence corrections |
 | `P4-F094` | customer-identity | Storefront checkout's "Create an account?" checkbox submits an empty value, so the registration branch at PaymentController:2026 is unreachable from the shippe… |
-| `P4-F098` | customer-identity | saveAddress silently discards the storefront address form's delivery-instructions field (and address_type with it) |
 | `P4-F101` | customer-identity | Unscoped `social_id` customer lookup in the social sign-in modules — CONFIRMED, and it is three of eight, not two of seven |
 | `P4-F115` | flutter-contract | API cancellation leaves a prepaid order's wallet credit in place; the web cancel reverses it |
 | `P4-F116` | flutter-contract | Manual-order product picker reads the stale stock_status column (client-side only; the searchProductsByName half of the claim is wrong) |
@@ -59,8 +58,6 @@ no document accounts for, which is the condition `P04-GOV-01` exists to make vis
 | `P4-F013` | cart | get_tax_data really does resolve a caller-supplied product id with no store predicate — but the claimed sale_price disclosure is structurally blocked, and the … |
 | `P4-F020` | checkout | processBillingInfo dereferences eight unguarded billing keys before any validator runs — CONFIRMED, with corrections |
 | `P4-F028` | order-write | ordersave discards the per-customer order reference it computes, but the blast radius and the is_guest half of the claim are overstated |
-| `P4-F038` | order-lifecycle | `api/admin/status-change` reports a refused status change as a success envelope |
-| `P4-F039` | order-lifecycle | `api/admin/status-change` labels the status it wrote one rung too far up the ladder (4→'pickedup', 5→'shipped', 6→'delivered') — real, uncovered, but no client… |
 | `P4-F047` | payments-core | PhonePe's capture check on the generic storefront return sources its gateway credentials from the route slug's store, while the order is written to the checkou… |
 | `P4-F052` | payments-gateways | PhonePe's and Tap's provider confirmations are never recorded, so the generic storefront writer writes Pending — real, but it is the accepted default for ~45 g… |
 | `P4-F053` | payments-gateways | CinetPay notify_url is unrouted-in-practice vendor sample that cannot record a capture — CONFIRMED on substance, but severity is low: the plan arm is currency-… |
@@ -68,7 +65,6 @@ no document accounts for, which is the condition `P04-GOV-01` exists to make vis
 | `P4-F079` | tax-shipping | CONFIRMED: Api\ApiController::tax_guest() never passes a tax group to Tax::TaxCount(), so POST /api/{slug}/tax-guest returns zero tax for every store, product … |
 | `P4-F080` | tax-shipping | taxSettings persists an unvalidated caller-supplied tax_id — real and uncovered, but zero impact; the same five lines hide a worse correctness bug |
 | `P4-F093` | refunds-returns | A shopper-initiated refund request reaches the merchant with no notification — but the claim's cited contrast is wrong and the merchant-side half is overstated |
-| `P4-F097` | customer-identity | The storefront address book validates `address_type` as required and then drops it in mass assignment — plus the same bug on `instructions` |
 | `P4-F102` | customer-identity | CONFIRMED (with corrections): `AccountProfileController::password_change`'s else arm dereferences the `web` guard on a `customers`-gated storefront route |
 | `P4-F117` | flutter-contract | Three api/admin commerce handlers concatenate $e->getMessage() into the JSON response body — confirmed, uncovered, and 20 sites not 3 |
 
@@ -124,7 +120,7 @@ no document accounts for, which is the condition `P04-GOV-01` exists to make vis
 | `P4-F083` | refunds-returns | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F087` | refunds-returns | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F094` | customer-identity | register only | **named nowhere but the register itself** |
-| `P4-F098` | customer-identity | register only | **named nowhere but the register itself** |
+| `P4-F098` | customer-identity | test | 2 files: `tests/Feature/Commerce/StorefrontAddressLabelTest.php`, `tests/Support/bin/mutate-p04-address-label-and-instructions.py` |
 | `P4-F101` | customer-identity | register only | **named nowhere but the register itself** |
 | `P4-F106` | flutter-contract | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F108` | flutter-contract | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
@@ -148,8 +144,8 @@ no document accounts for, which is the condition `P04-GOV-01` exists to make vis
 | `P4-F020` | checkout | register only | **named nowhere but the register itself** |
 | `P4-F021` | checkout | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F028` | order-write | register only | **named nowhere but the register itself** |
-| `P4-F038` | order-lifecycle | register only | **named nowhere but the register itself** |
-| `P4-F039` | order-lifecycle | register only | **named nowhere but the register itself** |
+| `P4-F038` | order-lifecycle | test | 2 files: `tests/Feature/Security/AdminApiStatusChangeAnswersTruthfullyTest.php`, `tests/Support/bin/mutate-p04-status-change-truthfulness.py` |
+| `P4-F039` | order-lifecycle | test | 2 files: `tests/Feature/Security/AdminApiStatusChangeAnswersTruthfullyTest.php`, `tests/Support/bin/mutate-p04-status-change-truthfulness.py` |
 | `P4-F047` | payments-core | register only | **named nowhere but the register itself** |
 | `P4-F052` | payments-gateways | register only | **named nowhere but the register itself** |
 | `P4-F053` | payments-gateways | register only | **named nowhere but the register itself** |
@@ -166,7 +162,7 @@ no document accounts for, which is the condition `P04-GOV-01` exists to make vis
 | `P4-F086` | refunds-returns | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F089` | refunds-returns | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F093` | refunds-returns | register only | **named nowhere but the register itself** |
-| `P4-F097` | customer-identity | register only | **named nowhere but the register itself** |
+| `P4-F097` | customer-identity | test | 2 files: `tests/Feature/Commerce/StorefrontAddressLabelTest.php`, `tests/Support/bin/mutate-p04-address-label-and-instructions.py` |
 | `P4-F099` | customer-identity | gap | named in `MASTER-PLAN-GAP-REGISTER.md` |
 | `P4-F102` | customer-identity | register only | **named nowhere but the register itself** |
 | `P4-F117` | flutter-contract | register only | **named nowhere but the register itself** |
