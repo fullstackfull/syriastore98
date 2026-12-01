@@ -247,11 +247,27 @@ class BuilderRawQueryVisibilityTest extends TestCase
            moved this number and no two of them could see each other -- 278 at the candidate, 281
            after ORD-008, 282 after J48 (that one the integrator's own lockForUpdate), 283 now.
            Measured on the integrated tree every time; never added up from the branches. */
-            ['app' => 285, 'packages' => 45],
+            /* 285 -> 280 on 2026-12-01, AND THIS FIGURE WAS ALREADY WRONG BEFORE THAT, WHICH IS
+               THE MORE USEFUL HALF OF THE FINDING.
+               THE REAL MOVE: six raw entry points removed from `app/Models/Utility.php` by
+               `e0133187d`, which replaced the `SET FOREIGN_KEY_CHECKS` statements of
+               `country_insert()`, `state_insert()` and `city_insert()` with
+               `Schema::disable/enableForeignKeyConstraints()` so that `migrate:fresh --seed`
+               could run on SQLite. Measured: that file read 7 at `e0133187d^` and reads 1 now. The
+               live census's own figure and `ResidualTenancyExposureTest`'s six `path:line` rows are
+               corrected in the same change, which is this premise working as designed -- it is the
+               only thing that compares the two censuses.
+               AND THE DRIFT IT ALSO EXPOSED: this premise declared 285 while the live census
+               declared **286**, so the two disagreed by one even before the removal. `J39`-b's
+               `RefundIntegrityService::amountActuallyPaid()` read moved the live census 285 -> 286
+               and did not move this file, so the premise was red on arrival for a second,
+               independent reason. Both halves are resolved by MEASURING, which is what this
+               assertion's own message demands. */
+            ['app' => 280, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight, '
-            . 'whose assertion is `[app => 285, packages => 45]`. A disagreement means one of the '
+            . 'whose assertion is `[app => 280, packages => 45]`. A disagreement means one of the '
             . 'two moved, and the blind-spot figures below are measured against nothing until it is '
             . 'resolved. Do NOT adjust this to match: find out which census changed.'
         );
@@ -310,7 +326,31 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    The two `audit_logs` reads of the same J30 slice are NOT here: they are `DB::`
                    facade entry points with bound parameters, so the live census sees them and
                    this file does not. */
-                'app builder-raw' => 72,
+                /* 72 -> 73 on 2026-12-01 [`SUPPORT-005` / `SUPPORT-004`]: ONE builder-raw line,
+                   `app/Support/SupportAccess/SupportAccessOperatorDesk.php` --
+
+                       if (! self::permits($user)) {
+                           return SupportAccessGrant::query()->whereRaw('1 = 0')->get();
+                       }
+
+                   THE SAME IDIOM, THE SAME CLASSIFICATION AND THE SAME REASONING AS
+                   `SupportAccessConsent`'s line named just above, on purpose: these are the two
+                   halves of one feature -- the merchant's consent screen and the operator's desk --
+                   and a reviewer comparing them should not have to reconcile two spellings of the
+                   same refusal. A static REFUSAL, so it moves the `refusal` bucket by one too.
+                   THE STAKE HERE IS HIGHER THAN ON THE SIBLING, which is why the idiom was kept
+                   rather than quietly swapped for an empty collection: `grants()` reads EVERY grant
+                   on the platform with no store predicate -- deliberately, because an approver
+                   confined to one store could not answer a request about another -- so `permits()`
+                   is the only thing standing between a caller who forgot the gate and every
+                   tenant's grants at once. `1 = 0` can only narrow; omitting the predicate is the
+                   cross-tenant read. `test_grants_answers_nothing_for_a_principal_who_may_not_use_the_desk`
+                   drives it for a merchant, a staff member, nobody and a `Customer` typed
+                   `super admin`, and a mutation turning the guard off is caught there.
+                   Returning a bare empty collection instead would have made this count not move,
+                   and dodging a census that exists to say which raw sites are there is the evasion
+                   CLAUDE.md names for the model-caching figure. Declared instead. */
+                'app builder-raw' => 73,
                 'app DB::raw' => 23,
                 'packages builder-raw' => 17,
                 'packages DB::raw' => 4,
@@ -337,8 +377,10 @@ class BuilderRawQueryVisibilityTest extends TestCase
         $visible = $census['app']['visible'] + $census['packages']['visible'];
         $blind = array_sum($actual);
 
+        /* 116 -> 117 [2026-12-01, `SUPPORT-005`]: `SupportAccessOperatorDesk`'s `whereRaw('1 = 0')`,
+           the one line named above. */
         $this->assertSame(
-            116,
+            117,
             $blind,
             'the blind spot total. ' . $visible . ' sites are visible, so the inventory reaches '
             . 'about ' . (int) round(100 * $visible / ($visible + $blind)) . '% of the raw SQL in '
@@ -774,7 +816,15 @@ class BuilderRawQueryVisibilityTest extends TestCase
         $this->assertSame(
             [
                 'projection' => 112,
-                'refusal' => 19,
+                /* 19 -> 20 [2026-12-01, `SUPPORT-005`]: `SupportAccessOperatorDesk::grants()`'s
+                   `whereRaw('1 = 0')` for a principal who may not use the operator desk. A static
+                   REFUSAL by the same reasoning as `SupportAccessConsent`'s, and the ONLY bucket it
+                   could belong to: `1 = 0` matches no row, so it can neither project nor widen.
+                   `projection`, `conjunctive filter` and `can widen` are UNCHANGED at 112, 84 and
+                   2 -- and had `can widen` moved,
+                   `test_no_undeclared_raw_fragment_can_widen_a_row_set` would have failed by name
+                   first, which is the control that makes this figure safe to move. */
+                'refusal' => 20,
                 'conjunctive filter' => 84,
                 'can widen' => 2,
             ],
