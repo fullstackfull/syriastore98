@@ -69,8 +69,12 @@ class MerchantGuidanceCoverageTest extends TestCase
      */
     private const FIELD_HELP_FLOOR = 29;
 
-    /** Views using `<x-ss.choice-group>`, measured 2026-12-01. A FLOOR. The row said "the product screens". */
-    private const CHOICE_GROUP_FLOOR = 9;
+    /**
+     * Views using `<x-ss.choice-group>`, re-measured 2026-12-01. A FLOOR. The row said "the product
+     * screens"; it was 9, and it is 10 since `AppSetting/index`'s `enable_domain` group — three
+     * radios with no fieldset, no legend and no instruction — joined the component.
+     */
+    private const CHOICE_GROUP_FLOOR = 10;
 
     /**
      * Merchant form directories the rows name as carrying NO field help.
@@ -329,7 +333,6 @@ class MerchantGuidanceCoverageTest extends TestCase
         sort($residual);
 
         $this->assertSame([
-            'resources/views/AppSetting/index.blade.php',
             'resources/views/order/create.blade.php',
             'resources/views/order/edit.blade.php',
             'resources/views/product/show.blade.php',

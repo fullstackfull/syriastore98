@@ -508,6 +508,35 @@
                             <div class="row mt-2">
                                 @if ($plan && ($plan->enable_domain == 'on' || $plan->enable_subdomain == 'on'))
                                 <div class="form-group col-md-6 py-4">
+                                    {{-- P02-I4 / P02-I5 -- THE WORST GROUP IN THE RESIDUAL: THREE
+                                         RADIOS WITH NO GROUP OF ANY KIND.
+
+                                         There was no `<fieldset>`, no `<legend>` and not even an
+                                         empty label, so a screen reader announced "Store Link,
+                                         radio button 1 of 3" with nothing to say what was being
+                                         chosen -- and nothing on the screen said what the three
+                                         choices mean or that two of them need DNS work the note
+                                         below only mentions for one.
+
+                                         THE COMPONENT RATHER THAN AN INLINE FIELDSET, which is the
+                                         opposite of what `setting/storage_setting` was given in the
+                                         same slice and for a stated reason: that panel's fieldset
+                                         already existed with `ss-field`/`ss-label` classes to
+                                         preserve. This group did not exist, so there are no classes
+                                         to preserve and the component is the one place its id
+                                         convention, legend markup and dark-modal contrast defence
+                                         come from.
+
+                                         `name="enable_domain"` IS THE GROUP'S identifier AND the
+                                         radios' posted name here, which is a coincidence rather
+                                         than a requirement -- the component uses its `name` prop
+                                         only for `data-ss-choicegroup` and the instruction's id,
+                                         so the three inputs are untouched, `.domain_click`,
+                                         `.radio-button` and their ids included. Eleven JavaScript
+                                         references drive the pane swap from those. --}}
+                                    <x-ss.choice-group name="enable_domain"
+                                        :legend="__('Store address')"
+                                        :hint="__('How customers reach this store. Store Link needs nothing from you; a custom domain or a sub domain needs its DNS pointed at the server first.')">
                                     <div class="radio-button-group row gy-2 mts">
                                         <div class="col-sm-4">
                                             <label
@@ -541,6 +570,7 @@
                                             @endif
                                         </div>
                                     </div>
+                                    </x-ss.choice-group>
                                     @if ($domainPointing == 1)
                                     <div class="text-sm mt-2" id="domainnote"
                                         style="{{ $enable_domain == 'on' ? 'display: block' : '' }}">
