@@ -2441,3 +2441,108 @@ store; an operator spelling that MySQL would accept is still refused here, so th
 deliberate; and the operator can still open the edit form. Note also that `update()` has **three** returns of
 `Permission denied.` — the gate, a missing store and a missing user — so neither a status code nor the flash
 string identifies which branch answered.
+
+### J69 — should CI run the browser contrast harness, now that its cost is measured rather than guessed?
+
+**The decision has been recorded as yours twice already, in `ci.yml` itself**, and this is the first time it
+comes with numbers instead of an estimate. The workflow says of the sibling tool: *"**THE BROWSER HALF IS
+DELIBERATELY NOT HERE.** `browser-checks.cjs` … needs Playwright, Chromium and eight rendered fixtures.
+**Adding that to every run is a dependency and a runtime decision for the owner**, not something to slip into
+a security sprint"* — and of capture regeneration, *"with a browser and a served application, is a separate
+decision — recorded here rather than hidden behind a flag."* The Pillow question in the same file shows this
+pattern resolving rather than accumulating: deferred, then *"THE OWNER MADE IT on 2026-11-11."*
+
+**What is being asked for:** a pinned `playwright` devDependency and a node step in CI. There is currently
+**no node, npm, npx, `setup-node` or browser step anywhere in `ci.yml`** — measured, zero occurrences — so
+this is a new dependency and new per-run egress, not a tweak to an existing step.
+
+**The cost, measured in this container rather than estimated:**
+
+| step | measured |
+|---|---|
+| `migrate --force` (sqlite) | 72 s |
+| `seed-p2dev.php` | 28 s |
+| module enable / operator role | 1 s / 2 s |
+| `artisan serve` start | ~5 s |
+| the harness, 37 surfaces × 4 combinations = **148 cells** | 238 s |
+| **total** | **≈ 6–6.5 min** |
+
+Against CI's existing ~37 minutes of test time that is **about +16%, not a doubling** — which is the figure
+that makes this answerable. `npm i` and any browser download on a GitHub runner **cannot be measured from
+here** and are the only unknown left in that column.
+
+**The 392 MB browser download is probably avoidable, and this was measured too.** The harness calls
+`chromium.launch()`, which uses Playwright's own build (392 MB on disk). But `ubuntu-latest` ships Chrome, and
+Playwright 1.63.0 drives it: with `channel: 'chrome'` against Chrome for Testing 158, the full surface list
+produced **147 of 148 cells byte-identical**. That reduces the ask to `npm i playwright@1.63.0`. The one-line
+option was added to take the measurement and then **reverted**, so the instrument other lanes share is
+byte-identical — it belongs with this decision rather than ahead of it.
+
+**Two things that are NOT part of this decision, so that it is not larger than it looks.** The fixture needs
+no decision at all: `DevFixtureDatabaseGuard::ALLOWED_FIXTURES` is `['p2dev.sqlite']` and the connection must
+be `sqlite`, so SQLite is not merely sufficient but the **only permitted** target — `J64(a)`'s MySQL question
+is not on this path. The fixture was **destroyed and cold-rebuilt** from the documented recipe to establish
+that, after which the harness measured 12 of 12 cells with 0 premise failures. And the surface list is already
+guarded by `OperatorContrastSurfaceCensusTest`.
+
+**ENGINEERING IS NOT ASKING YOU TO DECIDE THIS YET, BECAUSE A DEFECT WAS FOUND IN THE HARNESS WHILE SCOPING
+IT, AND GATING IT FIRST WOULD BE THE WRONG ORDER.** One surface, `/setting`, is **non-deterministic**: three
+runs on the *same* engine measured 15 controls twice and **13** the third time. The cause is a fixed-sleep
+race, not a wrong page — `setting/index.blade.php` carries 8 `ajax`/`.load(`/`setTimeout` sites, and the
+harness navigates `waitUntil: 'domcontentloaded'` (which waits for no ajax at all) and then sleeps a fixed
+900 ms; `networkidle` is never used. **The verdict is stable at 0 findings in every run; the COVERAGE is not.**
+A run can silently examine two fewer controls and still print PASS — *passed having measured less,
+undetectably*, which is one step milder than the `measured 0 of 0 printed PASS` hole and the same family.
+
+A gate whose coverage varies run to run is a gate somebody eventually switches off. So the fix is assigned as
+engineering (it needs no decision) and this question is held until the instrument is deterministic. **If you
+answer yes, the job's first step must be the vacuity premise** — asserting `measured cells == surfaces ×
+combinations`, because `measured 0 of 0` once printed PASS.
+
+**Status: OPEN — held by engineering, not waiting on you yet.** Nothing is blocked by it: the harness runs on
+demand and its evidence is committed per run.
+
+### J70 — `SUPPORT-003`: accept "keep both support desks and fix in place"?
+
+**One sentence to answer, and no engineering action exists in between.** `SUPPORT-003`'s `Responsible` field
+already reads *"owner (accept the verdict)"*, so this is not a new escalation — it is the escalation that row
+has been waiting on, now stated plainly enough to answer.
+
+**What was asked and what was found.** The review recorded at `GAP-176` was **SATISFIED 2026-11-25**. The
+question was whether the platform should keep two support desks or replace one. The verdict was **KEEP BOTH
+AND FIX IN PLACE**, and the review found **four first-party defects in the course of reaching it**, all closed
+in the same change — including `conversion_store` writing **cross-tenant replies** under the actor's store for
+a principal that resolves no tenant, which is the `null_tenant => 'open'` hazard arriving on a support path.
+A fifth was raised as `GAP-349`.
+
+**What each answer costs.**
+- **Accept** → the row completes on evidence that already exists. Nothing is built, nothing is re-run.
+- **Decline** → the replacement question reopens, and with it a scope item nobody has costed. The four
+  defects stay closed either way; they were defects whichever desk survives.
+
+**There is no third option, and engineering did not invent one.** The lane that read this row looked for an
+intermediate action and reported that none exists — which is the right outcome to report rather than to fill.
+
+**Status: OPEN — one sentence from you completes a tracked requirement.**
+
+### J71 — `MARKET-004(b)`: three production reads, for the release checklist rather than an engineering row
+
+**Not a decision so much as a placement.** `MARKET-004`'s half (a) is **CLOSED 2026-12-01** and its three
+survivors are marked *"DISCHARGED — do not re-run them as open items"*. Half (b) names **production** in the
+requirement's own words («في الإنتاج»), so it cannot be discharged from a container, and leaving it on a
+Phase 06 engineering row makes the phase look incomplete for a reason engineering cannot act on.
+
+**The three reads that would discharge it, written down now so that whoever has host access does not have to
+re-derive them:**
+
+1. that `ModuleTrust` is the code path that actually runs on the host — the original defect was a **missing
+   predicate**, not a wrong one: `loadDynamicAddons()` plucked `is_enable` with no predicate at all, and
+   `loadAddons()` registered every provider regardless;
+2. that `module_review_records` exists there and holds **no unregistered package**;
+3. that **no `packages/workdo/` entry is unknown to the trust check**.
+
+All three are reads. None is available from here. **Requested disposition: move half (b) to the release
+checklist and leave half (a) closed**, so the row stops reading as unfinished engineering. Say no and it stays
+where it is; nothing breaks either way.
+
+**Status: OPEN — a placement decision, not a build.**
