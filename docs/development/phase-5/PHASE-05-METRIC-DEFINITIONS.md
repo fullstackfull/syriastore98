@@ -916,6 +916,72 @@ whose figure is readable (so the hint is on a number and not on a refusal); and 
 timeline printing it, driven over HTTP as the merchant who holds `Show Customer` rather than by
 rendering the view with a hand-built variable set.
 
+### 15.4 `AOV` — the average order value beside it, which is a restatement and not a metric
+
+**Computed by.** `App\DataTables\CustomerDataTable::dataTable()`'s `editColumn('aov', …)` closure
+on the merchant grid — the column itself is declared in `::getColumns()` — and inline in `App\Http\Controllers\Api\DashboardController::CustomerList()` and
+`::getCustomerOrdersApi()` on the admin API. **There is no class**, and saying so is the point: it
+is `total_spend ÷ order count`, so it adds no record, no window and no predicate of its own.
+
+**Why this subsection exists.** `P05-03`(c) named `aov` among the figures a merchant reads that had
+no definition, and the re-measurement of 2026-12-01 found it with **one** mention in this whole
+document — inside §15.3's sentence about something else. `P05-04` guessed it *"probably rides with
+`total_spend`'s open attribution question rather than needing its own answer"*. Measured on this
+tree, that guess is right: at all three sites the numerator is `total_spend`'s own quantity and the
+denominator is the count over the same order set, so every inclusion rule, every exclusion and
+every open question is `total_spend`'s. This subsection records that rather than inventing a
+definition for a quotient.
+
+**Definition.** The mean value of the orders attributed to one customer: `total_spend ÷ orders`, to
+two decimals, and **`0` when there are no orders**.
+
+**Inclusion and exclusion.** `total_spend`'s, verbatim. Every order whatever its payment,
+cancellation or refund state — owner decision **Option A** means no predicate on
+`orders.payment_status` can change that (§15) — so this is an average **order value**, never an
+average payment. It is not the `collected`/`retained` pair of §15 divided by anything, and neither
+of those is ever shown under this name (§11).
+
+**THE ATTRIBUTION DIFFERS BETWEEN THE WEB AND THE API, and that is measured, not a worry.** The
+grid column divides `Customer::total_spend()` by `Customer::Ordercount()`, both of which read
+`Customer::ownStoreOrders()` — the customer's own `customer_id` rows for their store, or, for a
+customer with none, their *billing e-mail* among that store's unattributed orders, a blank e-mail
+matching nothing. The two API sites sum and count `orders` on `customer_id` and `store_id` **only**,
+with no fallback. So for a customer whose orders carry no `customer_id` the grid reads a figure and
+the API reads `0` for the same person. This is the same mismatch `P05-08` records for
+`total_spend`, surfacing in its quotient, and the API's own `ledger.attribution` key already names
+it on the response.
+
+**Known limits, each of which is a shipped behaviour and none of which is changed here.**
+
+- **`0` is returned for a customer with no orders, where the truth is "no orders".** §15's figures
+  send `null` and render *Not available* for exactly this reason — printing `0.00` in a column a
+  merchant sorts and segments on states something false. `aov` predates that rule and keeps its
+  value, because the API key is a public contract the shipped Flutter app reads.
+- **The grid's guard is on truthiness, not on existence.** `if ($customer->total_spend() && $customer->Ordercount())`
+  returns `0` for a customer whose orders sum to exactly `0.00` as well as for one with none, so the
+  two are indistinguishable on that screen.
+- **It adds currencies.** `SUM(orders.final_price)` is summed across whatever `orders.currency_code`
+  the rows carry, so a store that changed currency averages incommensurable units. §28 refuses that
+  for the ranking cards and §11 rule 3 forbids conversion inside a metric; this figure is older than
+  both and is not repointed here.
+- **The same key is formatted two ways on one API.** `CustomerList()` returns
+  `number_format($aov, 2)` — digits only — while `getCustomerOrdersApi()` returns
+  `currency_format_with_sym(...)`, with a symbol. A client reading both endpoints receives the same
+  quantity in two shapes. Recorded; changing either is a public-contract change and the owner's.
+
+**No owner question of its own.** Whatever is decided about `total_spend` — whether it is repointed
+at the financial record, and which attribution rule is right — decides this figure with it. It is
+listed here so that a reader of the document can reach it, which is `ANA-008`; it is not approved
+by being written down.
+
+**Verification test.** `CustomerOrderAggregateTenancyTest` — the tenancy of both inputs, including
+`::test_the_order_count_excludes_another_stores_guest_order_for_the_same_email` and
+`::test_the_total_spend_excludes_another_stores_revenue`, which are the two halves of this
+quotient, and `::test_the_customer_orders_api_does_not_return_another_stores_orders` for the API
+site. `CustomerGridFilterTest::test_the_grid_narrows_on_aov` and
+`::test_the_grid_and_the_list_answer_identically_for_every_numeric_operator` for the column a
+merchant filters on. `AdminApiCustomerReadPermissionTest` for who may read it at all.
+
 ## 16. Stock on hand, valued at cost and at retail
 
 **Computed by.** `App\Support\Metrics\StoreInventoryValuation`.
@@ -1749,3 +1815,116 @@ the unknown value, the store predicate, the window, and the hint's own sentence)
 `OrderSourceBreakdownFoldsSpellingsTest`, and
 `tests/Support/Security/bin/verify-analytics-breakdowns-on-mysql.php` for the case-folding on the
 production engine.
+
+## 28. Top Category and Top Brand, by order value
+
+**Computed by.** `App\Support\TopSellersByRevenue::compute()` — a presenter figure, declared as
+such in `MetricDefinitionsAreDocumentedTest::PRESENTER_FIGURE_SECTIONS`, and reached as
+`TopSellersByRevenue::compute()` with `$dimension` set to `CATEGORY` or `BRAND`. One method and one
+section for both cards: they differ in the dimension column and in nothing else — same window, same
+store predicates, same per-line revenue rule, same currency rule, same caveat sentence.
+
+> **Written from the shipped code on 2026-12-01, not ahead of it.** These two cards have been on
+> the merchant dashboard since before Phase 05 and had **zero** mentions in this document —
+> measured, `grep -ci "Top Category"` and `"Top Brand"` each answering 0. `P05-03`(c) named them;
+> that row's own next action then said clause (c) was discharged, and `P05-04`'s gap said these
+> figures had no definition. The matrix recorded the pair as an unresolved cross-row contradiction
+> rather than resolving it, which is how a contradiction becomes a silent disposition. This section
+> is the half of it that is documentation. It specifies what is there and decides nothing new.
+>
+> **THE OWNER HAS NOT RULED ON THIS RANKING, AND THIS SECTION IS NOT THAT RULING.** The ranking
+> counts **every** order line in the window whatever its payment or cancellation state — measured
+> with comments stripped by PHP's own tokenizer: `revenueByProduct()` carries **0** occurrences of
+> `payment_status`, `order_status`, `delivered_status` or `status`. That is **broader than `J48`**,
+> the only ranking rule the owner has approved, which excludes cancelled plan purchases and names
+> only the operator's two cards. `J81` is open against exactly this and is lodged in
+> `OWNER-DECISION-PACKAGE.md` §5. Narrowing the figure here would be engineering inventing a rule
+> by extending a decision to a figure it does not name — the move `J48`'s own register entry
+> records four earlier slices declining to make. Documenting a shipped figure is `ANA-008`; it does
+> not make the figure approved.
+
+**Definition.** For one store and one window, the revenue of every order **line** summed per
+product, re-attributed to that product's category (or brand), ranked descending on the store's own
+currency. It is an **order-demand** ranking, not a settled-money one.
+
+**Source.** `orders.product_json` — the per-line record the order detail page, the invoice and the
+replacement engine all read — joined in PHP to `products.category_id` / `products.brand_id`, and
+labelled from `categories` / `product_brands`. `orders.currency_code` denominates each line.
+
+| | what it reads | predicate |
+|---|---|---|
+| revenue | `orders.product_json`, line by line | `orders.store_id` = this store, explicitly |
+| attribution | `products.category_id` / `products.brand_id` | `products.store_id` = this store, explicitly |
+| label | `categories.name` / `product_brands.name` | `store_id` = this store, explicitly |
+
+**Three store predicates, none of them inherited.** `Product` and `Category` register a
+`StoreScope` and are **absent** from `config/tenancy.php`'s `scoped_models`, so the scope adds no
+predicate for any principal (CLAUDE.md §1). A `whereIn('id', …)` alone would read every tenant's
+catalogue — the S19 shape — so each predicate is written. A dimension row belonging to another
+store, or deleted, is **dropped** rather than rendered nameless.
+
+**A line's revenue, and why the reader is defensive.** The line's own stated total wins when
+present and numeric — `final_price`, then `total_orignal_price` — because that is what the line
+says it was sold for. Otherwise quantity × unit price, quantity reading `qty` then `quantity` and
+unit price reading `price` then `orignal_price`. The platform's writers do not agree on these key
+names — both `qty` and `quantity` are written by dozens of files in `app/` and in the vendored
+modules — so a reader that knows one spelling returns zero revenue for part of the platform's
+orders, silently. `TopSellersByRevenue`'s own docblock carries that census; the counts are not
+restated here, because a figure duplicated in two places drifts in one of them.
+
+**Inclusion.** Every order of the store whose `created_at` falls in the half-open window
+`[from, to)`, **whatever its payment, cancellation, refund or delivery state**. Every readable line
+of each such order that names a product of this store with a positive amount.
+
+**Exclusion.** Order-level money: **shipping, tax and coupon discounts belong to no category** and
+are not attributed, so the rows do **not** sum to `SUM(orders.final_price)` and are not meant to. A
+line naming another store's product, an unparseable `product_json`, a line with no numeric
+`product_id` or a non-positive amount, and a dimension whose label this store does not own.
+
+**The window is `orders.created_at`, and that is the one deliberate outlier.** Every other panel on
+this dashboard and every report windows on `orders.order_date`. All 19 sites in this repository
+that create an `orders` row set both columns in the same statement block to the same instant and
+nothing updates `order_date` afterwards, so for every row the application has written the two
+windows select the same orders. They differ only for a row imported outside the application:
+`order_date` is nullable, `created_at` is not, so **this card counts a row with no `order_date` and
+every other panel silently drops it**. Swapping would buy agreement by losing data, so the
+divergence is recorded rather than "fixed". The null-dropping on the other ~20 predicates is still
+open and is not this section's.
+
+**Currencies are never added together.** Revenue is bucketed per normalised currency code
+(`CurrencySymbol::code()`, `''` for anything that is not three letters — the storefront API has
+been measured writing a *symbol* into that column). The headline figure is the store's configured
+code, or, when the store configured none, the **busiest** bucket — in which case the view must
+label with the code rather than the store's symbol, because `defult_currancy_symbol` is a different
+settings row from `defult_currancy` and the two can disagree about the unit on one line. The
+unrecorded bucket folds into the headline **and says so**. Other currencies are listed, `ksort`ed,
+and never added in. A row that earned nothing in the headline currency carries `total_sale = null`,
+never `0.00`, and is listed **after** the ranked rows rather than ranked at zero or dropped.
+
+**Known limits.** Ranking across currencies is not attempted: there is no approved conversion
+basis, so a store that changed currency sees the affected rows' headline **withheld** with the
+other currency's money in the caveat beside it — worse-looking than the single confident number
+that preceded it, and correct. The cards are **not** limited to a top *N* by the computation; the
+view renders every row it is given. The figure is not rescaled: the `/100` the old cross-join shape
+needed is gone.
+
+**The caveat is built with the row, not in the view.** Every row carries
+`ReportFigureNote::orderValue()` — *"The total value of items ordered. This is not payments
+received, and not profit."* — which is §11's single source for that sentence, so the card, the
+report screens and the exports cannot drift apart. Both cards are headed `By order value`, in both
+languages; a card headed *"By Sales"* would claim money received, and that heading is what a
+merchant reads first.
+
+**Verification test.** `TopSellersRevenueAccuracyTest` (27 cases — among them
+`::test_an_unpaid_cancelled_order_still_counts_which_is_why_the_disclosure_matters`, which is this
+section's inclusion rule driven rather than asserted; `::test_every_row_states_that_this_is_order_value_and_not_money_received`;
+`::test_the_two_cards_are_labelled_order_value_and_not_sales` in both languages;
+`::test_a_row_with_no_order_date_is_still_counted_by_this_card` with
+`::test_every_order_writer_records_an_order_date` as its premise; the one-, two-, three- and
+four-line exactness cases; `::test_two_currencies_are_never_added_together`; and
+`::test_both_store_predicates_are_present_because_neither_alone_is_detectable`).
+`DashboardFigureHonestyTest` for the rendered card — the figure printed as real money with no
+divisor, and a withheld total rendering as unavailable with its caveat **visible**.
+`CategoryBrandReportCurrencyTest` covers the sibling report surfaces, which read
+`App\Support\Reports\DimensionPeriodRevenue` and window on `order_date`; they are a different
+surface and not this section.

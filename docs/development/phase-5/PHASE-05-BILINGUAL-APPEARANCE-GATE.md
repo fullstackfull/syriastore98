@@ -242,6 +242,18 @@ its limits.
   ancestor and measures; the 2026-11-24 run of it over `/analytics` and `/platform/analytics` found
   **zero** failures in all four combinations. `finance`, `finance-reports` and the two dashboards
   have **not** been re-audited for contrast under this gate, and no row here claims they have.
+- **AND THE `APP_DEBUG` SETTING IS STATED ON THE WRONG ONE OF THE TWO RECORDS — recorded 2026-12-01
+  under `P05-06`.** The render record (`p05-16-four-combinations-2026-11-26`) states `APP_DEBUG=false`
+  and computes no ratios. The contrast record (`p5-r8-four-combinations-2026-11-24`) computes the
+  ratios and states its viewport and `deviceScaleFactor` but **not** its debug setting — and the
+  render record's own README reports that the FIRST run of that capture carried a debug bar *"and it
+  covered the foot of every image"*, which can both overlay content and hide a node from the audit.
+  So *"`/analytics` passes the compositing contrast harness with `APP_DEBUG` off"* is not evidenced,
+  although both halves are evidenced separately. Closing it needs a re-shoot, and a re-shoot needs
+  the shared dev fixture frozen: `audit-merchant-screens.cjs` hard-codes the repository path and
+  drives `set-admin-preview-state.php`, which rewrites the principal's theme, direction and language
+  between rows. `OWNER-DECISION-PACKAGE.md` §6 already owns the same class for the Store 360, KYC,
+  CTRL and operations screens.
 - **A view that receives figures as plain variables never names the metric layer** and is invisible
   to the Table C census. Two measured examples on this tree: `superadmin/dashboard.blade.php` and
   `reports/order_report.blade.php` name it **only in comments**. Such a view is reached through its

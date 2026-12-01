@@ -120,6 +120,37 @@ class MetricDefinitionsAreDocumentedTest extends TestCase
         '25' => [\App\Support\Metrics\MerchantAnalyticsFigures::class, 'devices'],
         '26' => [\App\Support\Metrics\MerchantAnalyticsFigures::class, 'channels'],
         '27' => [\App\Support\Metrics\MerchantAnalyticsFigures::class, 'sources'],
+        /*
+         * P05-03(c) RESIDUAL (2026-12-01). THE MERCHANT DASHBOARD'S `Top Category` AND `Top Brand`
+         * CARDS, which had **zero** mentions in the whole definitions document -- measured on this
+         * tree, not inherited: `grep -ci "Top Category"` and `"Top Brand"` both answered 0 while
+         * `aov` answered 1 and `total_spend` 8. `P05-03`'s own next action said clause (c) was
+         * "DISCHARGED -- do not redo", and `P05-04`'s gap said those figures "have no DEFINITION";
+         * the matrix recorded the pair as an unresolved cross-row contradiction. Six of the ten
+         * figures (c) named are defined (section 22 to section 27 above); these two were not, and a
+         * reader taking the emphatic bullet at face value would have left two shipped
+         * merchant-facing cards undefined permanently.
+         *
+         * ONE SECTION FOR TWO CARDS, which is the honest mapping rather than a shortcut.
+         * `compute()` is a single method taking a `$dimension` flag (`CATEGORY` / `BRAND`) and the
+         * two cards differ in nothing else -- same window, same store predicates, same per-line
+         * revenue rule, same currency rule, same caveat. Section 18 and section 19 took the
+         * opposite shape for the opposite reason: two cards, two sections, one method, because
+         * `popularPlan()` and `popularCoupon()` are two methods there.
+         *
+         * A PRESENTER FIGURE for section 13's reason and a second one of its own: `Metric` reads
+         * the three money records of section 11 rule 1, and this reads `orders.product_json` --
+         * the per-LINE record -- plus `products`, `categories` and `product_brands`, which is none
+         * of them. It also lives in `App\Support\`, not `App\Support\Metrics\`, so
+         * `citations()` does not see it, which is correct rather than convenient.
+         *
+         * THE SECTION DOCUMENTS; IT DOES NOT DECIDE. The ranking counts every order line in the
+         * window whatever its payment or cancellation state -- broader than `J48`, the only
+         * ranking rule the owner has approved -- and `J81` is open against exactly that. Section
+         * 13 is the precedent: a shipped figure is written down as what it is, and the section
+         * says in terms that it is not the ruling.
+         */
+        '28' => [\App\Support\TopSellersByRevenue::class, 'compute'],
     ];
 
     /**
@@ -179,6 +210,10 @@ class MetricDefinitionsAreDocumentedTest extends TestCase
         '27' => [
             'tests/Feature/Analytics/OrdersByChannelTest.php',
             'tests/Feature/Analytics/OrderSourceBreakdownFoldsSpellingsTest.php',
+        ],
+        '28' => [
+            'tests/Feature/Merchant/TopSellersRevenueAccuracyTest.php',
+            'tests/Feature/Merchant/DashboardFigureHonestyTest.php',
         ],
     ];
 
