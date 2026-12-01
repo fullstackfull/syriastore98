@@ -1070,6 +1070,29 @@ if [ "${#SKIPPED[@]}" -gt 0 ]; then
 fi
 
 # ===========================================================================================
+# F9 (the money lane's review). AN OVER-LENGTH GATEWAY REFERENCE, ON A REAL ENGINE -- AND THIS
+# ENTRY IS HERE BECAUSE THE SCRIPT WAS NOT.
+#
+# `verify-gateway-reference-length-on-mysql.php` arrived on this tree with the money lane's WIP
+# commit `5f3d61b47`, merged through `0fbb04754`, and nothing invoked it. That left
+# `MysqlVerificationRosterIsCompleteTest` RED in the BLOCKING Unit gate on the dev tip
+# `ecc2e8498` -- which is exactly what that test exists to say, and exactly the shape its own
+# message describes: "fourteen harnesses were once in this state while the roster printed that
+# every script had passed". Found 2026-12-01 by the `wk/saas6` lane running the Unit gate for an
+# unrelated slice, which is the second ratchet that merge left red (the other three were the raw-
+# query censuses, over `GatewayReference`'s fifth raw statement).
+#
+# REGISTERED RATHER THAN EXEMPTED, because it runs here and it holds: executed 2026-12-01 on
+# MariaDB 10.11.14 -- **9 checks, 0 failed**. What it measures is worth the entry on its own: the
+# `reference` column is `varchar(191)`, an over-length value is TRUNCATED on the non-strict
+# connection (so a different reference then collides on the unique key and a legitimate payment is
+# refused as a replay) and RAISES on the strict one with an SQLSTATE that is NOT 23000 (so
+# `claimState()` would classify it as a store fault and fail open). Both bounded references from
+# `GuardsGatewayReturn::boundedDurableReference` insert distinctly on the strict connection.
+run_one verify-gateway-reference-length-on-mysql \
+  "OGR_MYSQL_SOCKET=${SOCK}" "OGR_MYSQL_HOST=${HOST}" "OGR_MYSQL_PORT=${PORT}" \
+  "OGR_MYSQL_DATABASE=ogr_verify" "OGR_MYSQL_USERNAME=${USER_NAME}" "OGR_MYSQL_PASSWORD=${PASS}"
+
 # COMPLETENESS. EVERY SCRIPT ON DISK IS EITHER INVOKED ABOVE OR NAMED HERE WITH A REASON.
 #
 # Without this, a script could be written, committed and never run, while this roster went on
