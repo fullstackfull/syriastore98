@@ -1904,3 +1904,86 @@ is pinned by `RefundSettlementCarriesTheTaxTest::test_pin_a_partial_payout_on_a_
 and `::test_pin_a_storefront_path_whole_return_is_not_a_whole_order_return`, and the reviewer's own
 suggested change for (A) was driven against that pin to confirm it reddens — so answering this
 entry either way is a visible, tested change rather than a quiet one.
+
+## Q. Decisions raised by the 2026-12-01 parallel batch
+
+### J50 — `P06-04` / `P06-05` / `P06-07`: Phase 06's scope, which cannot be inferred without inventing it
+
+**This is the largest open scope question in the project and it has never been put to you.** Three Phase 06
+requirements read NOT IMPLEMENTED, and engineering cannot proceed on any of them — not because they are hard,
+but because **their requirement text does not exist.** Measured 2026-12-01 while assigning lanes:
+
+- **`P06-04`** — the requirement is the words *"controls, operations"* in a DERIVED summary. The row's own Gap
+  says so: *"Its content is unrecoverable: 'controls' and 'operations' are two words in a derived summary."*
+  Its `Next action` already says *"Do not infer scope from the WorkDo super-admin surface; get the owner's
+  definition first."*
+- **`P06-05`** — the requirement is the words *"platform admin"*, likewise derived. Measured over all **150**
+  local and remote refs in this clone: `app/Http/Controllers/SuperAdmin/` exists on **0** of them. But the
+  `SuperAdmin/IntegrationController` the Lynomia documents describe **is** on this branch, with **15** routed
+  operations behind `PlatformOperatorOnly` — so an operator surface partly exists and nobody has said whether
+  it is the one this requirement means.
+- **`P06-07`** — COD / Stripe / bank-transfer gateway editors in the Flutter app: six files, 815 lines,
+  **100% commented out, 0 live**. Reviving them exposes financial configuration. The deferral to Phase 06 is
+  recorded in a Phase 2.5 *engineering* document and **no evidence was found that you approved it**, so it must
+  not be treated as an owner-approved boundary.
+
+**What is needed:** for `P06-04` and `P06-05`, a definition of what the operator must be able to do — even a
+few sentences is enough to make them buildable. For `P06-07`, a yes or no on whether merchants configure
+payment gateways from the Flutter admin app at all.
+
+**What will NOT be done meanwhile:** no lane will infer this scope from the vendored WorkDo super-admin
+surface. Building a platform-admin surface from a guess is inventing business rules, which your directive
+forbids, and it would be the most expensive guess available — an operator surface is the one place a mistake
+reaches every tenant at once.
+
+### J51 — `P2.5-I-02`: 80 golden images are captured and asserting nothing, and only you can release them
+
+The Flutter app defines **20 golden surfaces**, four of them whole screens, producing **80 images across four
+configurations**. `.gitignore` carries `test/golden/goldens/*.png` and the directory holds a README and **no
+baseline at all**, so every case takes the not-ready branch and **skips with a printed reason**.
+
+That design is correct — an absent baseline asserts nothing rather than passing vacuously — but it means the
+entire visual-regression layer is inert, and **adding a 21st surface would add one more skip, not one more
+assertion.** The gate is a human reviewing a rendered image and committing it with `git add -f`.
+
+**What is needed:** either review and release a baseline (which turns 80 inert images into 80 live assertions),
+or say that visual regression is not wanted for this app, so the lane stops treating it as owed.
+
+Everything else on `P2.5-I-02` is downstream of that one action. The lane declined to widen coverage and built
+a clipping census instead, which runs today — so no time was spent on count without assertion.
+
+### J52 — `P03-A-03`: stylique's brand colour fails contrast, and changing it is a design decision
+
+The storefront accessibility sweep went from **104 axe nodes to 8**, driven, before and after committed. **All
+8 remaining are one colour:** `button.tab-button` at **2.64:1**, `#f8796c` on white — stylique's own
+`--primary-color`. The theme's stylesheet already records it (*"#f8796c as text is 2.64:1 on white — a failure
+M2-B recorded and left open"*) and it is finding 1 of the keyboard measurement's declared remainder, with the
+standing disposition *"needs a visual-design decision"*.
+
+**What is needed:** either a darker brand colour for text use (the bars and fills can keep the current one), or
+an accepted exception recorded against WCAG AA for this theme.
+
+**Engineering will not take this one:** changing a theme's brand colour is not a defect fix, and a lane that
+repainted it to make a number go green would be making a brand decision on your behalf.
+
+### J53 — `P02-G5`: does a merchant's workspace layout follow them between devices?
+
+The collapsed-navigation preference was browser-global in `localStorage`, so on a shared terminal whoever
+collapsed the rail decided it for whoever signed in next. That is fixed: it now lives in the employee's own
+session, keyed by employee id and store id, with no table and nothing rendered into the DOM.
+
+What remains is whether it should **outlive the session** and follow the merchant between devices.
+
+**The argument previously recorded for "device-local by design" is refuted by measurement.** It held that *"a
+merchant who collapses the rail on a laptop has said nothing about their phone"* — but of **38** `.minimenu`
+rules in the shipped stylesheet, the only ones inside a `@media` block are three at `max-width: 1024px` that
+**neutralise** the collapsed layout. Below 1024px the class changes nothing a merchant can see, so the phone
+that argument protected is unaffected either way.
+
+**What is needed:** either authorise a small `merchant_workspace_preferences` table on the same footing as your
+2026-10-27 `merchant_favourite_pages` decision (isolated dev and test only, no production migration), or state
+that workspace layout is device-scoped on some other ground.
+
+**One shortcut is deliberately not offered:** reusing the favourites table. Its `page` column holds a
+navigation *name* and is 64 characters wide in order to make that structural, so storing a layout flag there
+would corrupt the column's meaning.
