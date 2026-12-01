@@ -56,8 +56,10 @@ use Illuminate\Support\Facades\Schema;
  * `PlatformOperatorOnly` — so it is deliberately NOT in `config/tenancy.php`'s `scoped_models`, the
  * same decision the incident tables record for the same reason.
  *
- * `user_id` is written ONLY for the plan rail, where the merchant paying the PLATFORM is the
- * authenticated principal of a panel route, and is decided by `PlatformUploadPolicy::panelSession()`
+ * `user_id` is written ONLY for the plan rail, where the principal paying the PLATFORM is the
+ * authenticated principal of a panel route (**the actor, not necessarily the tenant root** — a
+ * merchant's STAFF user can hold a panel session and buy a plan, which finding G of the review is
+ * right that *"the merchant"* overstated), and is decided by `PlatformUploadPolicy::panelSession()`
  * rather than by a guard: `CLAUDE.md` records that registration is open and the `web` and
  * `customers` guards are separate sessions, so `auth('web')->check()` is true for an ordinary
  * visitor on a storefront route (P1-SEC-73), and reading it would file a merchant's id against a
@@ -78,16 +80,32 @@ use Illuminate\Support\Facades\Schema;
  * THE TABLE GROWS WITHOUT A BOUND, AND NO RETENTION RULE IS INVENTED HERE
  * ──────────────────────────────────────────────────────────────────────────────────────────────────
  *
- * One row per failed payment START, written from a request anybody can provoke by trying to pay
- * through a gateway that is failing. Nothing prunes it and nothing rate-limits it — the same
- * property `failed_jobs` and `platform_incidents` have, and the same one `sessions` has. Recorded
- * rather than solved because HOW LONG an operational record is kept is an operations policy and
- * therefore the owner's, exactly as `OPS-003` records for alert severities; a sweep invented here
- * would be this file deciding how much of the platform's failure history exists.
+ * One row per failed payment START. Nothing prunes this table and nothing rate-limits the write.
  *
- * It is a storage question and not a disclosure one: a row holds no payload, so a thousand rows
- * disclose nothing a single row does not. The screen is unaffected either way, because every
- * figure it shows is inside a stated window.
+ * AN EARLIER VERSION OF THIS PARAGRAPH COMPARED THAT TO *"the same property `failed_jobs`,
+ * `platform_incidents` and `sessions` already have"*, AND THAT COMPARISON WAS WRONG IN THE
+ * DIRECTION THAT UNDERSTATES IT — finding A of the independent review of `d988cab8f`. **No
+ * anonymous HTTP request can write any of those three in a loop, and it can write this one.** The
+ * chain was re-traced by symbol rather than taken on trust: `Route::any('{storeSlug?}/process-order')`
+ * in `routes/customer.php` sits in the `ActiveTheme`/`themelanguage` group, **not** the
+ * `auth:customers` group further down, and carries `LapsedSubscriptionSellingGuard` and **no
+ * `throttle:`** — the sibling relay route beside it has `throttle:storefront-relay`, this one has
+ * nothing. It reaches `PaymentController::processOrder()` → `::processPayment()` →
+ * `PaymentService::process()`, which switches on `$request->payment_type`, a value the CALLER
+ * chooses, into the three arms that funnel through `PaymentFailure::redirectBack()`
+ * (`processAamarPay`, `processPayTr`, `processMidtrans`). So a stranger who picks any store whose
+ * gateway is one of those three and is failing can write a row per request.
+ *
+ * NO THROTTLE IS ADDED HERE, DELIBERATELY: that would change payment behaviour on a guest-checkout
+ * route, which is the owner's call and not an observability change. And HOW LONG an operational
+ * record is kept is an operations policy, the owner's too, exactly as `OPS-003` records for alert
+ * severities — a sweep invented in this file would be a migration deciding how much of the
+ * platform's failure history exists. Both are stated so the owner decides retention on an accurate
+ * description of who can write.
+ *
+ * It remains a storage question and not a disclosure one: a row holds no payload, so a thousand
+ * rows disclose nothing a single row does not, and every figure the screen shows is inside a
+ * stated window.
  *
  * `kind` EXISTS BECAUSE MAIL AND SMS STILL RECORD NOTHING. Today's only writer is the payment-start
  * funnel, so every row is `payment_gateway`. A mail or SMS observer later must not need an ALTER to

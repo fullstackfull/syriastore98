@@ -410,8 +410,12 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
 
         "DB::table(self::TABLE)->insert([ 'integration' => mb_substr(\$integration, 0, 60)," =>
             'The only writer of an integration failure, reached from `PaymentFailure::'
-            . 'redirectBack()` — the single answer to a payment that could not be started, nine '
-            . 'call sites in five classes. No store_id column exists on the table; the row carries '
+            . 'redirectBack()` — the single answer to a payment that could not be started, EIGHT '
+            . 'call sites in five classes (this reason said NINE until finding D of the independent '
+            . 'review caught it: the figure is asserted in IntegrationFailureRecordTest, but that '
+            . 'case keys on the five places it enumerates and not on this free-text reason, so the '
+            . 'change that quotes "a duplicated figure is only safe if something checks it" '
+            . 're-introduced the stale figure in the one place no ratchet reads). No store_id column exists on the table; the row carries '
             . 'the provider label, the exception class, the rail and the time, and nothing else.',
 
         "DB::table('platform_integration_failures')->count()" =>

@@ -14,8 +14,13 @@ use Illuminate\Support\Facades\Schema;
  * `GAP-368`: *"no payment gateway, mail transport or SMS provider records a failure anywhere, so
  * which integrations recently failed is unanswerable"*. This class is the mechanism that answers
  * it, and `IntegrationFailureRecordTest::test_exactly_one_file_in_the_application_writes_an_
- * integration_failure` holds it to being the only writer, enumerated as a SAFE set over `app/`
- * rather than hunted for by spelling.
+ * integration_failure` holds it to being the only writer **by its spelling** — finding H of the
+ * independent review, which is right that this is weaker than "enumerated as a safe set over
+ * `app/`", the claim that sentence used to make: the case searches for the literal
+ * `PlatformIntegrationFailureLog::record(`, so a second writer going straight to
+ * `DB::table('platform_integration_failures')->insert(...)` would walk through it. What really
+ * backstops that is the per-table raw-query ratchet in `RawQueryTenancyInventoryTest`, which
+ * declares this table as exactly `[5, 5]` sites and reddens on a sixth whatever its spelling.
  *
  * THE DEFERRAL'S PREMISE WAS FALSE AND THAT IS WHY THIS IS SMALL. `GAP-368` handed the design over
  * with the reason that it *"means editing the five `app/Http/Controllers/*PaymentController` return
@@ -72,7 +77,15 @@ final class PlatformIntegrationFailureLog
     /** The only kind written today. Mail and SMS still record nothing; `kind` exists so they can. */
     public const KIND_PAYMENT_GATEWAY = 'payment_gateway';
 
-    /** A merchant paying the PLATFORM for a plan: a panel route, so the principal is authoritative. */
+    /**
+     * A principal paying the PLATFORM for a plan: a panel route, so the principal is authoritative.
+     *
+     * "A MERCHANT" WAS AN OVERSTATEMENT and finding G of the independent review is right about it:
+     * a merchant's STAFF user can hold a panel session and buy a plan, so `user_id` is the id of
+     * whoever made the attempt, not necessarily the tenant root. `User::creatorId()` is what maps
+     * one to the other, and nothing here does that mapping — the column is the actor, not the
+     * tenant.
+     */
     public const RAIL_PLAN = 'plan';
 
     /** A shopper paying a MERCHANT: a storefront route, and nobody is attributed. */
@@ -86,11 +99,60 @@ final class PlatformIntegrationFailureLog
     public const RAIL_UNKNOWN = 'unknown';
 
     /**
+     * DOES THIS CALL SIT INSIDE A TRANSACTION SOMEBODY ELSE OPENED, so that writing here could harm
+     * them? Finding B of the independent review of `d988cab8f`.
+     *
+     * WHY IT MATTERS, IN THE REVIEW'S OWN TERMS: *"a swallowed `insert` failure is not inert inside
+     * a transaction: a deadlock aborts the ENCLOSING transaction and your catch would hide the cause
+     * while the caller's money write silently failed."* LATENT, not live — none of the eight call
+     * sites of `PaymentFailure::redirectBack()` is inside a transaction, measured (`PaymentService`'s
+     * only two transaction statements are ~700 lines below its lowest funnel site, in another
+     * method) — but `record()` is a public static a future lane will reach for.
+     *
+     * THE REVIEW ASKED FOR `if (DB::transactionLevel() > 0) { return; }` AND THAT EXACT LINE CANNOT
+     * BE USED HERE. Measured with throwaway probes, in both directions:
+     *
+     *   * `RefreshDatabase` wraps every test in a transaction, so `DB::transactionLevel()` reads
+     *     **1** inside such a test — the bare guard would refuse every write this feature exists to
+     *     make, in all of the writer's cases at once.
+     *   * `DatabaseMigrations`, the trait that migrates instead of wrapping, reads **0** — and is
+     *     unusable in this repository for an unrelated reason: its teardown runs `migrate:rollback`
+     *     and `2026_10_28_000004_add_variant_id_to_product_images_table.php`'s `down()` fails on
+     *     SQLite (*"error in index product_images_variant_id_index after drop column"*).
+     *
+     * SO THE CARVE-OUT IS EXPLICIT, NARROW AND ASSERTED RATHER THAN HIDDEN. The production rule is
+     * the review's: any open transaction refuses the write. The harness's own wrapper is excepted —
+     * and because that would otherwise leave the production branch unreachable from a test, which is
+     * exactly the sin finding E caught, both arguments are injectable and
+     * `IntegrationFailureRecordTest::test_the_writer_refuses_to_write_inside_a_callers_transaction`
+     * drives the PRODUCTION branch directly. This is the only `runningUnitTests()` call in all of
+     * `app/` — a census of one, and deliberately so: a carve-out nobody can see is the defect.
+     *
+     * @param  int|null   $level         the open transaction depth; null asks the connection
+     * @param  bool|null  $runningTests  whether this is the suite; null asks the container
+     */
+    public static function refusesInsideATransaction(?int $level = null, ?bool $runningTests = null): bool
+    {
+        try {
+            $level ??= DB::transactionLevel();
+            $runningTests ??= app()->runningUnitTests();
+        } catch (\Throwable $ignored) {
+            return false;       // unable to tell: behave as before rather than silently stop recording
+        }
+
+        return $level > 0 && ! $runningTests;
+    }
+
+    /**
      * RECORD ONE INTEGRATION FAILURE. Never throws, never changes the caller's answer.
      */
     public static function record(string $integration, \Throwable $e, string $kind = self::KIND_PAYMENT_GATEWAY): void
     {
         try {
+            if (self::refusesInsideATransaction()) {
+                return;         // see that method: writing inside somebody's transaction can harm them
+            }
+
             if (! Schema::hasTable(self::TABLE)) {
                 return;
             }
@@ -112,6 +174,13 @@ final class PlatformIntegrationFailureLog
             DB::table(self::TABLE)->insert([
                 'integration' => mb_substr($integration, 0, 60),
                 'kind' => mb_substr($kind, 0, 20),
+                /*
+                 * G (independent review): `get_class()` on an ANONYMOUS class returns
+                 * `class@anonymous/absolute/path/to/File.php:12$0` — a server filesystem path in
+                 * this column. Nothing renders the value today (the screen shows the count and the
+                 * per-provider breakdown only), so it discloses nothing now; it is written down
+                 * because a future screen that printed the class would print a host path with it.
+                 */
                 'failure_class' => mb_substr(get_class($e), 0, 191),
                 'rail' => self::rail(),
                 'user_id' => self::planRailUserId(),
@@ -163,6 +232,21 @@ final class PlatformIntegrationFailureLog
                 return null;
             }
 
+            /*
+             * READING THE GUARD CAN LOG SOMEBODY IN, AND THAT IS SAFE HERE BY MEASUREMENT RATHER
+             * THAN BY CONSTRUCTION. Finding C of the independent review of `d988cab8f`.
+             *
+             * `SessionGuard::user()` will, when the session holds no id but a `remember_web_*`
+             * recaller cookie is present, authenticate that user — which calls
+             * `session->migrate(true)` and fires `Auth\Events\Login`. So this line can have a side
+             * effect on a request that would otherwise never have resolved the `web` guard.
+             *
+             * Why it is harmless TODAY: `migrate(true)` preserves the session's attributes, and the
+             * review checked the listener set — there is **no** `Auth\Events\Login` or
+             * `Authenticated` listener anywhere in `app/` or `packages/`. If one is ever added it
+             * will from then on also run on a failed payment start that reaches this line, and
+             * whoever adds it should know. This sentence is here so they do.
+             */
             $id = auth('web')->id();
 
             return is_numeric($id) ? (int) $id : null;

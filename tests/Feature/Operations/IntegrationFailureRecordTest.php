@@ -107,6 +107,18 @@ final class IntegrationFailureRecordTest extends SecurityTestCase
         $this->assertSame(PlatformIntegrationFailureLog::KIND_PAYMENT_GATEWAY, $rows[0]['kind']);
         $this->assertSame(RuntimeException::class, $rows[0]['failure_class']);
         $this->assertNotNull($rows[0]['occurred_at'], 'a failure with no time cannot answer "recently"');
+
+        /*
+         * AND THE RAIL IS `unknown`, WHICH THIS CASE DID NOT READ UNTIL FINDING E SAID SO. There is
+         * no router in a direct call, so `rail()`'s own guard answers before `panelSession()` does.
+         * On its own this assertion does NOT kill the mutant that deletes that guard — nobody is
+         * signed in here, so without it `panelSession()` returns false and the row would read
+         * `storefront`, which is a different value but one this case would still have to be told to
+         * reject. The case below is the one that kills it.
+         */
+        $this->assertSame(PlatformIntegrationFailureLog::RAIL_UNKNOWN, $rows[0]['rail'],
+            'a call with no router was filed under a rail it cannot have');
+        $this->assertNull($rows[0]['user_id']);
     }
 
     /**
@@ -188,6 +200,117 @@ final class IntegrationFailureRecordTest extends SecurityTestCase
         $this->assertCount(1, $rows);
         $this->assertSame(PlatformIntegrationFailureLog::RAIL_STOREFRONT, $rows[0]['rail']);
         $this->assertNull($rows[0]['user_id'], 'a shopper checkout was attributed to whoever happened to hold a panel session');
+    }
+
+    /**
+     * THE MUTANT FINDING E NAMED: a call with NO ROUTER but a resolvable `web` principal.
+     *
+     * This is the one place the writer deliberately diverges from `PlatformUploadPolicy::
+     * panelSession()`, whose own docblock answers `true` with no router at all ("a call with no
+     * router is somebody's own code") — correct for an upload policy, wrong here, because it would
+     * file a console command or a queue job as a merchant's plan purchase and attribute it to
+     * whoever the container happened to resolve. The writer's docblock makes that divergence its
+     * headline decision, and **all fourteen of the original cases stayed green with the guard
+     * deleted**: the three direct-call cases never read the `rail` column and had nobody signed in,
+     * so the row read `storefront` and nothing objected.
+     *
+     * So this case signs a merchant in and calls the funnel with no router — the exact shape — and
+     * asserts both halves the guard protects: the rail, and the absence of an attribution.
+     */
+    public function test_a_call_with_no_router_is_unknown_even_when_a_web_principal_resolves(): void
+    {
+        $merchant = $this->makeMerchant();
+
+        $this->actingAs($merchant->fresh());
+
+        $this->assertTrue(auth('web')->check(), 'premise: a web principal really does resolve here');
+        $this->assertNull(request()->route(), 'premise: there is no router, which is what makes this the case it is');
+
+        PaymentFailure::redirectBack(new RuntimeException('provider refused'), 'aamarpay');
+
+        $rows = $this->rows();
+
+        $this->assertCount(1, $rows);
+        $this->assertSame(PlatformIntegrationFailureLog::RAIL_UNKNOWN, $rows[0]['rail'],
+            'a routerless call with a resolvable web principal was filed as a PLAN purchase');
+        $this->assertNull($rows[0]['user_id'],
+            "a routerless call attributed the failure to a principal who did not make a plan payment");
+    }
+
+    /**
+     * AND THE CARVE-OUT IS A CENSUS OF ONE, ASSERTED — because the writer's docblock SAYS it is.
+     *
+     * Finding D of the independent review fired on exactly this shape: the change that quotes
+     * CLAUDE.md's *"a duplicated figure is only safe if something checks it"* had re-introduced a
+     * stale figure in the one place no ratchet read. `refusesInsideATransaction()`'s docblock makes
+     * a claim of the same kind — *"this is the only `runningUnitTests()` call in all of `app/`"* —
+     * and that claim earns an assertion rather than a reader's trust. Both directions: a second
+     * carve-out anywhere in `app/` reddens this, and so does removing this one, because a
+     * production path that branches on the test harness in a place nobody can see is the defect
+     * the explicitness is for.
+     */
+    public function test_the_test_harness_carve_out_exists_in_exactly_one_file(): void
+    {
+        $readers = [];
+
+        foreach ($this->phpFilesUnder(base_path('app')) as $file) {
+            $relative = str_replace(base_path() . '/', '', $file);
+
+            if (str_contains($this->sourceWithoutComments($relative), 'runningUnitTests(')) {
+                $readers[] = $relative;
+            }
+        }
+
+        sort($readers);
+
+        $this->assertSame(
+            ['app/Services/PlatformIntegrationFailureLog.php'],
+            $readers,
+            'the set of files in app/ whose behaviour branches on the test harness changed. Each one '
+            . 'is a production path the suite cannot exercise, so each needs reading -- and the one '
+            . 'declared here is accompanied by a case that drives its PRODUCTION branch directly.'
+        );
+    }
+
+    /**
+     * FINDING B: THE WRITER REFUSES TO WRITE INSIDE A TRANSACTION SOMEBODY ELSE OPENED.
+     *
+     * Driven against the PREDICATE and not against the environment, because the environment is the
+     * one thing a test cannot vary here: `RefreshDatabase` holds a transaction in every case, so
+     * `refusesInsideATransaction()` with no arguments must answer `false` throughout the suite or
+     * nothing would ever be recorded. Both arguments are therefore injectable, and this case drives
+     * the branch that runs in PRODUCTION — which is the whole of what finding E is about, applied
+     * to the fix for finding B rather than only to the original code.
+     *
+     * The three rows are the three readings that matter: a caller's transaction refuses the write,
+     * no transaction permits it, and the harness's own wrapper is the declared exception.
+     */
+    public function test_the_writer_refuses_to_write_inside_a_callers_transaction(): void
+    {
+        $this->assertTrue(
+            PlatformIntegrationFailureLog::refusesInsideATransaction(1, false),
+            'PRODUCTION: an open transaction must refuse the write -- a swallowed insert failure '
+            . 'inside somebody else\'s transaction hides a poisoned transaction from them'
+        );
+
+        $this->assertFalse(
+            PlatformIntegrationFailureLog::refusesInsideATransaction(0, false),
+            'PRODUCTION: with no transaction open there is nothing to protect and the row must be written'
+        );
+
+        $this->assertFalse(
+            PlatformIntegrationFailureLog::refusesInsideATransaction(1, true),
+            'THE HARNESS: RefreshDatabase wraps every test in a transaction, and excepting it is '
+            . 'what lets the other sixteen cases exercise the writer at all'
+        );
+
+        /*
+         * AND THE CARVE-OUT IS LOAD-BEARING RATHER THAN DECORATIVE: the live call really does
+         * answer `false` here, with a transaction really open. If the production rule were applied
+         * to the suite as well, every writing case in this file would stop writing.
+         */
+        $this->assertSame(1, DB::transactionLevel(), 'premise: the harness really is holding a transaction');
+        $this->assertFalse(PlatformIntegrationFailureLog::refusesInsideATransaction());
     }
 
     /*
