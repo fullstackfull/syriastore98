@@ -1218,3 +1218,18 @@ if [ "${#FAILED[@]}" -gt 0 ]; then
 fi
 echo "every MySQL verification script on disk is accounted for, and every script that measured"
 echo "anything reported all assertions held."
+
+# GAP-460 / J121. Does the SEEDED platform operator hold `Edit User`? The reported finding was that
+# `StorePolicy::administerIdentity()`'s permission-first limb locks the operator out of the
+# store-identity door, and the supporting claim was that `PermissionTableSeeder` attaches no
+# permission to the `super admin` role. REFUTED HERE, by execution: that seeder calls
+# `Utility::addNewData()`, which grants the role 29 names including `Edit User`, and the same call
+# runs on every successful login. The suite CANNOT ask this question -- it runs under
+# `RefreshDatabase` with the seeders off and its operator fixture has no role at all -- which is why
+# a script is the only instrument for it. It also measures the one state in which the operator IS
+# refused (no `super admin` role row: the grant's null guard makes it a silent no-op) and the FOUR
+# policy abilities whose `isPlatformAdmin()` limb is dead code because the permission they ask for
+# first is never granted, with `RolePolicy::create()` as the opposite-order control.
+run_one verify-operator-edit-user-grant-on-mysql \
+  "GAP460_MYSQL_SOCKET=${SOCK}" "GAP460_MYSQL_HOST=${HOST}" "GAP460_MYSQL_PORT=${PORT}" \
+  "GAP460_MYSQL_DATABASE=gap460_verify" "GAP460_MYSQL_USERNAME=${USER_NAME}" "GAP460_MYSQL_PASSWORD=${PASS}"

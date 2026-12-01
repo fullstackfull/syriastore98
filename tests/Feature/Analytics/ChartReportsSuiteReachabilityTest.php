@@ -296,12 +296,46 @@ class ChartReportsSuiteReachabilityTest extends SecurityTestCase
         foreach (self::CHARTS as $name => $path) {
             $after = $this->open($merchant, $path, ['chart_data' => 'year'])->json();
 
+            /*
+             * THE DECOY SEARCH RUNS **BEFORE** THE `html` KEY IS DROPPED. `F4` of the independent
+             * review, 2026-12-01: this case dropped `html` from both sides and only THEN looked for
+             * the decoy, so the one test whose name claims another store's orders move no figure
+             * "on any of the three screens" could not see a figure that reached only the RENDERED
+             * PARTIAL -- which is where the money tiles are, and which this slice's own MariaDB
+             * script drives for the "Payments received" tile.
+             *
+             * The structural `assertSame` below still compares the two WITHOUT `html`, and that is
+             * deliberate rather than an oversight: the partial carries a CSRF token and other
+             * per-request markup, so comparing it wholesale would fail on every run for reasons
+             * that have nothing to do with tenancy. So the two halves ask different questions of
+             * different scopes, which is the point: the structure must be identical, and the
+             * decoy must be absent from EVERYTHING, markup included.
+             */
+            /*
+             * PREMISE: the `html` key exists and carries markup. Widening the search to include it
+             * means nothing if it is absent or empty -- the assertion would read exactly what it
+             * read before F4 and the repair would be cosmetic. This is the half that cannot be
+             * proved by mutation: the search is a NEGATIVE, so with no leak in the product today
+             * no mutation of the TEST can redden it. Asserting that the widened scope is non-empty
+             * is the available evidence that it widened anything, and saying so is better than
+             * implying a mutation was run.
+             */
+            $this->assertArrayHasKey('html', $after,
+                $name.': the answer carries no `html` key, so including it in the decoy search '
+                . 'below widens nothing. Before F4 the search ran after this key was dropped; if '
+                . 'the key has gone from the payload, re-read what the money tiles render into.');
+            $this->assertNotSame('', trim((string) $after['html']),
+                $name.': the `html` partial is empty, so the widened decoy search reads no markup.');
+
+            $this->assertStringNotContainsString('987654', (string) json_encode($after),
+                $name.' printed the other store\'s amount. This now reads the WHOLE answer, the '
+                . 'rendered `html` partial included -- before F4 it was searched after `html` had '
+                . 'been removed, so a leak into the markup was invisible to it.');
+
             unset($before[$name]['html'], $after['html']);
 
             $this->assertSame($before[$name], $after,
                 $name.' changed when another store gained an order; a tenant predicate is missing');
-            $this->assertStringNotContainsString('987654', (string) json_encode($after),
-                $name.' printed the other store\'s amount');
         }
     }
 }

@@ -916,7 +916,13 @@ class OperatorPlanDeletionApprovalTest extends SecurityTestCase
             'the count of distinct handlers behind `PlatformOperatorOnly` has changed. That is not '
             . 'a defect by itself, but re-measure it here and classify any new handler in '
             . '`config/operator_approvals.php`\'s `route_dispositions`.');
-        $this->assertSame(36, count($handlerGated),
+        /* 36 -> 37 on 2026-12-01 (`GAP-460`): `OrderController@store` gained the P4-F031 guard in
+           `9384492ca`, which asks `UserPolicy::isOperator($ssCaller) && empty($ssCaller
+           ->current_store)` in order to REFUSE an operator who has chosen no merchant. So the new
+           member is a RESTRAINT on the operator and not a capability of one -- classified
+           `route_dispositions.safe` with that reasoning written out there. Re-measured by running
+           this test, not added up. */
+        $this->assertSame(37, count($handlerGated),
             'the count of non-gated write routes whose handler tests `isOperator` has changed. '
             . 'This is the census that found `plan.destroy`, the two wallet doors and the real '
             . 'handler behind `module.disable`; re-measure and classify each new one.');

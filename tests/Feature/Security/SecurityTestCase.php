@@ -118,6 +118,82 @@ abstract class SecurityTestCase extends TestCase
     }
 
     /**
+     * THE OPERATOR AS A SEEDED DATABASE ACTUALLY HAS THEM. `GAP-460`.
+     *
+     * `makePlatformAdmin()` above builds a `users` row with `type => 'super admin'`, NO role and
+     * therefore NO permission. **That state does not exist in production**, and believing it did
+     * cost a real disposition: `StorePolicy::administerIdentity()` asks `isAbleTo('Edit User')`
+     * before it asks about operator status, and against that fixture the platform operator is
+     * refused -- which read as CLAUDE.md's operator-first defect and as a production lockout.
+     *
+     * IT IS NOT ONE, AND THE REASON IS MEASURED RATHER THAN ARGUED.
+     * `database/seeders/PermissionTableSeeder.php` calls `Utility::addNewData()`, which grants the
+     * role named `super admin` the 29 names in its own `$superadminNewPermission` array --
+     * `Edit User` among them -- and the same call runs from
+     * `AuthenticatedSessionController::store()` on EVERY successful login. On a throwaway MariaDB
+     * 10.11, `migrate` plus the real seeder chain, the seeded operator answers
+     * `isAbleTo('Edit User')` **TRUE** and `administerIdentity()` **TRUE**.
+     * `tests/Support/Security/bin/verify-operator-edit-user-grant-on-mysql.php` is that run,
+     * 21 checks, and it is a script rather than a test because the suite runs under
+     * `RefreshDatabase` with the seeders OFF -- so "what does a seeded database answer" is not a
+     * question any test here is able to put.
+     *
+     * SO THIS HELPER GRANTS NOTHING OF ITS OWN. The project's standing rule is that a fixture
+     * granting a permission the seeder does not grant is an unrepresentative fixture, and the way
+     * to be sure of that is not to copy the list -- it is to call the same code production calls.
+     * This creates the role row, assigns it, and then runs `addNewData()`. Whatever production
+     * gives the operator, this fixture gives the operator, and if that set ever changes the two
+     * change together. `addNewData()` needs no session (its `$usr = Auth::user()` is assigned and
+     * never read, measured in section 5 of that script), so it works from a test body with nobody
+     * signed in.
+     *
+     * WHAT IT DELIBERATELY DOES NOT REPRESENT, because this is where the residual risk is: a
+     * database with **no `super admin` ROLE ROW**. `addNewData()` grants under a null guard
+     * (`if ($superadminRole && ! $superadminRole->hasPermission($op))`), so where that row is
+     * absent the grant is a silent no-op, nothing repairs it, and every permission-first operator
+     * gate closes permanently. Section 4 of the script measures that state too. Use
+     * `makePlatformAdmin()` ALONE to represent it -- it is the honest fixture for that case, not a
+     * broken one.
+     *
+     * NOT FOLDED INTO `makePlatformAdmin()`. 264 test files call that helper and most of them are
+     * about refusing someone; silently handing every one of them 29 permissions would change what
+     * a great many assertions mean. This is the same reasoning, and the same shape, as
+     * `grantMerchantGlobalRole()` below.
+     *
+     * ONE SIDE EFFECT TO KNOW BEFORE YOU USE THIS IN A TEST THAT ALSO HAS A MERCHANT.
+     * `addNewData()` does not only grant to the `super admin` role: it also grants about a hundred
+     * names to the role named **`admin`**, the global merchant role, under the same null guard. So
+     * if a role called `admin` exists when you call this -- because the test used
+     * `grantMerchantGlobalRole()` or `makeGlobalAdminRole()` -- the MERCHANT in that test becomes
+     * far more powerful than `makeMerchant()` left them, and a refusal assertion about that
+     * merchant can then pass or fail for a reason that has nothing to do with the code under test.
+     * Harmless where no such role exists, which is the case for `makeTenant()` alone; if you need
+     * both, assert the merchant's own permissions as a premise rather than assuming them.
+     */
+    protected function grantOperatorGlobalRole(User $operator): User
+    {
+        $role = \App\Models\Role::where('name', 'super admin')->first()
+            ?: \App\Models\Role::forceCreate([
+                'name' => 'super admin',
+                'display_name' => 'super admin',
+                'guard_name' => 'web',
+                'created_by' => 0,
+                'store_id' => null,
+            ]);
+
+        if (! $operator->hasRole($role->name)) {
+            $operator->addRole($role);
+        }
+
+        /* THE PRODUCTION MECHANISM, called rather than imitated. */
+        \App\Models\Utility::addNewData();
+
+        $operator->flushCache();
+
+        return User::find($operator->id);
+    }
+
+    /**
      * A merchant tenant owner: type='admin', so creatorId() returns their own
      * id and they are the root of their own tenant.
      */

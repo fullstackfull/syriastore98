@@ -65,11 +65,33 @@ class ReportController extends Controller
      * queries were already a `store_id` scan filtered by date, and wrapping the column in `DATE()`
      * costs nothing that was being used.
      *
-     * NOTE FOR ANYONE ADDING A TEST HERE: this controller calls `MONTH()` 36 times and `YEAR()` 9
-     * times inside `selectRaw`, and SQLite has neither -- so every handler in this file answers
-     * HTTP 500 under the project's test suite and CANNOT be covered by it. That is why an
-     * eighteen-site bug survived 9,112 Feature tests, and why the evidence for this fix is a
-     * MySQL script rather than a test.
+     * NOTE FOR ANYONE ADDING A TEST HERE -- AND THIS NOTE SAID THE OPPOSITE UNTIL 2026-12-01.
+     * It read: *"this controller calls `MONTH()` 36 times and `YEAR()` 9 times inside `selectRaw`,
+     * and SQLite has neither -- so every handler in this file answers HTTP 500 under the project's
+     * test suite and CANNOT be covered by it."* **BOTH HALVES ARE NOW FALSE.** `GAP-221`'s chart
+     * rewrite removed the last of them, and the count measured over this file's CODE (tokenizer,
+     * comments stripped) is **0** for every one of `MONTH(`, `YEAR(`, `DATE_FORMAT(`, `DAYNAME(`,
+     * `SUBSTRING_INDEX(`, `DATEDIFF(`, `WEEK(`, `QUARTER(`, `DAYOFWEEK(`, `STR_TO_DATE(` and
+     * `GROUP_CONCAT(`. `ChartReportsSuiteReachabilityTest` drives the three chart handlers under
+     * the suite and proves it. **So WRITE THE TEST.** The reason this stale note mattered is that
+     * it sat at the top of the file telling exactly the reader it addresses not to bother, and
+     * nothing could catch it: `InlineMoneyAccumulationCensusTest` strips comments with the
+     * tokenizer AND reads method BODIES, so a class-level docblock is outside its reach on both
+     * axes. Found by the independent review of that slice, as `F2`.
+     *
+     * The history is worth keeping, because it is why an eighteen-site date-boundary bug survived
+     * 9,112 Feature tests and why the evidence for THAT fix is a MySQL script rather than a test.
+     * It is no longer a reason for the NEXT fix to be one.
+     *
+     * (ROUGHLY TWENTY ABSOLUTE `ReportController.php:<n>` CITATIONS IN `docs/` AND IN OTHER TESTS'
+     * DOCBLOCKS WENT STALE ON 2026-12-01, and NO NUMBER IS STATED HERE ON PURPOSE. The first form of
+     * this sentence quoted a measured `+31`, and it was wrong before it was saved -- the paragraph
+     * CARRYING it is itself an insertion above most of those citations, so writing the delta down
+     * changed the delta. That is CLAUDE.md's own lesson arriving inside the note about it, and its
+     * resolution is the same: cite `ReportController::<method>()`, which cannot drift and which a
+     * grep finds. None of the stale citations is asserted by a test -- the `|...|` arrays in
+     * `AnalyticsEloquentTenancyCensusTest` hold COUNTS, not line numbers, and no Eloquent call site
+     * moved -- so nothing went red and nothing said so, which is exactly why they are stale.)
      */
 
     /**
@@ -438,17 +460,6 @@ class ReportController extends Controller
     }
 
     /**
-     * The period a `reports_chart` answer covers, and what its buckets are called.
-     *
-     * Returns [period, column]. Both are already translated, because they go straight into a
-     * heading and a table header. The caller dispatches on the same `chart_data` value, so this
-     * cannot name a window the data does not cover — which is the whole point of deriving it
-     * once instead of writing a literal into each branch.
-     *
-     * The default branch is a single date or a ` to ` range from the date picker, so it names the
-     * actual dates rather than something vague: "12 Mar 2026" or "1 Mar 2026 – 31 Mar 2026".
-     */
-    /**
      * THE CALENDAR MONTH OF A DATE VALUE, 1-12, read in PHP instead of by `MONTH()` in SQL.
      *
      * `reports_chart`, `order_reports_chart` and `order_reports_chart_data` projected
@@ -467,15 +478,57 @@ class ReportController extends Controller
      * identical between MariaDB and SQLite after it.
      *
      * `(string)` FIRST, because `order_date` can be null and `strtotime(null)` is deprecated in
-     * PHP 8.1+. `(string) null` is `''` and `strtotime('')` is `false`, which is what the SQL path
-     * also produced for a null (`MONTH(NULL)` is NULL, and NULL as an array key is `''`), so this
-     * removes a deprecation without moving a row between buckets.
+     * PHP 8.1+. `(string) null` is `''` and `strtotime('')` is `false`.
+     *
+     * **AND `false` IS WHY THIS METHOD HAS A GUARD.** An earlier form of this paragraph claimed the
+     * two paths agreed for a null "without moving a row between buckets", and that was wrong:
+     * `(int) false` is `0` and `date('n', 0)` is `'1'`, so a null would have been counted as
+     * JANUARY, where `MONTH(NULL)` is NULL and NULL as an array key is `''` -- a key the `1..12`
+     * loop never reads. The SQL path dropped such a row. The guard below returns `0`, which that
+     * loop does not read either, so the equivalence the paragraph above claims is now one the code
+     * actually has. Found by the independent review of this slice (`F1`); the claim was corrected
+     * by changing the code rather than only the sentence.
      */
     private static function monthOf(mixed $value): int
     {
-        return (int) date('n', (int) strtotime((string) $value));
+        /*
+         * AN UNREADABLE VALUE RETURNS 0, AND 0 IS AS UNREAD AS `''` WAS. Found by the independent
+         * review of this slice, as `F1`, against the paragraph above that this guard now makes
+         * true. `strtotime('')` is `false`, `(int) false` is `0`, and `date('n', 0)` is `'1'` --
+         * so without this line a null `order_date` landed in **January** while the SQL path put it
+         * in key `''`, which the `1..12` loop never read. The old path DROPPED such a row; the new
+         * one would have counted it as January.
+         *
+         * LATENT, AND THAT IS NOT A REASON TO LEAVE IT. Every arm filters with
+         * `whereDate('order_date', '>=', ...)`, which excludes both NULL and `0000-00-00`, so no
+         * shipped arm can reach this today. But `orders.order_date` ACCEPTS `0000-00-00` on the
+         * production connection -- this slice's own MariaDB script measured that -- and the only
+         * thing between such a row and a January bucket is a predicate in four other places. A
+         * month function that invents January for a row with no date is wrong whether or not a
+         * caller currently reaches it.
+         */
+        if (($time = strtotime((string) $value)) === false) {
+            return 0;
+        }
+
+        return (int) date('n', $time);
     }
 
+    /**
+     * The period a `reports_chart` answer covers, and what its buckets are called.
+     *
+     * Returns [period, column]. Both are already translated, because they go straight into a
+     * heading and a table header. The caller dispatches on the same `chart_data` value, so this
+     * cannot name a window the data does not cover — which is the whole point of deriving it
+     * once instead of writing a literal into each branch.
+     *
+     * The default branch is a single date or a ` to ` range from the date picker, so it names the
+     * actual dates rather than something vague: "12 Mar 2026" or "1 Mar 2026 – 31 Mar 2026".
+     *
+     * (This docblock was ORPHANED by `monthOf()` being inserted between it and this method, so for
+     * one commit `monthOf` appeared to carry two docblocks and this method none. Found by the
+     * independent review of that slice, as `F3`.)
+     */
     private function chartPeriodLabels(Request $request): array
     {
         switch ($request->chart_data) {

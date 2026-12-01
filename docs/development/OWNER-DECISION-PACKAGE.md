@@ -3134,3 +3134,153 @@ redemption does not.
 
 **Status: OPEN. Nothing is blocked.** Option 1 is what ships; the engineering half of `GAP-381` is closed either
 way, and what remains in both options is your own step 4/5 authorisation, which no engineering change can supply.
+
+### J121 — `GAP-460`: four platform-operator bypasses are dead code. Grant, reorder, or delete them?
+
+*(Lodged as `J84` on 2026-12-01 and renumbered the same day. `J84` was withdrawn by the integrator on the
+grounds that the question it was first written around did not exist — see the next paragraph, which agrees —
+and the analytics lane was then given its own block, `J120`–`J129`. **`J84` stays reserved and unused** so that
+nothing which referenced it dangles. This entry is NOT the withdrawn question: it is the separate finding the
+investigation turned up, and it survives the refutation that killed the first one.)*
+
+**READ THIS FIRST, BECAUSE A RELATED QUESTION WAS PUT TO YOU AND IS NOW WITHDRAWN.** The investigation began
+from a report that `StorePolicy::administerIdentity()` locks the platform operator out of the store-identity
+door by asking `isAbleTo('Edit User')` before testing operator status. **That report is refuted and there is no
+question in it.** `Utility::addNewData()` grants `Edit User` to the role named `super admin` and runs on every
+successful login, so the operator holds the permission in production; the red test was measuring a fixture with
+no role at all. Two lanes reached that conclusion independently. **Nothing was reordered and nothing was
+seeded**, which is the correct outcome: either change would have altered an operator door for no reason.
+
+**What follows is a different finding, measured in the same sweep, and it does need you. One choice answers it.
+Nothing engineering has built is blocked on it, and nothing was changed in either direction without you.**
+
+**The detail of the refutation, for the record, because the incomplete check is instructive.** The supporting
+claim was that `database/seeders/PermissionTableSeeder.php` attaches no permission to the `super admin` role. It
+is true that the file contains no `givePermission()`, `attachPermission()` or `syncPermissions()` of its own, and
+true that its `$superAdminRole` local is assigned and never read. But the file **calls `Utility::addNewData()`**,
+which grants that role the 29 names in its own `$superadminNewPermission` array. One source was enumerated and
+treated as the population — the same shape as a census keyed on spellings. Measured on a throwaway MariaDB 10.11
+with `migrate` plus the real seeder chain: **`isAbleTo('Edit User')` TRUE, `administerIdentity()` TRUE**, 29
+permissions on the role, 200 `permissions` rows. Evidence:
+`tests/Support/Security/bin/verify-operator-edit-user-grant-on-mysql.php`, 21 checks, 0 failures, creating and
+dropping its own database. The fixture was corrected instead of the door, by a helper that **calls
+`addNewData()`** rather than copying its list, so it cannot grant a permission the seeder does not.
+
+**Second, the finding that is real, which the breadth search found four doors away.** That limb order is harmless
+only where the permission happens to be granted. Enumerating the **safe** set rather than hunting dangerous
+spellings — over 70 handlers on the operator surface, keyed on the route table's own action names — found **0
+suspect handlers**, and all 9 permissions the operator's menu gates visibility on are granted. But in
+`app/Policies`, where limb order actually lives, **four** abilities ask for a permission the operator is **never**
+granted, with the operator limb **below** it:
+
+| ability | asks for | granted to the operator? | its `isPlatformAdmin()` limb |
+|---|---|---|---|
+| `OrderNotePolicy::create` | `Create Order Note` | **no** | **unreachable** |
+| `OrderNotePolicy::delete` | `Delete Order Note` | **no** | **unreachable** |
+| `RolePolicy::update` | `Edit Role` | **no** | **unreachable** |
+| `RolePolicy::delete` | `Delete Role` | **no** | **unreachable** |
+
+Each of those methods contains `if ($this->isPlatformAdmin($actor)) { return true; }` and **that statement can
+never execute for the platform operator**, because the permission question above it returns first. The author's
+intent is not in doubt: it is written in the code.
+
+**The control that makes this a measurement and not a reading.** `RolePolicy::create()`, in the **same file**,
+puts the two limbs the other way round. The same operator, the same role row and the same `isPlatformAdmin()`
+helper answer **TRUE** there and **FALSE** in `update()`. So the four refusals are limb order and nothing else —
+not the fixture, not the subject rows, not `getCurrentStore()`. This is drift inside one class.
+`OrderPolicy::allow()`'s own comment records the identical defect being fixed once already: *"Previously
+isAbleTo() ran ahead of it and returned false, so this method was unreachable for a platform operator."*
+
+**Why I did not fix it, when I fixed everything else in this task.** Every road out is yours:
+
+1. **Reorder the four limbs operator-first.** Restores the capability and changes no grant. Refused by your
+   decision of **2026-11-10** as quoted above — and the resemblance to the genuine operator-first defect is
+   exactly why that decision exists, so I will not read it narrowly.
+2. **Add the four names to `$superadminNewPermission`.** Honours least privilege, restores the capability, and
+   converges on every login with no migration. But it **broadens the operator's grant from 29 names to 33**, and
+   your instruction of **2026-11-11** is *"Do not broaden operator permissions."*
+3. **Accept that the operator may not create or delete an order note, nor edit or delete a role — and delete the
+   four dead `isPlatformAdmin()` statements.** Needs no new permission and no reordering. It is the only option
+   that changes no privilege at all.
+
+**My recommendation is 3, with a reservation.** Leaving dead bypass code inside an authorization policy is the
+worst of the three states: it tells the next reader that the operator is admitted, which is false, and that is how
+this survived. If the operator genuinely needs those four capabilities — editing a merchant's roles is plausible
+platform support work — then 2 is right and the broadening is deliberate rather than accidental. I cannot settle
+that: it is a question about what the platform operator's job is.
+
+**What is NOT the answer, and why the existing test did not catch this.** There is already a test asserting that
+*"every permission name this guard requires is created by the seeder"*. **Creating a permission is not attaching it
+to the operator's role** — all four names exist as `permissions` rows and are tickable in the role editor; none is
+granted. That gap is precisely how four unreachable bypasses survived, and it is worth knowing before anyone
+proposes a similar assertion as cover.
+
+**Pinned while open.** `tests/Feature/Security/OperatorPermissionLimbOrderTest` asserts the four as dead and both
+controls as live, and recomputes the set from source so a fifth cannot land silently. It was falsified in **both**
+of your directions: reordering `RolePolicy::update` reddens all three cases, and granting `Edit Role` reddens two.
+So whichever way you rule, the ruling arrives as a red test that must be updated, not as prose that can drift.
+
+**One residual I am declaring rather than hiding.** `addNewData()` grants under a null guard
+(`if ($superadminRole && ! $superadminRole->hasPermission($op))`). On a database with **no `super admin` role
+row** the grant is a silent no-op, nothing repairs it, and **every** permission-first operator gate closes
+permanently — `StorePolicy::administerIdentity()` included. That is measured (section 4 of the verification
+script) and it is the same accepted lockout class the `StorePolicy` docblock already declares, not a new one.
+
+**Status: OPEN. Nothing is blocked.** The suite is green either way; what is waiting is a decision about the
+platform operator's capabilities, which no engineering change can supply.
+
+### J120 — `OrderController@store`: does an operator-created manual order need two people?
+
+**This is a money question and engineering has deliberately not answered it. The entry below is a measurement
+and a classification request, not a proposal.**
+
+**How it surfaced.** `OperatorPlanDeletionApprovalTest`'s inverted census — *"every operator-reachable handler
+carries a disposition in `config/operator_approvals.php`"* — moved from **36** to **37** non-gated write routes
+whose handler asks the operator question itself, and its own falsifiability self-test then reported **two**
+undeclared handlers where it expects one. Both figures are re-measured by running that test, not added up. The
+entrant is `App\Http\Controllers\OrderController@store`, the **manual order writer**, which became
+operator-aware in a pre-existing commit (`9384492ca`, `P4-F031`).
+
+**What the handler actually does with the operator, measured rather than inferred.** Its `isOperator` test is a
+**restraint on the operator, not a capability of one**:
+
+```php
+if ($ssCaller !== null
+    && \App\Policies\UserPolicy::isOperator($ssCaller)
+    && empty($ssCaller->current_store)) {
+    return redirect()->back()->with('error', __('Select a store before creating an order.'));
+}
+```
+
+`getCurrentStore()` answers the literal `1` for a `super admin` who has chosen no merchant, and this method
+writes the order, the `order_notes` row, the stock decrement and — when `payment_status` is `Paid` — the
+financial rows against that id. So without that guard the operator, having selected no merchant, wrote inside
+whichever tenant happens to own store 1. The admitting limb is elsewhere and is already safe-ordered:
+`mayUseOrderScreen()` reads `isOperator($user) || $user->isAbleTo($permission)`, operator first.
+
+**So the narrow reading is that it belongs in `safe`** — it creates an order rather than withdrawing a product
+every merchant buys, it is not irreversible (the merchant's own cancel and refund paths reverse it), and the
+match that enrols it is a guard against the operator, not a power of one. **Engineering wrote that classification
+and then took it out**, because the integrator is right that the real question is wider than the two criteria
+`plan.disable` and `plan.delete` were chosen on: **should the platform operator be able to create an order, with
+a stock decrement and financial rows, inside a merchant's store on their own authority?** That is a question
+about money and about what support staff may do in a merchant's books, and `CLAUDE.md` §2 reserves material
+changes to prices, payments, stock and business rules to you.
+
+**The options.**
+1. **`safe`** — one operator may do it alone. The reason above is the argument, and it is a real one: the
+   effect is an ordinary order row the merchant can see and reverse.
+2. **`proposed`** — add it to `proposed_actions` and govern it with two-person approval, like `plan.delete`.
+   The cost is that a support agent cannot place an order for a merchant without a colleague, which may make
+   ordinary support slower for no gain if the merchant can reverse it anyway.
+3. **`owner_decision`** — record that the danger is real and the governance is yours, and leave it ungoverned
+   for now. **This is where the entry sits today**, with its reason naming this question, because that bucket
+   exists for exactly *"a real danger whose governance is another family's or the owner's question"* and it is
+   the only one of the three that does not decide the money question in order to make a test green.
+
+**What `owner_decision` costs and does not cost.** It keeps the census honest in both directions — a new
+operator-destructive route still cannot land unclassified — without asserting that one operator may do this
+alone. It does **not** add an approval requirement, so nothing about the manual order screen changes today.
+
+**Status: OPEN. Nothing is blocked.** The suite is green. What is waiting is whether operator-created manual
+orders are a two-person action.

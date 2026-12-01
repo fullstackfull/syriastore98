@@ -121,7 +121,41 @@ class AppServiceProvider extends ServiceProvider
             ));
         });
 
-        $this->app->singleton('shetabit-visitor', function () {
+        /*
+         * `bind`, NOT `singleton`, AND THE DIFFERENCE CORRUPTED EVERY VISIT ROW AFTER THE FIRST.
+         * `GAP-461`, measured 2026-12-01 while investigating review finding `F8`.
+         *
+         * `Shetabit\Visitor\Visitor` keeps the `Request` it is CONSTRUCTED with in `$this->request`
+         * and reads it for two things: the `except` path list, and `prepareLog()`, which is where
+         * the row's `url` comes from. As a SINGLETON it was built once per process, on the first
+         * request that called `visitor()`, and then judged every later request against that first
+         * one.
+         *
+         * MEASURED, two requests in one process, with the wildcard `unsubscribe` entry in
+         * `config/visitor.php`'s `except` list (written there as a glob; it is NOT quoted verbatim
+         * here because the glob ends in the two characters that close a PHP block comment, and the
+         * first form of this docblock did exactly that and broke the file -- the same
+         * comment-delimiter trap CLAUDE.md records for Blade):
+         *
+         *   /about then unsubscribe  ->  2 rows, and the SECOND row's url is `/about` as well.
+         *                                The unsubscribe request was LOGGED (its path never
+         *                                reached the except test) and logged under the wrong URL.
+         *   unsubscribe then /about  ->  0 rows. The genuine `/about` view was SUPPRESSED, because
+         *                                the stale unsubscribe path still matched the except entry.
+         *
+         * So the same two requests produce 2 wrong rows or 0 rows depending only on their order.
+         * Under PHP-FPM one request per process makes this latent; under Octane, RoadRunner or any
+         * long-lived worker it is live, and it is live in the TEST process today -- which is why
+         * nothing caught it: every visit-related test was measuring the stale-request behaviour.
+         *
+         * `bind` resolves a fresh instance per `visitor()` call with the request the framework has
+         * rebound for the current one, which is what the package assumed. It replaces the package's
+         * own binding either way (package providers register before app providers), and nothing
+         * depends on the instance's identity -- `SanitisedVisitor`'s only cross-call state is the
+         * STATIC `$attributedStoreId`, which the `Visit::creating` hook below reads and which is
+         * unaffected by instance lifetime.
+         */
+        $this->app->bind('shetabit-visitor', function () {
             return new \App\Services\SanitisedVisitor(app(\Illuminate\Http\Request::class), config('visitor'));
         });
 

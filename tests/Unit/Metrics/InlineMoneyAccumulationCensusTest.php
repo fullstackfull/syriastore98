@@ -46,8 +46,74 @@ final class InlineMoneyAccumulationCensusTest extends TestCase
     /** The two CLAUDE.md names as suite-reachable; they must stay free of both. */
     private const SUITE_REACHABLE = ['order_category_reports', 'order_brand_reports'];
 
-    /** Constructs SQLite does not have, so a handler carrying one answers 500 under the suite. */
-    private const MYSQL_ONLY = ['MONTH(', 'YEAR(', 'DATE_FORMAT(', 'DAYNAME(', 'SUBSTRING_INDEX('];
+    /**
+     * **THIS WAS A LIST OF DANGEROUS SPELLINGS AND IT WAS SHORT BY SIX.** `F5` of the independent
+     * review, 2026-12-01.
+     *
+     * It read `['MONTH(', 'YEAR(', 'DATE_FORMAT(', 'DAYNAME(', 'SUBSTRING_INDEX(']`, and this
+     * class's own docblock claimed the safe set had been inverted -- but that inversion was on the
+     * **handler** axis ("all of them"), not on the **construct** axis. `DATEDIFF(` was absent, and
+     * it is NOT hypothetical: `tests/Support/Security/bin/verify-report-chart-bodies-on-mysql.php`
+     * counts `DATEDIFF(` among the constructs it measured in these very handlers. `WEEK(`,
+     * `QUARTER(`, `DAYOFWEEK(`, `STR_TO_DATE(` and `GROUP_CONCAT(` were absent too. A reintroduced
+     * `DATEDIFF(` would have answered HTTP 500 under SQLite and left this census GREEN -- silently
+     * undoing `GAP-221`, which is the thing this census was built to protect.
+     *
+     * SO THE CONSTRUCT AXIS IS NOW INVERTED AS WELL. `mysqlOnlyConstructsIn()` reads the SQL STRING
+     * LITERALS out of a method body and flags every `UPPERCASE(` call that is not in this
+     * SQLite-safe list. An unthought-of spelling is therefore caught BY DEFAULT, which is CLAUDE.md's
+     * rule: *"when a census hunts for something dangerous, enumerate the safe set instead."*
+     *
+     * Only string literals are read, so a PHP identifier or class constant in the body cannot
+     * false-positive. SQLite's own function set, plus the SQL keywords that are followed by `(`.
+     */
+    private const SQLITE_SAFE = [
+        // aggregates
+        'COUNT', 'SUM', 'AVG', 'MIN', 'MAX', 'TOTAL',
+        /* `GROUP_CONCAT` IS DELIBERATELY NOT HERE, although SQLite does have `group_concat()`.
+           MySQL's form takes `ORDER BY ... SEPARATOR ...` inside the parentheses and SQLite's does
+           not, so the function name is portable and the construct is not. Flagging it asks a human
+           which form was written, which is the right answer for a name that is safe in one dialect
+           and a 500 in the other. */
+        // scalar functions SQLite has
+        'ABS', 'ROUND', 'COALESCE', 'IFNULL', 'NULLIF', 'LENGTH', 'LOWER', 'UPPER', 'TRIM',
+        'LTRIM', 'RTRIM', 'REPLACE', 'SUBSTR', 'INSTR', 'CAST', 'IIF', 'HEX', 'RANDOM',
+        // date handling SQLite does have
+        'DATE', 'TIME', 'DATETIME', 'JULIANDAY', 'STRFTIME', 'UNIXEPOCH',
+        // SQL keywords that appear as `KEYWORD(`
+        'IN', 'VALUES', 'ON', 'AND', 'OR', 'NOT', 'EXISTS', 'CASE', 'WHEN', 'THEN', 'ELSE', 'END',
+        'DISTINCT', 'AS', 'BY', 'ORDER', 'GROUP', 'SELECT', 'FROM', 'WHERE', 'OVER', 'PARTITION',
+    ];
+
+    /**
+     * Every `UPPERCASE(` call inside this body's SQL string literals that SQLite does not have.
+     *
+     * @return list<string>
+     */
+    private function mysqlOnlyConstructsIn(string $body): array
+    {
+        $found = [];
+
+        /* String literals only. A PHP identifier cannot reach this, so `DB::raw` and class
+           constants are out of scope by construction rather than by exemption. */
+        preg_match_all('/\'((?:[^\'\\\\]|\\\\.)*)\'|"((?:[^"\\\\]|\\\\.)*)"/', $body, $literals, PREG_SET_ORDER);
+
+        foreach ($literals as $literal) {
+            $text = $literal[2] ?? '';
+            if ($text === '') { $text = $literal[1] ?? ''; }
+            if ($text === '') { continue; }
+
+            preg_match_all('/\b([A-Z][A-Z0-9_]{1,})\s*\(/', $text, $calls);
+
+            foreach ($calls[1] as $call) {
+                if (! in_array($call, self::SQLITE_SAFE, true)) {
+                    $found[] = $call . '(';
+                }
+            }
+        }
+
+        return array_values(array_unique($found));
+    }
 
     /**
      * Every method body of the comment-stripped controller, brace-matched.
@@ -170,15 +236,15 @@ final class InlineMoneyAccumulationCensusTest extends TestCase
                 $name
             ));
 
-            foreach (self::MYSQL_ONLY as $construct) {
-                $this->assertStringNotContainsString($construct, $bodies[$name], sprintf(
-                    'ReportController::%s uses %s again, so it has stopped being reachable by the '
-                    . 'suite and `ChartReportsSuiteReachabilityTest` is now answering HTTP 500 '
-                    . 'rather than a figure. Removing that dependency was GAP-221\'s "change that '
-                    . 'removes the blindness permanently"; putting it back undoes it.',
-                    $name, $construct
-                ));
-            }
+            $this->assertSame([], $this->mysqlOnlyConstructsIn($bodies[$name]), sprintf(
+                'ReportController::%s uses a construct SQLite does not have again, so it has '
+                . 'stopped being reachable by the suite and `ChartReportsSuiteReachabilityTest` is '
+                . 'now answering HTTP 500 rather than a figure. Removing that dependency was '
+                . 'GAP-221\'s "change that removes the blindness permanently"; putting it back '
+                . 'undoes it. If the construct named IS available in SQLite, add it to '
+                . 'SQLITE_SAFE -- after checking, not to get green.',
+                $name
+            ));
         }
     }
 
@@ -200,12 +266,8 @@ final class InlineMoneyAccumulationCensusTest extends TestCase
         $offenders = [];
 
         foreach ($this->methodBodies() as $name => $body) {
-            foreach (self::MYSQL_ONLY as $construct) {
-                $found = substr_count($body, $construct);
-
-                if ($found > 0) {
-                    $offenders[] = $name.' uses '.$construct.' ('.$found.'×)';
-                }
+            foreach ($this->mysqlOnlyConstructsIn($body) as $construct) {
+                $offenders[] = $name.' uses '.$construct;
             }
         }
 
@@ -237,12 +299,63 @@ final class InlineMoneyAccumulationCensusTest extends TestCase
                 $name
             ));
 
-            foreach (self::MYSQL_ONLY as $construct) {
-                $this->assertStringNotContainsString($construct, $bodies[$name], sprintf(
-                    'ReportController::%s now uses %s, so it has stopped being suite-reachable — the '
-                    . 'property CLAUDE.md §1 records for exactly these two handlers.', $name, $construct
-                ));
-            }
+            $this->assertSame([], $this->mysqlOnlyConstructsIn($bodies[$name]), sprintf(
+                'ReportController::%s now uses a construct SQLite does not have, so it has stopped '
+                . 'being suite-reachable — the property CLAUDE.md §1 records for exactly these two '
+                . 'handlers.', $name
+            ));
+        }
+    }
+
+    /**
+     * **THE DETECTOR CAN FAIL.** Without this, every `assertSame([], ...)` above is a free pass if
+     * the literal-matching regex ever stops matching, and CLAUDE.md records a census whose first
+     * run *"printed a perfect score and meant nothing"*.
+     *
+     * Each fixture is a string literal as it would appear in a `selectRaw`, so the detector is
+     * driven on exactly the shape it reads in the controller. The six names `F5` found missing are
+     * all here, so the gap that review found cannot reopen silently.
+     */
+    public function test_the_construct_detector_catches_every_name_f5_found_missing_and_passes_the_safe_ones(): void
+    {
+        $mustCatch = [
+            'DATEDIFF' => '$q->selectRaw("DATEDIFF(NOW(), order_date) as age");',
+            'MONTH' => '$q->selectRaw(\'MONTH(order_date) as month\');',
+            'YEAR' => '$q->selectRaw(\'YEAR(order_date) as y\');',
+            'DATE_FORMAT' => '$q->selectRaw("DATE_FORMAT(order_date, \'%Y\') as y");',
+            'DAYNAME' => '$q->selectRaw(\'DAYNAME(order_date) as d\');',
+            'SUBSTRING_INDEX' => '$q->selectRaw(\'SUBSTRING_INDEX(x, ",", 1) as f\');',
+            'WEEK' => '$q->selectRaw(\'WEEK(order_date) as w\');',
+            'QUARTER' => '$q->selectRaw(\'QUARTER(order_date) as q\');',
+            'DAYOFWEEK' => '$q->selectRaw(\'DAYOFWEEK(order_date) as d\');',
+            'STR_TO_DATE' => '$q->selectRaw(\'STR_TO_DATE(x, "%Y") as d\');',
+            'GROUP_CONCAT' => '$q->selectRaw(\'GROUP_CONCAT(name SEPARATOR ",") as n\');',
+        ];
+
+        foreach ($mustCatch as $name => $body) {
+            $this->assertContains($name . '(', $this->mysqlOnlyConstructsIn($body), sprintf(
+                'the detector did not flag %s(, so a handler could reintroduce it and leave this '
+                . 'census green while answering HTTP 500 under the suite. That is exactly the hole '
+                . 'the F5 review found in the spelling list this replaced.',
+                $name
+            ));
+        }
+
+        $mustPass = [
+            '$q->selectRaw(\'COUNT(id) as c, SUM(final_price) as t\');',
+            '$q->selectRaw(\'DATE(order_date) as d\');',
+            '$q->selectRaw(\'COALESCE(ROUND(AVG(final_price), 2), 0) as a\');',
+            '$q->whereRaw(\'LOWER(TRIM(name)) = ?\', [$n]);',
+            // A PHP identifier must not false-positive: only string literals are read.
+            '$total += (float) $row->final_price; DB::raw($x); self::MAX_ROWS;',
+        ];
+
+        foreach ($mustPass as $body) {
+            $this->assertSame([], $this->mysqlOnlyConstructsIn($body), sprintf(
+                'the detector flagged a SQLite-safe body, so it would fail the suite for correct '
+                . 'code: %s',
+                $body
+            ));
         }
     }
 
