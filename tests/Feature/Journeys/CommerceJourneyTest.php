@@ -507,6 +507,15 @@ final class CommerceJourneyTest extends SecurityTestCase
      * NOTE WHAT IS ASSERTED: that NO order row is written. A 500 before any write is a crash; a
      * 500 after a commit would be a half-written order, and CLAUDE.md records exactly that shape
      * as a finding somebody once wrote up as "not an exploit because the request 500'd".
+     *
+     * THIS IS `P4-F022`'s NEIGHBOUR `P4-F016`, DRIVEN HERE SINCE BEFORE THE ID WAS LINKED TO IT.
+     * The finding reads *"Guest checkout billing-validation failure dereferences a RedirectResponse
+     * and 500s instead of refusing"*, and `PHASE-04-FINDINGS-DISPOSITIONS.md` measured it as named
+     * nowhere -- not because nothing drove it, but because this case never said which finding it
+     * was. Named now, with the id, so the disposition census can see it: the case asserts the same
+     * door, the same symptom and two things the finding does not -- that no order row is written,
+     * and that the basket is consumed by a request that wrote nothing. Both would make the finding
+     * materially worse, and both are measured rather than assumed.
      */
     #[Test]
     public function test_the_order_endpoint_answers_500_rather_than_refusing_a_missing_address(): void
@@ -518,9 +527,9 @@ final class CommerceJourneyTest extends SecurityTestCase
             ->post('/' . $store->slug . '/process-order', ['payment_type' => 'cod']);
 
         $this->assertSame(500, $response->status(),
-            'the order endpoint no longer answers 500 to a POST with no `billing_info`. If it now '
-            . 'refuses properly, that is a fix: assert the refusal here and remove this case\'s '
-            . 'docblock claim. Measured answer was ' . $response->status() . '.');
+            'P4-F016: the order endpoint no longer answers 500 to a POST with no `billing_info`. '
+            . 'If it now refuses properly, that is a FIX of that finding: assert the refusal here '
+            . 'and remove this case\'s docblock claim. Measured answer was ' . $response->status() . '.');
 
         $this->assertSame(0, $this->orders()->count(),
             'the crash happened AFTER an order row was written, which is a half-written order '

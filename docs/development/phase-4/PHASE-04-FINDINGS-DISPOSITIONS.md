@@ -24,23 +24,21 @@ Measured 2026-12-01 against the register's own confirmed sections.
 
 | disposition | count | what it means |
 |---|---|---|
-| **undisposed** | **38** | named nowhere but the findings register — no test, no matrix row, no gap row |
-| driven by a test | 19 | at least one file under `tests/` names the id |
+| **undisposed** | **36** | named nowhere but the findings register — no test, no matrix row, no gap row |
+| driven by a test | 21 | at least one file under `tests/` names the id |
 | written disposition | 34 | named in the traceability matrix |
 | registered | 3 | named in the gap register |
 | **total confirmed** | **94** | the register's confirmed sections |
 
 ## 1. Undisposed — named nowhere but the register
 
-**38 of 94.** Each needs a disposition: a test that drives it, a matrix row that states what was
+**36 of 94.** Each needs a disposition: a test that drives it, a matrix row that states what was
 decided, or a gap row that registers it as open. Until then the phase has confirmed defects that
 no document accounts for, which is the condition `P04-GOV-01` exists to make visible.
 
 | id | domain | finding |
 |---|---|---|
 | `P4-F015` | checkout | Web checkout dispatches any of 52 payment types with no per-store enablement check — CONFIRMED, severity corrected to medium |
-| `P4-F016` | checkout | Guest checkout billing-validation failure dereferences a RedirectResponse and 500s instead of refusing |
-| `P4-F022` | checkout | Checkout's city-list hold gates on $('#state'), an element the checkout page never renders |
 | `P4-F027` | order-write | Web COD / bank-transfer checkout (PaymentService::getProductStatus) has no duplicate-submission claim, and the replay census's completeness assertion does not … |
 | `P4-F029` | order-write | CONFIRMED (with two corrections): OrderFinancialService reads `qty`, the three merchant-side order writers key `quantity`, so product_cost is 0 and gross_profi… |
 | `P4-F031` | order-write | CONFIRMED: OrderController::store writes an order, a stock decrement and (when Paid) all three money tables into fallback store 1 for an operator who chose no … |
@@ -102,9 +100,9 @@ no document accounts for, which is the condition `P04-GOV-01` exists to make vis
 | `P4-F002` | cart | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F004` | cart | test | 1 file: `tests/Feature/Security/SessionHygieneTest.php` |
 | `P4-F015` | checkout | register only | **named nowhere but the register itself** |
-| `P4-F016` | checkout | register only | **named nowhere but the register itself** |
+| `P4-F016` | checkout | test | 1 file: `tests/Feature/Journeys/CommerceJourneyTest.php` |
 | `P4-F018` | checkout | test | 1 file: `tests/Feature/Commerce/WebCheckoutIntakeIdempotencyTest.php` |
-| `P4-F022` | checkout | register only | **named nowhere but the register itself** |
+| `P4-F022` | checkout | test | 1 file: `tests/Unit/Ui/CheckoutScriptSelectorsResolveTest.php` |
 | `P4-F024` | order-write | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F025` | order-write | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F027` | order-write | register only | **named nowhere but the register itself** |
