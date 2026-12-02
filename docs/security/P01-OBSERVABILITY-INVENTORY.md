@@ -111,7 +111,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 330 lines
+### `warning` — 331 lines
 > **[2026-11-26] 238 -> 259. TWENTY-ONE LINES THIS DOCUMENT'S OWN RATCHET COULD NOT SEE.** Not
 > twenty-one new log calls: twenty-one that have been in `app/` all along, invisible because their
 > message sits on the line *after* the call while the census matched one line at a time. The ratchet
@@ -522,6 +522,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/StoredUpload.php` | a stored upload path names another tenant |
 | `app/Services/WarehouseInventory.php` | Warehouse sourcing could not be recorded |
 | `app/Services/WebuzoDomainService.php` | New Webuzo domain added but old domain could not be deleted |
+| `app/Support/Channels/ChannelCatalogue.php` | a sales channel was not registered |
 | `app/Support/Commerce/CartLineProduct.php` | shipping quote refused a basket line naming another store |
 | `app/Support/Control/FeatureControl.php` | FeatureControl refused a target with an unknown type or an empty key. |
 | `app/Support/Control/FeatureControl.php` | FeatureControl could not resolve a subject; plan and pilot targeting will not match. |
@@ -542,6 +543,35 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 <!-- counts: error=95 info=22 debug=1 -->
 
 ---
+
+### The row added 2026-12-02 (`CHAN-001`…`CHAN-004` obligation 1, the sales-channel registry), with its destination and reader
+
+`app/Support/Channels/ChannelCatalogue.php` — *a sales channel was not registered*
+
+**Why it exists.** `ChannelCatalogue::registerChannel()` answers `null` rather than raising when a
+channel cannot be recorded, because its caller's next move is to look the existing one up. The one
+expected cause is the `(store_id, code)` unique index: this store already has a channel with that
+code. Without this line the `QueryException` would be swallowed with no trace, and a merchant who
+had just typed a duplicate code would see nothing — a silent `null` is exactly the shape CLAUDE.md
+records as *"a 302 from a missing row and a 302 from a gate are the same status and opposite
+facts"*, one level down.
+
+**It carries the store id, the code and the engine's own message, and nothing else.** No credential
+and no catalogue content: the channel's `code` and `name` are merchant-typed labels, not a token.
+`sales_channels` holds no secret — a channel's credentials stay where they already live
+(`zid_stores`, the Shopify settings rows), which is why this line can name the channel at all.
+
+**Expected to be rare and to mean a user error rather than a data problem:** a merchant registering
+a code they already use. It is `warning` rather than `info` because the alternative branch returns
+`null` silently, and a refusal with no record is the thing this inventory exists to stop.
+
+**Destination.** The default channel, as every other row in this inventory.
+
+**Reader: a human, after the fact.** Nothing on this platform alerts anybody (`J42`). This is read
+when a merchant reports that a channel they tried to add is missing, alongside
+`tests/Unit/Commerce/ChannelCataloguePerChannelRulesTest`, whose cases pin the registry's refusals
+to their reasons.
+
 
 ### The twenty-one rows added 2026-11-26 — and the ratchet hole that hid them
 
