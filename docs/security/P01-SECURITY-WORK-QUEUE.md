@@ -3673,8 +3673,46 @@ The required predicate is the one `ProductController` now carries: platform oper
 
 ### S38-2 — stored media paths are expanded as GLOB PATTERNS and every match is unlinked
 
-**OPEN, containment missing, reachability latent. Verified by reading; the review's severity
-claim did not survive verification and the honest reading is recorded here instead.**
+**CLOSED 2026-12-02 — ~~OPEN, containment missing, reachability latent~~. The defect described
+below is gone, and it was closed by a DIFFERENT remedy than this entry proposes.**
+
+**Measured by the integrator in the tree, not read off a ledger**, because this is the canonical
+open-findings document `CLAUDE.md` §5 sends a new reader to, and a closed row left OPEN here wastes
+the attention of whoever picks it up:
+
+* `Utility::changeproductStorageLimit()`'s first act per file is
+  `\App\Services\StoredUpload::resolveAll($file_p, $company_id)`, and its own in-line comment
+  records the closure: *"a stored product path (ImportExport writes it straight from a CSV column)
+  was a glob; it is now one literal file in this tenant's uploads/."*
+* `File::glob(` and `glob(` occur **zero** times in that method. The quoted block below is history.
+* The line range this entry cites (`:857-886`) no longer locates the method, which is now at `:980`
+  — the stale-citation hazard `CLAUDE.md` §3 records, in the document that most needs to be
+  trustworthy.
+
+**THE PROPOSED FIX WAS NOT THE ONE TAKEN, and that matters to a reader more than the label.** This
+entry says the private helper `isInsideUploadsRoot()` on `ProductController` *"already exists from
+P1-INV-07 and wants promoting to a shared helper"*. That promotion never happened: `grep -rn
+"function isInsideUploadsRoot" app/` returns **nothing**
+
+**AND THE CLASS AND METHOD ARE WRITTEN APART IN THE SENTENCE ABOVE ON PURPOSE.** My first draft of
+this correction wrote them joined, inside a code span, while explaining that the method does not
+exist — and `CitedMethodsExistTest` named it on the next run, from this very document, which the
+same change had just made visible to it. A sentence *about* a dead citation must not itself be one;
+the triage document for that widening writes every name apart for this reason and I had read that
+before walking into it — a shared service (`App\Services\StoredUpload`) was
+written instead and the private helper deleted. `phase-1/12-PHASE-01-TASK-LEDGER` records P1-INV-09
+CLOSED 2026-10-23 by `c429c100`. So anyone who came here to do the promotion would have been
+looking for a method that no longer exists, in order to fix a defect that no longer exists.
+
+**What is NOT claimed:** no human acceptance, and no statement about the OTHER entries in this
+document. This flips one label on one measured property. Found by the lane that widened
+`CitedMethodsExistTest`'s corpus from 10 documents to 507 — this entry's citation named a method
+that does not exist, which is exactly what that gate is for, and the gate could not see this
+document until 2026-12-02.
+
+**The original wording, kept because an entry that changes state silently is worse than a stale
+one:** *"OPEN, containment missing, reachability latent. Verified by reading; the review's severity
+claim did not survive verification and the honest reading is recorded here instead."*
 
 `Utility::changeproductStorageLimit` (`app/Models/Utility.php:857-886`) does not treat a stored
 path as a path:
