@@ -580,6 +580,92 @@ built the comparison, the configuration surface, the schedule and the deduplicat
 
 **Recommendation.** **On (a), the most reversible option that creates nothing new: leave delivery off.** The alert keeps being written to `store_notifications` with `push_sent => false` — verified 2026-12-02, `App\Services\StoreNotificationService` writes that literal at six sites — and nothing is dispatched, so no classification is made and none has to be. What stays unbuilt is the alert's whole point: a merchant learns about a threshold crossing only by opening the panel, which makes it a record rather than an alert. One measured fact is worth having before you rule, because it narrows the question rather than answering it: `config/marketing_consent.php`'s own docblock states that *"transactional and operational messages never reach the store at all"*, so the consent gate already exempts that category — the decision is therefore not whether to build an exemption but whether a merchant-addressed threshold alert belongs inside it, and that classification is a consent decision and yours. **On (b) engineering recommends none, because a baseline, a notion of normal or a forecast model is precisely the business definition the requirement row names as the trap.** Interim posture: keep shipping only the comparison against a number the merchant set themselves, and ship no trend, anomaly or forecast until a definition exists to build against. **The cost:** the trend/anomaly/forecast half of the requirement stays unbuilt and visibly open, and merchants get thresholds they must come looking for. The choice in both halves remains yours. `Blocks: IMPLEMENTATION` — (a) blocks delivery and (b) blocks the analytics half; the comparison, the configuration surface, the schedule and the deduplication are already built, so nothing else waits.
 
+**ANSWERED 2026-12-02 — (a) DELIVERY STAYS OFF; (b) BUILD THE INFRASTRUCTURE AND TELL THE TRUTH.**
+(A bolded paragraph rather than a second `### D2` heading, for the reason `J43`'s answer gives.)
+
+The ruling: *"Preserve the original alerting, trend, anomaly and forecasting scope. **Build
+configurable infrastructure and truthful indicators.** Do not invent unsupported forecasts, business
+thresholds or default recipients. Keep outbound delivery disabled until approved configuration
+exists."*
+
+On **(a)** that agrees with the recommendation: nothing is dispatched, `push_sent => false` stays,
+and the recipient/channel question now has a place to be answered — `J42`'s
+`platform_operations.recipients` and `delivery_channel`, both shipped empty, with
+`PlatformOperationsControls::deliveryIsWired()` a hard-coded `false`. On **(b)** it **overrules** the
+recommendation of *none*.
+
+**AND THE THREE ARE NOT THE SAME KIND OF THING, WHICH IS THE WHOLE DESIGN.** Collapsing them into
+one "insight" would have forced a policy on the two that need one, so each is answered at its own
+honesty level:
+
+| limb | needs a policy? | shipped answer |
+|---|---|---|
+| trend | **no** — "this window against the preceding window of equal length" is arithmetic | **really computed**, a real number |
+| is that change significant? | yes — *"20%? against last week?"* | `NOT_CONFIGURED`, and the trend is shown **without a verdict** |
+| anomaly | yes, **twice** — how many prior windows are normal, and how far from normal is unusual | `NOT_CONFIGURED` until **both** are set; it never answers *normal* |
+| forecast | a model, and there is none | `NOT_SUPPORTED`, and it can never carry a figure |
+
+**THE LOAD-BEARING INVARIANT:** *only a `COMPUTED` reading may carry a value*, enforced in a
+constructor. The way a figure like this misleads is not a wrong number — it is a **plausible** number
+standing in for an absent one: a forecast with no model answering `0.0`, an anomaly check with no
+baseline answering *normal*, a trend with no prior period answering *flat*. Each reads on a screen
+exactly like a real measurement, and each is the invented figure `D2` forbids.
+
+**THE MUTATION RUN FOUND THE INVARIANT ITSELF UNTESTABLE, AND THAT IS THE MOST USEFUL THING IN THIS
+SLICE.** Deleting **either** half of it left every case green, because the four factories each pass a
+constant — `computed()` a value, the other three `null` — and the constructor was private, so no
+caller could violate the pairing. The guard was unreachable: *"a check that cannot fail is a trap,
+not depth"*, in the project skill's own words. The fix was not a bigger test but a **reachable
+guard** — `of()` is now the one named constructor and is public, the factories delegate to it, and
+all four hostile pairings are driven with the two legitimate ones as a premise. That also makes it a
+real control rather than a test hook: a reading reconstructed from stored data arrives as a
+`(state, value)` pair from outside, which is exactly where the two can disagree with nothing else to
+notice.
+
+**`NO_BASELINE` IS A SEPARATE STATE FROM `NOT_CONFIGURED`, AND `NOT_SUPPORTED` FROM BOTH.** *"I have
+no history to compare with"*, *"nobody has decided what unusual means"* and *"nothing in this product
+can answer this"* are three different facts, and collapsing them hides which one a merchant can act
+on. The forecast is `NOT_SUPPORTED` precisely so a merchant does not go looking for a setting that
+does not exist — and a configured model **name** still produces no forecast, with the explanation
+naming it, so an operator who set the key learns why nothing happened instead of assuming it was
+ignored.
+
+**CONFIGURATION IS THE MERCHANT'S, IN `settings`,** which is the mechanism `ANA-009`'s floor half
+already established: no new table and no migration. These are judgements about one merchant's own
+business, so a platform-wide value would be the invented business threshold `D2` forbids — one number
+standing in for every store's idea of a quiet week. The one platform key is
+`analytics_movement.forecast_model`, because *which models exist* is not a merchant's decision; it is
+null and `MetricMovement::MODELS` is empty.
+
+**A ZERO IS REFUSED IN ALL THREE SETTINGS,** and each zero is the one that cries wolf: zero baseline
+windows is no baseline, a zero deviation makes every figure unusual, a zero significance makes every
+change a drop. The `OPS-003` policy prices that failure as *"trains an operator to ignore the log"*.
+A zero is also far likelier to be an unset field an `empty()` turned into a number.
+
+**THE MERCHANT SEES IT.** `/analytics` carries a *Trends, unusual figures and forecasts* card with
+the three fields and the three readings' own explanations, including the sentence that does the real
+work: *"Nothing is called unusual here... **This is not a statement that the figure is normal.**"*
+Without the card the infrastructure is unreachable by the person whose judgement it encodes, and an
+invisible truthful indicator is worth nothing. `POST analytics/movement` carries the same
+`ReportPermission` as the floor's own write, named explicitly in `ACTIONS` rather than relying on the
+fail-closed fallback, because a write that decides what the store calls a drop must not be reachable
+by somebody who cannot read the figures it is about.
+
+**Evidence:** 23 cases in `tests/Feature/Reports/MetricMovementTest`, 6 in `MetricMovementScreenTest`;
+`tests/Feature/Reports` + `tests/Unit/Metrics` = 387 passed, 8,048 assertions. 12 mutations in
+`tests/Support/bin/mutate-d2-metric-movement.py`, **ALL CAUGHT**, no declared survivors — two
+survived the first run and both were the invariant, as described above. Bilingual: 21 `en.json`/`ar.json`
+pairs; `app.debug` off.
+
+**Still open:** delivery, which `D2` itself keeps closed, and the anomaly VERDICT for a particular
+figure — this slice answers *what counts as unusual* and deliberately not *is this figure unusual*,
+because judging one figure needs the baseline's own history and a second place the metric layer is
+read is how an alert comes to disagree with the screen a merchant checks after receiving it. The
+reader imports nothing but `Setting`, asserted as a safe set.
+
+**Status: ANSWERED both halves (2026-12-02). Nothing is delivered. The trend is real; the
+significance, the anomaly rule and the forecast all say truthfully that they do not know.**
+
 ### D3 — GAP-224 / the Arabic catalogue
 
 68 vendored module catalogues redefine 1,589 of our keys, **1,126 with different Arabic**, much of it

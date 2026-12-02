@@ -337,6 +337,104 @@
 </div>
 
 
+{{--
+    D2 / GAP-225 -- TRENDS, UNUSUAL FIGURES AND FORECASTS: WHAT IS KNOWN, AND WHAT IS NOT.
+
+    The owner's D2 asked for configurable infrastructure and TRUTHFUL INDICATORS, and forbade
+    inventing unsupported forecasts or business thresholds. So every line in this card is one of
+    three things: a figure that was really measured, or a statement that a definition has not been
+    approved, or a statement that nothing in this product can produce the answer at all.
+
+    IT PRINTS NO FIGURE FOR A READING THAT DOES NOT HAVE ONE, and it cannot: the reading object
+    refuses a value on any state but computed, in its constructor. That is the point of the
+    invariant -- the way a figure like this misleads is not a wrong number, it is a PLAUSIBLE number
+    standing in for an absent one, which reads on a screen exactly like a real measurement.
+
+    THE UNUSUAL-FIGURE SENTENCE SAYS WHAT IT IS NOT SAYING, in so many words. "Nothing is unusual"
+    and "nobody has said what unusual means" would otherwise render identically as a blank and mean
+    opposite things.
+
+    THERE IS NO FORECAST FIELD and the absence is the decision: this product implements no model, so
+    a field would offer a choice between nothing and nothing.
+--}}
+<div class="row mb-4">
+    <div class="col-12">
+        <div class="ss-card">
+            <h2 class="h5 mb-1">{{ __('Trends, unusual figures and forecasts') }}</h2>
+
+            <p class="ss-muted">
+                {{ __('A change between one period and the period before it is arithmetic and is always shown. Whether a change is big enough to call a drop, and what counts as an unusual figure, are judgements about your business — so you set them, and until you do nothing is judged.') }}
+            </p>
+
+            <form method="POST" action="{{ route('analytics.movement.store') }}" class="row g-2 align-items-end mt-2">
+                @csrf
+
+                <div class="col-sm-4">
+                    <label class="ss-field__label" for="movement_significance">
+                        {{ __('A change this big is a drop (%)') }}
+                    </label>
+                    <input class="form-control ss-num" type="number" step="any" min="1" max="1000"
+                           id="movement_significance"
+                           name="{{ \App\Support\Analytics\MetricMovement::SIGNIFICANCE_PERCENT_SETTING }}"
+                           value="{{ $movementSettings[\App\Support\Analytics\MetricMovement::SIGNIFICANCE_PERCENT_SETTING] ?? '' }}"
+                           placeholder="{{ __('Not judged') }}">
+                </div>
+
+                <div class="col-sm-3">
+                    <label class="ss-field__label" for="movement_baseline">
+                        {{ __('Earlier periods that count as normal') }}
+                    </label>
+                    <input class="form-control ss-num" type="number" step="1" min="1" max="52"
+                           id="movement_baseline"
+                           name="{{ \App\Support\Analytics\MetricMovement::BASELINE_WINDOWS_SETTING }}"
+                           value="{{ $movementSettings[\App\Support\Analytics\MetricMovement::BASELINE_WINDOWS_SETTING] ?? '' }}"
+                           placeholder="{{ __('Not set') }}">
+                </div>
+
+                <div class="col-sm-3">
+                    <label class="ss-field__label" for="movement_deviation">
+                        {{ __('This far from normal is unusual (%)') }}
+                    </label>
+                    <input class="form-control ss-num" type="number" step="any" min="1" max="1000"
+                           id="movement_deviation"
+                           name="{{ \App\Support\Analytics\MetricMovement::DEVIATION_PERCENT_SETTING }}"
+                           value="{{ $movementSettings[\App\Support\Analytics\MetricMovement::DEVIATION_PERCENT_SETTING] ?? '' }}"
+                           placeholder="{{ __('Not set') }}">
+                </div>
+
+                <div class="col-sm-2">
+                    <button type="submit" class="ss-btn ss-btn--secondary w-100">{{ __('Save') }}</button>
+                </div>
+            </form>
+
+            <p class="ss-stat__hint mt-2">
+                {{ __('Both unusual-figure fields are needed together: a number of periods with no distance from normal cannot say what is far from it, and the other way round.') }}
+            </p>
+
+            <dl class="mt-3 mb-0">
+                @foreach ($movementReadings as $readingKey => $reading)
+                    <dt class="ss-field__label">
+                        @if ($readingKey === 'significance')
+                            {{ __('What counts as a drop') }}
+                        @elseif ($readingKey === 'anomaly')
+                            {{ __('What counts as unusual') }}
+                        @else
+                            {{ __('Forecast') }}
+                        @endif
+                    </dt>
+                    <dd class="ss-stat__hint">
+                        @if ($reading->isKnown())
+                            <span class="ss-num">{{ $reading->value }}</span>
+                        @endif
+                        {{ $reading->explanation }}
+                    </dd>
+                @endforeach
+            </dl>
+        </div>
+    </div>
+</div>
+
+
 @if (! empty($figures['period']['clamped']))
     <div class="row mb-4">
         <div class="col-12">

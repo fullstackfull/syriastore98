@@ -1338,6 +1338,23 @@ Route::get(
         ->name('analytics.thresholds.store');
 
     /**
+     * `D2` / `GAP-225` -- the trend, unusual-figure and forecast settings. `ANA-009`'s other half.
+     *
+     * SAME MIDDLEWARE AS THE FLOOR'S OWN WRITE, for the same reason: a write that decides what this
+     * store calls a drop, or calls unusual, must not be reachable by somebody who cannot read the
+     * figures it is about. `ReportPermission::ACTIONS` names `storeMovementSettings` explicitly
+     * rather than leaning on the fail-closed fallback, because an implicit gate is one nobody can
+     * find by reading that map.
+     *
+     * IT CONFIGURES AND SENDS NOTHING. `MetricMovement` computes and explains; `D2` keeps outbound
+     * delivery disabled until approved configuration exists, and a safe-set import census over that
+     * class fails on anything that could deliver.
+     */
+    Route::post('analytics/movement', [\App\Http\Controllers\MerchantAnalyticsController::class, 'storeMovementSettings'])
+        ->middleware(\App\Http\Middleware\ReportPermission::class)
+        ->name('analytics.movement.store');
+
+    /**
      * P5-7. THE SAME FIGURES ACROSS EVERY TENANT, for the platform operator only.
      *
      * `PlatformOperatorOnly` and NOT `ReportPermission`, which is the difference that matters. The
