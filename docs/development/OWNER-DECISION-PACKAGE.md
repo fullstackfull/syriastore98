@@ -1862,6 +1862,95 @@ yours.** `Blocks: IMPLEMENTATION` — alerting cannot be built from any of the f
 may be released with nothing alerting anybody is a separate operations-readiness judgement this entry does not
 settle, and it should not be read as settled by this classification.
 
+**ANSWERED 2026-12-02 — ALL FIVE ARE NOW CONFIGURABLE, AND NONE IS CONFIGURED.** (A bolded paragraph
+rather than a second `### J42` heading, for the reason `J43`'s answer gives.)
+
+The ruling: *"Implement configurable thresholds, recipients, response targets, merchant visibility
+and retention controls. **Do not invent operational or contractual SLA values. Preserve conservative
+defaults until configured.**"* This **overrules the recommendation above**, which was to change
+nothing at all.
+
+**AND IT ANSWERED NONE OF THE FIVE QUESTIONS, WHICH IS THE DISTINCTION THE WHOLE SLICE RESTS ON.** It
+answered a different one: *where does each answer go when it is taken?* So the five stay open,
+`PlatformIncidentPolicy::openDecisions()` still names all five, `IncidentStateMachineTest` still
+asserts all five are in the register — and each now has a configuration key shipped at a conservative
+value, plus a reader that says truthfully whether it has been answered. Reading the ruling the other
+way round would have been the failure mode, and its own second sentence forecloses it: a shipped
+`queue_depth => 1000` or a `critical => 15 minutes` would be the opposite of compliance however much
+it would look like finished work.
+
+**THE FIVE SURFACES AND THEIR CONSERVATIVE DEFAULTS**, in `config/platform_operations.php`:
+
+| control | key | shipped default | what that means today |
+|---|---|---|---|
+| thresholds | `platform_operations.thresholds` | `[]` | no figure is judged against any value |
+| recipients | `platform_operations.recipients` + `delivery_channel` | `[]` and `null` | nobody is told, through nothing |
+| response targets | `platform_operations.response_targets` | `[]` | no severity carries a commitment |
+| merchant visibility | `platform_operations.merchant_visibility` | `'none'` | operator-only, which is what ships |
+| retention | `platform_operations.retention` | `incidents => null`, `incident_events => null` | kept **for ever** — now stated rather than arrived at |
+
+**THE FILE IS ASSERTED TO CONTAIN NO NUMERIC LITERAL AT ALL**, comment-stripped. Every value in it is
+a threshold, a response target or a retention period and there is nothing else, so "no digits" admits
+every question and refuses every answer to it — the same property `IncidentStateMachineTest` asserts
+of the policy class, moved to where the values would now live.
+
+**`isAlertingConfigured()` IS UNTOUCHED AND STAYS A HARD-CODED `false`, DELIBERATELY.** The obvious
+move once configuration exists is to make it read configuration, and that would destroy the property
+it was built for. A hard `false` is a tripwire on a **code** change: whoever wires a transport must
+edit that method, and editing it reddens the assertion that three screens tell the truth. A
+config-reading version would flip silently in whichever environment set a key.
+`PlatformOperationsControls::deliveryIsWired()` is the same `false` for the same reason, and a
+mutation making it read configuration is caught.
+
+**SO A SECOND TRIPWIRE WAS NEEDED, BECAUSE `J42` CREATED A WAY FOR AN EXISTING SENTENCE TO START
+LYING.** `noAlertingNotice()` said *"No threshold is applied to any figure here"* and that was safe
+while no threshold could exist anywhere. With a threshold now possible in configuration, the sentence
+becomes **false on three screens** the moment one is set — with nothing going red, because the policy
+file still has no digits and `isAlertingConfigured()` is still false, both correctly. The notice is
+therefore now a function of the measured control state, and `PlatformIncidentPolicyNoticeTest` drives
+**both branches**, because a one-branch test cannot tell a function of the state from a constant. The
+half that never changes is *"nothing on this platform sends an alert"*, and both branches say it. The
+machine variant asks the narrower question — whether the **disk** has a threshold — because a
+threshold on the queue changes nothing that page shows.
+
+**THE OPERATOR SEES ALL FIVE, which is `D2`'s "truthful indicators" applied to the controls
+themselves.** `/platform/operations` carries an *Operational controls* card naming each question and
+what it is today: *"Not set. Nothing is judged against a value"*, *"Nobody. No recipient and no
+channel are approved, and nothing is built to deliver to one"*, *"Nothing. No severity carries a
+response commitment"*, *"Nothing. A platform incident is visible to the operator only"*, *"For ever.
+Nothing removes an incident or its trail, which is why this is stated rather than left to be
+discovered."* Without it the configuration is invisible, and an invisible unanswered question is worse
+than an absent one. With every control configured the card still says *"Nothing is delivered to them:
+no sender is built"*, which is asserted.
+
+**EVERY REFUSAL NARROWS AND NONE WIDENS — the property the mutations attack.** An unreadable setting
+is an UNSET setting, in all five: a threshold on a figure nobody measures, a recipient that is not an
+address, a target on an undeclared severity, a retention period on a subject nothing stores, and a
+retention of **zero** (which reads as *delete the whole history* and is irreversible) are each
+refused; an unrecognised `merchant_visibility` falls back to `none` and **never** to the widest
+member, because a typo must not be able to publish an incident to merchants. `merchant_visibility` is
+the one asymmetry — its shipped value is a real string, so "configured" cannot mean "non-empty" or
+the conservative default would report as a decision somebody took.
+
+**WHAT WAS NOT BUILT, AND WHY NOT.** No sender, and **no retention sweep**. `J42` asked for retention
+*controls*, not a retention job: the incident audit trail has no update or delete path on purpose and
+deleting an operational history cannot be undone, so the sweep that would act on a configured period
+is a separate authorisation. The reader is held to a safe-set **import** census that fails on anything
+that could deliver or delete — a dangerous-spellings list would be evaded by a mailer resolved through
+the container, a facade alias or a model reached by `app(...)`.
+
+**Evidence:** 20 cases in `tests/Unit/Operations/PlatformOperationsControlsTest`, 5 in
+`PlatformIncidentPolicyNoticeTest`, 3 in `tests/Feature/Operations/PlatformOperationsControlsScreenTest`;
+`tests/Unit/Operations` + `tests/Feature/Operations` = 124 passed, 6,699 assertions, the pre-existing
+`IncidentStateMachineTest` included. 13 mutations in
+`tests/Support/bin/mutate-j42-operational-controls.py`, **ALL CAUGHT**, with no declared survivors —
+two survived the first run (a zero response target, and a retention period for a subject nothing
+stores) and both were real test gaps, closed with a case each rather than by weakening the mutation.
+Bilingual: 18 `en.json`/`ar.json` pairs; checked with `app.debug` off.
+
+**Status: ANSWERED (2026-12-02). All five controls exist, none is configured, nothing alerts anybody,
+and nothing deletes anything. The five VALUES remain the owner's.**
+
 ### Not decisions, but owed before this family is complete
 
 - **`GAP-367`** — the shipped `SESSION_DRIVER=database` against a `sessions` table no migration
