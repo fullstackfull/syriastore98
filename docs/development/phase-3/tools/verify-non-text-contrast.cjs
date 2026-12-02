@@ -1,49 +1,68 @@
 /**
- * PHASE 03 `P03-A-03` — WCAG 1.4.11 NON-TEXT CONTRAST ON THE PRODUCT TAB STRIP'S STATE INDICATOR.
+ * PHASE 03 `P03-A-03` — WCAG 1.4.11 NON-TEXT CONTRAST ON THE PRODUCT PAGE'S STATE INDICATORS.
  * =================================================================================================
  *
- *   NODE_PATH=/opt/node-tools/node_modules SS_AXE_PATH=<unused here> SS_P3_PORT=<port> \
+ *   NODE_PATH=/opt/node-tools/node_modules SS_P3_PORT=<port> \
  *     node docs/development/phase-3/tools/verify-non-text-contrast.cjs [--detail]
  *
+ * Knobs: `SS_SF_BASE` or `SS_P3_PORT` (the port is a knob because parallel worktrees share a host
+ * and a lane once measured another checkout's dev server), `SS_P3_STORES` to narrow the run (a
+ * narrowed run prints that it is one), `SS_SETTLE_MS` (see 4 below).
+ *
  * WHY A SEPARATE INSTRUMENT. axe-core's `color-contrast` rule measures TEXT against its background
- * and nothing else. The active product tab is identified by two things: its ink, which that rule
- * does measure (and which was fixed on all three themes on 2026-12-01), and a **2px bottom
- * border**, which no rule in axe measures and which `PHASE-03-BLOCKED-DISPOSITIONS.md` recorded as
- * *"nothing here has measured it either"*. WCAG 2.1 SC 1.4.11 puts a **3:1** floor on the visual
- * information required to identify a component's state, so the border is in scope and was
- * unmeasured. This tool measures it.
+ * and nothing else, so no axe run — including the 232-load five-store sweep that reported **0**
+ * nodes — has ever looked at a border. WCAG 2.1 SC 1.4.11 puts a **3:1** floor on the visual
+ * information required to identify a component's STATE, and this page identifies two states with a
+ * brand-coloured border. `PHASE-03-BLOCKED-DISPOSITIONS.md` recorded one of them as *"nothing here
+ * has measured it either"*. This tool measures both; see `INDICATORS` below for the set and for why
+ * it is a set rather than a selector.
  *
  * WHAT IT READS, AND WHY EACH PART IS NECESSARY.
  *
- *   1. THE RENDERED BORDER, NOT THE DECLARATION. All three themes declare
- *      `.tab-button.active { border-color: var(--primary-color) }` WITHOUT `!important`, while the
- *      shared markup (`resources/views/front_end/theme_common_table.blade.php`) carries Tailwind's
- *      `border-transparent` on the same element. The runtime Tailwind JIT injects its utilities
- *      AFTER the theme stylesheet, so at equal specificity the LAST declaration wins on source
- *      order -- which is the exact reason the `color` declaration beside it keeps `!important`.
- *      Whether the border renders as the brand colour or as `transparent` is therefore a browser
- *      question, not a source question, and reading the source would answer it wrongly.
+ *   1. THE RENDERED BORDER, NOT THE DECLARATION. The themes declare `border-color` WITHOUT
+ *      `!important` while the markup carries Tailwind's `border-transparent` on the same element.
+ *      The runtime Tailwind JIT injects its utilities AFTER the theme stylesheet, so at equal
+ *      specificity the LAST declaration wins on source order — the exact reason the `color`
+ *      declaration beside the tab strip's border keeps `!important`. Whether a border renders as
+ *      the brand colour or as `transparent` is a browser question, not a source question, and
+ *      reading the source would answer it wrongly. (Measured: the theme wins, on all 64 rows.)
  *
  *   2. THE BACKDROP BEHIND THE BORDER, resolved by walking ancestors until a non-transparent
  *      background is found. A border drawn on a card has the card's colour behind it, not the
  *      page's, and the two differ in dark mode.
  *
- *   3. THE ADJACENT TAB'S BORDER. 1.4.11 is about the information that DISTINGUISHES the state, so
- *      the honest comparison for a state indicator is also against what an INACTIVE tab shows. If
- *      both are transparent there is no indicator at all, which is a different and worse finding
- *      than a weak one.
+ *   3. THE INACTIVE SIBLING'S BORDER. 1.4.11 is about the information that DISTINGUISHES the state,
+ *      so the honest comparison is also against what an inactive element shows. Measured:
+ *      `rgba(0, 0, 0, 0)` for both indicators, which is what puts the border in scope at all — if
+ *      both were coloured the state would be conveyed some other way, and if both were transparent
+ *      there would be no indicator at all, a different and worse finding than a weak one.
  *
  *   4. A SETTLE DELAY, because this is the artefact that produced three different figures for the
- *      focus-ring instrument on 2026-12-01. stylique declares `transition: all 0.5s` and techzonix
- *      `transition: border-color 0.3s`, so a computed style read in the same tick as the load is
- *      the START of a transition and reads as the initial value. `SS_SETTLE_MS` defaults to 900.
+ *      focus-ring instrument on 2026-12-01 (144 → 152 → 104). stylique declares
+ *      `transition: all 0.5s` and techzonix `transition: border-color 0.3s`, so a computed style
+ *      read in the same tick as the load is the START of a transition. `SS_SETTLE_MS` defaults
+ *      to 900.
  *
- * PREMISES, asserted rather than assumed -- a run that fails any of them is not evidence:
- *   - the appearance asked for is the appearance `data-ss-theme` reports;
- *   - the theme's stylesheets parsed to a non-zero rule count (a wrong document root serves every
- *     sheet as text/html, 200, zero rules, and an unstyled page reports no failures);
- *   - `.tab-button.active` exists on the page;
- *   - no `.phpdebugbar` root is present (`APP_DEBUG` must be off).
+ * PREMISES, asserted rather than assumed — a run that fails any of them is not evidence:
+ *   - a product route was DISCOVERED from the store's own `/home` (the catalogue decides which
+ *     product, and the sibling axe harness discovers it the same way so the two measure one page);
+ *   - `data-ss-theme` reports the appearance that was asked for — which for the two `auto` states
+ *     is the literal string `auto`, BY DESIGN, since `prefers-color-scheme` resolves it in CSS and
+ *     the attribute cannot report it;
+ *   - and therefore the appearance that actually RENDERED is derived from the body background's
+ *     luminance and checked against the arm the row claims. That is the only way an `auto` row
+ *     proves it drove the OS arm it says it did;
+ *   - the stylesheets parsed to a non-zero rule count (with a wrong document root every sheet
+ *     returns 200 as `text/html`, parses to zero rules, and a completely unstyled page reports no
+ *     contrast failures);
+ *   - no `.phpdebugbar` root is present, i.e. `APP_DEBUG` is off — with the bar on, a contrast
+ *     harness measures `span.phpdebugbar-badge` at 3.89:1 and the phantom count varies by surface.
+ *
+ * AN ABSENT SELECTOR IS NOT A PASS AND NOT A PREMISE FAILURE. It is counted and printed under its
+ * own heading. The gallery thumbnail's active class is applied by Swiper at runtime and a
+ * single-image product has no thumbnail strip at all, so an absent selector is a fact about the
+ * page — but a selector that matches nothing is also exactly how a sweep reports a clean page it
+ * never looked at (the vacuous-loop failure `P03-C-04` carries), so it must never be silent.
  */
 const { chromium } = require('playwright');
 
