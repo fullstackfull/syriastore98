@@ -6676,3 +6676,84 @@ period. (iii) none; close `GAP-1301` with your ruling as its disposition.
 **Blocks implementation or release:** **neither.** `platform_maintenance_announcements` ships empty,
 so no merchant has a screenful of their own to lose yet. The cost of leaving it is that the bound
 becomes load-bearing the first time the platform publishes in volume.
+
+## AJ. Two more the integrator failed to move — found by a census, not by noticing
+
+> **MOVED HERE 2026-12-02.** Fourteenth section letter. After `J420` (section AI) I ran the census I
+> should have run first: every `J<n>` named anywhere in `app/`, `tests/`, `docs/`, `routes/`,
+> `config/` or `database/`, against the ids this document declares. **The person-dependent step had
+> failed THREE times, not once** — `J420`, and these two.
+>
+> **A note on how the census itself nearly went wrong, because it is the same lesson:** my first run
+> enumerated the safe set as *"ids with a `###` heading or a `| **id** |` row"* and found **128**
+> declared where the gate derives **175**. I took that as a recognition failure in my own scanner —
+> the trap this file records repeatedly — and went to read the gate's scanner rather than trust mine.
+> It turned out both were right: the gate's pattern is `[A-Z]{1,2}[0-9]{1,3}`, so its 175 spans every
+> id family and my 128 was the `J` family alone. **The comparison was sound; my confidence in it was
+> not, and checking cost one command.** A census whose safe set credits far less than a known count
+> should be suspected on that alone — and then actually checked, because sometimes it is fine.
+>
+> **AND THE REAL FIX IS NOT THIS SECTION.** Three misses in one convention is a gate's absence, not
+> three careless moments. `Tests\Unit\Governance\EveryEscalatedIdReachesTheOwnerTest` now asserts
+> that every `J<n>` named in `app/` has an entry here, in both directions — so a lane may raise a
+> question in a docblock and the suite, not the integrator's memory, is what carries it to you.
+
+### `J180` — may a coupon's discount equal its minimum spend, or must it be strictly less?
+
+**Original Master Plan requirement:** the coupon rules under Phase 04 promotions, via `GAP-525`.
+
+**Exact question.** `CouponSpendRule` refuses a discount that is **equal** to the minimum spend
+(`>=`, not `>`). So a merchant may not write "spend 50, save 50" — only "spend 50, save 49.99". Is
+that the rule you want?
+
+**Why it is yours and not engineering's.** It is the shipped handler's behaviour, preserved exactly
+and measured by `Tests\Feature\Merchant\CouponSpendGuardAgreesWithTheServerTest` driving the real
+route. What a coupon may be is a business rule. The class was extracted because the rule existed in
+**four copies with three different behaviours** — two controller methods and two browser guards that
+agreed with neither — so the only defect engineering closed was the client lying about the server.
+Changing the operator from `>=` to `>` would be a business-rule change dressed as a tidy-up.
+
+| | option | what it costs |
+|---|---|---|
+| **A** | Keep `>=` — a discount equal to the minimum spend is refused *(ships)*. | A merchant cannot offer a 100%-of-threshold coupon, which is an ordinary promotion ("spend 50, get 50 off"). |
+| **B** | Change to `>` — equal is allowed, only a discount **exceeding** the minimum is refused. | Permits a zero-net-cost order on the goods, which may be exactly what a promotion wants, or may be a hole depending on whether carriage is still charged. |
+
+**Engineering recommends nothing** and says so: both are defensible and the choice is commercial.
+
+**Remaining programming after approval:** one operator in one class, plus its pins and the browser
+guard rendered from it — **small**, and it moves every surface at once by construction.
+
+**Blocks implementation or release:** neither. The behaviour ships and is consistent across server
+and browser for the first time.
+
+### `J181` — a blank maximum spend refuses the coupon outright, and it looks like an accident
+
+**Original Master Plan requirement:** as `J180`, via `GAP-525`.
+
+**Exact question.** A merchant who sets a minimum spend and leaves the maximum spend **blank cannot
+save a non-percentage coupon at all.** Is that intended, or should a blank maximum mean "no maximum"?
+
+**The mechanism, measured.** `ConvertEmptyStringsToNull` is in this application's global middleware
+stack, so an untouched `Form::number()` arrives as `null`; the comparisons are **loose**, not
+numeric; and `null <= $discount` is **TRUE** in PHP 8.3 — so the refusal fires. Note the asymmetry
+that makes this look unintended: **a blank MINIMUM spend skips the whole rule**, because the
+handler's gate is `isset($request->minimum_spend)` and `Request::__isset()` is
+`! is_null($this->__get($key))`, so `null` there means "no spend rule" rather than "a minimum of
+zero". **The same blank value means "no constraint" in one field and "refuse the save" in the other.**
+
+| | option | what it costs |
+|---|---|---|
+| **A** | Keep it *(ships)*. | A merchant filling in only a minimum hits a refusal with no obvious cause. This is the shape most likely to be read as a bug by whoever meets it. |
+| **B** | A blank maximum means **no maximum**, matching what a blank minimum already means. | Consistent, and almost certainly what a merchant expects — but it is still a business-rule change, and it makes a previously-unsaveable coupon saveable. |
+| **C** | Require the maximum explicitly, and say so in the form. | No rule changes; the merchant is told. Smallest behavioural change, largest UI change. |
+
+**Engineering's reading, offered and not applied: B**, on the ground that one blank value should not
+mean two opposite things in two adjacent fields. **It is not engineering's to take**, because it
+changes what a coupon may be. **This is the one of the three I would put to you first**, since A is
+indistinguishable from a defect to the merchant who meets it.
+
+**Remaining programming after approval:** *A* — none. *B* — the loose comparison's null arm plus
+pins and the browser guard — **small**. *C* — a form change and a validation message — small.
+
+**Blocks implementation or release:** neither, but A is a live merchant-facing refusal with no
+stated cause.
