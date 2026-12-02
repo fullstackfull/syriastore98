@@ -8,6 +8,16 @@ use App\Services\OrderFinancialService;
 class OrderObserver
 {
     /**
+     * `orders.return_status` for a return the merchant has APPROVED.
+     *
+     * The vocabulary is `Order::getDeliveredStatusStringAttribute()`'s own branch chain: `1` is
+     * "Return request processing", `2` is "Return", `3` is "Return cancelled". Named here because
+     * `OrderController::order_return_request()` takes the integer straight off the request and the
+     * column has no constant of its own anywhere in the application.
+     */
+    private const RETURN_APPROVED = 2;
+
+    /**
      * 1. عند إنشاء طلب جديد
      */
     public function created(Order $order): void
@@ -205,6 +215,77 @@ class OrderObserver
         } catch (\Exception $e) {
             \Log::error('Order Observer - Updated Error: ' . $e->getMessage());
         }
+
+        $this->grantReferralRewardIfPaid($order);
+    }
+
+    /**
+     * `MKT-005` / `D-06` / `J37` — EARN THE REFERRAL COMMISSION WHEN THE MONEY ARRIVES.
+     * =============================================================================================
+     *
+     * THE DEFECT, measured over HTTP on the real web checkout door before this existed. The seven
+     * `Utility::affiliateTransaction()` call sites fire immediately after the order is written,
+     * gated only on `auth('customers')->user() && module_is_active('ProductAffiliate')`, and
+     * nothing in them or in `ReferralRewards` read `payment_status`. So a cash-on-delivery
+     * checkout of 250.00 wrote the order `Pending` -- owner decision **D-06**, *"COD orders start
+     * as Unpaid. Payment becomes Paid only after actual cash collection is verified. Do not credit
+     * a merchant wallet at order creation"* -- and credited a referrer **25.00** for cash that had
+     * not arrived and need never arrive. The same held for an unverified gateway capture.
+     *
+     * WHY THE FIX IS A SECOND HOOK AND NOT JUST A REFUSAL. `ReferralRewards::grant()` now refuses
+     * an unsettled order, and that alone would have DELETED the referral reward for every COD
+     * shopper in the product -- closure by removing functionality, which the owner's standing frame
+     * forbids. So the reward moves to the event that means the money arrived, which is exactly
+     * where `D-06` already put the merchant's own wallet credit: this method sits beside
+     * `OrderFinancialService::syncFromOrder()` in the same `payment_status` branch.
+     *
+     * THE OBSERVER REALLY SEES EVERY TRANSITION, measured rather than assumed, because a mass
+     * update fires no Eloquent event: a census of every `payment_status` write under `app/` returns
+     * 63 sites and every one is `$order->payment_status = …` on a model. `Order::where()->update()`
+     * and `DB::table('orders')->update()` touch the column nowhere.
+     * `ReferralCheckoutPaymentPredicateTest::test_no_builder_update_writes_the_order_payment_status`
+     * asserts it -- with a detector that is itself driven against four builder shapes it must catch
+     * and four it must not, because the first version of that census was line-keyed and blind to
+     * multi-line payloads, i.e. to the very shape it hunted.
+     *
+     * THE BUYER COMES FROM THE ORDER'S OWN `customer_id`, WITHIN THE ORDER'S OWN STORE, and never
+     * from a session: this runs on a merchant's status change, a courier webhook and a console
+     * command, where `auth('customers')` is null and the shopper who placed the order is the one
+     * whose referral code matters. `customer_id = 0` is every unattributed order a store ever took
+     * (`Customer::ownStoreOrders()`'s docblock records it), so it resolves nobody and rewards
+     * nobody. `Customer` is in `scoped_models` but `StoreScope::resolveTenant()` reads the DEFAULT
+     * guard, so the store is STATED here rather than left to a scope that resolves nothing on this
+     * path -- and `withoutGlobalScope(StoreScope::class)` keeps `SoftDeletingScope`, so an archived
+     * shopper is not a buyer.
+     *
+     * IT CANNOT FAIL THE SAVE. `grantFor()` swallows and reports everything, for the reason the
+     * methods above record.
+     */
+    private function grantReferralRewardIfPaid(Order $order): void
+    {
+        if (! \App\Support\Referrals\ReferralRewards::paymentHasSettled(
+            $order->getAttributes()['payment_status'] ?? null
+        )) {
+            return;
+        }
+
+        $storeId = (int) ($order->getAttributes()['store_id'] ?? 0);
+        $customerId = (int) ($order->getAttributes()['customer_id'] ?? 0);
+
+        if ($storeId <= 0 || $customerId <= 0) {
+            return;
+        }
+
+        $buyer = \App\Models\Customer::withoutGlobalScope(\App\Scopes\StoreScope::class)
+            ->where('store_id', $storeId)
+            ->whereKey($customerId)
+            ->first();
+
+        if ($buyer === null) {
+            return;
+        }
+
+        \App\Support\Referrals\ReferralRewards::grantFor($order, $buyer);
     }
 
     /**
@@ -246,6 +327,10 @@ class OrderObserver
      */
     private function reverseReferralRewardIfSettled(Order $order): void
     {
+        if ($this->reverseOnAnApprovedReturn($order)) {
+            return;
+        }
+
         if (! $order->wasChanged('delivered_status')) {
             return;
         }
@@ -262,5 +347,52 @@ class OrderObserver
             $order,
             $state === \App\Support\Orders\FulfilmentStateMachine::STATE_CANCELLED ? 'cancelled' : 'returned'
         );
+    }
+
+    /**
+     * `MKT-006` — THE MERCHANT'S RETURN APPROVAL, WHICH THE `delivered_status` HOOK NEVER REACHED.
+     * =============================================================================================
+     *
+     * THE DEFECT, found by an independent review. The method above requires
+     * `wasChanged('delivered_status')`, and the docblock above it claimed *"`STATE_RETURN` is the
+     * refund route"* -- true only of `Order::order_status_change()`'s `return` arm, which is the
+     * one the tests drove. `OrderController::order_return_request()` is the merchant's actual
+     * return approval: it restocks the lines through `restoreReturnedStock()` and writes
+     * `return_price = final_price` and `return_status`, inside one transaction, and **never touches
+     * `delivered_status`**. `FulfilmentStateMachine::TERMINAL`'s own docblock says exactly that --
+     * *"`return_status` still moves 1 -> 2 (approved) or 1 -> 3 (rejected) through
+     * `OrderController::order_return_request()`, which does not come through here"*. So a shopper
+     * who returned goods and was refunded through the route merchants use kept their referrer's
+     * commission.
+     *
+     * `return_status` AND NOT `return_price`, AND THE DIFFERENCE IS A WRONG REVERSAL.
+     * `Order::performProductReturn()`'s docblock records that `order_return_request()` writes
+     * `return_price = final_price` **on approve AND on reject**, without reducing `final_price`. So
+     * keying on the money column would take a commission back for a return the merchant REFUSED,
+     * while the shopper keeps the goods and the merchant keeps the money.
+     * `ReferralReversalReachesTheRefundRoutesTest` asserts that premise rather than quoting it, and
+     * drives the rejection as a control.
+     *
+     * `2` IS READ FROM THE PRODUCT'S OWN VOCABULARY, not restated: `Order`'s status-word chain is
+     * `return_status == 1` "Return request processing", `== 2` "Return", `== 3` "Return cancelled",
+     * so 2 is the approval and the other two move nothing.
+     *
+     * IT RETURNS A BOOLEAN SO THE CALLER CAN STOP. One save can move both columns, and the two
+     * reversals would be the same reversal -- idempotent either way, but reporting a cancellation
+     * where a return happened would put the wrong `reason` in the trail.
+     */
+    private function reverseOnAnApprovedReturn(Order $order): bool
+    {
+        if (! $order->wasChanged('return_status')) {
+            return false;
+        }
+
+        if ((int) ($order->getAttributes()['return_status'] ?? 0) !== self::RETURN_APPROVED) {
+            return false;
+        }
+
+        \App\Support\Referrals\ReferralRewards::reverseFor($order, 'returned');
+
+        return true;
     }
 }

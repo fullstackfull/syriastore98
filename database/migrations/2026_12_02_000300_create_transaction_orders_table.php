@@ -19,6 +19,15 @@ use Illuminate\Support\Facades\Schema;
  * controller; the first-party reversal only reads it, to answer "how much of this referrer's
  * earnings has already left".
  *
+ * AND UNTIL 2026-12-02 THAT LAST SENTENCE WAS A FICTION, WHICH IS WHY IT IS CALLED OUT RATHER THAN
+ * QUIETLY CORRECTED. `App\Support\Referrals\ReferralRewards` did not query this table at all: it
+ * clamped a reversal against `customers.commission_amount`, a GROSS counter that no payout ever
+ * reduces, so a referrer already paid in full still showed the full balance and the reversal
+ * "recovered" money that had gone. An independent review found it; `GAP-1141` records it. The
+ * reader now exists ({@see \App\Support\Referrals\ReferralRewards::paidOutTo()}) and this
+ * migration's justification is true. A migration justified by a reader that does not exist is worse
+ * than an unjustified one, because the next reader believes the control is there.
+ *
  * THE FULL REASONING for a host migration over a vendored table is in
  * `2026_12_02_000100_create_affiliate_settings_table.php`.
  *
@@ -35,10 +44,18 @@ return new class extends Migration
         Schema::create('transaction_orders', function (Blueprint $table) {
             /*
              * `req_user_id` IS A CUSTOMER ID, named for a `User` in another WorkDo product -- the
-             * same mismatch `affiliate_transactions.company_id` carries. `status` is an untyped
-             * integer whose vocabulary lives only in the vendored controller; the first-party
-             * reader therefore treats ANY row as money that may already have left, which is the
-             * conservative direction.
+             * same mismatch `affiliate_transactions.company_id` carries.
+             *
+             * `status` IS AN UNTYPED INTEGER AND ITS VOCABULARY IS NOW CENSUSED RATHER THAN GUESSED
+             * AT. This comment used to say *"the first-party reader therefore treats ANY row as
+             * money that may already have left, which is the conservative direction"* -- and that
+             * was wrong twice over: no such reader existed, and the reading is not conservative. A
+             * merely REQUESTED payout has not left, so counting it would clamp a legitimate
+             * reversal and write off recoverable money as a shortfall. Read from
+             * `ProductAffiliateController`: `1` requested, `2` accepted (money gone), `0` rejected
+             * -- either arm -- and a cancellation DELETES the row.
+             * {@see \App\Support\Referrals\ReferralRewards::paidOutTo()} counts `2` alone, which is
+             * what all three vendored readers do.
              */
             $table->id();
             $table->decimal('req_amount', 15, 2)->default(0.0);

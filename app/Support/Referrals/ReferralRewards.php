@@ -5,6 +5,8 @@ namespace App\Support\Referrals;
 use App\Models\AuditLog;
 use App\Models\Customer;
 use App\Models\Order;
+use App\Scopes\StoreScope;
+use App\Services\SettledOrderRule;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -130,6 +132,36 @@ use Illuminate\Support\Facades\Schema;
  *      diverge from the module's schema.
  *   - **`affiliate_settings.percentage` IS AN `integer`**, so a merchant cannot set 2.5%. Same
  *      reason, same finding.
+ *   - **AND THE INTEGER COLUMN'S CONSEQUENCE FOR THE LEDGER, which `GAP-962` did not state and an
+ *      independent review added** (`GAP-1142`). The granted amount is recomputed at FULL precision
+ *      from the log row — `affiliate_transactions.final_price` is a real decimal — while the
+ *      balance it is clamped against was rounded on the way in, so **every fractional commission
+ *      records a `SHORTFALL` row for an order that was in substance fully recovered.** That action
+ *      is the sole evidence behind `J310`, so a reader totalling it over-counts the policy gap by
+ *      up to one currency unit per reversal. Real-engine evidence:
+ *      `tests/Support/Security/bin/verify-referral-integer-balance-on-mysql.php`, which states its
+ *      own preconditions and is UNEXECUTED in this container for want of a server.
+ *   - **`rewardRule()['minimum_payout']` IS READ AND RETURNED AND NEVER USED**, which a review
+ *      noticed and which is an unused return value rather than a missing control: the merchant's
+ *      threshold IS enforced, by the vendored payout approval
+ *      (`ProductAffiliateController::requestedAmount()`'s `$transaction->req_amount <= $minAmount`
+ *      arm). It is kept because the reversal's clamp is the natural place for a future reading of
+ *      it and because removing a key from a returned array changes the shape a test already pins;
+ *      recorded so nobody reads its presence as a first-party threshold control.
+ *   - **`customers.used_affiliate_code` IS STORED UNVALIDATED FROM REQUEST INPUT.**
+ *      `CustomerLoginController::registerData()` writes `$request->ref_code ?? ''` straight into an
+ *      integer column, and `register()` resolves the URL's `$ref` with
+ *      `Customer::where('affiliate_code', '=', $ref)->first()` — **no store predicate**, and its
+ *      `$refCode->affiliate_code != $ref` branch can effectively never fire, since the query
+ *      matched on that equality. **IT IS RECORDED RATHER THAN CHANGED, and both halves were
+ *      measured before deciding:** nothing is paid cross-tenant, because the control that holds is
+ *      the grant-time predicate — {@see self::referrerFor()} states the store — so the residual is
+ *      that ATTRIBUTION is cross-tenant and permanent; and the empty string is harmless today only
+ *      because `config('database.connections.mysql.strict')` is **`false`**, so MySQL coerces `''`
+ *      to `0`, which happens to be this class's `NO_CODE`. That is a latent dependency worth
+ *      writing down: switching that connection to strict mode would turn every referral-less
+ *      registration into error 1366. Changing a registration writer for a Low finding with no
+ *      payable consequence is the wrong trade on the path `GAP-014` records.
  *
  * -------------------------------------------------------------------------------------------------
  * IT NEVER FAILS A CHECKOUT
@@ -164,8 +196,65 @@ final class ReferralRewards
     /** The code value that means "this shopper has no referral code". The vendored default. */
     private const NO_CODE = 0;
 
+    /**
+     * `transaction_orders.status` for a payout the merchant has ACCEPTED, i.e. money that has left.
+     *
+     * The column is an untyped integer whose vocabulary lives only in the vendored controller;
+     * {@see self::paidOutTo()} carries the census of all four values and why only this one counts.
+     */
+    private const PAYOUT_PAID = 2;
+
+    /**
+     * THE `orders.payment_status` SPELLINGS THAT MEAN THE MONEY ARRIVED.
+     *
+     * NOT INVENTED AND NOT GUESSED: these are exactly the arms that
+     * `OrderFinancialService::normalizePaymentStatus()` maps to its `'paid'` state, which is the
+     * answer the merchant's own wallet credit is driven by. That column is free text written by 63
+     * sites, and the list was measured once already --
+     * `Feature\Commerce\PaymentStatusNormalizationTest` carries the census of every literal this
+     * codebase writes to it, and records that `'succeeded'` was MISSING from the normaliser for 20
+     * gateways and cost every one of them its merchant wallet credit.
+     *
+     * A SECOND COPY OF A FIGURE IS ONLY SAFE IF SOMETHING CHECKS IT (CLAUDE.md §4), and the
+     * alternative -- making that private method public -- would widen a money service's surface for
+     * one reader. So the two are **held in agreement by a test rather than by hope**, which is the
+     * shape this codebase already uses for the Lynomia commerce map:
+     * `ReferralPaymentPredicateAgreesWithTheFinancialNormaliserTest` drives the normaliser by
+     * reflection over that census and fails if the two answers ever differ, in either direction.
+     *
+     * @var list<string>
+     */
+    private const SETTLED_PAYMENT_STATUSES = ['paid', 'success', 'succeeded', 'completed'];
+
     private function __construct()
     {
+    }
+
+    /**
+     * HAS THE MONEY FOR THIS ORDER ARRIVED? Owner decision **D-06**, applied to the earn path.
+     *
+     * THE DEFECT THIS CLOSES, measured over HTTP on `PaymentController::getProductStatus()` before
+     * it existed: a cash-on-delivery checkout of 250.00 wrote `payment_status = Pending` -- D-06's
+     * own words, *"COD orders start as Unpaid... Do not credit a merchant wallet at order
+     * creation"* -- and credited a referrer 25.00 anyway, because nothing in this class or at any
+     * of the seven call sites read the column. No cash had arrived, the shopper could simply refuse
+     * the parcel, and the reversal fires on a `delivered_status` transition, so an order that is
+     * never collected kept the commission for ever. The same branch covers an UNVERIFIED gateway
+     * capture, which `resolveOrderPaymentStatus()` also records `Pending`.
+     *
+     * DEFAULT-DENY ON AN UNREADABLE VALUE, and that direction is chosen rather than inherited: this
+     * method decides whether to move money TO somebody, so a word nobody taught it must not pay.
+     * That is the same conservative answer `normalizePaymentStatus()` gives for the same reason
+     * (*"it conflates 'explicitly not paid' with 'I do not recognise this', and for a FINANCIAL
+     * record that is the right conservative answer"*).
+     *
+     * `GAP-1140` carries the measurement and the before/after figures.
+     *
+     * @param  mixed  $status  `orders.payment_status` as the row holds it -- free text, nullable.
+     */
+    public static function paymentHasSettled($status): bool
+    {
+        return in_array(strtolower(trim((string) $status)), self::SETTLED_PAYMENT_STATUSES, true);
     }
 
     /**
@@ -267,22 +356,89 @@ final class ReferralRewards
             return 0.0;
         }
 
-        /*
-         * THE STORE IS THE BUYER'S OWN AND IS NEVER TAKEN FROM THE ORDER ALONE, and the two are
-         * compared rather than one being trusted. A referral is a relationship between two shoppers
-         * of ONE store; if the order's store and the buyer's store disagree, something upstream has
-         * crossed a tenant and the safe answer is to reward nobody rather than to pick a side.
-         */
-        $storeId = (int) ($buyer->store_id ?? 0);
-        $orderStoreId = (int) ($order->store_id ?? 0);
-
-        if ($storeId <= 0 || $orderStoreId <= 0 || $storeId !== $orderStoreId) {
-            return 0.0;
-        }
-
         $orderId = (int) ($order->id ?? 0);
 
         if ($orderId <= 0) {
+            return 0.0;
+        }
+
+        /*
+         * THE ORDER IS RE-READ FROM ITS OWN ROW, AND THE METHOD THAT *CREDITS* NOW DOES WHAT THE
+         * METHOD THAT *DEBITS* ALREADY DID.
+         *
+         * FOUND BY AN INDEPENDENT REVIEW OF THIS CLASS, NOT BY A FAILURE, and the asymmetry WAS the
+         * finding: {@see self::reverse()} re-reads the store from `orders` on the stated principle
+         * that a predicate must come from the record and never from the bag -- while `grantFor()`
+         * re-read nothing at all. Store, final price, order reference and now `payment_status` all
+         * came from the two objects handed in, and `Utility::affiliateTransaction($order, $customer)`
+         * deliberately keeps a second parameter *"because the signature is a vendored module's to
+         * call after an update"* -- precisely the caller that would supply a constructed object.
+         *
+         * So every figure this method writes money against is taken from the stored row, which a
+         * caller cannot choose. The object's own `store_id`, WHEN IT MAKES THAT CLAIM, is still
+         * compared against the row rather than ignored: a caller whose object names a different
+         * store has crossed a tenant somewhere upstream, and the safe answer is to reward nobody
+         * rather than to pick a side. An object that claims nothing (the observer's entry point
+         * passes an order id) asserts nothing and is not refused for it.
+         */
+        $row = DB::table('orders')->where('id', $orderId)->first();
+
+        if ($row === null) {
+            return 0.0;
+        }
+
+        $storeId = (int) ($row->store_id ?? 0);
+        $buyerStoreId = (int) ($buyer->store_id ?? 0);
+
+        /*
+         * A referral is a relationship between two shoppers of ONE store, so the buyer's store and
+         * the order's must agree -- and the order's now comes from the row.
+         */
+        if ($storeId <= 0 || $buyerStoreId <= 0 || $storeId !== $buyerStoreId) {
+            return 0.0;
+        }
+
+        $claimedStoreId = (int) ($order->store_id ?? 0);
+
+        if ($claimedStoreId !== 0 && $claimedStoreId !== $storeId) {
+            return 0.0;
+        }
+
+        /*
+         * `D-06` — NOTHING IS EARNED UNTIL THE MONEY ARRIVES. See
+         * {@see self::paymentHasSettled()} for the measurement: a COD checkout credited 25.00 on a
+         * `Pending` order, and so did an unverified gateway capture.
+         *
+         * THIS IS NOT A REFUSAL OF THE REWARD, IT IS A DEFERRAL OF IT:
+         * `OrderObserver::updated()` grants on the `payment_status` transition, which is the same
+         * hook `D-06` moved the merchant's own wallet credit to. A verified gateway checkout is
+         * already `Paid` when the seven call sites run, so it still pays at once.
+         */
+        if (! self::paymentHasSettled($row->payment_status ?? null)) {
+            return 0.0;
+        }
+
+        /*
+         * AND THE ORDER MUST NOT ALREADY BE SETTLED THE OTHER WAY.
+         *
+         * FOUND BY APPLYING THE PROJECT'S OWN AUTHORIZATION REVIEW TO THE PAYMENT PREDICATE ABOVE,
+         * NOT BY A FAILURE, and it is a case THIS CHANGE created rather than one it inherited.
+         * Moving the grant onto the `payment_status` transition means ONE save can move both
+         * columns, and `OrderObserver::updated()` reverses before it grants -- so a save writing
+         * `payment_status = Paid` together with `delivered_status = 2` reversed nothing (nothing had
+         * been granted yet) and then credited a commission on a CANCELLED order. Measured in all
+         * three settled readings before this guard existed.
+         *
+         * `SettledOrderRule` AND NOT A LOCAL TEST, because it is the project's single copy of
+         * *"have this order's goods been cancelled or returned?"* -- and because
+         * `OrderFinancialService::markFinancialAsPaid()` already refuses the MERCHANT's wallet
+         * credit on exactly that answer. Refusing the referrer's commission on the same answer is
+         * the same decision about the same event, which is what *«دون إنشاء نظام محاسبي موازٍ»*
+         * means in practice. It also covers both readings of "returned" for free: `delivered_status`
+         * in {2, 3} AND `return_price > 0`, the LINE-level return that leaves `delivered_status` at
+         * 1 and is the one that moves the money.
+         */
+        if (SettledOrderRule::isSettled($row->delivered_status ?? null, $row->return_price ?? null)) {
             return 0.0;
         }
 
@@ -327,13 +483,52 @@ final class ReferralRewards
             return 0.0;
         }
 
+        /*
+         * HOW MANY OF THIS SHOPPER'S ORDERS MAY ONE REFERRAL PAY FOR? THE OWNER QUESTION `J380`,
+         * SHIPPED NARROW, AND SAID OUT LOUD BECAUSE SHIPPING THE NARROW ONE IS ALSO A CHOICE.
+         *
+         * Raised by an independent review as the largest money consequence of `J37`'s build. The
+         * vendored writer paid ONCE per referred buyer -- `AffiliateTransaction::where('company_id',
+         * $buyer->id)->first()` -- and that question carried no store predicate, which was a real
+         * defect (`GAP-960`) and is fixed. But the fix replaced the question with a per-ORDER one,
+         * and `customers.used_affiliate_code` is permanent: nothing in the application ever clears
+         * it. So the referrer was paid a percentage of **every order that shopper ever places, for
+         * ever**, which is a different reward policy with an unbounded cost difference, and `J37`
+         * says *"Do not invent monetary reward policies."* The recovered plan contains no
+         * frequency, cap, window or tier -- measured across both texts and the decision register.
+         *
+         * SO THE FREQUENCY IS CONFIGURABLE AND UNSET, which is the `kyc.document_kinds` shape this
+         * class already follows for the percentage, and unset means ONE -- the frequency the product
+         * has always had. That restores a behaviour rather than inventing one; shipping the wider
+         * reading while the question is open would invent the expensive one. The two errors are not
+         * symmetric either: paying too rarely can be corrected by a decision, while paying too
+         * often is money already gone, and `J310` exists precisely because the reversal often
+         * cannot retrieve it.
+         *
+         * THE LOG STAYS PER ORDER. `MKT-005`'s «سجل حركات» records one row per rewarded order and
+         * the reversal's arithmetic is recomputed from that row, so only the PAYMENT frequency is
+         * narrowed. The owner's other answers -- every order for ever, or the first N -- are a
+         * configuration value and not a slice, and a test asserts that rather than promising it.
+         *
+         * The full measurement, the options with their cost shapes and the implementation cost of
+         * each is `docs/development/phase-5/PHASE-05-J380-REFERRAL-REWARD-FREQUENCY.md`.
+         */
+        $rewardedAlready = DB::table('affiliate_transactions')
+            ->where('store_id', $storeId)
+            ->where('company_id', (int) ($buyer->id ?? 0))
+            ->count();
+
+        if ($rewardedAlready >= self::rewardedOrdersPerReferredCustomer()) {
+            return 0.0;
+        }
+
         $referrer = self::referrerFor($storeId, $usedCode);
 
         if ($referrer === null) {
             return 0.0;
         }
 
-        $finalPrice = (float) ($order->final_price ?? 0);
+        $finalPrice = (float) ($row->final_price ?? 0);
 
         if ($finalPrice <= 0) {
             return 0.0;
@@ -345,28 +540,45 @@ final class ReferralRewards
             return 0.0;
         }
 
-        DB::table('affiliate_transactions')->insert([
-            'company_id' => (int) $buyer->id,
-            'order_id' => $orderId,
-            'product_order_id' => (int) ($order->product_order_id ?? 0),
-            'final_price' => $finalPrice,
-            'commission' => (int) $rule['percentage'],
-            'affiliate_code' => $usedCode,
-            'store_id' => $storeId,
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
+        /*
+         * ALL THREE WRITES OR NONE, which was the second thing the review found.
+         *
+         * The sequence is: insert the log row, move the balance, write the trail -- and the
+         * IDEMPOTENCE PREDICATE IS KEYED ON THE FIRST OF THEM. Without a boundary, a failure after
+         * the insert left a log row with no money behind it, permanently blocked the retry (the
+         * `$already` check above now sees it), and made a later reversal recompute a commission
+         * from that row and record a SHORTFALL for money that was never paid. `grantFor()` swallows
+         * and reports, so nobody would have seen it happen.
+         *
+         * SAFE INSIDE THE PAYMENT PATH. The seven call sites run AFTER their commit, so this opens
+         * its own transaction; where one is already open the framework uses a savepoint. Either way
+         * `grantFor()` still catches, so a reward bookkeeping failure cannot fail a checkout -- the
+         * rule the class docblock sets out.
+         */
+        DB::transaction(function () use ($buyer, $orderId, $row, $finalPrice, $rule, $usedCode, $storeId, $referrer, $amount): void {
+            DB::table('affiliate_transactions')->insert([
+                'company_id' => (int) $buyer->id,
+                'order_id' => $orderId,
+                'product_order_id' => (int) ($row->product_order_id ?? 0),
+                'final_price' => $finalPrice,
+                'commission' => (int) $rule['percentage'],
+                'affiliate_code' => $usedCode,
+                'store_id' => $storeId,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
 
-        self::credit((int) $referrer->id, $amount);
+            self::credit((int) $referrer->id, $amount);
 
-        self::trail(self::GRANTED, $orderId, [
-            'store_id' => $storeId,
-            'referrer_customer_id' => (int) $referrer->id,
-            'referred_customer_id' => (int) $buyer->id,
-            'percentage' => $rule['percentage'],
-            'order_final_price' => $finalPrice,
-            'amount' => $amount,
-        ]);
+            self::trail(self::GRANTED, $orderId, [
+                'store_id' => $storeId,
+                'referrer_customer_id' => (int) $referrer->id,
+                'referred_customer_id' => (int) $buyer->id,
+                'percentage' => $rule['percentage'],
+                'order_final_price' => $finalPrice,
+                'amount' => $amount,
+            ]);
+        });
 
         return $amount;
     }
@@ -393,6 +605,34 @@ final class ReferralRewards
     {
         try {
             return self::reverse($order, $reason);
+        } catch (\Throwable $e) {
+            report($e);
+
+            return 0.0;
+        }
+    }
+
+    /**
+     * THE SAME REVERSAL FOR A CALLER THAT HOLDS AN ORDER ID RATHER THAN AN ORDER.
+     *
+     * `OrderRefundObserver` is one: an `order_refunds` row names its order by a bare integer and
+     * the refund model is not the order. A synthetic `(object) ['id' => $n]` would work and is
+     * deliberately not what it passes — a method that wants an id should take one, rather than
+     * making every caller build an object shaped like something it is not and leaving the next
+     * reader to wonder what else of that object is read.
+     *
+     * $storeId, WHEN THE CALLER KNOWS IT, IS COMPARED AND NOT TRUSTED — the same rule
+     * {@see self::reverse()} applies to the object's own claim. A refund row filed under another
+     * tenant that names this store's order must reverse nothing here, because `order_id` is a bare
+     * integer and `OrderRefund` resolves no tenant on a merchant panel request.
+     */
+    public static function reverseForOrderId(int $orderId, string $reason, ?int $storeId = null): float
+    {
+        try {
+            return self::reverse((object) array_filter(
+                ['id' => $orderId, 'store_id' => $storeId],
+                static fn ($value): bool => $value !== null
+            ), $reason);
         } catch (\Throwable $e) {
             report($e);
 
@@ -428,10 +668,30 @@ final class ReferralRewards
          * which a caller cannot choose, rather than from the bag it was handed. That is CLAUDE.md's
          * standing rule applied to an internal caller: derive the predicate from the record, never
          * from the input, even when today's input is trustworthy.
+         *
+         * AND THE RE-READ ALONE WAS NOT A REFUSAL, WHICH AN INDEPENDENT REVIEW CALLED CORRECTLY AND
+         * IS THE SECOND HALF OF THIS GUARD. The re-read forced the (store, order) pair to be
+         * SELF-CONSISTENT and nothing more: given any tenant's order id, this method found that
+         * tenant's row and debited that tenant's referrer. The object's own `store_id` was simply
+         * discarded, so a caller aiming at another tenant got a successful foreign debit rather than
+         * a refusal -- and a test's NAME claimed the opposite of what it asserted.
+         *
+         * So a claim that DISAGREES with the row is now refused outright. That is as far as this
+         * method can honestly go: it is an internal service called from an observer and a console
+         * path, with no principal and therefore no "caller's tenant" to compare against, so it
+         * cannot be an authorization check and does not pretend to be one. What it can guarantee is
+         * that a caller cannot aim it at a store by saying so. A caller that asserts NO store --
+         * {@see self::reverseForOrderId()} without one -- asserts nothing and is not refused for it.
          */
         $storeId = (int) (DB::table('orders')->where('id', $orderId)->value('store_id') ?? 0);
 
         if ($storeId <= 0) {
+            return 0.0;
+        }
+
+        $claimedStoreId = (int) ($order->store_id ?? 0);
+
+        if ($claimedStoreId !== 0 && $claimedStoreId !== $storeId) {
             return 0.0;
         }
 
@@ -462,7 +722,7 @@ final class ReferralRewards
             return 0.0;
         }
 
-        $referrer = self::referrerFor($storeId, (int) $row->affiliate_code);
+        $referrer = self::referrerWhoWasPaid($storeId, $orderId, (int) $row->affiliate_code);
 
         if ($referrer === null) {
             /*
@@ -480,17 +740,69 @@ final class ReferralRewards
                 'cause' => 'the referrer could not be found in this store',
             ]);
 
+            /*
+             * AND A `REVERSED` ROW TOO, SO A SECOND SETTLEMENT DOES NOT DUPLICATE THE SHORTFALL.
+             *
+             * Found by an independent review. This branch used to return having written only the
+             * SHORTFALL row -- and the idempotence check above reads the `REVERSED` trail, so a
+             * cancellation followed by a refund of the same order re-ran the whole method and wrote
+             * a SECOND shortfall for one commission. `test_a_cancellation_and_a_refund_reverse_once`
+             * exists because that sequence really happens here, so the `J310` ledger would have
+             * over-stated the policy gap by a whole commission per extra event.
+             *
+             * `recovered` IS 0.00 AND THE ROW SAYS SO, which is the honest record: the reversal
+             * HAPPENED (and must not happen again) and it recovered nothing. A reader totalling
+             * `recovered` across `REVERSED` rows still gets the money, and a reader counting rows
+             * gets one settlement per order.
+             */
+            self::trail(self::REVERSED, $orderId, [
+                'store_id' => $storeId,
+                'reason' => $reason,
+                'referrer_customer_id' => 0,
+                'granted' => $granted,
+                'recovered' => 0.0,
+                'cause' => 'the referrer could not be found in this store, so nothing could be taken back',
+            ]);
+
             return 0.0;
         }
 
         $balance = (float) ($referrer->commission_amount ?? 0);
+        $paidOut = self::paidOutTo($storeId, (int) $referrer->id);
+
+        /*
+         * WHAT THE REFERRER IS STILL OWED, WHICH IS NOT THE SAME NUMBER AS THEIR BALANCE.
+         *
+         * `GAP-1141`, found by an independent review of this class and then censused across the
+         * whole repository: **nothing anywhere decrements `customers.commission_amount` for a
+         * payout.** That column is written by exactly two statements, both in {@see self::credit()}.
+         * The vendored payout approval sets `transaction_orders.status = 2` and nothing else, and
+         * the module's own three readers all compute the referrer's real entitlement as
+         * `commission_amount − Σ(req_amount WHERE status = 2)` at display time.
+         *
+         * So clamping against `commission_amount` clamped against a GROSS COUNTER, and was wrong in
+         * the one direction that matters: a referrer who had already been paid in full still showed
+         * the full balance, so `min()` found the whole commission available, took it, and wrote NO
+         * shortfall row -- which is exactly the `J310` scenario, so that ledger would have read
+         * *zero shortfall while the money was gone*. The debit also drove the printed entitlement
+         * negative, which is the state `requestedAmount()`'s own `req_amount > netAmount` gate then
+         * refuses for ever.
+         *
+         * THIS IS ALSO WHAT MAKES THE `transaction_orders` MIGRATION'S OWN JUSTIFICATION TRUE. That
+         * docblock said the table is brought in because *"the first-party reversal therefore has to
+         * be able to SEE the payouts"* and *"the first-party reversal only reads it"* -- and this
+         * class did not query the table at all. A migration justified by a reader that does not
+         * exist is a fiction; the reader is here, and the migration's wording is corrected to
+         * describe what it actually does.
+         */
+        $entitlement = round($balance - $paidOut, 2);
 
         /*
          * HOW MUCH CAN ACTUALLY BE TAKEN BACK. The one monetary question the recovered plan does not
          * answer, and it is left to the owner rather than decided here -- see
          * {@see self::negativeBalanceAllowed()} and the owner question `J310`.
          */
-        $recovered = self::negativeBalanceAllowed() ? $granted : min($granted, max(0.0, $balance));
+        $recovered = self::negativeBalanceAllowed() ? $granted : min($granted, max(0.0, $entitlement));
 
         if ($recovered > 0) {
             self::credit((int) $referrer->id, -$recovered);
@@ -502,7 +814,14 @@ final class ReferralRewards
             'referrer_customer_id' => (int) $referrer->id,
             'granted' => $granted,
             'recovered' => $recovered,
+            /*
+             * BOTH FIGURES, because they answer different questions and reading one as the other is
+             * the defect this records. `balance_before` is the gross counter the vendored screens
+             * print as "Total Earned"; `entitlement_before` is money owed.
+             */
             'balance_before' => $balance,
+            'paid_out' => $paidOut,
+            'entitlement_before' => $entitlement,
         ]);
 
         $shortfall = round($granted - $recovered, 2);
@@ -520,11 +839,41 @@ final class ReferralRewards
                 'granted' => $granted,
                 'recovered' => $recovered,
                 'shortfall' => $shortfall,
-                'cause' => 'the balance was smaller than the commission, which usually means it has already been paid out',
+                'paid_out' => $paidOut,
+                'entitlement_before' => $entitlement,
+                'cause' => $paidOut > 0
+                    ? 'the referrer had already been paid out, so the commission could not be taken back in full'
+                    : 'what the referrer was still owed was smaller than the commission',
             ]);
         }
 
         return $recovered;
+    }
+
+    /**
+     * HOW MANY OF ONE REFERRED SHOPPER'S ORDERS A REFERRAL MAY BE PAID FOR. UNSET, AND UNSET IS ONE.
+     *
+     * THE OWNER QUESTION `J380`. {@see self::grant()} carries the reasoning; this method carries
+     * only the reading of the value, and three properties of that reading are deliberate:
+     *
+     *   - **`null` -- the shipped value -- IS ONE**, the frequency the vendored writer had. An
+     *     absent configuration must not mean "unlimited", because that is the expensive answer and
+     *     nobody has chosen it.
+     *   - **A ZERO, NEGATIVE OR UNREADABLE VALUE IS ALSO ONE, NOT ZERO.** Zero would write no log
+     *     row and credit nothing, which looks to a referrer exactly like the programme being
+     *     broken -- the same reasoning {@see self::rewardRule()} applies to a zero percentage. A
+     *     value nobody can parse must not silently switch a reward off.
+     *   - **`FILTER_VALIDATE_INT` and not `is_numeric`**, which the project skill names: `is_numeric`
+     *     accepts `'5.9'` and rejects `'5abc'`, and neither is a count.
+     *
+     * A LITERAL CONFIGURATION READ rather than a constant, so the owner's answer is a configuration
+     * change rather than a code change -- which is the claim `J380`'s cost table makes.
+     */
+    public static function rewardedOrdersPerReferredCustomer(): int
+    {
+        $configured = filter_var(config('referrals.rewarded_orders_per_referred_customer'), FILTER_VALIDATE_INT);
+
+        return ($configured === false || $configured < 1) ? 1 : $configured;
     }
 
     /**
@@ -550,9 +899,134 @@ final class ReferralRewards
     }
 
     /**
+     * THE REFERRER WHO WAS ACTUALLY PAID FOR THIS ORDER, not whoever holds the code now.
+     *
+     * THE DEFECT, found by an independent review of this class. `affiliate_transactions` records the
+     * BUYER (`company_id`) and the CODE (`affiliate_code`) and **nothing on that row names the
+     * credited referrer** -- that identity went only into the `audit_logs` `GRANTED` trail, which
+     * this method did not read. So the referrer was re-resolved from the code at reversal time, and
+     * a code that had changed hands sent the debit to **somebody who was never paid**: their own
+     * earnings covered a refund of an order they had nothing to do with, while the person who was
+     * paid kept the money.
+     *
+     * A CODE CHANGING HANDS NEEDS NO PRIVILEGE. There is no unique index on `affiliate_code`, the
+     * vendored backfill rolls `rand(100000, 999999)` with a cross-tenant existence check, and the
+     * generators cannot see an ARCHIVED holder's code at all -- so a re-issue after an archive does
+     * it, and so does a collision.
+     *
+     * READ BACK FROM THE TRAIL RATHER THAN RECORDED ON A NEW COLUMN. Adding `referrer_customer_id`
+     * to `affiliate_transactions` is the other fix and it is the wrong one here: the table is
+     * vendored, and a host column the module does not know about gives the two code paths different
+     * ideas of the same row -- `GAP-962`'s reasoning, one column along. The trail is first-party,
+     * append-only, in no global scope and not `Cachable`, and the `GRANTED` row already carries the
+     * id, so the identity is already recorded; it was simply not being read.
+     *
+     * IT FALLS BACK TO THE CODE, DELIBERATELY. An order rewarded before the trail existed, or one
+     * whose trail row has been pruned, has no recorded identity -- and resolving by code is then
+     * strictly better than refusing to reverse at all, which would leave the commission in place for
+     * ever. The fallback is the OLD behaviour, so this is a strict improvement rather than a swap.
+     *
+     * THE RECORDED ID IS STILL CHECKED AGAINST THE STORE. A trail row is first-party data, but it is
+     * data, and this method debits a balance: the id is resolved through
+     * {@see self::customerInStore()} so a recorded id belonging to another tenant resolves to
+     * nothing rather than to that tenant's shopper.
+     */
+    private static function referrerWhoWasPaid(int $storeId, int $orderId, int $code): ?Customer
+    {
+        $granted = AuditLog::query()
+            ->where('action', self::GRANTED)
+            ->where('subject_type', Order::class)
+            ->where('subject_id', $orderId)
+            ->orderBy('id')
+            ->first();
+
+        $recordedId = (int) (((array) ($granted->new_values ?? []))['referrer_customer_id'] ?? 0);
+
+        if ($recordedId > 0) {
+            $referrer = self::customerInStore($storeId, $recordedId);
+
+            if ($referrer !== null) {
+                return $referrer;
+            }
+        }
+
+        return self::referrerFor($storeId, $code);
+    }
+
+    /** One customer of one store, with soft-delete kept. See {@see self::referrerFor()} on the scope. */
+    private static function customerInStore(int $storeId, int $customerId): ?Customer
+    {
+        if ($storeId <= 0 || $customerId <= 0) {
+            return null;
+        }
+
+        return Customer::withoutGlobalScope(StoreScope::class)
+            ->where('store_id', $storeId)
+            ->whereKey($customerId)
+            ->first();
+    }
+
+    /**
+     * HOW MUCH OF THIS REFERRER'S EARNINGS HAVE ALREADY LEFT, IN THIS STORE.
+     *
+     * `status = 2` AND NOTHING ELSE, AND THE VOCABULARY IS MEASURED RATHER THAN CHOSEN. Censused in
+     * `ProductAffiliateController`: `requestedAmountStore()` raises a request with `status = 1`,
+     * `requestedAmount()` writes `2` on its accept arm and `0` on both rejection arms, and
+     * `requestCancel()` DELETES the row. All three vendored readers --
+     * `requestedAmount()`, `requestedAmountSent()` and the payout screen -- sum `req_amount` over
+     * `status = 2` alone, and the `2` is the value the merchant's own approval writes.
+     *
+     * THE MIGRATION'S DOCBLOCK SAID *"treats ANY row as money that may already have left, which is
+     * the conservative direction"* AND THAT WAS WRONG IN BOTH SENSES. It described a reader that
+     * did not exist, and the reading it described is not conservative: a merely REQUESTED payout
+     * has not left, so treating it as gone would clamp a legitimate reversal and write off as a
+     * shortfall money that could have been recovered. Inventing a definition wider than the
+     * product's own is still inventing one, which `J37` forbids. Driven in both directions by
+     * `ReferralRewardsTest::test_a_payout_that_was_only_requested_or_rejected_does_not_clamp_the_reversal`.
+     *
+     * THE STORE IS STATED. `transaction_orders` is in no `scoped_models` entry, so no scope applies
+     * for any principal, and `req_user_id` is a bare integer -- a customer id reused in another
+     * tenant would otherwise clamp this store's reversal with that tenant's payout.
+     *
+     * A MISSING TABLE IS 0.00 AND NOT A THROW. {@see self::available()} does not require this table
+     * (it is the payout half of the substrate, not the earn half), so a partially-migrated
+     * environment degrades to the previous reading rather than failing a reversal inside an order
+     * save. Stated rather than implied, because the degradation is silent.
+     */
+    private static function paidOutTo(int $storeId, int $customerId): float
+    {
+        if ($storeId <= 0 || $customerId <= 0 || ! Schema::hasTable('transaction_orders')) {
+            return 0.0;
+        }
+
+        return round((float) DB::table('transaction_orders')
+            ->where('store_id', $storeId)
+            ->where('req_user_id', $customerId)
+            ->where('status', self::PAYOUT_PAID)
+            ->sum('req_amount'), 2);
+    }
+
+    /**
      * THE REFERRER THAT A CODE NAMES, WITHIN ONE STORE.
      *
-     * `withoutGlobalScopes()` AND AN EXPLICIT STORE, WHICH IS THE OPPOSITE OF WHAT IT LOOKS LIKE.
+     * `withoutGlobalScope(StoreScope::class)` AND AN EXPLICIT STORE, WHICH IS THE OPPOSITE OF WHAT
+     * IT LOOKS LIKE.
+     *
+     * AND THE SCOPE IS NAMED RATHER THAN ALL OF THEM DROPPED, WHICH IS A ONE-TOKEN CORRECTION TO A
+     * MONEY DEFECT. This was `withoutGlobalScopes()`, and `Customer` carries TWO: `StoreScope` and
+     * **`SoftDeletingScope`**. Everything the paragraph below argues is about the store scope;
+     * dropping soft-delete was collateral, and an independent review found what it cost.
+     * `CustomerController::destroy()` is `$customer->delete()` -- a SOFT delete, flashed to the
+     * merchant as *"Customer archived successfully."* -- so archiving a shopper did not stop their
+     * code earning: `commission_amount` went on accruing on a row the vendored payout screen can
+     * never show, for a person who cannot log in to claim it, and {@see self::credit()} debited that
+     * archived row on a reversal. An archived shopper is not a referrer, and is not a buyer either.
+     *
+     * THE SECONDARY HALF IS WORSE AND NEEDS NO ARCHIVE OF ITS OWN. The code generators ask
+     * `Customer::where('affiliate_code', $code)->exists()`, which DOES carry `SoftDeletingScope`, so
+     * an archived customer's six digits are invisible to them and can be re-issued to a live
+     * shopper. `orderBy('id')` below then preferred the ARCHIVED row -- it is older -- and the live
+     * holder of the code earned nothing at all.
      * `Customer` IS in `config/tenancy.php`'s `scoped_models`, so a plain `Customer::where(...)`
      * looks protected — and on the path this runs on it is not: `StoreScope::resolveTenant()` reads
      * the DEFAULT guard, which on a storefront request is `web` with nobody in it, so no tenant
@@ -572,7 +1046,7 @@ final class ReferralRewards
             return null;
         }
 
-        return Customer::withoutGlobalScopes()
+        return Customer::withoutGlobalScope(StoreScope::class)
             ->where('store_id', $storeId)
             ->where('affiliate_code', $code)
             ->orderBy('id')
@@ -600,12 +1074,12 @@ final class ReferralRewards
         }
 
         if ($delta > 0) {
-            Customer::withoutGlobalScopes()->whereKey($customerId)->increment('commission_amount', $delta);
+            Customer::withoutGlobalScope(StoreScope::class)->whereKey($customerId)->increment('commission_amount', $delta);
 
             return;
         }
 
-        Customer::withoutGlobalScopes()->whereKey($customerId)->decrement('commission_amount', abs($delta));
+        Customer::withoutGlobalScope(StoreScope::class)->whereKey($customerId)->decrement('commission_amount', abs($delta));
     }
 
     /**

@@ -129,6 +129,32 @@ run_one verify-p0523-residual-metrics-on-mysql \
   "P0523_MYSQL_DATABASE=p0523_residual_verify" \
   "P0523_MYSQL_USERNAME=${USER_NAME}" "P0523_MYSQL_PASSWORD=${PASS}"
 
+
+# GAP-1142 / GAP-962 -- WHAT AN `integer` REFERRAL BALANCE DOES TO THE `J310` SHORTFALL LEDGER.
+#
+# `customers.commission_amount` is `$table->integer(...)` in both the vendored migration and the
+# host one that deliberately matches it, so MySQL cannot hold cents. `ReferralRewards::reverse()`
+# recomputes the granted amount at FULL precision from `affiliate_transactions.final_price`, a real
+# decimal column, and clamps the recovery against the stored balance -- so a commission of 12.35
+# writes a `referral.commission.shortfall` row for an order that was in substance FULLY recovered.
+# That action is, by its own constant's docblock, the sole evidence behind the owner question
+# `J310`, so the column type salts the one ledger a monetary decision is to be taken on.
+#
+# SQLITE CANNOT SHOW ANY OF IT: its type affinity stores 12.35 in an INTEGER column unchanged, so
+# the suite is blind in BOTH directions and a test there could not fail. This script measures what
+# the engine really does with the fractional increment rather than predicting it, asserts the false
+# shortfall row AND the whole-unit control on the same server, and prints the SQLite answer beside
+# them so the blindness is visible rather than argued.
+#
+# It asserts the DEFECT and exits 0 while it is present: widening the column would give the host
+# and the vendored module different ideas of the same column, which is `GAP-962`'s owner decision
+# and not a lane's. What it catches is the opposite drift -- a whole-unit commission starting to
+# record a shortfall, or a fractional one stopping.
+run_one verify-referral-integer-balance-on-mysql \
+  "REFERRAL_MYSQL_SOCKET=${SOCK}" "REFERRAL_MYSQL_HOST=${HOST}" "REFERRAL_MYSQL_PORT=${PORT}" \
+  "REFERRAL_MYSQL_DATABASE=referral_verify" \
+  "REFERRAL_MYSQL_USERNAME=${USER_NAME}" "REFERRAL_MYSQL_PASSWORD=${PASS}"
+
 echo "========================="
 echo "socket : ${SOCK}"
 echo "host   : ${HOST}:${PORT}"

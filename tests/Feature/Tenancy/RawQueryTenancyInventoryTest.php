@@ -909,7 +909,37 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            only the second one moves this census. It was not updated by the lane because
            `tests/Feature/Tenancy` is in no lane's per-slice set, which is the recurring class
            CLAUDE.md §3 records: the red landed on the integrator. */
-        $this->assertSame(['app' => 293, 'packages' => 45], $perDir,
+        /* 293 -> 295 on 2026-12-02 [the `J37` review remediation, `GAP-1140` / `GAP-1141`]: TWO new
+           entry points, both in `App\Support\Referrals\ReferralRewards`, and the asymmetry between
+           them is the finding they came from.
+             - `paidOutTo()`'s `DB::table('transaction_orders')` sum IS SCOPED --
+               `->where('store_id', $storeId)->where('req_user_id', ...)->where('status', 2)` -- and
+               the store is the one `reverse()` re-read from the `orders` ROW, never a caller's
+               value. It is a NEW TABLE in the per-table map below, at [1, 0]. `GAP-1141`: without
+               it the reversal clamped against `customers.commission_amount`, a gross counter no
+               payout ever reduces, so a referrer already paid in full had the whole commission
+               "recovered" and no shortfall was recorded -- the exact `J310` scenario.
+             - `grant()`'s `DB::table('orders')` read is the SYMMETRY FIX an independent review
+               asked for: the method that DEBITS re-read the store from the stored row while the
+               method that CREDITS re-read nothing, taking store, final price, order reference and
+               `payment_status` from the objects handed in. It carries no `store_id` predicate for
+               the same reason `reverse()`'s does not -- it is a bare primary-key lookup whose whole
+               purpose is to DERIVE the store from the record rather than trust the input -- so the
+               store-less column moves 1 -> 2 and the bucket below with it. The object's own
+               `store_id`, when it makes that claim, is now compared against the row and refused on
+               a disagreement, which is a tightening the count cannot show.
+           Re-pointed by the lane that moved it, from this test's own actual-vs-expected diff,
+           because `tests/Feature/Tenancy` is in no lane's per-slice set and the previous two
+           referral deltas landed on the integrator.
+           295 -> 296 LATER THE SAME DAY, and the second move is worth more than the first: it came
+           from a guard added AFTER this figure had already been re-pointed once, which is how a
+           lane ends up adjusting a census twice in one change. The site is `grant()`'s
+           `DB::table('affiliate_transactions')->where('store_id', ...)->where('company_id', ...)
+           ->count()`, the reward-FREQUENCY predicate the owner question `J380` ships narrow -- so
+           it is SCOPED, the store is the one derived from the `orders` row, and the per-table row
+           for `affiliate_transactions` moves 3 -> 4 with its unscoped column unchanged at 0. The
+           lesson is procedural: re-point a census LAST, after the code has settled. */
+        $this->assertSame(['app' => 296, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -1092,7 +1122,12 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            argument for each site is in the per-directory note above. */
         // 333 -> 338 on 2026-12-02 with `J37`'s five referral entry points; see the per-directory
         // note above. `packages` is unchanged at 45, so the whole delta is in `app`.
-        $this->assertSame(338, array_sum($perDir));
+        // 338 -> 340 on 2026-12-02 with the `J37` REVIEW REMEDIATION's two more (the
+        // `transaction_orders` payout sum, scoped, and `grant()`'s `orders` store-derivation
+        // re-read, store-less by design). `packages` is still 45, so again the whole delta is in
+        // `app`, and the per-directory note names both and says which is which.
+        // 340 -> 341 with `grant()`'s reward-frequency count; see the per-directory note.
+        $this->assertSame(341, array_sum($perDir));
     }
 
     /**
@@ -1126,7 +1161,14 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
                backwards declares a fully-scoped table as fully unscoped and would have been told
                so either way. */
             'affiliate_settings' => [1, 0],
-            'affiliate_transactions' => [3, 0],
+            /* [4, 0] ON 2026-12-02 WITH THE `J37` REVIEW REMEDIATION, UP FROM [3, 0]. The fourth
+               statement is `grant()`'s reward-FREQUENCY count -- `store_id` + `company_id` -- which
+               the owner question `J380` ships narrow at one rewarded order per referred shopper per
+               store. Scoped, with the store derived from the `orders` row, so the unscoped column
+               stays at 0. The predicate it replaced was the vendored writer's
+               `where('company_id', $buyer->id)` with NO store predicate at all (`GAP-960`), which
+               is why this row's note says "fully scoped" rather than "unchanged". */
+            'affiliate_transactions' => [4, 0],
             // display reads at AuctionProductController:1568 and :1635 -- the guard enforces
             // "higher than the current highest bid" and must ask the question the PAGE asks, or it
             // would refuse a bid the page invited. `product_id` is globally unique, since `Product`
@@ -1323,7 +1365,15 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
                the `customers` note above records for a site that "READS `store_id` as the value to
                compare". Measured, not reasoned -- the census was run before this comment was
                written. */
-            'orders' => [13, 1],
+            /* [14, 2], UP FROM [13, 1] on 2026-12-02 with the `J37` review remediation: the
+               second statement is `ReferralRewards::grant()`'s `DB::table('orders')->where('id',
+               $orderId)` re-read, the symmetry fix for a method that CREDITS money and re-read
+               nothing while its debiting twin re-read the store from the row. It is UNSCOPED in
+               this census's sense and must stay so: its whole purpose is to DERIVE the store from
+               the record, so a `store_id` predicate would have to come from the caller -- the one
+               source CLAUDE.md says is not a tenant check. A claim the caller DOES make is now
+               compared against the row and refused on a disagreement. */
+            'orders' => [14, 2],
             /* OPS-001: `otp_integrations` DOES carry a `store_id`, and both sites are deliberately
                platform-wide: the figures are how many stores have configured an SMS or WhatsApp
                provider and how many of those have it switched on, which is a statement about the
@@ -1489,6 +1539,16 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             // Api/DashboardController::extractSocialMediaLinks(), which constrains store_id,
             // theme_id AND name. The raw WRITE is gone -- see the note on the per-directory total.
             'theme_customizes' => [1, 0],
+            /* NEW 2026-12-02 with the `J37` review remediation (`GAP-1141`), and SCOPED:
+               `ReferralRewards::paidOutTo()` sums the payouts that have already left a referrer, to
+               clamp a reversal against what they are still OWED rather than against
+               `customers.commission_amount`, which no payout ever reduces. `store_id` IS in the
+               statement and the id comes from the `orders` row, not from a caller. `status = 2` is
+               the vendored vocabulary for an ACCEPTED payout -- `requestedAmount()` writes it, and
+               all three vendored readers sum on it -- so this is not a figure of this slice's own.
+               The table is in no `scoped_models` entry and `req_user_id` is a bare integer, which
+               is exactly why the predicate is written here. */
+            'transaction_orders' => [1, 0],
             'user_email_templates' => [1, 1], // P1-SEC-04: ModuleAdministrativeRouteGuard::ownsEmailTemplate (the row named in the body)
             // [6, 6], UP FROM [5, 5], WITH P1-SEC-67b: StoreScope::rootIsAMerchant() reads `users.type` of the principal's own tenant root. No `store_id`
             // exists to predicate on (`users` carries none and is not scoped), and the value is one column of one row the principal already resolves
@@ -1731,7 +1791,13 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // All five name their table by a literal, so unlike `GatewayReference`'s and
         // `StockMovement`'s `self::TABLE` statements none of them joins the unattributable
         // remainder, and this subtotal moves by the same five as the overall total.
-        $this->assertSame(239, array_sum(array_map(fn ($r) => $r[0], $actual)),
+        // 239 -> 241 on 2026-12-02 with the review remediation's two: `transaction_orders` (a NEW
+        // table row at [1, 0], scoped) and a second `orders` statement (so that row moves
+        // [13, 1] -> [14, 2]). Both name their table by a literal, so both land here rather than
+        // in the unattributable remainder, and this subtotal moves by the same two as the total.
+        // 241 -> 242 with `grant()`'s reward-frequency count on `affiliate_transactions`, a
+        // literal table name, so it lands here rather than in the unattributable remainder.
+        $this->assertSame(242, array_sum(array_map(fn ($r) => $r[0], $actual)),
             'THE FIGURES INSIDE THIS MESSAGE ARE THE 2026-11-02 MEASUREMENT AND ARE NOT RATCHETED; '
             . 'the current totals are the ones ASSERTED above and in the dated notes beside them. '
             . 'That split is itself one of this file\'s findings, recorded rather than tidied away '
@@ -1868,7 +1934,15 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            The seventh new entry point on the tree -- `GatewayReference`'s fifth statement, which
            left these ratchets red on the dev tip -- carries a `store_id` predicate and therefore
            does NOT move this number, which is the distinction this total exists to make. */
-        $this->assertSame(109, array_sum(array_map(fn ($r) => $r[1], $actual)));
+        /* 109 -> 110 on 2026-12-02 with the `J37` review remediation, and exactly ONE of its three
+           new entry points moves this total: `grant()`'s `DB::table('orders')->where('id', ...)`
+           store-derivation re-read, which is store-less BY DESIGN -- its purpose is to take the
+           store FROM the record rather than trust the caller's, so a `store_id` predicate here
+           could only come from the input CLAUDE.md says is not a tenant check. The other two
+           (`transaction_orders` payouts, `affiliate_transactions` reward frequency) both carry a
+           `store_id` and so leave this number alone, which is the distinction this total exists to
+           make. */
+        $this->assertSame(110, array_sum(array_map(fn ($r) => $r[1], $actual)));
     }
 
     /**
@@ -2085,7 +2159,16 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             // answer "gone" -- a null store_id, or one a rollback has already reverted -- and the
             // gate reads "gone" as "give the stock back". That turns a mis-read tenant value into
             // a stock restore behind a committed order: the oversell the guard exists to prevent.
-            'orders' => 1,
+            /* 1 -> 2 on 2026-12-02 with the `J37` review remediation. The second statement is
+               `ReferralRewards::grant()`'s re-read of the order it is about to pay a commission on,
+               and like the first it is store-less BY DESIGN rather than by omission: both exist to
+               take the store FROM the record, so predicating either on a store would mean
+               predicating it on the caller's value. Both are primary-key lookups of one row whose
+               id the caller already holds, and the store they yield is then compared against the
+               buyer's and against any claim the passed object makes. Reading one is not a
+               cross-tenant exposure; TRUSTING a caller's store would have been, which is the
+               defect the two re-reads close. */
+            'orders' => 2,
             // `products` => 3 IS NEW WITH OWNER DECISION D13 / P1-INV-12, and it is the second entry in this list that
             // is NOT a live exposure -- stated here because the list's own header tells a reader to check the per-table
             // note before treating any entry as one.

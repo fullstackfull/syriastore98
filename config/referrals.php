@@ -55,4 +55,52 @@ return [
     */
     'allow_negative_balance' => env('REFERRALS_ALLOW_NEGATIVE_BALANCE'),
 
+    /*
+    |--------------------------------------------------------------------------
+    | How many of one referred shopper's orders may a referral be paid for?
+    |--------------------------------------------------------------------------
+    |
+    | NULL -- UNSET, AND UNSET MEANS ONE. The owner question `J380`.
+    |
+    | THE SECOND MONETARY QUESTION THE PLAN DOES NOT ANSWER, raised by an
+    | independent review of `J37`'s build and called the largest money
+    | consequence in it. The vendored writer paid ONCE per referred shopper;
+    | `J37`'s build replaced that question with a per-ORDER one, and
+    | `customers.used_affiliate_code` is permanent -- nothing in the application
+    | ever clears it -- so the referrer became entitled to a percentage of
+    | EVERY order that shopper ever places, without limit.
+    |
+    | That is not absurd: a lifetime revenue share is a real affiliate model,
+    | and a merchant who wanted it would set a smaller percentage. The objection
+    | is that NOBODY CHOSE IT, and the difference is not a percentage -- it is
+    | unbounded versus a single payment. `J37` says "Do not invent monetary
+    | reward policies", and the recovered plan contains no frequency, cap,
+    | window or tier anywhere.
+    |
+    |   unset        -- once per referred shopper, per store. The frequency the
+    |                   product has always had, so it invents nothing.
+    |   an integer N -- the first N of that shopper's referred orders.
+    |   PHP_INT_MAX  -- every order for ever, which is what shipped before the
+    |                   review and is reachable here without a code change.
+    |
+    | THE DEFAULT IS THE NARROWER READING, and that is a choice rather than an
+    | absence: paying too rarely can be corrected by a decision, while paying
+    | too often is money already gone -- and `J310`, one key up, exists
+    | precisely because the reversal often cannot retrieve it.
+    |
+    | A ZERO OR UNREADABLE VALUE IS READ AS ONE AND NOT AS ZERO. Zero would
+    | write no log row and credit nothing, which looks to a referrer exactly
+    | like the programme being broken; a value nobody can parse must not
+    | silently switch a reward off. Parsed with `FILTER_VALIDATE_INT`, because
+    | `is_numeric` accepts `'5.9'`.
+    |
+    | THE LOG IS UNAFFECTED. `MKT-005`'s «سجل حركات» still records one row per
+    | rewarded order, and the reversal still recomputes its amount from that
+    | row; only the PAYMENT frequency is bounded.
+    |
+    | Measurement, options, cost shapes and a recommendation:
+    | `docs/development/phase-5/PHASE-05-J380-REFERRAL-REWARD-FREQUENCY.md`.
+    */
+    'rewarded_orders_per_referred_customer' => env('REFERRALS_REWARDED_ORDERS_PER_REFERRED_CUSTOMER'),
+
 ];

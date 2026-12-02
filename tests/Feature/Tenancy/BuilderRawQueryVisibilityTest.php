@@ -299,12 +299,21 @@ class BuilderRawQueryVisibilityTest extends TestCase
                entry points and moved neither census; both are measured here rather than adjusted,
                and the live census's own note names all five. This is the SECOND time in one day
                this premise has moved for a reason outside its own file, which is the argument for
-               it existing. */
-            ['app' => 293, 'packages' => 45],
+               it existing.
+               293 -> 295 on 2026-12-02 [the `J37` review remediation]: TWO more entry points in the
+               same class, and THIS TIME BOTH CENSUSES WERE RE-POINTED BY THE LANE THAT MOVED THEM,
+               from each test's own actual-vs-expected diff. The live census's note names both and
+               says which is scoped; the short form is that `paidOutTo()`'s `transaction_orders` sum
+               carries a `store_id` from the order ROW, and `grant()`'s `orders` read is store-less
+               by design because its purpose is to derive the store rather than trust the input.
+               295 -> 296 LATER THE SAME DAY: a third site in the same class, `grant()`'s
+               reward-frequency count on `affiliate_transactions`, scoped. Both censuses were
+               re-pointed twice in one change, which is the argument for re-pointing them LAST. */
+            ['app' => 296, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight, '
-            . 'whose assertion is `[app => 293, packages => 45]`. A disagreement means one of the '
+            . 'whose assertion is `[app => 296, packages => 45]`. A disagreement means one of the '
             . 'two moved, and the blind-spot figures below are measured against nothing until it is '
             . 'resolved. Do NOT adjust this to match: find out which census changed.'
         );

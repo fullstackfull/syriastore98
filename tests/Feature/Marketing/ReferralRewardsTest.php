@@ -81,8 +81,30 @@ final class ReferralRewardsTest extends TestCase
         ]);
     }
 
-    /** An order as the writer reads it: a plain object with the four fields it names. */
-    private function order(int $storeId, float $finalPrice): object
+    /**
+     * An order as the writer reads it.
+     *
+     * THE ORIGINAL REASONING, KEPT VERBATIM BECAUSE THE PREMISE IT RESTED ON WAS WRONG:
+     *
+     *   > *"An order as the writer reads it: a plain object with the four fields it names."*
+     *
+     * WHAT WAS WRONG WITH IT, 2026-12-02. It named four fields, and the FIFTH one decides whether
+     * any money is earned: `payment_status`. Every order this helper wrote carried none at all —
+     * a shape the product writes nowhere, since `PaymentController::getProductStatus()` and all 62
+     * other writers of that column always set it — so the whole file measured the referral
+     * arithmetic against an order whose payment state was *unreadable*, and could not have told a
+     * settled order from a cash-on-delivery one. That is how an earn path with **no payment
+     * predicate at all** passed 30 cases: a defect the fixture was structurally unable to express.
+     * `ReferralCheckoutPaymentPredicateTest` measures it on the real door instead.
+     *
+     * SO THE DEFAULT IS NOW `Paid`, which is what every case below means by "an order": these
+     * cases are about the arithmetic, the tenancy and the reversal, and an unsettled order earns
+     * nothing whatever the arithmetic says. The payment predicate itself is pinned by
+     * {@see self::test_an_unsettled_order_earns_nothing_however_good_the_rule} here and driven end
+     * to end over HTTP in the checkout file; `$paymentStatus` is a parameter so a case can ask for
+     * the other reading rather than needing a second helper.
+     */
+    private function order(int $storeId, float $finalPrice, string $paymentStatus = 'Paid'): object
     {
         $id = ++$this->nextOrderId;
 
@@ -91,6 +113,7 @@ final class ReferralRewardsTest extends TestCase
             'store_id' => $storeId,
             'product_order_id' => $id,
             'final_price' => $finalPrice,
+            'payment_status' => $paymentStatus,
             'created_at' => now(),
             'updated_at' => now(),
         ]);
@@ -114,6 +137,32 @@ final class ReferralRewardsTest extends TestCase
     private function balanceOf(Customer $customer): float
     {
         return (float) DB::table('customers')->where('id', $customer->id)->value('commission_amount');
+    }
+
+    /**
+     * A PAYOUT THE MERCHANT HAS APPROVED, WRITTEN THE WAY THE PRODUCT WRITES ONE.
+     *
+     * `ProductAffiliateController::requestedAmountStore()` raises the request with `status = 1` and
+     * `requestedAmount()` writes `2` on its accept arm and `0` on either rejection arm — those four
+     * columns and nothing else. In particular **it does not touch `customers.commission_amount`**,
+     * which is the whole of `GAP-1141`: the gross counter is never reduced by a payout, so a
+     * fixture that reduced it was modelling a state the product cannot produce.
+     *
+     * RAW, deliberately: `transaction_orders` is a vendored table with no first-party model and is
+     * not `Cachable`, so a raw write is exact here — the hazard that applies to `Customer` and
+     * `AddOnManager` does not apply to it.
+     */
+    private function approvedPayout(Customer $referrer, float $amount, int $status = 2, ?int $store = null): void
+    {
+        DB::table('transaction_orders')->insert([
+            'req_amount' => $amount,
+            'req_user_id' => $referrer->id,
+            'status' => $status,
+            'date' => now()->toDateString(),
+            'store_id' => $store ?? self::STORE,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
     }
 
     /*
@@ -295,30 +344,55 @@ final class ReferralRewardsTest extends TestCase
     }
 
     /**
-     * DEFECT 2 — "HAS THIS BUYER ALREADY EARNED?" WAS ALSO CROSS-TENANT, AND WAS THE WRONG QUESTION.
+     * DEFECT 2 — "HAS THIS BUYER ALREADY EARNED?" WAS ALSO CROSS-TENANT.
      *
      * The vendored writer asked whether this BUYER had ever produced a transaction at all, with no
-     * store predicate, on a table that is NOT in `scoped_models`. So the first referred order a
-     * shopper ever placed was the only one rewarded — and whether it was rewarded at all depended on
-     * which tenant happened to hold a row with the same `customers.id`.
+     * store predicate, on a table that is NOT in `scoped_models`. So whether a shopper's referred
+     * order was rewarded depended on which tenant happened to hold a row with the same
+     * `customers.id`.
+     *
+     * **THIS CASE NOW PINS THE TENANCY HALF ONLY, which is the half that was a defect.** Its
+     * original form also asserted that a SECOND order by the same buyer is rewarded, and that half
+     * is a monetary POLICY rather than a defect fix — the owner question `J380`. It moved to
+     * {@see self::test_a_second_referred_order_by_the_same_buyer_is_not_rewarded_again}, which
+     * carries the original reasoning verbatim and the reason it was withdrawn. What is asserted
+     * here is that a row in ANOTHER store naming the same buyer id neither blocks nor admits this
+     * store's reward — which is what the store predicate buys, whatever the frequency policy turns
+     * out to be.
      */
-    public function test_a_second_referred_order_by_the_same_buyer_is_rewarded(): void
+    public function test_another_tenants_row_for_the_same_buyer_id_does_not_decide_this_reward(): void
     {
         $this->rule(self::STORE, percentage: 10);
 
         $referrer = $this->customer(self::STORE, code: 111111);
         $buyer = $this->customer(self::STORE, code: 222222, usedCode: 111111);
 
-        $this->assertSame(10.0, ReferralRewards::grantFor($this->order(self::STORE, 100.0), $buyer));
+        /*
+         * A log row in the OTHER store whose `company_id` is this buyer's id. The vendored question
+         * -- "has this buyer ever earned?" -- would have found it and refused this store's reward.
+         * `affiliate_transactions` is in no `scoped_models` entry, so no scope touches it.
+         */
+        DB::table('affiliate_transactions')->insert([
+            'company_id' => $buyer->id,
+            'order_id' => 424242,
+            'product_order_id' => 424242,
+            'final_price' => 999.0,
+            'commission' => 10,
+            'affiliate_code' => 111111,
+            'store_id' => self::OTHER_STORE,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
         $this->assertSame(
-            20.0,
-            ReferralRewards::grantFor($this->order(self::STORE, 200.0), $buyer),
-            "the buyer's SECOND referred order paid nothing. The guard is per ORDER, not per buyer: "
-            . 'a referral programme that pays once per referred shopper for ever is a different '
-            . 'policy from the one the schema records, and nobody chose it.'
+            10.0,
+            ReferralRewards::grantFor($this->order(self::STORE, 100.0), $buyer),
+            "another tenant's log row naming the same `customers.id` decided this store's reward. "
+            . '`affiliate_transactions` is in no global scope and `company_id` is a bare integer, '
+            . 'so the question has to state the store.'
         );
 
-        $this->assertSame(30.0, $this->balanceOf($referrer));
+        $this->assertSame(10.0, $this->balanceOf($referrer));
     }
 
     /** AND THE SAME ORDER IS REWARDED ONCE, however many times confirmation runs. */
@@ -383,6 +457,307 @@ final class ReferralRewardsTest extends TestCase
         );
 
         $this->assertSame(25.0, $this->balanceOf($referrer));
+    }
+
+    /**
+     * AN ORDER THAT IS ALREADY CANCELLED OR RETURNED EARNS NOTHING, EVEN WHEN IT IS MARKED PAID.
+     *
+     * FOUND BY APPLYING THE PROJECT'S OWN AUTHORIZATION REVIEW TO THE PAYMENT-PREDICATE FIX RATHER
+     * THAN BY A FAILURE, which is why it is written down. Moving the grant onto the
+     * `payment_status` transition creates a case that did not exist before: ONE save can move both
+     * columns, and `OrderObserver::updated()` reverses first and then grants — so a save that
+     * writes `payment_status = Paid` together with `delivered_status = 2` reversed nothing (nothing
+     * had been granted yet) and then **credited a commission on a cancelled order**. The old code
+     * could not do this, because it granted at creation.
+     *
+     * THE GUARD IS THE PROJECT'S OWN SHARED PREDICATE and not a new rule: `SettledOrderRule` is
+     * the single copy of *"have this order's goods been cancelled or returned?"*, and
+     * `OrderFinancialService::markFinancialAsPaid()` already refuses the MERCHANT's wallet credit
+     * on exactly that answer. Refusing the referrer's commission on the same answer is the same
+     * decision applied to the same event, which is what `ARCH-002`'s *"no parallel accounting
+     * system"* means in practice.
+     *
+     * IT COVERS BOTH READINGS OF "RETURNED", because `SettledOrderRule` does: `delivered_status`
+     * in {2, 3} AND `return_price > 0`, which is the LINE-level return that leaves
+     * `delivered_status` at 1 and is the one that actually moves the money.
+     */
+    public function test_an_order_that_is_already_settled_earns_nothing_even_when_marked_paid(): void
+    {
+        $this->rule(self::STORE, percentage: 10);
+
+        $cases = [
+            'cancelled' => ['delivered_status' => \App\Support\Orders\FulfilmentStateMachine::STATE_CANCELLED],
+            'order-level return' => ['delivered_status' => \App\Support\Orders\FulfilmentStateMachine::STATE_RETURN],
+            'line-level return' => ['delivered_status' => 1, 'return_price' => 90.0],
+        ];
+
+        $i = 0;
+
+        foreach ($cases as $what => $columns) {
+            $i++;
+            $referrer = $this->customer(self::STORE, code: 500000 + $i);
+            $buyer = $this->customer(self::STORE, code: 600000 + $i, usedCode: 500000 + $i);
+            $row = $this->order(self::STORE, 250.0, 'Pending');
+
+            DB::table('orders')->where('id', $row->id)->update($columns + ['customer_id' => $buyer->id]);
+
+            /*
+             * ONE SAVE, BOTH COLUMNS — which is the shape that produced the defect. `Order` is
+             * `Cachable`, so the model is re-read after the raw column write above.
+             */
+            $order = \App\Models\Order::query()->whereKey($row->id)->first();
+            $order->payment_status = 'Paid';
+            $order->save();
+
+            $this->assertSame(
+                0.0,
+                $this->balanceOf($referrer),
+                sprintf(
+                    'a referral commission was credited on an order that was already %s. '
+                    . '`SettledOrderRule::isSettled()` is the predicate '
+                    . '`OrderFinancialService::markFinancialAsPaid()` already refuses the '
+                    . "MERCHANT's own credit on, and the referrer's commission is the same "
+                    . 'decision about the same event.',
+                    $what
+                )
+            );
+        }
+
+        $this->assertSame(
+            0,
+            (int) DB::table('affiliate_transactions')->count(),
+            'and no log row claims a commission on a settled order'
+        );
+    }
+
+    /**
+     * AND THE CONTROL: an order that is NOT settled still earns when it is marked Paid.
+     *
+     * Without this the case above passes against a guard that refuses every grant on the observer
+     * path — which would silently restore the defect `GAP-1140` closed, from the other side.
+     */
+    public function test_an_unsettled_order_marked_paid_still_earns(): void
+    {
+        $this->rule(self::STORE, percentage: 10);
+
+        $referrer = $this->customer(self::STORE, code: 111111);
+        $buyer = $this->customer(self::STORE, code: 222222, usedCode: 111111);
+        $row = $this->order(self::STORE, 250.0, 'Pending');
+
+        DB::table('orders')->where('id', $row->id)->update([
+            'customer_id' => $buyer->id,
+            'delivered_status' => 1,
+            'return_price' => 0,
+        ]);
+
+        $order = \App\Models\Order::query()->whereKey($row->id)->first();
+        $order->payment_status = 'Paid';
+        $order->save();
+
+        $this->assertSame(
+            25.0,
+            $this->balanceOf($referrer),
+            'a DELIVERED, unreturned, newly paid order earned nothing, so the settled-order guard '
+            . 'is refusing everything rather than refusing a settled order'
+        );
+    }
+
+    /*
+     * =============================================================================================
+     * HOW OFTEN DOES ONE REFERRAL PAY? — `J380`, UNRESOLVED, SHIPPED NARROW
+     * =============================================================================================
+     */
+
+    /**
+     * ONE REWARD PER REFERRED SHOPPER, which is the vendored frequency and the SHIPPED posture.
+     *
+     * THE ORIGINAL CASE ASSERTED THE OPPOSITE, and its reasoning is kept verbatim because the
+     * change is a policy decision rather than a defect fix:
+     *
+     *   > *"A SECOND ORDER BY THE SAME BUYER IS REWARDED, which is the per-order reading the
+     *   > schema records. The vendored writer asked whether this BUYER had ever earned anything at
+     *   > all, so the first referred order a shopper ever placed was the only one rewarded."*
+     *
+     * WHY IT CHANGED. The per-order LOG is what the schema records, and that half stands. **How
+     * often a referral PAYS is a monetary policy with an unbounded cost difference** — once per
+     * referred shopper versus a percentage of every order they ever place, for ever, since
+     * `used_affiliate_code` is permanent and nothing clears it. `J37` says *"Do not invent monetary
+     * reward policies"*, and the recovered plan contains no frequency, cap, window or tier. An
+     * independent review called this the largest money consequence in the change.
+     *
+     * SO IT IS ESCALATED AS `J380` AND THE NARROWER POSTURE SHIPS MEANWHILE — stated plainly here
+     * because shipping the narrower one is ALSO a choice. It restores the frequency the product has
+     * always had, with `J37`'s tenancy and arithmetic fixes kept, so it invents nothing; and the two
+     * errors are not symmetric, because paying too rarely can be corrected while paying too often
+     * is money already gone and `J310` exists precisely because the reversal often cannot retrieve
+     * it. The full measurement, the four options with their cost shapes and the implementation cost
+     * of each are in `docs/development/phase-5/PHASE-05-J380-REFERRAL-REWARD-FREQUENCY.md`.
+     */
+    public function test_a_second_referred_order_by_the_same_buyer_is_not_rewarded_again(): void
+    {
+        $this->rule(self::STORE, percentage: 10);
+
+        $referrer = $this->customer(self::STORE, code: 111111);
+        $buyer = $this->customer(self::STORE, code: 222222, usedCode: 111111);
+
+        $this->assertSame(
+            25.0,
+            ReferralRewards::grantFor($this->order(self::STORE, 250.0), $buyer),
+            'premise: the first referred order earned nothing, so the refusal below cannot be told '
+            . 'from a programme that pays nobody'
+        );
+
+        $this->assertSame(
+            0.0,
+            ReferralRewards::grantFor($this->order(self::STORE, 400.0), $buyer),
+            'the referrer was paid a percentage of a SECOND order by the same shopper. How often a '
+            . 'referral pays is the owner question `J380`; the shipped posture is once per referred '
+            . 'shopper, which is what the product has always done.'
+        );
+
+        $this->assertSame(25.0, $this->balanceOf($referrer));
+
+        $this->assertSame(
+            1,
+            (int) DB::table('affiliate_transactions')->where('store_id', self::STORE)->count(),
+            'and exactly one log row, so `MKT-005`s «سجل حركات» still records one row per rewarded order'
+        );
+    }
+
+    /** THE POLICY SHIPS UNSET, and unset means once. */
+    public function test_the_reward_frequency_policy_ships_unset(): void
+    {
+        $this->assertNull(
+            config('referrals.rewarded_orders_per_referred_customer'),
+            'a reward frequency is configured in the shipped configuration. `J37` forbids inventing '
+            . 'a monetary reward policy and the recovered plan contains no frequency at all, so the '
+            . 'shipped value must be unset.'
+        );
+
+        $this->assertSame(1, ReferralRewards::rewardedOrdersPerReferredCustomer());
+    }
+
+    /**
+     * AND THE OWNER'S OTHER ANSWERS ARE A CONFIGURATION CHANGE, NOT A SLICE — which is the claim
+     * `J380`'s cost table makes, so it is asserted rather than promised.
+     */
+    public function test_the_owners_other_answers_are_reachable_by_configuration(): void
+    {
+        $this->rule(self::STORE, percentage: 10);
+
+        // Option "the first N orders", N = 2.
+        config(['referrals.rewarded_orders_per_referred_customer' => 2]);
+
+        $referrer = $this->customer(self::STORE, code: 111111);
+        $buyer = $this->customer(self::STORE, code: 222222, usedCode: 111111);
+
+        $this->assertSame(25.0, ReferralRewards::grantFor($this->order(self::STORE, 250.0), $buyer));
+        $this->assertSame(25.0, ReferralRewards::grantFor($this->order(self::STORE, 250.0), $buyer));
+        $this->assertSame(0.0, ReferralRewards::grantFor($this->order(self::STORE, 250.0), $buyer), 'the third order was rewarded under a limit of two');
+        $this->assertSame(50.0, $this->balanceOf($referrer));
+
+        // Option "every order for ever" — the posture that shipped before this change.
+        config(['referrals.rewarded_orders_per_referred_customer' => PHP_INT_MAX]);
+
+        $other = $this->customer(self::STORE, code: 333333);
+        $buyer2 = $this->customer(self::STORE, code: 444444, usedCode: 333333);
+
+        foreach ([1, 2, 3] as $ignored) {
+            $this->assertSame(25.0, ReferralRewards::grantFor($this->order(self::STORE, 250.0), $buyer2));
+        }
+
+        $this->assertSame(75.0, $this->balanceOf($other), 'the unlimited reading is not reachable by configuration');
+    }
+
+    /** A ZERO OR NEGATIVE LIMIT IS REFUSED RATHER THAN READ AS "never". */
+    public function test_a_zero_or_negative_frequency_is_refused_rather_than_read_as_never(): void
+    {
+        foreach ([0, -1, '0', 'nonsense', ''] as $value) {
+            config(['referrals.rewarded_orders_per_referred_customer' => $value]);
+
+            $this->assertSame(
+                1,
+                ReferralRewards::rewardedOrdersPerReferredCustomer(),
+                sprintf(
+                    'a frequency of %s was read as a limit. Zero would write no log row and credit '
+                    . 'nothing, which looks to a referrer exactly like the programme being broken '
+                    . '-- the same reasoning `rewardRule()` applies to a zero percentage.',
+                    var_export($value, true)
+                )
+            );
+        }
+    }
+
+    /**
+     * `D-06` — AN UNSETTLED ORDER EARNS NOTHING, HOWEVER GOOD THE REWARD RULE IS.
+     *
+     * A FIFTH DEFECT, found by an independent review and measured over HTTP on the real web
+     * checkout door (`ReferralCheckoutPaymentPredicateTest`): nothing in the earn path read
+     * `payment_status`, so a cash-on-delivery order — which owner decision `D-06` records
+     * `Pending` at creation precisely so that nothing is credited before cash arrives — paid a
+     * referrer a percentage of money that had not arrived and need never arrive. Every other
+     * premise here is satisfied: the rule is enabled, the stores agree, the code is somebody
+     * else's, the order is worth 250.00.
+     *
+     * DRIVEN THROUGH BOTH SPELLINGS THE PRODUCT WRITES for "not settled", plus the unreadable
+     * value, because `orders.payment_status` is free text and a word nobody taught the predicate
+     * must not pay.
+     */
+    public function test_an_unsettled_order_earns_nothing_however_good_the_rule(): void
+    {
+        $this->rule(self::STORE, percentage: 10);
+
+        $referrer = $this->customer(self::STORE, code: 111111);
+
+        foreach (['Pending', 'Unpaid', '', 'Authorized', 'refunded'] as $status) {
+            $buyer = $this->customer(self::STORE, code: 222222, usedCode: 111111);
+
+            $this->assertSame(
+                0.0,
+                ReferralRewards::grantFor($this->order(self::STORE, 250.0, $status), $buyer),
+                sprintf(
+                    'an order whose payment_status is "%s" paid a referral commission. `D-06`: '
+                    . 'nothing is credited before the money arrives.',
+                    $status
+                )
+            );
+        }
+
+        $this->assertSame(0.0, $this->balanceOf($referrer));
+        $this->assertSame(0, (int) DB::table('affiliate_transactions')->count());
+    }
+
+    /**
+     * AND THE CONTROL, so the case above cannot pass against a predicate that refuses everything.
+     *
+     * Every spelling of "settled" this codebase really writes to the column, taken from the same
+     * four arms `OrderFinancialService::normalizePaymentStatus()` maps to `'paid'`. `'succeeded'`
+     * is the one that matters most: `PaymentStatusNormalizationTest` records that it was missing
+     * from the normaliser for twenty gateways, so a predicate that only knew `'Paid'` would have
+     * silently withheld the commission for nearly every gateway in the catalogue.
+     */
+    public function test_every_settled_spelling_the_product_writes_earns_the_commission(): void
+    {
+        $this->rule(self::STORE, percentage: 10);
+
+        foreach (['Paid', 'paid', 'success', 'succeeded', 'Succeeded', 'completed'] as $i => $status) {
+            $referrer = $this->customer(self::STORE, code: 300000 + $i);
+            $buyer = $this->customer(self::STORE, code: 400000 + $i, usedCode: 300000 + $i);
+
+            $this->assertSame(
+                25.0,
+                ReferralRewards::grantFor($this->order(self::STORE, 250.0, $status), $buyer),
+                sprintf(
+                    'an order whose payment_status is "%s" earned nothing. That spelling IS a '
+                    . 'settled order in this codebase -- `OrderFinancialService` credits the '
+                    . 'merchant wallet for it -- so withholding the commission would be the '
+                    . 'payment predicate deleting the reward rather than deferring it.',
+                    $status
+                )
+            );
+
+            $this->assertSame(25.0, $this->balanceOf($referrer));
+        }
     }
 
     /** DEFECT 4 — A SHOPPER COULD REFER THEMSELVES, which is a discount nobody approved. */
@@ -580,14 +955,33 @@ final class ReferralRewardsTest extends TestCase
     /**
      * A FORGED `store_id` ON THE OBJECT PASSED IN CANNOT AIM THE REVERSAL AT ANOTHER TENANT.
      *
-     * FOUND BY REVIEWING THIS CLASS AGAINST THE PROJECT'S AUTHORIZATION CHECKLIST, not by a
-     * failure. `reverseFor()` is public and takes an object; its only caller today passes the real
-     * model, so the values cannot differ — but the method DEBITS A PERSON'S BALANCE, and "its only
-     * caller today" is a premise rather than a control. The store is therefore re-read from the
-     * stored `orders` row, which a caller cannot choose.
+     * THE ORIGINAL REASONING, KEPT VERBATIM, BECAUSE IT WAS TRUE AND THE ASSERTIONS UNDER IT WERE
+     * NOT THE ONES IT DESCRIBES:
      *
-     * THE FIXTURE AIMS AT A REAL COMMISSION IN ANOTHER STORE, so the case can fail: store B has an
-     * earned commission, and the object claims store B while naming store A's order.
+     *   > *"FOUND BY REVIEWING THIS CLASS AGAINST THE PROJECT'S AUTHORIZATION CHECKLIST, not by a
+     *   > failure. `reverseFor()` is public and takes an object; its only caller today passes the
+     *   > real model, so the values cannot differ — but the method DEBITS A PERSON'S BALANCE, and
+     *   > "its only caller today" is a premise rather than a control. The store is therefore
+     *   > re-read from the stored `orders` row, which a caller cannot choose."*
+     *   >
+     *   > *"THE FIXTURE AIMS AT A REAL COMMISSION IN ANOTHER STORE, so the case can fail: store B
+     *   > has an earned commission, and the object claims store B while naming store A's order."*
+     *
+     * WHAT WAS WRONG, caught by an independent review. **The case asserted the opposite of what its
+     * name claims.** It granted 25.00 to a referrer in store B, handed `reverseFor()` an object
+     * naming store B's ORDER with store A's `store_id`, and then asserted 25.00 recovered and the
+     * foreign referrer's balance at 0.00 — i.e. that the foreign tenant's commission **was**
+     * reversed. Its own third assertion message admitted it (*"Here that is harmless because the
+     * row and the object name the same order"*). The case was not vacuous — it killed its mutant —
+     * but a reader skimming the suite concluded that cross-tenant aiming was refused, and it was
+     * not: the re-read made the pair SELF-CONSISTENT, which is a different property.
+     *
+     * SO THE CLAIM IS NOW TRUE RATHER THAN THE NAME CORRECTED. A `store_id` on the object that
+     * DISAGREES with the order row's is refused outright, so aiming the reversal at another tenant
+     * by saying so returns 0.00 and leaves that tenant's referrer untouched — which is what the
+     * name always promised. The honest limit is stated in `reverse()`'s own docblock: this is an
+     * internal service with no principal, so it is a consistency refusal and not an authorization
+     * check, and a caller that claims NO store is not refused for it.
      */
     public function test_a_forged_store_on_the_passed_order_cannot_reverse_another_tenants_commission(): void
     {
@@ -612,21 +1006,91 @@ final class ReferralRewardsTest extends TestCase
         ];
 
         $this->assertSame(
-            25.0,
+            0.0,
             ReferralRewards::reverseFor($forged, 'cancelled'),
-            'premise: the reversal did not act at all, so the assertion below cannot tell a '
-            . 'predicate from a refusal'
+            "a caller naming another tenant's order with its own store_id reversed that tenant's "
+            . 'commission. The object and the order row disagree about the store, which means '
+            . 'something upstream has crossed a tenant, and this method DEBITS A PERSON\'S '
+            . 'BALANCE.'
         );
 
         $this->assertSame(
-            0.0,
+            25.0,
             $this->balanceOf($foreignReferrer),
-            'the reversal acted on the store the OBJECT named rather than the store the ORDER ROW '
-            . 'belongs to. Here that is harmless because the row and the object name the same '
-            . 'order; what the re-read guarantees is that the store cannot be chosen by the caller.'
+            "the foreign tenant's referrer was debited by a caller that chose the store"
+        );
+
+        $this->assertFalse(
+            AuditLog::query()->where('action', ReferralRewards::REVERSED)->exists(),
+            'and a refused reversal must leave no reversal record, or the trail claims a debit '
+            . 'that did not happen'
         );
 
         $this->assertSame(0, (int) DB::table('affiliate_transactions')->where('order_id', $ownOrder->id)->count());
+    }
+
+    /**
+     * AND THE CONTROL, so the refusal above is not "refuse every reversal".
+     *
+     * The same object, with the store it really belongs to, still reverses. Without this the case
+     * above passes against a method that returns 0.00 unconditionally — which would silently
+     * disable `MKT-006` altogether.
+     */
+    public function test_a_truthful_store_on_the_passed_object_still_reverses(): void
+    {
+        $this->rule(self::STORE, percentage: 10);
+
+        $referrer = $this->customer(self::STORE, code: 111111);
+        $buyer = $this->customer(self::STORE, code: 222222, usedCode: 111111);
+        $order = $this->order(self::STORE, 250.0);
+
+        ReferralRewards::grantFor($order, $buyer);
+
+        $truthful = (object) ['id' => $order->id, 'store_id' => self::STORE];
+
+        $this->assertSame(25.0, ReferralRewards::reverseFor($truthful, 'cancelled'));
+        $this->assertSame(0.0, $this->balanceOf($referrer));
+    }
+
+    /**
+     * A CALLER THAT CLAIMS NO STORE AT ALL IS NOT REFUSED FOR IT, and that is the deliberate shape.
+     *
+     * `reverseForOrderId()` exists for `OrderRefundObserver`, whose row names its order by a bare
+     * integer. Asserting nothing about the store is not the same as asserting a wrong one: the
+     * store is then taken entirely from the order row, which is the original guarantee.
+     */
+    public function test_a_reversal_by_order_id_alone_takes_the_store_from_the_order_row(): void
+    {
+        $this->rule(self::STORE, percentage: 10);
+
+        $referrer = $this->customer(self::STORE, code: 111111);
+        $buyer = $this->customer(self::STORE, code: 222222, usedCode: 111111);
+        $order = $this->order(self::STORE, 250.0);
+
+        ReferralRewards::grantFor($order, $buyer);
+
+        $this->assertSame(25.0, ReferralRewards::reverseForOrderId((int) $order->id, 'refunded'));
+        $this->assertSame(0.0, $this->balanceOf($referrer));
+    }
+
+    /** AND A WRONG STORE PASSED TO THAT ENTRY POINT IS REFUSED THE SAME WAY. */
+    public function test_a_reversal_by_order_id_with_a_foreign_store_is_refused(): void
+    {
+        $this->rule(self::STORE, percentage: 10);
+
+        $referrer = $this->customer(self::STORE, code: 111111);
+        $buyer = $this->customer(self::STORE, code: 222222, usedCode: 111111);
+        $order = $this->order(self::STORE, 250.0);
+
+        ReferralRewards::grantFor($order, $buyer);
+
+        $this->assertSame(
+            0.0,
+            ReferralRewards::reverseForOrderId((int) $order->id, 'refunded', self::OTHER_STORE),
+            'a caller naming the wrong store for a real order still reversed it'
+        );
+
+        $this->assertSame(25.0, $this->balanceOf($referrer));
     }
 
     /*
@@ -648,11 +1112,41 @@ final class ReferralRewardsTest extends TestCase
     }
 
     /**
-     * A REVERSAL LARGER THAN THE BALANCE CLAMPS AT ZERO AND THE SHORTFALL IS RECORDED.
+     * A REVERSAL LARGER THAN WHAT THE REFERRER IS STILL OWED CLAMPS, AND THE SHORTFALL IS RECORDED.
      *
-     * The balance is reduced between the grant and the reversal, which is what a payout does. The
-     * recorded shortfall is the evidence `J310` needs: without it a clamped reversal and a complete
-     * one are the same row and nobody can tell what the policy gap has cost.
+     * THE ORIGINAL REASONING, KEPT VERBATIM BECAUSE ITS PREMISE WAS A STATE THE PRODUCT CANNOT
+     * PRODUCE:
+     *
+     *   > *"The balance is reduced between the grant and the reversal, which is what a payout does.
+     *   > The recorded shortfall is the evidence `J310` needs: without it a clamped reversal and a
+     *   > complete one are the same row and nobody can tell what the policy gap has cost."*
+     *
+     * WHAT WAS WRONG WITH IT, found by an independent review and then measured. **A payout does NOT
+     * reduce that balance.** Censused across the whole repository: `customers.commission_amount` is
+     * written by exactly two statements, both in `ReferralRewards::credit()`. The vendored payout
+     * approval (`ProductAffiliateController::requestedAmount()`) sets `transaction_orders.status =
+     * 2` and *nothing else*; it and `requestedAmountSent()` and the module's own payout screen all
+     * compute the referrer's real entitlement as `commission_amount − Σ(req_amount WHERE status =
+     * 2)` at DISPLAY time. So the old fixture's
+     * `Customer::...->update(['commission_amount' => 5.0])` simulated a write no code performs, and
+     * the consequences ran both ways:
+     *
+     *   - the clamp **could not fire in production** for the case it was written for. A referrer
+     *     paid in full still showed the full gross balance, so the reversal "recovered" the whole
+     *     commission and wrote **no** shortfall row — which is precisely the `J310` scenario, so
+     *     that ledger would have read *zero shortfall while the money was gone*;
+     *   - and the conservative reading was protecting a gross counter rather than the number that
+     *     represents money owed, which DOES go negative.
+     *
+     * SO THE PREMISE IS NOW THE PRODUCT'S OWN: the payout is approved the way the merchant approves
+     * one, by the `transaction_orders` row the vendored controller writes, and the clamp is
+     * measured against `commission_amount − paid out`. `transaction_orders.status = 2` is not a
+     * guess either — it is the value `requestedAmount()` writes on accept and the one all three
+     * vendored readers sum on.
+     *
+     * MEASURED, same fixture, before and after the fix: 20.00 of the 25.00 already paid out →
+     * before, recovered **25.00**, balance **0.00**, shortfall row **absent**; after, recovered
+     * **5.00**, balance **20.00** (the gross counter keeps what has left), shortfall row **20.00**.
      */
     public function test_a_reversal_larger_than_the_balance_clamps_and_records_the_shortfall(): void
     {
@@ -664,17 +1158,25 @@ final class ReferralRewardsTest extends TestCase
 
         $this->assertSame(25.0, ReferralRewards::grantFor($order, $buyer));
 
-        // The referrer has been paid 20 of the 25.
-        Customer::withoutGlobalScopes()->whereKey($referrer->id)->update(['commission_amount' => 5.0]);
+        // The referrer has been paid 20 of the 25, the way the merchant pays one.
+        $this->approvedPayout($referrer, 20.0);
 
         $this->assertSame(
             5.0,
             ReferralRewards::reverseFor($order, 'refunded'),
-            'the reversal took back more than the referrer had, so the balance went negative with '
-            . 'no policy authorising it'
+            'the reversal took back more than the referrer was still owed, so their NET '
+            . 'entitlement went negative with no policy authorising it. `commission_amount` is a '
+            . 'gross counter that payouts never reduce: clamping against it clamps against a '
+            . 'number that is not money owed.'
         );
 
-        $this->assertSame(0.0, $this->balanceOf($referrer));
+        $this->assertSame(
+            20.0,
+            $this->balanceOf($referrer),
+            'the gross counter was debited below what has already been paid out, which drives the '
+            . 'entitlement the merchant screen prints negative and makes a further payout request '
+            . 'impossible for ever'
+        );
 
         $shortfall = AuditLog::query()
             ->where('action', ReferralRewards::SHORTFALL)
@@ -703,6 +1205,126 @@ final class ReferralRewardsTest extends TestCase
         $this->assertSame(5.0, (float) ($values['recovered'] ?? null));
     }
 
+    /**
+     * `J310` ITSELF, WHICH THE OLD FIXTURE COULD NOT REACH: THE REFERRER HAS BEEN PAID IN FULL.
+     *
+     * This is the scenario the shortfall action exists to count, and the one the shipped code got
+     * silently wrong. Before the fix the gross counter still read 25.00, so `min()` found the whole
+     * commission "available", recovered it, and wrote **no shortfall row at all** — so the ledger
+     * `J310` is to be decided on would have reported a shortfall of zero while 25.00 had already
+     * left the platform. The debit also drove the referrer's printed entitlement to −25.00.
+     */
+    public function test_a_referrer_paid_in_full_records_the_whole_commission_as_a_shortfall(): void
+    {
+        $this->rule(self::STORE, percentage: 10);
+
+        $referrer = $this->customer(self::STORE, code: 111111);
+        $buyer = $this->customer(self::STORE, code: 222222, usedCode: 111111);
+        $order = $this->order(self::STORE, 250.0);
+
+        $this->assertSame(25.0, ReferralRewards::grantFor($order, $buyer));
+
+        $this->approvedPayout($referrer, 25.0);
+
+        $this->assertSame(
+            0.0,
+            ReferralRewards::reverseFor($order, 'refunded'),
+            'the money had already been paid out, so there was nothing left to recover -- and the '
+            . 'reversal reported that it had recovered all of it'
+        );
+
+        $this->assertSame(
+            25.0,
+            $this->balanceOf($referrer),
+            'the gross counter was debited for money that had already left, so the entitlement '
+            . 'the payout screen prints is now -25.00'
+        );
+
+        $shortfall = AuditLog::query()
+            ->where('action', ReferralRewards::SHORTFALL)
+            ->where('subject_id', $order->id)
+            ->first();
+
+        $this->assertNotNull(
+            $shortfall,
+            'THE `J310` LEDGER READ ZERO WHILE THE MONEY WAS GONE. The shortfall action is, by its '
+            . "own docblock, the sole evidence behind that owner question: \"without it, a clamped "
+            . 'reversal and a complete one are the same row and nobody can tell how much money the '
+            . 'policy gap has already cost".'
+        );
+
+        $values = (array) $shortfall->new_values;
+
+        // Compared as numbers: see the note in the clamp case on `json_encode(25.0)`.
+        $this->assertSame(25.0, (float) ($values['shortfall'] ?? null));
+        $this->assertSame(0.0, (float) ($values['recovered'] ?? null));
+        $this->assertSame(25.0, (float) ($values['paid_out'] ?? null), 'the record does not say how much had left');
+    }
+
+    /**
+     * A PENDING OR REJECTED PAYOUT REQUEST IS NOT MONEY THAT HAS LEFT.
+     *
+     * The vocabulary is the vendored controller's and is measured rather than assumed:
+     * `requestedAmountStore()` raises a request with `status = 1`, `requestedAmount()` writes `0`
+     * on both of its rejection arms and `2` on accept, and `requestCancel()` DELETES the row. All
+     * three vendored readers sum on `status = 2` alone, so the first-party reader does too — a
+     * wider reading would clamp a legitimate reversal against money nobody has been paid, which is
+     * the opposite error and just as much a money defect.
+     */
+    public function test_a_payout_that_was_only_requested_or_rejected_does_not_clamp_the_reversal(): void
+    {
+        $this->rule(self::STORE, percentage: 10);
+
+        foreach ([0 => 'rejected', 1 => 'requested'] as $status => $what) {
+            $referrer = $this->customer(self::STORE, code: 111100 + $status);
+            $buyer = $this->customer(self::STORE, code: 222200 + $status, usedCode: 111100 + $status);
+            $order = $this->order(self::STORE, 250.0);
+
+            ReferralRewards::grantFor($order, $buyer);
+            $this->approvedPayout($referrer, 25.0, $status);
+
+            $this->assertSame(
+                25.0,
+                ReferralRewards::reverseFor($order, 'refunded'),
+                sprintf(
+                    'a payout request that was only %s clamped the reversal, so a reward that '
+                    . 'could have been taken back was written off as a shortfall instead',
+                    $what
+                )
+            );
+
+            $this->assertSame(0.0, $this->balanceOf($referrer));
+        }
+
+        $this->assertFalse(
+            AuditLog::query()->where('action', ReferralRewards::SHORTFALL)->exists(),
+            'nothing was short, so no shortfall should be recorded'
+        );
+    }
+
+    /** ANOTHER STORE'S PAYOUT TO THE SAME CUSTOMER ID DOES NOT CLAMP THIS STORE'S REVERSAL. */
+    public function test_another_stores_payout_does_not_clamp_this_stores_reversal(): void
+    {
+        $this->rule(self::STORE, percentage: 10);
+
+        $referrer = $this->customer(self::STORE, code: 111111);
+        $buyer = $this->customer(self::STORE, code: 222222, usedCode: 111111);
+        $order = $this->order(self::STORE, 250.0);
+
+        ReferralRewards::grantFor($order, $buyer);
+
+        // The same `req_user_id`, in the other tenant. `transaction_orders` is in no global scope.
+        $this->approvedPayout($referrer, 25.0, store: self::OTHER_STORE);
+
+        $this->assertSame(
+            25.0,
+            ReferralRewards::reverseFor($order, 'refunded'),
+            "another tenant's payout row clamped this store's reversal. `transaction_orders` is in "
+            . 'no `scoped_models` entry and `req_user_id` is a bare integer, so the question has '
+            . 'to state the store.'
+        );
+    }
+
     /** AND WITH THE POLICY SWITCHED ON, the whole amount comes back and there is no shortfall. */
     public function test_with_negative_balances_allowed_the_whole_amount_is_reversed(): void
     {
@@ -715,7 +1337,7 @@ final class ReferralRewardsTest extends TestCase
         $order = $this->order(self::STORE, 250.0);
 
         ReferralRewards::grantFor($order, $buyer);
-        Customer::withoutGlobalScopes()->whereKey($referrer->id)->update(['commission_amount' => 5.0]);
+        $this->approvedPayout($referrer, 20.0);
 
         $this->assertSame(
             25.0,
@@ -723,7 +1345,7 @@ final class ReferralRewardsTest extends TestCase
             'with the policy on, the whole granted amount must come back'
         );
 
-        $this->assertSame(-20.0, $this->balanceOf($referrer), 'the balance did not go negative');
+        $this->assertSame(0.0, $this->balanceOf($referrer), 'the gross counter did not move by the whole amount');
 
         $this->assertFalse(
             AuditLog::query()->where('action', ReferralRewards::SHORTFALL)->exists(),
@@ -731,7 +1353,25 @@ final class ReferralRewardsTest extends TestCase
         );
     }
 
-    /** A REFERRER WHO IS GONE STILL LEAVES A RECORD, rather than a silent zero. */
+    /**
+     * A REFERRER WHO IS GONE STILL LEAVES A RECORD, rather than a silent zero.
+     *
+     * THE PREMISE WAS A DELETE THE PRODUCT NEVER PERFORMS, and the original line is kept verbatim
+     * because the correction is the point:
+     *
+     *   > `DB::table('customers')->where('id', $referrer->id)->delete();`
+     *
+     * That is a HARD delete. `Customer` uses `SoftDeletes` and `CustomerController::destroy()` is
+     * `$customer->delete()`, flashed to the merchant as *"Customer archived successfully."* — so
+     * the realistic "the referrer is gone" case is an ARCHIVE, and the archive case took the
+     * MONEY branch rather than this one (see
+     * {@see self::test_an_archived_referrer_is_not_a_referrer}). The hard-delete fixture therefore
+     * tested a row state the product cannot produce, and left the one it can produce unmeasured.
+     *
+     * It is kept as a case — a row CAN go missing, by a direct database action or a future cascade,
+     * and the shortfall record must still happen — but it is no longer the only reading, and the
+     * archive is driven separately through the product's own verb.
+     */
     public function test_a_missing_referrer_records_the_whole_amount_as_a_shortfall(): void
     {
         $this->rule(self::STORE, percentage: 10);
@@ -760,6 +1400,257 @@ final class ReferralRewardsTest extends TestCase
 
         // Compared as a number: see the note in the clamp case on `json_encode(25.0)`.
         $this->assertSame(25.0, (float) ($values['shortfall'] ?? null));
+    }
+
+    /**
+     * THE NO-REFERRER BRANCH IS IDEMPOTENT TOO, so a second settlement does not duplicate the
+     * shortfall.
+     *
+     * THE DEFECT, found by an independent review. `reverse()` wrote a `SHORTFALL` row and returned
+     * **without** a `REVERSED` row — and the idempotence check reads the `REVERSED` trail. Both
+     * events fire in this codebase (a cancellation and then a refund of the same order, which
+     * `test_a_cancellation_and_a_refund_reverse_once` exists for), so the method re-ran and wrote a
+     * SECOND shortfall for the same commission. The ledger `J310` is to be decided on would then
+     * over-state the policy gap by a whole commission per extra settlement.
+     */
+    public function test_a_second_settlement_does_not_duplicate_the_no_referrer_shortfall(): void
+    {
+        $this->rule(self::STORE, percentage: 10);
+
+        $referrer = $this->customer(self::STORE, code: 111111);
+        $buyer = $this->customer(self::STORE, code: 222222, usedCode: 111111);
+        $order = $this->order(self::STORE, 250.0);
+
+        ReferralRewards::grantFor($order, $buyer);
+
+        DB::table('customers')->where('id', $referrer->id)->delete();
+
+        ReferralRewards::reverseFor($order, 'cancelled');
+        ReferralRewards::reverseFor($order, 'refunded');
+
+        $this->assertSame(
+            1,
+            AuditLog::query()
+                ->where('action', ReferralRewards::SHORTFALL)
+                ->where('subject_id', $order->id)
+                ->count(),
+            'a second settlement of the same order wrote a second shortfall row for one commission, '
+            . 'so the `J310` ledger over-states the policy gap by a whole commission per extra '
+            . 'event. A cancellation followed by a refund is a real sequence here.'
+        );
+    }
+
+    /**
+     * THE DEBIT LANDS ON THE REFERRER WHO WAS ACTUALLY PAID, NOT ON WHOEVER HOLDS THE CODE NOW.
+     *
+     * THE SHARPER HALF OF THE SAME REVIEW FINDING. `affiliate_transactions` records the BUYER
+     * (`company_id`) and the CODE (`affiliate_code`), and nothing anywhere on that row names the
+     * credited referrer — that identity lived only in the `audit_logs` trail, which `reverse()` did
+     * not read. So the referrer was re-resolved from the code at reversal time, and if the code had
+     * changed hands the debit landed on **someone who was never paid**, while the person who was
+     * paid kept the money.
+     *
+     * There is no unique index on `affiliate_code` and the vendored backfill rolls
+     * `rand(100000, 999999)`, so a code changing hands needs no privilege — a collision or a
+     * re-issue after an archive is enough. Constructed directly here, because the hand-over is the
+     * premise and not the finding.
+     *
+     * THE FIX READS THE IDENTITY BACK FROM THE `GRANTED` TRAIL rather than adding a column, which
+     * would diverge from the vendored schema (`GAP-962`'s reasoning, one column along).
+     */
+    public function test_the_reversal_debits_the_referrer_who_was_paid_not_the_current_code_holder(): void
+    {
+        $this->rule(self::STORE, percentage: 10);
+
+        $paid = $this->customer(self::STORE, code: 111111);
+        $buyer = $this->customer(self::STORE, code: 222222, usedCode: 111111);
+        $order = $this->order(self::STORE, 250.0);
+
+        $this->assertSame(25.0, ReferralRewards::grantFor($order, $buyer), 'premise: nothing was granted');
+        $this->assertSame(25.0, $this->balanceOf($paid), 'premise: the wrong person was credited');
+
+        /*
+         * The code changes hands. Eloquent, because `Customer` is `Cachable` and a raw write would
+         * leave every later model read serving the pre-write row -- the hazard CLAUDE.md measures.
+         */
+        Customer::withoutGlobalScope(\App\Scopes\StoreScope::class)
+            ->whereKey($paid->id)
+            ->update(['affiliate_code' => 999999]);
+
+        $newHolder = $this->customer(self::STORE, code: 111111, balance: 40.0);
+
+        $this->assertSame(
+            25.0,
+            ReferralRewards::reverseFor($order, 'refunded'),
+            'the reversal did not act, so the assertions below cannot tell a refusal from a '
+            . 'correctly aimed debit'
+        );
+
+        $this->assertSame(
+            40.0,
+            $this->balanceOf($newHolder),
+            "the debit landed on the person who happens to hold the code NOW and was never paid "
+            . 'for this order. Their own earnings were taken to pay for somebody else\'s refund.'
+        );
+
+        $this->assertSame(
+            0.0,
+            $this->balanceOf($paid),
+            'and the person who WAS paid kept the commission'
+        );
+    }
+
+    /*
+     * =============================================================================================
+     * AN ARCHIVED SHOPPER IS NOT A REFERRER — `withoutGlobalScopes()` DROPPED SOFT-DELETE TOO
+     * =============================================================================================
+     */
+
+    /**
+     * ARCHIVING A SHOPPER STOPS THEIR CODE EARNING.
+     *
+     * THE DEFECT, found by an independent review. `referrerFor()` and `credit()` both used
+     * `Customer::withoutGlobalScopes()`, and `Customer` carries TWO global scopes: `StoreScope` AND
+     * `SoftDeletingScope`. Their docblock argues ONLY for dropping the store scope (*"`StoreScope::
+     * resolveTenant()` reads the DEFAULT guard... so no tenant resolves and `null_tenant => 'open'`
+     * adds no predicate at all"*) — dropping soft-delete was **collateral**, and it is money:
+     *
+     *   - `commission_amount` kept accruing on a row the vendored shopper screen can never show,
+     *     for a person who cannot log in to claim it;
+     *   - and the reversal debited that archived row.
+     *
+     * THE FIX IS ONE TOKEN: `withoutGlobalScope(StoreScope::class)`, which states the store and
+     * keeps soft-delete. The archive is driven through the product's own verb — `$customer->delete()`
+     * — not through a raw `deleted_at` write, because what the merchant's screen does is the
+     * question.
+     */
+    public function test_an_archived_referrer_is_not_a_referrer(): void
+    {
+        $this->rule(self::STORE, percentage: 10);
+
+        $referrer = $this->customer(self::STORE, code: 111111);
+        $buyer = $this->customer(self::STORE, code: 222222, usedCode: 111111);
+
+        // The merchant's own action: `CustomerController::destroy()` is `$customer->delete()`,
+        // flashed as "Customer archived successfully."
+        $referrer->delete();
+
+        $this->assertNotNull(
+            DB::table('customers')->where('id', $referrer->id)->value('deleted_at'),
+            'PREMISE FAILED: the archive did not set `deleted_at`, so this case is not about soft '
+            . 'deletion at all.'
+        );
+
+        $this->assertSame(
+            0.0,
+            ReferralRewards::grantFor($this->order(self::STORE, 250.0), $buyer),
+            'an ARCHIVED shopper earned a commission. The merchant archived them, the vendored '
+            . 'payout screen can never show the balance and the person cannot log in to claim it, '
+            . 'so the money accrues on a row nobody can see or reach.'
+        );
+
+        $this->assertSame(0.0, $this->balanceOf($referrer));
+
+        $this->assertSame(
+            0,
+            (int) DB::table('affiliate_transactions')->count(),
+            'and no log row claims a commission for an archived referrer'
+        );
+    }
+
+    /** AND THE REVERSAL DOES NOT DEBIT AN ARCHIVED ROW — it records the shortfall instead. */
+    public function test_archiving_the_referrer_after_the_grant_records_a_shortfall_rather_than_debiting_them(): void
+    {
+        $this->rule(self::STORE, percentage: 10);
+
+        $referrer = $this->customer(self::STORE, code: 111111);
+        $buyer = $this->customer(self::STORE, code: 222222, usedCode: 111111);
+        $order = $this->order(self::STORE, 250.0);
+
+        $this->assertSame(25.0, ReferralRewards::grantFor($order, $buyer), 'premise: nothing was granted');
+
+        $referrer->delete();
+
+        $this->assertSame(
+            0.0,
+            ReferralRewards::reverseFor($order, 'refunded'),
+            'the reversal debited an archived customer'
+        );
+
+        $this->assertSame(
+            25.0,
+            $this->balanceOf($referrer),
+            'the archived row was debited. It is not a row the product can show or pay, so moving '
+            . 'money on it is a write nobody can audit from any screen.'
+        );
+
+        $this->assertTrue(
+            AuditLog::query()
+                ->where('action', ReferralRewards::SHORTFALL)
+                ->where('subject_id', $order->id)
+                ->exists(),
+            'a commission could not be taken back and nothing recorded that fact'
+        );
+    }
+
+    /**
+     * AND THE SECONDARY HALF: AN ARCHIVED CUSTOMER'S CODE CAN BE RE-ISSUED, AND THE LIVE HOLDER
+     * MUST BE THE ONE WHO EARNS.
+     *
+     * The code generators ask `Customer::where('affiliate_code', $code)->exists()`, which DOES carry
+     * `SoftDeletingScope` — so an archived customer's code is invisible to them and can be handed to
+     * a live shopper. `referrerFor()`'s `orderBy('id')` then preferred the ARCHIVED row (it is
+     * older), and the live holder earned nothing at all. Needs an RNG collision in the product; here
+     * it is constructed directly, because the collision is the premise and not the finding.
+     */
+    public function test_a_live_holder_of_a_reissued_code_earns_rather_than_the_archived_one(): void
+    {
+        $this->rule(self::STORE, percentage: 10);
+
+        $archived = $this->customer(self::STORE, code: 111111);
+        $archived->delete();
+
+        // The same six digits, re-issued to a live shopper. The generator cannot see the archived row.
+        $live = $this->customer(self::STORE, code: 111111);
+        $buyer = $this->customer(self::STORE, code: 222222, usedCode: 111111);
+
+        $this->assertSame(25.0, ReferralRewards::grantFor($this->order(self::STORE, 250.0), $buyer));
+
+        $this->assertSame(
+            25.0,
+            $this->balanceOf($live),
+            'the commission went to the ARCHIVED holder of the re-issued code rather than to the '
+            . 'live one, because `orderBy(\'id\')` prefers the older row and the archived row was '
+            . 'visible to the lookup'
+        );
+
+        $this->assertSame(0.0, $this->balanceOf($archived));
+    }
+
+    /** AN ARCHIVED BUYER EARNS THEIR REFERRER NOTHING EITHER, on the observer path. */
+    public function test_an_archived_buyer_is_not_a_buyer_on_the_payment_transition(): void
+    {
+        $this->rule(self::STORE, percentage: 10);
+
+        $referrer = $this->customer(self::STORE, code: 111111);
+        $buyer = $this->customer(self::STORE, code: 222222, usedCode: 111111);
+
+        $row = $this->order(self::STORE, 250.0, 'Pending');
+        DB::table('orders')->where('id', $row->id)->update(['customer_id' => $buyer->id]);
+
+        $buyer->delete();
+
+        $order = \App\Models\Order::query()->findOrFail($row->id);
+        $order->payment_status = 'Paid';
+        $order->save();
+
+        $this->assertSame(
+            0.0,
+            $this->balanceOf($referrer),
+            'an archived shopper\'s order settled and still paid a referral commission. The '
+            . 'observer resolves the buyer from `orders.customer_id`, and that lookup must keep '
+            . 'soft-delete for the same reason the referrer lookup does.'
+        );
     }
 
     /*
