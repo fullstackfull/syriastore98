@@ -1603,13 +1603,82 @@ Route::get(
      * declaration order, so a preview route under `platform/docs/` would be swallowed by the
      * public category pattern and answer a reader's 404 instead.
      */
+    /*
+     * OWNER RULING I10 + I19, 2026-12-02 -- THE GATE ON THESE TWO ROUTES CHANGED, AND NOTHING ELSE
+     * ABOUT THEM DID.
+     *
+     *   "Implement the documentation editorial workflow, role-based reviewer permissions,
+     *    delegation and version history. The owner will assign actual people later."
+     *
+     * `DocumentationEditorialAccessOnly` REPLACES `PlatformOperatorOnly` here. PlatformOperatorOnly
+     * abort(403)s every non-operator before any handler runs, so with it on these routes a
+     * delegated reviewer is refused before the handler's own gate is reached -- the delegation half
+     * of the ruling would be dead code that every HTTP test agrees with.
+     *
+     * NOTHING IS WIDENED. The new middleware's operator limb is PlatformOperatorOnly's own, through
+     * the same UserPolicy::isOperator() call behind the same `instanceof User` clause in the same
+     * order. The only principal it admits and that one did not holds `Review Documentation` AND an
+     * unrevoked row in `documentation_reviewers` -- a row only the operator can write, through a
+     * screen only the operator can reach. App\Support\Docs\DocumentationEditorialAccess has the
+     * argument for why that conjunction is the control rather than belt-and-braces.
+     *
+     * AND IT MOVES A RATCHETED FIGURE: PlatformOperatorOnly's docblock partitions every route on
+     * that gate and PlatformOperatorOnlyPrincipalTest asserts it in BOTH directions. These two
+     * leaving take the `platform/` group 34 -> 32 and the total 62 -> 60; both files are updated in
+     * the same change, which is what that test exists to force.
+     *
+     * `platform/documentation` AND NOT `platform/docs/...`: the public patterns `docs/{category}`
+     * and `docs/{category}/{article}` are declared EARLIER in this file and Laravel matches in
+     * declaration order, so a preview route under `platform/docs/` would be swallowed by the public
+     * category pattern and answer a reader's 404 instead.
+     */
     Route::get('platform/documentation', [\App\Http\Controllers\DocumentationEditorialController::class, 'index'])
-        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->middleware(\App\Http\Middleware\DocumentationEditorialAccessOnly::class)
         ->name('platform.documentation.index');
 
     Route::get('platform/documentation/{category}/{article}', [\App\Http\Controllers\DocumentationEditorialController::class, 'preview'])
-        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->middleware(\App\Http\Middleware\DocumentationEditorialAccessOnly::class)
         ->name('platform.documentation.preview');
+
+    /*
+     * OWNER RULING I10 + I19 -- THE TWO WRITES THE WORKFLOW NOW HAS, AND IT STILL HAS NO OTHERS.
+     *
+     * THE CORPUS IS STILL FILES IN THE REPOSITORY. PHASE-03-DOCS-EDITORIAL-WORKFLOW.md §3.3 stands:
+     * "A web form that rewrote `resources/docs/*.md` would write to a container filesystem that is
+     * replaced on the next deploy, and the edit would be lost with no trace." Neither route below
+     * writes an article. One records a REVIEW DECISION against a revision of the text, the other
+     * delegates or revokes the right to read unreleased content -- both are rows about the process,
+     * never the prose, and a contract test still fails if a form, a button or a filesystem write
+     * against `resources/docs/` appears.
+     *
+     * TWO ROUTES AND NO `{id}` SEGMENT, PlatformMaintenanceController's shape and its reasoning:
+     * the id arrives in the BODY, where SubstituteBindings -- `web`-group middleware, which runs
+     * BEFORE route middleware -- cannot answer 404 ahead of the gate, which is how a refusal test
+     * comes to be satisfied by a route that never reached the guard.
+     *
+     * THE TWO GATES DIFFER, AND THAT IS THE POINT OF HAVING TWO ROUTES. A review DECISION is
+     * `DocumentationEditorialAccessOnly` plus `Approve Documentation` inside the handler, so a
+     * delegate can be given reading without the authority to sign anything off. DELEGATING is
+     * `PlatformOperatorOnly`: only the platform operator may decide who reads unreleased content,
+     * and a delegate must not be able to delegate onward.
+     *
+     * THE REVIEW WRITE DROPS `xss`, AND THIS IS `platform/site-content`'s CASE. The route carries a
+     * reviewer's NOTE -- prose about why something is not ready -- and XSS deletes
+     * ['&lt;', '&gt;', 'javascript', 'alert'] from every string it handles, so "the javascript
+     * example in step 3 is wrong" would be stored with the word missing and nothing to say it had
+     * happened. The note is printed through Blade {{ }} on the editorial screen and nowhere else,
+     * and DocumentationDelegationTest drives a hostile note to that screen and asserts the
+     * escaping. CSRF is in the `web` GROUP, not in `xss`.
+     */
+    Route::post('platform/documentation/review', [\App\Http\Controllers\DocumentationEditorialController::class, 'review'])
+        ->middleware(\App\Http\Middleware\DocumentationEditorialAccessOnly::class)
+        ->withoutMiddleware('xss')
+        ->name('platform.documentation.review');
+
+    Route::post('platform/documentation/delegate', [\App\Http\Controllers\DocumentationEditorialController::class, 'delegate'])
+        ->middleware(\App\Http\Middleware\PlatformOperatorOnly::class)
+        ->withoutMiddleware('xss')
+        ->name('platform.documentation.delegate');
 
     /*
      * `IAM-003` — TWO-PERSON APPROVAL FOR DANGEROUS OPERATOR ACTIONS. The second operator's queue.

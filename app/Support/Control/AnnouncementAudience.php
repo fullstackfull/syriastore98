@@ -75,8 +75,16 @@ use App\Models\PlatformFeatureFlagTarget;
  * intended for disclosure. The TARGETING is not. Nothing in this class is rendered to a merchant:
  * `MaintenanceAnnouncements::live()` returns the resolved title, body, severity and window and
  * **never the audience**, and the test asserts the slug and the word "pilot" are both absent from a
- * targeted merchant's banner. `merchantSafeSummary()` exists so that no caller has to decide what
- * is safe to print — it answers nothing at all for a merchant.
+ * targeted merchant's banner.
+ *
+ * **THE CONTROL IS THE ABSENT KEY, AND THERE WAS BRIEFLY A METHOD PRETENDING TO BE ONE.** A
+ * `merchantSafeSummary` returning `''` stood here, documented as *"a method rather than an
+ * omission"*. It was deleted on review of this diff: nothing called it, so it protected nothing,
+ * and an inert thing that looks like a control is the hazard CLAUDE.md records as a null-safe `?->`
+ * that *"was dead code"* while the vendored line beside it took a page down. What actually stops
+ * the audience reaching a merchant is that `live()`'s array has no audience key — proved by
+ * mutation: adding the two keys and printing them in the banner component turns the pilot case red
+ * on the slug and on the word "pilot".
  *
  * WHAT THIS CANNOT HIDE, SAID PLAINLY RATHER THAN LEFT TO BE DISCOVERED: a merchant who receives a
  * notice their neighbour did not can infer that *some* audience applied to them. That inference is
@@ -164,19 +172,6 @@ final class AnnouncementAudience
     public static function needsKey(?string $type): bool
     {
         return self::normalise((string) $type) !== self::EVERYONE;
-    }
-
-    /**
-     * What a MERCHANT may be told about an announcement's audience: nothing.
-     *
-     * A method rather than an omission, because an omission is something a later caller adds back
-     * by accident. `J47` makes the targeting internal, and
-     * `MaintenanceAnnouncementAudienceTest::test_a_pilot_targeted_announcement_tells_the_merchant_nothing_about_the_pilot`
-     * drives a real banner to prove it.
-     */
-    public static function merchantSafeSummary(?string $type, ?string $key): string
-    {
-        return '';
     }
 
     /**

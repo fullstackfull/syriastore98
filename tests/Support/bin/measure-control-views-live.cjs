@@ -519,7 +519,15 @@ const SCAN = (rootSelector) => {
   console.log('instrument                proved per combination against a known-bad 1.6:1 text\n                          pair and a 1.2:1 badge dot -- both arms must report CAUGHT');
   console.log('principal               ' + EMAIL);
   console.log('combinations            ' + COMBOS.length + ' (' + COMBOS.map((c) => c.name).join(', ') + ')');
-  console.log('cells measured          ' + cells.length + ' of ' + (COMBOS.length * (ROUTES.length + 1)));
+  /* THE EXPECTED CELL COUNT HAS TO KNOW ABOUT `--with-notice 0`, and it did not when that flag was
+     added: the `+1` is the INJECTED component cell, which the flag deliberately does not produce,
+     so a run of five routes measured 20 cells and was compared against 24 and printed FAIL with
+     zero findings and zero premise failures. Caught by running it. It failed in the safe direction
+     -- a clean run reported as a failure rather than the reverse -- which is exactly why it would
+     have survived: the next reader would have taken 20-of-24 for four missing measurements. */
+  const expectedCells = COMBOS.length * (ROUTES.length + (WITH_NOTICE ? 1 : 0));
+
+  console.log('cells measured          ' + cells.length + ' of ' + expectedCells);
   console.log('premise failures        ' + premiseFailures.length);
   premiseFailures.forEach((f) => console.log('   ! ' + f));
   console.log('POPULATION MEASURED     ' + text + ' text, ' + controls + ' control labels, '
@@ -559,7 +567,7 @@ const SCAN = (rootSelector) => {
         offOrigin: offOrigin.map(([c, m, u]) => [c, [...m.entries()], [...u.entries()]]) }, null, 2) + '\n');
   }
 
-  const ok = !premiseFailures.length && !findings && cells.length === COMBOS.length * (ROUTES.length + 1);
+  const ok = !premiseFailures.length && !findings && cells.length === expectedCells;
   console.log(ok ? 'PASS' : 'FAIL');
   process.exit(ok ? 0 : 1);
 })();

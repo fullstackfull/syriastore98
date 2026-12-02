@@ -95,11 +95,11 @@ class PlatformOperatorOnly
          * `UserPolicy::isOperator()` takes an UNTYPED `$actor` and reads `$actor->type` -- and
          * `customers` HAS a `type` column, with `'type'` in `Customer::$fillable`. So a `Customer`
          * row whose `type` read `super admin` passed this middleware, which is the ONLY check on
-         * **62** routes.
+         * **63** routes.
          *
          * THIS SENTENCE SAID 57 UNTIL 2026-12-01, and an independent review of `P05-18` noticed it
          * in passing. The partition table below and
-         * `PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_62`
+         * `PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_63`
          * both said 62 and agreed with each other; this one prose sentence was the only thing
          * behind, which is why nothing caught it -- the ratchet asserts the TABLE, not the sentence
          * above it. The two absolute line citations that stood here
@@ -128,20 +128,38 @@ class PlatformOperatorOnly
          * conflicting. The ratchet measured 45 and refused it. The number is written out as a partition
          * because a count living only in prose is exactly what went stale here -- measured from
          * the booted route table, and asserted in both directions by
-         * `PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_62`,
+         * `PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_63`,
          * so the next route that joins the
          * gate reddens a test instead of quietly making this comment wrong again:
          *
          *     LynomiaChat super-admin group                                      15
-         *     platform/* operator screens (NOT three: analytics x2, documentation
-         *       x2, resources, revenue, site-content x3, stores x2,
-         *       approvals x3, verification x3, operations, incidents x5,
-         *       feature-control x4, maintenance x2, support-access x5)           34
+         *     platform/* operator screens (NOT three: analytics x2, resources,
+         *       revenue, site-content x3, stores x2, approvals x3,
+         *       verification x3, operations, incidents x5, feature-control x4,
+         *       maintenance x2, release-notes x2, documentation/delegate,
+         *       support-access x5)                                               35
          *     plan-coupon                                                         7
          *     plan.order.refund, plan.disable, order.approve, order.reject        4
          *     zid/{storeId}/*                                                     2
          *                                                                       ---
-         *                                                                        62
+         *                                                                        63
+         *
+         * 2026-12-02 -- 62 -> 63, AND IT IS THE FIRST TIME ROUTES LEFT THIS GATE. Three movements,
+         * written out because the net +1 hides them:
+         *   +2  `platform/release-notes` index and apply (owner ruling `J46`, the operator side of
+         *       the merchant-readable release notes).
+         *   -2  `platform/documentation` index and preview LEFT, for
+         *       `DocumentationEditorialAccessOnly`. Owner ruling `I10`/`I19` authorises delegating
+         *       documentation review to a non-operator, and THIS MIDDLEWARE CANNOT EXPRESS THAT:
+         *       it `abort(403)`s every non-operator before any handler runs, so a delegate would
+         *       have been refused before the handler's own gate was reached and every HTTP test
+         *       would have agreed. Nothing is widened -- the new middleware's operator limb is the
+         *       clause below, through the same `UserPolicy::isOperator()` call behind the same
+         *       `instanceof User` check in the same order -- and the only principal it admits that
+         *       this one did not holds `Review Documentation` AND an unrevoked row in
+         *       `documentation_reviewers`, which only an operator can write.
+         *   +1  `platform/documentation/delegate`, which is deliberately NARROWER than the screen
+         *       it sits on: a delegate must not be able to delegate onward.
          *
          * AND THE SIX `OPS-001`/`OPS-003` ROUTES CHANGED WHAT A BYPASS WOULD COST, which is worth
          * saying exactly where the blast radius is counted. Restored on 2026-11-27 from

@@ -595,6 +595,66 @@ final class DocumentationLibrary
     }
 
     /** `01-create-your-account` -> `create-your-account`; also the guard against a path escape. */
+    /**
+     * The real file behind one article's (locale, category, slug), or null.
+     *
+     * `I19` NEEDS THIS AND NOTHING ELSE COULD GIVE IT. `DocumentationReviewHistory` records a review
+     * decision against the SHA-256 of an article's bytes, so it needs the file — and a path cannot
+     * be built from the slug, because this library deliberately strips an ordering prefix:
+     * `resources/docs/en/01-getting-started/01-create-your-account.md` has the slug
+     * `getting-started/create-your-account`. A first draft of that class concatenated the slug onto
+     * the root and found no file at all, which the delegation test caught as a premise failure.
+     *
+     * **AND RESOLVING IT HERE IS A SECURITY PROPERTY RATHER THAN TIDINESS.** The category and the
+     * slug arrive from a route. This method never concatenates either into a path: it globs the
+     * corpus and compares `slugOf(basename(...))`, so every candidate path was produced by `glob()`
+     * inside `base_path(self::ROOT)` and request bytes decide only which of those paths MATCHES.
+     * A traversal is therefore not refused — it simply matches nothing, which is the shape
+     * `EditorialWorkflowGateTest` already records for the handler's own lookup: *"No filesystem
+     * call anywhere takes a request value, so even a surviving key is a miss and a 404."* The
+     * earlier draft's `realpath()` confinement was the weaker form of the same idea, because it
+     * built the path first and then asked where it had landed.
+     *
+     * NOT MEMOISED, DELIBERATELY. `all()` caches the parsed index for the request; this re-globs,
+     * because its one caller hashes the file immediately afterwards and a cached PATH beside a live
+     * READ would be two sources of truth about which file is current — exactly the staleness the
+     * review history exists to detect.
+     */
+    public static function pathOf(string $locale, string $category, string $slug): ?string
+    {
+        $locale = self::resolveLocale($locale);
+        $root = base_path(self::ROOT . '/' . $locale);
+
+        if (! is_dir($root)) {
+            return null;
+        }
+
+        $category = self::slugOf($category);
+        $slug = self::slugOf($slug);
+
+        if ($category === '' || $slug === '') {
+            return null;
+        }
+
+        foreach (glob($root . '/*', GLOB_ONLYDIR) ?: [] as $dir) {
+            if (self::slugOf(basename($dir)) !== $category) {
+                continue;
+            }
+
+            foreach (glob($dir . '/*.md') ?: [] as $file) {
+                if (basename($file) === '_category.md') {
+                    continue;
+                }
+
+                if (self::slugOf(pathinfo($file, PATHINFO_FILENAME)) === $slug) {
+                    return $file;
+                }
+            }
+        }
+
+        return null;
+    }
+
     private static function slugOf(string $name): string
     {
         $name = preg_replace('/^\d+[-_]/', '', $name) ?? $name;

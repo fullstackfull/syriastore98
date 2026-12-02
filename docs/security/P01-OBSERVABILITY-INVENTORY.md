@@ -111,7 +111,22 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 333 lines
+### `warning` — 339 lines
+> **[2026-12-02] 333 -> 339.** Six lines added by the `J45`/`J46`/`J47`/`J53`/`I19` lane, each with
+> its destination and reader in its own section below. `resync-observability-inventory.py` was NOT
+> run for them and would have REFUSED, correctly and for the fifth time recorded here: the lines are
+> NEW rather than moved, and a new row needs a stated destination and reader that only a person can
+> give it.
+>
+> **Worth recording about what did NOT move.** That change added roughly 35 lines of comment to
+> `app/Models/Utility.php`, which `CLAUDE.md` §6b names as having shifted THREE line-keyed
+> inventories at once before. All three were re-run: `ResidualTenancyExposureTest` and
+> `EloquentScopeBypassInventoryTest` passed untouched (13 cases), `StoredFilePathSafetyTest` passed
+> (it is keyed by file and COUNT, not by line), and this inventory's rows are keyed by `(file,
+> message)` rather than by line -- so the only edit this document needed was the six NEW rows. The
+> cascade §6b warns about did not fire, and the reason it did not is worth knowing: the inventories
+> that key on a line number are the two tenancy ones, and neither cites `Utility.php`.
+
 > **[2026-11-26] 238 -> 259. TWENTY-ONE LINES THIS DOCUMENT'S OWN RATCHET COULD NOT SEE.** Not
 > twenty-one new log calls: twenty-one that have been in `app/` all along, invisible because their
 > message sits on the line *after* the call while the census matched one line at a time. The ratchet
@@ -525,15 +540,21 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/StoredUpload.php` | a stored upload path names another tenant |
 | `app/Services/WarehouseInventory.php` | Warehouse sourcing could not be recorded |
 | `app/Services/WebuzoDomainService.php` | New Webuzo domain added but old domain could not be deleted |
+| `app/Services/WorkspacePreferences.php` | WorkspacePreferences could not read a stored preference. |
+| `app/Services/WorkspacePreferences.php` | WorkspacePreferences could not store a preference durably. |
 | `app/Support/Commerce/CartLineProduct.php` | shipping quote refused a basket line naming another store |
 | `app/Support/Control/FeatureControl.php` | FeatureControl refused a target with an unknown type or an empty key. |
 | `app/Support/Control/FeatureControl.php` | FeatureControl could not resolve a subject; plan and pilot targeting will not match. |
 | `app/Support/Control/FeatureControl.php` | FeatureControl could not read a feature flag; treating it as not controlled. |
 | `app/Support/Control/FeatureControl.php` | FeatureControl could not read the targets of a feature flag. |
 | `app/Support/Control/MaintenanceAnnouncements.php` | MaintenanceAnnouncements could not read the live announcements. |
+| `app/Support/Control/MerchantFeatureExplanations.php` | MerchantFeatureExplanations could not read the feature flags. |
 | `app/Support/Control/PlatformChangeLog.php` | PlatformChangeLog recorded an unknown subject type. |
 | `app/Support/Control/PlatformChangeLog.php` | PlatformChangeLog recorded an unknown action. |
 | `app/Support/Control/PlatformChangeLog.php` | PlatformChangeLog could not record a platform control change. |
+| `app/Support/Control/ReleaseNotes.php` | ReleaseNotes could not read the release notes. |
+| `app/Support/Docs/DocumentationEditorialAccess.php` | DocumentationEditorialAccess could not read the delegations. |
+| `app/Support/Docs/DocumentationReviewHistory.php` | DocumentationReviewHistory could not read the history of an article. |
 | `app/Support/Help/MerchantAnnouncements.php` | MerchantAnnouncements could not read the announcement feed. |
 | `app/Support/Modules/ModuleAvailability.php` | ModuleAvailability could not read the enable flag; treating the module as available. |
 | `app/Support/Modules/ModuleSeedGuard.php` | Refused to seed a package whose name is not a plain module name |
@@ -1608,3 +1629,40 @@ to see the Phase 01 security signals will see none of them.
 The security logging Phase 01 added is real and it is in the right places. The gap is entirely on
 the receiving side, and it is a deployment decision rather than a code one — which is exactly why
 it is written down here instead of being quietly fixed.
+
+### The six rows added 2026-12-02 — `J45`/`J46`/`J47`/`J53`/`I19`
+
+All six are `warning`, all six are **reads that fail soft**, and that is the single fact a reader of
+this section needs: each one is a surface answering *"nothing to show"* because a table it wanted
+could not be read, on a database where the table may legitimately be absent. Every migration in
+this family is approved for development and isolated testing only, so first-party code genuinely
+runs without them.
+
+**Their destination** is the application log, `storage/logs/laravel.log`, through the default stack —
+the same destination as every other row in this document. None of them is a security refusal and
+none carries a principal, a tenant id or any user-supplied value: each logs only the message and the
+exception text.
+
+**Their reader is whoever is asked why a surface is empty**, and that is the whole reason they exist
+rather than being swallowed. Each of these six surfaces answers "nothing to say" on a read failure
+*by design*, because a merchant panel that 500s over a banner, a feature list or a release note is a
+worse outcome than one that misses it — so the log line is the only place the difference between
+"there is nothing" and "we could not look" is recorded. Without it, a misconfigured environment and
+an empty table are indistinguishable from outside.
+
+| row | the surface it explains |
+|---|---|
+| `WorkspacePreferences could not read a stored preference.` | the collapsed navigation rail falls back to the employee's session, so the panel still renders and the preference simply does not follow them to another device (`J53`) |
+| `WorkspacePreferences could not store a preference durably.` | the same, on the write: the session was written and reports success, so the employee's own device is correct and only the cross-device half is lost |
+| `MerchantFeatureExplanations could not read the feature flags.` | the merchant's `my-features` screen shows its empty state (`J47`) |
+| `ReleaseNotes could not read the release notes.` | the merchant's `What's new` screen and the operator's list show their empty states (`J46`) |
+| `DocumentationEditorialAccess could not read the delegations.` | the editorial gate fails **CLOSED** — operator-only, which is how the product behaved before `I19` — and this line is what distinguishes that from "nobody is delegated" (`I19`) |
+| `DocumentationReviewHistory could not read the history of an article.` | the editorial screen shows no review history for an article (`I19`). The message carries **no apostrophe** deliberately: the first draft said *an article's history* and this document's own census matched it as *could not read an article*, stopping at the escaped quote, so the row and the source could never agree |
+
+**The fifth row is the one worth looking at twice**, because it is the only one whose surface fails
+CLOSED rather than soft. `DocumentationEditorialAccess` answers *may this person read unreleased
+platform content*, so an unreadable table must answer **no**; the other five answer *what is there*,
+so an unreadable table answers *nothing*. Those are opposite requirements, which is why the two
+documentation classes are two classes — one `tableExists()` cannot serve both — and why this row's
+absence from the log would be the most misleading of the six: a delegated reviewer refused by a
+database fault looks exactly like a delegation that was never granted.

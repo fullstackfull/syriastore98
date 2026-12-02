@@ -273,6 +273,11 @@ class BuilderRawQueryVisibilityTest extends TestCase
                merge -- 280 + that one statement, which it could name as `GatewayReference::recorded()` --
                so the two diagnoses of the drift agree and 287 is 281 plus this slice's six. The two
                CENSUSES agree again at 287, which is the only thing this premise asserts.
+               288 -> 307 on 2026-12-02 [owner rulings `J45`/`J46`/`J47`/`J53`, `I10`/`I19`]:
+               nineteen new entry points in four first-party services and one operator controller.
+               The live census carries the whole argument, table by table; this file is the second
+               statement of the same number and must move with it or neither measures anything.
+
                287 -> 288 on 2026-12-02 [`P04-P4-02` gap (c) / integrator]: THE TWO CENSUSES NEVER
                DISAGREED, AND THAT IS THE LESSON. The live census ALREADY asserted 288; this premise
                was the copy that was not updated. `9ffd20226` added
@@ -295,7 +300,7 @@ class BuilderRawQueryVisibilityTest extends TestCase
                a per-file diff shows in only one of them, THAT is where to look first.
                The new site is `store_id`-predicated with the id from the controller's own
                `resolveStore()`, so the store-less set is unchanged. */
-            ['app' => 288, 'packages' => 45],
+            ['app' => 307, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight, '

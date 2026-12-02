@@ -77,6 +77,13 @@
                                         {{ $locale === 'ar' ? 'العربية' : 'English' }}
                                     </th>
                                 @endforeach
+                                {{-- I19. THE REVIEW STATE, WHICH IS NOT THE PUBLICATION STATE.
+                                     The two language columns above say what the FILE declares;
+                                     this says whether a reviewer has signed off the wording that
+                                     is there now. An approval recorded against a revision that has
+                                     since changed reads as out of date rather than as an approval,
+                                     which is the whole reason the record stores a content hash. --}}
+                                <th scope="col">{{ __('Reviewed') }}</th>
                                 <th scope="col">{{ __('Last Updated') }}</th>
                                 <th scope="col">{{ __('Version') }}</th>
                                 <th scope="col">{{ __('Preview') }}</th>
@@ -109,6 +116,29 @@
                                             @endif
                                         </td>
                                     @endforeach
+
+                                    <td>
+                                        {{-- THREE STATES PER LANGUAGE AND A WORD FOR EACH, because
+                                             a boolean would make "nobody has looked at this" and
+                                             "a reviewer asked for changes" the same cell -- which
+                                             is the distinction a person about to publish most
+                                             needs. Colour carries nothing alone: each badge has its
+                                             own text. --}}
+                                        @foreach ($reviewLocales as $locale)
+                                            @php($state = $row['reviewed'][$locale] ?? null)
+                                            @if ($row['locales'][$locale] !== null)
+                                                <span class="d-block" lang="{{ $locale }}">
+                                                    @if ($state === true)
+                                                        <span class="ss-badge ss-badge--success">{{ __('Approved as it stands') }}</span>
+                                                    @elseif ($state === false)
+                                                        <span class="ss-badge ss-badge--warning">{{ __('Not approved as it stands') }}</span>
+                                                    @else
+                                                        <span class="ss-badge ss-badge--info">{{ __('No review recorded') }}</span>
+                                                    @endif
+                                                </span>
+                                            @endif
+                                        @endforeach
+                                    </td>
 
                                     @php($primary = $row['locales'][\App\Support\Docs\DocumentationLibrary::LOCALES[0]] ?? null)
 
@@ -146,4 +176,142 @@
         </x-ss.card>
     </div>
 </div>
+<!-- ss-docs-editorial-list-end -->
+
+{{-- ====================== I19: DELEGATION, OPERATOR ONLY ======================
+
+     A DELEGATE SEES NEITHER THE LIST NOR THE FORM, and `canDelegate` is false for them. Who else
+     may read the platform's unreleased content is the operator's business: a reviewer who could
+     read this list would learn the names of their colleagues on the platform's side, which is
+     J47's posture about internal facts applied one surface over. The controller passes an empty
+     `delegations` array for a delegate as well, so the absence does not rest on the view alone.
+
+     NO NAME IS SUGGESTED ANYWHERE IN THIS FORM. The ruling says "The owner will assign actual
+     people later. Do not invent named personnel", so the field takes a user id the operator looks
+     up and the note is their own words. There is no placeholder name, no example and no default.
+--}}
+@if ($canDelegate)
+<div class="row">
+    <div class="col-12">
+        <x-ss.card :title="__('Who may read unpublished articles')"
+                   :note="__('The platform operator always can. Anybody else needs a delegation here AND the Review Documentation permission on one of their roles: a delegation on its own grants nothing, and neither does the permission.')">
+            @if ($delegations === [])
+                <p class="ss-muted">{{ __('Nobody has been delegated. Only the platform operator can read unpublished articles.') }}</p>
+            @else
+                <div class="ss-table-wrap">
+                    <table class="ss-table">
+                        <caption class="ss-visually-hidden">
+                            {{ __('Every documentation delegation, live and revoked, newest first.') }}
+                        </caption>
+                        <thead>
+                            <tr>
+                                <th scope="col">{{ __('Reviewer') }}</th>
+                                <th scope="col">{{ __('Language') }}</th>
+                                <th scope="col">{{ __('State') }}</th>
+                                <th scope="col">{{ __('Note') }}</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach ($delegations as $delegation)
+                                <tr>
+                                    <th scope="row">
+                                        @if ($delegation['reviewer_name'] === '')
+                                            <span class="ss-muted">{{ __('That account no longer exists') }}</span>
+                                        @else
+                                            {{ $delegation['reviewer_name'] }}
+                                        @endif
+                                        {{-- `<bdi>` WITH NO `dir`, UNLIKE THE ARTICLE ID ABOVE IT,
+                                             AND THE DIFFERENCE IS THE CONTENT. That one is an ASCII
+                                             PATH (`category/slug`) whose slashes and letters have a
+                                             fixed direction; this is a bare integer, which `<bdi>`
+                                             already isolates from the Arabic around it. A fourth
+                                             hard-coded direction would also have moved
+                                             DocumentationEditorialScreenContractTest's limit for no
+                                             reason its own docblock could give. --}}
+                                        <span class="d-block ss-muted"><bdi>{{ $delegation['reviewer_id'] }}</bdi></span>
+                                    </th>
+                                    <td>
+                                        @if ($delegation['locale'] === '*')
+                                            {{ __('Both languages') }}
+                                        @elseif ($delegation['locale'] === 'ar')
+                                            <span lang="ar">العربية</span>
+                                        @else
+                                            <span lang="en">English</span>
+                                        @endif
+                                    </td>
+                                    <td>
+                                        @if ($delegation['is_live'])
+                                            <x-ss.status-badge tone="success" :label="__('Can read unpublished articles')" />
+                                            <form method="POST" action="{{ route('platform.documentation.delegate') }}" class="mt-2">
+                                                @csrf
+                                                <input type="hidden" name="action" value="revoke">
+                                                <input type="hidden" name="delegation_id" value="{{ $delegation['id'] }}">
+                                                <button type="submit" class="ss-btn ss-btn--danger-quiet ss-btn--sm">
+                                                    {{ __('Revoke') }}
+                                                </button>
+                                            </form>
+                                        @else
+                                            {{-- REVOKED ROWS ARE KEPT AND SHOWN. A screen that
+                                                 listed only live grants would answer "nobody" after
+                                                 a revocation, which is the same answer as "nobody
+                                                 was ever delegated" and a different fact. --}}
+                                            <x-ss.status-badge tone="neutral" :label="__('Revoked')" />
+                                        @endif
+                                    </td>
+                                    <td>{{ $delegation['note'] }}</td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            @endif
+
+            <form method="POST" action="{{ route('platform.documentation.delegate') }}" class="mt-3">
+                @csrf
+                <input type="hidden" name="action" value="grant">
+
+                <div class="d-flex flex-wrap gap-3 align-items-end">
+                    <div class="ss-field">
+                        <label class="ss-label" for="deleg-user">{{ __('User number') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
+                        <input class="ss-input" id="deleg-user" type="number" name="reviewer_id" min="1"
+                               aria-describedby="deleg-user-help" required>
+                        <x-ss.field-help for="deleg-user">
+                            {{ __('The number of an existing user account. Store Syria does not choose who reviews documentation; that is for you to decide.') }}
+                        </x-ss.field-help>
+                    </div>
+
+                    <div class="ss-field">
+                        <label class="ss-label" for="deleg-locale">{{ __('Language they review') }}</label>
+                        <select class="ss-select" id="deleg-locale" name="locale"
+                                aria-describedby="deleg-locale-help">
+                            @foreach ($delegationLocales as $locale)
+                                <option value="{{ $locale }}">
+                                    @if ($locale === '*')
+                                        {{ __('Both languages') }}
+                                    @elseif ($locale === 'ar')
+                                        {{ __('Arabic only') }}
+                                    @else
+                                        {{ __('English only') }}
+                                    @endif
+                                </option>
+                            @endforeach
+                        </select>
+                        <x-ss.field-help for="deleg-locale">
+                            {{ __('A reviewer delegated for one language cannot open the other language\'s drafts.') }}
+                        </x-ss.field-help>
+                    </div>
+
+                    <div class="ss-field">
+                        <label class="ss-label" for="deleg-note">{{ __('Note') }}</label>
+                        <input class="ss-input" id="deleg-note" type="text" name="note" maxlength="255">
+                    </div>
+
+                    <button type="submit" class="ss-btn ss-btn--primary">{{ __('Delegate review') }}</button>
+                </div>
+            </form>
+        </x-ss.card>
+    </div>
+</div>
+@endif
+<!-- ss-docs-editorial-end -->
 @endsection

@@ -166,8 +166,11 @@ final class MaintenanceAnnouncements
              * group slug and the membership stay internal -- "Keep internal pilot membership
              * details private unless explicitly intended for merchant disclosure". The only caller
              * is a Blade component, so a key added here would be printable from the view by
-             * accident; `AnnouncementAudience::merchantSafeSummary()` exists to make the answer a
-             * method rather than an omission, and the test drives a real banner for the slug.
+             * accident. The control IS this absent key, and it is proved by mutation rather than
+             * by a method: adding `audience_type` and `audience_key` here and printing them in the
+             * banner component turns the pilot case red on the slug and on the word "pilot". An
+             * earlier draft also carried an inert `merchantSafeSummary` returning `''`; it was
+             * deleted on review, because nothing called it and so it protected nothing.
              */
             $live[] = [
                 'id' => (int) $row->getKey(),

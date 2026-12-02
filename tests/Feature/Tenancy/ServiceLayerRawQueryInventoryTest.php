@@ -838,7 +838,35 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
              * the reference is empty, so a caller with nothing to look up reads nothing rather than
              * reading everything.
              */
-            120,
+            /* 120 -> 122 on 2026-12-02 [OWNER RULING `J53`]: TWO more raw statements, both in
+             * `app/Services/WorkspacePreferences.php`, and **BOTH NAME `store_id` AS A PREDICATE**
+             * -- so `$scoped` moves 63 -> 65 and `$storeLess` is UNCHANGED at 57. Neither needs a
+             * STORE_LESS_BY_DESIGN entry, and saying so is the point: this is the quiet direction
+             * the OPS-001 note above warns about, where a total moves and nothing is store-less,
+             * so no reviewer has a reason to open this file.
+             *
+             * `J53` authorises *"account-scoped workspace preferences that follow the employee
+             * across devices"*, so `merchant_workspace_preferences` is the durable store the
+             * session-only version of that class escalated rather than guessed at. Its two
+             * statements are the read (`stored()`) and the upsert (`remember()`), and each carries
+             * BOTH `where('user_id', ...)` and `where('store_id', ...)` -- the upsert through its
+             * conflict triple `(user_id, store_id, name)`, which is `mwp_identity_unique`.
+             *
+             * NEITHER VALUE COMES FROM A REQUEST, which is the half a `store_id` predicate alone
+             * does not establish: the employee is `Auth::id()` and the store is
+             * `getCurrentStore()`. CLAUDE.md records a predicate built from caller input as the
+             * cause of four separate defects, and both store-switch paths that write
+             * `users.current_store` are themselves ownership-validated (`R4-03` on the API,
+             * `P1-SEC-66` on the web), so the discriminator this reads is trustworthy rather than
+             * assumed to be.
+             *
+             * `user_id` AND NOT `creatorId()` is `J53`'s *"preserve independent staff identities"*:
+             * `creatorId()` resolves a staff member to the owning admin, which is exactly how
+             * `settings` comes to collapse two employees of one merchant onto one row.
+             * `WorkspacePreferenceFollowsTheEmployeeTest` drives that negative case and the
+             * two-stores one, and a mutation keying the row on `creatorId()` turns the first red.
+             */
+            122,
             $total,
             "The number of raw query-builder statements in app/Services moved. Every one is "
             . "invisible to every Eloquent global scope, so a new one needs a `store_id` "
@@ -884,7 +912,11 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
            diffs cannot see a third branch" in its exact form. Run the census and read its number. */
 /* 56 -> 57 on 2026-11-29 [`J20`]: the whole of that +1 lands here, which is the argument
            written beside the total above. */
-                        $this->assertSame(63, $scoped, 'statements naming store_id');
+                        /* 63 -> 65 on 2026-12-02 [`J53`]: both `WorkspacePreferences` statements,
+                           predicated on `(user_id, store_id)` with neither value from a request.
+                           `$storeLess` is UNCHANGED at 57, which is the whole argument -- see the
+                           total's own note above. */
+                        $this->assertSame(65, $scoped, 'statements naming store_id');
         $this->assertCount(57, $storeLess, 'statements naming store_id nowhere');
     }
 
