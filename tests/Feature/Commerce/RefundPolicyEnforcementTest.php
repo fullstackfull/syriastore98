@@ -487,6 +487,14 @@ class RefundPolicyEnforcementTest extends SecurityTestCase
                 'app/Http/Controllers/AccountProfileController.php' => ['ATTACHMENT'],
                 'app/Http/Controllers/OrderRefundController.php' => ['MANAGE_STOCK'],
                 'app/Services/RefundIntegrityService.php' => ['SHIPPING_DEDUCT'],
+                /* RESTORED AT INTEGRATION, 2026-12-02. `J40`'s optional inspection policy is a
+                   FOURTH enforced toggle at a fourth door: `ReturnInspection` decides whether
+                   returned units may re-enter sellable stock. The returns lane declared it on its
+                   own branch; I resolved this file's merge conflict by taking HEAD and re-deriving,
+                   which dropped the declaration -- and this census caught it, which is the whole
+                   reason that resolution was safe to make. A census asserting in both directions
+                   cannot lose a declaration silently. */
+                'app/Services/ReturnInspection.php' => ['REQUIRE_INSPECTION'],
             ],
             $resolved,
             'The set of doors that decide on the store refund policy has changed. GAP-140 enforces '

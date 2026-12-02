@@ -84,7 +84,14 @@ class SettingsPanelContractTest extends TestCase
         'stock_setting' => ['stock.settings', [
             'low_stock_threshold', 'notification', 'out_of_stock_threshold', 'stock_management',
         ]],
-        'refund_setting' => ['refund.settings', ['attachment', 'manage_stock', 'shiping_deduct']],
+        /* `require_inspection` RESTORED AT INTEGRATION, 2026-12-02: `J40`'s optional inspection
+           policy adds a fourth toggle to this panel. The returns lane declared it on its branch; I
+           took HEAD when resolving this file's conflict and re-derived, which dropped it, and this
+           census named it -- which is why resolving a two-directional census by measurement is safe
+           where resolving a figure by arithmetic would not be. The handler writes every posted name
+           into `settings` for the caller's store, so a new one is a schema decision and belongs
+           here in the same change. */
+        'refund_setting' => ['refund.settings', ['attachment', 'manage_stock', 'require_inspection', 'shiping_deduct']],
         /* `display_tax_option` LEFT THIS LIST BECAUSE IT LEFT THE PRODUCT (`J183`, 2026-12-02).
            The owner ruled the control redundant: `TaxOptionController::taxSettings()`'s assignment
            was the only occurrence of the name anywhere under `app/`, so the value was written and

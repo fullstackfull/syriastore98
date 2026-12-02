@@ -866,7 +866,10 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
              * `WorkspacePreferenceFollowsTheEmployeeTest` drives that negative case and the
              * two-stores one, and a mutation keying the row on `creatorId()` turns the first red.
              */
-            122,
+            /* 122 -> 133 on 2026-12-02 at integration: eleven more from the returns and refund
+               lanes merging the same day. Measured here rather than carried over from either
+               branch, since both moved this figure against a base that predated the other. */
+            133,
             $total,
             "The number of raw query-builder statements in app/Services moved. Every one is "
             . "invisible to every Eloquent global scope, so a new one needs a `store_id` "
@@ -916,7 +919,13 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
                            predicated on `(user_id, store_id)` with neither value from a request.
                            `$storeLess` is UNCHANGED at 57, which is the whole argument -- see the
                            total's own note above. */
-                        $this->assertSame(65, $scoped, 'statements naming store_id');
+                        /* 65 -> 76 on 2026-12-02 at integration: ELEVEN more, and the delta is the
+                           whole argument. The total moved 122 -> 133 and the scoped half moved by
+                           exactly the same eleven, so `$storeLess` is UNCHANGED at 57 -- every
+                           statement the returns and refund lanes added names a `store_id`. Measured
+                           on the merged tree, since each lane moved these figures against a base
+                           that predated the other's. */
+                        $this->assertSame(76, $scoped, 'statements naming store_id');
         $this->assertCount(57, $storeLess, 'statements naming store_id nowhere');
     }
 

@@ -957,7 +957,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            and with that census noted as the second reason, which is one of the two responses
            CLAUDE.md names as acceptable. This note records the trade rather than leaving the next
            reader to infer it. */
-        $this->assertSame(['app' => 312, 'packages' => 45], $perDir,
+        $this->assertSame(['app' => 323, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -1143,7 +1143,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         /* 333 -> 352 [2026-12-02]: the same nineteen, counted across both trees. The per-directory
            assertion above carries the argument table by table; this is its sum and must move with
            it or one of the two is measuring nothing. */
-        $this->assertSame(357, array_sum($perDir));
+        $this->assertSame(368, array_sum($perDir));
     }
 
     /**
@@ -1314,7 +1314,14 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             // row it returns, for the engine reason recorded on the per-directory assertion above.
             'order_partial_payments' => [1, 0],
             'order_refund_settings' => [1, 0],    // GAP-140 / P4-F086: RefundPolicy::allows() -- one site, and it carries an explicit store_id predicate, so the unscoped half is zero
-            'order_refunds' => [2, 2],    // P1-ORD-12: OrderDocumentAccessGuard resolves a refund id to its order id; the ORDER's store is what is compared to the caller
+            /* 2 -> 4 ON 2026-12-02 AT INTEGRATION, AND THE UNSCOPED COLUMN DOES NOT MOVE (stays 2).
+               Two reads arrived from two lanes that merged the same day and both carry an explicit
+               `store_id`: the refund remediation's cumulative bound, which subtracts an order's
+               already-settled refunds before the paid ceiling applies, and the returns lane's
+               exchange guard, which refuses to refund a line an exchange has already paid for. Both
+               are keyed on the order the session already bound, so neither widens what a caller can
+               reach -- which is why only the first column moves. */
+            'order_refunds' => [4, 2],    // P1-ORD-12: OrderDocumentAccessGuard resolves a refund id to its order id; the ORDER's store is what is compared to the caller
             // 1 -> 3 [2026-11-01]: OrderReplacement's lockForUpdate re-read (E13 / D-15 condition 8) and
             // TopSellersByRevenue's line-revenue query (F242). **THE UNSCOPED HALF STAYS AT 0, which is the
             // assertion that matters** -- both new sites name `store_id` at the call site.
@@ -1813,7 +1820,10 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            That asymmetry is this map's own, recorded for `ModuleTrust`'s pair at PRICE-006; it is
            why the two figures move by different amounts in one change, which would otherwise look
            like one of them being wrong. */
-        $this->assertSame(242, array_sum(array_map(fn ($r) => $r[0], $actual)),
+                // 242 -> 244 on 2026-12-02 at integration: the two new `order_refunds` reads, both naming
+        // their table by a literal, so both reach this attributable subtotal as well as the overall
+        // total. The other nine of the eleven address their table through a constant.
+        $this->assertSame(244, array_sum(array_map(fn ($r) => $r[0], $actual)),
             'THE FIGURES INSIDE THIS MESSAGE ARE THE 2026-11-02 MEASUREMENT AND ARE NOT RATCHETED; '
             . 'the current totals are the ones ASSERTED above and in the dated notes beside them. '
             . 'That split is itself one of this file\'s findings, recorded rather than tidied away '
