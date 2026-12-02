@@ -6,6 +6,7 @@ use App\Payments\PaymentTypeLabel;
 use App\Payments\RetiredGateways;
 use App\Services\PaymentVerificationService;
 use RuntimeException;
+use Tests\Support\ScansPhpMethods;
 use Tests\Support\StripsSourceComments;
 use Tests\TestCase;
 
@@ -76,6 +77,7 @@ use Tests\TestCase;
  */
 class GatewayClassificationInventoryTest extends TestCase
 {
+    use ScansPhpMethods;
     use StripsSourceComments;
 
     private const DOC = 'docs/development/phase-4/PHASE-04-P5-01-GATEWAY-CLASSIFICATION.md';
@@ -262,144 +264,42 @@ class GatewayClassificationInventoryTest extends TestCase
     }
 
     /**
-     * ONE MEMBER'S SPAN, FROM PHP'S OWN TOKENIZER: `[firstLine, lastLine, kind]`, 1-based.
+     * ONE METHOD'S LINE SPAN, `[firstLine, lastLine]`, FROM THE SHARED SCANNER.
      *
-     * THIS REPLACED AN INDENTATION HEURISTIC, and the reason is the whole point of this file's
-     * second key change: the heuristic ended a method's body at "the next line that looks like a
-     * declaration at method indentation", which is a GUESS about layout rather than a fact about
-     * the language -- the same class of mistake as the comment-stripping regex that
-     * `StripsSourceComments` records eating seven code tokens out of `XSS.php`. Brace matching
-     * over `token_get_all()` cannot be fooled by a brace in a string, a `}` closing a match arm,
-     * or a `private function` written inside a doc comment.
+     * `Tests\Support\ScansPhpMethods::methodSpansIn()` is what the five inventories converted on
+     * 2026-12-01 are keyed on, and reusing it is not tidiness -- A SECOND COPY OF A SCANNER THAT
+     * MUST AGREE IS THE SAME DRIFT HAZARD AS A SECOND COPY OF A FIGURE, and the first draft of
+     * this method proved it by carrying the exact defect that trait had already found and fixed.
      *
-     * A class CONSTANT is a member too, and `RetiredGateways::PROVIDERS` is cited as one, so
-     * `T_CONST` is spanned to its terminating semicolon. Anonymous functions and arrow functions
-     * are skipped by construction: neither has a `T_STRING` name after the keyword.
+     * MEASURED, by that trait's own test: `"a{$x}b"` tokenises as `T_CURLY_OPEN`, an ARRAY token
+     * whose text is `{`, and it closes with a PLAIN `}` string token. A brace walk that counts
+     * `$token === '{'` therefore sees the closer and not the opener, depth reaches zero inside the
+     * string literal, and the method is reported as ending there -- **85 methods truncated and
+     * 157,827 characters of `app/` never scanned** when that was measured. Every anchor assertion
+     * in this file is scoped to a method body, so a short span would move an anchor out of its own
+     * member and the census would still read as a tidy list of symbols with the wrong ones in it.
+     * `MethodSpanScannerTest` pins both interpolation shapes; nothing here needs to.
      *
-     * The span is asserted UNIQUE. A file declaring the cited name twice makes the citation
-     * ambiguous, which is exactly the failure the old `Setting.php` suffix rule guarded against at
-     * the file level, one level down.
+     * The span is asserted UNIQUE: a file declaring the cited name twice makes the citation
+     * ambiguous, which is the file-level `Setting.php` rule one level down.
      *
-     * @return array{0: int, 1: int, 2: string}
+     * @return array{0: int, 1: int}
      */
-    private function memberSpan(string $relativePath, string $member): array
+    private function memberSpan(string $relativePath, string $method): array
     {
-        $tokens = token_get_all((string) file_get_contents(base_path($relativePath)));
-        $found = [];
-        $stack = [];
-        $pending = null;
-        $depth = 0;
-
-        for ($i = 0; $i < count($tokens); $i++) {
-            $token = $tokens[$i];
-
-            if (is_array($token)) {
-                if ($token[0] === T_FUNCTION) {
-                    $pending = null;
-
-                    for ($j = $i + 1; $j < count($tokens); $j++) {
-                        if (is_array($tokens[$j]) && $tokens[$j][0] === T_WHITESPACE) {
-                            continue;
-                        }
-
-                        if (is_array($tokens[$j]) && $tokens[$j][0] === T_STRING) {
-                            $pending = ['name' => $tokens[$j][1], 'line' => $token[2]];
-                        }
-
-                        break;
-                    }
-
-                    continue;
-                }
-
-                if ($token[0] === T_CONST) {
-                    for ($j = $i + 1; $j < count($tokens); $j++) {
-                        if (is_array($tokens[$j]) && $tokens[$j][0] === T_WHITESPACE) {
-                            continue;
-                        }
-
-                        if (is_array($tokens[$j]) && $tokens[$j][0] === T_STRING) {
-                            $nesting = 0;
-                            $last = $token[2];
-
-                            for ($k = $j; $k < count($tokens); $k++) {
-                                if (is_array($tokens[$k])) {
-                                    $last = $tokens[$k][2];
-
-                                    continue;
-                                }
-
-                                if ($tokens[$k] === '[' || $tokens[$k] === '(') {
-                                    $nesting++;
-                                }
-
-                                if ($tokens[$k] === ']' || $tokens[$k] === ')') {
-                                    $nesting--;
-                                }
-
-                                if ($tokens[$k] === ';' && $nesting <= 0) {
-                                    break;
-                                }
-                            }
-
-                            if ($tokens[$j][1] === $member) {
-                                $found[] = [$token[2], $last, 'constant'];
-                            }
-                        }
-
-                        break;
-                    }
-                }
-
-                continue;
-            }
-
-            if ($token === '{') {
-                $depth++;
-
-                if ($pending !== null) {
-                    $stack[] = $pending + ['depth' => $depth];
-                    $pending = null;
-                }
-
-                continue;
-            }
-
-            if ($token === '}') {
-                if ($stack !== [] && end($stack)['depth'] === $depth) {
-                    $open = array_pop($stack);
-                    $close = $open['line'];
-
-                    for ($k = $i; $k >= 0; $k--) {
-                        if (is_array($tokens[$k])) {
-                            $close = $tokens[$k][2];
-                            break;
-                        }
-                    }
-
-                    if ($open['name'] === $member) {
-                        $found[] = [$open['line'], $close, 'method'];
-                    }
-                }
-
-                $depth--;
-
-                continue;
-            }
-
-            if ($token === ';' && $pending !== null) {
-                $pending = null;
-            }
-        }
+        $found = array_values(array_filter(
+            $this->methodSpansIn($relativePath),
+            static fn (array $span): bool => $span['name'] === $method
+        ));
 
         $this->assertCount(1, $found,
-            $relativePath . ' declares ' . $member . ' ' . count($found) . ' times, so a citation '
+            $relativePath . ' declares ' . $method . '() ' . count($found) . ' times, so a citation '
             . 'naming it resolves to ' . count($found) . ' places. A member that was RENAMED OR '
             . 'REMOVED lands here with zero, and that is this key going red for the right reason: '
             . 'the document names code that no longer exists. Re-point the row at the member that '
             . 'carries the claim now -- there is no line number to recompute.');
 
-        return $found[0];
+        return [$found[0]['from'], $found[0]['to']];
     }
 
     /**
@@ -636,9 +536,21 @@ class GatewayClassificationInventoryTest extends TestCase
         $relative = $this->resolveCitedFile($citation['class']);
         $member = rtrim($citation['member'], '()');
 
-        [$start] = $this->memberSpan($relative, $member);
+        /*
+         * A CLASS CONSTANT IS SCOPED TO THE FILE, NOT TO A BODY, because it has none. Its anchor
+         * is `const <NAME>`, derived rather than written in the cell, and the file is a tight
+         * enough scope for it: measured 2026-12-02, `const PROVIDERS` occurs exactly ONCE in
+         * `RetiredGateways.php`. That is the same uniqueness the method scope buys elsewhere, got
+         * from the only scope a constant has.
+         */
+        if ($citation['kind'] === 'constant') {
+            $start = 1;
+            $body = $this->sourceWithoutComments($relative);
+        } else {
+            [$start] = $this->memberSpan($relative, $member);
+            $body = $this->memberBody($relative, $member);
+        }
 
-        $body = $this->memberBody($relative, $member);
         $lines = explode("\n", $body);
 
         $normalise = static fn (string $text): string => (string) preg_replace('/\s+/', ' ', $text);
@@ -647,7 +559,9 @@ class GatewayClassificationInventoryTest extends TestCase
 
         $this->assertSame(1, $occurrences,
             $citation['class'] . '::' . $citation['member'] . ' holds the anchor '
-            . $citation['anchor'] . ' ' . $occurrences . ' times, not once. ZERO means the '
+            . $citation['anchor'] . ' ' . $occurrences . ' times in its '
+            . ($citation['kind'] === 'constant' ? 'file' : 'method body')
+            . ', not once. ZERO means the '
             . 'construct this row describes is gone from that member -- the row is now a claim '
             . 'about code that does not exist, and re-pointing it is the correct response. MORE '
             . 'THAN ONE means the citation no longer names a single place, so split the anchor '
