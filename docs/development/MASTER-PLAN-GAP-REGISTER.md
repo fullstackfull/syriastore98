@@ -50,9 +50,25 @@ and traces back to its requirement row in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.
 
 ## Totals
 
-**181 open gaps** out of 350 recovered requirements, **plus 18 recovered on 2026-11-16** when the
+**181 open gaps**, **plus 18 recovered on 2026-11-16** when the
 owner supplied the Master Product Plan — requirements that were never tracked at all, in any
 status, because their text was unavailable. **199 in total.**
+
+> **THE DENOMINATOR THAT USED TO SIT IN THAT SENTENCE WAS STALE AND IS REMOVED, NOT REPLACED
+> (2026-12-02).** It read *"out of 350 recovered requirements"*. The matrix has since carried
+> recovered requirements in twice — 28 decision ids spliced on 2026-11-26 and seven `OPS`/`CTRL`
+> rows on 2026-12-01 — and nothing checked this copy, so it stayed at 350 while the real figure
+> moved. **No number is written back in its place on purpose:** the requirement denominator belongs
+> to `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md`'s own status table, which
+> `MasterPlanTraceabilityCountsTest` asserts against the rows in both directions, and a second copy
+> here would only go stale again. Read it there.
+>
+> **The `18` in this sentence is correct and is NOT the recovery total.** It is the row count of
+> category **R** (`GAP-182`…`GAP-199`), which is what the 181 is built from. The recovery was
+> **twenty**: `GAP-231`/`GAP-232` (`ADM-001`, Store 360°) were found untracked on 2026-11-24 and
+> landed in the *measured-schema* rows rather than in category R, so they are outside this
+> arithmetic. Both figures are right about different sets, which is why neither is a correction of
+> the other.
 
 The original 181 are unchanged: not renumbered, not recategorised, none closed. The 18 are held in
 their own category **R** below precisely so that the two sets stay distinguishable.
