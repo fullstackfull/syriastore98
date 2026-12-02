@@ -159,11 +159,17 @@ Column notes, so nothing here is read as more than it is:
   `Cache::add` (P4-F018's fix), not by a gateway-return claim, because there is no gateway return.
 - **own check on the order return** — whether the gateway's own code asks the provider anything on
   the storefront return, written ``Class::method()`` → ``the fragment that does the asking`` and
-  then one of exactly **two** qualifications: `(provider call, answer discarded)` or `(request
-  field only)`. Several gateways do ask. **None of them records the answer** — the ratchet asserts
-  that the cited member contains no `recordVerification(` at all, which is what makes "answer
-  discarded" a measured statement rather than a turn of phrase — so the order is `Pending` either
-  way. **These 14 cells were `file.php:line` until 2026-12-02 and FOUR of the twelve distinct
+  then one of exactly **three** qualifications: `(provider call, answer discarded)`,
+  `(provider call, answer refuses)` or `(request field only)`. Several gateways do ask.
+  **None of them records the answer** — the ratchet asserts that the cited member contains no
+  `recordVerification(` at all, which is what makes "answer discarded" a measured statement rather
+  than a turn of phrase — so the order is `Pending` either way.
+  **THE THIRD QUALIFICATION ARRIVED ON 2026-12-02 WITH ONE ROW IN IT, AND IT IS A DIFFERENT CLAIM
+  FROM THE OTHER TWO.** `tap`'s storefront arm now REFUSES the return when the provider does not
+  answer `CAPTURED` (`GAP-1182`), so its answer is neither discarded nor a request field — but it
+  still records nothing, so the row stays `NO VERIFICATION PATH`. Reading those two facts together
+  is the point of a separate word: the arm went from *no control at all* (`isset($request->tap_id)`,
+  which a shopper defeated by deleting a query parameter) to *a real refusal with no PAID half*. **These 14 cells were `file.php:line` until 2026-12-02 and FOUR of the twelve distinct
   citations were already pointing at the wrong thing**; see §7.3.
 - **test** — the test that drives the classification. For a `VERIFIED` row it is a test that reaches
   a `Paid` order; for the rest it is the test that pins the `Pending` outcome. A cell naming a
@@ -229,7 +235,7 @@ Column notes, so nothing here is read as more than it is:
 | 49 | `sslcommerz` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `sslcommerz` keys |
 | 50 | `sspay` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `sspay` keys |
 | 51 | `stripe` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | — | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `stripe` keys |
-| 52 | `tap` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | `PaymentController::getProductStatus()` → `$TapPay->getCharge($request->tap_id)` (provider call, answer discarded) | UnverifiedGatewayStaysPendingTest | first-party: provider answer discarded |
+| 52 | `tap` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | `PaymentController::getProductStatus()` → `TapChargeCapture::isCapturedStatus($tapStatus)` (provider call, answer refuses) | UnverifiedGatewayStaysPendingTest + TapStorefrontCaptureVerificationTest | first-party: the refusal is wired, the PAID half is not |
 | 53 | `telegram` | relay | D | NO GATEWAY | `PaymentVerificationService::resolveOrderPaymentStatus()` → `OFFLINE_PAYMENT_TYPES` | no | `PaymentController::whatsapp()` → `Cache::lock('ss_order_intake:` | — | GatewayClassificationInventoryTest + TelegramOrderPaymentStatusTest | — |
 | 54 | `toyyibpay` | gateway | B | NO VERIFICATION PATH | `PaymentVerificationService::resolveOrderPaymentStatus()` → `$verification === null` | no | `PaymentController::getProductStatus()` → `claimGatewayReturn($request, 'storefront-return'` | `PaymentController::getProductStatus()` → `if ($request->status_id == 3)` (request field only) | UnverifiedGatewayStaysPendingTest | provider verify endpoint + `toyyibpay` keys |
 | 55 | `whatsapp` | relay | D | NO GATEWAY | `PaymentVerificationService::resolveOrderPaymentStatus()` → `OFFLINE_PAYMENT_TYPES` | no | `PaymentController::whatsapp()` → `Cache::lock('ss_order_intake:` | — | `PaymentStatusDerivationTest::test_offline_and_unseamed_payment_types_keep_their_behaviour()` | — |
@@ -328,11 +334,22 @@ one thing standing between these 44 and that outcome.
 
 Within the 44 there is a split worth acting on, and it is in the **own check** column:
 
-- **Seven rows already ask the provider and throw the answer away** — `braintree`, `cybersource`,
-  `myfatoorah`, `paynow`, `powertranz` (class A), and `phonepe`, `tap` (the generic writer's own
-  provider-specific blocks), measured as live outbound calls in comment-stripped source. The answer
+- **Six rows already ask the provider and throw the answer away** — `braintree`, `cybersource`,
+  `myfatoorah`, `paynow`, `powertranz` (class A), and `phonepe` (the generic writer's own
+  provider-specific block), measured as live outbound calls in comment-stripped source. The answer
   gates an early return and never reaches `recordVerification()`. **No credential is needed to
   improve these**; the work is first-party.
+- **One row asks the provider and REFUSES on the answer** — `tap`'s block in the generic writer,
+  since `GAP-1182` (2026-12-02). It was the SEVENTH member of the bullet above and was worse than
+  that bullet described: the whole check sat inside `if (isset($request->tap_id))`, so a return with
+  no charge id skipped it entirely and wrote the order -- measured, 1 order and the stock taken. It
+  now fails closed through `App\Support\Payments\TapChargeCapture`, the `J4` predicate the other
+  three Tap-backed rails already share. **It is still `NO VERIFICATION PATH`**, on the same basis as
+  the other 43: nothing records that money moved, because nothing in `app/` calls
+  `recordVerification('Tap', ...)`. Whoever wires that must add `'Tap'` to `ENFORCED_PAYMENT_TYPES`
+  in the same change -- `resolveOrderPaymentStatus()`'s *"not enforced -> Paid"* branch would
+  otherwise make the order Paid with no amount comparison, which is the trap the sibling `benefit`
+  block's docblock records.
 - **`cybersource` is the one of those seven that needs a correction rather than a wiring**, and the
   correction is not this artefact's to make. P4-F048's reviewer measured that the storefront arm has
   **never worked**: the honest initiator supplies no `store_id`, so `CyberSourceController.php:303`
@@ -427,7 +444,7 @@ silently. What it asserts:
    occurrences means the construct the row describes is gone; two means the citation no longer
    names one place. Both fail. **For an own-check row the note is asserted too**: it is one of
    exactly two strings, the member must hold **no** `recordVerification(` (which is what "answer
-   discarded" asserts), the row must be `NO VERIFICATION PATH`, and the 7 / 7 / 30 split §4.5
+   discarded" asserts), the row must be `NO VERIFICATION PATH`, and the 6 / 1 / 7 / 30 split §4.5
    publishes is compared against the cells in both directions — so a 15th own-check cell, or a
    lost one, fails here.
 7. **The offline and COD carve-outs match the constants**, both ways.
@@ -572,8 +589,11 @@ each carries an assertion:
 - `(request field only)` — the anchor is the caller-supplied value being judged, which is the
   uncomfortable fact the row states.
 
-**§4.5's split is ratcheted against the cells, both ways.** That section publishes 7 provider-call
-rows, 7 request-field rows and 30 with no gateway-owned code at all (7 + 7 + 30 = 44). Those three
+**§4.5's split is ratcheted against the cells, both ways.** That section publishes 6 provider-call
+rows whose answer is discarded, 1 whose answer refuses, 7 request-field rows and 30 with no
+gateway-owned code at all (6 + 1 + 7 + 30 = 44). **It read 7 / 7 / 30 until 2026-12-02**, when
+`tap` moved out of the first class into the second; the ratchet is what required that to be a
+deliberate edit rather than a stale sentence. Those three
 figures are now constants in the ratchet compared with the parsed column, so a 15th own-check cell,
 a lost one, or a row re-noted from one class to the other fails CI instead of leaving the prose
 wrong. Every one of the 14 is also asserted to be `NO VERIFICATION PATH`, because an own check that

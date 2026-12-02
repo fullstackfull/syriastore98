@@ -3429,6 +3429,36 @@ public function handlePaymeraTrigger00($orderId)
         return $BenefitPay->getCharge($chargeId);
     }
 
+    /**
+     * ASK TAP WHETHER A STOREFRONT CHARGE SETTLED. One overridable method, and NOT a swappable
+     * transport — `GAP-1182`.
+     *
+     * THE ONLY REASON THIS IS A METHOD is the one `benefitChargeStatus()` above was extracted for
+     * and the one `TapPaymnetController::createTapCharge()` states at length:
+     * `App\Package\Payment::getCharge()` wraps a raw `curl_init()` on an object constructed with
+     * `new` inside the handler, so `Http::fake()` cannot see it and there is nothing to intercept.
+     * Without a seam the Tap arm's predicate is unreachable from any test, and a case that tried
+     * would be measuring the absent network instead — which is exactly how twelve cases in
+     * `PlanActivationReplayGuardTest` once passed against unguarded code.
+     *
+     * IT IS NOT A SWAPPABLE TRANSPORT, which is `GAP-138`'s rule for its sibling: **no property, no
+     * setter and NO production container binding**, so the only way to replace it is to subclass —
+     * what a test double does and what nothing in production does. A mutable transport on a money
+     * path would be a worse thing than the defect being fixed.
+     *
+     * THE KEY IS THE STORE'S, not the platform's. `PaymentService::processTap()` reads
+     * `Utility::GetValueByName('tap_secret_key', $store->id)` to CREATE the charge, so the lookup
+     * has to use the same store's key or it would ask the wrong Tap account about an id it has
+     * never seen — which answers "not found", i.e. a refusal of a real payment.
+     */
+    protected function tapChargeStatus($chargeId, $storeId)
+    {
+        $tap_secret_key = \App\Models\Utility::GetValueByName('tap_secret_key', $storeId);
+        $TapPay = new \App\Package\Payment(['tap_secret_key' => $tap_secret_key]);
+
+        return $TapPay->getCharge($chargeId);
+    }
+
     public function getProductStatus(Request $request, $slug)
     {
         /*
@@ -3557,17 +3587,110 @@ public function handlePaymeraTrigger00($orderId)
             }
         }
 
+        /*
+         * THE FOURTH TAP-BACKED RAIL, AND IT HAD THE `GAP-440` SHAPE — `GAP-1182`, `J4`.
+         * =========================================================================================
+         *
+         * `App\Support\Payments\TapChargeCapture` calls itself *"THE ONE CAPTURE PREDICATE FOR EVERY
+         * TAP-BACKED RAIL"* and its docblock said *"Three rails in this application ask Tap whether
+         * a charge settled"*. **This arm is the fourth**, reading the same
+         * `GET api.tap.company/v2/charges/{id}` endpoint as the three in that table, and it was not
+         * in it. Found by independent review; no census could see it, because every instrument
+         * pointed at this file was pointed at the `benefit` arm below. The table now has four rows.
+         *
+         * WHAT STOOD HERE, and the `benefit` block below already described it in writing:
+         *
+         *   > *"`Tap`'s reads `if (isset($request->tap_id))`: no id, no lookup, order written.
+         *   > Copying that would leave a verification any shopper defeats by deleting one query
+         *   > parameter from their own return URL -- which is not a weaker control, it is none."*
+         *
+         * It then recorded that Tap's arm was *"deliberately NOT changed here"*, because that task
+         * was a storefront one. Nobody applied it. **MEASURED on the shipped arm: a Tap return with
+         * no `tap_id` wrote 1 order**, spent the single-use checkout claim and decremented stock,
+         * with the payment left `Pending` only because nothing in `app/` calls
+         * `recordVerification('Tap', ...)` — a latent half, not a safety.
+         *
+         * NOTHING LEGITIMATE IS REFUSED BY THE NEW LEG. `PaymentService::processTap()` sets the
+         * charge's redirect to `route('store.payment.status', $slug)`, which carries no `tap_id` of
+         * its own, so Tap is the only thing that can add one: **a return without one did not come
+         * from Tap.** This arm could only ever refuse before and can only ever refuse now — it
+         * enables no payment method, writes no amount and touches no total.
+         *
+         * `is_string()` AND NOT `isset()`, because `?tap_id[]=x` satisfies `isset` and an array
+         * reaching a string parameter is a TypeError, i.e. a 500 on a money path instead of a
+         * refusal. The same correction the `benefit` arm states, from the same reading.
+         *
+         * DEFAULT-DENY off a local that starts false, and `TapChargeCapture::isCaptured()` instead
+         * of `$tapPayStatus->status != "CAPTURED"`: that spelling read a property with no
+         * `is_object` (so `false` — `getCharge()`'s answer for a null id — raised instead of
+         * refusing) and compared loosely, which is a hazard the moment a provider answers a
+         * non-string. `\Throwable` and not `\Exception`, because an `ErrorException` promoted from a
+         * warning is an `Exception` but a `TypeError` is not.
+         *
+         * PLACED ABOVE `claimGatewayReturn()`, which is where the `benefit` arm sits and for the
+         * reason its own comment gives: the finality checks must run before the single-use claim, so
+         * a payment that is not finished leaves the stored state intact and the shopper can come
+         * back. `TapStorefrontCaptureVerificationTest` drives that as its own case.
+         *
+         * THE REFUSAL SENTENCE IS UNCHANGED — already translated in both language files — and it is
+         * a 302 to checkout, never a 401, which the shipped Flutter app force-logs-out on. The log
+         * line carries the provider's own state name and the charge id and nothing else: `J63`'s
+         * sibling rule, no credential, no provider payload, no payment instrument.
+         */
         if ($requests_data['payment_type'] == 'Tap') {
+            $tapCaptured = false;
+            $tapRefusal = 'the charge was not established';
+            $tapChargeId = null;
+            $tapStatus = null;
+
             try {
-                if (isset($request->tap_id)) {
-                    $tap_secret_key = \App\Models\Utility::GetValueByName('tap_secret_key', $requests_data['store_id']);
-                    $TapPay         = new \App\Package\Payment(['tap_secret_key' => $tap_secret_key]);
-                    $tapPayStatus         = $TapPay->getCharge($request->tap_id);
-                    if ($tapPayStatus->status != "CAPTURED") {
-                        return redirect()->route('checkout', $slug)->with('error', __('Your Transaction is fail please try again.'));
+                $tapChargeId = $request->tap_id;
+
+                if (! is_string($tapChargeId) || $tapChargeId === '') {
+                    $tapRefusal = 'the return carried no usable charge id';
+                } else {
+                    $tapCharge = $this->tapChargeStatus($tapChargeId, $requests_data['store_id']);
+                    $tapStatus = \App\Support\Payments\TapChargeCapture::statusOf($tapCharge);
+
+                    if ($tapStatus === null) {
+                        $tapRefusal = 'the provider returned no charge status';
+                    } elseif (! \App\Support\Payments\TapChargeCapture::isCapturedStatus($tapStatus)) {
+                        $tapRefusal = 'the charge is not CAPTURED';
+                    } else {
+                        $tapCaptured = true;
                     }
                 }
-            } catch (\Exception $th) {
+            } catch (\Throwable $th) {
+                $tapCaptured = false;
+                /*
+                 * THE EXCEPTION'S CLASS, NOT ITS MESSAGE — `J63`, and `GAP-1191`.
+                 *
+                 * `App\Package\Payment::getCharge()`'s last throw is
+                 * `new \Exception("Error : ".$response." ")` — **the whole raw Tap response body**,
+                 * which carries the shopper's name, e-mail, phone and the charge's card metadata.
+                 * `J63`: *"Never expose credentials, sensitive provider payloads or customer
+                 * payment data."* `PlatformIntegrationFailureLog` already settles the shape for
+                 * this repository — it records the gateway and the exception CLASS and carries no
+                 * message, *"because a provider's message is provider payload"*.
+                 *
+                 * The class still separates the three causes an operator needs apart (a cURL
+                 * failure, an `errors[]` body, an unexpected shape all raise, and the charge id is
+                 * logged beside this), which is what the `reason` field is for. Found by reviewing
+                 * this lane's own change; the identical line on the `benefit` arm below was
+                 * pre-existing and is corrected with it rather than left as the model for the next
+                 * copy.
+                 */
+                $tapRefusal = 'the charge lookup failed: ' . get_class($th);
+            }
+
+            if (! $tapCaptured) {
+                \Log::warning('Tap storefront return refused: the capture was not established', [
+                    'reason' => $tapRefusal,
+                    'charge_id' => is_string($tapChargeId) ? $tapChargeId : null,
+                    'charge_status' => $tapStatus,
+                    'store_id' => $requests_data['store_id'] ?? null,
+                ]);
+
                 return redirect()->route('checkout', $slug)->with('error', __('Your Transaction is fail please try again.'));
             }
         }
@@ -3702,7 +3825,11 @@ public function handlePaymeraTrigger00($orderId)
                 }
             } catch (\Throwable $th) {
                 $benefitCaptured = false;
-                $benefitRefusal = 'the charge lookup failed: ' . $th->getMessage();
+                /* The CLASS and not the message — `J63`, `GAP-1191`. `getCharge()`'s last throw
+                   carries the whole raw Tap response body (shopper name, e-mail, phone, card
+                   metadata); see the identical note on the `Tap` arm above. Pre-existing, and
+                   corrected here rather than left as the model the next rail copies. */
+                $benefitRefusal = 'the charge lookup failed: ' . get_class($th);
             }
 
             if (! $benefitCaptured) {

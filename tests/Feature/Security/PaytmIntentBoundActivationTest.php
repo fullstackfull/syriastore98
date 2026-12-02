@@ -361,7 +361,8 @@ class PaytmIntentBoundActivationTest extends PlanPaymentTestCase
      *
      *   * the refresh short-circuit keys on `plan_order_id`, so a buyer whose order landed and
      *     whose entitlement did not is told "Plan activated Successfully." forever, with no write
-     *     — the permanent stranding `GuardsPlanActivation.php:437-443` had already ruled out;
+     *     — the permanent stranding `GuardsPlanActivation::refusePlanActivationReplay()` had
+     *     already ruled out;
      *   * `unreconciled()`'s captured-payment clause requires `plan_order_id IS NULL`, so the one
      *     state requirement 5 exists to surface is the one state it cannot see.
      *

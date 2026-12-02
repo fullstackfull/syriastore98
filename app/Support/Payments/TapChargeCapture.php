@@ -16,8 +16,18 @@ namespace App\Support\Payments;
  * WHAT WAS THERE BEFORE: TWO PREDICATES, ONE PROVIDER OBJECT
  * ──────────────────────────────────────────────────────────────────────────────────────────────────
  *
- * Three rails in this application ask Tap whether a charge settled, and all three read the SAME
- * endpoint — `GET api.tap.company/v2/charges/{id}`. Two of them read `status`; one read
+ * **THIS SAID "THREE RAILS" AND THERE ARE FOUR — `GAP-1182`, corrected 2026-12-02 by an independent
+ * review of the `J4` change, not by any census.** A class whose whole purpose is *one predicate*
+ * asserted a census of three in a repository whose own instructions record that failure mode eight
+ * times; the missing row was the storefront **Tap** arm of `PaymentController::getProductStatus()`,
+ * which reads the same endpoint as the other three and sits a few lines above the `benefit` arm
+ * that every instrument pointed at this file was pointed at. It carried the `GAP-440` shape as well
+ * — `isset($request->tap_id)`, so no id meant no verification and the order was written (measured:
+ * 1 order) — and it is now converted rather than excluded, because *"state it as an excluded rail"*
+ * on a live door is the deferral this project's standing frame forbids.
+ *
+ * Four rails in this application ask Tap whether a charge settled, and all four read the SAME
+ * endpoint — `GET api.tap.company/v2/charges/{id}`. Three read `status`; one read
  * `gateway->response->code`:
  *
  * | rail | method | the gate before `J4` |
@@ -25,6 +35,13 @@ namespace App\Support\Payments;
  * | Benefit, SaaS plan | `BenefitPaymentController::call_back()` | `$data->gateway->response->code == '00'` |
  * | Benefit, storefront | `PaymentController::getProductStatus()` | `$benefitCharge->status !== 'CAPTURED'` |
  * | Tap, SaaS plan | `TapPaymnetController::planGetTapStatus()` | `$tapPayStatus->status == "CAPTURED"` |
+ * | Tap, storefront | `PaymentController::getProductStatus()` | `$tapPayStatus->status != "CAPTURED"`, **and skipped entirely when `tap_id` was absent** |
+ *
+ * THE COUNT IS NOT LEFT IN PROSE ALONE. `tests/Unit/Payments/TapCapturePredicateCensusTest` derives
+ * the set of rails from `app/` and requires every one of them to go through this class, so a fifth
+ * arrives as a failure naming itself rather than as a sentence nobody re-measured. The two
+ * storefront rails are in ONE method, which is why the census is keyed on the call sites and not on
+ * the methods.
  *
  * `PaymentController`'s own docblock recorded the divergence and declined to resolve it — *"deciding
  * which of the two predicates every Benefit rail should share is a money-path question for the
@@ -96,9 +113,20 @@ final class TapChargeCapture
     /**
      * Is this STATUS a capture? For the one rail that reads the status into a local first.
      *
-     * Kept separate so `PaymentController::getProductStatus()` — which records the status for an
-     * operator log before deciding on it — can share the decision without restructuring a handler
-     * whose line numbers four inventories are keyed on.
+     * Kept separate so `PaymentController::getProductStatus()`'s two arms — each of which records
+     * the status for an operator log before deciding on it — can share the decision without
+     * restructuring the handler around it.
+     *
+     * THE REASON THIS SENTENCE USED TO GIVE IS NO LONGER TRUE, and it is corrected rather than
+     * deleted because it was load-bearing when written: it said the handler must not be
+     * restructured because *"four inventories are keyed on its line numbers"*. Measured 2026-12-02
+     * while adding the fourth rail: nothing is. The observability inventory was converted to a
+     * `(file, message)` key on 2026-12-01 and `PaymeraPostCommitClaimTest`'s `(Measured anchors:)`
+     * block to METHOD keys on 2026-12-02; the raw-query and `truncate()` inventories name this file
+     * in no row. **The design is unchanged and the reason for it is now the one that survives** —
+     * the status is logged before it is judged, so a rail that needs the value needs a predicate
+     * over the value. Which is also why this correction is worth the three lines: a stale reason
+     * for a correct design is what makes the next person afraid to touch the file.
      *
      * @param  mixed  $status
      */

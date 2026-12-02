@@ -27,7 +27,28 @@ class TapPaymnetController extends Controller
         $tap_secret_key = isset($payment_setting['tap_secret_key']) ? $payment_setting['tap_secret_key'] : '';
 
         $currency = isset($payment_setting['CURRENCY_NAME']) ? $payment_setting['CURRENCY_NAME'] : 'USD';
-        $planID = \Illuminate\Support\Facades\Crypt::decrypt($request->plan_id);
+
+        /*
+         * A MALFORMED CIPHERTEXT IS A REFUSAL, NOT A 500 — `GAP-1187`, found by independent review.
+         *
+         * `Crypt::decrypt()` sat OUTSIDE the `try` below, so a `plan_id` that is not a valid payload
+         * raised `DecryptException` and reached the merchant as a 500 on a payment door. The value
+         * is not a control in the first place — `APP_KEY` is in git history, so per CLAUDE.md an
+         * encrypted id in a URL is forgeable by design and this only selects which plan the buyer
+         * is CHARGED for, which `J23`'s intent then binds. So nothing is being tightened here; a
+         * door that answers a bad parameter with an error page instead of a stack trace is.
+         *
+         * NOT `unserialize()`, AND THAT IS WHY THE CATCH IS SAFE TO ADD RATHER THAN THE DECRYPT
+         * BEING REMOVED: the container's encrypter is `ObjectFreeEncrypter` (P1-SEC-77), which hands
+         * PHP nothing but plain data and refuses the rest like a tampered payload. The refusal is
+         * the pre-existing *"Something went wrong."* this method already answers for a plan it
+         * cannot find — the same answer for the same class of unusable input, and it names nothing.
+         */
+        try {
+            $planID = \Illuminate\Support\Facades\Crypt::decrypt($request->plan_id);
+        } catch (\Throwable $theCiphertextWasUnusable) {
+            return redirect()->back()->with('error', __('Something went wrong.'));
+        }
 
         $plan = Plan::find($planID);
         $orderID = strtoupper(str_replace('.', '', uniqid('', true)));
@@ -72,6 +93,36 @@ class TapPaymnetController extends Controller
                         return redirect()->back()->with('error', __('This coupon code is invalid or has expired.'));
                     }
                 }
+
+                /*
+                 * ═════════════════════════════════════════════════════════════════════════════
+                 * AND THE FIGURE IS QUANTISED ONCE, BEFORE IT IS EITHER SENT OR RECORDED.
+                 * `GAP-1181`, found by independent review of the `J23` change.
+                 * ═════════════════════════════════════════════════════════════════════════════
+                 *
+                 * The discount above is computed inline and was previously subtracted with no
+                 * rounding, while the RETURN records `plan_orders.price` through
+                 * `serverOwnedPlanPrice()`, which rounds to two decimals. Two expressions for one
+                 * figure, and they disagree the moment a percentage discount overflows the second
+                 * decimal: a `29.99` plan with a 10% coupon asked tap for `26.991` and recorded
+                 * `26.9910`, tap captures `26.99`, and the exact comparator on the return answered
+                 * `AMOUNT_UNDERPAID` — **a real capture refused TERMINALLY**, with no retry (the
+                 * retry path requires `status = pending`) and no reconciliation (`NOT_ELIGIBLE`).
+                 *
+                 * `quantisePlanPayable()` is now the single expression and
+                 * `serverOwnedPlanPrice()` calls it too, so the amount asked for, the amount
+                 * recorded on the intent and the amount recorded on the order are one figure by
+                 * construction rather than by coincidence. No tolerance was added — the owner
+                 * refused one — and no currency→exponent table was built, which `J5` reserves. The
+                 * residual is unchanged and still two decimals on a three-decimal currency; see
+                 * `quantisePlanPayable()`'s docblock.
+                 *
+                 * `test_a_coupon_whose_discount_does_not_land_on_two_decimals_still_completes`
+                 * drives the whole round trip, because the sibling case that compares *sent*
+                 * against *recorded* reads the same variable twice and cannot fail in this
+                 * direction.
+                 */
+                $price = $this->quantisePlanPayable((float) $price);
 
                 /*
                  * ═════════════════════════════════════════════════════════════════════════════
@@ -392,10 +443,21 @@ class TapPaymnetController extends Controller
      *      REASON THIS BULLET GAVE FOR LEAVING IT OPEN WAS FALSE.** Two independent reviews of
      *      this fix refuted it separately, both by reading `GuardsPlanActivation`:
      *      `refusePlanActivationReplay()`'s refusal arms never call `assignPlan()` at all, and its
-     *      same-buyer arm calls it only `if (! $alreadyHoldsIt)` -- so no arm of that guard can
-     *      reset or extend an expiry. `B1` asks whether a NEW genuine purchase should accumulate
+     *      same-buyer arm calls it only `if (! $alreadyHoldsIt)`. **THE CLAUSE THAT FOLLOWED THAT
+     *      ONE WAS FALSE, AND IT WAS FALSE ABOUT A LIVE DEFECT -- `GAP-1180`, 2026-12-02.** It read
+     *      *"so no arm of that guard can reset or extend an expiry"*, and `$alreadyHoldsIt` does
+     *      not support it: a lapsed merchant is downgraded to the free plan on their next login
+     *      (`SubscriptionLifecycle::recurringSubscriptionNeedsDowngrade()` -> `assignPlan(1)`), so
+     *      `plan_id` stops matching, the arm re-ran `assignPlan()`, and `plan_expire_date` was
+     *      recomputed from `Carbon::now()` -- **a fresh month on a month-old charge id, repeatable
+     *      for ever on one payment, across Tap, Cashfree, Mollie and Paytm.** Measured on three
+     *      rails: NULL -> a date one month after the replay. The arm now derives what the payment
+     *      bought from the recorded order's own `created_at` (`App\Support\Saas\PaidPeriod`),
+     *      re-runs nothing once that period has ended, and caps a repair inside it at the period
+     *      that was paid for. `B1` asks whether a NEW genuine purchase should accumulate
      *      remaining entitlement rather than reset it; the guard permits no new purchase at all,
-     *      so `B1` was never implicated. The real blocker was narrower, was in THIS file, and was
+     *      so `B1` was never implicated -- that part stands, and `J28` is the owner's answer to it.
+     *      A valid renewal carries a NEW provider reference and never reaches this arm. The real blocker was narrower, was in THIS file, and was
      *      not the owner's: `$order->txn_id = time()` was overwritten by `$order->txn_id = ''`
      *      three lines later, so no reference was recorded for any guard to key on. Both halves
      *      are now done -- the guard above the outbound call, and the charge id recorded below --
@@ -605,7 +667,34 @@ class TapPaymnetController extends Controller
                 $ssTapVerdict = \App\Services\PlanPurchaseIntent::AMOUNT_UNREADABLE;
                 $ssTapVerdictReason = '';
 
-                if ($ssTapIntent !== null && $ssTapReportedAmount !== null) {
+                /*
+                 * AND THE VERDICT IS DERIVED ONLY FROM AN INTENT THIS CALLER OWNS — `GAP-1188`,
+                 * found by independent review.
+                 *
+                 * `verifyAndConsume()` hands back the row it matched on the REFERENCE, which is
+                 * deliberately not scoped to the caller (scoping the lookup would let a second
+                 * account present a spent reference, find nothing, and have its own plan activated
+                 * on a stranger's payment — `GuardsPlanActivation` states that reasoning). So when a
+                 * stranger presents a foreign charge id, `$ssTapIntent` is somebody else's purchase
+                 * and this block was computing a verdict from THEIR `expected_amount`.
+                 *
+                 * It reached only the operator log and never the response, so the *"a prober learns
+                 * nothing"* property survived in substance — the refusal is the same sentence either
+                 * way, and the state had already been refused on principal binding above. What is
+                 * wrong is narrower and worth not having: a figure in a money log attributed to this
+                 * request was derived from a row this request does not own, which is the shape
+                 * CLAUDE.md warns about one step further on.
+                 *
+                 * For a stranger the intent's OWN reason is the informative one anyway (*"a
+                 * stranger's reference"*), and it is what `$ssTapRecorded` falls back to when the
+                 * verdict carries no sentence. The owner's own mismatch — the case the verdict
+                 * exists for — is unaffected: ownership holds there by construction.
+                 */
+                $ssTapIntentIsThisBuyers = $ssTapIntent !== null
+                    && is_numeric($user->id ?? null)
+                    && (int) ($ssTapIntent->user_id ?? 0) === (int) $user->id;
+
+                if ($ssTapIntentIsThisBuyers && $ssTapReportedAmount !== null) {
                     [$ssTapVerdict, $ssTapVerdictReason] = \App\Services\PlanPurchaseIntent::amountVerdict(
                         (string) $ssTapIntent->expected_amount,
                         $ssTapReportedAmount
@@ -766,10 +855,17 @@ class TapPaymnetController extends Controller
              * that consumes an intent and never attaches its order therefore reports **every
              * successful purchase** as unreconciled, and the real cases are lost in them.
              *
-             * MEASURED: `attachOrder()` has ONE call site in the whole application
-             * (`PaytmPaymentController`), so Cashfree and Mollie already carry that false-positive
-             * shape. Adding Tap as a third is not a fix for them, but it is not this slice's to
-             * take either; it is reported.
+             * THE FIGURE THAT STOOD HERE WAS WRONG AND IS NOT RESTATED -- `GAP-1180`. It said
+             * *"`attachOrder()` has ONE call site in the whole application
+             * (`PaytmPaymentController`)"* and then called Tap's own *"a third"*, which does not
+             * add up even against itself; the real set also holds
+             * `PlanPurchaseSettlement::settleInsideTransaction()`, real code and not a comment.
+             * **A COUNT IN PROSE IS WHAT THIS REPOSITORY HAS WATCHED ROT ELEVEN TIMES IN ONE
+             * FIGURE**, so the census is `tests/Unit/Payments/PlanIntentAttachmentCensusTest` and
+             * no number is written here. The SUBSTANTIVE claim is unaffected and is measured
+             * there: Cashfree and Mollie consume an intent and never attach, so they report every
+             * successful purchase as unreconciled. Adding Tap's attachment is not a fix for them;
+             * it is reported rather than swept in.
              *
              * THE ORDER OF THESE TWO LINES IS LOAD-BEARING AND IT IS NOT MINE — `PaytmPayment
              * Controller` had it wrong and an independent review corrected it there:

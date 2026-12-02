@@ -861,6 +861,28 @@ class BuilderRawQueryVisibilityTest extends TestCase
            than on the workstream. A census only the integrator runs is the one a workstream will
            miss, and `tests/Feature/Tenancy` is not in the per-slice set any lane runs. Found by a
            sibling lane running the suite for its own reasons, not by the change that caused it. */
+        /* 2026-12-02 [`608e67917`, the `J23` Tap charge binding]: conjunctive filter 84 -> **82**,
+           and IT HAPPENED AGAIN, to the same bucket's sibling and for the same reason the paragraph
+           above predicts. The two that left are
+           `TapPaymnetController::planPayWithTap()` and `::planGetTapStatus()`, each of which held
+           `PlanCoupon::whereRaw('BINARY \`code\` = ?', [...])->where('is_active', '1')`; both were
+           replaced by `GuardsPlanActivation::planCouponForRecording()`, whose lookup is a portable
+           Eloquent equality plus a strict PHP comparison. Measured both ways --
+           `git show 608e67917 -- app packages | grep '^-.*Raw('` returns exactly those two lines
+           and nothing else -- so the whole delta is attributed and nothing is unexplained.
+
+           DOWN IS THE DIRECTION THAT NEEDS NO ARGUMENT, and `BINARY` was MySQL-only besides: on
+           sqlite it is a hard syntax error, which is why the Tap plan rail's positive path could
+           not be driven at all. `projection`, `refusal` and `can widen` are UNCHANGED at 78, 19
+           and 2.
+
+           AND THE RED LANDED ON A LANE AUDITING THE COMMIT, NOT ON THE COMMIT. `608e67917` is the
+           change this suite's own note above describes the hazard of: the figure was not moved with
+           it, the required Feature gate declares no expected failure, and `.github/known-test-
+           outcomes.json`'s `expected_failures` is `{}` -- so the merge left the gate red. Confirmed
+           to be that commit's and not the auditing lane's by stashing the lane's `app/` changes and
+           re-running: `conjunctive filter` read 82 either way. Three consecutive entries in this
+           block are now "a workstream removed raw SQL and did not move the census". */
         $this->assertSame(
             [
                 'projection' => 78,
@@ -868,7 +890,9 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    above. `projection`, `conjunctive filter` and `can widen` never moved, at 112,
                    84 and 2. */
                 'refusal' => 19,
-                'conjunctive filter' => 84,
+                /* 84 -> 82 on 2026-12-02; the two `BINARY \`code\`` coupon lookups that left the
+                   Tap plan rail are named in the note above. */
+                'conjunctive filter' => 82,
                 'can widen' => 2,
             ],
             $counts,

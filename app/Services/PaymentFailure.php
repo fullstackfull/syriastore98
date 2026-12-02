@@ -91,10 +91,32 @@ final class PaymentFailure
      * `RedactedSecretsAreNotInTraceArgumentsTest` proves the mechanism works on this build before
      * asserting the attribute is present, so it cannot pass by asserting a spelling.
      *
+     * `$payerSentence` — THE REFERENCE MUST SURVIVE THE CALL SITE, AND AT ONE OF THE TEN IT DID NOT
+     * (`GAP-1184`, found by independent review of the `J63` change).
+     *
+     * `BenefitPaymentController::initiatePayment()` answered a 4xx with
+     * `$failure->with('error', __('Currency Not Supported.Contact To Your Site Admin'))`.
+     * `RedirectResponse::with()` calls `session()->flash()` **immediately**, so that second call
+     * REPLACED the sentence composed below — reference and all. The merchant got a sentence with no
+     * reference while a reference was minted and written to the log: **the exact useless state the
+     * owner's cost note for `J63` warns about**, where the diagnostic is taken from the payer and
+     * nothing is given back. It was the only overriding call site, which
+     * `PaymentRefusalCorrelationTest::test_no_call_site_replaces_the_flash_the_funnel_composed`
+     * now measures instead of a reader checking ten of them.
+     *
+     * A gateway-specific sentence is legitimate under `J63` — generic, translated, naming no
+     * provider payload — so the fix is not to forbid one but to compose it HERE, where the
+     * reference is composed, so a call site cannot have one without the other. It must be a
+     * translated literal the application owns; a provider's own words must never be passed in, and
+     * nothing in this method would be able to tell the difference. That is why the parameter is
+     * last, optional and documented, and why the call-site census above is the control for it.
+     *
      * @param  array<int, mixed>  $redact  values the caller knows are secret — removed from the
      *                                     logged message by equality, never shown to anybody.
+     * @param  string|null  $payerSentence  a generic, translated sentence this application owns, in
+     *                                      place of the default one. NEVER a provider's message.
      */
-    public static function redirectBack(\Throwable $e, string $gateway, #[\SensitiveParameter] array $redact = []): RedirectResponse
+    public static function redirectBack(\Throwable $e, string $gateway, #[\SensitiveParameter] array $redact = [], ?string $payerSentence = null): RedirectResponse
     {
         PlatformIntegrationFailureLog::record($gateway, $e);
 
@@ -107,9 +129,25 @@ final class PaymentFailure
             'message' => self::diagnostic($e->getMessage(), $redact),
         ]);
 
+        /*
+         * THE SENTENCE IS RESOLVED INTO A VARIABLE BEFORE THE CONCATENATION, AND THAT IS NOT STYLE.
+         * `.` binds tighter than `?:`, so an inline ternary here gives the TRUE arm the sentence
+         * alone and the FALSE arm the whole `sentence . ' Reference: …'` — i.e. the override would
+         * silently lose the reference again, which is the very defect this parameter exists to
+         * close. Measured: the first form of this change failed
+         * `test_a_gateway_specific_sentence_still_carries_the_reference` with the flash reading
+         * exactly `Currency Not Supported.Contact To Your Site Admin`.
+         *
+         * A blank or whitespace-only override is not an override either: it would hand the payer a
+         * reference with no sentence, which is worse than the generic one it replaced.
+         */
+        $sentence = (is_string($payerSentence) && trim($payerSentence) !== '')
+            ? $payerSentence
+            : __('The payment could not be started. Please try again or choose another payment method.');
+
         return redirect()->back()->with(
             'error',
-            __('The payment could not be started. Please try again or choose another payment method.')
+            $sentence
             /*
              * `__('Reference')` — AN EXISTING KEY, DELIBERATELY, AND THE COLON IS OUTSIDE IT.
              *
@@ -161,6 +199,21 @@ final class PaymentFailure
             $message = str_replace($secret, '[redacted]', $message);
         }
 
-        return substr($message, 0, self::MESSAGE_LIMIT);
+        /*
+         * `mb_substr`, NOT `substr` — `GAP-1186`, found by independent review.
+         *
+         * A byte cut lands in the middle of a multi-byte character and leaves an invalid UTF-8
+         * tail. That is not hypothetical here: `PaymentService::processPaymera()` sends
+         * `'lang' => 'ar'`, so the provider's own error text can be Arabic, where every character
+         * is two bytes or more. An invalid tail is not merely ugly — the log context is JSON
+         * encoded, and `json_encode()` fails on malformed UTF-8, so the whole context (gateway,
+         * exception class, reference) could be lost from the line that exists to carry it.
+         * `PlanPurchaseIntent` uses `mb_substr` everywhere for exactly this reason.
+         *
+         * The limit stays a count of CHARACTERS rather than bytes; 300 Arabic characters is a
+         * longer byte string than 300 Latin ones, which is the correct reading of "how much of the
+         * message the log keeps".
+         */
+        return mb_substr($message, 0, self::MESSAGE_LIMIT);
     }
 }
