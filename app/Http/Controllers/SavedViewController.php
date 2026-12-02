@@ -137,11 +137,19 @@ class SavedViewController extends Controller
          * A SCREEN WITH NO ENTRY IS REFUSED rather than defaulted, so the next addition fails
          * loudly here instead of landing a merchant somewhere unrelated.
          */
-        $route = [
+        /*
+         * ANA-002 clause (e) ADDS FIVE REPORT SCREENS, AND THEY ARE MERGED FROM
+         * `ReportSavedPeriod::SCREENS` RATHER THAN RETYPED. That constant is already the one list
+         * the handlers, the vocabulary and the policy are checked against, and a sixth copy of five
+         * screen-to-route pairs is how a saved view ends up applied onto the wrong screen. `+` on
+         * string keys keeps the three literals above authoritative, so merging cannot silently
+         * re-point `order`, `product` or `analytics`.
+         */
+        $route = ([
             'order' => 'order.index',
             'product' => 'product.index',
             'analytics' => 'analytics.index',
-        ][$view->screen] ?? null;
+        ] + \App\Support\Analytics\ReportSavedPeriod::SCREENS)[$view->screen] ?? null;
 
         if ($route === null) {
             return redirect()->back()->with('error', __('This saved view cannot be applied.'));
