@@ -41,15 +41,26 @@ use Illuminate\Support\Facades\Log;
  * SELECT ... FOR UPDATE plus a second statement would be strictly more code
  * holding a lock for strictly longer, to no benefit.
  *
- * BACKORDERS ARE PRESERVED
+ * BACKORDERS ARE PRESERVED — AND THE SENTENCE "OR NO VALUE AT ALL" IS NO LONGER TRUE, BY THE
+ * OWNER'S `J74` RULING OF 2026-12-02
  * ------------------------
- * The availability guard is only applied when the product forbids ordering
- * below stock — `stock_order_status === 'not_allow'`, the same test
- * App\Models\Cart and ApiController already use. A product configured for
- * backorder ('notify_customer', or no value at all) still decrements, and may
- * still go negative, exactly as before: tightening that would silently remove
- * the backorder feature, which is a merchant-facing behaviour and not this
- * fix's business.
+ * This paragraph read: *"The availability guard is only applied when the product forbids ordering
+ * below stock — `stock_order_status === 'not_allow'`, the same test App\Models\Cart and
+ * ApiController already use. A product configured for backorder ('notify_customer', or no value at
+ * all) still decrements, and may still go negative, exactly as before: tightening that would
+ * silently remove the backorder feature, which is a merchant-facing behaviour and not this fix's
+ * business."*
+ *
+ * The clause in parentheses is what moved. `J74` is *"Overselling must require explicit
+ * permission"*, so **"no value at all" is no longer a backorder configuration**: a row carrying
+ * NULL, the integer `0`, `''` on a stock-tracked product or an unrecognised word now REFUSES. The
+ * rest of the paragraph stands verbatim and is the reason the two explicit permissions
+ * (`notify_customer`, `allow`) are untouched — tightening THOSE away would remove the merchant-
+ * facing feature, and they still decrement and may still go negative.
+ *
+ * The whole decision, its four answers and the compatibility clause for products that do not count
+ * stock at all live in {@see \App\Support\Commerce\BackorderPolicy::permitsOversell()}, which
+ * {@see mustNotOversell()} simply asks.
  */
 class ProductStockService
 {
@@ -338,13 +349,32 @@ class ProductStockService
     /**
      * Whether this row forbids being ordered below its stock.
      *
-     * `'not_allow'` is the existing platform-wide marker for "do not sell when
-     * out of stock" (App\Models\Cart:50-124, ApiController:245-403). Any other
-     * value, including none, permits a backorder.
+     * ONE QUESTION, ASKED IN ONE PLACE — `App\Support\Commerce\BackorderPolicy::permitsOversell()`,
+     * which owns the whole decision and its reasons.
+     *
+     * **THIS USED TO BE THE PERMISSIVE DEFAULT, AND THE OWNER'S `J74` OF 2026-12-02 INVERTED IT**
+     * (*"Overselling must require explicit permission"*). It was
+     *
+     *     return ($model->stock_order_status ?? null) === 'not_allow';
+     *
+     * so one exact word refused and **everything else permitted** — NULL, the integer `0` the
+     * variant writers defaulted to, a typo. The docblock at the head of this class still describes
+     * that reading under "BACKORDERS ARE PRESERVED" and the paragraph has been corrected there; the
+     * backorder feature itself is preserved exactly, because `notify_customer` and `allow` are
+     * explicit permission and still permit. What changed is the answer for a row nobody chose for.
+     *
+     * The DELEGATION is the point: `BackorderPolicy` is also the write-side resolver
+     * (`forCreate()`/`forUpdate()`), so the words that grant permission on read are the same object
+     * as the words a writer may store. A second literal here would be a second vocabulary for a
+     * column that decides whether a shop can oversell.
+     *
+     * `$requireAvailability` and `$allowOversell` are untouched: the manual merchant-admin writer
+     * keeps its own stricter rule, and a post-capture writer keeps decrementing for an order whose
+     * money is already taken.
      */
     private function mustNotOversell($model): bool
     {
-        return ($model->stock_order_status ?? null) === 'not_allow';
+        return ! \App\Support\Commerce\BackorderPolicy::permitsOversell($model);
     }
 
     /**

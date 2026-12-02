@@ -117,7 +117,7 @@ the same endpoint.**
 | test | what it drives | what it asserts |
 |---|---|---|
 | `BackorderChoiceIsExplicitTest::test_the_admin_api_create_stores_an_explicit_backorder_choice` | a real `POST /api/admin/addproduct` with **no** `stock_order_status` | the stored value is `not_allow` |
-| `CommerceJourneyTest::test_a_product_with_no_oversell_choice_sells_its_last_unit_twice` | a product row fabricated with `stock_order_status = NULL` | *"premise: the column must be NULL, **which is the state the shipped Flutter admin app leaves every product it creates in**"* |
+| `CommerceJourneyTest`'s case `test_a_product_with_no_oversell_choice_sells_its_last_unit_twice` — **renamed on 2026-12-02 when the owner's `J74` inverted it; it is now `CommerceJourneyTest::test_a_product_with_no_oversell_choice_is_refused_beyond_its_stock`, and the citation is written out of the `Class::method` shape here because this file is a dated record of a measurement taken before that** | a product row fabricated with `stock_order_status = NULL` | *"premise: the column must be NULL, **which is the state the shipped Flutter admin app leaves every product it creates in**"* |
 
 Both pass, because the pin never goes through the endpoint. **The pin still measures something
 real** — the READER permits a stored NULL, and two orders for one unit land with `product_stock` at

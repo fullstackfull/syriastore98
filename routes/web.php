@@ -2891,6 +2891,28 @@ Route::get(
   Route::post('order-return-inspection', [OrderController::class, 'order_return_inspection'])->name('order.return.inspection')->middleware('themelanguage');
 
   /*
+   * `RET-003` / `RET-004` (the plan's 04-F) — RECORD AN EXCHANGE AGAINST A DELIVERED ORDER, under
+   * the owner's `J41` of 2026-12-02.
+   *
+   * Declared beside `order.return.inspection` on purpose: same group, same `themelanguage`
+   * middleware, same handler shape, and the SAME ability — `OrderPolicy::updateStatus`, checked
+   * inside the handler and again inside `App\Services\OrderExchange`, operator-first. It invents no
+   * permission, because an exchange against a delivered order is a change to that order's
+   * commercial state and a new permission name would be a row no role holds.
+   *
+   * ITS OWNERSHIP RULE IS NOT IMPLIED BY THE RESEMBLANCE, which is the property the two notes above
+   * exist to preserve. `Order::find()` has no tenant predicate — `Order` is absent from
+   * `config/tenancy.php`'s `scoped_models` — so the policy is the ownership question, and the
+   * service then takes the store from `$order->store_id` and validates the REPLACEMENT product
+   * against it. A `store_id` from the request would only compare the caller's own two values.
+   *
+   * IT WRITES NO COLUMN OF `orders`: *"Do not reopen the delivered order"* is the ruling's second
+   * clause, and `J41OrderExchangeTest::test_the_delivered_order_is_not_reopened_or_modified_at_all`
+   * compares the whole row before and after.
+   */
+  Route::post('order-exchange', [OrderController::class, 'order_exchange'])->name('order.exchange')->middleware('themelanguage');
+
+  /*
    * ORD-008 (GAP-185) — THE DOOR THAT MOVES AN ORDER THROUGH THE PICKED AND PACKED STAGES.
    *
    * The plan's 04-C clause is «Picking وPacking والباركود والملصقات والفواتير», and four of its five

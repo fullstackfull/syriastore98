@@ -1954,6 +1954,155 @@ public function store(Request $request)
      * from, with `variant_id` collapsed to 0 for a simple product — the spelling
      * `restoreReturnedStock()` and `Order::performProductReturn()` already use.
      */
+    /**
+     * `RET-003` / `RET-004` — RECORD AN EXCHANGE AGAINST A DELIVERED ORDER.
+     *
+     * The owner's `J41` of 2026-12-02: *"Implement exchanges as auditable operations linked to the
+     * original delivered order. Do not reopen the delivered order. Use the actual original
+     * refundable amount and the explicitly quoted replacement price. Any difference must be
+     * collected or refunded through approved financial rails. No fabricated settlement or double
+     * inventory movement."*
+     *
+     * **THIS HANDLER DECIDES NOTHING.** Every rule lives in `App\Services\OrderExchange`, which is
+     * also where the authorisation is asked a second time — the service is a public static method
+     * the whole application can reach, and `OrderReplacement` records why a gate on a door is not a
+     * gate on an operation. This method resolves the order, hands the request through and translates
+     * the service's named state into a status code.
+     *
+     * **WITHOUT IT THE SERVICE WOULD BE THE `F237` SHAPE this repository keeps re-finding** — a
+     * mechanism recorded as DONE whose production callers never existed, so a guard that read as
+     * working was inert for every real order.
+     *
+     * ──────────────────────────────────────────────────────────────────────────────────────────
+     * THE STORE COMES FROM THE ORDER, NEVER FROM THE REQUEST
+     * ──────────────────────────────────────────────────────────────────────────────────────────
+     *
+     * `Order::find()` has no tenant predicate — `Order` is absent from `config/tenancy.php`'s
+     * `scoped_models` — so the ownership question is `OrderPolicy::updateStatus`'s, which is
+     * operator-FIRST (there is no super-admin bypass here and `isAbleTo()` alone refuses the
+     * platform operator) and then the order's own store. The service then derives the store from
+     * `$order->store_id` and validates the replacement product against it: a `store_id` from request
+     * input would only compare the caller's own two values.
+     *
+     * The same ability as its two sibling doors above, so **no permission is invented**: an exchange
+     * against a delivered order is a change to that order's commercial state, and a new permission
+     * name would be a row no role holds — a permanent 403.
+     *
+     * ──────────────────────────────────────────────────────────────────────────────────────────
+     * IT WRITES NO COLUMN OF `orders`, WHICH IS THE RULING'S SECOND CLAUSE
+     * ──────────────────────────────────────────────────────────────────────────────────────────
+     *
+     * Not even `updated_at`. The Flutter admin app reads `delivered_status` as an integer and
+     * renders `'status_unrecognised'.tr` outside 0..8; after an exchange it sees exactly the value
+     * it would have seen had this feature never shipped.
+     */
+    public function order_exchange(Request $request)
+    {
+        $order = Order::find($request->id);
+
+        if (empty($order)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => __('Something was wrong.'),
+            ], 404);
+        }
+
+        $this->authorize('updateStatus', $order);
+
+        [$state, $exchange, $reason] = \App\Services\OrderExchange::record($order, [
+            'product_id' => $request->product_id,
+            'variant_id' => $request->variant_id,
+            'replacement_product_id' => $request->replacement_product_id,
+            'replacement_variant_id' => $request->replacement_variant_id,
+            'replacement_price' => $request->replacement_price,
+            'units' => $request->units,
+            'notes' => $request->notes,
+        ], auth()->user());
+
+        if ($state !== \App\Services\OrderExchange::EXCHANGED) {
+            /*
+             * ONE STATUS PER KIND OF REFUSAL, and the state is returned beside the sentence so a
+             * client can branch on the state rather than on the prose. 403 only for the
+             * authorisation refusal: a 403 for "out of stock" would tell a merchant they lack a
+             * permission they hold.
+             */
+            return response()->json([
+                'status' => 'error',
+                'state' => $state,
+                'message' => $this->exchangeRefusalMessage($state),
+                /*
+                 * **THE SERVICE'S SENTENCE, NEVER AN ENGINE MESSAGE.** This echoed `$reason`
+                 * straight out, and an independent review found that a duplicate-key insert
+                 * reached it as a `QueryException` message carrying the full INSERT statement and
+                 * every bound value — out to the client, over HTTP. `OrderExchange::refusalFor()`
+                 * now returns this class's own wording for every arm and logs the engine text
+                 * instead, so this key is safe; it is kept because a client branches on `state` and
+                 * a human reads `reason` beside it.
+                 */
+                'reason' => $reason,
+            ], $state === \App\Services\OrderExchange::REFUSED_NOT_AUTHORISED ? 403 : 422);
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'state' => $state,
+            'exchange_id' => (int) ($exchange->id ?? 0),
+            /*
+             * THE FIGURES, SO THE MERCHANT SEES WHAT WAS RECORDED RATHER THAN BEING TOLD "SAVED".
+             * The difference and its direction are the whole commercial content of an exchange, and
+             * a screen that hid them would leave the merchant to discover later who owes whom.
+             *
+             * **FORMATTED TO TWO PLACES HERE, AND A `(string)` CAST WAS WRONG FOR A MEASURED
+             * REASON.** The columns are `decimal(15,2)`, and the two engines hand them back
+             * differently: MySQL returns the string `"200.00"`, SQLite's type affinity returns the
+             * number `200`, so `(string)` produced `"200.00"` in production and `"200"` under test.
+             * A client formatting money would have been handed two different shapes for one figure
+             * depending on the engine. Caught by
+             * `J41OrderExchangeDoorTest::test_the_owning_merchant_records_an_exchange_and_is_told_the_figures`,
+             * which is SQLite's affinity doing something useful for once rather than hiding a
+             * defect. `number_format` with an explicit decimal point and no thousands separator, so
+             * the answer does not move with the application locale either.
+             */
+            'original_refundable' => number_format((float) ($exchange->original_refundable ?? 0), 2, '.', ''),
+            'replacement_price' => number_format((float) ($exchange->replacement_price ?? 0), 2, '.', ''),
+            'difference' => number_format((float) ($exchange->difference ?? 0), 2, '.', ''),
+            'direction' => (string) ($exchange->direction ?? ''),
+            'settlement_state' => (string) ($exchange->settlement_state ?? ''),
+            'settlement_rail' => $exchange->settlement_rail ?? null,
+            'message' => __('Exchange recorded against this order.'),
+        ]);
+    }
+
+    /**
+     * A sentence per refusal state.
+     *
+     * A `match` with no default, so a state added to `OrderExchange` cannot reach a merchant as its
+     * storage key: PHP raises `UnhandledMatchError` and the next reader has to word it. That is the
+     * opposite trade from the condition select's `@default` arm, deliberately — a verdict printing
+     * its key reads badly, while an unworded refusal on a money path leaves a merchant unable to act.
+     */
+    private function exchangeRefusalMessage(string $state): string
+    {
+        return match ($state) {
+            \App\Services\OrderExchange::REFUSED_NOT_AUTHORISED => __('Permission denied.'),
+            \App\Services\OrderExchange::REFUSED_TABLE_ABSENT => __('Exchanges are not available on this installation.'),
+            \App\Services\OrderExchange::REFUSED_NOT_DELIVERED => __('An exchange can only be recorded for a delivered order.'),
+            \App\Services\OrderExchange::REFUSED_UNREADABLE_LINES => __('This order\'s items could not be read.'),
+            \App\Services\OrderExchange::REFUSED_LINE_NOT_ON_ORDER => __('That item is not on this order.'),
+            \App\Services\OrderExchange::REFUSED_LINE_NOT_RETURNED => __('Mark the item returned first; there is nothing to exchange yet.'),
+            \App\Services\OrderExchange::REFUSED_ALREADY_EXCHANGED => __('This item has already been exchanged.'),
+            \App\Services\OrderExchange::REFUSED_NO_QUOTED_PRICE => __('Enter the price of the replacement item.'),
+            \App\Services\OrderExchange::REFUSED_REPLACEMENT_FOREIGN => __('That replacement item does not belong to this store.'),
+            \App\Services\OrderExchange::REFUSED_REPLACEMENT_MISSING => __('That replacement item could not be found.'),
+            \App\Services\OrderExchange::REFUSED_REPLACEMENT_UNAVAILABLE => __('There is not enough stock of the replacement item.'),
+            \App\Services\OrderExchange::REFUSED_ENTITLEMENT_UNREADABLE => __('What this order has already paid back could not be read. Nothing was changed.'),
+            \App\Services\OrderExchange::REFUSED_REFUND_IN_FLIGHT => __('A refund on this order is approved and not yet paid. Settle or cancel it first.'),
+            \App\Services\OrderExchange::REFUSED_UNREADABLE_LINE_SHAPE => __('This order\'s items could not be read.'),
+            \App\Services\OrderExchange::REFUSED_UNITS_EXCEED_RETURN => __('You have asked for more units than this item records as returned. The replacement price is the total for the units being sent.'),
+            \App\Services\OrderExchange::REFUSED_WRITE_FAILED => __('The exchange could not be recorded. Nothing was changed.'),
+        };
+    }
+
     private function orderCarriesLine(Order $order, $productId, int $variantId): bool
     {
         if (! is_numeric($productId) || (int) $productId <= 0) {
@@ -2093,20 +2242,36 @@ public function store(Request $request)
      * re-inspected. So a blocked line is left unmarked and the approval itself still stands: the
      * return is RECORDED (RET-007), only the shelf is withheld.
      */
+    /**
+     * `J40` — THE MESSAGE BELOW IS TRUE OF ONE OF THE TWO REASONS A LINE CAN BE WITHHELD, SO IT IS
+     * NOW GUARDED BY THE STATE RATHER THAN BY THE BOOLEAN.
+     *
+     * Since the owner's `J40` of 2026-12-02 there are two independent causes: a recorded verdict
+     * (this message) and a store that requires an inspection with none recorded. The second has no
+     * *"recorded condition"* at all, so logging this sentence for it would be a false statement
+     * about what the merchant did. `ReturnInspection::restockEligibility()` owns that case and logs
+     * it once, naming this door through `$site`, which is why there are not three near-identical
+     * new rows in `docs/security/P01-OBSERVABILITY-INVENTORY.md`.
+     */
     private function returnedGoodsAreNotSellable(Order $order, $storeId, $productId, $variantId): bool
     {
-        if (! app(\App\Services\ReturnInspection::class)
-            ->blocksRestock($storeId, $order->id, $productId, $variantId)) {
+        $eligibility = app(\App\Services\ReturnInspection::class)
+            ->restockEligibility($storeId, $order->id, $productId, $variantId, 'OrderController::restoreReturnedStock');
+
+        if ($eligibility['eligible']) {
             return false;
         }
 
-        Log::warning('Return approval withheld a line from sale: its recorded condition is not resellable', [
-            'order_id' => $order->id,
-            'store_id' => $storeId,
-            'product_id' => $productId,
-            'variant_id' => $variantId,
-            'decision' => 'RET-002',
-        ]);
+        if ($eligibility['state'] === \App\Services\ReturnInspection::INELIGIBLE_RECORDED) {
+            Log::warning('Return approval withheld a line from sale: its recorded condition is not resellable', [
+                'order_id' => $order->id,
+                'store_id' => $storeId,
+                'product_id' => $productId,
+                'variant_id' => $variantId,
+                'verdict' => $eligibility['verdict'],
+                'decision' => 'RET-002',
+            ]);
+        }
 
         return true;
     }

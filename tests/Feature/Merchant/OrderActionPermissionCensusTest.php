@@ -399,6 +399,38 @@ class OrderActionPermissionCensusTest extends SecurityTestCase
          */
         $censused[] = 'POST order-fulfilment-stage';
 
+        /*
+         * `RET-003`/`RET-004`'s EXCHANGE WRITER, declared 2026-12-02 under the owner's `J41`.
+         *
+         * CENSUSED HERE RATHER THAN IN THE `ACTIONS` TABLE for the same two reasons as its two
+         * neighbours above: that table is for GET reads and keys each row on an id ENCODING, and
+         * this is a POST writer whose refusals a status code cannot tell apart -- it answers 422
+         * for twelve named states and 403 for exactly one, the authorisation refusal.
+         *
+         * BOTH HALVES ARE ASSERTED:
+         *   REFUSED -- `J41OrderExchangeDoorTest::test_another_stores_merchant_is_refused_by_the_policy`
+         *     catches `AuthorizationException` SPECIFICALLY, which `$this->authorize()` raises and
+         *     nothing else in the handler does, with a premise asserting the other merchant HOLDS
+         *     `Manage Order` so the refusal is the ownership limb and not the permission limb;
+         *     `::test_the_platform_operator_is_admitted` drives the operator ordering this codebase
+         *     gets wrong in the other direction; `::test_a_missing_order_is_not_found_rather_than_forbidden`
+         *     keeps the 404 and the 403 from collapsing into one status with opposite meanings; and
+         *     `::test_each_refusal_names_its_state_and_carries_a_worded_message` keys each 422 on
+         *     the STATE rather than the code. The service asks the same gate AGAIN
+         *     (`J41OrderExchangeTest::test_a_stranger_cannot_record_an_exchange_and_the_operator_can`),
+         *     because it is a public static method the whole application can reach.
+         *   HIDDEN -- **there is no screen to hide, and that is recorded rather than implied.**
+         *     `GAP-1003` states that the operation has a door and no merchant control: an exchange
+         *     needs a replacement-product picker and a quoted-price field, which is a Phase 02 UI
+         *     slice. So the "hidden" half of this requirement is met vacuously today, and when the
+         *     control lands it needs a screen test of its own and this comment corrected.
+         *
+         * It invents no permission: the door is `OrderPolicy::updateStatus`, which five sibling web
+         * order doors now share. A new permission name would be a row no role holds, which the
+         * tenancy skill records as a permanent 403.
+         */
+        $censused[] = 'POST order-exchange';
+
         // Routes whose guard is elsewhere, each with the reason. Not a list of exceptions to the
         // requirement -- a list of where the requirement is met by a different mechanism.
         $guardedElsewhere = [

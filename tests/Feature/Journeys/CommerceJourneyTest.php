@@ -940,7 +940,16 @@ final class CommerceJourneyTest extends SecurityTestCase
     }
 
     /**
-     * AND BY DEFAULT IT IS **NOT** REFUSED — 04-B's `افتراضياً` is unsatisfied.
+     * AND BY DEFAULT IT IS NOW REFUSED — 04-B's `افتراضياً` IS SATISFIED, SINCE `J74` (2026-12-02).
+     *
+     * **THIS HEADER SAID THE OPPOSITE AND IS INVERTED RATHER THAN DELETED.** It read:
+     *
+     *     AND BY DEFAULT IT IS **NOT** REFUSED — 04-B's `افتراضياً` is unsatisfied.
+     *
+     * and its closing paragraph read *"WHEN INV-006 CLOSES THIS CASE GOES RED, and that is
+     * deliberate"*. It did go red, and this is the rewrite it asked for. The owner's ruling is
+     * *"Overselling must require explicit permission"*, and the id is `INV-004`'s — the default —
+     * rather than `INV-006`'s exception, which is the correction the old text already carried.
      *
      * The recovered plan's 04-B list, verbatim: `منع البيع فوق المتاح افتراضياً` — *prevent
      * selling above available **by default***. Journey C above proves the guard WORKS; this case
@@ -961,7 +970,7 @@ final class CommerceJourneyTest extends SecurityTestCase
      * CURRENT behaviour with its reason attached, so a fix cannot land silently.
      */
     #[Test]
-    public function test_a_product_with_no_oversell_choice_sells_its_last_unit_twice(): void
+    public function test_a_product_with_no_oversell_choice_is_refused_beyond_its_stock(): void
     {
         [, $store, $product] = $this->aTenantWithOneProductInStock(1, null);
 
@@ -990,15 +999,48 @@ final class CommerceJourneyTest extends SecurityTestCase
             ['payment_type' => 'cod'] + $this->theCheckoutFormsOwnFields()
         );
 
-        $this->assertSame(2, $this->orders()->count(),
-            'the second order was refused. If `mustNotOversell()` now defaults to refusing, '
-            . 'INV-006 has been closed — rewrite this case to assert the refusal and say so in '
-            . 'MASTER-PLAN-GAP-REGISTER. Do not simply delete it.');
+        /*
+         * **INVERTED 2026-12-02 ON THE OWNER'S `J74` RULING, EXACTLY AS THE OLD ASSERTION'S OWN
+         * MESSAGE INSTRUCTED.** It read:
+         *
+         *     $this->assertSame(2, $this->orders()->count(),
+         *         'the second order was refused. If `mustNotOversell()` now defaults to refusing, '
+         *         . 'INV-006 has been closed — rewrite this case to assert the refusal and say so in '
+         *         . 'MASTER-PLAN-GAP-REGISTER. Do not simply delete it.');
+         *
+         *     $this->assertSame(-1,
+         *         (int) DB::table('products')->where('id', $product->id)->value('product_stock'),
+         *         'the stock column did not go negative, so the two orders were served from somewhere '
+         *         . 'else and this case no longer measures what it claims.');
+         *
+         * The ruling is *"Overselling must require explicit permission"*, so the default is now
+         * REFUSE and this case asserts the refusal. The id correction stands: this is `INV-004`'s
+         * default, not `INV-006`'s exception — `GAP-500` carries it and is updated with the close.
+         *
+         * **AND THE REASON THE FIX IS IN TWO PLACES IS WORTH KEEPING, because this case is what
+         * measured it.** Inverting `ProductStockService::mustNotOversell()` alone left this case
+         * **GREEN** — two orders, stock −1 — because all 36 `decrementStockOrFail()` sites in
+         * `app/` pass `$rejectOnShortfall = false` and force the decrement after the refusal. The
+         * reader that actually refuses a checkout is `PaymentController::assertStockAvailable()`,
+         * which runs before any cart row is deleted and before the gateway, and that is where the
+         * second half of the change went.
+         */
+        $this->assertSame(1, $this->orders()->count(),
+            'the second order was ACCEPTED. Under J74 a product nobody recorded a backorder choice '
+            . 'for must be refused beyond its stock, and the refusal has to come from the '
+            . 'PRE-FLIGHT: the decrement itself is forced at all 36 call sites.');
 
-        $this->assertSame(-1,
+        $this->assertSame(0,
             (int) DB::table('products')->where('id', $product->id)->value('product_stock'),
-            'the stock column did not go negative, so the two orders were served from somewhere '
-            . 'else and this case no longer measures what it claims.');
+            '04-B: `عدم اعتبار المخزون السالب متاحاً للبيع الفوري` — the stock column went '
+            . 'negative, so the refusal came after a decrement rather than before one.');
+
+        /* THE BASKET SURVIVES THE REFUSAL, which is the same property Journey C asserts for an
+           explicit `not_allow`: a refused order must not consume the shopper's selection, or
+           retrying after a restock is impossible. Without this the case above is satisfied by a
+           checkout that failed for any reason at all. */
+        $this->assertSame(1, Cart::withoutGlobalScopes()->forGuestCookie($secondCart)->count(),
+            'the refused order consumed the shopper\'s basket.');
     }
 
     /**

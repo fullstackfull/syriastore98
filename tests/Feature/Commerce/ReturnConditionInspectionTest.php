@@ -107,10 +107,36 @@ class ReturnConditionInspectionTest extends TestCase
 
     public function test_only_the_resellable_verdict_returns_goods_to_sale(): void
     {
+        /*
+         * **FOUR TERMS SINCE 2026-12-02. THE THREE-TERM SET THIS REPLACES WAS:**
+         *
+         *     ['resellable' => true, 'damaged' => false, 'quarantined' => false]
+         *
+         * The owner's `J40` ruling named a fourth kind of ineligible inventory in terms — *"Never
+         * restock damaged, **unreceived** or otherwise ineligible inventory as though it were
+         * available"* — and the vocabulary had no way to say it. `quarantined` was the nearest
+         * available word and it means something materially different: RECEIVED, set aside, not yet
+         * judged. Filing goods that never arrived under it is a false statement about the
+         * warehouse, and the merchant screen renders it as a hold on goods they physically have.
+         *
+         * This assertion is the ratchet that made the addition deliberate rather than silent, which
+         * is exactly what it was written for. The set is still asserted whole, so a fifth term
+         * cannot arrive without a reader deciding which side of the restock question it falls on.
+         */
         $this->assertSame(
-            ['resellable' => true, 'damaged' => false, 'quarantined' => false],
+            [
+                'resellable' => true,
+                'damaged' => false,
+                'quarantined' => false,
+                'not_received' => false,
+            ],
             ReturnInspection::VERDICTS,
             'the verdict vocabulary is what every door\'s block decision is derived from'
+        );
+
+        $this->assertFalse(
+            ReturnInspection::VERDICTS[ReturnInspection::VERDICT_NOT_RECEIVED],
+            'goods that never arrived must never be restocked as though they were available'
         );
 
         /*
