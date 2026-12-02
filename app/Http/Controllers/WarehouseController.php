@@ -9,6 +9,7 @@ use App\Services\MerchantPermissions;
 use App\Services\WarehouseInventory;
 use App\Support\Tenancy\OperatorStoreSelection;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 
 /**
@@ -383,9 +384,13 @@ class WarehouseController extends Controller
             ->paginate(self::PER_PAGE);
 
         $breakdowns = [];
+        $variants = [];
 
         foreach ($products as $product) {
             $breakdowns[$product->id] = WarehouseInventory::breakdownFor($resolved, (int) $product->id);
+            $variants[$product->id] = $product->variant_product
+                ? $this->variantBreakdowns($resolved, (int) $product->id)
+                : [];
         }
 
         return view('warehouses.stock', [
@@ -398,7 +403,62 @@ class WarehouseController extends Controller
             'warehouses' => WarehouseInventory::warehousesFor($resolved),
             'products' => $products,
             'breakdowns' => $breakdowns,
+            /* Keyed by product id and EMPTY for a simple product, so the view asks one question
+               (`is this list empty`) rather than re-deciding `variant_product` for itself. A second
+               reader of that column would be a second place this screen could disagree with the
+               engine about which dimension a product sells from. */
+            'variants' => $variants,
         ]);
+    }
+
+    /**
+     * `P04-P4-02` GAP (c) — EACH VARIANT'S OWN BREAKDOWN, WHICH IS A DIFFERENT DIMENSION.
+     *
+     * A variant line sells from `product_variants.stock`, and `ProductStockService` sources it from
+     * a `product_warehouse_stock` row keyed on `variant_id` — not from the product's row. Before
+     * this method existed the screen printed the PRODUCT's breakdown beside a sentence saying the
+     * variants hold their own stock, so a variant sale moved a figure the merchant had never been
+     * offered and could not read.
+     *
+     * `breakdownFor()` takes the variant id and reads `product_variants.stock` as the authoritative
+     * total for it, so the per-variant invariant is `Σ(that variant's figures) === that variant's
+     * stock`. Nothing is computed here; every number comes out of the service, for the reason the
+     * view's header gives.
+     *
+     * THE STORE PREDICATE IS ON THE QUERY, not on a filter afterwards. `ProductVariant` is in no
+     * `scoped_models` list, so there is no scope to rely on — and a variant row with a NULL or
+     * drifted `store_id` is deliberately NOT listed: `WarehouseInventory::totalFor()` answers null
+     * for it, so the engine can neither allocate to it nor source from it, and printing a figure
+     * for a place no sale will ever debit would be the lie this screen exists to remove.
+     * `ChoiceVariantCarriesItsStoreTest` is where such rows come from and how they self-heal.
+     *
+     * @return list<array{id:int,label:string,stock:int,breakdown:list<array<string,mixed>>}>
+     */
+    private function variantBreakdowns(int $storeId, int $productId): array
+    {
+        $rows = DB::table('product_variants')
+            ->where('store_id', $storeId)
+            ->where('product_id', $productId)
+            ->orderBy('id')
+            ->get(['id', 'variant', 'sku', 'stock']);
+
+        $variants = [];
+
+        foreach ($rows as $row) {
+            $variantId = (int) $row->id;
+
+            $variants[] = [
+                'id' => $variantId,
+                /* The merchant's own words where they gave any. `variant` is the combination label
+                   the product form writes; `sku` is the fallback because a row with neither is
+                   still a thing that sells and must be identifiable on this screen. */
+                'label' => (string) ($row->variant ?: ($row->sku ?: ('#' . $variantId))),
+                'stock' => (int) $row->stock,
+                'breakdown' => WarehouseInventory::breakdownFor($storeId, $productId, $variantId),
+            ];
+        }
+
+        return $variants;
     }
 
     /**
@@ -431,6 +491,35 @@ class WarehouseController extends Controller
         }
 
         /*
+         * `P04-P4-02` GAP (c) — WHICH DIMENSION THIS FIGURE IS ABOUT.
+         *
+         * ABSENT means the product itself, which is every simple product and is what this handler
+         * did unconditionally before. Present means one of that product's variants, which sells
+         * from `product_variants.stock` and is sourced from a `variant_id`-keyed row.
+         *
+         * THE VALUE IS NOT A TENANCY DECISION AND IS NOT TREATED AS ONE. It is handed to
+         * `WarehouseInventory::allocate()`, whose `totalFor()` looks the variant up under
+         * `where('store_id')->where('product_id')->where('id')` — all three together — and answers
+         * `REFUSED_FOREIGN_PRODUCT` when any of them disagrees. So a posted variant cannot name
+         * another tenant's row, and cannot name another of this merchant's own products' rows
+         * either. Re-asking that here would be a second copy of the rule, which the method's own
+         * docblock below explains is a trap rather than depth.
+         *
+         * A NEGATIVE IS REFUSED HERE RATHER THAN PASSED ON, and that is the one judgement this
+         * block makes. The service does `max(0, $variantId)`, which would SILENTLY turn
+         * `variant_id=-1` into a write to the PRODUCT's dimension and report it as a success — a
+         * figure landing somewhere the merchant did not ask for. Refusing is the honest answer.
+         */
+        $postedVariant = $request->input('variant_id');
+        $variantId = ($postedVariant === null || $postedVariant === '')
+            ? WarehouseInventory::NO_VARIANT
+            : filter_var($postedVariant, FILTER_VALIDATE_INT);
+
+        if ($variantId === false || $variantId < 0) {
+            return $this->backToStockWith('error', __('That is not a variant this screen can save against.'));
+        }
+
+        /*
          * THE SERVICE IS THE ONLY MUTATOR, AND ITS OUTCOME IS WHAT DECIDES THE MESSAGE. It refuses
          * a foreign warehouse, a foreign product, a negative figure, a figure above the
          * authoritative total and a figure for the DEFAULT warehouse — each with its own constant,
@@ -438,10 +527,10 @@ class WarehouseController extends Controller
          * would be a second copy of a rule, and a check that can never disagree with the one before
          * it is a trap rather than depth: it cannot fail a test.
          */
-        $outcome = WarehouseInventory::allocate($resolved, $warehouseId, $productId, WarehouseInventory::NO_VARIANT, $quantity);
+        $outcome = WarehouseInventory::allocate($resolved, $warehouseId, $productId, $variantId, $quantity);
 
         if ($outcome !== WarehouseInventory::ALLOCATED) {
-            return $this->backToStockWith('error', $this->allocationRefusal($outcome));
+            return $this->backToStockWith('error', $this->allocationRefusal($outcome, $variantId));
         }
 
         return $this->backToStockWith('success', __('Saved where those units are.'));
@@ -456,8 +545,25 @@ class WarehouseController extends Controller
      * less: CLAUDE.md records that a refusal asserted without its reason is satisfied by any
      * refusal, including a crash.
      */
-    private function allocationRefusal(string $outcome): string
+    private function allocationRefusal(string $outcome, int $variantId = WarehouseInventory::NO_VARIANT): string
     {
+        /*
+         * `P04-P4-02` GAP (c) — ONE OUTCOME, TWO THINGS IT CAN MEAN.
+         *
+         * `REFUSED_FOREIGN_PRODUCT` is the service's answer when the `(store, product, variant)`
+         * triple names nothing, which is the right shape for a predicate: it does not say WHICH of
+         * the three disagreed, because saying so would tell a caller whether another tenant's row
+         * exists. But "Product not found." is misleading to a merchant who can see the product on
+         * the screen in front of them and asked about one of its variants.
+         *
+         * THIS IS NOT A SECOND COPY OF THE RULE. No question is re-asked and no row is looked up;
+         * the SAME outcome is rendered with what the caller asked about, which only the caller
+         * knows. The sentence still names no row and still does not distinguish the three limbs.
+         */
+        if ($outcome === WarehouseInventory::REFUSED_FOREIGN_PRODUCT && $variantId > 0) {
+            return __('That product or variant could not be found.');
+        }
+
         switch ($outcome) {
             case WarehouseInventory::REFUSED_BEYOND_TOTAL:
                 return __('That would put more units at your warehouses than this product holds.');
