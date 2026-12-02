@@ -17,7 +17,7 @@
 and `store_id`. So "two of this and one of that" was not expressible, and neither was "choose three
 of these eight". That matches `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md`'s `PRD-005` row.
 
-### 1.2 **The vendored "bundle" is a recommendation strip, not a sellable bundle**
+### 1.2 **The vendored "bundle" is a recommendation strip, not a sellable bundle** — `GAP-901`
 
 This was not in the register and it changes what "complete" can mean. The module's only storefront
 surface is `ViewComposer::boot()`, which pushes `bundle_product_slider.blade.php` — a **swiper of
@@ -110,7 +110,7 @@ document therefore grows with the member count.
 
 ---
 
-## 4. A defect in the engine, contained rather than fixed
+## 4. A defect in the engine, contained rather than fixed — `GAP-900`
 
 **Measured in `ProductPricingRule`:** every condition arm can only falsify the running flag —
 `$condition_json_check = false`, **728** occurrences — except `cart_items_products`, which
@@ -220,3 +220,28 @@ Three of those mutations found real defects in this work, which is why they exis
 | human acceptance | absent |
 
 `PRD-005` therefore stays **partially implemented**, and no per-phase verified figure moves.
+
+---
+
+## 9. Two findings for the gap register — `GAP-900` and `GAP-901`
+
+Assigned ids and recorded here rather than written into `MASTER-PLAN-GAP-REGISTER.md`, because that
+file's header carries running counts of how each row was found and this lane is instructed not to
+move a counter. The integrator adds the rows.
+
+**`GAP-900` — the pricing engine's `cart_items_products` arm overwrites a preceding refusal.**
+§4 has the measurement (41 + 82 assignments against 728 falsifications, in four evaluator copies).
+Scope: ANY merchant-configured rule whose stored `conditions` happen to put a set-membership
+condition after a quantity, customer, guest, login or date condition — the module's own repeater UI
+decides the order, so a merchant can produce it by dragging a row. Consequence: the rule applies to
+a basket that does not qualify, which is a money defect. **A LEAD, NOT A FINDING AGAINST A LIVE
+STORE:** reaching it needs a rule carrying both kinds of condition, and nothing here measured how
+many such rules exist. Contained for bundles only, by condition order. Remediation is in
+`packages/workdo/`, so it needs the host-side route the skill records — a view or DataTable
+override, a container binding, or a listener — none of which can reach a method body. The honest
+options are a first-party re-shaping of the stored `conditions` on write, or an upstream report.
+
+**`GAP-901` — `BundleProduct` is a product-detail carousel and the register reads as though it were
+a bundle.** §1.2 has the measurement. Not a security or money defect: a scope-reporting one. The
+`PRD-005` row's *"the fixed half exists"* is true about `bundle_products` and its ownership guards
+and false about anything a shopper can buy, and two lanes could read it opposite ways.
