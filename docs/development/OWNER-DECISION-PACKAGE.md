@@ -5885,6 +5885,29 @@ full-amount collection by a COURIER credits the spendable balance and never the 
 of collection, or does a courier-collected COD sit in `pending_balance` until the cash is remitted to the
 platform — and if so, what event marks the remittance?
 
+**AND ONE THING THAT MUST BE RE-DECIDED THE MOMENT THE DRAFT IS PROMOTED, added 2026-12-02 by the independent
+review of the COD remediation.** `OrderFinancialService::createForOrder()` and
+`OrderFinancialService::markFinancialAsPaid()` both leave `orders.payment_status` reading `Paid` while the
+financial row records nothing paid — deliberately, because `J20` says the column write is not what is withheld.
+That disagreement has **three** readers and the third reads it the other way round:
+`RefundIntegrityService::amountActuallyPaid()`'s last arm before `BOUND_NOTHING_PAID` asks the ORDER's own
+status and, when it says paid, bounds the refund by the **whole order total**, logging *"That is a recording gap
+in the writer, not evidence that nothing was collected."* For the chain that arm was written for — a line
+returned, the written-down remainder genuinely collected — that premise is true. For a COD order whose credit
+was withheld it is inverted: the writer refused *because* there is no collection evidence. So a merchant who
+asserts `Paid` on an uncollected parcel and then settles a refund is told to hand cash back that the ledger says
+never arrived. No wallet is debited, so no balance goes negative; what moves is the **payout instruction**,
+because for an offline payment type *"Refunded"* means cash over the counter.
+
+**It is not actionable today and that is exactly why it belongs here.** While `cod_collection_events` has no
+table, no COD order can carry evidence at all, so that arm is the only thing keeping a COD refund payable —
+its own docblock records that refusing it *"turned a payable refund into a permanent refusal"*. The two premises
+are indistinguishable BECAUSE there is no mechanism. **The moment the draft is promoted, *"the ledger says it is
+not paid"* stops meaning *"there was no mechanism"* and starts meaning *"there is no evidence"*, and the same arm
+begins funding refunds from unevidenced assertions.** Engineering has changed nothing there and is not proposing
+a refund policy; what is asked is that the promotion decision be taken together with this one. Recorded in
+`MASTER-PLAN-GAP-REGISTER.md` `GAP-1260` and in `createForOrder()`'s own disclosure.
+
 **Recommendation.** Engineering recommends **nothing**, and this is a case where that is the answer rather than
 caution. The three readings — credit on collection regardless of collector; credit on collection only when the
 MERCHANT collected and hold a courier's in `pending_balance`; hold every collection until a remittance event —

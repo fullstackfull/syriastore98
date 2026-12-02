@@ -312,9 +312,37 @@ check($service->rejectionReason($event()) === null,
     'PREMISE: a complete, in-range event is accepted, so the refusals below are attributable to '
     . 'their own override');
 
+/*
+ * THE BOUNDARY STRINGS ARE RENDERED FROM THE CONSTANTS, NOT TYPED.
+ *
+ * `rejectionReason()` compares `strtotime($collected_at)` with the two constants, and `strtotime()`
+ * parses a bare wall-clock string in the APPLICATION's timezone -- `config('app.timezone')` is
+ * `env('APP_TIMEZONE', 'UTC')`, a setting whose default is UTC rather than a fact about the
+ * deployment. A typed `'1970-01-01 00:00:01'` is the first representable second only while that
+ * setting is UTC; east of it the first-second check fails and west of it the last-second check
+ * does, against CORRECT behaviour. Measured on this tree, same commit: UTC clean,
+ * `APP_TIMEZONE=Asia/Damascus` and `APP_TIMEZONE=America/New_York` each red. `date()` reads the
+ * same timezone `strtotime()` does, so the pair round-trips to the constant whatever it is set to,
+ * and the round-trip itself is checked first so a pathological zone reports its own cause.
+ *
+ * 1900, 2039 and 9999 keep their literals: they are outside the range by years and no offset moves
+ * them across it.
+ */
+foreach ([
+    'COLLECTED_AT_EARLIEST' => CodCollectionService::COLLECTED_AT_EARLIEST,
+    'COLLECTED_AT_LATEST' => CodCollectionService::COLLECTED_AT_LATEST,
+] as $name => $timestamp) {
+    $rendered = date('Y-m-d H:i:s', $timestamp);
+
+    check(strtotime($rendered) === $timestamp,
+        "PREMISE: date()/strtotime() round-trip {$name} under timezone " . date_default_timezone_get(),
+        "rendered '{$rendered}' reads back as " . var_export(strtotime($rendered), true));
+}
+
 foreach ([
     '1900-01-01 00:00:00',
-    '1970-01-01 00:00:00',
+    date('Y-m-d H:i:s', CodCollectionService::COLLECTED_AT_EARLIEST - 1),
+    date('Y-m-d H:i:s', CodCollectionService::COLLECTED_AT_LATEST + 1),
     '2039-06-01 12:00:00',
     '9999-01-01 00:00:00',
 ] as $value) {
@@ -326,9 +354,9 @@ foreach ([
 }
 
 foreach ([
-    '1970-01-01 00:00:01',
+    date('Y-m-d H:i:s', CodCollectionService::COLLECTED_AT_EARLIEST),
     '2019-03-04 17:45:00',
-    '2038-01-19 03:14:07',
+    date('Y-m-d H:i:s', CodCollectionService::COLLECTED_AT_LATEST),
 ] as $value) {
     check($service->rejectionReason($event(['collected_at' => $value])) === null,
         "rejectionReason() still ACCEPTS the representable value '{$value}' -- the bound must "

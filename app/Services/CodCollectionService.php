@@ -114,10 +114,34 @@ class CodCollectionService
      * `tests/Support/Security/bin/verify-cod-collected-at-range-on-mysql.php`, and the rule half is
      * `Tests\Unit\Commerce\CodCollectionEventRulesTest`. The `P01-SEC-13` class exactly.
      *
-     * JUDGED AS A UNIX TIMESTAMP, because that is what the engine's limit really is. The
-     * application's timezone is UTC (`config/app.php`), so the two agree; a few hours of offset at
-     * the extreme edge would not matter either way, because the values this refuses are 1900 and
-     * 9999 rather than 2038-01-19 03:14:06.
+     * JUDGED AS A UNIX TIMESTAMP, because that is what the engine's limit really is -- and the
+     * conversion from the merchant's wall-clock string to that timestamp reads **the application's
+     * timezone**, which is a SETTING and not a fact.
+     *
+     * **THIS PARAGRAPH SAID *"the application's timezone is UTC (`config/app.php`), so the two
+     * agree"*, AND THAT IS TRUE OF THE DEFAULT RATHER THAN OF THE SETTING** -- refused by an
+     * independent review. `config('app.timezone')` is `env('APP_TIMEZONE', 'UTC')`, so the two
+     * agree on every deployment that leaves it alone, which is every deployment today and the
+     * shipped `.env.example`. On one that does not:
+     *
+     *   - EAST of UTC the bound is CONSERVATIVE at the bottom -- it refuses a band of instants the
+     *     column could have held -- and SHORT at the top, admitting a band the column cannot hold,
+     *     which is the coercion this rule exists to stop, re-opened by the offset.
+     *   - WEST of UTC the two swap ends.
+     *
+     * The band is the size of the offset, so what it costs is hours at a 1970/2038 edge and
+     * nothing at all for a real collection. It is INERT while `APP_TIMEZONE` is UTC, there is no
+     * table to write to yet, and compensating for the offset here would be a behaviour change on a
+     * money path for a column that does not exist -- so it is DISCLOSED and carried as a residual
+     * of `GAP-1260` rather than taken. **Whoever sets a non-UTC `APP_TIMEZONE`, or promotes the
+     * draft, re-decides it** -- and note that the connection's own `time_zone` is the other half of
+     * the same question and is not set by `config/database.php`.
+     *
+     * BOTH INSTRUMENTS NOW BUILD THEIR BOUNDARY STRINGS FROM THESE CONSTANTS instead of typing
+     * `'1970-01-01 00:00:01'`, because a typed literal made each of them report a red against
+     * CORRECT behaviour under a non-UTC setting -- measured in three timezones, the date-dependent
+     * harness class CLAUDE.md §3 records. See `Tests\Unit\Commerce\CodCollectionEventRulesTest` and
+     * `tests/Support/Security/bin/verify-cod-collected-at-range-on-mysql.php`.
      */
     public const COLLECTED_AT_EARLIEST = 1;             // 1970-01-01 00:00:01 UTC
     public const COLLECTED_AT_LATEST = 2147483647;      // 2038-01-19 03:14:07 UTC
@@ -318,9 +342,22 @@ class CodCollectionService
      * `current_store` has moved it could be a different store entirely, so an ambient answer is the
      * wrong one in both directions. `withoutGlobalScopes()` plus an explicit `store_id` taken from
      * the POLICY-VOUCHED order is the only predicate that says what is meant: `$order->store_id` is
-     * never request input -- `OrderPolicy::recordCashCollection()` has already compared it with the
-     * principal's own store -- and CLAUDE.md records four separate defects produced by a tenant
+     * never request input, and CLAUDE.md records four separate defects produced by a tenant
      * predicate built from a caller-supplied `store_id`.
+     *
+     * **THIS SENTENCE USED TO END *"-- `OrderPolicy::recordCashCollection()` has already compared
+     * it with the principal's own store"*, AND THAT IS NOT TRUE FOR EVERY PRINCIPAL.** Refused by
+     * an independent review and measured in `OrderPolicy::allow()`: `isPlatformAdmin()` returns
+     * `true` **before** `sameStore()` is reached -- it has to, because `isAbleTo()` alone refuses
+     * the platform operator -- so for a `super admin` no comparison happens at all, by design and
+     * matching the sibling order doors. What the policy guarantees is that the principal may act
+     * on THIS order; it does not guarantee that a comparison was made. The predicate below is
+     * unaffected, because its safety comes from WHERE the value is read -- the order row the policy
+     * vouched for, never the request bag -- and not from a comparison. Only the premise a later
+     * reader would have relied on was too strong, which is the same shape as the two docblocks
+     * `GAP-1260` corrected: a comment asserting a protection is not the protection.
+     * `CodSettlementWorkflowTest::test_the_platform_operator_records_against_the_orders_own_store`
+     * is the case that measures the operator reaching this code with no store of their own.
      *
      * `created_by = 1` IS NOT A TENANT, which is why the staff limb is conditional. Every merchant
      * is created with `created_by = 1`, so a store whose owner is the platform operator would fan
