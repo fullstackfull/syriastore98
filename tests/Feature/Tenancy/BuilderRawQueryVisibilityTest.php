@@ -294,12 +294,17 @@ class BuilderRawQueryVisibilityTest extends TestCase
                that today; it is a latent disagreement, and if these two ever differ by a site that
                a per-file diff shows in only one of them, THAT is where to look first.
                The new site is `store_id`-predicated with the id from the controller's own
-               `resolveStore()`, so the store-less set is unchanged. */
-            ['app' => 288, 'packages' => 45],
+               `resolveStore()`, so the store-less set is unchanged.
+               288 -> 293 on 2026-12-02 [`J37`]: the marketing lane's referral path added five
+               entry points and moved neither census; both are measured here rather than adjusted,
+               and the live census's own note names all five. This is the SECOND time in one day
+               this premise has moved for a reason outside its own file, which is the argument for
+               it existing. */
+            ['app' => 293, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight, '
-            . 'whose assertion is `[app => 288, packages => 45]`. A disagreement means one of the '
+            . 'whose assertion is `[app => 293, packages => 45]`. A disagreement means one of the '
             . 'two moved, and the blind-spot figures below are measured against nothing until it is '
             . 'resolved. Do NOT adjust this to match: find out which census changed.'
         );

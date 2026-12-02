@@ -900,7 +900,16 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            from a figure adjusted to match, so the next reader cannot tell a measurement from an
            evasion. The same commit also missed `BuilderRawQueryVisibilityTest`'s premise, which
            states this figure a SECOND time, and that premise reddened on the next lane's merge. */
-        $this->assertSame(['app' => 288, 'packages' => 45], $perDir,
+        /* 288 -> 293 on 2026-12-02 [`J37` / `MKT-005`, `MKT-006`]: FIVE new entry points, all in
+           `App\Support\Referrals\ReferralRewards`, four of them carrying `store_id` and the fifth
+           being the `orders` read that derives it (see that table's note). The marketing lane
+           reported writing the money column through Eloquent, which is true and is a different
+           question -- `increment()` flushes the `Cachable` cache where `DB::table()` would not --
+           so "the money write is Eloquent" and "five new raw entry points" are both correct and
+           only the second one moves this census. It was not updated by the lane because
+           `tests/Feature/Tenancy` is in no lane's per-slice set, which is the recurring class
+           CLAUDE.md §3 records: the red landed on the integrator. */
+        $this->assertSame(['app' => 293, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -1081,7 +1090,9 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            figure is 332 either way -- and it is asserted here because it was MEASURED on the merged
            tree, which is the only thing CLAUDE.md permits when two figure-moving branches meet. The
            argument for each site is in the per-directory note above. */
-        $this->assertSame(333, array_sum($perDir));
+        // 333 -> 338 on 2026-12-02 with `J37`'s five referral entry points; see the per-directory
+        // note above. `packages` is unchanged at 45, so the whole delta is in `app`.
+        $this->assertSame(338, array_sum($perDir));
     }
 
     /**
@@ -1103,6 +1114,19 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             // table                         [ total sites, sites with no `store_id` anywhere ]
             // NEW WITH P1-INV-19, and unscoped BY DESIGN. AuctionBidIdentityGuard:143 reads
             // `max('bid_amount')` keyed on `product_id` alone, deliberately matching the vendored
+            /* NEW ON 2026-12-02 WITH `J37`'s REFERRAL EARN AND REVERSAL PATH, and both tables are
+               FULLY SCOPED. `App\Support\Referrals\ReferralRewards` reads the merchant's own
+               `affiliate_settings` row (`store_id` + `is_enable`), asks "has this ORDER already
+               earned" with `store_id` + `order_id`, writes the log row carrying `store_id`, and
+               re-reads the same pair on the reversal. Raw rather than Eloquent deliberately: these
+               are vendored module tables and a first-party model over them would be a second
+               authority for the same rows. ZERO in the second column, which is the UNSCOPED count
+               and not the scoped one -- the integrator declared these `[1, 1]` and `[3, 3]` first
+               and the census refused both, which is the pair working: a reader who has the columns
+               backwards declares a fully-scoped table as fully unscoped and would have been told
+               so either way. */
+            'affiliate_settings' => [1, 0],
+            'affiliate_transactions' => [3, 0],
             // display reads at AuctionProductController:1568 and :1635 -- the guard enforces
             // "higher than the current highest bid" and must ask the question the PAGE asks, or it
             // would refuse a bid the page invited. `product_id` is globally unique, since `Product`
@@ -1285,7 +1309,21 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             // 10 -> 11 [GAP-140]: the refund door's in-transaction `product_json` re-read. The
             // UNSCOPED half does not move -- it writes `orders.store_id` at the call site -- and
             // that is the column this row exists to ratchet.
-            'orders' => [12, 1],
+            /* 12 -> 13 ON 2026-12-02 WITH `J37`, AND THE SCOPED COLUMN DELIBERATELY DOES NOT
+               MOVE. `ReferralRewards`'s reversal reads
+               `DB::table('orders')->where('id', $orderId)->value('store_id')` -- the read that
+               DERIVES the tenant, keyed on the primary key, so a `store_id` predicate here would be
+               circular: there is nothing to compare it to yet. It exists BECAUSE an independent
+               review found the earlier form taking the store from the object the caller handed in,
+               which would have aimed a balance DEBIT at another tenant's row. Every later predicate
+               in that method uses this value, so this one site is what makes the other four
+               scoped. AND THE UNSCOPED COLUMN STAYS AT 1 FOR A REASON WORTH KNOWING: this census
+               decides "scoped" by `str_contains($statement, 'store_id')`, and that statement
+               contains `store_id` as the COLUMN IT READS. So it is counted as scoped, exactly as
+               the `customers` note above records for a site that "READS `store_id` as the value to
+               compare". Measured, not reasoned -- the census was run before this comment was
+               written. */
+            'orders' => [13, 1],
             /* OPS-001: `otp_integrations` DOES carry a `store_id`, and both sites are deliberately
                platform-wide: the figures are how many stores have configured an SMS or WhatsApp
                provider and how many of those have it switched on, which is a statement about the
@@ -1688,7 +1726,12 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // same reason `GatewayReference`'s and `StockMovement`'s statements do -- and what covers
         // it instead is direct: `IntegrationFailureRecordTest` drives the write through the real
         // funnel, including the case where the table does not exist.
-        $this->assertSame(234, array_sum(array_map(fn ($r) => $r[0], $actual)),
+        // 234 -> 239 on 2026-12-02 with `J37`: four referral sites attributable to
+        // `affiliate_settings`/`affiliate_transactions` plus the `orders` store-derivation read.
+        // All five name their table by a literal, so unlike `GatewayReference`'s and
+        // `StockMovement`'s `self::TABLE` statements none of them joins the unattributable
+        // remainder, and this subtotal moves by the same five as the overall total.
+        $this->assertSame(239, array_sum(array_map(fn ($r) => $r[0], $actual)),
             'THE FIGURES INSIDE THIS MESSAGE ARE THE 2026-11-02 MEASUREMENT AND ARE NOT RATCHETED; '
             . 'the current totals are the ones ASSERTED above and in the dated notes beside them. '
             . 'That split is itself one of this file\'s findings, recorded rather than tidied away '
