@@ -321,12 +321,20 @@ class BuilderRawQueryVisibilityTest extends TestCase
                anchor to use is that delimiter, not the array line below it. And writing the
                delimiter as prose inside the comment closed it early and broke the file a FOURTH
                time -- which is the same class as the censuses here that read their own explanatory
-               text, arriving in the sentence that was describing it. */
-            ['app' => 326, 'packages' => 45],
+               text, arriving in the sentence that was describing it.
+               323 -> 326 was the integration figure; 326 -> 327 on 2026-12-02 with P1-SEC-95: ONE
+               read in ModuleAdministrativeRouteGuard, for the new `store-row:stores:` rule, which
+               asks whether the `stores` row a ROUTE parameter names exists because
+               ComparesRowOwnership::readRowStore() selects a `store_id` column that `stores` does
+               not have. The argument is in RawQueryTenancyInventoryTest's per-table row for
+               `stores` (28 -> 29, unscoped half 27 -> 28) and in its per-directory note; this is
+               the same count measured by a second enumeration and must move with it. Written
+               INSIDE this comment, which is the anchor the paragraph above says to use. */
+            ['app' => 327, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight, '
-            . 'whose assertion is `[app => 326, packages => 45]`. A disagreement means one of the '
+            . 'whose assertion is `[app => 327, packages => 45]`. A disagreement means one of the '
             . 'two moved, and the blind-spot figures below are measured against nothing until it is '
             . 'resolved. Do NOT adjust this to match: find out which census changed.'
         );

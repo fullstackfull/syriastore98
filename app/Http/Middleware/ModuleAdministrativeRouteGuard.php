@@ -48,6 +48,9 @@ use Symfony\Component\HttpFoundation\Response;
  *                        ComparesRowOwnership predicate: operator first, fail closed on a missing row or store). For handlers that mutate a row by a
  *                        bare id with no tenant check: ProductAffiliate's payout accept/reject and ReviewReminder's review delete. The id is read from
  *                        the route only, because those handlers take it as a method argument - a body or query `id` must not authorise another row.
+ *                        `store-row:stores:<param>` IS THE SAME RULE WHERE THE ROW IS ITSELF A STORE: the comparison is against the row's own
+ *                        primary key, because `stores` carries no `store_id` column (P1-SEC-95 -- Marketing's business-card writers take the
+ *                        store from the route and the handler's own "is it yours" test can never be false).
  *   owner:campaign-route  as owner:campaign, but the campaign is the route's {id} (the GET screens), not the body key `id`.
  *   owner:helpdesk-ticket-link  as owner:helpdesk-ticket, but the route segment is the ENCRYPTED ticket number the module emails and links
  *                        (`helpdesk-ticket-show/{ticketId}`, and the authenticated `edit-ticket`, `update-ticket` and `ticket-reply`); it is decoded here
@@ -169,10 +172,33 @@ class ModuleAdministrativeRouteGuard
             return false;
         }
 
-        // a missing row, an unreadable table and a NULL store_id all come back as a null store, which storeMatches() refuses
-        [, $rowStore] = $this->readRowStore($table, $id);
+        // THE `stores` TABLE IS ITS OWN STORE (P1-SEC-95). `readRowStore()` selects a `store_id`
+        // column, which `stores` does not have, so the read would throw, come back 'unreadable
+        // table' and refuse EVERY caller but the operator -- a lockout, not a tightening, which is
+        // the failure mode ComparesRowOwnership::readRowStore() records for a missing table and
+        // which is right there and wrong here. A `stores` row's tenant marker is its own primary
+        // key, and the row must still exist: a missing one is nobody's store, so it stays a null
+        // that storeMatches() refuses.
+        [, $rowStore] = $table === 'stores'
+            ? ['ok', $this->existingStoreId($id)]
+            : $this->readRowStore($table, $id);
 
         return $this->storeMatches($user, $rowStore);
+    }
+
+    /**
+     * The id itself when a `stores` row with it exists, else null.
+     *
+     * Fails closed on an unreadable table for the same reason `readRowStore()` does: "the table is
+     * always there" is not a control.
+     */
+    private function existingStoreId(int $id): ?int
+    {
+        try {
+            return DB::table('stores')->where('id', $id)->exists() ? $id : null;
+        } catch (\Throwable $e) {
+            return null;
+        }
     }
 
     /**
@@ -199,6 +225,28 @@ class ModuleAdministrativeRouteGuard
         [, $key] = array_pad(explode(':', $rule, 2), 2, null);
 
         if (! is_string($key) || $key === '') {
+            return false;
+        }
+
+        /*
+         * REFUSE THE REQUEST IN WHICH THIS KEY IS ALSO A FILE PART, because the guard then cannot
+         * have read what the handler reads. `Request::__get` resolves through `all()`, which is
+         * `array_replace_recursive($this->input(), $this->allFiles())`, so an uploaded part named
+         * like a judged key REPLACES it for every reader of `$request->store_id` -- and both
+         * handlers behind this rule read it that way (`CampaignsController::productData` and
+         * Marketing's `StoreController::destroyGallery`), while this rule reads `input()`.
+         *
+         * MEASURED (MarketingStoreScreenOwnershipTest): it cannot carry a FOREIGN store id, because
+         * `allFiles()` values are `UploadedFile` objects and not strings, so the handler ends up
+         * with an object in a `where` and answers 500 before writing anything. So this is not the
+         * exploitable form -- but it IS the shape whose exploitable form an independent review
+         * executed against `CampaignIntentOwnershipGuard`, which read `return_type` with `input()`
+         * while its handler read `$request->return_type` and one multipart request skipped the whole
+         * ownership check (P1-SEC-69 c). A guard that authorises one value while the handler acts on
+         * another is the thing this class exists not to be, so the ambiguity is refused rather than
+         * reasoned about. No legitimate caller uploads a file named like these keys.
+         */
+        if ($request->hasFile($key)) {
             return false;
         }
 

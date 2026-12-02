@@ -261,7 +261,7 @@ final class ModuleRouteManifest
         'POST contacts/update/{id}' => 'store-row:marketing_contacts:id',
         'POST count-down-setting' => 'settings:store',
         /*
-         * P1-SEC-89 (a) -- A CUSTOMER'S LOYALTY HISTORY, KEYED ON THE CUSTOMER'S ID.
+         * P1-SEC-96 (a) -- A CUSTOMER'S LOYALTY HISTORY, KEYED ON THE CUSTOMER'S ID.
          *
          * `RewardClubPointController::clubPointHistory($customerId)` runs
          * `RewardClubPoint::with('orderData')->where('customer_id', $customerId)->get()` with no
@@ -568,6 +568,67 @@ final class ModuleRouteManifest
         'PUT lottery_email_lang/{id}' => 'owner:email-template',
         'POST mail-settings' => 'auth',
         'GET mail-settings/create' => 'auth',
+        /*
+         * P1-SEC-95 -- MARKETING'S BUSINESS-CARD WRITERS TAKE THE STORE FROM THE REQUEST.
+         *
+         * Found by finishing the authenticated-route inventory this row's own census never did:
+         * RouteCensusGateTest classifies only module routes with NO authentication, and Marketing
+         * declares 62 of its 76 behind `auth` + `PlanModuleCheck:Marketing`, so they had never
+         * been read. 32 appeared in neither table; these five are the writers whose target store
+         * is a route parameter or a POST body key.
+         *
+         * `StoreController` (vendored, not edited):
+         *
+         *   updatedata($request, $id)          writes the HOST `stores` row named by {id}: name,
+         *                                      slug, industry, description, Company, logo, banner.
+         *                                      Its own ownership test is
+         *                                      `Store::where('id', $store->id)->count() == 0`,
+         *                                      which asks whether the row it has just read exists
+         *                                      -- never false, so "This store number is not yours."
+         *                                      is unreachable code. `slug` is the storefront's
+         *                                      public identity.
+         *   blocksetting($id, $request)        creates or updates NINE card-block rows keyed on
+         *                                      `store_id = {id}` (contact_infos, store_hours,
+         *                                      appoinments, services, marketingTestimonial,
+         *                                      socials, galleries, card_products, card_payments),
+         *                                      each with `created_by` read off the FOREIGN store.
+         *   savePWA($request, $id)             writes storage/uploads/theme_app/store_{id}/manifest.json.
+         *   saveCustomQrsetting($request, $id) `Storeqr::updateOrCreate(['store_id' => $id], ...)`.
+         *   destroyGallery($request)           `Gallery::where('store_id', $request->store_id)`,
+         *                                      then drops the image named by the body key `id`.
+         *
+         * Nothing else supplied the predicate: the host `Store` model is absent from
+         * `config/tenancy.php` `scoped_models`, and so is every `Workdo\Marketing\*` model.
+         *
+         * THE RULES DIFFER BECAUSE THE HANDLERS READ DIFFERENT KEYS, which is the one question a
+         * wrong answer to turns a guard into a thing that authorises one row while the handler
+         * mutates another. The first four take `$id` as a METHOD ARGUMENT, so the value is the
+         * ROUTE parameter and a body key of the same name cannot move it -- `store-row:stores:id`.
+         * `destroyGallery` has no route parameter and reads `$request->store_id`, so it is
+         * `tenant-store:store_id`, the body-key rule P1-SEC-69 (b) added for Campaigns' AJAX
+         * product reader.
+         *
+         * `store-row:stores:id` is current-store equality, which is also the invariant the
+         * handlers already assume: `blocksetting` and `savePWA` write some of their own output
+         * through `getCurrentStore()` while keying the rest on {id}, so a parameter naming a
+         * different store -- even another of the caller's own -- made the two halves disagree.
+         *
+         * FOUR SIBLINGS ON THE SAME SCREEN ARE DELIBERATELY NOT LISTED, measured rather than
+         * assumed: `storedata` (edit-theme), `saveseo`, `saveCookiesetting` and `domainsetting`
+         * ignore the parameter entirely and write through `getCurrentStore()`.
+         *
+         * EXECUTED, five cases red before these entries: tests/Feature/Security/MarketingStoreScreenOwnershipTest.
+         */
+        'DELETE marketing/Store/update/{id}' => 'store-row:stores:id',
+        'GET marketing/Store/update/{id}' => 'store-row:stores:id',
+        'OPTIONS marketing/Store/update/{id}' => 'store-row:stores:id',
+        'PATCH marketing/Store/update/{id}' => 'store-row:stores:id',
+        'POST marketing/Store/update/{id}' => 'store-row:stores:id',
+        'PUT marketing/Store/update/{id}' => 'store-row:stores:id',
+        'POST marketing/Store/destroy' => 'tenant-store:store_id',
+        'POST marketing/store/block-setting/{id}' => 'store-row:stores:id',
+        'POST marketing/store/custom_qrcode/{id}' => 'store-row:stores:id',
+        'POST marketing/store/pwa/{id}' => 'store-row:stores:id',
         'DELETE marketing/store/domain-store/{id}' => 'settings:global',
         'GET marketing/store/domain-store/{id}' => 'settings:global',
         'OPTIONS marketing/store/domain-store/{id}' => 'settings:global',
@@ -621,7 +682,7 @@ final class ModuleRouteManifest
         'POST recent-orders-settings' => 'settings:store',
         'POST recently-view-setting' => 'settings:store',
         /*
-         * P1-SEC-89 (b) -- THE POINT TRANSACTION ITSELF.
+         * P1-SEC-96 (b) -- THE POINT TRANSACTION ITSELF.
          *
          * `show($id)` is `RewardClubPoint::find($id)` then `explode(',', $row->product_id)`, with
          * no check of any kind, so another tenant's transaction rendered its product ids; and a
