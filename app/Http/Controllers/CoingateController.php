@@ -185,7 +185,6 @@ class CoingateController extends Controller
                             'user_id' => $authuser->id,
                         ]
                     );
-                    $assignPlan = $authuser->assignPlan($plan->id);
 
                     return redirect()->route('plan.index')->with('success', __('Plan activated Successfully!'));
                 } else {

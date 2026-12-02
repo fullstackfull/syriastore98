@@ -122,7 +122,6 @@ class SkrillPaymentController extends Controller
                             'user_id' => $authuser->id,
                         ]
                     );   // P1-PLT-02: a plan sale is a plan_orders row; Order::create wrote a blank host order with store_id NULL
-                    $assignPlan = $authuser->assignPlan($plan->id);
 
                     return redirect()->route('plan.index')->with('success', __('Plan activated Successfully!'));
                 }

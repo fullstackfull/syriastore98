@@ -387,6 +387,27 @@ class User extends Authenticatable implements LaratrustUser, MustVerifyEmail, \L
         $oldplan= Plan::where('id',$this->plan_id)->first();
 
         /*
+         * ONE PURCHASE GRANTS ONE PERIOD, even when a caller calls this method twice.
+         *
+         * Ten handlers called `assignPlan()` TWICE in one basic block, on the same subject and the
+         * same plan, for ONE purchase. Before `J28` both calls wrote `now() + 1 period` and the
+         * second was a no-op; after it the second call anchors on the expiry the FIRST call wrote
+         * and the merchant receives two periods for one activation. The ten sites are repaired by
+         * deletion; this is the single-point defence that also covers a site a census missed and
+         * the next caller to write two calls.
+         *
+         * THE LEDGER IS RESOLVED HERE AND HANDED DOWN AS A BOOLEAN, so `RenewalAnchor` stays a
+         * pure policy that resolves nothing -- the same decision as passing it `$heldPlanId` rather
+         * than `$this`. It is a CONTAINER-SCOPED object: not a `static`, which would survive
+         * between queued jobs and between tests and would then refuse a merchant's genuine later
+         * renewal its preserved days, and not the cache, which is shared across processes. See
+         * `App\Support\Saas\GrantedPeriodLedger` for why each of those is the same defect inverted,
+         * and for why a console run has no boundary and the reconciler is safe anyway.
+         */
+        $ssLedger = app(\App\Support\Saas\GrantedPeriodLedger::class);
+        $ssRegrant = $ssLedger->wroteExpiry($this->getKey(), $plan?->id, $this->plan_expire_date);
+
+        /*
          * `Carbon::now()` AND NOT `CarbonImmutable::now()`. Measured 2026-12-02: the two classes
          * keep SEPARATE test-now stores, so `Carbon::setTestNow()` leaves `CarbonImmutable::now()`
          * reading the wall clock and vice versa. This method has always read `Carbon::now()`, every
@@ -399,7 +420,8 @@ class User extends Authenticatable implements LaratrustUser, MustVerifyEmail, \L
             $this->plan_id,
             $this->plan_expire_date,
             $measureFrom,
-            \Carbon\CarbonImmutable::instance(Carbon::now())
+            \Carbon\CarbonImmutable::instance(Carbon::now()),
+            $ssRegrant
         );
 
         if($plan)
@@ -509,6 +531,16 @@ class User extends Authenticatable implements LaratrustUser, MustVerifyEmail, \L
             }
 
             $this->save();
+
+            /*
+             * RECORDED AFTER THE SAVE, not after the arithmetic, and the difference is reachable.
+             * The modules block above holds a throw that was live until recently (`$oldplan?->`),
+             * and the cascades below write other rows; a grant that raised before `$this->save()`
+             * stored nothing, so recording it would make the NEXT call in the same request refuse
+             * to preserve an expiry that is still the merchant's own paid time. The ledger records
+             * what the column actually holds.
+             */
+            $ssLedger->record($this->getKey(), $plan->id, $this->plan_expire_date);
 
             /*
              * `created_by` IS NOT A TENANT, AND THESE TWO CASCADES READ IT AS ONE.

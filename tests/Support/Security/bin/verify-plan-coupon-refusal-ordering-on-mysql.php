@@ -41,9 +41,9 @@
  *   5. CoinGate, after the fix, persists nothing on the same unconfigured install — the control
  *      that shows the repair works where the suite can also see it.
  *
- * WHAT IT DOES NOT CLAIM. It does not fix Mollie. Mollie's refusal sits at
- * `MolliePaymentController:130`, `$mollie->setApiKey('')`, forty-eight lines after the usage is
- * written; the ordering repair there is a separate slice, and this script is the evidence that
+ * WHAT IT DOES NOT CLAIM. It does not fix Mollie. Mollie's refusal sits in
+ * `MolliePaymentController::planPayWithMollie()`, at its `$mollie->setApiKey($this->api_key)`,
+ * tens of lines after the usage is written; the ordering repair there is a separate slice, and this script is the evidence that
  * slice needs in order to be verifiable at all. Driving the ordering on the engine first, and
  * fixing second, is deliberate: a fix landed without this script would be unverifiable.
  *

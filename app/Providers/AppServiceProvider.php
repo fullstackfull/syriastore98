@@ -45,6 +45,25 @@ class AppServiceProvider extends ServiceProvider
          */
         $this->app->scoped(\App\Support\Commerce\PendingGatewayClaim::class);
 
+        /*
+         * `J28` / `GAP-1193`. `scoped` FOR THE SAME REASON AS THE TWO LINES ABOVE, and it is the
+         * third money control in this shape.
+         *
+         * This remembers which `(subject, plan)` expiries THIS request has already written, so
+         * `RenewalAnchor` can refuse to measure a new period from an expiry the same request
+         * produced. Ten handlers called `User::assignPlan()` twice in one block for one purchase,
+         * and since `J28` the second call anchors on the first call's expiry: one legitimate
+         * activation granted two periods.
+         *
+         * A `singleton` would survive between requests and between queued jobs in a worker that
+         * keeps the application alive, and the failure would point the OTHER way -- a merchant's
+         * genuine renewal next month refused the unused days `J28` exists to preserve. `scoped` is
+         * discarded per request and by the queue worker's own `forgetScopedInstances()`.
+         * `OnePurchaseGrantsOnePeriodTest::test_the_granted_period_ledger_is_forgotten_at_a_scope_boundary`
+         * drives that call rather than reading the container's protected property.
+         */
+        $this->app->scoped(\App\Support\Saas\GrantedPeriodLedger::class);
+
         // P1-SEC-77. `decrypt()` is `unserialize()` with no class restriction, APP_KEY is in git history, and over a hundred call sites hand it a value from the
         // request: an object-injection door at every one. The framework registers its encrypter before any app provider, so this EXTENDS that singleton (the key,
         // the cipher and the previous keys come from it) with one whose `decrypt()` hands PHP nothing but plain data and refuses the rest as a tampered payload.

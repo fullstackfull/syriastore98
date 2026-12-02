@@ -165,11 +165,12 @@ class PlanPaymentVerificationInventoryTest extends TestCase
             // shared a weakness that one of them had fixed.
             //
             // FLUTTERWAVE IS THE ONE THAT REMAINS, and it is now the only envelope-gated plan
-            // handler in the codebase: `FlutterwaveController:168` is
+            // handler in the codebase: `FlutterwaveController::getPaymentStatus()` gates on
             // `isset($response['status']) && $response['status'] == 'success'` -- the verify
-            // CALL's envelope -- while the transaction object it dereferences two lines later for
-            // `$paydata['amount']` (:206) and `$paydata['txid']` (:208) is never asked for its own
-            // `status` or `chargecode`. So a reference from the caller's own FAILED or ABANDONED
+            // CALL's envelope -- while the transaction object it dereferences for
+            // `$paydata['amount']` and `$paydata['txid']` is never asked for its own
+            // `status` or `chargecode`. (Cited by LINE until 2026-12-02; all three numbers were
+            // already stale then, pointing at a docblock line and a blank line.) So a reference from the caller's own FAILED or ABANDONED
             // checkout may satisfy the gate. Recorded as F231. Tightening it needs the provider's
             // documented response contract, which this environment cannot reach -- the field
             // names are the part that cannot be guessed safely, and guessing one that is absent
