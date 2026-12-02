@@ -678,7 +678,7 @@ branch name does not narrow it.
 > report deferring something is not an owner deferral.**
 >
 > **Current figures (gate-enforced): 406 known requirements, 206 verified complete, 200 not.** The
-> register holds **459** rows. Remaining: NOT IMPLEMENTED 7, PARTIALLY IMPLEMENTED 111.
+> register holds **462** rows. Remaining: NOT IMPLEMENTED 7, PARTIALLY IMPLEMENTED 111.
 > `GAP-460` (`J121`) was added on 2026-12-01 under an id the owner
 > RESERVED, so `GAP-408` is on an unmerged lane and the total becomes 409 when it lands. Remaining: NOT IMPLEMENTED 7, PARTIALLY IMPLEMENTED 114.
 >
