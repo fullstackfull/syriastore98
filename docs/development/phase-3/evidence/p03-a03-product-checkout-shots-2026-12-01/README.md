@@ -65,6 +65,22 @@ protects**, and that was not done. **The phase-3 storefront fixture is therefore
 from a clean database**, which is a finding about the evidence base of every Phase 03 browser figure
 and not only these sixteen.
 
+> **SUPERSEDED 2026-12-01/02 — THE FIXTURE'S STORE SET IS REPRODUCIBLE AND THE PARAGRAPH ABOVE IS
+> KEPT AS THE RECORD OF WHAT WAS BELIEVED.** The cause was never the fixture: with no `.env` present
+> `APP_ENV` falls back to `production`, `database/seed-p2dev.php:15` correctly refuses, and
+> `php artisan tinker --execute` prints that exception and **exits 0** — so the recipe reported
+> success having created neither `damascus-textiles` nor `aleppo-soap`. With `APP_ENV=local` on the
+> documented sequence a clean database produces **all five** declared stores, and
+> `seed-storefront-fixture.php` now **refuses** an incomplete set instead of printing "skipped" and
+> exiting 0. `docs/development/phase-3/evidence/p03-fixture-store-set-2026-12-01/`.
+
+The **media** half of that paragraph was fixed on 2026-12-01 as well — the committed tree is keyed by
+**slug** and staged at `uploads/<the id that store has in THIS database>/`, so no id an earlier run
+happened to assign is encoded anywhere, and nothing is written into tracked `uploads/` (owner
+Decision 11 untouched; the tracked count is **443**, unchanged). **These sixteen captures still cover
+2 of the 5 stores and are not regenerated** — they are a dated record — but that is now a property of
+*this* run rather than of the fixture.
+
 The two stores here are the two that seed, and they render **stylique** and **stylique-2** — so
 **greentic and techzonix are not represented in this set**. Their product and checkout pages are
 still un-photographed. Said plainly rather than left to be inferred from the store names.

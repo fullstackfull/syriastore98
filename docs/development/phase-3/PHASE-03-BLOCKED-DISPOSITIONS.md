@@ -114,7 +114,7 @@ Disposition: **merge, then reconcile the matrix.** No owner decision is needed f
 | **What it found** | §2.1. Two finding categories that read **zero** across the five surfaces Phase 03 was measuring appear only here. |
 | **What it found, axe** | §2.1b. **104 nodes across 3 critical/serious WCAG A/AA rules, and every one of them on the two surfaces that were never scanned.** |
 | **What was then FIXED** | §2.1c. **104 axe nodes → 8, driven, same command same fixture.** `label` 48 → 0, `button-name` 32 → 0, `color-contrast` 24 → 8, and no untouched rule moved. |
-| **What is still open** | The axe sweep ran over **2 of 5 fixture stores**, for a fixture-reproducibility reason that is itself a finding (§2.2). Carried as a named residual, not as a pass. The remaining **8** nodes are stylique's own brand colour at 2.64:1, a pre-existing failure its stylesheet already declares and a visual-design decision rather than a defect fix. |
+| **What is still open** *(SUPERSEDED TWICE — read the two rows below before quoting this one)* | The axe sweep ran over **2 of 5 fixture stores**, for a fixture-reproducibility reason that is itself a finding (§2.2). Carried as a named residual, not as a pass. The remaining **8** nodes are stylique's own brand colour at 2.64:1, a pre-existing failure its stylesheet already declares and a visual-design decision rather than a defect fix. **Both halves of this cell are now false:** the *8* was corrected on 2026-12-01 (one component on all three themes, in two opposite appearance directions, 8 → 0 driven) and the *2 of 5* on 2026-12-02 (**one five-store run, 232 page loads, 0 nodes**, once the store set became reproducible). The cell is kept because it is what this row asserted at the moment the owner was asked `J52`. |
 | **CORRECTED 2026-12-01 (LATER THE SAME DAY), AND THE CORRECTION IS THIS ROW'S OWN LESSON AT ONE MORE LEVEL** | **The row above was right that the sweep covered 2 of 5 stores and WRONG about what the remaining 8 were, for exactly that reason.** Run over the two stores rendering **techzonix** and **greentic**, `button.tab-button` fails again in the OPPOSITE appearance -- 3.14:1 and 3.07:1 on the dark card, **dark states only**, against stylique's 2.64:1 in light states only. So it was never *'stylique's own brand colour'*: it is **one component failing on all three themes, 24 nodes, in two opposite directions**, and the figure put to the owner as `J52` was half of it. **And the remedy was not a visual-design decision at all.** Every theme already declares `--brand-ink-on-surface` with both appearance arms, and stylique applies it **ten lines above the defect** to `.collection-sec ul li .tab-btn.active` -- the HOME page's collection tabs, on a route M2 scanned, versus the PRODUCT page's tab strip on a route nothing scanned. A repair that stopped at the edge of the measurement. Pointing the tab strip at that token changes no brand colour and no fill: driven, **8 -> 0**, 96 page loads. `J52` is corrected in place; `tests/Unit/Ui/StorefrontProductTabStripInkTest` (7 cases) and `tests/Support/bin/mutate-p03-a03-product-tab-strip-ink.py` (8 mutations, 7 caught, 1 declared survivor) pin it. **The fifth store was scanned too**: `p3fixt-no-theme`, 40 loads, 0 nodes, product detail not scanned because it has no catalogue and the harness says so. **AND THEN ALL FIVE WERE SCANNED IN ONE RUN, 2026-12-02: 232 loads, 0 nodes, with a negative control that reproduces stylique's 4 nodes at 2.64:1 when its repaired declaration is reverted -- which is also the first explanation anyone has had of the figure 8, since one stylique store yields 4 and the published run covered two.** |
 
 #### 2.1 What the two missing surfaces were hiding
@@ -310,12 +310,20 @@ labels go through the translator, because a label hard-coded in English is the g
    Pinned by `StorefrontFixtureMediaIsNotServedTest` (6 cases) and
    `tests/Support/bin/mutate-p03-a03-fixture-slug-keying.py` — 6 mutations, 6 caught.
 
-   **The captures in `evidence/p03-a03-product-checkout-2026-12-01/` are NOT reproducible
-   store-for-store**, and deliberately not regenerated: they name `damascus-textiles` and
-   `aleppo-soap`, and a reader reproducing the run now gets the `p3fixt-*` stores. Rewriting which
-   stores a dated measurement was about would be inventing a measurement. `SS_P3_STORES` narrows the
-   run and **prints that it did**, so a narrowed figure still cannot be mistaken for the five-store
-   matrix.
+   **THE STATED REASON FOR THIS PARAGRAPH IS GONE, AND THE CONCLUSION STANDS ON A DIFFERENT ONE.**
+   It read: *"The captures in `evidence/p03-a03-product-checkout-2026-12-01/` are NOT reproducible
+   store-for-store, and deliberately not regenerated: they name `damascus-textiles` and
+   `aleppo-soap`, and a reader reproducing the run now gets the `p3fixt-*` stores."* **A reader
+   reproducing the run now gets `damascus-textiles` and `aleppo-soap` as well** — the store set
+   became reproducible on 2026-12-01, so those captures **are** reproducible store-for-store.
+
+   They are still deliberately not regenerated, for the reason that was always the real one:
+   **rewriting which stores a dated measurement was about would be inventing a measurement**, and
+   that holds whether or not the stores can be recreated. The difference matters because the old
+   wording made the decision look forced; it was a choice, and it is the same choice now.
+   `SS_P3_STORES` narrows a run and **prints that it did**, so a narrowed figure still cannot be
+   mistaken for the five-store matrix — and the five-store matrix now exists
+   (`evidence/p03-a03-five-store-axe-2026-12-02/`).
 2. **Checkout's order summary is not in any capture, and cannot be.**
    `public/assets/js/front-theme.js` replaces `.checkout_page_cart` wholesale from an AJAX response,
    and the server-rendered panel is **0 bytes of inner HTML** — measured. So the capture covers the

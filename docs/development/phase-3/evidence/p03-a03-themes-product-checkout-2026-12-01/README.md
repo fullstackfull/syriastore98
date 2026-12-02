@@ -177,6 +177,21 @@ with no refusals — measured here, 31 tiles copied, 0 refusals. What is still n
 **store set**, which is a different fact and is the one that bites a reader trying to repeat a dated
 measurement.)*
 
+> **SUPERSEDED 2026-12-01/02 — THE FIXTURE'S STORE SET IS REPRODUCIBLE AND THE PARAGRAPH ABOVE IS
+> KEPT AS THE RECORD OF WHAT WAS BELIEVED.** The cause was never the fixture: with no `.env` present
+> `APP_ENV` falls back to `production`, `database/seed-p2dev.php:15` correctly refuses, and
+> `php artisan tinker --execute` prints that exception and **exits 0** — so the recipe reported
+> success having created neither `damascus-textiles` nor `aleppo-soap`. With `APP_ENV=local` on the
+> documented sequence a clean database produces **all five** declared stores, and
+> `seed-storefront-fixture.php` now **refuses** an incomplete set instead of printing "skipped" and
+> exiting 0. `docs/development/phase-3/evidence/p03-fixture-store-set-2026-12-01/`.
+
+*(So the stylique arm this document quotes rather than re-measures **was** re-measured, on
+2026-12-02: one five-store run, **232 page loads, 0 axe nodes**, with a negative control that
+reproduces stylique's 4 nodes at 2.64:1 when its repaired declaration is reverted —
+`evidence/p03-a03-five-store-axe-2026-12-02/`. The quotation above stays as what this run could
+honestly say on its own date.)*
+
 ## 5. Pinned so it cannot come back
 
 | | |
