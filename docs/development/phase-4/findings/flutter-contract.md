@@ -205,6 +205,33 @@ The shipped Flutter admin app calls 84 live endpoints under https://storesyria.c
 
 ### P4-F116 — CONFIRMED — MEDIUM
 
+> **CLOSED CLIENT-SIDE 2026-12-02, AND THE FINDING UNDERSTATED ITS OWN SEVERITY.** Verified at
+> integration in `fullstackfull/StoreSyria_app98` (`claude/wip3-flutter`, merged): the picker is on
+> `resolveStockState()`, the web's own rule, with `test/ui/manual_order_picker_stock_test.dart`
+> driving it. **"Reads the stale column" undersells what that cost: the sheet did not mislabel a
+> sold-out product, it SOLD it.** The column was spent twice —
+> `canSelect = stock == 'in_stock' || stock == 'on_backorder'` — and `ProductStockService`
+> decrements with a conditional UPDATE and never recomputes it, so a tracked product sold to zero
+> still carried `in_stock` and **the sheet offered the merchant the sale** while the product list
+> one screen over called the same product out of stock. The mirror case cost a real sale: a
+> restocked product whose column still read `out_of_stock` was refused. The row also rendered the
+> literal `"In Stock (0)"`.
+>
+> **No server change was needed and none was made** — `ManualOrderPickerStockFieldsTest` had
+> already put the live figure on the wire, so this was a client that was not reading what it was
+> being sent. **No capability was removed:** only `outOfStock` is refused, and a variant product
+> stays selectable, because the app cannot see its variants' stock and refusing it would remove a
+> working path on a guess. Five of the lane's eleven first-run cases passed BEFORE the fix on
+> purpose, as guards against over-correction.
+>
+> **One more defect was found by driving rather than reading, and it is the reason the threshold
+> case stayed red after the picker was fixed:** `getProductData()` lifted `currency_symbol` off the
+> parsed response and nothing else, so `outOfStockThreshold` was **0 on every path with no cache** —
+> a fresh install, any launch after storage was cleared, and worst, immediately after
+> `resetForStoreChange()`, which clears the cache and calls that method, i.e. exactly when the
+> threshold changes. Invisible because 0 is also the setting's own default. See `P02-K9`/`G7` in
+> `PHASE-02-WEB-FLUTTER-PARITY.md`, whose "stated limit" this lifts with no API change.
+
 **Manual-order product picker reads the stale stock_status column (client-side only; the searchProductsByName half of the claim is wrong)**
 
 
