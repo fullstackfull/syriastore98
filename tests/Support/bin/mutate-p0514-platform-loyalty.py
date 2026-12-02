@@ -48,6 +48,21 @@ CONTROLLER = 'app/Http/Controllers/PlatformAnalyticsController.php'
 VIEW = 'resources/views/platform/analytics.blade.php'
 TEST = 'tests/Feature/Platform/PlatformLoyaltyPanelTest.php'
 
+# The F3 branch, quoted here as the search string for M7. Built from a list so that this harness
+# does not nest PHP's quotes inside a Python block quote.
+NOT_INSTALLED_TERNARY = '\n'.join([
+    "            $reason = ($figures->notes()['balance_observable'] ?? false) === true",
+    "                ? __('No loyalty point movement has been recorded for any store yet, so there is nothing to measure. Movements are recorded from when the log first sees one, and earlier history is not reconstructed.')",
+    "                : __('The loyalty points programme is not installed on this platform, so there are no points and no history to show.');",
+    '',
+])
+
+ONE_SENTENCE_FOR_BOTH = (
+    "            $reason = __('No loyalty point movement has been recorded for any store yet, so "
+    "there is nothing to measure. Movements are recorded from when the log first sees one, and "
+    "earlier history is not reconstructed.');\n"
+)
+
 MUTATIONS = [
     Mutation(
         name='M1 the scope narrows to one store',
@@ -105,6 +120,17 @@ MUTATIONS = [
         new="            __('A discount applied without reducing a balance moves nothing, so it is not counted as points spent.'),",
         test_file=TEST,
         filter='test_the_operator_panel_states_that_no_money_figure_is_available',
+    ),
+    Mutation(
+        # The state BEFORE the independent review's F3: one sentence for both causes of
+        # "nothing observed". The not-installed leg must redden, because that sentence names a
+        # movement log that is beside the point when no balance column exists to move.
+        name='M7 the two no-observation sentences collapse back into one',
+        path='app/Support/Metrics/PlatformAnalyticsFigures.php',
+        old=NOT_INSTALLED_TERNARY,
+        new=ONE_SENTENCE_FOR_BOTH,
+        test_file=TEST,
+        filter='test_a_platform_whose_programme_is_not_installed_says_so_rather_than_naming_the_log',
     ),
     Mutation(
         name='M6 the awarded figure is replaced by the net',
