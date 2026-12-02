@@ -257,6 +257,17 @@ final class AnnouncementAudience
          * the merits: the alternative is reading `current_store` here and falling back to the
          * helper, which copies the helper's PRECEDENCE into a second place for one query, and
          * CLAUDE.md's whole account of this codebase's defects is duplicated decisions drifting.
+         *
+         * **AND THE PER-RENDER FIGURE IS TWO, NOT ONE, WHICH THIS SENTENCE COULD NOT SAY ALONE.**
+         * `WorkspacePreferences::storeId()` makes the same call with the same justification, and
+         * `resources/views/layouts/app.blade.php` runs BOTH on every panel page: its own `@php`
+         * block calls `WorkspacePreferences::get(RAIL)` and it renders `<x-ss.maintenance-notice />`,
+         * whose `@php` calls `MaintenanceAnnouncements::live()`, which calls this method. Each
+         * docblock was true about itself and the two together were read as the cost; corrected
+         * 2026-12-02 by an independent review. The number that matters to a reader asking what the
+         * named-guard fix costs per render is the SUM, so it is stated in both places and in
+         * neither alone -- which is the duplicated-figure rule turned the other way up: a figure
+         * about a WHOLE cannot be stated by one of its parts.
          */
         $storeId = getCurrentStore($user->id);
 

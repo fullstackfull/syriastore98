@@ -63,15 +63,46 @@ namespace Tests\Support;
  * the obvious way and nobody saw -- and it is recorded here because a census that does not say what
  * it cannot see gets quoted as if it saw everything.
  *
- * It also reads only first-party trees. A vendored module reaching the table would not be seen here,
- * and `packages/workdo/` is not editable by this project anyway.
+ * **AND THE POPULATION IS ITSELF A THIRD AXIS, WHICH THE REBUILD INVERTED THE OTHER TWO AND NOT THIS
+ * ONE.** `READER_TREES` is an ENUMERATED LIST OF PLACES with nothing asserting it is complete — the
+ * same shape as the dangerous-spellings list the recognition axis was inverted away from, one level
+ * out. It is the axis that produced the hole this census replaced: the banner reader lived in
+ * `resources/views`, which the old scan did not read, and "a reader can be a view" was not
+ * hypothetical. `themes/` was then the same gap again — THREE first-party Blade trees
+ * (`themes/{greentic,stylique,techzonix}/views`), each with its own
+ * `front_end/layouts/app.blade.php`, which CLAUDE.md records as a place a layout-level change has to
+ * be made four times. Added 2026-12-02 as hardening rather than as a fix: all seven symbols the two
+ * callers declare were measured at ZERO matches across `themes/` first, so no safe-set entry moved.
+ *
+ * THE TREES, AND WHY EACH IS HERE, because the next reader has to be able to tell a deliberate
+ * omission from a forgotten one:
+ *
+ *     app              the readers, the models and the controllers
+ *     routes           a closure can be a reader
+ *     resources/views  one IS (`components/ss/maintenance-notice.blade.php`), and that was the hole
+ *     themes           three more first-party Blade trees, one per storefront theme
+ *
+ * WHAT IS STILL OUTSIDE IT: `packages/workdo/` (vendored, and not editable by this project),
+ * `database/`, `config/`, `lang/` and `tests/` itself. A reader written in any of those is invisible
+ * here. `database/` and `config/` are the two worth a second thought — a seeder or a config closure
+ * could read the table — and they are left out because nothing in either tree serves a MERCHANT,
+ * which is the question every caller of this trait asks.
+ *
+ * ONLY `.php` FILES ARE READ, which covers Blade (`*.blade.php`) and is why a theme's `.js` or
+ * `.json` is not scanned. A reader cannot live in those: they are served to the browser and have no
+ * database.
  */
 trait ScansDeclaredStoreReaders
 {
     use StripsSourceComments;
 
-    /** The first-party trees a reader can live in. `resources/views` is here because one does. */
-    protected const READER_TREES = ['app', 'routes', 'resources/views'];
+    /**
+     * The first-party trees a reader can live in. `resources/views` is here because one does, and
+     * `themes` because three more Blade trees live there. See the class docblock: this list is the
+     * one axis of the census that is still an enumeration, so it is the one to widen first when
+     * asking whether something was missed.
+     */
+    protected const READER_TREES = ['app', 'routes', 'resources/views', 'themes'];
 
     /**
      * Every file in the trees whose CODE mentions one of the symbols, with what it names.
@@ -145,6 +176,25 @@ trait ScansDeclaredStoreReaders
      * trailing boundary the first draft of this scanner reported `routes/web.php` as a release-notes
      * reader, on two controller class names, which would have put a false row in a safe set — the
      * failure mode that matters most here, because a false row is a licence.
+     *
+     * **A `Symbol::member` TOKEN IS EMITTED FOR A CONSTANT AS WELL AS FOR A METHOD, AND THAT IS
+     * DELIBERATE RATHER THAN AN OVERSIGHT — SAID HERE BECAUSE IT WILL LOOK LIKE A LEAK AND IS NOT.**
+     * The callers' *"a merchant-facing file may only call an audience-filtered entry point"* cases
+     * require every `::`-bearing token of such a file to be in their safe list, so a merchant-facing
+     * file that merely READS `MerchantAnnouncements::MAX_LIMIT` or `ReleaseNotes::MAX_VERSION_LABEL`
+     * — harmless, no rows, no audience — turns one of them RED. **If that is what sent you here, the
+     * finding is a coupling and not a disclosure**, and the answer is to say so in the safe set, not
+     * to narrow this scanner.
+     *
+     * NARROWING IT IS THE WRONG REPAIR, which is the whole argument of this file one level down. The
+     * recognition axis is deliberately shape-independent — *"`use`, `new`, a type-hint, a
+     * relationship and a static call all count equally and an unthought-of shape is caught by
+     * default"* — and `::CONST` versus `::method()` is a shape. Distinguishing them means
+     * `tokensIn()` has to KNOW which members are constants, which is a second spelling list in the
+     * one place this census does not have one, and it fails in the direction that matters: a
+     * constant-looking member that is really a method (or a `::class` on a model, which the callers
+     * already declare) would stop being recognised. It fails SAFE as it stands — a red test asking a
+     * human a cheap question — and that is the trade taken.
      *
      * @param  array<int, string>  $symbols
      * @return list<string>

@@ -5,7 +5,9 @@ namespace Tests\Unit\Support;
 use App\Support\Help\MerchantAnnouncements;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -360,5 +362,173 @@ class MerchantAnnouncementFeedTest extends TestCase
 
         $this->assertSame([], MerchantAnnouncements::live('en'));
         $this->assertSame([], MerchantAnnouncements::feed('en'));
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // the scan's cost, and what the ceiling line costs when the scan reaches it every time
+    // ---------------------------------------------------------------------------------------------
+
+    private const CEILING_LINE = 'MerchantAnnouncements stopped scanning the announcement feed at its ceiling.';
+
+    /**
+     * `$count` published announcements aimed at a store nobody in this test is working in.
+     *
+     * Bulk-inserted in chunks: the cases below need a THOUSAND rows to reach the scan ceiling, and
+     * a thousand single-row inserts is the difference between a slow case and an abandoned one.
+     */
+    private function publishedForSomebodyElse(int $count): void
+    {
+        $now  = Carbon::now();
+        $rows = [];
+
+        for ($i = 0; $i < $count; $i++) {
+            $rows[] = [
+                'title_en' => 'Not for you ' . $i,
+                'title_ar' => 'ليس لك ' . $i,
+                'body_en' => 'Another tenant.',
+                'body_ar' => 'مستأجر آخر.',
+                'severity' => 'notice',
+                'audience_type' => 'store',
+                'audience_key' => '999999',
+                'starts_at' => null,
+                'ends_at' => null,
+                'is_published' => 1,
+                'created_by' => null,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ];
+
+            if (count($rows) === 200) {
+                DB::table(self::TABLE)->insert($rows);
+                $rows = [];
+            }
+        }
+
+        if ($rows !== []) {
+            DB::table(self::TABLE)->insert($rows);
+        }
+    }
+
+    /**
+     * The ceiling report's once-per-process memory, cleared.
+     *
+     * BY REFLECTION AND NOT THROUGH A PUBLIC RESET, because
+     * `TargetedAnnouncementReachesOneReaderPerClientTest::test_every_public_entry_point_into_a_reader_is_classified`
+     * requires every public method of this reader to be classified as audience-filtered or
+     * operator-only, and a test hook is neither. A private flag poked from here adds no public way
+     * into the store.
+     *
+     * AND THE CLEAR IS WHAT MAKES THE CASE DETERMINISTIC AT ALL: the flag is per PROCESS, so a
+     * Feature case that reached the ceiling earlier in the same PHPUnit run would otherwise leave
+     * this one measuring zero lines and passing for the wrong reason.
+     */
+    private function forgetTheCeilingReport(): void
+    {
+        $flag = new \ReflectionProperty(MerchantAnnouncements::class, 'ceilingReported');
+        $flag->setValue(null, false);
+    }
+
+    /**
+     * Every message logged while `$run` executes.
+     *
+     * THE `MessageLogged` EVENT AND NOT `Log::spy()`: the spy replaces the log manager, so a count
+     * has to be read back out of Mockery's own expectations -- and CLAUDE.md records a negative
+     * `withArgs` assertion in this repository that *"CANNOT FAIL"*. The event carries the message
+     * verbatim, so the count here is the number of calls and nothing else.
+     *
+     * @return list<string>
+     */
+    private function messagesLoggedDuring(callable $run): array
+    {
+        $messages = [];
+
+        Event::listen(MessageLogged::class, function (MessageLogged $logged) use (&$messages): void {
+            $messages[] = (string) $logged->message;
+        });
+
+        $run();
+
+        return $messages;
+    }
+
+    /**
+     * THE CEILING LINE IS A STANDING CONDITION, SO IT IS REPORTED ONCE PER PROCESS.
+     * =============================================================================================
+     *
+     * The bound `MAX_SCAN` carries is deliberate and `GAP-1301` holds the residual. What was NOT
+     * deliberate is the rate: past `MAX_SCAN` published rows a reader who is the audience for few of
+     * them reaches the ceiling on EVERY render of `merchant-announcements` and EVERY
+     * `GET api/admin/announcements`, so the line fires once per request per merchant. That is log
+     * amplification, and it drowns the signal
+     * `docs/security/P01-OBSERVABILITY-INVENTORY.md` added the row to carry: a line that describes
+     * the ordinary state is not read.
+     *
+     * ONCE PER PROCESS IS THE RIGHT GRANULARITY RATHER THAN A COMPROMISE. What the line reports is a
+     * property of the TABLE -- that the published history is deeper than the scan will go -- not of
+     * the request that happened to notice. A second line from the same worker carries no information
+     * the first did not. What it costs is stated rather than hidden: after the first report a worker
+     * stays silent for the rest of its life, so the line marks that the condition EXISTS and never
+     * how often it is met. The count was never the signal; `scanned`, `served` and `wanted` are.
+     *
+     * BOTH DIRECTIONS IN ONE CASE, because a throttle and a deleted call look identical to an
+     * assertion that only counts the second call: the first call must still report.
+     */
+    #[Test]
+    public function the_scan_ceiling_is_reported_once_per_process_rather_than_once_per_request(): void
+    {
+        $this->forgetTheCeilingReport();
+
+        /* THE DEPTH IS READ OFF THE CLASS, not restated: `MAX_SCAN` is private and stays private --
+           CLAUDE.md's rule is that a duplicated figure is only safe if something checks it, and
+           reflection IS the check. Seeding more rows than the bound would also reach the ceiling,
+           but then a raised bound would silently make this the slowest case in the file instead of
+           saying so. */
+        $this->publishedForSomebodyElse(
+            (int) (new \ReflectionClassConstant(MerchantAnnouncements::class, 'MAX_SCAN'))->getValue()
+        );
+
+        /*
+         * THE PREMISE IS MEASURED INSIDE THE FIRST CALL AND NOT BEFORE IT, which cost one red run:
+         * an unmeasured `feed()` ahead of the measurement CONSUMED the once-per-process report, so
+         * the case read zero lines from a correct implementation. A throttled signal cannot be
+         * warmed up by a premise.
+         *
+         * NOBODY IS SIGNED IN, so `readerContext()` resolves no subject and every seeded row is
+         * somebody else's -- the reader who is the audience for nothing, which is the shape that
+         * reaches the ceiling. Asserted rather than assumed: a reader who matched these rows would
+         * fill its page on the first one and never reach the bound.
+         */
+        $served = null;
+
+        $first = $this->messagesLoggedDuring(function () use (&$served): void {
+            $served = MerchantAnnouncements::feed('en');
+        });
+
+        $this->assertSame([], $served,
+            'Premise: this reader is the audience for none of the seeded rows.');
+
+        $this->assertSame(
+            1,
+            count(array_filter($first, fn (string $m): bool => $m === self::CEILING_LINE)),
+            'Premise: the ceiling line fires at all. Without this the absence below is what a '
+            . 'deleted call looks like, and the throttle would be asserted by a test that cannot '
+            . 'tell the two apart. Logged during the first call: ' . json_encode($first)
+        );
+
+        $again = $this->messagesLoggedDuring(function (): void {
+            MerchantAnnouncements::feed('en');
+            MerchantAnnouncements::feed('en', 20);
+            MerchantAnnouncements::live('en');
+        });
+
+        $this->assertSame(
+            0,
+            count(array_filter($again, fn (string $m): bool => $m === self::CEILING_LINE)),
+            'The ceiling line fired again for the same standing condition. Past MAX_SCAN published '
+            . 'rows this is every panel render and every app call, for every merchant who is the '
+            . 'audience for few of them -- so the line that says the durable list is incomplete '
+            . 'becomes the most common line in the log. Logged during the later calls: '
+            . json_encode($again)
+        );
     }
 }

@@ -36,6 +36,14 @@ this class's static one. `mutate.py`'s first guard ("the anchor did not match") 
 without it the run would have printed SURVIVED for a mutation that was never applied -- which reads
 like a weak test instead of a typo in the harness.
 
+A THIRD, FOUND BY AN INDEPENDENT REVIEW AND NOT BY THE CHANGE THAT CAUSED IT. Mutation 7's anchor
+named `$limit` after `rows()` had renamed the parameter to `$wanted`, so the WHOLE run was red by
+typo: `mutate.py` files an unmatched anchor among the survivors with a non-zero exit, and nothing in
+CI runs this file, so it read as a weak test for as long as nobody looked. The repair is the one
+CLAUDE.md states for a stale citation -- an anchor keyed on a NAME drifts with the name -- and the
+check that found the rest of them was mechanical: every anchor in this file and in
+`mutate-ctrl003-announcements.py` parsed out and counted against its file. All the others matched.
+
 ONE GAP WAS FOUND BY WRITING THIS FILE AND IS NOW CLOSED. Mutation 7 (the page-size cap) SURVIVED
 the first run: both the Unit and the Feature case drove a limit above the row count, so they
 returned the same number with and without `min()`. `a_caller_asking_for_everything_is_capped_at_a_
@@ -62,6 +70,7 @@ WEB_HELP = 'app/Http/Controllers/ContextualHelpController.php'
 ANNOUNCE_VIEW = 'resources/views/announcements/index.blade.php'
 HELP_VIEW = 'resources/views/help/index.blade.php'
 HEADER_LINK = 'resources/views/components/ss/contextual-help-link.blade.php'
+LAYOUT = 'resources/views/layouts/app.blade.php'
 
 FEED_TEST = 'tests/Unit/Support/MerchantAnnouncementFeedTest.php'
 HELP_TEST = 'tests/Unit/Support/ContextualHelpTest.php'
@@ -124,13 +133,96 @@ MUTATIONS = [
     ),
 
     # ---------------------------------------------------------------- the page-size cap
+    #
+    # THE ANCHOR WAS `$limit` AND THE SOURCE SAYS `$wanted`, which is the harness failure
+    # `mutate.py`'s docstring records happening before: `rows()` renamed the parameter when it learnt
+    # to page, and this anchor kept the old name -- so the whole run exited non-zero with mutation 7
+    # among the SURVIVORS, which is indistinguishable from a weak test by anything but reading the
+    # line. Nothing in CI runs this file, so it stayed stale. Re-pointed 2026-12-02 after a byte-for-
+    # byte check of all 21 anchors in this file and all 31 in `mutate-ctrl003-announcements.py`; this
+    # was the only one.
     Mutation(
         name='7. the caller-supplied page size is trusted',
         path=FEED,
-        old='        $limit = max(1, min($limit, self::MAX_LIMIT));',
-        new='        $limit = max(1, $limit);     // mutated: the cap is gone',
+        old='        $wanted = max(1, min($wanted, self::MAX_LIMIT));',
+        new='        $wanted = max(1, $wanted);     // mutated: the cap is gone',
         test_file=FEED_TEST,
         filter='a_caller_asking_for_everything_is_capped_at_a_hundred',
+    ),
+
+    # ------------------------------------------------- what the doors ASK FOR, and what the scan costs
+    #
+    # The cap bounds what a caller may ASK FOR; `SCREENFUL` is what a client asks for when it asks for
+    # nothing. Reading the first as the second is what made both doors walk the published history on
+    # every request, so each door gets its own mutant: a test that drove only one would leave the
+    # other open, which is CLAUDE.md's rule about a print that is written twice.
+    Mutation(
+        name='22. the panel and app doors ask for the CAP again (the scan walks the history)',
+        path=FEED,
+        old='        return self::resolve(self::rows(false, $limit ?? self::SCREENFUL), $locale);',
+        new='        return self::resolve(self::rows(false, $limit ?? self::MAX_LIMIT), $locale);',
+        test_file=SCREEN_TEST,
+        filter='test_the_panel_door_asks_for_a_screenful_rather_than_the_whole_cap',
+    ),
+    Mutation(
+        name='23. the same mutation, measured at the shipped app door',
+        path=FEED,
+        old='        return self::resolve(self::rows(false, $limit ?? self::SCREENFUL), $locale);',
+        new='        return self::resolve(self::rows(false, $limit ?? self::MAX_LIMIT), $locale);',
+        test_file=API_TEST,
+        filter='test_the_app_door_asks_for_a_screenful_rather_than_half_the_cap',
+    ),
+    #
+    # TWO MUTANTS FOR `limit()`, BECAUSE IT HAS TWO FALLBACK RETURNS AND THE FIRST RUN PROVED IT
+    # MATTERS. A non-scalar `limit` (an absent one included) never reaches the parse; a scalar one
+    # the strict parse refuses returns from the other. Mutation 24 SURVIVED the first run against a
+    # case that drove only the absent `limit`, which is the non-scalar branch -- so the parse branch
+    # could have carried a page size of its own with nothing saying so. The case now drives all four
+    # shapes; these are its two mutants.
+    Mutation(
+        name='24. the app door reintroduces a default page size on the PARSE-REFUSED branch',
+        path=API,
+        old='        return $parsed === false ? null : $parsed;',
+        new='        return $parsed === false ? 50 : $parsed;     // mutated: a second figure',
+        test_file=API_TEST,
+        filter='test_the_app_door_asks_for_a_screenful_rather_than_half_the_cap',
+    ),
+    Mutation(
+        name='24b. the same, on the NON-SCALAR branch (which an absent limit takes)',
+        path=API,
+        old="""        if (! is_scalar($limit)) {
+            return null;
+        }""",
+        new="""        if (! is_scalar($limit)) {
+            return 50;     // mutated: a second figure
+        }""",
+        test_file=API_TEST,
+        filter='test_the_app_door_asks_for_a_screenful_rather_than_half_the_cap',
+    ),
+
+    # ------------------------------------------------- the scan ceiling's report rate
+    #
+    # Past `MAX_SCAN` published rows the ceiling is reached on every request by every reader who is
+    # the audience for few of them, so an unthrottled line is the most common line in the log -- and
+    # the row `P01-OBSERVABILITY-INVENTORY.md` added to carry it then describes the ordinary state.
+    # TWO MUTANTS, because a throttle has two ways to be wrong: it can stop throttling, and it can
+    # stop reporting. The second is the dangerous one -- a silent truncation with nothing recording
+    # it -- and a case that only counted the LATER calls would pass against it.
+    Mutation(
+        name='25. the ceiling line fires once per request again (log amplification)',
+        path=FEED,
+        old='        if (! self::$ceilingReported) {',
+        new='        if (true) {     // mutated: no throttle',
+        test_file=FEED_TEST,
+        filter='the_scan_ceiling_is_reported_once_per_process_rather_than_once_per_request',
+    ),
+    Mutation(
+        name='26. the ceiling is never reported at all (the truncation goes silent)',
+        path=FEED,
+        old='        if (! self::$ceilingReported) {',
+        new='        if (false) {     // mutated: never reported',
+        test_file=FEED_TEST,
+        filter='the_scan_ceiling_is_reported_once_per_process_rather_than_once_per_request',
     ),
 
     # ---------------------------------------------------------------- language
@@ -257,6 +349,29 @@ MUTATIONS = [
         new='            {{-- mutated: the heading is gone --}}',
         test_file=HELP_SCREEN_TEST,
         filter='test_every_surface_has_a_heading_on_the_screen',
+    ),
+    # ------------------------------------------ what a panel render COSTS, which is a claim about BOTH readers
+    #
+    # `AnnouncementAudience::readerContext()` and `WorkspacePreferences::storeId()` each said *"one
+    # cached model lookup per panel render"*, and the merchant layout runs BOTH -- so the figure a
+    # reader of either took away was half of it. The correction says TWO in both places, and a figure
+    # about a WHOLE cannot be asserted by either part, so the pin is on the layout: one mutant per
+    # call site, because a case that drove one would leave the other open.
+    Mutation(
+        name='27. the layout stops rendering the banner (one reader, not two, per panel render)',
+        path=LAYOUT,
+        old="""            <x-ss.maintenance-notice />""",
+        new="""            {{-- mutated: no banner, so readerContext() does not run --}}""",
+        test_file=SCREEN_TEST,
+        filter='test_one_panel_render_runs_both_store_resolving_readers',
+    ),
+    Mutation(
+        name='28. the layout stops rendering the rail preference (the other reader)',
+        path=LAYOUT,
+        old='      data-ss-rail="{{ $ssRailPreference }}"',
+        new="""      {{-- mutated: no rail, so WorkspacePreferences::get() does not run --}}""",
+        test_file=SCREEN_TEST,
+        filter='test_one_panel_render_runs_both_store_resolving_readers',
     ),
     Mutation(
         name='21. the header help control stops resolving the current screen',

@@ -192,7 +192,9 @@ class WorkspacePreferences
         }
 
         /* One cached model lookup per panel render, for the reason
-           `AnnouncementAudience::readerContext()` states beside the same call. */
+           `AnnouncementAudience::readerContext()` states beside the same call -- and TWO is the
+           per-render total, because the merchant layout runs both this and that reader on every
+           page. See the note there; neither docblock can state the sum alone. */
         $storeId = getCurrentStore($employee->getKey());
 
         return empty($storeId) ? null : (int) $storeId;

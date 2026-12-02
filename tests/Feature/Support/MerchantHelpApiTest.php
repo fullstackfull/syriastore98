@@ -614,4 +614,157 @@ class MerchantHelpApiTest extends SecurityTestCase
             $this->assertIsArray($response->json('data.announcements'), $query);
         }
     }
+
+    // ---------------------------------------------------------------------------------------------
+    // what the app door COSTS
+    // ---------------------------------------------------------------------------------------------
+
+    /**
+     * `$total` published announcements, every `$everyoneEvery`-th one platform-wide.
+     *
+     * The mix is what makes the measurement possible -- see the twin helper in
+     * `MerchantAnnouncementScreenTest` for why a uniform fixture cannot tell the two page sizes
+     * apart in either direction.
+     */
+    private function aMixedPlatformHistory(int $total, int $everyoneEvery, int $foreignStoreId): void
+    {
+        $now  = Carbon::now();
+        $rows = [];
+
+        for ($i = 0; $i < $total; $i++) {
+            $platformWide = ($i % $everyoneEvery) === 0;
+
+            $rows[] = [
+                'title_en' => ($platformWide ? 'Platform notice ' : 'Another tenant ') . $i,
+                'title_ar' => 'إعلان ' . $i,
+                'body_en' => 'Body.',
+                'body_ar' => 'نص.',
+                'severity' => 'notice',
+                'audience_type' => $platformWide ? 'everyone' : 'store',
+                'audience_key' => $platformWide ? '' : (string) $foreignStoreId,
+                'starts_at' => null,
+                'ends_at' => null,
+                'is_published' => 1,
+                'created_by' => null,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ];
+
+            if (count($rows) === 200) {
+                DB::table(self::TABLE)->insert($rows);
+                $rows = [];
+            }
+        }
+
+        if ($rows !== []) {
+            DB::table(self::TABLE)->insert($rows);
+        }
+    }
+
+    /** How many times the announcement table is READ while `$run` executes. See the twin helper. */
+    private function announcementTableReads(callable $run): int
+    {
+        $reads = 0;
+
+        DB::listen(function ($query) use (&$reads): void {
+            $sql = strtolower($query->sql);
+
+            if (! str_contains($sql, self::TABLE)
+                || str_contains($sql, 'sqlite_master')
+                || str_contains($sql, 'information_schema')) {
+                return;
+            }
+
+            if (str_starts_with(ltrim($sql), 'select')) {
+                $reads++;
+            }
+        });
+
+        $run();
+
+        return $reads;
+    }
+
+    /**
+     * THE APP DOOR'S DEFAULT PAGE SIZE IS A SCREENFUL, NOT HALF THE CAP.
+     * =============================================================================================
+     *
+     * `DEFAULT_LIMIT` was 50. `MerchantAnnouncements::rows()` returns early only once `$wanted` rows
+     * have been KEPT, so an app that sends no `limit` made the scan read pages until it had fifty of
+     * this merchant's own -- several queries and most of the published history on every call, and
+     * past `MAX_SCAN` rows the scan ceiling and its log line once per call.
+     *
+     * NOT A CONTRACT CHANGE, AND THAT IS CHECKED RATHER THAN ASSERTED IN PROSE. The response SHAPE
+     * is untouched: the same `locale`, `live_count` and `announcements[]`, the same `status: 1`, and
+     * no new status code -- CLAUDE.md records that the shipped Flutter app force-logs-out on any
+     * 401, so this door's refusal shape is load-bearing and nothing here goes near it. Only the
+     * DEFAULT moves, and `limit` is still caller-supplied up to the cap, so an app that wants more
+     * asks for more. `SupportHelpEndpointContractTest` pins the keys; nothing pins the count.
+     *
+     * AND THE CAP IS STILL THE CAP: `test_the_limit_is_capped_rather_than_trusted` drives
+     * `limit=999999` and reads at most a hundred, which is the half this case must not weaken.
+     */
+    public function test_the_app_door_asks_for_a_screenful_rather_than_half_the_cap(): void
+    {
+        [$merchant]  = $this->merchantWithStore();
+        $theirStore  = $this->makeStore($this->makeMerchant());
+        $token       = $this->tokenFor($merchant);
+
+        /* FOUR PAGES OF HISTORY, a quarter of it platform-wide, so filling fifty takes two pages
+           and filling twenty takes one. */
+        $this->aMixedPlatformHistory(400, 4, (int) $theirStore->id);
+
+        $atFifty = $this->announcementTableReads(
+            fn () => \App\Support\Help\MerchantAnnouncements::feed('en', 50)
+        );
+
+        $this->assertGreaterThan(1, $atFifty,
+            'Premise: on this fixture a reader asking for fifty really does read more than one page '
+            . '(' . $atFifty . '). Without that the assertion below holds whatever the door sends.');
+
+        /*
+         * EVERY SHAPE THAT FALLS BACK, AND NOT JUST THE ABSENT ONE -- A SURVIVING MUTANT FOUND THIS.
+         *
+         * `limit()` has TWO fallback returns: a non-scalar `limit` never reaches the parse, and a
+         * scalar one that `FILTER_VALIDATE_INT` refuses returns from the other. The first form of
+         * this case drove only the absent `limit`, which takes the non-scalar branch -- so a mutant
+         * that put a page size of its own back on the OTHER branch SURVIVED, and `?limit=abc` would
+         * still have walked the history. CLAUDE.md states the rule for a print that is written
+         * twice: a test that drives one copy leaves the other open, and the mutation tool is what
+         * says which.
+         *
+         * `limit=0` IS NOT ONE OF THESE and is deliberately absent: it PARSES, so it reaches the
+         * reader as a number and is clamped to 1 there. It is a caller asking for one row, not a
+         * caller asking for nothing.
+         */
+        foreach ([
+            '' => 'the app sent no limit at all',
+            '?limit[]=1' => 'a non-scalar limit, which never reaches the parse',
+            '?limit=abc' => 'a scalar limit the strict parse refuses',
+            '?limit=5.9' => 'a scalar limit `is_numeric` would have accepted',
+        ] as $query => $shape) {
+            $atTheDoor = $this->announcementTableReads(
+                fn () => $this->bearer($token)
+                    ->getJson('api/admin/announcements' . $query)
+                    ->assertStatus(200)
+            );
+
+            $this->assertSame(1, $atTheDoor,
+                'GET api/admin/announcements with ' . $shape . ' read the announcement table '
+                . $atTheDoor . ' times (a reader asking for fifty reads ' . $atFifty . '). The app '
+                . 'door sent a page size of its own as the fallback, so the scan walks the '
+                . 'published history on every call that does not name a number.');
+        }
+
+        /* THE ANSWER IS STILL AN ANSWER. A door that read one page because it returned nothing
+           would satisfy the count above, which is CLAUDE.md's *"the endpoint 500s for everyone, so
+           the row didn't change holds either way"* wearing a query count. */
+        $body = $this->bearer($token)->getJson('api/admin/announcements');
+
+        $body->assertStatus(200);
+        $this->assertSame(1, $body->json('status'));
+        $this->assertNotEmpty($body->json('data.announcements'),
+            'The door answered with no announcements at all, so the query count above is the cost '
+            . 'of a feed that found nothing rather than of one that found a screenful.');
+    }
 }
