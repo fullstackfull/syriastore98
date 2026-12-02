@@ -257,11 +257,68 @@ versions multiplies crawl waste instead of reach. It is served exactly as before
 | `tests/Unit/Seo/PublicLocalesTest` | 41 — the parse, the URL algebra, the alternate set, the gate, reachability both ways |
 | `tests/Feature/Seo/MultilingualUrlBackwardCompatibilityTest` | 12 — the backward-compatibility proof |
 | `tests/Feature/Seo/MultilingualLocaleResolutionTest` | 10 — all three resolvers, the gate, the cookie |
-| `tests/Feature/Seo/MultilingualHreflangHeadTest` | 15 — the rendered head on both surfaces |
+| `tests/Feature/Seo/MultilingualHreflangHeadTest` | 17 — the rendered head on both surfaces |
 | `tests/Feature/Seo/PlatformSitemapIndexAndRobotsTest` | 17 — `robots.txt`, the index, both `<urlset>`s |
 | `tests/Feature/Storefront/StorefrontSeoIndexingTest` | the case that pinned the old refusal, rewritten to pin the new contract |
+
+Blocking gates, re-run on the settled tree after everything below: **`--testsuite=Unit` 8,464
+passed, 0 failed, 1 skipped (117,997 assertions)** and **`--testsuite=Contract` 74 passed**. The
+`Security` suite is 8,422 passed with **one** failure that is **not this slice's**: see §11.
 
 Mutation and revert evidence: three mutants of `PublicLocales` (6, 6 and 7 cases killed); the
 canonical locale reverted (4 cases); the hreflang emission reverted on both surfaces at once (13
 cases); each of the three resolvers reverted individually (3, 1 and 1 cases, each a different one).
 Every file restored by checksum afterwards.
+
+
+## 10. Three blocking censuses had something to say, and one was right about code that should go
+
+Added after §9's gates were first run, because the resolutions are part of the design rather than
+paperwork.
+
+1. **`UnescapedOutputCensusTest`** found the platform layout's `{!! … !!}` as the 2,355th raw print
+   in `resources/views`, with no disposition. Three ways out existed and only one is honest.
+   Declaring a "safe shape" for `PlatformSiteSeo`, or adding an inventory entry, would both have
+   been **true** statements — every value went through `e()` — and both would have moved that
+   census's five measured totals and the documents that quote them, for a print that did not need
+   to be raw. Returning a `Htmlable` and printing it with `{{ }}` would have rendered the same
+   markup while making the census **blind** to it, because `e()` returns a `Htmlable`'s markup
+   unescaped; that is evading a ratchet, which is the one move CLAUDE.md names as out of bounds.
+   So `PlatformSiteSeo` hands the layout **structured values** and the layout loops with `{{ }}`:
+   no raw print, the escaping is Blade's own and visible in the template, and the census's totals
+   are untouched because nothing was added to count. The storefront side was never a new site — its
+   block is appended to a string the four layouts already print raw.
+2. **`NoAccidentalDuplicateRouteDeclarationsTest`** saw `GET sitemap.xml` declared twice as a
+   literal. Classified as the same prefix-blind false positive that file already records for
+   `GET pricing`, with both anchors cited by controller method and route name — and the proof that
+   it is benign is the *other* direction of that same file: "the set of duplicates in the built
+   table is the measured one" stays green, so neither declaration takes the other's method+URI
+   slot.
+3. **`DocumentationCorpusLinkTest`** used `/robots.txt` as an acceptance fixture for *"a real file
+   at the document root"*, so deleting `public/robots.txt` turned an acceptance case into a
+   rejection case — which would have read as a regression in the link validator rather than as a
+   consequence of this change. The validator resolves an **asset** by file existence under
+   `public/` **by design** (its own neighbouring case measured that resolving an asset against the
+   route table answers "no" for every asset there has ever been), so the instrument is right and
+   the *example* was wrong: the fixture now names `favicon.ico`. Measured: the corpus links neither
+   path, so no shipped article changed meaning.
+
+## 11. One failing test on this branch is NOT this slice's, and it is reported rather than touched
+
+`Sec26NoPrincipalSettingsBagTest::test_every_no_argument_caller_is_accounted_for` is **red at the
+branch tip `2c9cf7423`, before this lane's first commit.** `app/Support/Appearance/PanelAppearance.php`
+carries one no-argument `getAdminAllSetting()` call after comment stripping and the census's
+declared map does not list it. Proven by replaying the census's own tokenizer-stripped grep against
+`git show 2c9cf7423:app/Support/Appearance/PanelAppearance.php`, which answers **1**. Introduced by
+`d63a9878d` (*GAP-663*), the same day, by another lane.
+
+It is not fixed here because classifying that entry means deciding whether that call site can serve
+the lowest-id merchant's settings to a principal who should not see them — which is the question the
+census exists to force, and it belongs to whoever wrote the call.
+
+**A note on how it was nearly misattributed.** The two census failures this slice *did* cause were
+first observed in a `Security` run whose tree moved under it: the routes were declared while the
+suite was running, so the analytics census printed `PASS` inline against the pre-edit tree and
+`FAILED` in the end-of-run summary. That is CLAUDE.md's mixed-tree measurement in its own-edits
+form rather than its merge form. Both were re-verified individually on the settled tree before being
+believed, and the pre-existing one was traced to its commit rather than assumed.
