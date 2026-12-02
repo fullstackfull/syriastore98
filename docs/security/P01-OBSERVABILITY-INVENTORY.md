@@ -111,7 +111,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 331 lines
+### `warning` — 335 lines
 > **[2026-11-26] 238 -> 259. TWENTY-ONE LINES THIS DOCUMENT'S OWN RATCHET COULD NOT SEE.** Not
 > twenty-one new log calls: twenty-one that have been in `app/` all along, invisible because their
 > message sits on the line *after* the call while the census matched one line at a time. The ratchet
@@ -508,6 +508,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/ReturnInspection.php` | The return inspections for an order could not be listed |
 | `app/Services/ShopifyAdminApi.php` | a Shopify Admin API address was refused before the request was made |
 | `app/Services/ShopifyAdminApi.php` | a Shopify Admin API call answered with a redirect, which was not followed |
+| `app/Services/ShopifyAdminApi.php` | a Shopify Admin API write used a method this client does not make |
 | `app/Services/SocialIdentity/JwksProvider.php` | social-identity: provider key fetch failed |
 | `app/Services/SocialIdentity/SocialIdentityVerifier.php` | social-identity: facebook debug_token call failed |
 | `app/Services/StockMovement.php` | stock movement not recorded: no store |
@@ -523,6 +524,9 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/WarehouseInventory.php` | Warehouse sourcing could not be recorded |
 | `app/Services/WebuzoDomainService.php` | New Webuzo domain added but old domain could not be deleted |
 | `app/Support/Channels/ChannelCatalogue.php` | a sales channel was not registered |
+| `app/Support/Channels/ChannelDataOwnership.php` | a channel sync was not allowed to overwrite a field the platform owns |
+| `app/Support/Channels/ChannelOutboundSync.php` | a channel push was refused before anything was sent |
+| `app/Support/Channels/ChannelOutboundSync.php` | a channel push reached the provider and failed |
 | `app/Support/Commerce/CartLineProduct.php` | shipping quote refused a basket line naming another store |
 | `app/Support/Control/FeatureControl.php` | FeatureControl refused a target with an unknown type or an empty key. |
 | `app/Support/Control/FeatureControl.php` | FeatureControl could not resolve a subject; plan and pilot targeting will not match. |
@@ -543,6 +547,88 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 <!-- counts: error=95 info=22 debug=1 -->
 
 ---
+
+### The three rows added 2026-12-02 (`CHAN-001`…`CHAN-004` obligation 2, the OUTBOUND door), with their destination and reader
+
+`app/Support/Channels/ChannelOutboundSync.php` — *a channel push was refused before anything was
+sent*
+`app/Support/Channels/ChannelOutboundSync.php` — *a channel push reached the provider and failed*
+`app/Services/ShopifyAdminApi.php` — *a Shopify Admin API write used a method this client does not
+make*
+
+**Why they exist.** §04-G's second obligation is governed TWO-WAY sync, and the outbound half did
+not exist: `ShopifyAdminApi` set `CURLOPT_CUSTOMREQUEST => 'GET'` and offered no write at all, which
+is what `P04-CH-01`'s row measured. `ChannelOutboundSync` is the door that now governs an outward
+write, and the owner's ruling requires that *"credential-dependent verification"* be separated from
+*"missing code"* — so the refusal is logged with the OUTCOME and what is MISSING, and the two kinds
+of unfinished are different outcomes: `refused_no_provider_write_capability` (WooCommerce has no
+write client) against `refused_no_verified_credential` (Shopify's client exists and needs a token
+with `write_products`).
+
+The second line is the one that matters operationally: the governance passed, the provider WAS
+dialled, and it did not accept the write. A merchant's channel price then silently disagrees with
+the channel's, which is `ChannelOrderConflicts`'s subject in the catalogue instead of the order.
+
+The third is the client refusing a verb it does not make, before a byte leaves. It cannot fire from
+any shipped path — `push()` only ever passes `PUT` — so it is a guard against a future caller.
+
+**NO TOKEN AND NO PRICE IS LOGGED.** The lines carry the store id, the channel code, the product id
+and the outcome. The Shopify token is read straight into the transport and never into a context
+array, and the price is deliberately out: a push is a money-adjacent action and a log is not a
+ledger.
+
+**NONE OF THE THREE CAN FIRE IN PRODUCTION AS THE PRODUCT STANDS.** Nothing calls `push()` — no
+route, no command, no listener — because a merchant-facing "publish to channel" surface belongs to a
+UI phase and a scheduled pusher changes a third party's catalogue on its own timetable, which is the
+owner's (`J292`). They are latent by construction, which is the honest state of a credential-blocked
+capability and is stated here rather than discovered.
+
+**Destination.** The default channel, as every other row in this inventory.
+
+**Reader: a human, after the fact.** Nothing on this platform alerts anybody (`J42`). These are read
+when a channel push is investigated, alongside `tests/Unit/Commerce/ChannelOutboundSyncTest`, whose
+seventeen cases drive every outcome and assert that not one refusal dials anything.
+
+
+### The row added 2026-12-02 (`CHAN-001`…`CHAN-004` obligation 2, the inbound sync guard), with its destination and reader
+
+`app/Support/Channels/ChannelDataOwnership.php` — *a channel sync was not allowed to overwrite a
+field the platform owns*
+
+**Why it exists.** `applyInbound()` is the inbound half of §04-G's «مزامنة ثنائية محكومة مع ملكية
+واضحة للبيانات» — governed two-way sync with clear data ownership. It is called by
+`ShopifyProductController::edit()`, `WoocomProductController::edit()` and, in its tenant-free form,
+by `ZidProcessEvents::saveOrder()`. When a channel payload offers a column the platform owns, the
+column is **silently not applied** and the handler carries on, because refusing the whole resync
+over one field would break an integration that is otherwise working. A silent withholding with no
+record is the thing this inventory exists to stop, so the line names the store, the channel and
+exactly which columns were withheld.
+
+**It carries no value, only column NAMES.** The merchant's price and the channel's price are both
+left out on purpose: this line can fire on a catalogue sync of any size and a log is not where a
+price belongs. The disagreement itself is reportable through
+`ChannelDataOwnership::inboundConflicts()`, which returns both sides to a caller rather than writing
+them anywhere.
+
+**IT CANNOT FIRE IN PRODUCTION AS THE PRODUCT STANDS, and that is worth stating rather than
+discovering.** `UNREGISTERED_AUTHORITY` is `channel`, `sales_channels` is a development-and-test-only
+migration so no channel is registered, and the three callers offer no absolutely-platform-owned
+column. So `$withheld` is empty on every call and this line is latent. It becomes live the first
+time a channel is registered with `catalogue_authority = platform`, which is the owner's decision
+(`J290`).
+
+**Expected to mean a governed channel doing its job, not a fault:** the normal case is a Shopify
+resync whose price the merchant has taken ownership of. It is `warning` rather than `info` because
+the alternative is a sync that appears to have applied and did not.
+
+**Destination.** The default channel, as every other row in this inventory.
+
+**Reader: a human, after the fact.** Nothing on this platform alerts anybody (`J42`). This is read
+when a merchant asks why a channel's price is not reaching their product, alongside
+`tests/Unit/Commerce/ChannelDataOwnershipTest` and
+`tests/Feature/Commerce/ChannelInboundOwnershipTest`, which pin the rule and its application at
+each door.
+
 
 ### The row added 2026-12-02 (`CHAN-001`…`CHAN-004` obligation 1, the sales-channel registry), with its destination and reader
 

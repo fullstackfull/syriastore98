@@ -149,6 +149,8 @@ final class ChannelCatalogue
 
     public const REFUSED_UNKNOWN_PUBLICATION = 'refused_unknown_publication';
 
+    public const REFUSED_UNKNOWN_AUTHORITY = 'refused_unknown_authority';
+
     public function __construct(private readonly ConnectionInterface $db)
     {
     }
@@ -172,7 +174,7 @@ final class ChannelCatalogue
      * Record a channel for one store. Returns its id, or null when nothing was written.
      *
      * `catalogue_authority` is deliberately NOT accepted here: who owns a channel's data is
-     * obligation 2's subject and is written by {@see ChannelDataOwnership}'s own door, so the
+     * obligation 2's subject and is written by {@see setCatalogueAuthority()}, so the
      * column keeps its `platform` default until that decision is made explicitly.
      *
      * @param  array{code?: string, name?: string, is_enabled?: bool, is_ready?: bool, default_publication?: string}  $attributes
@@ -214,6 +216,39 @@ final class ChannelCatalogue
 
             return null;
         }
+    }
+
+    /**
+     * OBLIGATION 2's DOOR — record who owns this channel's catalogue data.
+     *
+     * Separate from {@see registerChannel()} on purpose: who may overwrite a merchant's price is a
+     * decision, not a field on a creation form, and a door of its own is a door a reviewer can
+     * find. The vocabulary is `ChannelDataOwnership::AUTHORITIES` and is READ from there rather
+     * than restated, so the pair cannot drift.
+     *
+     * The ownership check comes before the vocabulary check: a foreign caller is never told which
+     * of its values was wrong.
+     */
+    public function setCatalogueAuthority(int $storeId, int $channelId, string $authority): string
+    {
+        if (! $this->available()) {
+            return self::REFUSED_UNAVAILABLE;
+        }
+
+        if (! $this->channel($storeId, $channelId)) {
+            return self::REFUSED_FOREIGN_CHANNEL;
+        }
+
+        if (! in_array($authority, ChannelDataOwnership::AUTHORITIES, true)) {
+            return self::REFUSED_UNKNOWN_AUTHORITY;
+        }
+
+        $this->db->table(self::CHANNELS)
+            ->where('store_id', $storeId)
+            ->where('id', $channelId)
+            ->update(['catalogue_authority' => $authority, 'updated_at' => now()]);
+
+        return self::SAVED;
     }
 
     /**

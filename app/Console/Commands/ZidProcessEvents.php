@@ -87,6 +87,31 @@ class ZidProcessEvents extends Command
             'updated_at'      => now(),
         ];
 
+        /*
+         * `CHAN-001`..`CHAN-004` OBLIGATION 2 -- «مزامنة ثنائية محكومة مع ملكية واضحة للبيانات.»
+         *
+         * The ownership rule, applied where the channel writes a row the platform also writes. The
+         * rule was already HERE, as the shape of the array above plus a comment on the update
+         * saying it does not touch the parcel state; it is now stated in one place
+         * (`ChannelDataOwnership::PLATFORM_ONLY`) where a reader can find it and a test can check
+         * it in both directions.
+         *
+         * `filterPlatformOwned()` and not the tenant-keyed `filterInbound()`, deliberately:
+         * `zid_orders.store_id` is ZID's own identifier and `zid_stores` links it to a Delivery
+         * Syria account rather than to a tenant, so there is no column here to key an authority
+         * lookup on -- the reading `ChannelOrderConflicts` records and the reason the two
+         * `/zid/{storeId}/...` routes are operator-only (P1-SEC-18 F7). The parcel bookkeeping is
+         * absolutely the platform's, which needs no setting and no store.
+         *
+         * BEHAVIOUR TODAY IS UNCHANGED: `$data` above carries no parcel column, so nothing is
+         * dropped. What this stops is a mapping that GROWS one -- measured by adding
+         * `'parcel_status' => data_get($o, 'order_status.code')` above, which the filter removes
+         * and which without it resets a dispatched parcel to `pending` and re-dispatches it
+         * (`ChannelOrderConflicts`'s C1, with the order total as COD).
+         */
+        $data = (new \App\Support\Channels\ChannelDataOwnership(DB::connection()))
+            ->filterPlatformOwned('zid_orders', $data);
+
         $exists = DB::table('zid_orders')->where('zid_order_id', $o['id'])->exists();
 
         if ($exists) {

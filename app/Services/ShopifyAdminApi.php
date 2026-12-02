@@ -117,10 +117,67 @@ final class ShopifyAdminApi
     }
 
     /**
+     * AN OUTWARD WRITE -- `CHAN-001`..`CHAN-004` OBLIGATION 2, THE CLIENT CAPABILITY THAT WAS MISSING.
+     *
+     * §04-G's second bullet is «مزامنة ثنائية محكومة مع ملكية واضحة للبيانات» -- GOVERNED TWO-WAY
+     * sync. `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md`'s `P04-CH-01` row measured the outbound half
+     * as absent: *"`App\Services\ShopifyAdminApi` exposes `get()` and `getWithHeaders()` and sets
+     * `CURLOPT_CUSTOMREQUEST => 'GET'`; there is no `post`/`put` to Shopify or WooCommerce anywhere
+     * in their controllers. So nothing is pushed outward"*. That was correct, and the owner refused
+     * the recommendation to leave the obligation out: *"A provider capability you cannot exercise
+     * without credentials is a dependency to record; it is not permission to leave the code
+     * unwritten."* This is that code.
+     *
+     * **NOTHING IN THE PRODUCT CALLS IT EXCEPT `ChannelOutboundSync`**, which refuses before it
+     * dials unless the channel is registered, ready, the platform owns the field, the product is
+     * published to that channel, and a stored Shopify token exists. Each refusal names its reason,
+     * so the credential dependency is visible at the door rather than discovered in a stack trace.
+     * `ChannelOutboundSyncTest::test_the_default_transport_is_the_real_shopify_client` pins that
+     * this method is the one the door would use.
+     *
+     * **THE SAFETY POSTURE IS THE READ'S, UNCHANGED, BECAUSE IT IS LITERALLY THE SAME CODE PATH.**
+     * {@see request()} below is shared: the address is judged by `SafeRemoteFetch::check()` before
+     * the handle is built, the connection is pinned with `CURLOPT_RESOLVE` so a second DNS answer
+     * cannot aim it, redirects are not followed (`FOLLOWLOCATION => false`, `MAXREDIRS => 0`), a 3xx
+     * is reported as a failure, and the deadline is `self::TIMEOUT`. That matters MORE for a write
+     * than for a read: a followed redirect forwards `X-Shopify-Access-Token` to the new host, and a
+     * write would forward the merchant's catalogue with it.
+     *
+     * **WHAT IS DELIBERATELY NOT HERE.** No retry, no idempotency key and no queue. A retried write
+     * to a third party's catalogue can duplicate a product, and deciding what to do with a half-sent
+     * push is the owner's (`J291`). This method makes ONE attempt and reports what happened.
+     *
+     * @param  string  $method  'POST' or 'PUT'; anything else is refused before a byte leaves
+     * @param  array<string, mixed>  $body  JSON-encoded as the request body
+     * @return string|false the response body, or false -- the same two shapes {@see get()} answers
+     */
+    public static function write(?string $shopName, string $path, ?string $accessToken, string $method, array $body)
+    {
+        if (! in_array($method, ['POST', 'PUT'], true)) {
+            Log::warning('a Shopify Admin API write used a method this client does not make', [
+                'method' => $method,
+            ]);
+
+            return false;
+        }
+
+        $result = self::request($shopName, $path, $accessToken, false, $method, $body);
+
+        return $result === false ? false : $result['raw'];
+    }
+
+    /**
+     * @param  array<string, mixed>  $body
      * @return array{raw: string, header_size: int}|false
      */
-    private static function request(?string $shopName, string $path, ?string $accessToken, bool $withHeaders)
-    {
+    private static function request(
+        ?string $shopName,
+        string $path,
+        ?string $accessToken,
+        bool $withHeaders,
+        string $method = 'GET',
+        array $body = []
+    ) {
         $url = self::urlFor($shopName, $path);
 
         if ($url === null) {
@@ -155,9 +212,16 @@ final class ShopifyAdminApi
             CURLOPT_TIMEOUT => self::TIMEOUT,
             CURLOPT_CONNECTTIMEOUT => self::CONNECT_TIMEOUT,
             CURLOPT_HTTP_VERSION => CURL_HTTP_VERSION_1_1,
-            CURLOPT_CUSTOMREQUEST => 'GET',
-            CURLOPT_HTTPHEADER => ['X-Shopify-Access-Token: ' . (string) $accessToken],
+            CURLOPT_CUSTOMREQUEST => $method,
+            CURLOPT_HTTPHEADER => array_merge(
+                ['X-Shopify-Access-Token: ' . (string) $accessToken],
+                // Content-Type only on a write: a GET with a JSON content type is a request the
+                // provider may answer differently, and the thirteen reads must not change.
+                $method === 'GET' ? [] : ['Content-Type: application/json']
+            ),
             CURLOPT_HEADER => $withHeaders,
+            // Empty on a GET, so the read path is byte-identical to what it was.
+            CURLOPT_POSTFIELDS => $method === 'GET' ? null : json_encode($body, JSON_UNESCAPED_UNICODE),
             // Parity with SafeRemoteFetch::requestOptions(), which caps a GET body. The peer is a host
             // check() has judged public under a fixed suffix, so a decompression bomb needs Shopify to
             // serve one -- but CURLOPT_ENCODING is '' above, and the cap costs nothing.
