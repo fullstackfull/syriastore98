@@ -11,7 +11,10 @@
       "lineHeight": "28px",
       "marginTop": "0px",
       "marginBottom": "16px",
-      "color": "rgb(255, 255, 255)"
+      "color": "rgb(255, 255, 255)",
+      "display": "block",
+      "position": "static",
+      "backgroundColor": "rgba(0, 0, 0, 0)"
     },
     "Customer Service": {
       "tag": "h2",
@@ -24,7 +27,10 @@
       "lineHeight": "28px",
       "marginTop": "0px",
       "marginBottom": "16px",
-      "color": "rgb(255, 255, 255)"
+      "color": "rgb(255, 255, 255)",
+      "display": "block",
+      "position": "static",
+      "backgroundColor": "rgba(0, 0, 0, 0)"
     },
     "Join Our Newsletter": {
       "tag": "h3",
@@ -37,7 +43,10 @@
       "lineHeight": "28px",
       "marginTop": "0px",
       "marginBottom": "16px",
-      "color": "rgb(255, 255, 255)"
+      "color": "rgb(255, 255, 255)",
+      "display": "block",
+      "position": "static",
+      "backgroundColor": "rgba(0, 0, 0, 0)"
     }
   },
   "techzonix@1440x900": {
@@ -52,7 +61,10 @@
       "lineHeight": "21.6px",
       "marginTop": "0px",
       "marginBottom": "16px",
-      "color": "rgb(255, 255, 255)"
+      "color": "rgb(255, 255, 255)",
+      "display": "block",
+      "position": "static",
+      "backgroundColor": "rgba(0, 0, 0, 0)"
     },
     "Customer Service": {
       "tag": "h2",
@@ -65,7 +77,10 @@
       "lineHeight": "21.6px",
       "marginTop": "0px",
       "marginBottom": "16px",
-      "color": "rgb(255, 255, 255)"
+      "color": "rgb(255, 255, 255)",
+      "display": "block",
+      "position": "static",
+      "backgroundColor": "rgba(0, 0, 0, 0)"
     },
     "Contact Us": {
       "tag": "h2",
@@ -78,7 +93,26 @@
       "lineHeight": "21.6px",
       "marginTop": "0px",
       "marginBottom": "16px",
-      "color": "rgb(255, 255, 255)"
+      "color": "rgb(255, 255, 255)",
+      "display": "block",
+      "position": "static",
+      "backgroundColor": "rgba(0, 0, 0, 0)"
+    },
+    "[announcement-bar]": {
+      "tag": "section",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 54,
+      "fontSize": "16px",
+      "fontWeight": "400",
+      "lineHeight": "24px",
+      "marginTop": "0px",
+      "marginBottom": "0px",
+      "color": "rgb(255, 255, 255)",
+      "display": "block",
+      "position": "relative",
+      "backgroundColor": "rgb(153, 82, 224)"
     }
   },
   "greentic@1440x900": {
@@ -93,7 +127,10 @@
       "lineHeight": "21.6px",
       "marginTop": "0px",
       "marginBottom": "16px",
-      "color": "rgb(255, 255, 255)"
+      "color": "rgb(255, 255, 255)",
+      "display": "block",
+      "position": "static",
+      "backgroundColor": "rgba(0, 0, 0, 0)"
     },
     "Customer Service": {
       "tag": "h2",
@@ -106,7 +143,10 @@
       "lineHeight": "21.6px",
       "marginTop": "0px",
       "marginBottom": "16px",
-      "color": "rgb(255, 255, 255)"
+      "color": "rgb(255, 255, 255)",
+      "display": "block",
+      "position": "static",
+      "backgroundColor": "rgba(0, 0, 0, 0)"
     },
     "Contact Us": {
       "tag": "h2",
@@ -119,7 +159,26 @@
       "lineHeight": "21.6px",
       "marginTop": "0px",
       "marginBottom": "16px",
-      "color": "rgb(255, 255, 255)"
+      "color": "rgb(255, 255, 255)",
+      "display": "block",
+      "position": "static",
+      "backgroundColor": "rgba(0, 0, 0, 0)"
+    },
+    "[announcement-bar]": {
+      "tag": "section",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 55,
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "lineHeight": "20px",
+      "marginTop": "0px",
+      "marginBottom": "0px",
+      "color": "rgb(26, 29, 35)",
+      "display": "flex",
+      "position": "relative",
+      "backgroundColor": "rgb(255, 255, 255)"
     }
   },
   "stylique@1024x800": {
@@ -134,7 +193,10 @@
       "lineHeight": "28px",
       "marginTop": "0px",
       "marginBottom": "16px",
-      "color": "rgb(255, 255, 255)"
+      "color": "rgb(255, 255, 255)",
+      "display": "block",
+      "position": "static",
+      "backgroundColor": "rgba(0, 0, 0, 0)"
     },
     "Customer Service": {
       "tag": "h2",
@@ -147,7 +209,10 @@
       "lineHeight": "28px",
       "marginTop": "0px",
       "marginBottom": "16px",
-      "color": "rgb(255, 255, 255)"
+      "color": "rgb(255, 255, 255)",
+      "display": "block",
+      "position": "static",
+      "backgroundColor": "rgba(0, 0, 0, 0)"
     },
     "Join Our Newsletter": {
       "tag": "h3",
@@ -160,7 +225,10 @@
       "lineHeight": "28px",
       "marginTop": "0px",
       "marginBottom": "16px",
-      "color": "rgb(255, 255, 255)"
+      "color": "rgb(255, 255, 255)",
+      "display": "block",
+      "position": "static",
+      "backgroundColor": "rgba(0, 0, 0, 0)"
     }
   },
   "techzonix@1024x800": {
@@ -175,7 +243,10 @@
       "lineHeight": "21.6px",
       "marginTop": "0px",
       "marginBottom": "16px",
-      "color": "rgb(255, 255, 255)"
+      "color": "rgb(255, 255, 255)",
+      "display": "block",
+      "position": "static",
+      "backgroundColor": "rgba(0, 0, 0, 0)"
     },
     "Customer Service": {
       "tag": "h2",
@@ -188,7 +259,10 @@
       "lineHeight": "21.6px",
       "marginTop": "0px",
       "marginBottom": "16px",
-      "color": "rgb(255, 255, 255)"
+      "color": "rgb(255, 255, 255)",
+      "display": "block",
+      "position": "static",
+      "backgroundColor": "rgba(0, 0, 0, 0)"
     },
     "Contact Us": {
       "tag": "h2",
@@ -201,7 +275,26 @@
       "lineHeight": "21.6px",
       "marginTop": "0px",
       "marginBottom": "16px",
-      "color": "rgb(255, 255, 255)"
+      "color": "rgb(255, 255, 255)",
+      "display": "block",
+      "position": "static",
+      "backgroundColor": "rgba(0, 0, 0, 0)"
+    },
+    "[announcement-bar]": {
+      "tag": "section",
+      "x": 0,
+      "y": 0,
+      "w": 1024,
+      "h": 54,
+      "fontSize": "16px",
+      "fontWeight": "400",
+      "lineHeight": "24px",
+      "marginTop": "0px",
+      "marginBottom": "0px",
+      "color": "rgb(255, 255, 255)",
+      "display": "block",
+      "position": "relative",
+      "backgroundColor": "rgb(153, 82, 224)"
     }
   },
   "greentic@1024x800": {
@@ -216,7 +309,10 @@
       "lineHeight": "21.6px",
       "marginTop": "0px",
       "marginBottom": "16px",
-      "color": "rgb(255, 255, 255)"
+      "color": "rgb(255, 255, 255)",
+      "display": "block",
+      "position": "static",
+      "backgroundColor": "rgba(0, 0, 0, 0)"
     },
     "Customer Service": {
       "tag": "h2",
@@ -229,7 +325,10 @@
       "lineHeight": "21.6px",
       "marginTop": "0px",
       "marginBottom": "16px",
-      "color": "rgb(255, 255, 255)"
+      "color": "rgb(255, 255, 255)",
+      "display": "block",
+      "position": "static",
+      "backgroundColor": "rgba(0, 0, 0, 0)"
     },
     "Contact Us": {
       "tag": "h2",
@@ -242,7 +341,26 @@
       "lineHeight": "21.6px",
       "marginTop": "0px",
       "marginBottom": "16px",
-      "color": "rgb(255, 255, 255)"
+      "color": "rgb(255, 255, 255)",
+      "display": "block",
+      "position": "static",
+      "backgroundColor": "rgba(0, 0, 0, 0)"
+    },
+    "[announcement-bar]": {
+      "tag": "section",
+      "x": 0,
+      "y": 0,
+      "w": 1024,
+      "h": 55,
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "lineHeight": "20px",
+      "marginTop": "0px",
+      "marginBottom": "0px",
+      "color": "rgb(26, 29, 35)",
+      "display": "flex",
+      "position": "relative",
+      "backgroundColor": "rgb(255, 255, 255)"
     }
   },
   "stylique@390x844": {
@@ -257,7 +375,10 @@
       "lineHeight": "28px",
       "marginTop": "0px",
       "marginBottom": "16px",
-      "color": "rgb(255, 255, 255)"
+      "color": "rgb(255, 255, 255)",
+      "display": "block",
+      "position": "static",
+      "backgroundColor": "rgba(0, 0, 0, 0)"
     },
     "Customer Service": {
       "tag": "h2",
@@ -270,7 +391,10 @@
       "lineHeight": "28px",
       "marginTop": "0px",
       "marginBottom": "16px",
-      "color": "rgb(255, 255, 255)"
+      "color": "rgb(255, 255, 255)",
+      "display": "block",
+      "position": "static",
+      "backgroundColor": "rgba(0, 0, 0, 0)"
     },
     "Join Our Newsletter": {
       "tag": "h3",
@@ -283,7 +407,10 @@
       "lineHeight": "28px",
       "marginTop": "0px",
       "marginBottom": "16px",
-      "color": "rgb(255, 255, 255)"
+      "color": "rgb(255, 255, 255)",
+      "display": "block",
+      "position": "static",
+      "backgroundColor": "rgba(0, 0, 0, 0)"
     }
   },
   "techzonix@390x844": {
@@ -298,7 +425,10 @@
       "lineHeight": "21.6px",
       "marginTop": "0px",
       "marginBottom": "16px",
-      "color": "rgb(255, 255, 255)"
+      "color": "rgb(255, 255, 255)",
+      "display": "block",
+      "position": "static",
+      "backgroundColor": "rgba(0, 0, 0, 0)"
     },
     "Customer Service": {
       "tag": "h2",
@@ -311,7 +441,10 @@
       "lineHeight": "21.6px",
       "marginTop": "0px",
       "marginBottom": "16px",
-      "color": "rgb(255, 255, 255)"
+      "color": "rgb(255, 255, 255)",
+      "display": "block",
+      "position": "static",
+      "backgroundColor": "rgba(0, 0, 0, 0)"
     },
     "Contact Us": {
       "tag": "h2",
@@ -324,7 +457,26 @@
       "lineHeight": "21.6px",
       "marginTop": "0px",
       "marginBottom": "16px",
-      "color": "rgb(255, 255, 255)"
+      "color": "rgb(255, 255, 255)",
+      "display": "block",
+      "position": "static",
+      "backgroundColor": "rgba(0, 0, 0, 0)"
+    },
+    "[announcement-bar]": {
+      "tag": "section",
+      "x": 0,
+      "y": 0,
+      "w": 0,
+      "h": 0,
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "lineHeight": "21px",
+      "marginTop": "0px",
+      "marginBottom": "0px",
+      "color": "rgb(255, 255, 255)",
+      "display": "none",
+      "position": "relative",
+      "backgroundColor": "rgb(153, 82, 224)"
     }
   },
   "greentic@390x844": {
@@ -339,7 +491,10 @@
       "lineHeight": "21.6px",
       "marginTop": "0px",
       "marginBottom": "16px",
-      "color": "rgb(255, 255, 255)"
+      "color": "rgb(255, 255, 255)",
+      "display": "block",
+      "position": "static",
+      "backgroundColor": "rgba(0, 0, 0, 0)"
     },
     "Customer Service": {
       "tag": "h2",
@@ -352,7 +507,10 @@
       "lineHeight": "21.6px",
       "marginTop": "0px",
       "marginBottom": "16px",
-      "color": "rgb(255, 255, 255)"
+      "color": "rgb(255, 255, 255)",
+      "display": "block",
+      "position": "static",
+      "backgroundColor": "rgba(0, 0, 0, 0)"
     },
     "Contact Us": {
       "tag": "h2",
@@ -365,7 +523,26 @@
       "lineHeight": "21.6px",
       "marginTop": "0px",
       "marginBottom": "16px",
-      "color": "rgb(255, 255, 255)"
+      "color": "rgb(255, 255, 255)",
+      "display": "block",
+      "position": "static",
+      "backgroundColor": "rgba(0, 0, 0, 0)"
+    },
+    "[announcement-bar]": {
+      "tag": "section",
+      "x": 0,
+      "y": 0,
+      "w": 0,
+      "h": 0,
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "lineHeight": "20px",
+      "marginTop": "0px",
+      "marginBottom": "0px",
+      "color": "rgb(26, 29, 35)",
+      "display": "none",
+      "position": "relative",
+      "backgroundColor": "rgb(255, 255, 255)"
     }
   }
 }
