@@ -376,8 +376,15 @@ class PaytmPaymentController extends Controller
                      * ordering D-28b settled.
                      *
                      * AND IT WAS NOT A NO-OP, which the trait's own comment mislabels it as.
-                     * `User::assignPlan()` sets `plan_expire_date = Carbon::now()->addMonths(1)`
-                     * -- **recomputed from now rather than accumulated** (`User.php:250-257`). A
+                     * `User::assignPlan()` rewrites `plan_expire_date` -- one month out, measured
+                     * from `App\Support\Saas\RenewalAnchor::forAssignment()` (cited by METHOD: this
+                     * paragraph carried `User.php:250-257` and both ends were stale within days,
+                     * which is the line-citation rot CLAUDE.md §3 records). **Owner ruling `J28`
+                     * (2026-12-02) makes that anchor the merchant's own unexpired expiry on a
+                     * SAME-PLAN renewal, so the leak this short-circuit closes is now LARGER than
+                     * when it was found: a re-POST reaching `assignPlan()` would ADD a month rather
+                     * than reset to one month from the replay, which is profitable rather than
+                     * merely free.** A
                      * valid checksum stays valid on a re-POST, as this controller's own comment
                      * records. So re-POSTing one legitimate signed body once a month kept a paid
                      * plan alive indefinitely on a single payment. A free renewal, not a

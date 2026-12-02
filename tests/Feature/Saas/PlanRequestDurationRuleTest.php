@@ -134,18 +134,90 @@ final class PlanRequestDurationRuleTest extends SecurityTestCase
         );
     }
 
+    /**
+     * THE DURATION ARGUMENT IS STILL DISCARDED — RE-POINTED FROM AN ARITY COUNT TO A MEASUREMENT.
+     *
+     * WHAT THIS CASE USED TO ASSERT, KEPT VERBATIM. It read
+     * `$this->assertSame(1, $method->getNumberOfParameters(), ...)` and carried this message:
+     *
+     *   > *"assignPlan() has grown a second parameter. PlanRequestController::acceptRequest()
+     *   > passes `$plan_request->duration` as a second argument, which is DISCARDED today -- that
+     *   > is why an unapproved duration in plan_requests cannot move an expiry date. If the method
+     *   > now reads it, the unvalidated column has become a billing input and the rule below is
+     *   > load-bearing for money rather than for data integrity."*
+     *
+     * Every word of that is still the hazard, and the case went RED exactly as designed when owner
+     * ruling `J28` (2026-12-02) gave `assignPlan()` its optional renewal anchor. **The warning was
+     * also the specification for how that parameter had to be built**: twelve live call sites
+     * already pass a second argument — nine of them straight off the HTTP request — so the anchor
+     * is honoured only for a real `Carbon\CarbonInterface` INSTANCE
+     * (`App\Support\Saas\RenewalAnchor::explicitAnchor()`), which a string column and a query
+     * parameter can never be.
+     *
+     * SO THE COUNT IS NO LONGER THE RIGHT KEY, AND THE PROPERTY IS ASSERTED BY DRIVING IT. The
+     * question this file depends on is *"can the unvalidated `plan_requests.duration` column move
+     * an expiry date?"*, and that is answered by passing the column's own value and reading the
+     * column `assignPlan()` writes — not by counting parameters, which answers a question about
+     * the signature's shape. This is the same correction this repository recorded when a text pin
+     * on `$order->price = $getAmount;` stayed green across a change that repaired fifteen handlers:
+     * measure the behaviour, not the spelling.
+     *
+     * `'Year'` is the value driven because it is the one that would be visible — a `Month` plan
+     * whose duration argument was honoured as a period would write a year's expiry. Both the
+     * approved-but-wrong word and an unapproved one are driven, because a reader of this file's
+     * rule needs to know that neither can reach the billing arithmetic.
+     */
     public function test_premise_assign_plan_ignores_the_duration_argument(): void
+    {
+        $plan = $this->makePlan(['duration' => 'Month']);
+
+        foreach (['Year', 'Unlimited', 'Yearly', 'Lifetime', ''] as $duration) {
+            $merchant = $this->makeMerchant(['plan_id' => null, 'plan_expire_date' => null])->fresh();
+
+            $merchant->assignPlan($plan->id, $duration);
+
+            $this->assertSame(
+                \Carbon\Carbon::now()->addMonths(1)->isoFormat('YYYY-MM-DD'),
+                \App\Models\User::withoutGlobalScopes()->find($merchant->id)->plan_expire_date,
+                'assignPlan() READ the duration argument `' . $duration . '`. '
+                . 'PlanRequestController::acceptRequest() passes `$plan_request->duration` there '
+                . 'and that column is unvalidated, so if it reaches the billing arithmetic the '
+                . 'rule below is load-bearing for money rather than for data integrity. The period '
+                . 'must come from the PLAN, and the second parameter is the J28 renewal anchor, '
+                . 'honoured only as a Carbon instance.'
+            );
+        }
+    }
+
+    /**
+     * AND THE SECOND PARAMETER REALLY IS THERE, so the case above is not asserting against a
+     * method that happens to take one argument.
+     *
+     * Both directions, which is what the arity count gave for free and a behavioural case does
+     * not: if `assignPlan()` ever loses the anchor the case above would still pass — it would be
+     * measuring a silently-dropped extra argument instead of a parameter that declines to read it.
+     */
+    public function test_premise_the_second_parameter_is_the_renewal_anchor(): void
     {
         $method = new \ReflectionMethod(\App\Models\User::class, 'assignPlan');
 
         $this->assertSame(
-            1,
+            2,
             $method->getNumberOfParameters(),
-            'assignPlan() has grown a second parameter. PlanRequestController::acceptRequest() '
-            . 'passes `$plan_request->duration` as a second argument, which is DISCARDED today -- '
-            . 'that is why an unapproved duration in plan_requests cannot move an expiry date. If '
-            . 'the method now reads it, the unvalidated column has become a billing input and the '
-            . 'rule below is load-bearing for money rather than for data integrity.'
+            'assignPlan() no longer takes the J28 renewal anchor as its second parameter, so the '
+            . 'case above is measuring an ignored extra argument rather than a parameter that '
+            . 'refuses a non-Carbon value. Re-point both.'
+        );
+
+        $this->assertSame(
+            'measureFrom',
+            $method->getParameters()[1]->getName(),
+            'the second parameter is no longer the renewal anchor'
+        );
+
+        $this->assertTrue(
+            $method->getParameters()[1]->isOptional(),
+            'the anchor must stay optional: 99 call sites pass one argument'
         );
     }
 

@@ -42,7 +42,7 @@ Engineering may not answer any of these, by the standing rule at the top of this
 | `J23` | Should a Benefit/Tap return be refused when the charged amount does not match? | one missing fact (a BHD store's stored total); BHD has 3 decimals and the comparison refuses rather than rounds |
 | `J41` | The exchange: which price, who pays the difference, may a delivered order reopen at all | the link machinery exists and **cannot** serve an exchange — `performProductReturn()` needs `delivered_status == 1` and `cancelAndReplace()` needs `0` |
 | `A2` `A3` `A4` `B1` `B3` | three development-only payment migrations · scheduling `payments:reconcile` · `PAYTM_CALLBACK_ENABLED` · should a late payment auto-apply · the order↔wallet axis | see section A/B |
-| `J28` | Does renewing a plan ADD unused time or restart from today? | restarts: 20 of 30 days paid for can be days already held |
+| `J28` | Does renewing a plan ADD unused time or restart from today? | **DECIDED 2026-12-02 — "preserve unused paid subscription time."** Implemented: a SAME-PLAN renewal now measures the new period from the merchant's own unexpired expiry, so 0 of 30 days are days already held. A change to a DIFFERENT plan still recomputes from today and is the open half below |
 | `J29` | What allowance does a merchant with **no readable plan** get? | the exhausted-allowance refusal (conservative) |
 
 ### 2. Security — a control that is absent, unenforced, or off by default
@@ -388,10 +388,15 @@ section J's table below. Two exclusions were **resolved by measurement** rather 
 
 ### B1 — Should a late payment ever auto-apply? (`ENTITLEMENT_MOVED_ON`)
 
-`assignPlan()` SETS the plan and recomputes the expiry from *now* — it does not accumulate. So
-applying a three-day-old payment is not "recording a purchase", it is **changing what the buyer
-currently holds**: a measured case downgraded a buyer who had since bought a dearer plan and
-switched off two of their three stores.
+`assignPlan()` SETS the plan. So applying a three-day-old payment is not "recording a purchase",
+it is **changing what the buyer currently holds**: a measured case downgraded a buyer who had since
+bought a dearer plan and switched off two of their three stores.
+
+This paragraph said *"it does not accumulate"* until `J28` was ruled on (2026-12-02), and the
+correction makes this question **more** pressing rather than less: a same-plan renewal now measures
+from the buyer's own unexpired expiry, so a late auto-apply of a payment for the plan they already
+hold would add a whole further period. The reconciler refuses such a settlement today and records
+it; nothing auto-applies.
 
 Current behaviour refuses and records. **Recommendation: keep refusing**; a person decides per case,
 and `--acknowledge-intent` now lets them close it on the record. Deciding "auto-apply" would require
@@ -1384,16 +1389,55 @@ state to a shopper.
 
 **The question.** A merchant with 20 days left renews a monthly plan. Do they get 30 days, or 50?
 
-**What ships today, measured.** `User::assignPlan()` recomputes expiry from **now**, so they get one
-month from today — **20 of the 30 days they paid for were days they already held.** Worse on a
-yearly plan.
+**DECIDED AND IMPLEMENTED, 2026-12-02.** The ruling, verbatim: *"The owner has already approved
+preserving unused paid subscription time. Implement renewal against the valid existing paid expiry
+when it remains in the future, rather than discarding the remaining entitlement. Preserve the
+approved financial safeguards."*
 
-**Why engineering stopped.** `SAAS-002` lists «التجديد» (renewal) and says nothing about unused
-time. This is a business rule on a money path, so the behaviour was **pinned as-is by a test rather
-than changed** — the test records today's answer as a measurement, not an endorsement. Changing it
-is a few lines once you rule.
+**What shipped.** `User::assignPlan()` now measures the period it grants from
+`App\Support\Saas\RenewalAnchor`, which answers the merchant's stored `plan_expire_date` when — and
+only when — the plan being assigned is the one they already hold and that expiry is readable and
+has not passed. Otherwise it answers `now()`, byte-identical to before. So a merchant with 20 days
+left who renews a monthly plan now receives those 20 days plus a full month: **0 of the 30 days they
+pay for are days they already held**, where it was 20 before, and five months survive a yearly
+renewal where they used to be discarded.
 
-**Recommendation.** **Engineering recommends neither answer, because either one decides what a merchant receives for money already taken, and that is billing policy.** The smallest safe interim posture is what ships, held rather than endorsed: `User::assignPlan()` recomputes `plan_expire_date` from `Carbon::now()` for `Month` and `Year` alike — verified 2026-12-02 — and `tests/Feature/Saas/SubscriptionRenewalTest` pins it as a measurement in three directions (`test_an_early_renewal_discards_the_unused_days`, `test_a_months_payment_extends_service_by_only_the_days_not_already_held`, `test_an_early_renewal_of_a_yearly_plan_also_discards_the_remainder`), so nothing drifts and no merchant's entitlement moves without your ruling. **The cost, and it is the one cost in this section that grows while nobody decides:** every early renewal discards the unused remainder — 20 of 30 days on a monthly plan and worse on a yearly one — so each renewal taken meanwhile is money charged under an undecided rule, and the longer it runs the more a "credit the unused time" answer becomes a retrospective refund question rather than a forward rule change. The rule remains yours. `Blocks: RELEASE` — this extends section K's "none of these decisions is blocking engineering" rather than contradicting it: no engineering waits, but the platform should not go on taking renewal payments under a rule nobody has chosen.
+**What was previously recorded here, kept because it is the measurement the ruling answered.**
+*"`User::assignPlan()` recomputes expiry from now, so they get one month from today — 20 of the 30
+days they paid for were days they already held. Worse on a yearly plan. `SAAS-002` lists «التجديد»
+(renewal) and says nothing about unused time. This is a business rule on a money path, so the
+behaviour was pinned as-is by a test rather than changed."* The three pins named there
+(`test_an_early_renewal_discards_the_unused_days`,
+`test_a_months_payment_extends_service_by_only_the_days_not_already_held`,
+`test_an_early_renewal_of_a_yearly_plan_also_discards_the_remainder`) are **revised, not deleted**:
+each now requires the accumulating answer and refuses the old one, each carries its predecessor's
+reasoning verbatim, and `test_a_renewal_after_the_period_ended_starts_from_today` was correct under
+both rules and is unchanged as the control.
+
+**ONE HALF IS STILL YOURS AND WAS NOT INVENTED.** The ruling speaks of *renewal* — "the valid
+existing paid expiry" is the expiry of the plan being renewed. **A change to a DIFFERENT plan still
+recomputes from today**, pinned by
+`SubscriptionRenewalTest::test_a_change_to_a_different_plan_still_recomputes_from_today`, because
+carrying a remainder onto another plan is a separate commercial question in both directions: on an
+upgrade it hands the merchant a stretch of the dearer plan bought at the cheaper plan's price, and a
+*floor* at the old expiry on a downgrade would stop an operator shortening a subscription at all.
+If you want the remainder carried across plans, that is the case to revise.
+
+**THE SAFEGUARD QUESTION THIS RAISES, STATED PLAINLY BECAUSE IT IS NOT CLOSED.** Recompute-from-now
+was *idempotent*: running it twice wrote the same date, so a duplicated gateway callback moved no
+entitlement. Accumulation cannot be idempotent without knowing which payment it is for. Measured
+2026-12-02, over comment-stripped source so the census cannot be satisfied by prose about itself:
+**56** files under `app/` call `assignPlan()` in code. **Five gateway controllers** reach the replay
+guard (Tap, Cashfree, Mollie, Paytm, Benefit — six files counting the shared trait), and the
+reconciler (`PlanPurchaseSettlement`) has its own purchase-intent check. That leaves **49 routed
+classes that call `assignPlan()` with neither — 42 of them payment-gateway returns**, the other
+seven being bank transfer, the plan screens, the plan-request screen, the store screen,
+registration, login and the locale switch. On those 42 rails a merchant who re-presents their own
+return while their paid time is still live now gains a period per replay, where before they would
+have LOST time by doing it. (Several of the 42 carry `GuardsGatewayReturn`'s claim machinery; this
+lane did not measure whether that stops a replay, and does not claim it does.) `Blocks: RELEASE` — the ruling is implemented and nothing waits on you, but the replay
+guard's roll-out to the remaining rails is the work that makes it safe at scale, and it is a lane of
+its own.
 
 ### J29 — `SAAS-001`: what allowance does a merchant with NO readable plan get?
 

@@ -218,9 +218,17 @@ class PaytmIntentBoundActivationTest extends PlanPaymentTestCase
      *
      * The refresh short-circuit had no test at all: reverting it failed nothing, because the one
      * existing replay case seeds no intent and bypasses it. And the hole it exists to close is the
-     * expiry, not the order count — `User::assignPlan()` recomputes `plan_expire_date` from
-     * `Carbon::now()`, so a guard that only prevents a second `plan_orders` row still hands out a
-     * free monthly renewal to anyone re-POSTing a body they already hold. Both are asserted.
+     * expiry, not the order count — `User::assignPlan()` rewrites `plan_expire_date`, so a guard
+     * that only prevents a second `plan_orders` row still hands out a free monthly renewal to
+     * anyone re-POSTing a body they already hold. Both are asserted.
+     *
+     * AND SINCE OWNER RULING `J28` (2026-12-02) THE LEAK IS LARGER, which is worth knowing because
+     * it changes what this case protects. That sentence used to read *"recomputes
+     * `plan_expire_date` from `Carbon::now()`"*; a SAME-PLAN assignment whose expiry has not passed
+     * is now measured FROM that expiry (`App\Support\Saas\RenewalAnchor`). Re-POSTing a body for a
+     * plan you already hold with live time would therefore ADD a month rather than reset to one
+     * month from the replay — profitable and repeatable, where the old behaviour cost a live
+     * merchant time and so was never worth doing.
      */
     public function test_re_presenting_a_successful_return_writes_nothing_and_does_not_extend_the_plan(): void
     {

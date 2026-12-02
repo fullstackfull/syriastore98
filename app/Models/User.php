@@ -341,11 +341,67 @@ class User extends Authenticatable implements LaratrustUser, MustVerifyEmail, \L
             ->orderBy('name')
             ->get();
     }
-    public function assignPlan($planID)
+    /**
+     * THE PERIOD IS MEASURED FROM `RenewalAnchor`, NOT FROM `now()` — owner ruling `J28`.
+     * =============================================================================================
+     *
+     * Until 2026-12-02 the four arms below each read `Carbon::now()`, so a merchant with 20 days
+     * left who renewed early received one month from TODAY and the 20 days were discarded. The
+     * owner has approved preserving unused paid subscription time, so the moment the period is
+     * measured from now comes from `App\Support\Saas\RenewalAnchor::forAssignment()` — which
+     * answers the stored expiry for a SAME-PLAN renewal whose expiry has not passed, an explicit
+     * anchor when one is passed, and `now()` in every other case. The full decision table, the
+     * reason a DIFFERENT plan deliberately does not accumulate, and the reason the anchor is not a
+     * typed parameter are all in that class.
+     *
+     * `$measureFrom` IS THE SECOND PARAMETER AND IT IS UNTYPED ON PURPOSE. Twelve live call sites
+     * already pass a second argument here — a plan `duration`, `$request->payment_frequency`, and
+     * in one case four arguments — and PHP has always ignored them. A typed `?CarbonImmutable`
+     * would fatal those paths; an untyped one that PARSED strings would accept `'2099-01-01'` off a
+     * query string. `RenewalAnchor::explicitAnchor()` honours a `CarbonInterface` INSTANCE and
+     * nothing else, which HTTP input can never be, and
+     * `SubscriptionRenewalTest::test_a_legacy_positional_second_argument_cannot_become_the_anchor`
+     * drives every shape that is really passed today.
+     *
+     * THE HELD VALUES ARE CAPTURED BEFORE `$this->plan_id` IS OVERWRITTEN three lines below, and
+     * the anchor is resolved before the `if ($plan)` block for the same reason: the same-plan test
+     * is a question about the state this assignment is REPLACING. `RenewalAnchor` takes them as
+     * values rather than taking `$this`, so the ordering is visible here instead of being a hidden
+     * requirement inside the policy.
+     *
+     * THE FOUR ARMS, AND THEIR COUNT, ARE UNCHANGED. `ReactivationFunnelTest::test_the_subscription
+     * _expiry_column_is_written_only_inside_assign_plan()` asserts the writer census is exactly
+     * `['app/Models/User.php' => 4]` AND that all four are inside this method; `J28` changes only
+     * the expression they measure from, so neither figure moves. The duration arithmetic also stays
+     * here rather than moving into `RenewalAnchor`, because `App\Support\Saas\PaidPeriod::endsAt()`
+     * is its independent second copy and `PaidPeriodAgreesWithAssignPlanTest` holds the two to one
+     * answer — collapsing them into one expression would make that agreement tautological.
+     *
+     * @param  mixed  $planID
+     * @param  mixed  $measureFrom  an explicit anchor; honoured only as a `Carbon\CarbonInterface`
+     */
+    public function assignPlan($planID, $measureFrom = null)
     {
         $user = \Auth::user();
         $plan = Plan::find($planID);
         $oldplan= Plan::where('id',$this->plan_id)->first();
+
+        /*
+         * `Carbon::now()` AND NOT `CarbonImmutable::now()`. Measured 2026-12-02: the two classes
+         * keep SEPARATE test-now stores, so `Carbon::setTestNow()` leaves `CarbonImmutable::now()`
+         * reading the wall clock and vice versa. This method has always read `Carbon::now()`, every
+         * harness that freezes time around it freezes `Carbon`, and `$this->travelTo()` sets
+         * `Carbon`'s. Taking `now` from the other class would have made every frozen-time
+         * assertion about this method measure a different instant than the method does.
+         */
+        $ssAnchor = \App\Support\Saas\RenewalAnchor::forAssignment(
+            $plan,
+            $this->plan_id,
+            $this->plan_expire_date,
+            $measureFrom,
+            \Carbon\CarbonImmutable::instance(Carbon::now())
+        );
+
         if($plan)
         {
             $this->plan_id = $plan->id;
@@ -360,16 +416,16 @@ class User extends Authenticatable implements LaratrustUser, MustVerifyEmail, \L
             }
             if($plan->duration == 'Month')
             {
-                $this->plan_expire_date = Carbon::now()->addMonths(1)->isoFormat('YYYY-MM-DD');
+                $this->plan_expire_date = $ssAnchor->addMonths(1)->isoFormat('YYYY-MM-DD');
             }
             elseif($plan->duration == 'Year')
             {
-                $this->plan_expire_date = Carbon::now()->addYears(1)->isoFormat('YYYY-MM-DD');
+                $this->plan_expire_date = $ssAnchor->addYears(1)->isoFormat('YYYY-MM-DD');
             }
             else if($plan->duration == 'Unlimited')
             {
                 if (isset($plan->trial_days) && !empty($plan->trial_days) && $plan->price == 0) {
-                    $this->plan_expire_date = Carbon::now()->addDays($plan->trial_days)->isoFormat('YYYY-MM-DD');
+                    $this->plan_expire_date = $ssAnchor->addDays($plan->trial_days)->isoFormat('YYYY-MM-DD');
                 } else {
                     $this->plan_expire_date = null;
                 }

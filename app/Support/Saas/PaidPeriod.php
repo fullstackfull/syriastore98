@@ -35,17 +35,37 @@ use Carbon\CarbonImmutable;
  * that drifted by 22). So the duplication is asserted rather than trusted:
  * `tests/Unit/Saas/PaidPeriodAgreesWithAssignPlanTest` drives `User::assignPlan()` itself over every
  * duration shape and requires the column it writes to equal what `endsAt()` computes from the same
- * anchor. If `assignPlan()`'s arithmetic is ever changed — `J28`'s renewal policy would change it —
- * that test fails and says so, rather than this class quietly disagreeing on a money path.
+ * anchor. If `assignPlan()`'s arithmetic is ever changed, that test fails and says so, rather than
+ * this class quietly disagreeing on a money path.
  *
- * **WHY NOT CHANGE `assignPlan()` TO TAKE AN ANCHOR INSTEAD.** It is called from more than twenty
- * gateway returns, from the operator's plan-assignment screens and from the login downgrade; giving
- * it a new parameter is a change to every one of those paths for the benefit of one guard. The
- * agreement test is the cheaper way to hold two expressions to one answer.
+ * **`J28` HAS NOW LANDED AND THE AGREEMENT TEST STAYED GREEN, WHICH IS THE OUTCOME THIS PARAGRAPH
+ * WAS WRITTEN FOR** (owner ruling, 2026-12-02). The ruling changed *which moment* `assignPlan()`
+ * measures from — a same-plan renewal now runs from the merchant's own unexpired expiry — and
+ * changed the ARITHMETIC not at all: the four duration arms are untouched and still read
+ * `addMonths(1)`, `addYears(1)` and `addDays(trial_days)` off whatever anchor they are given. That
+ * is why the agreement holds, and it is why the arms were deliberately NOT moved into this class or
+ * into `RenewalAnchor`: collapsing the two expressions into one would make the agreement test
+ * tautological and this whole paragraph worthless.
+ *
+ * **AND `assignPlan()` DID TAKE AN ANCHOR AFTER ALL.** This paragraph used to argue against it —
+ * *"it is called from more than twenty gateway returns ... giving it a new parameter is a change to
+ * every one of those paths for the benefit of one guard"* — and the objection turned out to be
+ * answerable rather than decisive: the anchor is OPTIONAL, so not one of the 99 existing call sites
+ * changed, and `GAP-1193`'s residual (a replay repair measured from the replay instead of from the
+ * purchase) could not be closed any other way without a second writer of
+ * `users.plan_expire_date`, which `SAAS-005` forbids. The agreement test is still the cheaper way
+ * to hold two expressions to one answer; it was never an alternative to the parameter.
+ *
+ * **ONE THING THE OBJECTION WAS RIGHT ABOUT, AND IT NEARLY BIT.** Twelve of those call sites
+ * already pass a second argument that PHP silently ignores — nine of them straight off the HTTP
+ * request — so the anchor is honoured only as a `Carbon\CarbonInterface` instance. See
+ * `App\Support\Saas\RenewalAnchor`.
  *
  * **WHAT THIS CLASS DOES NOT DO.** It writes nothing, it reads no principal, and it answers nothing
- * about whether a renewal *should* accumulate — that is `J28`, a billing rule, and
- * `tests/Feature/Saas/SubscriptionRenewalTest` pins today's behaviour as a measurement.
+ * about whether a renewal *should* accumulate — that is `J28`, a billing rule, now ruled on and
+ * implemented in `App\Support\Saas\RenewalAnchor`, with
+ * `tests/Feature/Saas/SubscriptionRenewalTest` carrying the revised pins and the verbatim reasoning
+ * of the three it replaced.
  */
 final class PaidPeriod
 {
