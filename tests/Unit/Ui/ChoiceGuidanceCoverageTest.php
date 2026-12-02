@@ -162,6 +162,13 @@ class ChoiceGuidanceCoverageTest extends TestCase
         'This is what customers see on the product page. It does not change the quantity you hold.',
         'Decide what happens when this product runs out of stock.',
         'Allowing backorders means customers can still order and pay for it.',
+        /* `J58` (`INV-006`): the backorder hint is now THREE sentences joined in both views, so it
+           is three entries here. The third states the owner's ruling that pre-order and ordinary
+           backorder are independent explicit permissions — see
+           `PreOrderAndBackorderStayIndependentTest`, which asserts in the other direction that this
+           literal is declared here, so the notice cannot escape the length and Arabic rules every
+           other instruction obeys. */
+        'Pre-orders are a separate setting. Turning them on does not allow backorders here.',
     ];
 
     /** Every view this row touches, for the file-wide both-ways checks. */

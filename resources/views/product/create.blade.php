@@ -258,8 +258,16 @@
                         <x-ss.field-help for="low_stock_threshold">{{ __('The product list shows Low stock at or below this number. Leave 0 to use the store default.') }}</x-ss.field-help>
                       </div>
                       <div class="col-12 mb-3">
+                        {{-- `J58` / `INV-006`: pre-order and ordinary backorder are INDEPENDENT explicit
+                             permissions, and that was invisible here. The third sentence says so, because a
+                             merchant who switches the PreOrder module's store-level setting on had no way to
+                             learn from this form that this per-product choice still governs an ordinary sale.
+                             Pinned in source and rendered by PreOrderAndBackorderStayIndependentTest, and
+                             carried by ChoiceGuidanceCoverageTest::INSTRUCTIONS for the length and Arabic
+                             ratchets. The Arabic of the second sentence used to read the pre-order term for
+                             "backorders", which denied the independence outright on the Arabic form. --}}
                         <x-ss.choice-group name="stock_order_status" :legend="__('Allow BackOrders:')"
-                          :hint="__('Decide what happens when this product runs out of stock.') . ' ' . __('Allowing backorders means customers can still order and pay for it.')">
+                          :hint="__('Decide what happens when this product runs out of stock.') . ' ' . __('Allowing backorders means customers can still order and pay for it.') . ' ' . __('Pre-orders are a separate setting. Turning them on does not allow backorders here.')">
                         <div class="form-check m-1">
                           <input type="radio" id="not_allow" value="not_allow" name="stock_order_status"
                             class="form-check-input code" checked="checked">
