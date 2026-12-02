@@ -370,13 +370,13 @@ return Application::configure(basePath: dirname(__DIR__))
          * would leave a hole for the moment upstream adds that limb, and for a super admin who has
          * been GRANTED a role carrying the permission.
          *
-         * THE WRITE SIDE ONLY, and that bound is deliberate rather than an oversight: rows written
-         * before this guard existed still render through the unscoped read above. The host-side
-         * vehicle for that half is the vendor view override
-         * (`resources/views/vendor/bundle-product/pages/bundle_product_slider.blade.php` resolves
-         * before the module's own view), with the verbatim-copy-plus-equality-pin discipline that
-         * goes with it. Recorded, not done. BundleProductMemberOwnershipTest pins the premise that
-         * the vendored read is still unscoped, so a fix upstream turns it red here.
+         * THE WRITE SIDE ONLY, and that bound WAS deliberate: rows written before this guard
+         * existed still rendered through the unscoped read above. CLOSED HOST-SIDE 2026-12-02 by
+         * `App\View\Composers\BundleProductStorefrontScope` (registered from `ViewServiceProvider`,
+         * driven by `BundleProductStorefrontReadTest`), which narrows the members to the store
+         * whose page is rendering AND re-resolves the row with the `store_id` the vendored
+         * `BundleProduct::where('product_id', ...)` also lacks -- not the override view this note
+         * used to name, which could not have seen that second read. The premise test is unchanged.
          */
         $middleware->appendToGroup('web', \App\Http\Middleware\BundleProductMemberOwnershipGuard::class);
         // P1-INV-06 (#32). The two vendored "frequently bought together" add-to-cart writers --

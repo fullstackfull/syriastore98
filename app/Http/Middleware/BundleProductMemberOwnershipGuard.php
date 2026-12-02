@@ -53,6 +53,22 @@ use Symfony\Component\HttpFoundation\Response;
  * module's own view — with the verbatim-copy-plus-equality-pin discipline that goes with it. It is
  * recorded as the remaining step rather than left implicit.
  *
+ * **THAT REMAINING STEP IS NOW TAKEN (2026-12-02), AND THE PARAGRAPH ABOVE IS KEPT VERBATIM
+ * BECAUSE TWO OF ITS THREE CLAIMS STILL HOLD.** What changed, and only this: the read is contained
+ * by `App\View\Composers\BundleProductStorefrontScope`, registered from
+ * `App\Providers\ViewServiceProvider`, which narrows the member list to the store whose page is
+ * being rendered. What did NOT change: the vendored `ViewComposer` is still unscoped, character
+ * for character (this file's premise test still passes on that), and the foreign member ids are
+ * still in the table — nothing was migrated, because that is an owner decision over live rows.
+ * **The vehicle chosen is NOT the override view this paragraph named**, for three reasons given in
+ * the composer, the decisive one being that an override receives only `$bundle_products_data` and
+ * so cannot see the SECOND unscoped read this slice found: `BundleProduct::where('product_id',
+ * $product->id)->first()` carries no `store_id` either, so a historical row of store B whose
+ * `product_id` names store A's product was chosen on A's public page — measured, not read.
+ * `BundleProductStorefrontReadTest` drives both, and the merchant-side residual that the
+ * containment deliberately does not reach (`BundleProductData`'s `Product::find()` per member, on
+ * the merchant's own list screen) is named there rather than here.
+ *
  * ------------------------------------------------------------------------------------------------
  * SIX TARGETS, AND EACH PART OF THAT NUMBER WAS READ RATHER THAN ASSUMED.
  *

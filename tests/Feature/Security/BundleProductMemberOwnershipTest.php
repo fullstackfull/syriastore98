@@ -49,6 +49,21 @@ use Illuminate\Support\Facades\Schema;
  * rows written before this guard existed would still render. The host-side vehicle for it is the
  * vendor view override the skill documents (`resources/views/vendor/bundle-product/...` resolves
  * before the module's own view), and it is named in the handover rather than left implicit.
+ *
+ * ---------------------------------------------------------------------------------------------
+ * UPDATE 2026-12-02 — THE READ IS NOW CLOSED ELSEWHERE, AND THE PARAGRAPH ABOVE IS LEFT VERBATIM
+ * SO THIS REVISION CANNOT BE MISTAKEN FOR A WEAKENED GATE.
+ *
+ * Still true: this file is the WRITE side, and the vendored `ViewComposer` is still unscoped —
+ * `test_the_storefront_read_of_the_members_is_unscoped` below is UNCHANGED and still passes, which
+ * is the point. It was written so that an UPSTREAM fix would redden it; the fix that landed is a
+ * HOST containment, which leaves the vendored source exactly as it was, so the test could not have
+ * reddened and its continuing green says nothing about whether the read is guarded. **Do not read
+ * it as evidence either way.** The read is contained by
+ * `App\View\Composers\BundleProductStorefrontScope`, driven by
+ * `Tests\Feature\Security\BundleProductStorefrontReadTest`, which is where the read's own
+ * assertions live; the paragraph's prediction about the VEHICLE was wrong (a composer, not an
+ * override view) and the composer says why.
  */
 class BundleProductMemberOwnershipTest extends SecurityTestCase
 {
@@ -166,7 +181,17 @@ class BundleProductMemberOwnershipTest extends SecurityTestCase
             'the number of unguarded member-list writes has changed from 2');
     }
 
-    /** And the storefront read really is unscoped — the reason the write side matters. */
+    /**
+     * And the storefront read really is unscoped — the reason the write side matters.
+     *
+     * UNCHANGED 2026-12-02, deliberately. The read is now contained host-side by
+     * `App\View\Composers\BundleProductStorefrontScope` (see this file's docblock update and
+     * `BundleProductStorefrontReadTest`), which does not touch the vendored source — so this
+     * premise reads exactly as it did and is still measuring the vendored expression, not the
+     * containment. It is left as a premise rather than inverted into a containment check because
+     * the containment has its own test and reproduces this very expression; if upstream ever
+     * scopes the read, this reddens and both files get re-read, which is what it was for.
+     */
     public function test_the_storefront_read_of_the_members_is_unscoped(): void
     {
         $source = $this->sourceWithoutComments(
@@ -176,7 +201,10 @@ class BundleProductMemberOwnershipTest extends SecurityTestCase
         $this->assertStringContainsString("Product::whereIn('id', \$bundle_product_ids)->get()", $source,
             'the vendored view composer no longer reads the bundle members without a store '
             . 'predicate. If upstream has scoped it, the "what this does not close" note on this '
-            . 'file and on the guard can go — but re-read it first.');
+            . 'file and on the guard can go — but re-read it first. '
+            . '(2026-12-02: the note did NOT go when the host containment landed, because the '
+            . 'vendored read is still unscoped and the containment is what stands between it and '
+            . 'the page. Re-read `BundleProductStorefrontScope` before deleting either note.)');
     }
 
     /**

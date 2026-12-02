@@ -956,8 +956,33 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            raw-write/Eloquent-read divergence CLAUDE.md records as three measured false readings --
            and with that census noted as the second reason, which is one of the two responses
            CLAUDE.md names as acceptable. This note records the trade rather than leaving the next
-           reader to infer it. */
-        $this->assertSame(['app' => 326, 'packages' => 45], $perDir,
+           reader to infer it.
+
+           326 -> 327 IN app/ ON 2026-12-02 [`PRD-005` / `GAP-184`]: ONE statement, in
+           `App\View\Composers\BundleProductStorefrontScope::ownRowMembers()`, and it carries
+           `store_id`. It re-resolves the `bundle_products` row for the product a storefront page
+           is about WITH the `store_id` predicate the vendored
+           `BundleProduct::where('product_id', $product->id)->first()` lacks -- so a historical row
+           of another tenant can no longer be chosen on this store's public product page.
+
+           RAW RATHER THAN ELOQUENT ON THE MERITS, and the alternative is worse here rather than
+           merely different: the only model over that table is the VENDORED
+           `Workdo\BundleProduct\app\Models\BundleProduct`, which is `Cachable`, so an Eloquent
+           read can serve a pre-write row for exactly the historical rows this containment exists
+           for -- and referencing a vendored class from `app/` makes host code fail when the module
+           is absent. A first-party model over a vendored module's table would also be a second
+           authority for the same rows, which is the reason the `J37` note above gives for the two
+           `affiliate_*` tables. A new model is not on the table either, for the reason that note
+           records: it would cost an edit to CLAUDE.md's model-caching census.
+
+           AND IT WAS TWO UNTIL THE SAME DAY. The first draft also read the parent product with
+           `DB::table('products')->where('slug', ...)`; it is now
+           `Product::query()->where('slug', ...)`, which is character for character the module's
+           own parent lookup, so the containment cannot disagree with the page about which product
+           it is. `Product` carries no `SoftDeletes`, so the two spellings select the same rows.
+           Recorded because "a raw query became Eloquent" is the improvement this assertion's own
+           message asks to see written down. */
+        $this->assertSame(['app' => 327, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -1142,8 +1167,10 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // note above. `packages` is unchanged at 45, so the whole delta is in `app`.
         /* 333 -> 352 [2026-12-02]: the same nineteen, counted across both trees. The per-directory
            assertion above carries the argument table by table; this is its sum and must move with
-           it or one of the two is measuring nothing. */
-        $this->assertSame(371, array_sum($perDir));
+           it or one of the two is measuring nothing.
+           371 -> 372 [2026-12-02, `PRD-005` / `GAP-184`]: the one new `bundle_products` statement,
+           same single site as the per-directory delta above and for the reason recorded there. */
+        $this->assertSame(372, array_sum($perDir));
     }
 
     /**
@@ -1191,6 +1218,16 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             // the tenant-discriminated list below, where the console-only property it rests on is
             // ASSERTED rather than written down.
             'audit_logs' => [2, 2],
+            /* NEW ON 2026-12-02 WITH `PRD-005`'s HISTORICAL-READ CONTAINMENT, and SCOPED -- the
+               second column is the UNSCOPED count, so `[1, 0]` is one site carrying `store_id`.
+               `App\View\Composers\BundleProductStorefrontScope::ownRowMembers()` is the only
+               first-party reader of this vendored table, and the predicate is the point of it: the
+               module's own `BundleProduct::where('product_id', $product->id)->first()` has none,
+               and `BundleProduct` is in neither `config/tenancy.php`'s `scoped_models` nor
+               `BelongsToStore`, so a historical row of store B whose `product_id` names store A's
+               product was being chosen on A's public product page (measured). Raw rather than
+               Eloquent for the reason given at the entry-point total above. */
+            'bundle_products' => [1, 0],
             /* ---------------------------------------------------------------------------------
                OPS-001 (2026-11-26): FOUR NEW TABLES, every one of the framework's own, and every
                one unscoped BECAUSE IT HAS NO `store_id` COLUMN TO SCOPE BY.
@@ -1833,7 +1870,9 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
                 // 242 -> 244 on 2026-12-02 at integration: the two new `order_refunds` reads, both naming
         // their table by a literal, so both reach this attributable subtotal as well as the overall
         // total. The other nine of the eleven address their table through a constant.
-        $this->assertSame(247, array_sum(array_map(fn ($r) => $r[0], $actual)),
+        // 247 -> 248 on 2026-12-02 [`PRD-005` / `GAP-184`]: the one new `bundle_products` site,
+        // which names its table by a literal and so reaches this attributable subtotal too.
+        $this->assertSame(248, array_sum(array_map(fn ($r) => $r[0], $actual)),
             'THE FIGURES INSIDE THIS MESSAGE ARE THE 2026-11-02 MEASUREMENT AND ARE NOT RATCHETED; '
             . 'the current totals are the ones ASSERTED above and in the dated notes beside them. '
             . 'That split is itself one of this file\'s findings, recorded rather than tidied away '

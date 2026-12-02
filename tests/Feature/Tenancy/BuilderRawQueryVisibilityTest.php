@@ -186,6 +186,17 @@ class BuilderRawQueryVisibilityTest extends TestCase
         $census = $this->census();
 
         $this->assertSame(
+            /* 326 -> 327 in app/ on 2026-12-02 [`PRD-005` / `GAP-184`]: ONE `DB::table()`
+               statement in `App\View\Composers\BundleProductStorefrontScope::ownRowMembers()`,
+               which re-resolves a `bundle_products` row with the `store_id` the vendored reader
+               lacks. THE CENSUS THAT MOVED IS THE LIVE ONE AND THE REASON IS KNOWN, which is what
+               this premise's own message asks for: the delta and the reason are recorded against
+               `RawQueryTenancyInventoryTest`'s own assertion, which also carries why the table
+               cannot go through a model.
+               RELEVANT TO THIS FILE'S OWN SUBJECT: the statement is NOT builder-raw. It is
+               `where`/`orderBy`/`first` with bound parameters and no `DB::raw`, `selectRaw`,
+               `whereRaw` or `havingRaw` anywhere in the file, so the invisible-site count below
+               does not move and no new dynamic fragment needs declaring. */
             /* 253 -> 272 in app/ on 2026-11-27 [`P04-P4-02` / `INV-001` / `INV-007`]: the
                nineteen `DB::table()` statements of `app/Services/WarehouseInventory.php`. THE
                CENSUS THAT MOVED IS THE LIVE ONE AND THE REASON IS KNOWN, which is what this
@@ -322,7 +333,7 @@ class BuilderRawQueryVisibilityTest extends TestCase
                delimiter as prose inside the comment closed it early and broke the file a FOURTH
                time -- which is the same class as the censuses here that read their own explanatory
                text, arriving in the sentence that was describing it. */
-            ['app' => 326, 'packages' => 45],
+            ['app' => 327, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight, '

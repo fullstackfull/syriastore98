@@ -250,6 +250,29 @@ class ViewServiceProvider extends ConcreteViewServiceProvider
         });
 
         
+        /*
+         * `PRD-005` / `GAP-184` -- THE HISTORICAL BUNDLE READ.
+         * `BundleProductMemberOwnershipGuard` closed the write side; a `bundle_products` row
+         * written before it existed can still name another tenant's products, and the vendored
+         * `Workdo\BundleProduct\app\Providers\ViewComposer::boot()` reads BOTH the row and its
+         * members with no `store_id` predicate -- on a page that needs no login. Registered by
+         * NAME for the same reason as the two registrations at the top of this method: the
+         * `bundle-product::` namespace exists only while the module is loaded. See the composer
+         * for why this is not an override view, and why neither of its two arms can widen what
+         * the page shows.
+         *
+         * LAST IN THIS METHOD ON PURPOSE, not beside its two siblings: eleven files cite this one
+         * by LINE (`ViewServiceProvider:23`, `:50-55`, `:63-68`, `:65`, `:89-106`, `:101,128`,
+         * `:173` and more), so a registration added at the top would have made every one of them
+         * stale -- CLAUDE.md's line-keyed-citation hazard, arriving in the file that carries the
+         * most of them. Composer order is observable only among composers of the SAME view name,
+         * and this view name is shared with nothing, so the position costs nothing behaviourally.
+         * Measured: lines 1-252 are byte-identical to the previous revision.
+         */
+        View::composer(
+            \App\View\Composers\BundleProductStorefrontScope::VIEWS,
+            \App\View\Composers\BundleProductStorefrontScope::class
+        );
     }
 
     /**
