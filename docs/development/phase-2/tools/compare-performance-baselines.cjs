@@ -23,12 +23,18 @@
  * arithmetic, it reads its field list from `performance-baseline-contract.cjs` (one list, not two),
  * and when it refuses it names every reason rather than the first.
  *
- * **MEASURED ON THE TWO RUNS THAT EXIST, and all three reasons are real:** the 2026-11-01 baseline
- * records neither `debugbarInPage` nor `loadPerCpu`, the 2026-12-01 one records no `loadPerCpu`
- * either, and the two ran on **different Node versions** — `v22.23.4` against `v22.23.5`. That
- * third reason appears in no prose anywhere in this repository; the row's own account named the
- * debugbar and stopped. A tool that enumerates beats a paragraph that remembers, which is the
- * argument for this file in one line.
+ * **MEASURED ON THE TWO RUNS THAT EXIST:** the 2026-11-01 baseline records no `debugbarInPage`,
+ * and the two ran on **different Node versions** — `v22.23.4` against `v22.23.5`. That second
+ * reason appears in no prose anywhere in this repository; the row's own account named the debugbar
+ * and stopped. A tool that enumerates beats a paragraph that remembers, which is the argument for
+ * this file in one line.
+ *
+ * **A THIRD REASON WAS REMOVED RATHER THAN SATISFIED, and it is worth being plain about that:**
+ * neither run records `loadPerCpu`, which used to refuse the comparison on its own. `GAP-520`
+ * demoted that field to disclosed-but-not-gating, because it is an instantaneous two-decimal load
+ * average compared for exact equality and no two real runs ever agreed on it. The two committed
+ * runs are STILL not comparable after the demotion, for the two reasons above — so the gate was
+ * narrowed where it could not work, not widened to obtain a figure.
  *
  * ──────────────────────────────────────────────────────────────────────────────────────────────────
  * WHAT IT DOES *NOT* DO
@@ -46,7 +52,7 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { COMPARABILITY_KEYS, comparability, absent } = require('./performance-baseline-contract.cjs');
+const { COMPARABILITY_KEYS, DISCLOSED_KEYS, comparability, absent } = require('./performance-baseline-contract.cjs');
 
 const CHECK = process.argv.includes('--check');
 const args = process.argv.slice(2).filter((a) => a !== '--check');
@@ -125,6 +131,50 @@ function render(oldRun, newRun) {
 
     lines.push('');
 
+    /*
+     * GAP-520. DISCLOSED CONDITIONS, printed whatever the verdict and counted towards nothing.
+     *
+     * `loadPerCpu` used to sit in the table above. It is a two-decimal INSTANTANEOUS sample of the
+     * one-minute load average, taken at one moment of a twelve-screen run, compared for exact
+     * equality -- so no two real runs agreed on it and it refused every comparison for a reason
+     * that is noise. See `performance-baseline-contract.cjs` for why a band would have relocated
+     * the error rather than fixed it. The value is still here because `1.84` against `0.26` tells a
+     * reader at once that one of these runs was taken on a contended box.
+     */
+    if (DISCLOSED_KEYS.length > 0) {
+        lines.push('### Conditions disclosed but **not gating**');
+        lines.push('');
+        lines.push('These are recorded and printed for you to weigh; they never refuse a comparison.');
+        lines.push('A load above which a run is refused would be a number invented before a measurement,');
+        lines.push('and this one is a single instant of a one-minute average rather than a property of the');
+        lines.push('run — so it is disclosed and judged rather than compared (`GAP-520`).');
+        lines.push('');
+        lines.push('| condition | earlier run | later run | |');
+        lines.push('|---|---|---|---|');
+
+        for (const d of verdict.disclosed) {
+            const mark = d.state === 'same' ? 'same'
+                : (d.state === 'differs' ? '**differs — you judge whether it matters**' : '**unrecorded**');
+
+            lines.push(`| \`${d.key}\` | ${show(d.left)} | ${show(d.right)} | ${mark} |`);
+        }
+
+        const loudest = verdict.disclosed
+            .filter((d) => !absent(d.left) || !absent(d.right))
+            .flatMap((d) => [d.left, d.right])
+            .filter((v) => typeof v === 'number' && v > 1);
+
+        if (loudest.length > 0) {
+            lines.push('');
+            lines.push(`**At least one of these runs was measured on an oversubscribed machine** (\`loadPerCpu\` ${
+                loudest.map((v) => `\`${v}\``).join(' and ')} — above 1.0 means more runnable work than cores).`);
+            lines.push('`cpus` counts cores that exist rather than cores that are free, so the figures below are');
+            lines.push('softer than they look.');
+        }
+
+        lines.push('');
+    }
+
     if (verdict.comparable) {
         lines.push('**COMPARABLE.** Every field the contract names is recorded in both runs and identical,');
         lines.push('so the differences below are about what changed between the two commits.');
@@ -150,9 +200,10 @@ function render(oldRun, newRun) {
         }
 
         lines.push('');
-        lines.push('What closes this is one more harness run recording every field, on a machine that is not');
-        lines.push('oversubscribed — `loadPerCpu` is in the contract precisely because `cpus` counts cores');
-        lines.push('that exist rather than cores that are free.');
+        lines.push('What closes this is one more harness run recording every GATING field above. The load the');
+        lines.push('machine was under is disclosed rather than gated (`GAP-520`), so it is not a reason any');
+        lines.push('of these refusals can be blamed on, and a quiet machine is worth having for the figures\'');
+        lines.push('own sake rather than to satisfy the contract.');
     }
 
     lines.push('');

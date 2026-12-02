@@ -20,6 +20,16 @@ difference means nothing until all of them are present in both runs and equal be
 | `cpus` | `4` | `4` | same |
 | `method` | `median of 3 runs after discarding 1 warm-up navigation; CLS is the worst of the 3` | `median of 3 runs after discarding 1 warm-up navigation; CLS is the worst of the 3` | same |
 | `debugbarInPage` | **unrecorded** | `false` | **unrecorded** |
+
+### Conditions disclosed but **not gating**
+
+These are recorded and printed for you to weigh; they never refuse a comparison.
+A load above which a run is refused would be a number invented before a measurement,
+and this one is a single instant of a one-minute average rather than a property of the
+run — so it is disclosed and judged rather than compared (`GAP-520`).
+
+| condition | earlier run | later run | |
+|---|---|---|---|
 | `loadPerCpu` | **unrecorded** | **unrecorded** | **unrecorded** |
 
 ## NOT COMPARABLE — and this is the result, not a failure of the tool
@@ -27,13 +37,13 @@ difference means nothing until all of them are present in both runs and equal be
 No per-screen differences are printed below. Printing them would produce numbers that
 look like evidence about this phase and are not, and somebody would quote them.
 
-- the **earlier** run records no `debugbarInPage` or `loadPerCpu`, so that field cannot be matched at all
-- the **later** run records no `loadPerCpu`, so that field cannot be matched at all
+- the **earlier** run records no `debugbarInPage`, so that field cannot be matched at all
 - `node` **differs**: `v22.23.4` against `v22.23.5`
 
-What closes this is one more harness run recording every field, on a machine that is not
-oversubscribed — `loadPerCpu` is in the contract precisely because `cpus` counts cores
-that exist rather than cores that are free.
+What closes this is one more harness run recording every GATING field above. The load the
+machine was under is disclosed rather than gated (`GAP-520`), so it is not a reason any
+of these refusals can be blamed on, and a quiet machine is worth having for the figures'
+own sake rather than to satisfy the contract.
 
 ## Screens seen by each run
 

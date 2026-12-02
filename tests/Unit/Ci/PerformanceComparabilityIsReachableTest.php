@@ -6,7 +6,7 @@ use Tests\Support\StripsSourceComments;
 use Tests\TestCase;
 
 /**
- * `P02-XC-01` — IS THE COMPARISON THIS ROW ASKS FOR ACTUALLY REACHABLE? MEASURED, AND NO.
+ * `P02-XC-01` / `GAP-520` — IS THE COMPARISON THIS ROW ASKS FOR REACHABLE? IT WAS NOT; IT IS NOW.
  * =================================================================================================
  *
  * The row's `Next action` is: *"One harness run on a quiet machine — every comparability field
@@ -37,17 +37,38 @@ use Tests\TestCase;
  * -------------------------------------------------------------------------------------------------
  * WHAT THIS FILE DOES AND DOES NOT DO.
  *
- * It does **not** change the contract. The field's presence there is deliberate and argued — *"two
- * runs taken under different load are reported as not comparable instead of being differenced"* —
- * and the argument is sound; it is the **comparator** (exact equality on a continuous quantity)
- * that cannot deliver it. Picking a band, or demoting the field to disclosed-but-not-gating, is a
- * change to what this phase means by "comparable", so it is recorded as **GAP-520** with both
- * options rather than decided here. A lane that quietly widened the gate to get a figure would be
- * manufacturing the comparison this row has twice refused to manufacture.
+ * ────────────────────────────────────────────────────────────────────────────────────────────────
+ * `GAP-520` IS SETTLED, AND THIS FILE NOW PINS THE ANSWER RATHER THAN THE OBSTACLE.
+ * ────────────────────────────────────────────────────────────────────────────────────────────────
  *
- * It **does** stop the obstacle being rediscovered by surprise at the end of a 12-screen run on a
- * quiet machine, and it pins the positive control: two runs identical in every contract field ARE
- * differenced, so "it refuses everything" cannot satisfy the cases below.
+ * The two options were (a) compare `loadPerCpu` within a stated band, or (b) demote it to
+ * **disclosed but not gating** — recorded in `environment`, printed in the conditions table,
+ * judged by the reader. **(b) IS TAKEN**, and the deciding argument is not the one the gap row
+ * leads with. It is a property of the instrument:
+ *
+ *     `loadPerCpu` IS ONE INSTANTANEOUS SAMPLE OF THE ONE-MINUTE LOAD AVERAGE, TAKEN AT ONE MOMENT
+ *     OF A TWELVE-SCREEN RUN. It is not a property of the run.
+ *
+ * So a band would not fix the mismatch, it would relocate it: a whole-run comparison gated on a
+ * one-instant reading attributes to that reading a precision it does not have, whichever width the
+ * band is given. That is the same error as the exact comparison, made quieter. And (a) additionally
+ * requires inventing a number, which the contract's own docblock rejects in terms.
+ *
+ * (b) loses nothing: the value is still recorded by the harness, still printed for both runs, and a
+ * reader looking at `1.84` against `0.26` can see at once that one of those runs was taken on a
+ * contended box — which is the field's real evidential use. What it stops is a gate that no pair of
+ * real runs could ever pass refusing comparisons for a reason that is noise.
+ *
+ * **AND IT IS NOT A GATE WIDENED TO OBTAIN A FIGURE, which is the thing this row has twice refused
+ * to do. MEASURED, before and after:** the two committed runs are STILL not comparable, on `node`
+ * (`v22.23.4` against `v22.23.5`) and on the earlier run's absent `debugbarInPage` —
+ * `PerformanceBaselineComparisonTest::test_the_two_committed_runs_are_not_yet_comparable_and_say_why`
+ * passes unchanged through this change. Nothing became comparable that was not.
+ *
+ * WHAT THE CASES BELOW NOW HOLD: that `loadPerCpu` cannot gate, that it is still disclosed for both
+ * runs including when a run never recorded it, that the five remaining fields each still refuse on
+ * their own, and the positive control — two runs identical in every gating field ARE differenced,
+ * so "it refuses everything" cannot satisfy the rest.
  *
  * AND IT SKIPS NOTHING. `CLAUDE.md` §3: a conditionally-skipped test would break the declared
  * outcome set, and a gate that quietly stops running is how the hand-written README survived. If
@@ -65,22 +86,34 @@ final class PerformanceComparabilityIsReachableTest extends TestCase
 
     private const HARNESS = 'docs/development/phase-2/tools/measure-performance-baseline.cjs';
 
-    /** The contract's field list, read from the contract rather than restated here. */
-    private function comparabilityKeys(): array
+    /** One of the contract's two field lists, read from the contract rather than restated here. */
+    private function contractKeys(string $constant, int $atLeast): array
     {
         $source = (string) file_get_contents(base_path(self::CONTRACT));
 
-        $this->assertSame(1, preg_match('~const\s+COMPARABILITY_KEYS\s*=\s*\[([^\]]*)\]~', $source, $m),
-            'premise: `COMPARABILITY_KEYS` is not declared in ' . self::CONTRACT . ' in the shape '
+        $this->assertSame(1, preg_match('~const\s+' . $constant . '\s*=\s*\[([^\]]*)\]~', $source, $m),
+            'premise: `' . $constant . '` is not declared in ' . self::CONTRACT . ' in the shape '
             . 'this file reads, so every assertion below would be about a list it invented. '
             . '`PerformanceBaselineComparisonTest` asserts that file is its only home.');
 
         preg_match_all("~'([^']+)'~", $m[1], $keys);
 
-        $this->assertGreaterThanOrEqual(5, count($keys[1]),
-            'premise: only ' . count($keys[1]) . ' comparability fields were parsed.');
+        $this->assertGreaterThanOrEqual($atLeast, count($keys[1]),
+            'premise: only ' . count($keys[1]) . " {$constant} entries were parsed.");
 
         return $keys[1];
+    }
+
+    /** The fields that GATE a comparison. */
+    private function gatingKeys(): array
+    {
+        return $this->contractKeys('COMPARABILITY_KEYS', 5);
+    }
+
+    /** The fields that are recorded and printed but never gate — `GAP-520`. */
+    private function disclosedKeys(): array
+    {
+        return $this->contractKeys('DISCLOSED_KEYS', 1);
     }
 
     private function committedBaseline(): array
@@ -167,43 +200,69 @@ final class PerformanceComparabilityIsReachableTest extends TestCase
     }
 
     /**
-     * REASON 1 — HOW MANY MORE RUNS A COMPARISON NEEDS, computed from the committed artefact.
+     * `GAP-520` — `loadPerCpu` IS DISCLOSED AND CANNOT GATE. Read from the contract.
      *
-     * This case FAILS when the committed baseline starts recording every field, which is the right
-     * moment for somebody to read `P02-XC-01` and correct its next action deliberately: at that
-     * point one further run really is enough and the instruction becomes true.
+     * The two lists together must still cover the field: demoting it is not the same as dropping
+     * it, and a change that deleted it outright would lose the disclosure this decision rests on.
      */
-    public function test_a_single_further_run_cannot_produce_a_comparison(): void
+    public function test_the_load_field_is_disclosed_and_does_not_gate(): void
+    {
+        $gating = $this->gatingKeys();
+        $disclosed = $this->disclosedKeys();
+
+        $this->assertNotContains('loadPerCpu', $gating,
+            '`loadPerCpu` is back in `COMPARABILITY_KEYS`. It is a two-decimal instantaneous sample '
+            . 'of a one-minute load average, so no two real runs agree on it and the gate refuses '
+            . 'every comparison -- which is GAP-520, settled in favour of disclosure.');
+
+        $this->assertContains('loadPerCpu', $disclosed,
+            '`loadPerCpu` is in neither list, so the harness records a value nothing prints. '
+            . 'GAP-520 demoted the field; it did not delete it, and the disclosure IS the decision.');
+
+        foreach (['node', 'php', 'cpus', 'method', 'debugbarInPage'] as $key) {
+            $this->assertContains($key, $gating,
+                "`{$key}` left the gate. Each of these moves the figures more than this phase's "
+                . 'code does, and dropping one is a real weakening rather than GAP-520.');
+        }
+    }
+
+    /**
+     * AND ONE FURTHER RUN NOW SUFFICES, computed from the committed artefact rather than asserted.
+     *
+     * Before `GAP-520` this file held the opposite: `loadPerCpu` was missing from the committed
+     * baseline, a field absent from EITHER run refuses the comparison, so the earliest possible
+     * comparison needed TWO more runs. With the field disclosed rather than gating, the committed
+     * baseline records every GATING field and `P02-XC-01`'s original "one harness run" is true
+     * again — which is why its next action is corrected in the same change.
+     */
+    public function test_a_single_further_run_can_now_produce_a_comparison(): void
     {
         $environment = $this->committedBaseline()['environment'];
 
         $missing = array_values(array_filter(
-            $this->comparabilityKeys(),
+            $this->gatingKeys(),
             static fn (string $key): bool => ! array_key_exists($key, $environment)
                 || $environment[$key] === null
         ));
 
-        $this->assertSame(['loadPerCpu'], $missing, sprintf(
-            "The committed `baseline.json` is missing these contract fields: %s.\n\n"
-            . "`P02-XC-01`'s next action says ONE harness run then compare against this file. A "
-            . "field absent from EITHER run refuses the comparison (`comparability()` reports it as "
-            . "missing, not as a difference), so that run is refused however quiet the machine is, "
-            . "and the earliest possible comparison is between two runs that both record "
-            . "everything — TWO more runs.\n\n"
-            . 'If this list is now empty the obstacle is gone: one run suffices, and the row\'s '
-            . 'next action should be corrected in the same change rather than this case relaxed.',
-            $missing === [] ? '(none)' : implode(', ', $missing)));
+        $this->assertSame([], $missing, sprintf(
+            "The committed `baseline.json` is missing these GATING fields: %s.\n\n"
+            . 'A field absent from either run refuses the comparison, so one further run cannot '
+            . "produce one and `P02-XC-01`'s next action is wrong again — correct the row rather "
+            . 'than relaxing this case.',
+            implode(', ', $missing)));
     }
 
     /**
-     * REASON 2 — THE FIELD IS CONTINUOUS AND THE COMPARISON IS EXACT.
+     * THE CASE THAT WAS UNSATISFIABLE: two readings of the same quiet machine, one hundredth apart.
      *
-     * Two readings of the same quiet machine, one hundredth apart, are refused. Driven through the
-     * real comparator rather than argued, because the claim is about the tool.
+     * Driven through the real comparator rather than argued, because the claim is about the tool.
+     * Before `GAP-520` this answered `NOT COMPARABLE` and named `loadPerCpu`. It is now compared,
+     * and both readings are still shown to the reader.
      */
-    public function test_two_readings_of_the_same_quiet_machine_are_refused(): void
+    public function test_two_readings_of_the_same_quiet_machine_are_now_compared(): void
     {
-        [$old, $new, $out] = $this->pair($this->syntheticRun(0.26), $this->syntheticRun(0.27));
+        [$old, $new, $out] = $this->pair($this->syntheticRun(0.26, 100), $this->syntheticRun(0.27, 140));
 
         [$status, $stdout] = $this->comparator([$old, $new, $out]);
 
@@ -211,17 +270,82 @@ final class PerformanceComparabilityIsReachableTest extends TestCase
 
         $written = (string) file_get_contents($out);
 
-        $this->assertStringContainsString('NOT COMPARABLE', $written,
-            'a hundredth of a load average no longer refuses the comparison. If the contract now '
-            . 'compares `loadPerCpu` within a band, or no longer gates on it, that is the GAP-520 '
-            . 'decision being taken — record it on `P02-XC-01` and update this case to the new rule '
-            . 'rather than deleting it.');
+        $this->assertStringContainsString('**COMPARABLE.**', $written,
+            'a hundredth of a load average still refuses the comparison, so GAP-520 is not actually '
+            . 'implemented: `loadPerCpu` is a continuous quantity and no two real runs agree on it.');
 
-        $this->assertStringContainsString('`loadPerCpu` **differs**', $written,
-            'the refusal does not name the field, so a reader cannot tell what to fix');
+        $this->assertStringContainsString('## Differences, per screen', $written);
+        $this->assertStringContainsString('+40 ms', $written);
 
-        $this->assertStringNotContainsString('## Differences, per screen', $written,
-            'per-screen deltas were printed for two runs the gate refused');
+        /* DISCLOSED, NOT DROPPED. The whole decision is that a reader can still see the two
+           readings; a comparator that compared these runs and stopped printing the load would have
+           taken option (b)'s costs and none of its point. */
+        $this->assertStringContainsString('`loadPerCpu`', $written,
+            'the comparison no longer prints the load at all, so the reader cannot judge it -- '
+            . 'which is the ONLY thing GAP-520 left the field for');
+        $this->assertStringContainsString('0.26', $written);
+        $this->assertStringContainsString('0.27', $written);
+        $this->assertStringContainsString('not gating', $written,
+            'the comparison does not say the disclosed conditions are the reader\'s to judge, so '
+            . 'somebody will read the table as a gate that passed');
+    }
+
+    /**
+     * A DISCLOSED FIELD THAT A RUN NEVER RECORDED IS STILL PRINTED, AND STILL DOES NOT REFUSE.
+     *
+     * This is exactly the committed pair's shape -- neither run records `loadPerCpu` -- and it was
+     * reason 1 for the comparison being unreachable. It must now be visible and harmless.
+     */
+    public function test_an_unrecorded_disclosed_field_is_shown_and_refuses_nothing(): void
+    {
+        $withoutLoad = $this->syntheticRun(0.26, 100);
+        unset($withoutLoad['environment']['loadPerCpu']);
+
+        [$old, $new, $out] = $this->pair($withoutLoad, $this->syntheticRun(0.26, 140));
+
+        [$status, $stdout] = $this->comparator([$old, $new, $out]);
+
+        $this->assertSame(0, $status, $stdout);
+
+        $written = (string) file_get_contents($out);
+
+        $this->assertStringContainsString('**COMPARABLE.**', $written,
+            'an UNRECORDED disclosed field still refuses the comparison, which is GAP-520 reason 1 '
+            . 'surviving the fix');
+        $this->assertStringContainsString('unrecorded', $written,
+            'the run that recorded no load is not reported as having recorded none');
+    }
+
+    /**
+     * AND EVERY GATING FIELD STILL REFUSES ON ITS OWN — the half that proves this was a demotion
+     * and not a gate switched off. Driven one field at a time: a gate that refused on the first
+     * reason it found would pass a combined case while never checking four of them.
+     */
+    public function test_each_gating_field_still_refuses_on_its_own(): void
+    {
+        foreach ([
+            'node' => 'v22.9.9',
+            'php' => '8.4.0',
+            'cpus' => 8,
+            'method' => 'single run, no warm-up',
+            'debugbarInPage' => true,
+        ] as $field => $other) {
+            $changed = $this->syntheticRun(0.26, 140);
+            $changed['environment'][$field] = $other;
+
+            [$old, $new, $out] = $this->pair($this->syntheticRun(0.26, 100), $changed);
+
+            [$status, $stdout] = $this->comparator([$old, $new, $out]);
+
+            $this->assertSame(0, $status, $stdout);
+
+            $written = (string) file_get_contents($out);
+
+            $this->assertStringContainsString('NOT COMPARABLE', $written,
+                "two runs differing only in `{$field}` were reported as comparable");
+            $this->assertStringContainsString("`{$field}` **differs**", $written);
+            $this->assertStringNotContainsString('## Differences, per screen', $written);
+        }
     }
 
     /**
@@ -240,13 +364,15 @@ final class PerformanceComparabilityIsReachableTest extends TestCase
             '~loadPerCpu:\s*Number\(\(require\(\'os\'\)\.loadavg\(\)\[0\]\s*/\s*require\(\'os\'\)\.cpus\(\)\.length\)\.toFixed\(2\)\)~',
             $source,
             'the harness no longer records `loadPerCpu` as a two-decimal one-minute load average. '
-            . 'If it now records something two runs CAN agree on — a bucket, a boolean "was this '
-            . 'machine oversubscribed" — then GAP-520 is closed and this file should say so.');
+            . 'GAP-520 kept the value for DISCLOSURE, and two decimals is what makes `1.84` against '
+            . '`0.26` readable as "one of these runs was taken on a contended box". A coarser '
+            . 'recording would be a second decision about what this phase discloses, so it is '
+            . 'pinned here rather than left to drift.');
     }
 
     /**
-     * THE POSITIVE CONTROL, without which every case above is satisfied by a comparator that
-     * refuses everything.
+     * THE POSITIVE CONTROL, without which the refusal cases above are satisfied by a comparator
+     * that refuses everything.
      */
     public function test_two_runs_identical_in_every_contract_field_are_differenced(): void
     {
