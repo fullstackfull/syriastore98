@@ -187,6 +187,80 @@ final class MetricMovementScreenTest extends SecurityTestCase
     }
 
     /**
+     * AND THE ARABIC PAGE SAYS IT IN ARABIC.
+     *
+     * Compared between the locales rather than checked for `__()` in the source: `__()` falls back
+     * to its KEY, so a missing Arabic entry renders correctly-written English while every
+     * source-level check passes. The anomaly sentence matters most — it is the one that says the
+     * card is NOT claiming the figures are normal.
+     */
+    public function test_the_reading_sentences_are_translated(): void
+    {
+        [$merchant] = $this->merchantWithStore();
+
+        /*
+         * THE LOCALE IS SET THE WAY THE PRODUCT SETS IT, AND `App::setLocale()` DOES NOT WORK HERE.
+         *
+         * Measured: the first version of this case called `App::setLocale('ar')` before the request
+         * and the page still came back `lang="en" dir="ltr"`. `App\Http\Middleware\SetLocate`
+         * runs on every panel request and re-reads the language from `Session::get('LANGUAGE')`
+         * first, so a locale set in the test body is overwritten before any view renders. That is
+         * the same class of mistake as asserting on a guard a middleware has already answered: the
+         * test was configuring something the request does not read.
+         *
+         * `withSession(['LANGUAGE' => 'ar'])` is what the panel's own language switcher writes, so
+         * this drives the real path.
+         */
+        $en = $this->actingAs($merchant)->withSession(['LANGUAGE' => 'en'])
+            ->get(self::URI)->assertStatus(200)->getContent();
+
+        $ar = $this->actingAs($merchant)->withSession(['LANGUAGE' => 'ar'])
+            ->get(self::URI)->assertStatus(200)->getContent();
+
+        /*
+         * THE PREMISE IS ARABIC SCRIPT ON THE PAGE, AND IT IS NOT `dir="rtl"` — which the first
+         * version of this case asserted and which was the wrong question. Measured:
+         * `layouts/app.blade.php` renders `dir` from `$setting['SITE_RTL']`, a STORE SETTING, not
+         * from the locale, so an Arabic page with that setting off is `dir="ltr"` and correct. A
+         * premise keyed on it would have failed against a working translation.
+         */
+        $this->assertMatchesRegularExpression(
+            '~\p{Arabic}~u',
+            $ar,
+            'premise: the Arabic request rendered no Arabic script at all, so the locale never '
+            . 'changed and the comparisons below are between two identical pages'
+        );
+
+        /*
+         * THE LITERAL AND NEVER `__()` AT ASSERTION TIME, and the first version of this case got it
+         * wrong in a way worth recording: `__()` in the test BODY resolves under whatever locale the
+         * last request left behind, so after the Arabic request it returned the ARABIC string and
+         * the case asserted the Arabic sentence was on the ENGLISH page. The English key IS the
+         * English sentence here (`en.json` maps each key to itself), so the literal is both the key
+         * and the expected English text, and it cannot be moved by a leaked locale.
+         */
+        foreach ([
+            'Trends, unusual figures and forecasts',
+            'Nothing is called unusual here, because how many earlier periods count as normal and how far from normal is unusual have not been set. This is not a statement that the figure is normal.',
+            'No forecast is shown. Predicting a future figure needs a method that somebody has approved, and this product implements none.',
+        ] as $english) {
+            $this->assertStringContainsString(
+                $english,
+                $en,
+                "premise: the English page does not carry [{$english}]"
+            );
+
+            $this->assertStringNotContainsString(
+                $english,
+                $ar,
+                "the Arabic page renders the ENGLISH sentence [{$english}], so `__()` fell back to "
+                . 'its key'
+            );
+        }
+
+    }
+
+    /**
      * AND A CONFIGURED CARD STOPS SAYING IT DOES NOT KNOW — the other direction.
      *
      * Without this, every sentence above is satisfied by a card that prints the same three

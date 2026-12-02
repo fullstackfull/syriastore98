@@ -5639,5 +5639,7 @@
     "Nothing is called unusual here, because how many earlier periods count as normal and how far from normal is unusual have not been set. This is not a statement that the figure is normal.": "لا يُسمّى أي شيء غير معتاد هنا، لأنه لم يُحدَّد عدد الفترات السابقة التي تُعدّ معتادة ولا مدى البُعد عن المعتاد الذي يُعدّ غير معتاد. وهذا ليس تأكيداً بأن الرقم معتاد.",
     "A figure this far from the average of the earlier periods you chose is treated as unusual, because that is what was configured for this store.": "يُعدّ الرقم الذي يبعد هذا المقدار عن متوسط الفترات السابقة التي اخترتها غير معتاد، لأن هذا ما تم ضبطه لهذا المتجر.",
     "No forecast is shown. The model named :model is configured, and this product does not implement it or any other, so nothing is predicted.": "لا يُعرض أي توقع. النموذج المسمّى :model مضبوط، وهذا المنتج لا ينفّذه ولا ينفّذ أي نموذج آخر، لذا لا يُتوقَّع شيء.",
-    "No forecast is shown. Predicting a future figure needs a method that somebody has approved, and this product implements none.": "لا يُعرض أي توقع. توقّع رقم مستقبلي يحتاج إلى طريقة اعتمدها أحد، وهذا المنتج لا ينفّذ أي طريقة."
+    "No forecast is shown. Predicting a future figure needs a method that somebody has approved, and this product implements none.": "لا يُعرض أي توقع. توقّع رقم مستقبلي يحتاج إلى طريقة اعتمدها أحد، وهذا المنتج لا ينفّذ أي طريقة.",
+    "Control": "الضابط",
+    "minutes": "دقيقة"
 }

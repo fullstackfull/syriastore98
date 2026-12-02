@@ -5674,5 +5674,7 @@
     "Nothing is called unusual here, because how many earlier periods count as normal and how far from normal is unusual have not been set. This is not a statement that the figure is normal.": "Nothing is called unusual here, because how many earlier periods count as normal and how far from normal is unusual have not been set. This is not a statement that the figure is normal.",
     "A figure this far from the average of the earlier periods you chose is treated as unusual, because that is what was configured for this store.": "A figure this far from the average of the earlier periods you chose is treated as unusual, because that is what was configured for this store.",
     "No forecast is shown. The model named :model is configured, and this product does not implement it or any other, so nothing is predicted.": "No forecast is shown. The model named :model is configured, and this product does not implement it or any other, so nothing is predicted.",
-    "No forecast is shown. Predicting a future figure needs a method that somebody has approved, and this product implements none.": "No forecast is shown. Predicting a future figure needs a method that somebody has approved, and this product implements none."
+    "No forecast is shown. Predicting a future figure needs a method that somebody has approved, and this product implements none.": "No forecast is shown. Predicting a future figure needs a method that somebody has approved, and this product implements none.",
+    "Control": "Control",
+    "minutes": "minutes"
 }

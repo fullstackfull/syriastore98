@@ -33,6 +33,29 @@ use App\Models\Setting;
  *   to assume and no model to fit, so {@see self::trend()} answers a real number whenever both
  *   windows have data — and `NO_BASELINE`, never `0`, when the earlier one does not.
  *
+ *   **AND IT IS THE SECOND PLACE THAT ARITHMETIC LIVES, WHICH IS A FINDING AND NOT A FEATURE —
+ *   `GAP-963`.** Found by reading `/analytics` after building this, not by a failure.
+ *   `MerchantAnalyticsFigures::comparison()` has computed the same percentage change since
+ *   `ANA-002`, with the same honest zero-baseline branch, and the merchant screen's tiles already
+ *   print it. So `D2`'s trend limb was in substance **already delivered**, and this method is a
+ *   second implementation of it. That is exactly what `ARCH-002` and the recovered plan's «دون
+ *   إنشاء نظام محاسبي موازٍ» forbid, and this project's own rule says a duplicated figure is safe
+ *   only when something checks it — and nothing checks these two against each other.
+ *
+ *   **WHY IT IS NOT COLLAPSED HERE, AND THE REASON IS A BOUNDARY RATHER THAN A PREFERENCE.** The
+ *   one-authority fix is to have `comparison()` delegate to this method. `comparison()` returns
+ *   FORMATTED strings — `number_format`, an LTR mark, a translated note — that the shipped merchant
+ *   tiles and their tests read, so collapsing the two changes the path a rendered figure travels on
+ *   a screen merchants use. `CLAUDE.md` §2 reserves a material change to a rendered figure to the
+ *   owner, and this slice is not entitled to take it.
+ *
+ *   **SO THE DIVISION OF LABOUR IS STATED INSTEAD, AND IT IS NARROW:** the merchant SCREEN's trend
+ *   is `comparison()` and must stay so — nothing in this slice makes a screen read `trend()`. This
+ *   method exists for a caller that needs the honest-state vocabulary rather than display strings:
+ *   an alert, a scheduled report, anything that has to distinguish *"no earlier period"* from
+ *   *"no change"*, which a formatted percentage cannot. Until `GAP-963` is answered, **a second
+ *   surface printing a trend should read `comparison()` and not this.**
+ *
  *   **WHETHER A TREND MATTERS IS A POLICY, SO IT IS A SEPARATE READING.** A fall of three per cent
  *   is a fact; calling it a *drop* is a judgement, and `MetricThreshold`'s docblock already records
  *   why this project will not make it — *"20%? against last week? against the same week last

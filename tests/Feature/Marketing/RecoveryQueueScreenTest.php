@@ -212,6 +212,73 @@ final class RecoveryQueueScreenTest extends SecurityTestCase
         );
     }
 
+    /**
+     * AND THE ARABIC PAGE SAYS IT IN ARABIC.
+     *
+     * COMPARED BETWEEN THE TWO LOCALES AND NOT CHECKED FOR `__()` IN THE SOURCE, for the reason
+     * `EmptyStateTest` records: `__()` falls back to its KEY, so a missing Arabic entry renders
+     * correctly-written English on the Arabic page and every source-level check still passes. That
+     * is the one bilingual failure a source census structurally cannot see.
+     */
+    public function test_the_activation_sentence_is_translated(): void
+    {
+        [$merchant, $store] = $this->makeTenant();
+        $this->candidate($store);
+        $merchant = $this->merchantOn($store, $merchant);
+
+        /*
+         * THE LOCALE IS SET THE WAY THE PRODUCT SETS IT, AND `App::setLocale()` DOES NOT WORK HERE.
+         *
+         * Measured: the first version of this case called `App::setLocale('ar')` before the request
+         * and the page still came back `lang="en" dir="ltr"`. `App\Http\Middleware\SetLocate`
+         * runs on every panel request and re-reads the language from `Session::get('LANGUAGE')`
+         * first, so a locale set in the test body is overwritten before any view renders. That is
+         * the same class of mistake as asserting on a guard a middleware has already answered: the
+         * test was configuring something the request does not read.
+         *
+         * `withSession(['LANGUAGE' => 'ar'])` is what the panel's own language switcher writes, so
+         * this drives the real path.
+         */
+        $en = $this->actingAs($merchant)->withSession(['LANGUAGE' => 'en'])
+            ->get(self::URI)->assertOk()->getContent();
+
+        $ar = $this->actingAs($merchant)->withSession(['LANGUAGE' => 'ar'])
+            ->get(self::URI)->assertOk()->getContent();
+
+        /*
+         * THE PREMISE IS ARABIC SCRIPT ON THE PAGE, AND IT IS NOT `dir="rtl"` — which the first
+         * version of this case asserted and which was the wrong question. Measured:
+         * `layouts/app.blade.php` renders `dir` from `$setting['SITE_RTL']`, a STORE SETTING, not
+         * from the locale, so an Arabic page with that setting off is `dir="ltr"` and correct. A
+         * premise keyed on it would have failed against a working translation.
+         */
+        $this->assertMatchesRegularExpression(
+            '~\p{Arabic}~u',
+            $ar,
+            'premise: the Arabic request rendered no Arabic script at all, so the locale never '
+            . 'changed and the comparisons below are between two identical pages'
+        );
+
+        /*
+         * THE LITERAL AND NEVER `__()` AT ASSERTION TIME, and the first version of this case got it
+         * wrong in a way worth recording: `__()` in the test BODY resolves under whatever locale the
+         * last request left behind, so after the Arabic request it returned the ARABIC string and
+         * the case asserted the Arabic sentence was on the ENGLISH page. The English key IS the
+         * English sentence here (`en.json` maps each key to itself), so the literal is both the key
+         * and the expected English text, and it cannot be moved by a leaked locale.
+         */
+        $english = 'No start date for automatic follow-up has been approved yet. Until one is, nothing below can be sent automatically — not even if the other checks are switched on.';
+
+        $this->assertStringContainsString($english, $en, 'premise: the English page does not carry the sentence');
+
+        $this->assertStringNotContainsString(
+            $english,
+            $ar,
+            'the Arabic page renders the ENGLISH activation sentence, so `__()` fell back to its key'
+        );
+
+    }
+
     public function test_the_screen_offers_no_control_that_could_send(): void
     {
         [$merchant, $store] = $this->makeTenant();
