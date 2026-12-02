@@ -5482,3 +5482,61 @@ cheaper to answer before that than after.
 **Status: OPEN.** `Blocks: IMPLEMENTATION` only in the narrow sense that option 2 is one
 configuration line and option 3 is a slice; the mechanism, the log, the reversal and the shortfall
 record all ship.
+
+## X. The decision raised by the 2026-12-02 multilingual-SEO build (`J112`/`J113`)
+
+> **ADDED AT INTEGRATION, 2026-12-02, AS SECTION `X`.** The lane wrote this entry out in full and
+> deliberately did not lodge it, because a new `### J<n>` heading moves this document's declared and
+> open counts, which a CI gate asserts the brief quotes. Third lane in two days to refuse rather than
+> evade, and third time the letter had to be allocated here rather than by the lane — `V` collided
+> once already today.
+
+### J300 — `P03-MP-01(b)`: the platform sitemap index publishes the roster of active stores, and there is no opt-out
+
+**Nothing is blocked.** This ships as built; every option below is additive afterwards and none moves
+a URL. The entry exists because the artifact your `J113` ruling selected has a consequence `J113`
+itself did not state, and it is a product consequence rather than a technical one.
+
+**What was built, and why it had to be this.** Your ruling named *"tenant-aware sitemaps"* and refused
+the not-applicable close, which selects `J113`'s option 1. A `Sitemap:` directive takes exactly **one**
+absolute URL and a crawler reads `robots.txt` only from the origin root, so the only construct by
+which one shared file can speak for many tenants on a path-based host is a sitemap **index** whose
+members are the per-tenant documents. `GET /sitemap.xml` is therefore a `<sitemapindex>` listing the
+official site's own sitemap and `host/{slug}/sitemap.xml` for every store whose `is_active` is 1.
+
+**The consequence.** The complete list of active merchant storefronts is now a machine-readable
+document at a well-known URL. **No page becomes reachable that was not already reachable:** every
+storefront is public and indexable today, and a crawler following links already finds them. What
+changes is that the *roster* is published in one place, so a competitor, a scraper or a journalist
+can enumerate every live shop with one request instead of discovering them.
+
+**The options.**
+
+1. **No opt-out — what ships.** Every active store is listed. Maximum discoverability, which is the
+   point of the requirement; the roster is public as a side effect.
+2. **A per-store merchant setting.** A quiet shop is left out of the index while its own
+   `host/{slug}/sitemap.xml` keeps being served and keeps working in Search Console. Needs a stored
+   flag, so a **persistent migration**, which is yours to authorise.
+3. **An operator-level exclusion list.** The same mechanism controlled by you rather than the
+   merchant — useful for staging, demo and internal stores, which today are listed if they are active.
+
+**What engineering can say.** 2 and 3 are the same column with a different writer and both are small;
+neither is needed for the requirement. A store that must not appear today has one existing lever —
+`is_active = 0` excludes it, because its own sitemap 404s and an index must not advertise a dead
+document — but that also switches the shop off, so it is not a visibility control.
+
+**INTEGRATOR'S RECOMMENDATION, added because the lane wrote none and the directive asks for one per
+decision: option 3, implemented as a CONFIG list that ships empty.** It is the only option that
+addresses a concrete problem rather than a speculative one. The speculative half — a competitor
+enumerating live shops — costs little, because the shops are already public and a crawler already
+finds them by following links; publishing the roster changes the effort, not the access. The concrete
+half is that **staging, demo and internal stores are advertised to search engines today if their
+`is_active` is 1**, and that is a real defect the moment one exists. As a config list it needs **no
+migration**, so it is inside the development-and-test authority this message already gives, it ships
+empty so behaviour is identical to option 1 until you put something in it, and it follows the
+configurable-and-unset shape three other slices in this batch already use. **Option 2 stays open as a
+separate question**, because a per-store merchant flag is a stored column and therefore yours; and it
+is the one to choose if the ask ever becomes "merchants should control their own visibility" rather
+than "the platform should not advertise its own test shops".
+
+**Status: OPEN. Blocks: NOTHING.**

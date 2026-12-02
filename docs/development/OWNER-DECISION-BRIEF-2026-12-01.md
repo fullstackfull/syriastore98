@@ -68,10 +68,10 @@ and `J1` through `J9`. They are not new work; they are old questions that a sent
 
 | | |
 |---|---|
-| decisions **declared** in the package | **151** (two shapes: `### <id>` sections and `| **<id>** |` table rows — a census that knows only one shape misses half, which is how the 27 table-row decisions went unnoticed) |
+| decisions **declared** in the package | **152** (two shapes: `### <id>` sections and `| **<id>** |` table rows — a census that knows only one shape misses half, which is how the 27 table-row decisions went unnoticed) |
 | **provably decided** — a dated `DECIDED` marker in the entry, its row, or its section's heading | **22** |
-| **genuinely open** | **129** |
-| of those, carrying a recommendation | **129** — the four recommendation lanes finished on 2026-12-02 and every open decision now carries one, which is what the directive asked for |
+| **genuinely open** | **130** |
+| of those, carrying a recommendation | **130** — the four recommendation lanes finished on 2026-12-02 and every open decision now carries one, which is what the directive asked for |
 | of those, carrying **no recommendation at all** | **0** — down from 91 measured this morning |
 
 The directive asks for a recommended answer to each. **Four lanes are writing them into the package
@@ -273,6 +273,23 @@ provider's own reference. `RefundOutcome` cannot be constructed as settled witho
 status writer additionally requires a live driver at the moment it writes. The lane's own
 independent-review pass caught the opposite error in its own work first — a driver merely *existing*
 had been enough to report `Refunded` — which is exactly what `I6` prohibits, and it is fixed.
+
+---
+
+### 4.8 · `J300` — raised 2026-12-02 by the multilingual-SEO build, and it is not a money decision
+
+| | |
+|---|---|
+| **`J300`** | **The platform sitemap index now publishes the roster of active stores, and there is no opt-out.** Your `J113` ruling selected the only construct that lets one shared `robots.txt` speak for many tenants — a sitemap **index** — because a `Sitemap:` directive takes exactly one absolute URL and a crawler reads `robots.txt` only from the origin root. So `GET /sitemap.xml` lists every store whose `is_active` is 1. **No page becomes reachable that was not already reachable:** every storefront is public and indexable today and a crawler following links already finds them. What changes is that the *roster* is in one machine-readable place. |
+| **Recommended** | **An operator-level exclusion list, as a CONFIG list that ships empty** — so no migration, inside the authority you have already given, and behaviour identical to today until you put something in it. The reason is that one half of this is speculative and one half is concrete: a competitor enumerating live shops costs little, because the shops are already public, but **staging, demo and internal stores are advertised to search engines today if their `is_active` is 1**, and that is a real defect the moment one exists. The alternative — a per-store merchant setting — is a stored column and therefore a persistent migration, so it stays yours; choose it if the ask ever becomes "merchants control their own visibility" rather than "the platform should not advertise its own test shops". **Blocks nothing.** |
+
+**Both multilingual-SEO requirements are closed by this build**, on an additive `?lang=` parameter — the
+only strictly backward-compatible URL form, which is what your constraint *"preserve existing shared
+URLs"* selected. No route URI changed, no internal link was rewritten, no cookie is written, and an
+indexed URL's canonical is byte-identical to what it was. The honest cost of that choice is stated
+rather than hidden: a parameter is weighted less by search engines than a path segment or a
+subdomain, so the Arabic half goes from *not separately indexable at all* to *indexable at a
+parameter address* — with nothing moved.
 
 ---
 
