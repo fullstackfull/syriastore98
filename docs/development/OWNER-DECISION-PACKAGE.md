@@ -1856,6 +1856,18 @@ Measured in the second repository — there is no announcement or maintenance su
 there was nothing to extend, and `api/admin` is untouched, which preserves the shipped app's
 contract.
 
+**Recommendation.** Keep announcements *"platform-wide with no audience targeting"*, the shipped behaviour, and
+do not add a plan/store/pilot axis. Grounded in the entry and re-verified 2026-12-02: `CTRL-003` *"names none"*
+of the three axes `CTRL-001` names, and `platform_maintenance_announcements` carries only title, body,
+`severity`, `starts_at`/`ends_at`, `is_published` and `created_by` — its own migration docblock says adding a
+plan/store/pilot audience here *"would be inventing a requirement"*. **The consequence, with its cost:** an
+operator cannot *"announce it to the pilot group first"*, so every maintenance notice reaches every merchant or
+nobody, and a staged feature rollout has no staged notice to go with it; and the entry's own measurement means
+platform-wide does not mean everybody — **a merchant who only uses the Flutter app sees no announcement at
+all**, which is the worse half of this cost and is unchanged by either answer. Adding the axis later is
+additive — one column and a resolver — so nothing is foreclosed by waiting. `Blocks: IMPLEMENTATION` — the
+targeting axis only; announcements ship and work.
+
 ### J46 — `CTRL-003`: is the change log the operator's record, or merchant-readable release notes?
 
 «سجل تغييرات» is read here as **the operator's record** of platform-control changes, which §06-H's
@@ -1865,11 +1877,34 @@ append-only, enforced at the Eloquent boundary, with a test asserting the *limit
 enforcement (a raw `DB::table()->delete()` still works), so the docblock cannot quietly become a
 claim of immutability.
 
+**Recommendation.** Keep *"the operator's record"* reading — which is what was built — and do not add
+merchant-readable release notes. Grounded in the entry: *"§06-H's subject matter supports"* that reading, and
+the mechanism matches it (verified: `app/Support/Control/PlatformChangeLog.php` exposes `record()`,
+`forSubject()`, `forSubjectType()` and `recent()` and nothing that deletes), which is an audit trail rather
+than a publication. **The consequence, with its cost:** merchants get no release notes from this mechanism, so
+a change appearing in their panel is unannounced unless somebody writes a maintenance announcement by hand —
+and `J45`'s answer governs whether that reaches a subset; and the append-only claim keeps the measured limit
+the entry already records, that *"a raw `DB::table()->delete()` still works"*, so this is the operator's record
+and must never be described to anyone as immutable. **Both readings stay defensible on the sentence; if you
+want the second, it is a different product rather than an extension of this one.**
+`Blocks: IMPLEMENTATION` — the merchant-facing reading; the operator's record ships.
+
 ### J47 — `CTRL-001`: may a merchant see which pilots they are in?
 
 `platform_pilot_group_members` is the only place that records it, and nothing merchant-facing was
 built. A merchant being enrolled in a pilot without being told is a product posture, not an
 oversight.
+
+**Recommendation.** Keep the shipped posture — *"nothing merchant-facing was built"* — and leave pilot
+membership invisible to the merchant for now. Grounded in the entry and verified: `platform_pilot_group_members`
+is *"the only place that records it"* (the table ships in
+`2026_11_26_000100_create_platform_feature_control_tables.php` and is read only by `App\Support\Control\FeatureControl`),
+so nothing leaks today and a merchant view is purely additive whenever you want one. **The consequence, with
+its cost, and it is the whole of the question:** *"A merchant being enrolled in a pilot without being told is a
+product posture, not an oversight"* — a merchant can be given different behaviour from their neighbour, notice
+it, and have no way to find out why, and a support conversation about it has nothing the merchant can read.
+That is a transparency choice about your own customers and it stays yours. `Blocks: IMPLEMENTATION` — the
+merchant-facing view; feature control itself ships and is gated.
 
 ### Human acceptance owed on this family
 
@@ -2119,6 +2154,21 @@ surface. Building a platform-admin surface from a guess is inventing business ru
 forbids, and it would be the most expensive guess available — an operator surface is the one place a mistake
 reaches every tenant at once.
 
+**Recommendation.** On the one limb that is still yours — `P06-07` — the answer is **no**: merchants do not
+configure payment gateways from the Flutter admin app, and *"the six files should be deleted rather than left
+commented out, and the Phase 2.5 row re-dispositioned as declined rather than deferred."* Re-measured
+2026-12-02, and the entry's figure is exact: `cod_screen` 159, `stripe_screen` 169, `bank_transfer_screen` 152,
+`cod_controller` 129, `bank_transfer_controller` 94, `stripe_controller` 112 — **815 lines, 100% commented, 0
+live** — while `payment_setting_screen.dart` and `payment_setting_controller.dart` beside them are live and
+untouched by this answer. Reviving them *"exposes financial configuration"* on a client whose Sanctum tokens
+never expire, which is the wrong place for a gateway secret. **The consequence, with its cost:** a merchant who
+runs the business from the phone must open the web panel to switch COD on or change a Stripe key, which is a
+real capability the app will not have; and deleting the files discards the drafted layout, so a later yes
+starts again — recoverable from git history, which is precisely why deleting is cheaper than leaving 815
+commented lines reading as a promise. **A yes instead is a Phase 06 slice with an independent financial review
+attached, and that is yours rather than engineering's.** `Blocks: IMPLEMENTATION` — `P06-07` in either
+direction, and the Phase 2.5 row's disposition.
+
 ### J51 — `P2.5-I-02`: 80 golden images are captured and asserting nothing, and only you can release them
 
 The Flutter app defines **20 golden surfaces**, four of them whole screens, producing **80 images across four
@@ -2151,6 +2201,25 @@ app does not have into the baseline, which is the same trap as the eight pre-fra
 **What this adds to the decision:** the specimen constant wants correcting to 300 before any baseline is
 approved, or that one image wants excluding from the set you review. Either is small; discovering it after
 approval is not.
+
+**Recommendation.** *"Review and release a baseline"* — but correct one specimen first. Re-verified 2026-12-02:
+`test/golden/goldens/` holds a README and **no `.png`**, `.gitignore` carries `test/golden/goldens/*.png`, and
+the README's own table is the authoritative set — **20 surfaces × 4 combinations = 80 images**, four of them
+whole screens — so the layer is inert exactly as the entry says. **Correct
+`test/screens/component_gallery_capture_test.dart`'s `SizedBox(height: 210, …)` to 300 before you look at
+anything** (verified still 210 at its line 81, against `kErrorStateBox = 300` at
+`test/golden/shared_states_golden_test.dart:87`), or exclude that one image, because approving it freezes a
+clipped retry button the product does not have. *(One stale figure found 2026-12-02 and not in this entry: the
+ignore rule's own note in `StoreSyria_app98/.gitignore` still says "The eight captured golden images are
+candidates" — the eight the README corrected to 80, so a reviewer who reads the ignore rule rather than the
+README would still plan around eight.)* **The consequence, with its cost:** releasing a baseline is a person
+looking at 80 images in both themes and both directions, and the README is explicit that this step cannot be
+skipped — the first capture came back with MaterialIcons drawn as empty squares; and once released, every
+intentional design change costs a re-review of the affected images for ever. **The alternative you were
+offered — *"say that visual regression is not wanted for this app"* — is cheaper and leaves the Flutter
+rendering-evidence blocker with no route 1.** `Blocks: RELEASE` — the Flutter visual-regression evidence and
+`P2.5-I-02`; no engineering work waits on it, which is why it is a release classification and not an
+implementation one.
 
 ### J52 — `P03-A-03`: stylique's brand colour fails contrast, and changing it is a design decision
 
@@ -2204,6 +2273,21 @@ a token the themes already declared; see the correction above.
 repainted it to make a number go green would be making a brand decision on your behalf. **That rule was
 obeyed and is the reason the fix is a `var()` indirection rather than a new hex value** — not one of the three
 `--primary-color` declarations was touched.
+
+**Recommendation.** Accept *"the `--brand-ink-on-surface` family"* — brand-coloured **text** rendered at a
+deepened or lightened shade of the brand, while every bar, fill and border keeps the brand exactly.
+Re-verified 2026-12-02: all three themes declare the token with a light and a dark arm (stylique's at
+`themes/stylique/assets/css/main-style.css:75` light and `:105`/`:112` dark) and `.tab-button` now reads
+`var(--brand-ink-on-surface, var(--primary-color))` at `:621`/`:636`, so **not one of the three
+`--primary-color` declarations was touched** and the measured result is 8 nodes → 0 (stylique light 2.64 →
+4.98:1, techzonix dark 3.14 → 5.59:1, greentic dark 3.07 → 5.05:1). **The consequence, with its cost:**
+brand-coloured text will not be the exact brand hex in either appearance, so a merchant comparing a link
+against their own logo sees a near-match rather than a match; and the mechanism is now load-bearing for
+accessibility, so a theme added later that omits the token falls back to `--primary-color` and silently
+reintroduces the failure — the fallback is both the compatibility that makes this safe and the hole in it.
+**Declining it instead means recording an accepted WCAG AA exception on three themes rather than one**, which
+is the figure this entry had to correct. `Blocks: NOTHING` — agreeing with the entry's own *"Nothing is
+blocked"*: it ships today and is tested in both directions.
 
 ### J53 — `P02-G5`: does a merchant's workspace layout follow them between devices?
 
