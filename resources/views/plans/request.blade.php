@@ -1,5 +1,11 @@
+{{-- J197 / GAP-662 -- `lang` WAS HARDCODED `en` AND THERE WAS NO `dir`, so an Arabic page
+     announced itself as English to every screen reader and to every `:lang()` rule, and laid its
+     text out left to right. Both now come from `App\Support\Html\DocumentDirection`, which is the
+     single place this repository answers the question (it already held seven different spellings).
+     The doctype was already here, so this document was already in standards mode and its box
+     sizing does not move. See `tests/Unit/Ui/PaymentDocumentModeTest`. --}}
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ \App\Support\Html\DocumentDirection::lang(null) }}" dir="{{ \App\Support\Html\DocumentDirection::dir(null) }}">
 <head>
     <meta charset="UTF-8">
     <meta http-equiv="X-UA-Compatible" content="IE=edge">

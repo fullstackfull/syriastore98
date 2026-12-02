@@ -35,9 +35,15 @@ use Illuminate\Support\Facades\Auth;
  * keyed on the expressions rather than on line numbers, so this copy cannot drift silently. If the
  * layout's derivation changes, that test fails and names which of the three moved.
  *
- * THIS CLASS DECIDES NOTHING ABOUT DIRECTION DECLARATION. It does not answer `dir`, and a caller
- * must not infer one: four payment documents have no `<html>` element at all (`GAP-662`) and
- * whether to give a payment page `dir="rtl"` is an owner decision (`J197`).
+ * THIS CLASS STILL DECIDES NOTHING ABOUT DIRECTION DECLARATION, and now there is somewhere else
+ * that does. It does not answer `dir`, and a caller must not infer one from `SITE_RTL`:
+ * `App\Support\Html\DocumentDirection::dirFromSetting()` reads this class's own bag and is the
+ * one place the question is answered. The owner ruled on the question this note was waiting for
+ * (`J197`, 2026-12-02): *"Correct document direction and standards-mode HTML."* The four payment
+ * documents that had no `<html>` element at all (`GAP-662`) have one now, with a doctype, and
+ * `plans/Powertranz-planpayment` -- the one view this class serves -- takes its `lang` and `dir`
+ * from `dirFromSetting()`/`langFromSetting()` so that its DIRECTION and its STYLESHEET, both
+ * picked from this bag, cannot disagree.
  */
 final class PanelAppearance
 {

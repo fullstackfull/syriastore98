@@ -671,6 +671,24 @@ async function measure(browser, captureDir, manifest, plant) {
         rows, documents };
 }
 
+/*
+ * EXPORTED so there is ONE static file server and ONE Playwright resolver in this directory.
+ * `measure-payment-document-mode.cjs` (J197) asks a different question of the same captures --
+ * rendering mode, document direction and the box model at two widths -- and a second copy of a
+ * twenty-line server is the same hazard as a second copy of a figure (`CLAUDE.md` §3: the second
+ * copy was wrong AND passing). `check-storefront-keyboard-live.cjs` in this directory already does
+ * exactly this for `contrast`/`rgba`, which is the pattern followed here.
+ *
+ * THE RUN IS GUARDED so a `require` of this file measures nothing: without the guard the whole
+ * payment-surface a11y run would fire as a side effect of loading it, print its own report and
+ * `process.exit()` before the requiring script reached its first line.
+ */
+module.exports = { serve, playwright, MIME, PORT };
+
+if (require.main !== module) {
+    return;
+}
+
 (async () => {
     const captureDir = fs.mkdtempSync(path.join(os.tmpdir(), 'payment-a11y-'));
 
