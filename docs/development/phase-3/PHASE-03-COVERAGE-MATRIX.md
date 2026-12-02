@@ -156,6 +156,7 @@ cannot read, which is a gap in this instrument and not in the evidence:
 pictures. Named so their absence from the tables above is not read as a finding:
 
 - `keyboard-appearance-2026-11-30`
+- `p03-a03-five-store-axe-2026-12-02`
 - `p03-a03-product-checkout-2026-12-01`
 - `p03-a04-focus-transition-2026-12-01`
 - `p03-a04-instrument-truth-2026-12-01`

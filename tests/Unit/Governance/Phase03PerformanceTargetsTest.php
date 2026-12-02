@@ -251,8 +251,15 @@ class Phase03PerformanceTargetsTest extends TestCase
     {
         $doc = $this->read(self::TARGETS);
 
+        /* RE-POINTED DELIBERATELY ON 2026-12-02, which is what the message below asks for. The
+           anchor was `**T7'S 8 ARE`, a sentence about a figure -- so the reader was tied to T7
+           still being 8, and when T7 became 0 the new paragraph happened to begin with the same
+           six characters. An anchor that survives by coincidence is worse than one that breaks:
+           the next edit would have silently truncated the table. The table's own trailing blank
+           line plus the first bolded paragraph after it is structural, so this matches the rows
+           and stops at the first `**` paragraph following them. */
         $this->assertSame(1, preg_match(
-            '/^### 2\.1 Current state(.*?)\*\*T7\'S 8 ARE/ms',
+            '/^### 2\.1 Current state(.*?)(?=^\*\*T7)/ms',
             $doc,
             $section
         ), 'premise: §2.1 of the targets document is not in the expected shape, so no figure was '
@@ -293,8 +300,22 @@ class Phase03PerformanceTargetsTest extends TestCase
     private function measure(string $target, string $text, string $name): array
     {
         if ($target === 'T7') {
+            /* THE LOAD COUNT IS PART OF THE FIGURE, AND IT WAS NOT UNTIL 2026-12-02.
+               T9 already reads two numbers for exactly this reason, recorded in its own comment:
+               *"reading only the first would let the page count drift silently -- which is how a
+               figure measured over 60 pages went on being quoted after the set grew to 84."* T7
+               had the same exposure and worse consequences, because **every** Phase 03 axe figure
+               before 2026-12-02 was a NARROWED run: M2's 0 was 4 routes, `P03-A-03`'s 8 was 2
+               stores of 5, and a bare `0` is indistinguishable between a 48-load arm and the
+               232-load five-store sweep. So the transcript's own load count is read and §2.1 must
+               declare it. `null` when the transcript carries no such line, which keeps the older
+               single-figure transcripts readable rather than failing a premise on them. */
+            $loads = preg_match('/^\s*(\d+) page load\(s\)/m', $text, $l) === 1
+                ? (int) $l[1]
+                : null;
+
             if (str_contains($text, 'no violations of the rules axe can automate')) {
-                return [0];
+                return $loads === null ? [0] : [0, $loads];
             }
 
             /* The rule table: `  rule (impact)   rows   nodes   where`. Summed, so a second rule
@@ -306,7 +327,9 @@ class Phase03PerformanceTargetsTest extends TestCase
             ), "premise: {$name} has no axe rule table and does not report a clean run, so nothing "
                 . 'was read out of it.');
 
-            return [array_sum(array_map('intval', $m[1]))];
+            $nodes = array_sum(array_map('intval', $m[1]));
+
+            return $loads === null ? [$nodes] : [$nodes, $loads];
         }
 
         if ($target === 'T8') {

@@ -57,29 +57,35 @@ const STORES = [
   ['p3fixt-no-theme',      'fallback'],
 ];
 /*
- * A STORE FILTER, BECAUSE THE FIXTURE IS NOT REPRODUCIBLE FROM A CLEAN DATABASE AND A NARROWED RUN
- * MUST SAY SO.
+ * A STORE FILTER. IT USED TO EXIST BECAUSE THE FIXTURE WAS NOT REPRODUCIBLE; IT NOW EXISTS ONLY TO
+ * NARROW A RUN DELIBERATELY, AND A NARROWED RUN STILL SAYS SO IN ITS FIRST LINE.
  *
- * THE REASON CHANGED ON 2026-12-01 AND THE OLD ONE IS KEPT, BECAUSE THE TWO HALVES ARE DIFFERENT
- * FACTS AND ONLY ONE WAS FIXED. It used to read: *"`seed-storefront-fixture.php` refuses to seed a
- * store whose images are not already at `uploads/<store_id>/p3fixt`, and the committed folders are
- * ids 2, 5 and 6 -- the ids an EARLIER run happened to assign."* That MEDIA half is fixed: the
- * committed tree is keyed by SLUG under `fixtures/media/by-slug/` and staged at
- * `uploads/<the id that store has in THIS database>/`, so a clean database seeds with no refusals
- * -- measured 2026-12-01, 31 tiles copied, 0 refusals.
+ * THE ORIGINAL REASON IS KEPT BECAUSE IT WAS TRUE TWICE AND FIXED TWICE, IN TWO DIFFERENT HALVES.
  *
- * WHAT IS STILL NOT REPRODUCIBLE IS THE STORE SET, which is what actually bites a reader repeating
- * a dated measurement. Measured on a clean `migrate:fresh --seed` + `seed-p2dev.php` + this
- * fixture: the stores created are `my-store` (1), `stylique` (2), `p3fixt-no-theme` (3),
- * `p3fixt-homs-tech` (4) and `p3fixt-latakia-green` (5), and the seeder prints *"no store with slug
- * damascus-textiles, skipped"* and the same for `aleppo-soap`. **Those two are `seed-p2dev.php`
- * artefacts of an earlier container and the first two entries of `STORES` below name them**, so a
- * five-store run cannot happen in one go here. The three `p3fixt-*` stores all seed, and the two
- * theme stores carry a catalogue; `p3fixt-no-theme` does not, so it yields no product route and
- * the run says so under its own heading rather than counting it as a pass.
+ *   (1) THE MEDIA HALF, fixed 2026-12-01. It used to read: *"`seed-storefront-fixture.php` refuses
+ *       to seed a store whose images are not already at `uploads/<store_id>/p3fixt`, and the
+ *       committed folders are ids 2, 5 and 6 -- the ids an EARLIER run happened to assign."* The
+ *       committed tree is now keyed by SLUG under `fixtures/media/by-slug/` and staged at
+ *       `uploads/<the id that store has in THIS database>/`, so a clean database seeds with no
+ *       refusals -- measured, 31 tiles copied, 0 refusals.
  *
- * `SS_P3_STORES` is a comma-separated list of slugs to keep. A run that sets it is NOT the published
- * five-store matrix, and the run prints the filter it used for exactly that reason.
+ *   (2) THE STORE-SET HALF, fixed 2026-12-01 LATER THE SAME DAY, and it is the one that actually
+ *       bit a reader repeating a dated measurement. It used to read: *"the stores created are
+ *       `my-store` (1), `stylique` (2), `p3fixt-no-theme` (3), `p3fixt-homs-tech` (4) and
+ *       `p3fixt-latakia-green` (5), and the seeder prints 'no store with slug damascus-textiles,
+ *       skipped' ... so a five-store run cannot happen in one go here."* **The cause was one
+ *       environment variable, not the fixture.** There is no `.env`, so `APP_ENV` defaults to
+ *       `production`; `database/seed-p2dev.php:15` refuses outside local/testing and is the only
+ *       creator of the first two entries of `STORES` below; and `php artisan tinker --execute`
+ *       prints that exception and EXITS 0. With `APP_ENV=local` on the recipe all five stores
+ *       exist, and `seed-storefront-fixture.php` now REFUSES an incomplete set rather than
+ *       printing "skipped" and exiting 0. The whole sequence is in that tool's usage block;
+ *       `evidence/p03-fixture-store-set-2026-12-01/` is the measurement.
+ *
+ * SO THE FIVE-STORE RUN HAPPENED: 2026-12-02, **232 page loads in one run**, 0 nodes, every load
+ * rendering the appearance and direction it was asked for -- `evidence/p03-a03-five-store-axe-2026-12-02/`.
+ * `p3fixt-no-theme` still carries no catalogue, so it yields no product route and the run says so
+ * under its own heading rather than counting it as a pass.
  */
 const STORE_FILTER = (process.env.SS_P3_STORES || '').split(',').map((x) => x.trim()).filter(Boolean);
 
