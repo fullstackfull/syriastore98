@@ -55,7 +55,7 @@ use Tests\Feature\Security\SecurityTestCase;
 class ReleaseNotesSurfaceTest extends SecurityTestCase
 {
     use RefreshDatabase;
-    use \Tests\Support\StripsSourceComments;
+    use \Tests\Support\ScansDeclaredStoreReaders;
 
     private const ROUTES = [
         'platform.release_notes.index' => ['GET', '/platform/release-notes'],
@@ -583,45 +583,177 @@ class ReleaseNotesSurfaceTest extends SecurityTestCase
     }
 
     /**
-     * EXACTLY ONE FIRST-PARTY READER SERVES A MERCHANT, and the census says which.
+     * EVERY FIRST-PARTY FILE THAT MAY REACH THE RELEASE-NOTE STORE, AND WHAT EACH MAY ASK IT.
+     * =============================================================================================
      *
-     * `J45` taught this one commit earlier and at real cost: its audience went into one of THREE
-     * readers of `platform_maintenance_announcements` and the other two served every tenant another
-     * tenant's targeted notice. A second reader here would be the same defect waiting for the first
-     * rule this surface ever has to apply.
+     * **THE SAME INVERSION `TargetedAnnouncementReachesOneReaderPerClientTest` NOW USES, AND FOR THE
+     * SAME MEASURED REASON.** The previous form of this census searched `app/` ALONE for the literal
+     * `platform_release_notes` or `ReleaseNotes::` — not `routes/`, not `resources/views/`, where
+     * the announcement feature's third reader turned out to live. It would have caught a new QUERY
+     * and not a new CALLER, and `ReleaseNotes::all()` is the caller that matters: it has no gate of
+     * its own and it returns DRAFTS, so one call from a merchant-facing file publishes editorial
+     * copy that was written and deliberately not published.
+     *
+     * CLAUDE.md's rule, which the old shape broke twice over: *"when a census hunts for something
+     * dangerous, enumerate the SAFE SET instead"* — a dangerous-spellings list is always short by
+     * the one nobody thought of.
+     *
+     * `PlatformReleaseNote` IS IN THE SYMBOL LIST ALTHOUGH NO SUCH CLASS EXISTS, and that is the
+     * sharpest part of this set rather than padding. A conventional Eloquent model named
+     * `PlatformReleaseNote` resolves to the table `platform_release_notes` BY CONVENTION, so it
+     * would name neither the table literal nor `ReleaseNotes` — it would be a complete second
+     * reader that every spelling-based census is blind to. Recognising the name a future model
+     * would have is what makes the safe set safe.
+     *
+     * @var array<string, list<string>>
+     */
+    private const RELEASE_NOTE_SAFE_SET = [
+        /* THE ONE READER. Its own docblock records why it is a `DB::table()` service. */
+        'app/Support/Control/ReleaseNotes.php' => [
+            'ReleaseNotes',
+            'platform_release_notes',
+        ],
+
+        /* THE OPERATOR'S DOOR: writes, and `all()`, which returns drafts by design. */
+        'app/Http/Controllers/PlatformReleaseNotesController.php' => [
+            'ReleaseNotes',
+            'ReleaseNotes::MAX_VERSION_LABEL',
+            'ReleaseNotes::all',
+            'ReleaseNotes::publish',
+            'ReleaseNotes::save',
+            'ReleaseNotes::withdraw',
+        ],
+
+        /* THE MERCHANT'S DOOR: `published()` and nothing else. */
+        'app/Http/Controllers/MerchantReleaseNotesController.php' => [
+            'ReleaseNotes',
+            'ReleaseNotes::published',
+        ],
+    ];
+
+    /** The names by which this store can be reached, including the one a future model would use. */
+    private const RELEASE_NOTE_SYMBOLS = [
+        'platform_release_notes',
+        'PlatformReleaseNote',
+        'ReleaseNotes',
+    ];
+
+    /** The only entry point a merchant-facing file may call: it excludes drafts. */
+    private const MERCHANT_READABLE = ['ReleaseNotes::published'];
+
+    /** The declared files that serve a MERCHANT. */
+    private const MERCHANT_FACING = ['app/Http/Controllers/MerchantReleaseNotesController.php'];
+
+    #[Test]
+    public function test_only_declared_files_reach_the_release_note_store(): void
+    {
+        $found = $this->touchesFor(self::RELEASE_NOTE_SYMBOLS);
+
+        /* REACHABILITY, because a scan that reads nothing reads exactly like a clean one. The
+           reader itself must be in the answer or every absence below is vacuous. */
+        $this->assertArrayHasKey('app/Support/Control/ReleaseNotes.php', $found,
+            'The scan did not even find the reader class, so it is not reading the tree.');
+
+        $declared = array_keys(self::RELEASE_NOTE_SAFE_SET);
+        sort($declared);
+        $reached = array_keys($found);
+        sort($reached);
+
+        $this->assertSame($declared, $reached,
+            'The files that reach the release-note store are not the files declared to. BOTH '
+            . 'directions are a finding: an undeclared file is a second reader -- which is what '
+            . 'J45 cost a commit, an audience built into one of three readers of its table -- and a '
+            . 'declared file that no longer touches the store is a licence left behind.');
+    }
+
+    #[Test]
+    public function test_each_declared_file_only_asks_the_release_note_store_what_it_is_declared_to(): void
+    {
+        $found = $this->touchesFor(self::RELEASE_NOTE_SYMBOLS);
+
+        foreach (self::RELEASE_NOTE_SAFE_SET as $file => $declared) {
+            $this->assertSame($declared, $found[$file] ?? [],
+                $file . ' names something of the release-note store it is not declared to name. '
+                . 'This is the half a spelling census cannot see: a NEW CALLER inside an existing '
+                . 'file. `ReleaseNotes::all()` returns DRAFTS and has no gate of its own.');
+        }
+    }
+
+    /**
+     * AND THE MERCHANT'S DOOR MAY ONLY ASK FOR THE PUBLISHED ONES.
+     *
+     * The file list above would admit `ReleaseNotes::all()` in the merchant controller as long as
+     * somebody added it to the map. This asserts the PROPERTY instead: editorial copy that was
+     * written and deliberately not published must not reach a merchant, which is the `J46` reading
+     * the whole second store exists for.
      */
     #[Test]
-    public function test_only_one_first_party_reader_serves_a_merchant(): void
+    public function test_the_merchant_door_only_asks_for_published_notes(): void
     {
-        $declared = [
-            'app/Support/Control/ReleaseNotes.php',                            // the only reader
-            'app/Http/Controllers/PlatformReleaseNotesController.php',         // operator, via all()
-            'app/Http/Controllers/MerchantReleaseNotesController.php',         // merchant, via published()
+        $found = $this->touchesFor(self::RELEASE_NOTE_SYMBOLS);
+
+        /* NOT AN EMPTY LOOP, and the list is a subset of the safe set -- see the sibling case in
+           `TargetedAnnouncementReachesOneReaderPerClientTest` for the reason. */
+        $this->assertNotSame([], self::MERCHANT_FACING, 'premise: there are merchant-facing files.');
+
+        $this->assertSame([], array_values(array_diff(self::MERCHANT_FACING, array_keys(self::RELEASE_NOTE_SAFE_SET))),
+            'A merchant-facing file is not in the safe set, so this case would judge a file the '
+            . 'first one never saw.');
+
+        foreach (self::MERCHANT_FACING as $file) {
+            $this->assertArrayHasKey($file, $found, 'premise: ' . $file . ' still reaches the store.');
+
+            $calls = array_values(array_filter(
+                $found[$file],
+                static fn (string $token): bool => str_contains($token, '::')
+            ));
+
+            $this->assertNotSame([], $calls,
+                'premise: ' . $file . ' calls something, or the filter below is vacuous.');
+
+            $this->assertSame([], array_values(array_diff($calls, self::MERCHANT_READABLE)),
+                $file . ' is merchant-facing and asks the release-note store something other than '
+                . '`published()`. `all()` returns drafts -- copy written and deliberately not '
+                . 'published -- and carries no gate of its own.');
+        }
+    }
+
+    /**
+     * EVERY PUBLIC WAY INTO THE READER IS CLASSIFIED, so a new entry point cannot arrive unread.
+     *
+     * The name-based scan sees names and not semantics inside an already-declared file; a new PUBLIC
+     * METHOD is a new way in, and it is red here until somebody says whether a merchant may call it.
+     * Both directions, so a classified method that no longer exists fails too — a safe list naming
+     * nothing cannot refuse anything, and two empty arrays satisfy any set comparison.
+     */
+    #[Test]
+    public function test_every_public_entry_point_into_the_release_note_reader_is_classified(): void
+    {
+        $operatorOnly = [
+            'ReleaseNotes::all',
+            'ReleaseNotes::save',
+            'ReleaseNotes::publish',
+            'ReleaseNotes::withdraw',
         ];
 
-        $found = [];
+        $public = [];
 
-        $files = new \RecursiveIteratorIterator(
-            new \RecursiveDirectoryIterator(base_path('app'), \FilesystemIterator::SKIP_DOTS)
-        );
-
-        foreach ($files as $file) {
-            if ($file->getExtension() !== 'php') {
-                continue;
-            }
-
-            $source = $this->sourceWithoutComments($file->getPathname());
-
-            if (str_contains($source, 'platform_release_notes') || str_contains($source, 'ReleaseNotes::')) {
-                $found[] = ltrim(str_replace(base_path(), '', $file->getPathname()), '/');
+        foreach ((new \ReflectionClass(ReleaseNotes::class))->getMethods(\ReflectionMethod::IS_PUBLIC) as $method) {
+            if ($method->getDeclaringClass()->getName() === ReleaseNotes::class) {
+                $public[] = 'ReleaseNotes::' . $method->getName();
             }
         }
 
-        $undeclared = array_values(array_diff(array_unique($found), $declared));
+        sort($public);
+        $classified = array_merge(self::MERCHANT_READABLE, $operatorOnly);
+        sort($classified);
 
-        $this->assertSame([], $undeclared,
-            'A file reads the release notes and is not declared here: ' . implode(', ', $undeclared)
-            . '. J45 cost a commit by having three readers of one table and a rule in one of them.');
+        $this->assertNotSame([], $public, 'premise: reflection found no public methods at all.');
+
+        $this->assertSame($classified, $public,
+            'The public entry points into ReleaseNotes are not the ones classified here. A NEW one '
+            . 'is a new way into the store: say whether a merchant may call it rather than leaving '
+            . 'the question to whoever calls it first.');
     }
 
     /** AND THE AUDIT TABLE'S GUARD IS UNTOUCHED, so the operator half of `J46` still holds. */

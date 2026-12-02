@@ -535,6 +535,106 @@ class MerchantFeatureExplanationTest extends SecurityTestCase
             . 'anybody compute which stores join at which share.');
     }
 
+    /**
+     * NOR THE FLAG'S OWN `key`, WHICH IS AN OPERATOR-AUTHORED STRING FROM THE SAME KEYBOARD.
+     * =============================================================================================
+     *
+     * This class's stated finding is that `label` and `description` must not be published because a
+     * flag named *"early-access checkout for ring 7"* discloses that rings exist, that there are
+     * several, and which one the reader is in. **The `key` is the same kind of string from the same
+     * person**, and `PlatformFeatureControlController::state()` validates it only as
+     * `max:64|regex:/^[A-Za-z0-9._-]+$/` — so `early-access-checkout-ring-7` is a LEGAL key, which
+     * is what this case seeds.
+     *
+     * IT WAS IN THE MERCHANT PAYLOAD. `forStore()` emitted `'key' => (string) $flag->key` as the
+     * first element of every row. Nothing rendered it — `features/index.blade.php` prints `name`,
+     * `description`, `available` and the sentence, with no `@json` and no data attribute — so this
+     * was not a hole. It was the one element of that payload the class's own rule forbids, sitting
+     * one `@json($features)` or one Flutter endpoint away from a merchant's device, and the element
+     * is now gone rather than guarded: a key nobody needs cannot be printed by mistake, and the
+     * alternative — keeping it and asserting the VIEW — protects one sink and licenses the string
+     * to travel through any future one.
+     *
+     * ASSERTED OVER THE ENCODED PAYLOAD AND NOT OVER `array_keys()`, which is the same reason
+     * `TargetedAnnouncementReachesOneReaderPerClientTest::test_the_flutter_payload_carries_no_audience_at_all`
+     * reads the response body: a nested key hides from `array_keys()`.
+     */
+    #[Test]
+    public function test_the_merchant_payload_carries_no_operator_authored_identifier(): void
+    {
+        [, $store] = $this->aTenantWhoseIds();
+
+        $flag = $this->flag(['key' => 'early-access-checkout-ring-7']);
+        $this->disclose($flag);
+
+        $rows = MerchantFeatureExplanations::forStore((int) $store->id, 'en');
+
+        $this->assertCount(1, $rows,
+            'Premise: the disclosed feature is in the payload at all, or every absence below is '
+            . 'vacuous.');
+
+        $this->assertSame('Faster checkout', $rows[0]['name'],
+            'Premise: the row carries the operator\'s MERCHANT-FACING name, so the payload is the '
+            . 'one a merchant reads.');
+
+        $encoded = (string) json_encode($rows);
+
+        $this->assertStringNotContainsString('early-access-checkout-ring-7', $encoded,
+            'The merchant payload carries the feature flag\'s internal `key`. It is written by the '
+            . 'operator and validated only as `max:64|regex:/^[A-Za-z0-9._-]+$/`, so it can name a '
+            . 'ring exactly as `label` can -- and this class refuses to publish `label` for that '
+            . 'very reason. J47: accurate explanations WITHOUT exposing internal operational '
+            . 'targeting.');
+
+        $this->assertStringNotContainsString('ring-7', $encoded,
+            'A fragment of the internal key is in the merchant payload.');
+    }
+
+    /**
+     * AND THE SCREEN IS ASSERTED TOO, because the removal has to stay removed.
+     *
+     * The case above measures the payload, which is where the element was. This measures the SINK,
+     * and it is the same pairing the announcement work uses: the control is the ABSENT KEY, and the
+     * absence is proved over the thing a client actually receives rather than argued in a docblock.
+     *
+     * **MEASURED, AND THE FIRST VERSION OF THIS PARAGRAPH WAS WRONG IN THE WAY IT WARNS ABOUT.** It
+     * claimed `@json($features)` alone *"turns this red while the payload case above stays green"*.
+     * Run: that mutation SURVIVES BOTH CASES, because the payload the view now encodes no longer
+     * carries a key, so there is nothing for `@json` to print. The mutation that kills this pair is
+     * the TWO-change one -- re-add `'key' => (string) $flag->key` to `forStore()` AND print the
+     * array -- which turns both red (measured 2026-12-02). CLAUDE.md's rule is the lesson:
+     * *"a correction can be wrong in the way the thing it corrects was"*, and the only way to find
+     * out is to run the mutant rather than reason about it.
+     *
+     * SO THE HONEST STATEMENT OF WHAT EACH CASE BUYS: the payload case is the live control and goes
+     * red on the first change by itself. This one is the second gate, and it is what makes the
+     * removal non-decaying -- a future view that reads the flag table itself, or a payload that
+     * reacquires an operator-authored string by another name, is red here even if the key is not
+     * literally re-added.
+     */
+    #[Test]
+    public function test_the_merchant_screen_prints_no_operator_authored_identifier(): void
+    {
+        [$merchant] = $this->aTenantWhoseIds();
+
+        $flag = $this->flag(['key' => 'early-access-checkout-ring-7']);
+        $this->disclose($flag);
+
+        $block = $this->featureBlock($merchant);
+
+        $this->assertStringContainsString('Faster checkout', $block,
+            'Premise: the disclosed feature is in the list, or the absences are vacuous.');
+
+        /* SCOPED TO THE LIST, for the reason `featureBlock()` records: the chrome's own markup
+           contains `ring` inside `ordering` and `string`, so the same absence over the whole
+           response is satisfied by the layout. The hyphen-and-digit form cannot occur there. */
+        $this->assertStringNotContainsString('early-access-checkout-ring-7', $block,
+            'The feature flag\'s internal key is printed in the merchant\'s feature list.');
+
+        $this->assertStringNotContainsString('ring-7', $block,
+            'A fragment of the internal key is printed in the merchant\'s feature list.');
+    }
+
     // ---------------------------------------------------------------------------------------------
     // 4. request input
     // ---------------------------------------------------------------------------------------------
@@ -618,6 +718,78 @@ class MerchantFeatureExplanationTest extends SecurityTestCase
         $this->assertStringNotContainsString((string) $itsStore->id, $text,
             'The other tenant reads the id of the store this feature was allowed for ('
             . $itsStore->id . ') in their own feature list.');
+    }
+
+    /**
+     * THE OPERATOR IS SHOWN NO MERCHANT'S AVAILABILITY — AND STORE 1'S LEAST OF ALL.
+     * =============================================================================================
+     *
+     * `getCurrentStore()` answers the **hardcoded literal `1`** for a `type === 'super admin'` with
+     * no `current_store`, so `index()` resolved store 1 for the platform operator and handed
+     * `forStore()` a tenant the operator does not own. `AnnouncementAudience::readerContext()`
+     * refuses to resolve a store for the operator **specifically because of that literal**, and
+     * `PlatformMaintenanceController` and `PlatformReleaseNotesController` both record it in their
+     * docblocks — so this was the one place in the change that reasoned about the trap and then
+     * walked into it.
+     *
+     * NO MERCHANT-VISIBLE EFFECT, which is why it is cosmetic and is fixed anyway: `/my-features` is
+     * a merchant screen and the operator has no availability answer to read. What they saw was
+     * accurate about STORE 1 and false about themselves, which is the worst shape a screen can have
+     * — a right answer to a question nobody asked.
+     *
+     * THE FIXTURE MAKES THE TWO READINGS DISAGREE, which CLAUDE.md names as the thing a case has to
+     * do: the feature is `limited` with an ALLOW target naming store 1 only, so store 1 reads `On`
+     * and the other tenant reads `Off`. An operator shown store 1's row is therefore shown a
+     * specific tenant's answer rather than a default one. THE POSITIVE CONTROL IS THE EMPTY STATE:
+     * with no store resolved the list is absent entirely, so `featureBlock()` would return '' and an
+     * absence assertion alone would be vacuous — the screen has to be asserted to say something.
+     */
+    #[Test]
+    public function test_the_operator_is_not_shown_store_ones_availability(): void
+    {
+        /* STORE 1, BELONGING TO A MERCHANT. Created first, deliberately: it is the store the
+           hardcoded literal names, and every other fixture here is past it. */
+        [$storeOneMerchant, $storeOne] = $this->makeTenant();
+
+        $this->assertSame(1, (int) $storeOne->id,
+            'Premise: the first store really is store 1, or this case is not about the literal.');
+
+        $flag = $this->flag(['state' => PlatformFeatureFlag::STATE_LIMITED, 'rollout_percentage' => 0]);
+        $this->disclose($flag, 'Store one only feature');
+        FeatureControl::allow('new-checkout', PlatformFeatureFlagTarget::TYPE_STORE, (string) $storeOne->id);
+        FeatureControl::forget();
+
+        $this->assertStringContainsString('On', $this->rowFor($storeOneMerchant, 'Store one only feature'),
+            'Premise: store 1 reads this feature as available, so a row showing `On` is STORE 1\'s '
+            . 'answer and not a default.');
+
+        [$other] = $this->aTenantWhoseIds();
+
+        $this->assertStringContainsString('Off', $this->rowFor($other, 'Store one only feature'),
+            'Premise: another tenant reads the same feature as unavailable. Without this the two '
+            . 'readings coincide and the operator\'s row proves nothing about whose answer it is.');
+
+        $operator = $this->operator();
+
+        $this->assertEmpty($operator->current_store,
+            'Premise: the operator has no current_store, which is the branch that returns 1.');
+
+        $this->assertSame(1, (int) getCurrentStore($operator->id),
+            'Premise: the trap is live -- getCurrentStore() really does answer the literal 1 for '
+            . 'this principal. If it stops doing so, this case is measuring nothing and the three '
+            . 'docblocks that cite the literal need re-reading too.');
+
+        $body = $this->screen($operator);
+
+        $this->assertStringContainsString('Nothing to show here yet', $body,
+            'The operator\'s /my-features screen renders no empty state, so the absence below '
+            . 'could be satisfied by a page that failed to render a list at all.');
+
+        $this->assertStringNotContainsString('Store one only feature', $body,
+            'The platform operator is shown STORE 1\'s feature availability on a merchant screen. '
+            . 'getCurrentStore() answers the hardcoded literal 1 for a super admin with no '
+            . 'current_store -- which AnnouncementAudience::readerContext() refuses a store over, '
+            . 'in this same change, for this exact reason.');
     }
 
     // ---------------------------------------------------------------------------------------------

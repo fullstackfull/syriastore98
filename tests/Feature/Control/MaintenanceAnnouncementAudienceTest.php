@@ -3,6 +3,7 @@
 namespace Tests\Feature\Control;
 
 use App\Models\PlatformFeatureFlagTarget;
+use App\Models\Customer;
 use App\Models\PlatformMaintenanceAnnouncement;
 use App\Models\PlatformPilotGroupMember;
 use App\Models\Store;
@@ -387,6 +388,94 @@ class MaintenanceAnnouncementAudienceTest extends SecurityTestCase
             'A store-targeted announcement reached a principal with no resolvable store. '
             . 'null_tenant => open makes "no predicate" the framework default; a targeting '
             . 'resolver must fail closed instead.');
+    }
+
+    /**
+     * THE STORE IS THE `web` PRINCIPAL'S, NOT THE DEFAULT GUARD'S — AND THEY CAN DIFFER.
+     * =============================================================================================
+     *
+     * `readerContext()`'s own docblock says *"THE `web` GUARD IS NAMED, NEVER DEFAULTED"*, and that
+     * held for the PRINCIPAL and not for the axis derived from it: the method read
+     * `auth('web')->user()` and then a bare `getCurrentStore()`, which reads `auth()->user()` — the
+     * DEFAULT guard. Two different questions, one of them the one the docblock disclaims.
+     *
+     * **WHY IT IS NOT LIVE, MEASURED RATHER THAN ASSUMED, because a case that pins hardening has to
+     * say so or it reads as a closed exploit.** `CustomAuth`'s tokenable branch logs a principal in
+     * with `auth('customers')->login()`, `auth()->login()` or `auth('deliveryboy')->login()` and
+     * calls **no `shouldUse()`**, so on every production path the default guard is still `web`; and
+     * a non-`User` is refused by the `instanceof` test above before any store is resolved. So this
+     * case builds the divergence deliberately — `actingAs($customer, 'customers')` is what makes
+     * `customers` the DEFAULT guard, which CLAUDE.md records as its own trap (*"it also calls
+     * `shouldUse`"*), and here that trap is the instrument.
+     *
+     * THE FIXTURE MAKES THE TWO ANSWERS DIFFERENT, which is the whole point. `getCurrentStore()`
+     * falls through a `Customer` -- no `current_store` column, `type` not `super admin` -- to
+     * `Store::where('created_by', $user->id)`, so a store whose `created_by` happens to equal the
+     * SHOPPER's primary key is the one it answers with. CLAUDE.md records exactly that confusion
+     * storing a shopper's uploads in a folder no store's id is part of. Without the collision both
+     * readings would answer `null` and the case would pass against the unfixed code.
+     */
+    #[Test]
+    public function test_the_reader_context_takes_its_store_from_the_web_principal(): void
+    {
+        [$merchant, $store] = $this->aTenantWhoseIds();
+
+        /*
+         * A SHOPPER WHOSE PRIMARY KEY IS ANOTHER MERCHANT'S, which is the realistic collision.
+         *
+         * `customers` and `users` are two tables with two id sequences that both start at 1, so a
+         * customer and a merchant sharing a number is ordinary rather than contrived -- and
+         * `getCurrentStore()` matches on the NUMBER: handed a `Customer` it finds no
+         * `current_store` column, reads `type` as not `super admin`, and answers
+         * `Store::where('created_by', $user->id)->first()`.
+         *
+         * **MEASURED WHILE WRITING THIS CASE, because the first draft asserted the opposite:**
+         * `stores.created_by` DOES carry a foreign key to `users` (SQLite refused the insert), so
+         * the decoy store cannot be owned by a number no user has. That makes the collision
+         * narrower than "any id" and no less real -- it needs a USER with the shopper's id, which
+         * is the second tenant below.
+         */
+        [$decoyMerchant, $decoyStore] = $this->aTenantWhoseIds();
+
+        $shopper = Customer::forceCreate([
+            'id' => $decoyMerchant->id,
+            'first_name' => 'A shopper whose id is',
+            'last_name' => 'another merchant\'s',
+            'email' => 'shopper-' . uniqid() . '@example.test',
+            'password' => bcrypt('not-a-real-credential'),
+            'store_id' => $store->id,
+            'type' => 'customer',
+        ]);
+
+        $decoyId = (int) $decoyStore->id;
+
+        $this->assertSame(
+            $decoyId,
+            (int) (Store::withoutGlobalScopes()->where('created_by', $shopper->id)->value('id')),
+            'Premise: the shopper\'s id resolves to the decoy store and nothing earlier.'
+        );
+
+        $this->assertNotSame((int) $store->id, (int) $decoyId,
+            'Premise: the decoy is a DIFFERENT store, or the two readings cannot disagree.');
+
+        /* THE `web` SESSION FIRST, THEN THE SHOPPER'S -- in that order, so `customers` ends up the
+           DEFAULT guard while `web` still holds the merchant. */
+        $this->actingAs($merchant, 'web');
+        $this->actingAs($shopper, 'customers');
+
+        $this->assertSame((int) $decoyId, (int) getCurrentStore(),
+            'Premise: a bare getCurrentStore() really does answer for the DEFAULT guard here. If '
+            . 'it does not, this case cannot tell the fixed resolver from the broken one.');
+
+        [$readsEveryAudience, $subject] = AnnouncementAudience::readerContext();
+
+        $this->assertFalse($readsEveryAudience, 'Premise: a merchant is not read as the operator.');
+
+        $this->assertSame((int) $store->id, (int) ($subject['store'] ?? 0),
+            'readerContext() derived its axes from the DEFAULT guard rather than from the `web` '
+            . 'principal it had just resolved. The audience would then be matched against whichever '
+            . 'store happens to carry a `created_by` equal to a shopper\'s primary key -- a store '
+            . 'the merchant may not own, and an announcement aimed at it reaching them.');
     }
 
     // ---------------------------------------------------------------------------------------------

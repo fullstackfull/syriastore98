@@ -340,3 +340,79 @@ test as a known failure.
    `resources/lang/{en,ar}.json`. The resolution is to keep one copy;
    `TranslationFileIntegrityTest::test_the_file_has_no_duplicate_keys` names any that are missed.
    The Arabic wording is identical on both sides, so the resolution is a deletion, not a judgement.
+
+---
+
+## 8. 2026-12-02 — the audience window, a leak the `J45` fix introduced, and one owner question
+
+§6 item 3 above is superseded: the owner answered audience targeting the other way (`J45`), and the
+predicate was added to this reader after an independent review of the platform merge found that it
+had been added to `CTRL-003`'s banner **alone**, leaving a notice aimed at one store reaching every
+merchant through the panel list and the shipped Flutter app. That is recorded on the merge and in
+`App\Support\Control\AnnouncementAudience`'s docblock. The paragraph is left unedited above so a
+reader can see the ruling arrive rather than find the reasoning deleted.
+
+**A second review then found a leak channel in the FIX, and this section is that measurement.**
+
+### 8.1 What was wrong
+
+`MerchantAnnouncements::rows()` applied `->limit($limit)` in SQL and `resolve()` then dropped the
+rows this reader is not the audience for. **Filtering an already-truncated window**, with two
+consequences that are both NEW with the containment — before it nothing was filtered, so neither
+could occur:
+
+| | measured |
+|---|---|
+| **(a) suppression** | 100 published notices aimed at another store, newer than the merchant's own, pushed the merchant's own out of the window. `MerchantAnnouncementController::index()` reads with the default page size, which IS `MAX_LIMIT`. The **ended** rows go first — the oldest this surface serves, and the only reason the durable list exists beside the banner. The merchant is told nothing: the list simply ends. |
+| **(b) enumeration** | `limit` is caller-supplied. Asking for `N` and receiving `count` told the caller `N − count` = how many of the platform's **newest** published announcements are not theirs, and walking `N` upwards gave each one's recency position. Measured: with three other-tenant notices on top of two of the merchant's own, `?limit=1`, `2` and `3` each served **0** rows. |
+
+Both are driven by
+`tests/Feature/Control/TargetedAnnouncementReachesOneReaderPerClientTest::test_a_hundred_other_tenants_notices_do_not_hide_a_merchants_own`
+and `::test_the_served_row_count_does_not_count_another_tenants_notices`, each red against the
+unfixed reader.
+
+### 8.2 The fix, and why it is a loop rather than a bigger constant
+
+The caller's number is now a **presentation** limit applied to rows that have already been matched;
+the read pages through the window (keyset on `id`, `PAGE` rows per execution) until that many
+matching rows are found. After it, the only figure a caller can read off a response is
+`min(N, their own total)` — monotone, saturating at a number that is their own.
+
+**A hundred is the wrong number for a pre-filter window, which is why raising it would not have been
+the fix.** `feed()` is cumulative: every published announcement whose window has OPENED, ended ones
+included, and nothing prunes them. Two notices a month passes a hundred inside five years, and
+`J45` makes a per-store notice cheaper to write than a platform-wide one. A fixed window over a
+globally-ordered set is therefore certain to be exceeded, and (a) would return in a form that is
+narrower and harder to see.
+
+**The audience stays matched in PHP.** `2026_12_02_000100`'s own docblock rules out a SQL predicate
+on collation grounds — a `whereIn` over pilot slugs groups one way under MySQL's case- and
+accent-insensitive collation and another under SQLite's `=` — and a predicate in SQL would be a
+SECOND COPY of `AnnouncementAudience::reaches()`, which is the drift that produced the original leak.
+So the scan is bounded instead (`MAX_SCAN`, ten pages) and says so in the log rather than in the
+payload: telling the MERCHANT that rows were skipped would be channel (b) wearing a message.
+
+### 8.3 `J420` — OWNER QUESTION: should the durable announcement list paginate, or should notices age out?
+
+**This is a product decision and it is not engineering's.** The residual is recorded as `GAP-1301`.
+
+- **What is true now.** A merchant's own announcements are found up to `MAX_SCAN` rows of platform
+  history deep. Past that the list is incomplete, the platform is told in the log
+  (`MerchantAnnouncements stopped scanning the announcement feed at its ceiling.`, with its
+  destination and reader in `docs/security/P01-OBSERVABILITY-INVENTORY.md`), and the merchant is
+  not — deliberately.
+- **Why there is a bound at all.** Without one, a reader who is the audience for nothing walks the
+  whole table one page at a time, which is a self-inflicted outage on the merchant panel for a table
+  nobody prunes.
+- **The three answers, and none of them is ours to pick.** (i) Paginate the durable list, so a
+  merchant can page back through their own history — a UI change on a screen that currently shows
+  one page. (ii) Give published announcements a retention or archive rule, so the table stops
+  growing without bound. (iii) Accept the bound and the log line as the answer, on the ground that a
+  platform publishing a hundred notices between one merchant's own is already in a different
+  conversation.
+- **What engineering recommends, stated so the owner can disagree cheaply:** (ii) then (i). Retention
+  is the only one that fixes the cause; pagination makes the symptom navigable.
+
+Reserved for this lane and unused: `J421`–`J429`. **Not added to
+`docs/development/OWNER-DECISION-PACKAGE.md`** — that file's `### J<n>` headings are the
+integrator's, by this lane's brief, so the question is lodged here and named on the merge.

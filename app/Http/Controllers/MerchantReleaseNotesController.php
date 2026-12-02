@@ -31,7 +31,10 @@ use App\Support\Help\ContextualHelp;
  * a merchant, and this controller is its only caller. `J45` taught that lesson at cost: the
  * announcement audience was built into one of three readers of its table, and the other two leaked
  * for a commit. There is exactly one merchant reader here, and
- * `ReleaseNotesSurfaceTest::test_only_one_first_party_reader_serves_a_merchant` asserts it.
+ * `ReleaseNotesSurfaceTest::test_only_declared_files_reach_the_release_note_store` asserts it —
+ * with `::test_the_merchant_door_only_asks_for_published_notes`, which is the half the census it
+ * replaced could not see: a new CALLER of `ReleaseNotes::all()` (drafts, and no gate of its own)
+ * inside an already-declared file.
  *
  * -------------------------------------------------------------------------------------------------
  * GET ONLY, AND NO WRITE OF ANY KIND.

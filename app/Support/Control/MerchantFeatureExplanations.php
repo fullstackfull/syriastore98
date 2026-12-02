@@ -123,7 +123,7 @@ final class MerchantFeatureExplanations
      *
      * @param  int|null  $storeId  derived from the principal by the caller; never from a request
      * @param  string|null  $locale  the reader's language; the application's current one if null
-     * @return list<array{key: string, name: string, description: string, available: bool, explanation: string}>
+     * @return list<array{name: string, description: string, available: bool, explanation: string}>
      */
     public static function forStore(?int $storeId, ?string $locale = null): array
     {
@@ -182,7 +182,32 @@ final class MerchantFeatureExplanations
              * the leak.
              */
             $out[] = [
-                'key' => (string) $flag->key,
+                /*
+                 * NO `key`, AND ITS ABSENCE IS THE SAME CONTROL AS POINT 1's.
+                 *
+                 * This row carried `'key' => (string) $flag->key` as its first element. Nothing
+                 * rendered it, so it was not a hole -- `features/index.blade.php` prints the name,
+                 * the description, the badge and the sentence, with no `@json` and no data
+                 * attribute -- but it was the ONE element of this payload that point 1 of the class
+                 * docblock forbids: an operator-authored string, validated by
+                 * `PlatformFeatureControlController::state()` only as
+                 * `max:64|regex:/^[A-Za-z0-9._-]+$/`, so `early-access-checkout-ring-7` is a legal
+                 * key and discloses a ring exactly as a `label` would.
+                 *
+                 * REMOVED RATHER THAN GUARDED AT THE VIEW. A key nobody needs cannot be printed by
+                 * mistake, while keeping it and asserting one sink licenses the string to travel
+                 * through the next one -- an `@json($features)` for a filter box, or the Flutter
+                 * endpoint `GAP-1045` records as missing. The merchant identifies a feature by the
+                 * words the operator wrote for them, which is `J47`'s "explicitly intended for
+                 * merchant disclosure" read all the way through.
+                 *
+                 * `MerchantFeatureExplanationTest::test_the_merchant_payload_carries_no_operator_authored_identifier`
+                 * asserts the absence over the ENCODED payload, and its sibling over the rendered
+                 * list. Re-adding the line below is red at the payload case on its own; printing
+                 * the array as well is red at both. Measured -- and the view mutation ALONE
+                 * survives both, because an encoded payload with no key has nothing to print,
+                 * which is why the element is removed here rather than guarded there.
+                 */
                 'name' => $name,
                 'description' => self::textFor($flag, 'merchant_description', $locale),
                 'available' => $available,

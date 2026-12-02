@@ -209,12 +209,28 @@ final class AnnouncementAudience
      *     with no store (CLAUDE.md records that as a supported product state), a non-`User` on the
      *     `web` guard, and nobody signed in at all.
      *
-     * THE `web` GUARD IS NAMED, NEVER DEFAULTED. `auth()->user()` reads the DEFAULT guard, which
+     * THE `web` GUARD IS NAMED, NEVER DEFAULTED — **FOR THE PRINCIPAL *AND* FOR THE STORE, WHICH
+     * IS A CORRECTION RATHER THAN A RESTATEMENT.** `auth()->user()` reads the DEFAULT guard, which
      * `CustomAuth` sets from a token's TOKENABLE CLASS — so on an `api/admin` request carrying a
      * shopper's or a driver's token the default guard is `customers` or `deliveryboy`, and a
      * defaulted read would hand this resolver a `Customer` whose primary key `getCurrentStore()`
      * would then look up in `stores.created_by`. CLAUDE.md records exactly that confusion storing
      * ticket uploads in a folder no store's id is part of.
+     *
+     * This paragraph claimed that in its first form and the method did it for the PRINCIPAL ONLY:
+     * `auth('web')->user()`, and then a bare `getCurrentStore()`, which reads `auth()->user()` —
+     * the default guard, the very read the sentence disclaims. So the axes could be derived from a
+     * principal that is not the one just resolved. The id is passed now, which makes the helper
+     * read NO guard at all: `getCurrentStore($user->id)` is `User::find($id)` and then that user's
+     * own `current_store`.
+     *
+     * **NOT EXPLOITABLE WHEN FOUND, AND THE MEASUREMENT IS WHY IT IS HARDENING RATHER THAN A
+     * FINDING:** `CustomAuth`'s tokenable branch calls `auth('customers')->login()`,
+     * `auth()->login()` or `auth('deliveryboy')->login()` and **no `shouldUse()`**, so the default
+     * guard is `web` on every production path, and a non-`User` is refused by the `instanceof`
+     * above before any store is resolved. `MaintenanceAnnouncementAudienceTest::test_the_reader_context_takes_its_store_from_the_web_principal`
+     * builds the divergence deliberately and was RED against the bare call — store 3 where store 2
+     * was the `web` principal's.
      *
      * @return array{0: bool, 1: array{store: int, plan: ?string, groups: array<int, string>}|null}
      */
@@ -230,7 +246,8 @@ final class AnnouncementAudience
             return [true, null];
         }
 
-        $storeId = getCurrentStore();
+        /* THE ID IS PASSED, so the helper reads no guard at all. See the docblock. */
+        $storeId = getCurrentStore($user->id);
 
         return [false, FeatureControl::subjectAxesFor(empty($storeId) ? null : (int) $storeId)];
     }

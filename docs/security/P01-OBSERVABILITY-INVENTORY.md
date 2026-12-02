@@ -113,7 +113,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 359 lines
+### `warning` — 360 lines
 > **[2026-11-26] 238 -> 259. TWENTY-ONE LINES THIS DOCUMENT'S OWN RATCHET COULD NOT SEE.** Not
 > twenty-one new log calls: twenty-one that have been in `app/` all along, invisible because their
 > message sits on the line *after* the call while the census matched one line at a time. The ratchet
@@ -563,6 +563,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Docs/DocumentationEditorialAccess.php` | DocumentationEditorialAccess could not read the delegations. |
 | `app/Support/Docs/DocumentationReviewHistory.php` | DocumentationReviewHistory could not read the history of an article. |
 | `app/Support/Help/MerchantAnnouncements.php` | MerchantAnnouncements could not read the announcement feed. |
+| `app/Support/Help/MerchantAnnouncements.php` | MerchantAnnouncements stopped scanning the announcement feed at its ceiling. |
 | `app/Support/Modules/ModuleAvailability.php` | ModuleAvailability could not read the enable flag; treating the module as available. |
 | `app/Support/Modules/ModuleSeedGuard.php` | Refused to seed a package whose name is not a plain module name |
 | `app/Support/Modules/ModuleSeedGuard.php` | Refused to seed a package whose seeders require a role that does not exist |
@@ -2000,6 +2001,32 @@ an empty table are indistinguishable from outside.
 | `ReleaseNotes could not read the release notes.` | the merchant's `What's new` screen and the operator's list show their empty states (`J46`) |
 | `DocumentationEditorialAccess could not read the delegations.` | the editorial gate fails **CLOSED** — operator-only, which is how the product behaved before `I19` — and this line is what distinguishes that from "nobody is delegated" (`I19`) |
 | `DocumentationReviewHistory could not read the history of an article.` | the editorial screen shows no review history for an article (`I19`). The message carries **no apostrophe** deliberately: the first draft said *an article's history* and this document's own census matched it as *could not read an article*, stopping at the escaped quote, so the row and the source could never agree |
+
+### The row added 2026-12-02 (`J45`, the announcement feed's scan ceiling), with its destination and reader
+
+One `warning`, and it is **not** a read that failed — which is what makes it different from the six
+below and worth its own section. `App\Support\Help\MerchantAnnouncements::rows()` serves the
+merchant's durable list and `GET api/admin/announcements`, and it pages through the published
+announcements applying `J45`'s audience predicate in PHP until the caller's page size is filled. The
+scan is bounded (`MAX_SCAN`, ten pages). This line fires when that bound is reached with the page
+still unfilled, which means a merchant's own announcement may sit below the floor.
+
+**Its destination** is the application log, `storage/logs/laravel.log`, through the default stack —
+the same destination as every other row in this document. It carries three integers (`scanned`,
+`served`, `wanted`) and no principal, no tenant id, no store id and no user-supplied value.
+
+**Its reader is the platform, and that choice is the control rather than an accident.** Telling the
+MERCHANT that rows were skipped would be a statement about how many of the platform's newest
+announcements are not theirs — the enumeration channel the same change closed, arriving as a
+message instead of as a row count. So the merchant is served the announcements that were found and
+the platform is told that the list is no longer complete. Without this line the truncation is
+silent, and "you have no older announcements" and "we stopped looking" are the same screen.
+
+**What to do when it fires** is a product decision rather than a tuning one: `GAP-1301` records the
+residual and `J420` asks the owner whether the durable list should paginate, or whether published
+announcements should age out. Raising `MAX_SCAN` moves the floor without removing it; only matching
+the audience in SQL removes it, and `2026_12_02_000100`'s own docblock rules that out on collation
+grounds — a `whereIn` over pilot slugs groups one way on MySQL and another under SQLite.
 
 **The fifth row is the one worth looking at twice**, because it is the only one whose surface fails
 CLOSED rather than soft. `DocumentationEditorialAccess` answers *may this person read unreleased

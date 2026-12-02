@@ -249,20 +249,78 @@ class MerchantHelpApiTest extends SecurityTestCase
     // isolation, as an equality
     // =============================================================================================
 
-    public function test_two_merchants_of_two_stores_receive_identical_payloads(): void
+    /**
+     * A PLATFORM-WIDE ANNOUNCEMENT REACHES BOTH MERCHANTS — AND AFTER `J45` THAT IS THE WHOLE CLAIM.
+     * =============================================================================================
+     *
+     * **THE OLD REASONING, KEPT VERBATIM, BECAUSE A RULING REPEALED IT RATHER THAN A BUG:** this
+     * case asserted the equality with the message *"An announcement is the PLATFORM's and the table
+     * has no `store_id`, so any difference between two principals is a per-tenant channel that
+     * should not exist."* That was true of the shipped behaviour and is now false as a general rule.
+     * Owner ruling `J45` — *"platform-wide maintenance announcements AND authorized audience
+     * targeting"* — makes a difference between two principals **the feature**, so a reader who hit
+     * that message while debugging would conclude the targeting was the defect.
+     *
+     * WHAT THE CASE MEASURES NOW IS THE INVERSION OF THAT, AND IT IS STILL WORTH MEASURING: the
+     * default audience is `everyone`, so a notice with no audience must reach every tenant
+     * identically. The per-tenant half is `TargetedAnnouncementReachesOneReaderPerClientTest`'s,
+     * through all three doors; this is the control that stops a targeting defect from reading as
+     * working targeting, which is the failure CLAUDE.md names for a `Customer`-token probe.
+     *
+     * **AND THE PREMISE IS NOW ASSERTED HERE RATHER THAN LEFT IN `setUp()`.** The seeded notice was
+     * always there — measured 2026-12-02, both payloads carry
+     * `{locale: en, live_count: 1, announcements: [one urgent live row]}`, so the equality was never
+     * the equality-about-nothing a review reported — but NOTHING AT THE CASE SAID SO. Its sibling
+     * `test_staff_of_two_different_stores_receive_identical_help_payloads` had exactly this hole
+     * closed on 2026-12-01 with an explicit non-empty premise (*"Two refusals are identical too, so
+     * without this the equality below is an equality about nothing"*) and this one did not get the
+     * same treatment: a later edit to `setUp()`, or an audience default that stopped matching, would
+     * leave two empty payloads and an equality that holds for the opposite reason.
+     *
+     * THE PREMISE ASKS THE PREDICATE, NOT THE COLUMN. `reaches($type, $key, null)` is true only for
+     * the platform-wide audiences, and it answers the same way on a database where
+     * `2026_12_02_000100` has not run — which is every database the owner has authorised. A
+     * `assertSame('everyone', $row->audience_type)` would fail there for a reason that has nothing
+     * to do with this claim.
+     */
+    public function test_a_platform_wide_announcement_reaches_two_merchants_of_two_stores(): void
     {
         [$first] = $this->merchantWithStore();
         [$second] = $this->merchantWithStore();
 
+        $seeded = DB::table(self::TABLE)->first();
+
+        $this->assertNotNull($seeded, 'premise: setUp() seeded an announcement at all.');
+
+        $this->assertTrue(
+            \App\Support\Control\AnnouncementAudience::reaches(
+                (string) ($seeded->audience_type ?? ''),
+                (string) ($seeded->audience_key ?? ''),
+                null
+            ),
+            'premise: the seeded notice is PLATFORM-WIDE. A targeted one would make the equality '
+            . 'below a claim about two merchants who both fail to match, which is a different fact '
+            . 'and one the targeted cases measure properly.'
+        );
+
         $a = $this->bearer($this->tokenFor($first))->getJson('api/admin/announcements')->json('data');
         $b = $this->bearer($this->tokenFor($second))->getJson('api/admin/announcements')->json('data');
+
+        $this->assertNotEmpty(
+            $a['announcements'] ?? [],
+            'premise: the first merchant was SERVED the platform-wide notice. Two refusals are '
+            . 'identical too, and so are two empty feeds, so without this the equality below is an '
+            . 'equality about nothing -- the hole this case\'s sibling had closed a day earlier.'
+        );
 
         $this->assertSame(
             $a,
             $b,
-            'Two merchants of two different stores received different announcement payloads. An '
-            . 'announcement is the PLATFORM\'s and the table has no `store_id`, so any difference '
-            . 'between two principals is a per-tenant channel that should not exist.'
+            'A platform-wide announcement did not reach two merchants of two different stores '
+            . 'identically. The default audience is `everyone` (J45, and `2026_12_02_000100` makes '
+            . 'the back-fill the identity), so a notice with no audience is the platform speaking '
+            . 'to the whole platform. A DIFFERENCE here is a targeting defect reading as working '
+            . 'targeting.'
         );
     }
 
@@ -278,7 +336,7 @@ class MerchantHelpApiTest extends SecurityTestCase
      * got in" passes for a gate) and a principal of another tenant.
      *
      * This file already carried the owner (every case above) and the second-tenant observation
-     * ({@see test_two_merchants_of_two_stores_receive_identical_payloads()}). **It carried no
+     * ({@see test_a_platform_wide_announcement_reaches_two_merchants_of_two_stores()}). **It carried no
      * unpermissioned-staff drive at all**, so `announcements` and `help-topics` were two of the
      * three live admin paths with no verdict from that principal — measured 2026-12-01, and the
      * reason the gate's declared residual names this file.

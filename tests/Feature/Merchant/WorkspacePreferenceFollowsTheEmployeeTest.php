@@ -2,10 +2,12 @@
 
 namespace Tests\Feature\Merchant;
 
+use App\Models\Customer;
 use App\Models\Store;
 use App\Models\User;
 use App\Services\WorkspacePreferences;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -111,6 +113,105 @@ class WorkspacePreferenceFollowsTheEmployeeTest extends SecurityTestCase
             $this->assertTrue(Schema::hasColumn('merchant_workspace_preferences', $column),
                 'merchant_workspace_preferences has no `' . $column . '` column.');
         }
+    }
+
+    /**
+     * THE EMPLOYEE IS THE `web` PRINCIPAL, NOT WHOEVER THE DEFAULT GUARD HOLDS.
+     * =============================================================================================
+     *
+     * `userId()` read `Auth::id()` and `storeId()` read `Auth::check()` plus a bare
+     * `getCurrentStore()` — all three the DEFAULT guard, which `CustomAuth` sets from a token's
+     * TOKENABLE CLASS. So the identity of this class's key came from whichever guard happened to be
+     * default, and `getCurrentStore()` handed a `Customer` falls through to
+     * `Store::where('created_by', $user->id)`: CLAUDE.md records exactly that confusion storing a
+     * shopper's uploads in a folder no store's id is part of.
+     *
+     * **THE ONE-TOKEN FIX THE REVIEW PRESCRIBED IS WRONG HERE, AND THAT IS WHY THIS CASE EXISTS.**
+     * `getCurrentStore(Auth::id())` passes the id of a principal that may not be a `User` at all,
+     * and the helper then runs `User::find($id)` on it — resolving ANOTHER PERSON who happens to
+     * hold that number. That turns "no store resolves" into "somebody else's store resolves", which
+     * is worse than the shape being fixed. The guard is named instead, and the `instanceof User`
+     * test is what the id is taken from.
+     *
+     * AND BOTH HALVES OF THE KEY MOVE TOGETHER, which is the half a narrower fix would have broken.
+     * `key()` is `(employee, store, preference)`; with `storeId()` on the `web` guard and
+     * `userId()` still on the default one, the key would mix TWO principals — an id from one and a
+     * store from the other — which is a new inconsistency introduced by the fix rather than an
+     * existing one removed. Today the two guards are the same object on every production path, so
+     * the change is invisible there; the point is that it stays correct when they are not.
+     *
+     * **NOT EXPLOITABLE TODAY, MEASURED:** `CustomAuth`'s tokenable branch calls
+     * `auth('customers')->login()`, `auth()->login()` or `auth('deliveryboy')->login()` and no
+     * `shouldUse()`, so the default guard is `web` on every production path; and this surface is
+     * panel-only. `actingAs($customer, 'customers')` is what builds the divergence here, and
+     * CLAUDE.md records that it *"also calls `shouldUse`"* — the trap used as the instrument.
+     */
+    #[Test]
+    public function test_the_preference_belongs_to_the_web_principal_and_not_the_default_guards(): void
+    {
+        /* THE OTHER EMPLOYEE, whose stored preference is the thing that must not be reachable. */
+        [$otherEmployee, $otherStore] = $this->anEmployeeWhoseIds();
+
+        $this->asAnotherDevice($otherEmployee, fn () => app(WorkspacePreferences::class)
+            ->set(WorkspacePreferences::RAIL, 'collapsed'));
+
+        $this->assertSame(1, DB::table('merchant_workspace_preferences')
+            ->where('user_id', $otherEmployee->id)->where('store_id', $otherStore->id)
+            ->where('value', 'collapsed')->count(),
+            'Premise: the other employee has a stored preference, or there is nothing for the '
+            . 'wrong key to find.');
+
+        [$employee, $store] = $this->anEmployeeWhoseIds();
+
+        /*
+         * A SHOPPER WHOSE PRIMARY KEY IS THE OTHER EMPLOYEE'S. `customers` and `users` are two
+         * tables with two id sequences that both start at 1, so the collision is ordinary rather
+         * than contrived -- and `getCurrentStore()` matches on the NUMBER, not on the kind.
+         */
+        $shopper = Customer::forceCreate([
+            'id' => $otherEmployee->id,
+            'first_name' => 'A shopper whose id is',
+            'last_name' => 'another employee\'s',
+            'email' => 'shopper-' . uniqid() . '@example.test',
+            'password' => bcrypt('not-a-real-credential'),
+            'store_id' => $store->id,
+            'type' => 'customer',
+        ]);
+
+        /* THE `web` SESSION FIRST, THEN THE SHOPPER'S, so `customers` ends up the DEFAULT guard
+           while `web` still holds the employee. */
+        $this->actingAs($employee, 'web');
+        $this->actingAs($shopper, 'customers');
+        session()->flush();
+
+        $this->assertSame((int) $otherEmployee->id, (int) Auth::id(),
+            'Premise: the DEFAULT guard really does answer with the shopper\'s id, which is the '
+            . 'other employee\'s number. Without that this case cannot tell the two readings apart.');
+
+        $preferences = app(WorkspacePreferences::class);
+
+        $this->assertNull($preferences->get(WorkspacePreferences::RAIL),
+            'This employee has stored no preference, and the read answered with ANOTHER '
+            . 'employee\'s. The key was built from the DEFAULT guard -- `Auth::id()` and a bare '
+            . 'getCurrentStore() -- so a shopper session whose id collides with an employee\'s '
+            . 'reads that employee\'s workspace. J53: "preserve independent staff identities".');
+
+        $this->assertSame(WorkspacePreferences::SAVED,
+            $preferences->set(WorkspacePreferences::RAIL, 'expanded'),
+            'The write did not reach the table for the `web` employee, so the row assertions '
+            . 'below would be about a writer that refused.');
+
+        $this->assertSame(1, DB::table('merchant_workspace_preferences')
+            ->where('user_id', $employee->id)->where('store_id', $store->id)
+            ->where('value', 'expanded')->count(),
+            'The write did not land on the `web` employee and their own store.');
+
+        $this->assertSame('collapsed', DB::table('merchant_workspace_preferences')
+            ->where('user_id', $otherEmployee->id)->where('store_id', $otherStore->id)
+            ->value('value'),
+            'The write overwrote ANOTHER employee\'s stored preference. The row is keyed on the '
+            . 'id the default guard answered with, so a shopper session decided somebody else\'s '
+            . 'workspace layout.');
     }
 
     // ---------------------------------------------------------------------------------------------

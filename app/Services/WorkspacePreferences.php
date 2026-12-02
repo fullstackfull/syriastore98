@@ -137,28 +137,61 @@ class WorkspacePreferences
         return 'ss.workspace.' . $userId . '.' . $storeId . '.' . $name;
     }
 
+    /**
+     * THE SIGNED-IN EMPLOYEE, READ FROM THE `web` GUARD BY NAME AND TESTED FOR BEING A `User`.
+     *
+     * **BOTH HALVES OF THE KEY COME FROM THIS ONE ANSWER, WHICH IS A CORRECTION.** `userId()` read
+     * `Auth::id()` and `storeId()` read `Auth::check()` plus a bare `getCurrentStore()` — all three
+     * the DEFAULT guard, which `CustomAuth` sets from a token's TOKENABLE CLASS. `getCurrentStore()`
+     * handed a `Customer` finds no `current_store` column, reads `type` as not `super admin`, and
+     * answers `Store::where('created_by', $user->id)`; CLAUDE.md records exactly that confusion
+     * storing a shopper's uploads in a folder no store's id is part of. So the identity this class
+     * keys on was whoever the default guard happened to hold.
+     *
+     * **`getCurrentStore(Auth::id())` WOULD BE THE WRONG FIX, AND THE DIFFERENCE MATTERS:** that
+     * passes the id of a principal that may not be a `User`, and the helper runs `User::find($id)`
+     * on it — resolving ANOTHER PERSON who holds that number rather than nobody. Measured against
+     * the unfixed code, with a shopper whose primary key is another employee's:
+     * `WorkspacePreferenceFollowsTheEmployeeTest::test_the_preference_belongs_to_the_web_principal_and_not_the_default_guards`
+     * read that employee's stored rail and the write overwrote their row.
+     *
+     * AND THE TWO HALVES MOVE TOGETHER BECAUSE `key()` IS `(employee, store, preference)`. Naming
+     * the guard for the store alone would mix two principals in one key — an id from one and a
+     * store from the other — which is a new inconsistency rather than an old one removed. On every
+     * production path the default guard IS `web` (`CustomAuth`'s tokenable branch calls no
+     * `shouldUse()`), so this changes nothing there; it stays correct when they differ.
+     */
+    private function employee(): ?\App\Models\User
+    {
+        $user = Auth::guard('web')->user();
+
+        return $user instanceof \App\Models\User ? $user : null;
+    }
+
     /** The signed-in employee's own id, never `creatorId()` — see the class note on `SavedView`. */
     private function userId(): ?int
     {
-        $id = Auth::id();
+        $id = $this->employee()?->getKey();
 
         return empty($id) ? null : (int) $id;
     }
 
     /**
-     * The store this principal is working in, or null.
+     * The store this employee is working in, or null.
      *
-     * `getCurrentStore()` reads the `web` guard, which is correct here: this is a panel-only
-     * preference and the route carries `auth`. It is never taken from the request — `CLAUDE.md`
-     * records a tenant predicate built from caller input as the cause of four separate defects.
+     * The id is PASSED, so `getCurrentStore()` reads no guard at all — it is `User::find($id)` and
+     * then that user's own `current_store`. It is never taken from the request: `CLAUDE.md` records
+     * a tenant predicate built from caller input as the cause of four separate defects.
      */
     private function storeId(): ?int
     {
-        if (! Auth::check()) {
+        $employee = $this->employee();
+
+        if ($employee === null) {
             return null;
         }
 
-        $storeId = getCurrentStore();
+        $storeId = getCurrentStore($employee->getKey());
 
         return empty($storeId) ? null : (int) $storeId;
     }

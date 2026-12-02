@@ -143,14 +143,43 @@ final class MerchantAnnouncements
     public const SEVERITIES = [self::SEVERITY_NOTICE, self::SEVERITY_URGENT];
 
     /**
-     * HOW MANY ROWS A CALLER CAN ASK FOR AT MOST.
+     * HOW MANY ROWS A CALLER CAN BE SERVED AT MOST.
      *
      * The Flutter app sends a page size and `SUPPORT-002`'s endpoint is on `custom.auth` like every
      * other `api/admin` route, so the number is caller-supplied. Capped rather than trusted: this
      * is not a tenancy question — there is no tenant column to leak across — it is the ordinary one
      * of a merchant asking for every announcement the platform has ever made in one response.
+     *
+     * **IT CAPS THE ROWS SERVED AND NEVER THE ROWS READ, AND THAT SENTENCE IS A FIX RATHER THAN A
+     * CLARIFICATION.** It was `->limit($limit)` in SQL with the audience filtered afterwards — see
+     * `rows()` for what that cost and why the number is not the window.
      */
     private const MAX_LIMIT = 100;
+
+    /**
+     * HOW MANY ROWS ONE EXECUTION OF THE QUERY READS.
+     *
+     * `MAX_LIMIT`, so a platform whose whole published history fits in one page — every platform,
+     * for years — costs exactly the one query this class cost before `rows()` learnt to page.
+     */
+    private const PAGE = self::MAX_LIMIT;
+
+    /**
+     * HOW DEEP THE SCAN MAY GO BEFORE IT GIVES UP: ten pages.
+     *
+     * A BOUND IS NEEDED AND IT IS NOT FREE, so both halves are stated. Without one, a reader who is
+     * the audience for nothing would walk the whole table one page at a time — a self-inflicted
+     * outage on the merchant panel for a table nobody prunes. With one, a merchant's own
+     * announcement that sits deeper than `MAX_SCAN` rows of platform history is not found, which is
+     * the suppression `rows()` fixes, returning at a thousand rows instead of at a hundred.
+     *
+     * TEN PAGES RATHER THAN A NUMBER THAT SOUNDS SAFE: the only thing that removes the horizon
+     * entirely is matching the audience in SQL, which `2026_12_02_000100`'s own docblock rules out
+     * on collation grounds and which would be a second copy of `AnnouncementAudience::reaches()`.
+     * `GAP-1301` carries the residual and `J420` asks the owner the product question underneath it
+     * — pagination and retention on a list that grows forever.
+     */
+    private const MAX_SCAN = 10 * self::PAGE;
 
     /**
      * What a merchant should be shown RIGHT NOW: published, started, not ended. Urgent first.
@@ -180,21 +209,141 @@ final class MerchantAnnouncements
     // =============================================================================================
 
     /**
+     * THE ROWS THIS READER IS THE AUDIENCE FOR, newest first, at most `$wanted` of them.
+     *
      * THE ONLY QUERY IN THIS CLASS, and deliberately the only one — see the class docblock on
-     * `RawQueryTenancyInventoryTest`.
+     * `RawQueryTenancyInventoryTest`. It is now EXECUTED more than once, which is the fix below; it
+     * is still one statement over one table with one predicate, and `page()` is where it lives.
+     *
+     * ---------------------------------------------------------------------------------------------
+     * THE LIMIT WAS APPLIED BEFORE THE AUDIENCE PREDICATE, AND BOTH CONSEQUENCES WERE NEW WITH IT.
+     *
+     * The first form of the `J45` containment asked the database for `limit($limit)` rows ordered by
+     * `id DESC` and let `resolve()` drop the ones this reader is not the audience for. Filtering an
+     * ALREADY-TRUNCATED window cost two things, and neither could have happened before the
+     * containment existed, because before it nothing was filtered at all — CLAUDE.md's *"a fix that
+     * moves a read ... can remove an accidental safety"*, here an accidental COMPLETENESS:
+     *
+     *   (a) OTHER TENANTS' NOTICES HID THIS MERCHANT'S OWN. `MAX_LIMIT` newer rows aimed at anybody
+     *       else filled the window, and `MerchantAnnouncementController::index()` reads with exactly
+     *       that default. The ENDED rows went first — they are the oldest this surface serves, and
+     *       the only reason it exists beside the banner — so the merchant who was away during their
+     *       own outage was told nothing by the one screen built to tell them, with no marker and no
+     *       count to say a row had been dropped.
+     *   (b) THE ROW COUNT COUNTED THEM. `limit` is caller-supplied (`Api\MerchantHelpController`
+     *       parses it), so `N` minus the rows served told the caller how many of the platform's
+     *       newest published announcements are not theirs, and walking `N` upwards gave each one's
+     *       recency position. Not their content, their axis or their key — but existence, count and
+     *       order, which is the inference `J47` is about and which `ReleaseNotes`' own docblock
+     *       argues is itself the disclosure.
+     *
+     * So the page size is this class's own constant, the caller's number is a PRESENTATION limit
+     * applied to rows that have already been matched, and the scan CONTINUES past a page the
+     * audience emptied. After the fix the only figure a caller can read off a response is
+     * `min(N, their own total)`, which is monotone and saturates at a number that is their own.
+     *
+     * AND A HUNDRED IS THE WRONG NUMBER FOR A PRE-FILTER WINDOW, WHICH IS WHY THIS PAGES RATHER
+     * THAN JUST READING THE CONSTANT. `feed()` is cumulative: every published announcement whose
+     * window has OPENED, ended ones included, and nothing prunes them. Two notices a month passes a
+     * hundred inside five years, and `J45` makes a per-store notice cheaper to write than a
+     * platform-wide one — so a fixed window over a globally-ordered set is certain to be exceeded,
+     * and (a) would return in a form that is narrower and harder to see. `MAX_SCAN` carries what is
+     * left of the horizon, and says so in the log rather than in the payload.
+     *
+     * THE AUDIENCE IS STILL MATCHED IN PHP, which is `2026_12_02_000100`'s own decision and
+     * `MaintenanceAnnouncements`': a `whereIn` over pilot slugs answers one way under MySQL's case-
+     * and accent-insensitive collation and another under SQLite's `=`, and a predicate in SQL would
+     * be a SECOND COPY of `AnnouncementAudience::reaches()` — the drift this single reader exists to
+     * prevent, and the exact shape of the leak that made the shared predicate necessary.
      *
      * @return list<object>
      */
-    private static function rows(bool $onlyLive, int $limit): array
+    private static function rows(bool $onlyLive, int $wanted): array
     {
         if (! self::tableExists()) {
             return [];
         }
 
-        /* ONE `now()`, EVERY BOUND. See the class docblock. */
-        $now   = Carbon::now();
-        $limit = max(1, min($limit, self::MAX_LIMIT));
+        /* ONE `now()`, EVERY BOUND, EVERY PAGE. See the class docblock. */
+        $now    = Carbon::now();
+        $wanted = max(1, min($wanted, self::MAX_LIMIT));
 
+        /*
+         * `J45`. THE AUDIENCE, RESOLVED ONCE FOR THE WHOLE SCAN, THROUGH THE SHARED PREDICATE.
+         *
+         * ONCE AND NOT PER PAGE: `AnnouncementAudience::readerContext()` reads the principal's store
+         * and plan out of the database, so a call inside the loop would be the same answer at ten
+         * times the cost. See the class docblock — this reader serves TWO of the three merchant
+         * doors and held no audience predicate at all until it was measured leaking.
+         */
+        [$readsEveryAudience, $subject] = AnnouncementAudience::readerContext();
+
+        $kept    = [];
+        $scanned = 0;
+        $below   = null;    /* keyset cursor: the lowest id this scan has already read */
+
+        while ($scanned < self::MAX_SCAN) {
+            $page = self::page($onlyLive, $now, $below);
+
+            if ($page === []) {
+                return $kept;       // exhausted, or a read that failed and logged
+            }
+
+            $scanned += count($page);
+            $below = (int) end($page)->id;
+
+            foreach ($page as $row) {
+                if (! $readsEveryAudience && ! AnnouncementAudience::reaches(
+                    (string) ($row->audience_type ?? ''),
+                    (string) ($row->audience_key ?? ''),
+                    $subject
+                )) {
+                    continue;   // not this reader's announcement
+                }
+
+                $kept[] = $row;
+
+                if (count($kept) >= $wanted) {
+                    return $kept;
+                }
+            }
+
+            if (count($page) < self::PAGE) {
+                return $kept;       // the table ran out, not the scan
+            }
+        }
+
+        /*
+         * THE SCAN HIT ITS CEILING, AND THE OPERATOR IS WHO GETS TOLD.
+         *
+         * Reaching here means `MAX_SCAN` rows were read and fewer than `$wanted` of them were this
+         * reader's, so an announcement of theirs may sit below the floor. Telling the MERCHANT would
+         * be a statement about how many rows are not theirs — channel (b) again, wearing a message —
+         * so the merchant gets the rows that were found and the platform gets this line. It is the
+         * only place the difference between "you have no older announcements" and "we stopped
+         * looking" is recorded.
+         */
+        Log::warning('MerchantAnnouncements stopped scanning the announcement feed at its ceiling.', [
+            'scanned' => $scanned,
+            'served' => count($kept),
+            'wanted' => $wanted,
+        ]);
+
+        return $kept;
+    }
+
+    /**
+     * ONE PAGE OF THE WINDOW, newest first, strictly below `$below` once a page has been read.
+     *
+     * A KEYSET CURSOR AND NOT `offset`: the bound is an id this scan has already seen, so a row
+     * inserted or published while the scan runs cannot shift a later page past a row an earlier one
+     * skipped. An `offset` would re-read one row and silently drop another, which on this surface
+     * means a merchant's own announcement disappearing between two pages of their own list.
+     *
+     * @return list<object>
+     */
+    private static function page(bool $onlyLive, Carbon $now, ?int $below): array
+    {
         try {
             return DB::table(self::TABLE)
                 ->where('is_published', true)
@@ -205,8 +354,9 @@ final class MerchantAnnouncements
                         fn ($w) => $w->whereNull('ends_at')->orWhere('ends_at', '>=', $now)
                     )
                 )
+                ->when($below !== null, fn ($q) => $q->where('id', '<', $below))
                 ->orderByDesc('id')
-                ->limit($limit)
+                ->limit(self::PAGE)
                 ->get()
                 ->all();
         } catch (\Throwable $failure) {
@@ -240,24 +390,16 @@ final class MerchantAnnouncements
         );
 
         /*
-         * `J45`. THE AUDIENCE, RESOLVED ONCE FOR THE WHOLE LIST, THROUGH THE SHARED PREDICATE.
+         * `J45`. THE AUDIENCE IS ALREADY MATCHED, IN `rows()`, AND THAT IS WHERE IT HAS TO BE.
          *
-         * See the class docblock: this reader serves TWO of the three merchant doors and held no
-         * audience predicate at all until it was measured leaking.
+         * It was filtered HERE, over a window the database had already truncated to the caller's
+         * page size — which hid a merchant's own announcements behind other tenants' and made the
+         * row count an enumeration channel. `rows()` carries both measurements. This method is now
+         * purely the presentation of rows that are already this reader's.
          */
-        [$readsEveryAudience, $subject] = AnnouncementAudience::readerContext();
-
         $out = [];
 
         foreach ($rows as $row) {
-            if (! $readsEveryAudience && ! AnnouncementAudience::reaches(
-                (string) ($row->audience_type ?? ''),
-                (string) ($row->audience_key ?? ''),
-                $subject
-            )) {
-                continue;   // not this reader's announcement
-            }
-
             $title = self::textFor($row, 'title', $locale);
 
             if ($title === '') {

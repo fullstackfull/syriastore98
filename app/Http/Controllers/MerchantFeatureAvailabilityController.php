@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Policies\UserPolicy;
 use App\Support\Control\MerchantFeatureExplanations;
 use App\Support\Help\ContextualHelp;
 
@@ -29,12 +30,24 @@ use App\Support\Help\ContextualHelp;
  * pass a store id would read another tenant's availability, which is a tenant breach and the
  * targeting disclosure `J47` forbids, in one request.
  *
- * `getCurrentStore()` READS THE `web` GUARD, which is correct for a panel screen, and the principal
- * is read from that guard BY NAME rather than defaulted. `auth()->user()` is the DEFAULT guard,
- * which `CustomAuth` sets from a token's TOKENABLE CLASS — so a defaulted read could hand this
- * handler a `Customer`, and `getCurrentStore()` would then look that customer's primary key up in
- * `stores.created_by`. CLAUDE.md records exactly that confusion storing a shopper's uploads in a
- * folder no store's id is part of.
+ * THE PRINCIPAL IS READ FROM THE `web` GUARD BY NAME, **AND SO IS THE STORE, WHICH THIS PARAGRAPH
+ * USED TO GET HALF RIGHT.** `auth()->user()` is the DEFAULT guard, which `CustomAuth` sets from a
+ * token's TOKENABLE CLASS — so a defaulted read could hand this handler a `Customer`, and
+ * `getCurrentStore()` would then look that customer's primary key up in `stores.created_by`.
+ * CLAUDE.md records exactly that confusion storing a shopper's uploads in a folder no store's id is
+ * part of. The first form of this handler named the guard for the principal and then called a BARE
+ * `getCurrentStore()`, which reads the default guard — the very read this paragraph disclaims. The
+ * id is passed now, so the helper reads no guard at all.
+ *
+ * **AND THE OPERATOR RESOLVES NO STORE, BECAUSE `getCurrentStore()` ANSWERS A HARDCODED `1`.** For
+ * `type === 'super admin'` with no `current_store` the helper returns the literal `1`, so this
+ * handler showed the platform operator STORE 1'S availability — a merchant's tenant they do not
+ * own. `AnnouncementAudience::readerContext()` refuses to resolve a store for the operator
+ * specifically over that literal, and `PlatformMaintenanceController` and
+ * `PlatformReleaseNotesController` each record it in their own docblocks, so this was the one place
+ * in the change that reasoned about the trap and then walked into it. The operator now reads the
+ * empty state, which is one of the three situations decision two below already covers: there is no
+ * merchant account for an availability answer to be about.
  *
  * AND THE PRINCIPAL IS TESTED HERE, NOT INFERRED FROM THE ROUTE GROUP, because CLAUDE.md records
  * that a handler check behind an `abort()`ing middleware is invisible to an HTTP test. A redirect
@@ -65,7 +78,12 @@ class MerchantFeatureAvailabilityController extends Controller
             return redirect()->route('login');
         }
 
-        $storeId = getCurrentStore();
+        /*
+         * THE OPERATOR FIRST, AND THEN THE ID IS PASSED. Both halves are in the class docblock:
+         * `getCurrentStore()` answers the literal `1` for a `super admin` with no `current_store`,
+         * and a BARE call reads the DEFAULT guard rather than the `web` principal just resolved.
+         */
+        $storeId = UserPolicy::isOperator($merchant) ? null : getCurrentStore($merchant->id);
 
         return view('features.index', [
             'features' => MerchantFeatureExplanations::forStore(

@@ -131,14 +131,22 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
             'class' => \Tests\Feature\Support\MerchantHelpApiTest::class,
             'verdict' => 'test_an_unpermissioned_staff_member_of_the_store_is_admitted_to_both_help_routes',
             'owner' => 'test_a_merchant_token_is_served_the_live_announcement',
-            'tenancy' => 'test_two_merchants_of_two_stores_receive_identical_payloads',
+            'tenancy' => 'test_a_platform_wide_announcement_reaches_two_merchants_of_two_stores',
             'reason' => '2026-12-01. Added for SUPPORT-002 after the four censuses were written. '
                 . 'The verdict is UNGATED and that is the decision, not an oversight: the handler '
                 . 'gates on `instanceof User` alone so a merchant\'s STAFF are told about an outage '
                 . 'too, and `platform_maintenance_announcements` has no `store_id`, so the tenancy '
                 . 'control is asserted as an EQUALITY rather than a refusal — there is no '
                 . 'per-tenant channel for a refusal to protect. The staff drive did not exist until '
-                . 'this change and is what made these two measurable at all.',
+                . 'this change and is what made these two measurable at all. RE-POINTED '
+                . '2026-12-02: the tenancy case was `test_two_merchants_of_two_stores_'
+                . 'receive_identical_payloads` until owner ruling J45 made a DIFFERENCE '
+                . 'between two principals the feature, so its name and its message now say '
+                . 'what it actually measures -- a PLATFORM-WIDE notice reaching both -- and '
+                . 'it asserts that premise itself instead of inheriting it from setUp(). '
+                . 'The targeted half lives in '
+                . 'TargetedAnnouncementReachesOneReaderPerClientTest, across all three '
+                . 'doors.',
         ],
         'help-topics' => [
             'file' => 'tests/Feature/Support/MerchantHelpApiTest.php',

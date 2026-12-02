@@ -57,7 +57,7 @@ use Tests\Feature\Security\SecurityTestCase;
 class TargetedAnnouncementReachesOneReaderPerClientTest extends SecurityTestCase
 {
     use RefreshDatabase;
-    use \Tests\Support\StripsSourceComments;
+    use \Tests\Support\ScansDeclaredStoreReaders;
 
     private bool $idsBurned = false;
 
@@ -311,6 +311,141 @@ class TargetedAnnouncementReachesOneReaderPerClientTest extends SecurityTestCase
     }
 
     // ---------------------------------------------------------------------------------------------
+    // the window the audience is filtered INSIDE, which the fix created
+    // ---------------------------------------------------------------------------------------------
+
+    /**
+     * THE SQL `LIMIT` RAN BEFORE THE AUDIENCE PREDICATE, SO OTHER TENANTS' NOTICES HID THIS ONE.
+     * =============================================================================================
+     *
+     * Both consequences this case and the next one measure are NEW WITH THE FIX ABOVE: before it
+     * nothing was filtered, so a truncated window could not drop anybody's row, and a row count
+     * could not depend on another tenant's notices. The containment introduced its own leak channel,
+     * which is the shape CLAUDE.md records as *"a fix that moves a read ... can remove an
+     * accidental safety"* — here it removed an accidental COMPLETENESS.
+     *
+     * `rows()` asked the database for `limit($limit)` rows ordered by `id DESC` and `resolve()` then
+     * dropped the ones this reader is not the audience for. Filtering an ALREADY-TRUNCATED window
+     * means the merchant's own announcement is invisible as soon as `MAX_LIMIT` newer rows aimed at
+     * anybody else exist — and `MerchantAnnouncementController::index()` calls `feed($locale)` with
+     * exactly that default, so the merchant's durable list is the surface that loses rows first.
+     *
+     * AND THE ENDED ONES ARE THE ROWS THAT GO FIRST, which is the whole reason the list exists
+     * beside the banner (`MerchantAnnouncements`' own docblock): they are the OLDEST rows this
+     * surface serves, so they sit at the bottom of a window measured newest-first. A merchant who
+     * was away during their own outage is told nothing by the one surface built to tell them.
+     *
+     * THE MERCHANT IS TOLD NOTHING ABOUT IT EITHER, which is why this is a case rather than a note:
+     * the list simply ends, with no marker and no count, so neither the merchant nor the operator
+     * can tell a suppressed announcement from one that was never written.
+     */
+    #[Test]
+    public function test_a_hundred_other_tenants_notices_do_not_hide_a_merchants_own(): void
+    {
+        [$mine, $myStore] = $this->aTenantWhoseIds();
+        [, $theirStore] = $this->aTenantWhoseIds();
+
+        /* WRITTEN FIRST, so every row below is strictly newer and this one is pushed out of a
+           window ordered by `id DESC`. An ENDED window as well, for the reason the docblock
+           gives: those are the rows this surface exists for and the first ones a window drops. */
+        $this->announcement([
+            'title_en' => 'Your store was migrated last night',
+            'audience_type' => AnnouncementAudience::STORE,
+            'audience_key' => (string) $myStore->id,
+            'starts_at' => now()->subDays(3),
+            'ends_at' => now()->subDay(),
+        ]);
+
+        /* EXACTLY `MerchantAnnouncements::MAX_LIMIT` newer rows for somebody else. One fewer and
+           the merchant's own row would still be inside the window, so the case would pass against
+           the unfixed code and prove nothing. */
+        for ($i = 0; $i < 100; $i++) {
+            $this->announcement([
+                'title_en' => 'Not for you ' . $i,
+                'audience_type' => AnnouncementAudience::STORE,
+                'audience_key' => (string) $theirStore->id,
+            ]);
+        }
+
+        $panel = (string) $this->actingAs($mine)->get(route('merchant.announcements'))->getContent();
+
+        $this->assertStringNotContainsString('Not for you', $panel,
+            'Premise: the other tenant\'s hundred announcements are confined to their own store, '
+            . 'or this case is measuring the audience predicate rather than the window.');
+
+        $this->assertStringContainsString('Your store was migrated last night', $panel,
+            'A hundred newer announcements aimed at ANOTHER store pushed this merchant\'s own out '
+            . 'of the durable list. The audience predicate runs after the SQL LIMIT, so the window '
+            . 'is a hundred of the platform\'s newest rows rather than a hundred of this '
+            . 'merchant\'s -- and the merchant is told nothing about the ones that were dropped.');
+
+        $this->assertContains('Your store was migrated last night',
+            array_column($this->appFeed($mine), 'title'),
+            'The same suppression through the shipped Flutter app, which calls the same reader '
+            . 'with the same default page size.');
+    }
+
+    /**
+     * AND THE ROW COUNT WAS AN ENUMERATION CHANNEL: `N` MINUS THE ROWS SERVED COUNTED THEIRS.
+     * =============================================================================================
+     *
+     * `limit` is caller-supplied — `Api\MerchantHelpController::limit()` parses it and `rows()`
+     * clamped it to 1..100 — and it was applied in SQL BEFORE the audience filter. So for each `N`
+     * the caller learnt `N - count(announcements)`: the number of the globally-newest published
+     * announcements that are not theirs, and by walking `N` upwards, each one's recency POSITION.
+     * Not their content, their axis or their key — but the existence, the count and the ordering of
+     * other tenants' targeted notices, which is the inference `J47` is about:
+     * `ReleaseNotes`' own docblock argues that a publication channel reaching some merchants and
+     * not others is itself the disclosure.
+     *
+     * AFTER THE FIX THE ONLY NUMBER A CALLER CAN READ OFF IS THEIR OWN TOTAL: asking for `N`
+     * serves `min(N, mine)`, which is monotone and saturates at a figure that is the reader's own.
+     * That is asserted as the EQUALITY below rather than as "more than zero", because a count that
+     * is merely non-empty is still a channel.
+     *
+     * DRIVEN THROUGH THE APP'S DOOR, because that is the only one of the three that takes a page
+     * size at all.
+     */
+    #[Test]
+    public function test_the_served_row_count_does_not_count_another_tenants_notices(): void
+    {
+        [$mine, $myStore] = $this->aTenantWhoseIds();
+        [, $theirStore] = $this->aTenantWhoseIds();
+
+        foreach (['Mine A', 'Mine B'] as $title) {
+            $this->announcement([
+                'title_en' => $title,
+                'audience_type' => AnnouncementAudience::STORE,
+                'audience_key' => (string) $myStore->id,
+            ]);
+        }
+
+        /* THREE NEWER ROWS FOR SOMEBODY ELSE, so the three globally-newest published announcements
+           are not this merchant's and a window of 1, 2 or 3 holds none of theirs. */
+        for ($i = 0; $i < 3; $i++) {
+            $this->announcement([
+                'title_en' => 'Theirs ' . $i,
+                'audience_type' => AnnouncementAudience::STORE,
+                'audience_key' => (string) $theirStore->id,
+            ]);
+        }
+
+        $token = $this->asTheApp($mine);
+
+        foreach ([1 => 1, 2 => 2, 3 => 2, 7 => 2] as $asked => $served) {
+            $response = $token->getJson('/api/admin/announcements?limit=' . $asked);
+
+            $response->assertOk();
+
+            $this->assertCount($served, (array) $response->json('data.announcements'),
+                'Asking for ' . $asked . ' announcements served a number that depends on how many '
+                . 'of the platform\'s newest notices belong to ANOTHER tenant. `N` minus the rows '
+                . 'served counted them, and walking `N` upwards gave their recency positions. A '
+                . 'caller may only ever read min(N, their own total) -- here ' . $served . '.');
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
     // the predicate is shared, not copied
     // ---------------------------------------------------------------------------------------------
 
@@ -343,49 +478,264 @@ class TargetedAnnouncementReachesOneReaderPerClientTest extends SecurityTestCase
         }
     }
 
-    /** AND THE TABLE'S ONLY OTHER READERS ARE THE OPERATOR'S OWN, so the list of three is complete. */
+    // ---------------------------------------------------------------------------------------------
+    // the safe set: who may reach the store at all, and what each of them may ask it
+    // ---------------------------------------------------------------------------------------------
+
+    /**
+     * EVERY FIRST-PARTY FILE THAT MAY REACH THE ANNOUNCEMENT STORE, AND WHAT EACH MAY ASK IT.
+     * =============================================================================================
+     *
+     * **THIS REPLACES A DANGEROUS-SPELLINGS CENSUS WHOSE BLIND SPOT WAS ALREADY OCCUPIED.** The
+     * previous form searched `app/` and `routes/` for the literal `platform_maintenance_announcements`
+     * or `PlatformMaintenanceAnnouncement::`, so it would catch a new QUERY and not a new CALLER —
+     * and the caller is the shape that leaks the audience. Three measured holes, 2026-12-02:
+     *
+     *   - `resources/views/` was not scanned and the BANNER READER LIVES THERE
+     *     (`components/ss/maintenance-notice.blade.php` calls `MaintenanceAnnouncements::live()` in
+     *     `@php`). It is one of the three doors this file's own docblock enumerates, and it was
+     *     invisible to the test that claimed the list of three was complete.
+     *   - a caller of `MaintenanceAnnouncements::all()` was invisible, which is the WORST case:
+     *     `all()` has no gate, returns DRAFTS, and returns `audience_type`, `audience_key` and
+     *     `audience_is_recognised`. One new caller is a `J45` and a `J47` breach in a single call,
+     *     and the calling file need never name the table or the model.
+     *   - `PlatformMaintenanceAnnouncement::class` matched while `(new PlatformMaintenanceAnnouncement)`,
+     *     an injected instance and a relationship traversal did not.
+     *
+     * So the question is inverted, which is CLAUDE.md's rule: *"when a census hunts for something
+     * dangerous, enumerate the SAFE SET instead"* — a list of dangerous spellings is always short by
+     * the one nobody thought of. `Tests\Support\ScansDeclaredStoreReaders` recognises a file by ANY
+     * word-boundary mention of ANY name that reaches the store, in its code with comments stripped,
+     * across all three first-party trees. The map below is the safe set, measured rather than
+     * guessed, and `touchesFor()`'s docblock states what it still cannot see.
+     *
+     * ONE SCANNER, SHARED WITH `ReleaseNotesSurfaceTest`, because a second copy of a scan is the
+     * hazard CLAUDE.md records for a second copy of a brace walk — *"the second copy was wrong AND
+     * passing"*.
+     *
+     * @var array<string, list<string>>
+     */
+    private const ANNOUNCEMENT_SAFE_SET = [
+        /* THE MODEL IS THE STORE'S DEFINITION. It names itself and nothing else. */
+        'app/Models/PlatformMaintenanceAnnouncement.php' => [
+            'PlatformMaintenanceAnnouncement',
+        ],
+
+        /* READER 1 OF 2: the transient banner's resolver, and `CTRL-003`'s write path. */
+        'app/Support/Control/MaintenanceAnnouncements.php' => [
+            'MaintenanceAnnouncements',
+            'PlatformMaintenanceAnnouncement',
+            'PlatformMaintenanceAnnouncement::SEVERITIES',
+            'PlatformMaintenanceAnnouncement::SEVERITY_NOTICE',
+            'PlatformMaintenanceAnnouncement::SEVERITY_URGENT',
+            'PlatformMaintenanceAnnouncement::create',
+            'PlatformMaintenanceAnnouncement::query',
+            'platform_maintenance_announcements',
+        ],
+
+        /* READER 2 OF 2: `SUPPORT-002`'s, serving the panel list AND the shipped Flutter app. */
+        'app/Support/Help/MerchantAnnouncements.php' => [
+            'MerchantAnnouncements',
+            'platform_maintenance_announcements',
+        ],
+
+        /* THE OPERATOR'S OWN DOOR, which reads every audience BY DESIGN: they wrote the
+           announcements, and `PlatformMaintenanceController`'s docblock records why it resolves no
+           store at all (`getCurrentStore()` answers a hardcoded 1 for a `super admin`). */
+        'app/Http/Controllers/PlatformMaintenanceController.php' => [
+            'MaintenanceAnnouncements',
+            'MaintenanceAnnouncements::all',
+            'MaintenanceAnnouncements::publish',
+            'MaintenanceAnnouncements::save',
+            'MaintenanceAnnouncements::withdraw',
+            'PlatformMaintenanceAnnouncement',
+            'PlatformMaintenanceAnnouncement::SEVERITIES',
+        ],
+
+        /* THE THREE MERCHANT DOORS. Each may ask ONE question and it is the filtered one. */
+        'app/Http/Controllers/MerchantAnnouncementController.php' => [
+            'MerchantAnnouncements',
+            'MerchantAnnouncements::feed',
+        ],
+        'app/Http/Controllers/Api/MerchantHelpController.php' => [
+            'MerchantAnnouncements',
+            'MerchantAnnouncements::feed',
+        ],
+        'resources/views/components/ss/maintenance-notice.blade.php' => [
+            'MaintenanceAnnouncements',
+            'MaintenanceAnnouncements::live',
+        ],
+    ];
+
+    /** The names by which this store can be reached. Recognition is on these, not on a call shape. */
+    private const ANNOUNCEMENT_SYMBOLS = [
+        'platform_maintenance_announcements',
+        'PlatformMaintenanceAnnouncement',
+        'MaintenanceAnnouncements',
+        'MerchantAnnouncements',
+    ];
+
+    /**
+     * THE ENTRY POINTS THAT APPLY THE AUDIENCE PREDICATE. Everything else is operator-only.
+     *
+     * `J45` and `J47` in one list. A merchant-facing file may call ONLY these, because every other
+     * public way into either reader returns rows nobody filtered — `all()` returns drafts and the
+     * audience columns themselves.
+     *
+     * @var array<int, string>
+     */
+    private const AUDIENCE_FILTERED = [
+        'MaintenanceAnnouncements::live',
+        'MerchantAnnouncements::live',
+        'MerchantAnnouncements::feed',
+    ];
+
+    /** The declared files that serve a MERCHANT, as opposed to the operator or the store itself. */
+    private const MERCHANT_FACING = [
+        'app/Http/Controllers/MerchantAnnouncementController.php',
+        'app/Http/Controllers/Api/MerchantHelpController.php',
+        'resources/views/components/ss/maintenance-notice.blade.php',
+    ];
+
     #[Test]
-    public function test_no_other_first_party_file_reads_the_announcement_table(): void
+    public function test_only_declared_files_reach_the_announcement_store(): void
     {
-        $declared = [
-            // the three merchant doors' two readers
-            'app/Support/Control/MaintenanceAnnouncements.php',
-            'app/Support/Help/MerchantAnnouncements.php',
-            // the operator's own two, which read every audience BY DESIGN: the operator wrote the
-            // announcements and `PlatformMaintenanceController` resolves no store at all (its own
-            // docblock records that `getCurrentStore()` answers a hardcoded 1 for a super admin).
-            'app/Models/PlatformMaintenanceAnnouncement.php',
-            'app/Http/Controllers/PlatformMaintenanceController.php',
+        $found = $this->touchesFor(self::ANNOUNCEMENT_SYMBOLS);
+
+        /* REACHABILITY FIRST. CLAUDE.md: a census needs an assertion that a rename cannot make pass
+           vacuously -- and the specific thing this one was blind to is a Blade reader, so the
+           premise names it. A scan that found `app/` and silently skipped `resources/views` would
+           otherwise read exactly like a scan that looked and found nothing. */
+        $this->assertArrayHasKey('resources/views/components/ss/maintenance-notice.blade.php', $found,
+            'The scan did not see the banner component, which calls MaintenanceAnnouncements::live() '
+            . 'inside @php. Either resources/views is no longer scanned or Blade comments are being '
+            . 'stripped too eagerly, and in both cases every absence below is vacuous.');
+
+        $this->assertGreaterThanOrEqual(7, count($found),
+            'The scan found ' . count($found) . ' files. The safe set declares '
+            . count(self::ANNOUNCEMENT_SAFE_SET) . ', so the scan is reading less than the tree.');
+
+        /* SORTED ON BOTH SIDES, so the map above can stay in the order a READER wants -- the store,
+           then the two readers, then the doors -- rather than in the order a directory walk
+           happens to produce. The claim is about the SET. */
+        $declared = array_keys(self::ANNOUNCEMENT_SAFE_SET);
+        sort($declared);
+        $reached = array_keys($found);
+        sort($reached);
+
+        $this->assertSame(
+            $declared,
+            $reached,
+            'The files that reach the announcement store are not the files declared to. BOTH '
+            . 'directions are a finding: an undeclared file is a reader nobody has asked the '
+            . 'audience question of -- a targeted announcement reaching the whole platform -- and a '
+            . 'declared file that no longer touches the store is a licence left behind by a reader '
+            . 'that moved. Declare it AND give it the predicate; never the list alone.'
+        );
+    }
+
+    #[Test]
+    public function test_each_declared_file_only_asks_what_it_is_declared_to_ask(): void
+    {
+        $found = $this->touchesFor(self::ANNOUNCEMENT_SYMBOLS);
+
+        foreach (self::ANNOUNCEMENT_SAFE_SET as $file => $declared) {
+            $this->assertSame($declared, $found[$file] ?? [],
+                $file . ' names something of the announcement store that it is not declared to '
+                . 'name. This is the half the old census could not see: a NEW CALLER inside an '
+                . 'existing file. `MaintenanceAnnouncements::all()` returns drafts and the audience '
+                . 'columns with no gate of its own, so one call added to a merchant-facing file is '
+                . 'a J45 and a J47 breach at once.');
+        }
+    }
+
+    /**
+     * AND A MERCHANT-FACING FILE MAY ONLY ASK THE QUESTION THAT FILTERS THE AUDIENCE.
+     *
+     * The list-of-files assertions above would admit `MaintenanceAnnouncements::all()` in a merchant
+     * controller as long as somebody wrote it into the map. This is the property, not the list: the
+     * three doors a merchant reaches may call `live()` or `feed()` and nothing else.
+     */
+    #[Test]
+    public function test_a_merchant_facing_file_only_calls_an_audience_filtered_entry_point(): void
+    {
+        $found = $this->touchesFor(self::ANNOUNCEMENT_SYMBOLS);
+
+        /* AN EMPTY LIST WOULD MAKE THE LOOP BELOW PASS WITHOUT MEASURING ANYTHING, which is
+           CLAUDE.md's *"an exemption so broad it excuses every case"* arriving as a `foreach` over
+           nothing. Both halves: the list is not empty, and every file in it is one the safe set
+           above declares -- a merchant-facing file that is not declared at all would be caught by
+           the first case in this section, not here. */
+        $this->assertNotSame([], self::MERCHANT_FACING, 'premise: there are merchant-facing files.');
+
+        $this->assertSame([], array_values(array_diff(self::MERCHANT_FACING, array_keys(self::ANNOUNCEMENT_SAFE_SET))),
+            'A merchant-facing file is not in the safe set, so this case would judge a file the '
+            . 'first one never saw.');
+
+        foreach (self::MERCHANT_FACING as $file) {
+            $this->assertArrayHasKey($file, $found, 'premise: ' . $file . ' still reaches the store.');
+
+            $calls = array_values(array_filter(
+                $found[$file],
+                static fn (string $token): bool => str_contains($token, '::')
+            ));
+
+            $this->assertNotSame([], $calls,
+                'premise: ' . $file . ' calls something, or the filter below is vacuous.');
+
+            $this->assertSame([], array_values(array_diff($calls, self::AUDIENCE_FILTERED)),
+                $file . ' is merchant-facing and calls an entry point that does not apply the '
+                . 'audience predicate. `all()` has no gate, returns DRAFTS and returns '
+                . '`audience_type`, `audience_key` and `audience_is_recognised` -- J45 and J47 '
+                . 'breached in one call. The merchant-facing answer is live() or feed().');
+        }
+    }
+
+    /**
+     * EVERY PUBLIC WAY INTO EITHER READER IS CLASSIFIED, so a new entry point cannot arrive unread.
+     *
+     * This is the axis the name-based scan deliberately does not cover (`touchesFor()`'s docblock
+     * says so): inside an already-declared file it sees names, not semantics. A new PUBLIC METHOD on
+     * a reader class is a new way in, and it is red here until somebody states whether it filters
+     * the audience. Both directions, so a method named in `AUDIENCE_FILTERED` that no longer exists
+     * is also a failure -- a safe list naming nothing is the "recognition" half of the same trap,
+     * where the set comparison is satisfied by two empty arrays.
+     */
+    #[Test]
+    public function test_every_public_entry_point_into_a_reader_is_classified(): void
+    {
+        /* OPERATOR-ONLY BY NAME, so the two sets together have to BE the public surface. */
+        $operatorOnly = [
+            'MaintenanceAnnouncements::all',
+            'MaintenanceAnnouncements::save',
+            'MaintenanceAnnouncements::publish',
+            'MaintenanceAnnouncements::withdraw',
         ];
 
-        $found = [];
+        $public = [];
 
-        foreach (['app', 'routes'] as $tree) {
-            $files = new \RecursiveIteratorIterator(
-                new \RecursiveDirectoryIterator(base_path($tree), \FilesystemIterator::SKIP_DOTS)
-            );
-
-            foreach ($files as $file) {
-                if ($file->getExtension() !== 'php') {
-                    continue;
-                }
-
-                $relative = ltrim(str_replace(base_path(), '', $file->getPathname()), '/');
-                $source = $this->sourceWithoutComments($file->getPathname());
-
-                if (str_contains($source, 'platform_maintenance_announcements')
-                    || str_contains($source, 'PlatformMaintenanceAnnouncement::')) {
-                    $found[] = $relative;
+        foreach ([
+            'MaintenanceAnnouncements' => \App\Support\Control\MaintenanceAnnouncements::class,
+            'MerchantAnnouncements' => \App\Support\Help\MerchantAnnouncements::class,
+        ] as $short => $class) {
+            foreach ((new \ReflectionClass($class))->getMethods(\ReflectionMethod::IS_PUBLIC) as $method) {
+                if ($method->getDeclaringClass()->getName() === $class) {
+                    $public[] = $short . '::' . $method->getName();
                 }
             }
         }
 
-        $undeclared = array_values(array_diff(array_unique($found), $declared));
+        sort($public);
+        $classified = array_merge(self::AUDIENCE_FILTERED, $operatorOnly);
+        sort($classified);
 
-        $this->assertSame([], $undeclared,
-            'A file reads the announcement table and is not in this test\'s declared list: '
-            . implode(', ', $undeclared) . '. Every reader has to ask the audience question, and a '
-            . 'new one that does not is a targeted announcement reaching the whole platform. Add it '
-            . 'to the list AND to the predicate -- not to the list alone.');
+        $this->assertNotSame([], $public, 'premise: reflection found no public methods at all.');
+
+        $this->assertSame($classified, $public,
+            'The public entry points into the two announcement readers are not the ones classified '
+            . 'here. A NEW one is a new way into the store: say whether it applies the audience '
+            . 'predicate (and then whether a merchant-facing file may call it) rather than leaving '
+            . 'the question to whoever calls it first. A classified one that no longer EXISTS is '
+            . 'the other direction -- a safe list naming nothing cannot refuse anything.');
     }
 }
