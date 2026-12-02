@@ -66,3 +66,44 @@ Schedule::command('analytics:check-metric-thresholds')->hourly()->withoutOverlap
  * the Phase 7 readiness notes record as unverified for production -- so the screen says so too.
  */
 Schedule::command('marketing:detect-recovery-candidates')->hourly()->withoutOverlapping();
+/*
+ * KYC-002 — the compliance renewal sweep. `J85`, answered 2026-12-02.
+ *
+ * DAILY, AND THE CADENCE IS THE OWNER'S RATHER THAN ENGINEERING'S. `ExpireKycVerifications`'
+ * docblock refused to schedule this for nine days, on the grounds that how often a platform runs
+ * its compliance housekeeping is an operations decision; `KycExpirySweepCadenceTest` ratcheted the
+ * absence so that nobody could take the decision quietly. The owner has now taken it:
+ *
+ *   > "Authorize daily scheduled KYC expiry processing in development and test. Preserve audit
+ *   > evidence. Do not invent new notification, suspension or entitlement policies."
+ *
+ * DAILY AND NOT HOURLY, UNLIKE ITS FOUR NEIGHBOURS ABOVE, and the reason is the opposite of theirs.
+ * Each of those is deduplicated, so a higher tick rate only bounds how late their work can be. This
+ * one is NOT deduplicated — it writes one `audit_logs` row per transition, every time it finds one
+ * — but its subject is a DATE, and a date changes once a day. An hourly sweep would therefore find
+ * the same day's lapses at 00:00 and nothing at 01:00 through 23:00: no extra rows, and no extra
+ * information either. Daily is the owner's word and is also the only rate at which the work exists.
+ *
+ * IT GRANTS NOTHING AND WITHDRAWS NOTHING. `KycVerification::isCurrent()` and
+ * `KycDocument::isCurrent()` read the stored date, so a record whose expiry passed an hour ago is
+ * ALREADY not current whether or not this has run — asserted in both directions by
+ * `KycExpirySweepCadenceTest::test_the_sweep_changes_no_entitlement_answer`. So turning the schedule
+ * on cannot change any entitlement answer on any deployment of this branch. What it changes is that
+ * the operator's screens stop showing `approved` against a record that lapsed, and that the lapse
+ * is in the audit trail on the day it happened rather than on the day somebody noticed.
+ *
+ * AND IT TELLS NOBODY. No merchant notification, no suspension, no plan withdrawal — `J85`'s second
+ * sentence, and `D-P6-46` is still open on what a lapse costs. A lapse notification is a
+ * communication about a merchant's standing and the owner withheld it;
+ * `KycExpirySweepCadenceTest::test_the_sweep_notifies_nobody` fakes both the notification and the
+ * mail transports and asserts nothing left through either, with a premise proving the sweep really
+ * did expire something.
+ *
+ * `withoutOverlapping()` for the same reason as its neighbours: a second concurrent sweep would find
+ * the first one's rows mid-transition and could write a duplicate audit row for one lapse.
+ *
+ * SAME CAVEAT AS ALL FOUR ABOVE: `php artisan schedule:run` must be in the server's crontab, which
+ * the Phase 7 readiness notes record as unverified for production. `J85` authorises this in
+ * development and test; it is not a production deployment and does not imply one.
+ */
+Schedule::command('kyc:expire')->daily()->withoutOverlapping();

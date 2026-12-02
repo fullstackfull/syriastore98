@@ -999,7 +999,7 @@ class TopSellersRevenueAccuracyTest extends SecurityTestCase
      *
      * Census, 2026-12-01, every `*.php` under `app/` and `packages/workdo/`, tokenised, counting
      * each place a quoted literal equal to the key is followed by `=>` (the writer position, so
-     * comments do not count): `product_id` = 152, `price` = 70, `final_price` = 55,
+     * comments do not count): `product_id` = 152, `price` = 70, `final_price` = 56,
      * `variant_id` = 57, `quantity` = 57, `qty` = 35. A reader that knows one spelling silently
      * reports zero for every line the other spelling's writers emit — this card's old failure mode.
      *

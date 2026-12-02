@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\User;
 use App\Policies\UserPolicy;
 use App\Services\SaasPlatformOperations;
+use App\Support\Operations\PlatformOperationsControls;
 use Illuminate\Http\Request;
 
 /**
@@ -74,6 +75,42 @@ class SuperAdminOperationsController extends Controller
 
         return view('superadmin.platform_operations', [
             'measured' => SaasPlatformOperations::measure(null, self::FAILURE_WINDOW_HOURS),
+            /*
+             * `J42` / `OPS-003` -- THE FIVE OPERATIONAL CONTROLS, AS THEY ARE.
+             *
+             * The owner ruled on 2026-12-02 that thresholds, recipients, response targets, merchant
+             * visibility and retention are to be CONFIGURABLE, while explicitly declining to
+             * invent any operational or contractual value for them. So the screen's job here is to
+             * say which of the five have been answered and what the unanswered ones mean today --
+             * which is `D2`'s "truthful indicators" applied to the controls themselves.
+             *
+             * WITHOUT THIS THE CONFIGURATION IS INVISIBLE, AND AN INVISIBLE UNANSWERED QUESTION IS
+             * WORSE THAN AN ABSENT ONE: an operator reading a page of real figures would have no
+             * way to learn that five controls exist, that none is set, or that setting one changes
+             * nothing about who is told.
+             *
+             * EVERY VALUE COMES FROM THE READER AND NOTHING IS RE-DERIVED HERE. The reader refuses
+             * a threshold on a figure nobody measures, a recipient that is not an address, a target
+             * on an undeclared severity, an unrecognised visibility (narrowing to `none`) and a
+             * retention of zero -- and a second spelling of any of those in a controller is how the
+             * screen and the policy come to disagree.
+             */
+            'controls' => PlatformOperationsControls::CONTROLS,
+            'thresholds' => PlatformOperationsControls::configuredThresholds(),
+            'thresholdFigures' => PlatformOperationsControls::thresholdFigures(),
+            'recipients' => PlatformOperationsControls::recipients(),
+            'deliveryChannel' => PlatformOperationsControls::deliveryChannel(),
+            'deliveryIsWired' => PlatformOperationsControls::deliveryIsWired(),
+            'responseTargets' => PlatformOperationsControls::configuredResponseTargets(),
+            'merchantVisibility' => PlatformOperationsControls::merchantVisibility(),
+            'merchantsMaySee' => PlatformOperationsControls::merchantsMaySee(),
+            'retention' => array_combine(
+                PlatformOperationsControls::retentionSubjects(),
+                array_map(
+                    static fn (string $subject): ?int => PlatformOperationsControls::retentionDays($subject),
+                    PlatformOperationsControls::retentionSubjects()
+                )
+            ),
         ]);
     }
 

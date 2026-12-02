@@ -477,6 +477,99 @@ would message every basket ever abandoned.
 
 **Recommendation.** **On (1) engineering recommends none, because classifying a recovery nudge as transactional *is* the consent decision** — it decides whether this platform may message a shopper who has recorded no permission, which the standing rule at the top of this file reserves to you. Re-measured 2026-12-02 so the recommendation does not rest on a stale reading of the two switches: `config/marketing_consent.php` ships `enforcement => env('MARKETING_CONSENT_ENFORCEMENT', 'off')` and `config/marketing.php` ships `nudge_min_interval_seconds => env('MARKETING_NUDGE_MIN_INTERVAL_SECONDS', null)`, so both are off exactly as the entry says. The smallest safe interim posture is to leave them there: the pipeline keeps detecting, deduplicating and queueing, and sends nothing. **On (2), the backlog, engineering does recommend one of the entry's own three options, because it rests on a mechanism rather than on a preference: "only candidates newer than a date", the date being the day you approve sending.** The queue already stores `detected_at`, so that cut-off needs no new mechanism and no new concept, and for today's backlog it produces the same outcome as "not at all" while leaving the forward case open. **The cost of both halves, named:** no shopper is recovered at all while (1) is unanswered; and under the dated cut-off every basket abandoned before your approval is never recovered — a one-time, permanent loss of whatever that backlog is worth, chosen deliberately over messaging people whose baskets are up to a year old. The classification in (1) remains yours. `Blocks: IMPLEMENTATION` — agreeing with the entry's own "all outbound recovery messaging; engineering has nothing further to do without (1)".
 
+**ANSWERED 2026-12-02 — PROMOTIONAL, AND A DATED CUT-OFF.** (A bolded paragraph rather than a second
+`### D1` heading, for the reason `J43`'s answer gives: a duplicate id makes one entry un-findable by
+its own number, and `OwnerDecisionPackageIntegrityTest` refuses one.)
+
+The ruling: *"Classify abandoned-cart recovery nudges as **promotional by default**. Respect explicit
+consent, opt-out and applicable legal requirements. **Release only eligible candidates detected after
+the approved activation point. No retrospective bulk sending.**"* So **(1)** is promotional — the
+opposite of the classification that would have let a nudge send on consent enforcement alone — and
+**(2)** is the dated cut-off, which engineering had recommended because it rests on `detected_at`
+rather than on a preference.
+
+**What was built, and it is a decision class with no transport.** `App\Support\Marketing\RecoveryRelease`,
+plus one configuration key: `marketing_consent.recovery_activation_at`, **shipped unset**. The
+verdict for one queued candidate is one of six, asked in a fixed order: no approved activation point ·
+detected at or before it · consent enforcement off · no approved cadence · no address · no recorded
+consent · eligible. **Nothing sends**, and the ruling authorised no sender, so `GAP-226`'s release
+step stays open.
+
+**THE ACTIVATION QUESTION IS ASKED FIRST AND UNCONDITIONALLY, WHICH IS WHAT MAKES THE REFUSAL
+PERMANENT.** A candidate detected before the approved point is not *waiting*; it can never become
+eligible. Driven across five configuration combinations — nothing set, consent reporting, consent
+enforced, cadence only, both — with an explicit grant on file for the very address, and the verdict
+does not move. Asking it after the consent and cadence gates would have made the backlog releasable
+by loosening either, which is exactly the retrospective bulk send the ruling forbids; that
+re-ordering is a mutation in the group and is caught.
+
+**"PROMOTIONAL BY DEFAULT" WAS BUILT AS AN INVERSION, NOT A LIST.** `messageClassFor()` answers
+`MessageClass::Marketing` for every kind, **including a kind that does not exist**, and the test
+drives a spelling no `RecoveryCandidates::KINDS` entry carries. A `match` over the known kinds with a
+transactional fallback would make a recovery kind added next year consent-free by omission; that
+mutation is in the group and is caught. This is deliberately the opposite ruling from
+`MessageClass`'s own *"THERE IS NO DEFAULT"*, and the two are consistent: inside the recovery
+pipeline every message is a win-back by construction, so the safe answer is known in advance,
+whereas in the general mail seam a guess either stops receipts or leaks promotions.
+
+**A REAL DEFECT WAS FOUND BY THIS WORK'S OWN TEST AND FIXED.** The first form of
+`activationPoint()` read the key with `CarbonImmutable::parse()` inside a `try/catch`.
+`parse('0000-00-00 00:00:00')` — MySQL's zero-date, which MySQL itself writes outside strict mode —
+does **not** throw: it answers `-0001-11-30`, year minus one. That is before every row in the table,
+so the whole queue would have read as post-activation and therefore **eligible**: `D1`'s
+retrospective bulk send, arriving through a parse quirk rather than through a decision.
+`parse('2026-13-45 99:99:99')` is the same shape. The reader now enumerates the five **accepted**
+spellings and refuses everything else, which is the project's safe-set rule applied to a value
+rather than to a census — a list of bad spellings would have been short by exactly this one.
+
+**A SECOND CORRECTION CAME FROM A CENSUS NOBODY IN THIS LANE OWNS, AND IT CHANGED THE DESIGN RATHER
+THAN BEING WAVED THROUGH.** The first form asked `MarketingSendGate::decide()` for the per-address
+consent question. `ConsentLedgerCensusTest` flagged it as a third `->decide()` caller, and the flag
+was substantively right: `decide()` answers **allow** in `report` mode — that is the whole point of
+report mode, and it is correct for a live pipeline under observation — so a release authority reading
+it would have recorded "consent verified" when consent was merely being observed. The class now reads
+`ConsentLedger::stateOf()` and `ConsentState::permitsMarketing()`, the path that census's own
+docblock names as sanctioned, and `RecoveryRelease.php` is registered in `GATE_MODE_READERS`, a list
+that still holds it to the `->decide()` ban **and** to naming no sender. Adding it to `GATE_CALLERS`
+would have been the evasion and is recorded as rejected in that file.
+
+**OPT-OUT IS RESPECTED AND THE TEST CAN SEE IT.** The four ledger states give three different
+answers: silence and a withdrawal and a suppression all refuse, an explicit current grant permits, and
+a suppression outranks a later opt-in. A mutation reading "anything but silence" as permission — which
+releases every withdrawn and suppressed address — is caught, and it is the one a weaker test could not
+have seen: a case driving only "no record" against "granted" cannot tell `permitsMarketing()` from
+`!== None`.
+
+**A PHONE CHANNEL CANNOT REACH THE ELIGIBLE VERDICT AT ALL,** and it is asked before the ledger
+rather than after. While `marketing_consent.phone_identity_canonical` is false, `0912345678` and
+`963912345678` are one handset and two keys, so a withdrawal recorded under one spelling does not
+*bind* a send addressed under the other — which means the ledger's answer is not evidence in either
+direction. A distinct verdict says so instead of guessing.
+
+**THE MERCHANT SURFACE TELLS THE TRUTH IN BOTH DIRECTIONS.** `/recovery-queue` prints either *"No
+start date for automatic follow-up has been approved yet"* or the approved date **and the number of
+queued rows that can never be followed up automatically**. The count is measured against the table
+with the store stated — the list is paginated at 50, so counting the rendered rows would have answered
+"of the fifty shown" — and it is **zero** when nothing is approved, because with no activation point
+every row is held for want of an approval, which is reversible, and calling that *permanent* would
+tell a merchant their queue is dead when it is merely unapproved. Both strings are in `en.json` and
+`ar.json`. A mutation dropping the store predicate is caught by a second store's rows.
+
+**Evidence:** 18 cases in `tests/Feature/Marketing/RecoveryReleaseEligibilityTest`, 3 added to
+`RecoveryQueueScreenTest`; `tests/Feature/Marketing` + `tests/Unit/Marketing` = 406 passed, 1,819
+assertions; 16 mutations in `tests/Support/bin/mutate-d1-recovery-activation.py` — 15 caught, **one
+declared survivor**, measured: on PHP 8.3.6 `createFromFormat('!Y-m-d\TH:i:sP', '…Z')` succeeds, so
+the explicit `Z` format is redundant on this build. It is **kept** rather than deleted, because that
+is one build's parser edge and this project has had a required CI job go red on exactly such a pin;
+the harness checks the equivalence in both directions, so a build whose `P` stops taking `Z` turns
+that mutation CAUGHT and fails the run.
+
+**Still open:** the release step itself, and therefore `GAP-226`. `D1` authorised a classification
+and an eligibility rule; it authorised no sender, and none was built.
+
+**Status: ANSWERED (1) and (2) (2026-12-02). Nothing sends. The activation point ships unset, so no
+candidate is eligible today.**
+
 ### D2 — GAP-225 / threshold alerts: delivery, and trend/anomaly/forecast
 
 **(a)** The alert is written to `store_notifications` with `push_sent => false` and sends nothing. Is
@@ -486,6 +579,92 @@ business policy, and the requirement row names inventing one as the trap. Engine
 built the comparison, the configuration surface, the schedule and the deduplication.
 
 **Recommendation.** **On (a), the most reversible option that creates nothing new: leave delivery off.** The alert keeps being written to `store_notifications` with `push_sent => false` — verified 2026-12-02, `App\Services\StoreNotificationService` writes that literal at six sites — and nothing is dispatched, so no classification is made and none has to be. What stays unbuilt is the alert's whole point: a merchant learns about a threshold crossing only by opening the panel, which makes it a record rather than an alert. One measured fact is worth having before you rule, because it narrows the question rather than answering it: `config/marketing_consent.php`'s own docblock states that *"transactional and operational messages never reach the store at all"*, so the consent gate already exempts that category — the decision is therefore not whether to build an exemption but whether a merchant-addressed threshold alert belongs inside it, and that classification is a consent decision and yours. **On (b) engineering recommends none, because a baseline, a notion of normal or a forecast model is precisely the business definition the requirement row names as the trap.** Interim posture: keep shipping only the comparison against a number the merchant set themselves, and ship no trend, anomaly or forecast until a definition exists to build against. **The cost:** the trend/anomaly/forecast half of the requirement stays unbuilt and visibly open, and merchants get thresholds they must come looking for. The choice in both halves remains yours. `Blocks: IMPLEMENTATION` — (a) blocks delivery and (b) blocks the analytics half; the comparison, the configuration surface, the schedule and the deduplication are already built, so nothing else waits.
+
+**ANSWERED 2026-12-02 — (a) DELIVERY STAYS OFF; (b) BUILD THE INFRASTRUCTURE AND TELL THE TRUTH.**
+(A bolded paragraph rather than a second `### D2` heading, for the reason `J43`'s answer gives.)
+
+The ruling: *"Preserve the original alerting, trend, anomaly and forecasting scope. **Build
+configurable infrastructure and truthful indicators.** Do not invent unsupported forecasts, business
+thresholds or default recipients. Keep outbound delivery disabled until approved configuration
+exists."*
+
+On **(a)** that agrees with the recommendation: nothing is dispatched, `push_sent => false` stays,
+and the recipient/channel question now has a place to be answered — `J42`'s
+`platform_operations.recipients` and `delivery_channel`, both shipped empty, with
+`PlatformOperationsControls::deliveryIsWired()` a hard-coded `false`. On **(b)** it **overrules** the
+recommendation of *none*.
+
+**AND THE THREE ARE NOT THE SAME KIND OF THING, WHICH IS THE WHOLE DESIGN.** Collapsing them into
+one "insight" would have forced a policy on the two that need one, so each is answered at its own
+honesty level:
+
+| limb | needs a policy? | shipped answer |
+|---|---|---|
+| trend | **no** — "this window against the preceding window of equal length" is arithmetic | **really computed**, a real number |
+| is that change significant? | yes — *"20%? against last week?"* | `NOT_CONFIGURED`, and the trend is shown **without a verdict** |
+| anomaly | yes, **twice** — how many prior windows are normal, and how far from normal is unusual | `NOT_CONFIGURED` until **both** are set; it never answers *normal* |
+| forecast | a model, and there is none | `NOT_SUPPORTED`, and it can never carry a figure |
+
+**THE LOAD-BEARING INVARIANT:** *only a `COMPUTED` reading may carry a value*, enforced in a
+constructor. The way a figure like this misleads is not a wrong number — it is a **plausible** number
+standing in for an absent one: a forecast with no model answering `0.0`, an anomaly check with no
+baseline answering *normal*, a trend with no prior period answering *flat*. Each reads on a screen
+exactly like a real measurement, and each is the invented figure `D2` forbids.
+
+**THE MUTATION RUN FOUND THE INVARIANT ITSELF UNTESTABLE, AND THAT IS THE MOST USEFUL THING IN THIS
+SLICE.** Deleting **either** half of it left every case green, because the four factories each pass a
+constant — `computed()` a value, the other three `null` — and the constructor was private, so no
+caller could violate the pairing. The guard was unreachable: *"a check that cannot fail is a trap,
+not depth"*, in the project skill's own words. The fix was not a bigger test but a **reachable
+guard** — `of()` is now the one named constructor and is public, the factories delegate to it, and
+all four hostile pairings are driven with the two legitimate ones as a premise. That also makes it a
+real control rather than a test hook: a reading reconstructed from stored data arrives as a
+`(state, value)` pair from outside, which is exactly where the two can disagree with nothing else to
+notice.
+
+**`NO_BASELINE` IS A SEPARATE STATE FROM `NOT_CONFIGURED`, AND `NOT_SUPPORTED` FROM BOTH.** *"I have
+no history to compare with"*, *"nobody has decided what unusual means"* and *"nothing in this product
+can answer this"* are three different facts, and collapsing them hides which one a merchant can act
+on. The forecast is `NOT_SUPPORTED` precisely so a merchant does not go looking for a setting that
+does not exist — and a configured model **name** still produces no forecast, with the explanation
+naming it, so an operator who set the key learns why nothing happened instead of assuming it was
+ignored.
+
+**CONFIGURATION IS THE MERCHANT'S, IN `settings`,** which is the mechanism `ANA-009`'s floor half
+already established: no new table and no migration. These are judgements about one merchant's own
+business, so a platform-wide value would be the invented business threshold `D2` forbids — one number
+standing in for every store's idea of a quiet week. The one platform key is
+`analytics_movement.forecast_model`, because *which models exist* is not a merchant's decision; it is
+null and `MetricMovement::MODELS` is empty.
+
+**A ZERO IS REFUSED IN ALL THREE SETTINGS,** and each zero is the one that cries wolf: zero baseline
+windows is no baseline, a zero deviation makes every figure unusual, a zero significance makes every
+change a drop. The `OPS-003` policy prices that failure as *"trains an operator to ignore the log"*.
+A zero is also far likelier to be an unset field an `empty()` turned into a number.
+
+**THE MERCHANT SEES IT.** `/analytics` carries a *Trends, unusual figures and forecasts* card with
+the three fields and the three readings' own explanations, including the sentence that does the real
+work: *"Nothing is called unusual here... **This is not a statement that the figure is normal.**"*
+Without the card the infrastructure is unreachable by the person whose judgement it encodes, and an
+invisible truthful indicator is worth nothing. `POST analytics/movement` carries the same
+`ReportPermission` as the floor's own write, named explicitly in `ACTIONS` rather than relying on the
+fail-closed fallback, because a write that decides what the store calls a drop must not be reachable
+by somebody who cannot read the figures it is about.
+
+**Evidence:** 23 cases in `tests/Feature/Reports/MetricMovementTest`, 6 in `MetricMovementScreenTest`;
+`tests/Feature/Reports` + `tests/Unit/Metrics` = 387 passed, 8,048 assertions. 12 mutations in
+`tests/Support/bin/mutate-d2-metric-movement.py`, **ALL CAUGHT**, no declared survivors — two
+survived the first run and both were the invariant, as described above. Bilingual: 21 `en.json`/`ar.json`
+pairs; `app.debug` off.
+
+**Still open:** delivery, which `D2` itself keeps closed, and the anomaly VERDICT for a particular
+figure — this slice answers *what counts as unusual* and deliberately not *is this figure unusual*,
+because judging one figure needs the baseline's own history and a second place the metric layer is
+read is how an alert comes to disagree with the screen a merchant checks after receiving it. The
+reader imports nothing but `Setting`, asserted as a safe set.
+
+**Status: ANSWERED both halves (2026-12-02). Nothing is delivered. The trend is real; the
+significance, the anomaly rule and the forecast all say truthfully that they do not know.**
 
 ### D3 — GAP-224 / the Arabic catalogue
 
@@ -1426,6 +1605,106 @@ marketing policy; and nothing is saved by waiting, because a later yes still nee
 plus a reward-value decision that is yours. `Blocks: IMPLEMENTATION` — activation, which no lane may take
 alone; nothing shipping depends on it.
 
+**ANSWERED 2026-12-02 — THE RECOMMENDATION ABOVE WAS REFUSED, AND REFUSED CORRECTLY.** (A bolded
+paragraph rather than a second `### J37` heading, for the reason `J43`'s answer gives.)
+
+The ruling: *"**Do NOT accept an indefinite referral deferral merely to close the requirement.**
+Complete the original approved referral and loyalty scope using the existing architecture. **Recover
+approved reward rules first.** Do not invent monetary reward policies. Prepare necessary
+development/test migrations and verification without executing production changes."*
+
+**WHY THE REFUSAL WAS RIGHT, STATED PLAINLY BECAUSE THE RECOMMENDATION WAS MINE.** The argument above
+is that the substrate has no host migration, so *"nothing in the suite can verify that code,
+activated or not"*. That is true and it is not a reason to leave the requirement unbuilt — it is a
+description of the first task. The owner's reading is the correct one: **the migrations are part of
+the work.** And the cost of the recommendation was not neutral, which the entry itself half-admits
+(*"nothing is saved by waiting"*): leaving it unbuilt kept four cross-tenant and arithmetic defects
+on a money path **invisible**, because nothing could reach them.
+
+**THE APPROVED REWARD RULES, RECOVERED FIRST, AND THERE ARE NO NUMBERS IN THEM.** Recovered from
+`docs/development/master-plan/` before a line was written. The whole of what the plan says about
+rewards is three sentences — `MKT-005` «نقاط ولاء وVIP وإحالات مع سجل حركات», `MKT-006` «عكس
+المكافآت عند الإلغاء والاسترداد», `CUST-002` «عزل العناوين والطلبات والمفضلة والولاء» — plus the
+Phase 05 constraint «دون إنشاء نظام محاسبي موازٍ». **Measured across both recovered texts and the
+decision register: not one percentage, threshold, tier or currency amount appears anywhere.** So the
+plan names the mechanism and leaves every value open. The reward percentage is therefore the
+MERCHANT'S own `affiliate_settings` row, `is_enable` defaults to `0`, and **nothing is rewarded
+anywhere today** — the `kyc.document_kinds` shape: built, gated, logged and closed until somebody
+decides.
+
+**FOUR MIGRATIONS PREPARED, DEVELOPMENT AND TEST ONLY, NONE EXECUTED AGAINST PRODUCTION.**
+`affiliate_settings`, `affiliate_transactions`, `transaction_orders` and the three `customers`
+columns. Their basis is the **vendored migration source** and not a measured production dump —
+stated as the weaker basis it is, because these tables are not in the dump either — so the four
+vendored files are **pinned by hash** and their column sets compared, in
+`ReferralSubstrateMigrationParityTest`. Every `down()` is a documented no-op, for the Gate F reason
+one column worse: `commission_amount` is money owed to a person, and the tables may have been
+created by the module in an environment where it is installed. The host migration deliberately does
+**not** copy the vendored backfill of a random `affiliate_code` for every existing shopper — a data
+write does not belong in a migration nobody has approved for production, its uniqueness check is
+cross-tenant and guarantees nothing without an index, and a code nobody asked for is a referral
+identity attached to people before any merchant has switched a programme on.
+
+**AND THE PATH WAS WRONG IN FOUR WAYS, ALL ON A MONEY PATH, NONE PREVIOUSLY REACHABLE** — recorded in
+full as `GAP-960`: the referrer was matched **across tenants** (and `Customer` being in
+`scoped_models` is exactly why it looked safe: no tenant resolves for a shopper and `null_tenant`
+is `open`); "has this buyer already earned" was asked of a table in no scope at all **and per buyer
+rather than per order**, so a shopper's second referred order paid nothing; the balance was a
+read-modify-write where `increment()` is atomic; and a shopper arriving with their **own** code was
+paid a percentage of their own order. All four are closed in `App\Support\Referrals\ReferralRewards`,
+which `Utility::affiliateTransaction()` now delegates to, so the fix reaches all seven call sites
+without touching any of them.
+
+**A FIFTH CAME FROM REVIEWING MY OWN CLASS AGAINST THE PROJECT'S AUTHORIZATION CHECKLIST, NOT FROM A
+FAILURE.** `reverseFor()` is public and took the store from the OBJECT it was handed, so a caller
+choosing that value would aim a balance DEBIT at another tenant's log row. The store is now re-read
+from the `orders` row, which a caller cannot choose — CLAUDE.md's rule applied to an internal caller,
+because "its only caller today passes the real model" is a premise and not a control.
+
+**AND A FALSE CLAIM OF MINE WAS CAUGHT BY THE SAME REVIEW AND IS CORRECTED RATHER THAN QUIETLY
+FIXED.** My first docblock said three of the seven callers pass the shopper explicitly. A grep across
+`app/` and all 70 vendored modules returns **seven calls, every one with a single argument**; the only
+two-argument match is the declaration. I wrote the claim from the signature instead of from the call
+sites, which is the exact failure the project skill names — *"list EVERY call site and read how each
+uses the result"*.
+
+**`MKT-006` IS BUILT AND WIRED.** The reversal recomputes the amount from the log row's own
+`final_price` and `commission`, so it invents nothing; it does **not** delete the log row, because
+`MKT-005` requires a transaction log and a log that erases undone entries cannot answer what
+happened; it is idempotent on the trail, because a cancellation and a refund both fire for one order.
+It is reached from `OrderObserver::updated()` — the one place every order update passes through,
+gated on a transition into `FulfilmentStateMachine::TERMINAL`. **The safety argument for landing it
+on a money path: it cannot alter any balance that exists today**, because no commission has ever been
+granted anywhere (`is_enable` defaults to `0`).
+
+**NO NEW TABLE, NO NEW MODEL, AND THE SECOND IS A CHOICE ON THE MERITS.** The three tables are
+vendored-owned; a first-party Eloquent model over them would be two authorities for the same rows,
+and the vendored models are not reliably autoloadable here (`ProductAffiliate` is not in
+`$staticAddons`), so a service depending on them would be unusable in exactly the environment this
+slice exists to make verifiable. A raw `DB::table()` reader is right on the merits; **the
+`app/Models/` census is a second reason and not the reason.** The money column is still written
+through Eloquent, which is measured and not stylistic: `Model::query()->increment()` flushes the
+model cache and `DB::table()` does not, so a raw write would show a referrer the balance they had
+before their commission.
+
+**Evidence:** 30 cases in `tests/Feature/Marketing/ReferralRewardsTest`, 5 in
+`tests/Unit/Database/ReferralSubstrateMigrationParityTest`; `tests/Feature/Marketing` +
+`tests/Unit/Marketing` + `tests/Unit/Database` + `tests/Unit/Loyalty` = 628 passed, 3,387 assertions;
+`tests/Unit/Governance` 141 passed. 19 mutations in
+`tests/Support/bin/mutate-j37-referral-rewards.py` — **18 caught, one declared survivor**, and the
+two that survived the first run were both real test gaps closed with a case each. The declared one is
+the read-modify-write, and the measurement is the useful part: a single-process test cannot race, and
+the prediction that a stale `Cachable` instance would show it sequentially was tried and is **false**,
+so that defect is stated as an argument about atomicity rather than as a measurement.
+
+**STILL OPEN:** `J310` above (the negative-balance policy), `GAP-961` (no unique key on
+`(store_id, order_id)`, so idempotence is a predicate and not a constraint) and `GAP-962` (money in an
+`integer` column, which **this suite structurally cannot see** — SQLite stores `2.5` in an `INTEGER`
+column, measured, which is how `P01-SEC-13` survived, and no MySQL is reachable in this container).
+
+**Status: ANSWERED (2026-12-02). Built, verified, and inert until a merchant configures a rule. No
+production migration was executed and none is implied.**
+
 ### J38 — `CUST-003`: what does "dynamic filters" mean, and how far should Arabic search normalise?
 
 The filter set (category, brand, price band, sort; the API adds rating) is **hard-coded**. Whether
@@ -1768,6 +2047,95 @@ diagnostics accumulate as a retention and personal-data obligation nobody has ac
 yours.** `Blocks: IMPLEMENTATION` — alerting cannot be built from any of the five parts. Whether the platform
 may be released with nothing alerting anybody is a separate operations-readiness judgement this entry does not
 settle, and it should not be read as settled by this classification.
+
+**ANSWERED 2026-12-02 — ALL FIVE ARE NOW CONFIGURABLE, AND NONE IS CONFIGURED.** (A bolded paragraph
+rather than a second `### J42` heading, for the reason `J43`'s answer gives.)
+
+The ruling: *"Implement configurable thresholds, recipients, response targets, merchant visibility
+and retention controls. **Do not invent operational or contractual SLA values. Preserve conservative
+defaults until configured.**"* This **overrules the recommendation above**, which was to change
+nothing at all.
+
+**AND IT ANSWERED NONE OF THE FIVE QUESTIONS, WHICH IS THE DISTINCTION THE WHOLE SLICE RESTS ON.** It
+answered a different one: *where does each answer go when it is taken?* So the five stay open,
+`PlatformIncidentPolicy::openDecisions()` still names all five, `IncidentStateMachineTest` still
+asserts all five are in the register — and each now has a configuration key shipped at a conservative
+value, plus a reader that says truthfully whether it has been answered. Reading the ruling the other
+way round would have been the failure mode, and its own second sentence forecloses it: a shipped
+`queue_depth => 1000` or a `critical => 15 minutes` would be the opposite of compliance however much
+it would look like finished work.
+
+**THE FIVE SURFACES AND THEIR CONSERVATIVE DEFAULTS**, in `config/platform_operations.php`:
+
+| control | key | shipped default | what that means today |
+|---|---|---|---|
+| thresholds | `platform_operations.thresholds` | `[]` | no figure is judged against any value |
+| recipients | `platform_operations.recipients` + `delivery_channel` | `[]` and `null` | nobody is told, through nothing |
+| response targets | `platform_operations.response_targets` | `[]` | no severity carries a commitment |
+| merchant visibility | `platform_operations.merchant_visibility` | `'none'` | operator-only, which is what ships |
+| retention | `platform_operations.retention` | `incidents => null`, `incident_events => null` | kept **for ever** — now stated rather than arrived at |
+
+**THE FILE IS ASSERTED TO CONTAIN NO NUMERIC LITERAL AT ALL**, comment-stripped. Every value in it is
+a threshold, a response target or a retention period and there is nothing else, so "no digits" admits
+every question and refuses every answer to it — the same property `IncidentStateMachineTest` asserts
+of the policy class, moved to where the values would now live.
+
+**`isAlertingConfigured()` IS UNTOUCHED AND STAYS A HARD-CODED `false`, DELIBERATELY.** The obvious
+move once configuration exists is to make it read configuration, and that would destroy the property
+it was built for. A hard `false` is a tripwire on a **code** change: whoever wires a transport must
+edit that method, and editing it reddens the assertion that three screens tell the truth. A
+config-reading version would flip silently in whichever environment set a key.
+`PlatformOperationsControls::deliveryIsWired()` is the same `false` for the same reason, and a
+mutation making it read configuration is caught.
+
+**SO A SECOND TRIPWIRE WAS NEEDED, BECAUSE `J42` CREATED A WAY FOR AN EXISTING SENTENCE TO START
+LYING.** `noAlertingNotice()` said *"No threshold is applied to any figure here"* and that was safe
+while no threshold could exist anywhere. With a threshold now possible in configuration, the sentence
+becomes **false on three screens** the moment one is set — with nothing going red, because the policy
+file still has no digits and `isAlertingConfigured()` is still false, both correctly. The notice is
+therefore now a function of the measured control state, and `PlatformIncidentPolicyNoticeTest` drives
+**both branches**, because a one-branch test cannot tell a function of the state from a constant. The
+half that never changes is *"nothing on this platform sends an alert"*, and both branches say it. The
+machine variant asks the narrower question — whether the **disk** has a threshold — because a
+threshold on the queue changes nothing that page shows.
+
+**THE OPERATOR SEES ALL FIVE, which is `D2`'s "truthful indicators" applied to the controls
+themselves.** `/platform/operations` carries an *Operational controls* card naming each question and
+what it is today: *"Not set. Nothing is judged against a value"*, *"Nobody. No recipient and no
+channel are approved, and nothing is built to deliver to one"*, *"Nothing. No severity carries a
+response commitment"*, *"Nothing. A platform incident is visible to the operator only"*, *"For ever.
+Nothing removes an incident or its trail, which is why this is stated rather than left to be
+discovered."* Without it the configuration is invisible, and an invisible unanswered question is worse
+than an absent one. With every control configured the card still says *"Nothing is delivered to them:
+no sender is built"*, which is asserted.
+
+**EVERY REFUSAL NARROWS AND NONE WIDENS — the property the mutations attack.** An unreadable setting
+is an UNSET setting, in all five: a threshold on a figure nobody measures, a recipient that is not an
+address, a target on an undeclared severity, a retention period on a subject nothing stores, and a
+retention of **zero** (which reads as *delete the whole history* and is irreversible) are each
+refused; an unrecognised `merchant_visibility` falls back to `none` and **never** to the widest
+member, because a typo must not be able to publish an incident to merchants. `merchant_visibility` is
+the one asymmetry — its shipped value is a real string, so "configured" cannot mean "non-empty" or
+the conservative default would report as a decision somebody took.
+
+**WHAT WAS NOT BUILT, AND WHY NOT.** No sender, and **no retention sweep**. `J42` asked for retention
+*controls*, not a retention job: the incident audit trail has no update or delete path on purpose and
+deleting an operational history cannot be undone, so the sweep that would act on a configured period
+is a separate authorisation. The reader is held to a safe-set **import** census that fails on anything
+that could deliver or delete — a dangerous-spellings list would be evaded by a mailer resolved through
+the container, a facade alias or a model reached by `app(...)`.
+
+**Evidence:** 20 cases in `tests/Unit/Operations/PlatformOperationsControlsTest`, 5 in
+`PlatformIncidentPolicyNoticeTest`, 3 in `tests/Feature/Operations/PlatformOperationsControlsScreenTest`;
+`tests/Unit/Operations` + `tests/Feature/Operations` = 124 passed, 6,699 assertions, the pre-existing
+`IncidentStateMachineTest` included. 13 mutations in
+`tests/Support/bin/mutate-j42-operational-controls.py`, **ALL CAUGHT**, with no declared survivors —
+two survived the first run (a zero response target, and a retention period for a subject nothing
+stores) and both were real test gaps, closed with a case each rather than by weakening the mutation.
+Bilingual: 18 `en.json`/`ar.json` pairs; checked with `app.debug` off.
+
+**Status: ANSWERED (2026-12-02). All five controls exist, none is configured, nothing alerts anybody,
+and nothing deletes anything. The five VALUES remain the owner's.**
 
 ### Not decisions, but owed before this family is complete
 
@@ -4012,6 +4380,54 @@ question `OPS-003`'s severities ask and may want the same answer, and the choice
 `Blocks: IMPLEMENTATION` — **a narrow disagreement with this entry's own "Nothing is blocked"**,
 which is right about entitlements; what is blocked is the one-line schedule entry, which engineering
 declines to write without a cadence.
+
+**ANSWERED 2026-12-02 — DAILY, ON THE SCHEDULER, TELLING NOBODY.** (A bolded paragraph and not a
+second `### J85` heading, for the reason `J43`'s answer gives: a duplicate id makes one entry
+un-findable by its own number, and `OwnerDecisionPackageIntegrityTest` refuses one.)
+
+The ruling: *"Authorize daily scheduled KYC expiry processing in development and test. Preserve
+audit evidence. Do not invent new notification, suspension or entitlement policies."* So (1) is
+**daily**, (2) is **the application's scheduler**, and (3) is **no** — the refusal engineering
+recommended, taken as a ruling.
+
+**What changed, and it is one line plus three docblocks.** `routes/console.php` now holds
+`Schedule::command('kyc:expire')->daily()->withoutOverlapping()`, so the booted schedule went from
+eleven entries to twelve. `ExpireKycVerifications`' docblock said *"IT IS NOT SCHEDULED HERE"* and
+now says why it is; `KycExpirySweepCadenceTest`'s class docblock records that its subject changed
+sides rather than that the case was deleted.
+
+**The ratchet turned over instead of off, which is the part worth copying.**
+`test_the_kyc_expiry_sweep_is_deliberately_not_scheduled` pinned the ABSENCE so nobody could take
+the cadence decision quietly. Deleting it on the grant would have left the owner's *daily* protected
+by nothing. It is now `test_the_kyc_expiry_sweep_is_scheduled_daily` and asserts the **cron
+expression** (`0 0 * * *`, exactly one entry), not the presence of the string — so `everyMinute()`
+reddens, which is a different decision from the one granted and would multiply the audit rows for a
+day's lapses by 1,440.
+
+**Daily and not hourly, measured rather than assumed, and the reason is the opposite of its four
+neighbours'.** Those four are deduplicated, so their tick rate only bounds how late their work can
+be. This one is not deduplicated — it writes one `audit_logs` row per transition every time it finds
+one — but its subject is a DATE, and a date turns over once a day: an hourly sweep finds the day's
+lapses at 00:00 and nothing for the next twenty-three hours. Daily is the owner's word and is also
+the only rate at which the work exists.
+
+**The two refusals are now asserted and not merely stated.**
+`KycExpirySweepCadenceTest::test_the_sweep_notifies_nobody` drives `kyc:expire` through the console
+with `Notification::fake()` and `Mail::fake()` and asserts nothing was sent or queued, behind a
+premise proving the sweep really did expire a record — without that premise it would pass against a
+sweep that found nothing, which is failure mode 3 in the project skill's list.
+`test_the_sweep_writes_one_audit_row_per_transition` reads `audit_logs` raw and asserts exactly one
+`kyc.verification.expired` row for the subject, which is `J85`'s *"preserve audit evidence"* as a
+positive rather than an intention. Both were proved in both directions: with the schedule line
+reverted the cadence case and the premise count fail, and with it restored all seven pass.
+
+**Still open, and untouched by this:** what a lapse COSTS a merchant — suspension, payment
+withdrawal, plan change — is `D-P6-46`, and this ruling explicitly declines to invent it. The sweep
+changes the stored status and the trail; it changes no entitlement answer, which
+`test_the_sweep_changes_no_entitlement_answer` drives across all three shapes a record can have.
+
+**Status: ANSWERED (2026-12-02). Development and test only; no production deployment is implied, and
+`php artisan schedule:run` in a server's crontab remains an unverified Phase 7 readiness item.**
 ---
 
 ### J110 — `P01-D2`: does "replay of a gateway return" cover SUBSCRIPTION purchases, or only storefront orders?
@@ -5006,3 +5422,63 @@ the provider's own reference. `RefundOutcome` cannot be constructed as settled w
 `settlementStatusFor()` additionally requires a live driver at the moment the status is written.
 
 **What it blocks:** `P04-P6-05` / `GAP-141` implementation, and the verification half of it.
+---
+
+## W. The decision raised by the 2026-12-02 referral build (`J37`)
+
+> **RENUMBERED V -> W AT INTEGRATION, 2026-12-02.** Two lanes appended a section `V` on the same
+> day, in disjoint worktrees — the SECOND time this has happened here, after the two `S` sections
+> that became `S` and `U`. The decision id inside is untouched: this is `J310`, and the lane's own
+> commits call this section `V`. The pattern is now established rather than accidental, so the
+> fix belongs in the lanes' reserved blocks: a lane owns a disjoint range of decision IDS but
+> nothing allocates SECTION LETTERS, and git merges two identical `## V` headings without a
+> conflict in the heading itself. The next allocation scheme should reserve letters with the ids.
+
+### J310 — `MKT-006`: may reversing a referral commission drive a referrer's balance below zero?
+
+**THE ONLY MONETARY QUESTION `J37`'s RECOVERY COULD NOT ANSWER, AND IT IS NARROW ON PURPOSE.** The
+approved reward rules were recovered from `docs/development/master-plan/` before anything was built,
+and the whole of what the plan says about rewards is three sentences, quoted verbatim:
+
+| id | recovered text | English |
+|---|---|---|
+| `MKT-005` | «نقاط ولاء وVIP وإحالات مع سجل حركات» | loyalty points, VIP and referrals, with a transaction log |
+| `MKT-006` | «عكس المكافآت عند الإلغاء والاسترداد» | reverse rewards on cancellation and refund |
+| `CUST-002` | «عزل العناوين والطلبات والمفضلة والولاء» | isolate addresses, orders, wishlists and loyalty |
+
+plus the Phase 05 objective's constraint, «دون إنشاء نظام محاسبي موازٍ» — *without creating a parallel
+accounting system*. **Measured across both recovered texts and the decision register: not one
+percentage, threshold, tier or currency amount appears anywhere.** So the plan names the mechanism
+and leaves every value open — which is why the reward percentage is the MERCHANT'S, in their own
+`affiliate_settings` row, with `is_enable` defaulting to `0` so a merchant who has not switched a
+referral programme on does not have one. Nothing was invented, and nothing is rewarded today.
+
+**THE GAP.** `MKT-006` says to reverse a reward on cancellation and refund. It does not say what to
+do when there is nothing left to reverse — and there often will not be, because a referrer can
+request a payout, so by the time an order is cancelled the commission may already have left.
+
+**The two answers cost different things, and neither is engineering's to pick.**
+
+1. **Clamp at zero** — the shipped behaviour. The balance stops at zero and the un-recoverable
+   remainder is **recorded** in `audit_logs` under `referral.commission.shortfall`, with the amount
+   granted, the amount recovered and the cause. The platform or the merchant absorbs the difference.
+2. **Allow a negative balance** — `config('referrals.allow_negative_balance')`, which ships `null`
+   and is compared with `=== true` so no truthy string can switch it on by accident. The product
+   then asserts a **debt against a shopper**, which is a claim on a person rather than a bookkeeping
+   entry, and the next commission they earn silently pays it off.
+
+**Engineering recommends the shipped default — the clamp — and recommends it weakly**, because it is
+the one that asserts nothing against a person, not because it is right. It is also the one that
+quietly costs money, and that is exactly why the shortfall is written down rather than forgiven: the
+decision should be taken with a figure. **A third answer nobody has priced** is to chase the
+shortfall against the referrer's future earnings without a negative balance — which is option 2 in
+substance with better manners, and is more engineering than either.
+
+**What it blocks:** nothing today. The referral programme is inert everywhere
+(`affiliate_settings.is_enable` defaults to `0`), so no commission has been granted and no reversal
+has run. The question becomes live the first time a merchant switches a programme on, and it is
+cheaper to answer before that than after.
+
+**Status: OPEN.** `Blocks: IMPLEMENTATION` only in the narrow sense that option 2 is one
+configuration line and option 3 is a slice; the mechanism, the log, the reversal and the shortfall
+record all ship.

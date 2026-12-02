@@ -1,0 +1,6 @@
+{
+    "packages/workdo/ProductAffiliate/src/database/migrations/2024_09_18_033247_create_affiliate_settings_table.php": "4d05e31623175f28b4a822b15fd56cdcb17c8e7c2961cdd3f1fa139fdbd511fe",
+    "packages/workdo/ProductAffiliate/src/database/migrations/2024_09_18_033330_create_affiliate_transactions_table.php": "46b0b53778a0762e960f697f3b754af2b360110992c27551fb4929306ec87fbb",
+    "packages/workdo/ProductAffiliate/src/database/migrations/2024_09_18_033309_create_transaction_orders_table.php": "55fb3fe6d96b8ae9f06e582bca486b7e626bc7373e9d09a6560fb20c5a1aad4b",
+    "packages/workdo/ProductAffiliate/src/database/migrations/2024_09_18_033433_add_affiliate_code_to_customers_table.php": "675ddbb7a0b0445f8102aa69cb4a571801065cb4c3992bad4b75cc6a57ad50a2"
+}

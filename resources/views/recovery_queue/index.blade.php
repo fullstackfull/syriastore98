@@ -46,6 +46,29 @@
                     @endif
                 </p>
 
+                {{--
+                    D1 / GAP-226 -- THE ACTIVATION POINT, STATED EITHER WAY.
+
+                    Two sentences, and which one shows is a measurement rather than a mode. The
+                    owner's ruling releases only candidates detected AFTER an approved activation
+                    point and forbids retrospective bulk sending, so a merchant has to be able to
+                    learn (a) whether such a point has been approved and (b) how many of the rows
+                    below it permanently excludes. Neither is inferable from the list.
+
+                    THE COUNT COMES FROM THE CONTROLLER AND NOT FROM THIS PAGE's ROWS. The list is
+                    paginated, so counting here would answer "of the fifty shown".
+                --}}
+                <p class="ss-stat__hint">
+                    @if ($activationPoint === null)
+                        {{ __('No start date for automatic follow-up has been approved yet. Until one is, nothing below can be sent automatically — not even if the other checks are switched on.') }}
+                    @else
+                        {{ __('Automatic follow-up applies only to items first seen after :date.', ['date' => $activationPoint->toDayDateTimeString()]) }}
+                        @if ($permanentlyIneligible > 0)
+                            {{ __('Of the items below, :count were first seen before then and will never be followed up automatically. You can still follow them up yourself.', ['count' => number_format($permanentlyIneligible)]) }}
+                        @endif
+                    @endif
+                </p>
+
                 <p class="ss-stat__hint">
                     {{ __('You can still follow up on a basket yourself from the abandoned baskets screen, one at a time, exactly as before.') }}
                 </p>

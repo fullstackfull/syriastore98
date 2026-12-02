@@ -248,17 +248,50 @@ final class SubscriptionLifecycleDestroysNothingTest extends TestCase
             . 'against them, then declare it in DowngradeActorCensusTest with what it does.');
 
         /*
-         * READING 2 -- the original word list, kept. It cannot catch an unthought-of spelling, which
-         * is why reading 1 exists; it costs nothing and catches an obvious one earlier, with a
-         * message aimed at the name rather than at the declaration.
+         * READING 2 -- the original word list, kept, and now applied to WHAT READING 1 HAS NOT
+         * ALREADY ACCOUNTED FOR.
+         *
+         * `J85` SCHEDULED `kyc:expire` ON 2026-12-02 AND THE WORD LIST FIRED ON ITS NAME, which is
+         * the case's own instruction arriving: *"if this command does something else, add it here
+         * with its evidence."* The evidence is below. What is NOT done is the obvious thing --
+         * dropping `expire` from the list -- because that would blind the reading for every future
+         * command, which is the opposite of what the instruction asks for.
+         *
+         * SO THE DECLARED NAMES ARE REMOVED FROM THE SOURCE BEFORE THE SCAN, AND THAT IS A
+         * COMPOSITION OF THE TWO READINGS RATHER THAN A RELAXATION OF EITHER. For a command that IS
+         * declared, reading 1 has already done something strictly stronger than looking at its
+         * name: it required a written declaration of what the command does, and then read the
+         * command's own CLASS FILE for every removal verb in `REMOVAL_VERBS`. A word in a name is a
+         * weaker test of the same property, applied to a thing already tested better. For a command
+         * that is NOT declared, nothing is removed and the word list has exactly the force it had --
+         * and reading 1 fails first anyway. A bare `purge` written anywhere else in the file is
+         * still caught, because only the command names are removed.
+         *
+         * `kyc:expire`'s EVIDENCE, since that is what was asked: `KycRenewal::sweep()` moves an
+         * `approved` document or verification whose `expires_on` has passed into `expired` and
+         * writes one `audit_logs` row per transition. It is a status transition and an insert; it
+         * deletes nothing, reads no plan, no limit and no entitlement, and touches no subscription
+         * state. `KycExpirySweepCadenceTest::test_the_sweep_changes_no_entitlement_answer` drives
+         * the three shapes a record can have before and after a sweep and asserts the entitlement
+         * answers are identical, so the sweep is bookkeeping rather than a control -- the opposite
+         * direction from the pruning `EX-011` and `SAAS-006` forbid.
          */
+        $withoutDeclaredNames = strtolower($schedule);
+
+        foreach ($declared as $command) {
+            $withoutDeclaredNames = str_replace(strtolower($command), '', $withoutDeclaredNames);
+        }
+
         foreach (['prune', 'cleanup', 'clean-up', 'purge', 'wipe', 'expire'] as $word) {
             $this->assertStringNotContainsString(
                 $word,
-                strtolower($schedule),
-                "routes/console.php schedules a command whose name suggests it removes things.\n"
+                $withoutDeclaredNames,
+                "routes/console.php schedules a command whose name suggests it removes things, and\n"
+                . "it is not in DowngradeActorCensusTest::DECLARED_SCHEDULED_COMMANDS.\n"
                 . 'EX-011 and SAAS-006 forbid pruning merchant content by subscription state; if '
-                . 'this command does something else, add it here with its evidence.'
+                . 'this command does something else, declare it there with what it does -- which '
+                . 'also puts its class file under the removal-verb check -- and add its evidence to '
+                . 'the note above.'
             );
         }
     }

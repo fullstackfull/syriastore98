@@ -41,6 +41,16 @@ namespace App\Support\Operations;
 final class PlatformIncidentPolicy
 {
     /**
+     * The one figure `/platform/resources` measures that a threshold may be set for.
+     *
+     * A NAME AND NOT A NUMBER, which is why it may live in this file: the figure is already measured
+     * and already on that screen, and naming it invents no value. It is here rather than inlined so
+     * that the machine notice and the screen cannot come to mean different figures -- the same
+     * reason the sentence itself lives here.
+     */
+    private const MACHINE_FIGURE = 'disk_used_percent';
+
+    /**
      * WHETHER ANYTHING ON THIS PLATFORM ALERTS ANYBODY. Measured, not configured.
      *
      * It answers false because it is false: there is no notification, no channel, no recipient and
@@ -110,9 +120,36 @@ final class PlatformIncidentPolicy
      *
      * Not a disclaimer. An operator who reads a page full of real figures and no alerts will
      * reasonably assume something somewhere is watching them, and nothing is.
+     *
+     * ──────────────────────────────────────────────────────────────────────────────────────────────
+     * IT IS A FUNCTION OF THE CONFIGURATION SINCE `J42`, AND IT HAD TO BECOME ONE
+     * ──────────────────────────────────────────────────────────────────────────────────────────────
+     *
+     * It used to be a constant string, and that was SAFE rather than lazy: no threshold could exist
+     * anywhere, because this file is asserted to contain no numeric literal at all and there was
+     * nowhere else for one to live. `J42` asked for configurable thresholds, so one can now exist in
+     * `config/platform_operations.php` — and the moment it does, *"No threshold is applied to any
+     * figure here"* is FALSE on three screens, with nothing going red: this file still has no digits
+     * and {@see self::isAlertingConfigured()} is still a hard `false`, both correctly.
+     *
+     * So the sentence became a measurement. `PlatformIncidentPolicyNoticeTest` drives BOTH branches,
+     * because a one-branch test cannot tell a function of the state from a constant.
+     *
+     * NOTE WHICH HALF NEVER CHANGES: *"nothing on this platform sends an alert"*. A configured
+     * threshold does not make anything send, a configured RECIPIENT does not either, and `D2` keeps
+     * outbound delivery disabled until approved configuration exists. Both branches say it, and the
+     * test asserts both do.
+     *
+     * AND IT BRANCHES ON THE READER'S BOOLEAN, NEVER ON A COUNT. "How many thresholds are set" is
+     * the obvious way to word this and would put a digit in this file, which is the one property
+     * `J42` must not cost.
      */
     public static function noAlertingNotice(): string
     {
+        if (PlatformOperationsControls::isConfigured('thresholds')) {
+            return __('A threshold is configured for at least one figure here, and nothing on this platform sends an alert: no recipient or channel has been approved and nothing is built to deliver one, so a figure crossing its threshold is visible on this screen and nobody is told.');
+        }
+
         return __('No threshold is applied to any figure here and nothing on this platform sends an alert: what counts as too deep a queue, too full a disk or too many failures, and who should be told, are decisions that have not been taken.');
     }
 
@@ -123,9 +160,18 @@ final class PlatformIncidentPolicy
      * failures, so naming them there would invite an operator to go looking on that page for
      * figures it does not have. A separate method and not a parameter, because the two are two
      * sentences a translator has to be given whole.
+     *
+     * AND IT ASKS A NARROWER QUESTION THAN ITS SIBLING: whether a threshold is set for the DISK,
+     * not whether any is set at all. A threshold on the queue changes nothing this page shows, and
+     * saying so here would send an operator looking for a figure the page does not have — which is
+     * the same reason the two sentences are separate in the first place.
      */
     public static function noAlertingNoticeForTheMachine(): string
     {
+        if (PlatformOperationsControls::thresholdFor(self::MACHINE_FIGURE) !== null) {
+            return __('A threshold is configured for the disk here, and nothing on this platform sends an alert: no recipient or channel has been approved and nothing is built to deliver one, so a full disk is visible on this screen and nobody is told.');
+        }
+
         return __('No threshold is applied to any figure here and nothing on this platform sends an alert: what counts as too full a disk, and who should be told, are decisions that have not been taken.');
     }
 }

@@ -3863,35 +3863,51 @@ class Utility extends Model
         }
     }
 
+    /**
+     * `MKT-005` / `J37` — ONE DELEGATION. The reward logic lives in `ReferralRewards` now.
+     *
+     * SEVEN CALL SITES REACH THIS METHOD and the signature is unchanged, which is why the fix is a
+     * delegation rather than a rewrite at each of them. What used to be here was wrong in four
+     * measured ways, all on a money path and none of them visible until `J37` authorised the
+     * development and test migrations that made the referral substrate present at all:
+     *
+     *   1. the referrer was matched with NO store predicate -- and `Customer` being in
+     *      `scoped_models` is why that looked safe: on a storefront request the default guard is
+     *      `web` with nobody in it, so no tenant resolves and `null_tenant => open` adds nothing.
+     *      Another merchant's shopper holding the same six-digit code was credited;
+     *   2. "has this buyer already earned" was asked of a table that is in no scope at all, and
+     *      asked per BUYER rather than per ORDER, so a shopper's second referred order paid nothing;
+     *   3. the balance was a read-modify-write, which loses an increment -- a person's money -- when
+     *      two orders are confirmed close together;
+     *   4. a shopper arriving with their OWN code was paid a percentage of their own order.
+     *
+     * The full reasoning, the recovered reward rules it implements, and what is deliberately NOT
+     * fixed are in {@see \App\Support\Referrals\ReferralRewards}.
+     *
+     * `$customer` KEEPS ITS PLACE AND IS PASSED BY NOBODY — MEASURED, AND THIS DOCBLOCK FIRST SAID
+     * THE OPPOSITE. It claimed three of the seven callers pass the shopper explicitly; a grep for
+     * `affiliateTransaction(` across `app/` and all 70 vendored modules returns **seven calls, every
+     * one with a single argument**, and the only two-argument match is this declaration. So the
+     * buyer is always `auth('customers')->user()` and there is no path by which a request value
+     * becomes the principal. The parameter is kept because the signature is a vendored module's to
+     * call after an update, not because anything calls it that way today.
+     *
+     * The correction is recorded rather than quietly made, because it is the shape the project skill
+     * warns about: *"before writing a claim about what a change does, list EVERY call site and read
+     * how each uses the result."* I wrote the claim from the signature instead, and it was wrong.
+     *
+     * EITHER WAY IT IS A PRINCIPAL AND NEVER A REQUEST VALUE, and the service does not trust it on
+     * its own: it compares the buyer's store with the order's and rewards nobody when they disagree.
+     */
     public static function affiliateTransaction($order, $customer = '')
     {
-        if ($customer != '') {
-            $objUser = $customer;
-        } else {
-            $objUser = auth()->guard('customers')->user();
+        $buyer = ($customer != '') ? $customer : auth()->guard('customers')->user();
+
+        if ($buyer === null) {
+            return;
         }
 
-        $user = AffiliateTransaction::where('company_id', $objUser->id)->first();
-
-        $useradmin = User::where('current_store', $objUser->store_id)->first();
-        $affiliateSetting = AffiliateSetting::where('store_id', $objUser->store_id)->first();
-        if ($objUser->used_affiliate_code != 0 && $user == null && (isset($affiliateSetting) && $affiliateSetting->is_enable == 1)) {
-            $transaction         = new AffiliateTransaction();
-            $transaction->company_id = $objUser->id;
-            $transaction->order_id = $order->id;
-            $transaction->product_order_id = $order->product_order_id;
-            $transaction->final_price = $order->final_price;
-            $transaction->commission = $affiliateSetting->percentage;
-            $transaction->affiliate_code = $objUser->used_affiliate_code;
-            $transaction->store_id            = $objUser->store_id;
-            $transaction->save();
-
-            $commissionAmount  = ($order->final_price * $affiliateSetting->percentage) / 100;
-            $user = Customer::where('affiliate_code', $objUser->used_affiliate_code)->first();
-
-            $user->commission_amount = $user->commission_amount + $commissionAmount;
-            $user->save();
-        }
+        \App\Support\Referrals\ReferralRewards::grantFor($order, $buyer);
     }
 
     public static function jsonUpload_file($request, $key_name, $image, $name, $path, $custom_validation = [])

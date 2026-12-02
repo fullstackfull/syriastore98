@@ -146,6 +146,24 @@ final class DowngradeActorCensusTest extends TestCase
         'analytics:send-scheduled-reports' => 'SendScheduledAnalyticsReports: emails saved reports',
         'analytics:check-metric-thresholds' => 'CheckMetricThresholds: evaluates metric alerts',
         'marketing:detect-recovery-candidates' => 'DetectRecoveryCandidates: writes recovery candidate rows',
+        /*
+         * ADDED 2026-12-02 BY `J85`, and checked against `EX-011` and `SAAS-006` first as this
+         * case's own failure message instructs.
+         *
+         * IT REMOVES NO ROW AND TOUCHES NO SUBSCRIPTION STATE. `KycRenewal::sweep()` moves an
+         * `approved` document or verification whose `expires_on` has passed into `expired` and
+         * writes one audit row per transition — a status TRANSITION and an INSERT, with no delete,
+         * truncate or detach anywhere, which the removal check below reads off the command's own
+         * class file rather than taking on trust here. Nothing in it reads a plan, a limit or an
+         * entitlement, and `KycVerification::isCurrent()` reads the stored DATE, so the sweep
+         * cannot grant or withdraw anything — asserted in both directions by
+         * `KycExpirySweepCadenceTest::test_the_sweep_changes_no_entitlement_answer`.
+         *
+         * THE CADENCE IS THE OWNER'S, not engineering's: `J85` authorised *daily* processing in
+         * development and test, and `KycExpirySweepCadenceTest` pins the cron expression so a
+         * different rate reddens rather than passing.
+         */
+        'kyc:expire' => 'ExpireKycVerifications: transitions lapsed KYC documents and records, removing nothing',
     ];
 
     /** @var array<string, string> command name => class file */
@@ -154,6 +172,7 @@ final class DowngradeActorCensusTest extends TestCase
         'analytics:send-scheduled-reports' => 'app/Console/Commands/SendScheduledAnalyticsReports.php',
         'analytics:check-metric-thresholds' => 'app/Console/Commands/CheckMetricThresholds.php',
         'marketing:detect-recovery-candidates' => 'app/Console/Commands/DetectRecoveryCandidates.php',
+        'kyc:expire' => 'app/Console/Commands/ExpireKycVerifications.php',
     ];
 
     /**
