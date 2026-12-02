@@ -339,6 +339,64 @@ class PaymentRefusalCorrelationTest extends SecurityTestCase
         );
     }
 
+
+    /**
+     * THE DIAGNOSTIC IS CUT ON A CHARACTER BOUNDARY, NOT A BYTE ONE — `GAP-1186`.
+     *
+     * `diagnostic()` used `substr()`. `PaymentService::processPaymera()` sends `'lang' => 'ar'`, so
+     * the provider's own error text can be Arabic, where every character is two bytes or more — and
+     * a byte cut lands mid-character and leaves an invalid UTF-8 tail. That is not cosmetic: the log
+     * context is JSON encoded and `json_encode()` FAILS on malformed UTF-8, so the whole context
+     * (gateway, exception class, reference) can be lost from the line that exists to carry it.
+     * `PlanPurchaseIntent` uses `mb_substr` everywhere for exactly this reason.
+     *
+     * THE LENGTH IS CHOSEN SO THE CUT FALLS INSIDE A CHARACTER. 300 Arabic letters is 600 bytes, so
+     * a 300-BYTE cut lands between the two bytes of the 151st — which is what makes this case able
+     * to fail. A round number of characters would be cut cleanly either way and would prove nothing,
+     * the same trap the truncation case above records.
+     */
+    #[Test]
+    public function test_an_arabic_provider_message_is_not_cut_mid_character(): void
+    {
+        Log::spy();
+
+        $message = str_repeat('ش', 400);
+
+        $this->assertSame(800, strlen($message), 'premise broken: the fixture is not two bytes per character');
+
+        PaymentFailure::redirectBack(new RuntimeException($message), 'paymera', []);
+
+        $logged = null;
+        Log::shouldHaveReceived('warning')->withArgs(function ($m, $context = []) use (&$logged) {
+            if ($m === 'Payment could not be started') {
+                $logged = $context['message'] ?? null;
+            }
+
+            return $m === 'Payment could not be started';
+        })->atLeast()->once();
+
+        $this->assertIsString($logged, 'premise broken: the funnel logged no message to measure');
+
+        $this->assertTrue(
+            mb_check_encoding($logged, 'UTF-8'),
+            'THE LOGGED DIAGNOSTIC IS NOT VALID UTF-8. A byte cut split an Arabic character, and '
+            . 'json_encode() fails on malformed UTF-8 — so the context carrying the gateway, the '
+            . 'exception class and the correlation reference can be dropped from the line.'
+        );
+
+        $this->assertFalse(
+            json_encode(['message' => $logged]) === false,
+            'the logged diagnostic cannot be JSON encoded, which is what the log channel does to it'
+        );
+
+        $this->assertSame(
+            300,
+            mb_strlen($logged),
+            'the limit is a count of characters; a byte limit keeps a different amount of an Arabic '
+            . 'message than of a Latin one'
+        );
+    }
+
     /*
     |--------------------------------------------------------------------------
     | The wiring
@@ -374,6 +432,30 @@ class PaymentRefusalCorrelationTest extends SecurityTestCase
      *
      * The count is asserted rather than "at least one": there are two arms, and fixing one is how
      * `GAP-402`'s own row describes the hazard ("the dead `processPaymera00000()` does the same").
+     *
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     * THE PATTERN STOPPED BEFORE THE ARGUMENT THAT CARRIES THE CREDENTIALS — `GAP-1183`, corrected
+     * 2026-12-02 by independent review. The reasoning above is kept verbatim; it was right about
+     * the count and silent about the half that matters.
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     *
+     * It read `redirectBack\(\s*\$e,\s*'paymera'` and ended there — **before
+     * `, [$terminal_id, $username]`**. Deleting that third argument at `processPaymera()` left this
+     * assertion matching and `test_a_credential_the_handler_holds_is_redacted_from_the_log` passing
+     * too (it calls the funnel directly and the funnel still redacts whatever it is GIVEN), so
+     * **both `J63` tests stayed green while the merchant's terminal id and Bearer username went
+     * back into the operator log inside the gateway's own message.** Proved by mutation in both
+     * directions below.
+     *
+     * That matters more here than it would elsewhere: neither Paymera arm can be driven from this
+     * container — `processPaymera()` builds a live `GuzzleHttp\Client` against the gateway — so this
+     * source census **is** the control for the live half of `J63`, and its own message said
+     * *"passing the credentials to redact"* about something it did not check.
+     *
+     * THE GROUP IS NOT A SPELLING LIST. It requires the third argument to be present and to be an
+     * array literal, and the names it must contain are asserted separately below, so renaming a
+     * local without updating the funnel call fails here rather than silently narrowing what is
+     * redacted.
      */
     #[Test]
     public function test_both_paymera_arms_answer_through_the_redacting_funnel(): void
@@ -382,9 +464,28 @@ class PaymentRefusalCorrelationTest extends SecurityTestCase
 
         $this->assertSame(
             2,
-            preg_match_all('/PaymentFailure::redirectBack\(\s*\$e,\s*\'paymera\'/', $code),
-            'both Paymera arms must answer through the funnel, passing the credentials to redact'
+            preg_match_all(
+                '/PaymentFailure::redirectBack\(\s*\$e,\s*\'paymera\'\s*,\s*\[([^\]]*)\]\s*\)/',
+                $code,
+                $redacted
+            ),
+            'both Paymera arms must answer through the funnel AND pass the credentials to redact. '
+            . 'A call with no third argument leaves the terminal id and the Bearer username in the '
+            . 'operator log inside the gateway\'s own message, and the funnel cannot know: it '
+            . 'redacts what it is given.'
         );
+
+        foreach ($redacted[1] as $arguments) {
+            foreach (['$terminal_id', '$username'] as $credential) {
+                $this->assertStringContainsString(
+                    $credential,
+                    $arguments,
+                    'a Paymera arm passes a redaction list that does not name ' . $credential
+                    . '. The two values the handler holds are the two that must not appear in the '
+                    . 'logged message; a shorter list is a narrower redaction nothing else checks.'
+                );
+            }
+        }
 
         $this->assertSame(
             0,
@@ -393,4 +494,247 @@ class PaymentRefusalCorrelationTest extends SecurityTestCase
             . 'still reaches a log file by the old route'
         );
     }
+    /*
+    |--------------------------------------------------------------------------
+    | The reference must survive the CALL SITE, not only the funnel — `GAP-1184`
+    |--------------------------------------------------------------------------
+    */
+
+    /**
+     * ONE OF THE TEN CALL SITES THREW THE REFERENCE AWAY, AND NOTHING ASSERTED IT COULD NOT.
+     * =============================================================================================
+     *
+     * `BenefitPaymentController::initiatePayment()` answered a 4xx from the provider with:
+     *
+     *     $failure = PaymentFailure::redirectBack($th, 'benefit');
+     *
+     *     return $th instanceof ClientException
+     *         ? $failure->with('error', __('Currency Not Supported.Contact To Your Site Admin'))
+     *         : $failure;
+     *
+     * `RedirectResponse::with()` calls `session()->flash()` **immediately**, so the second
+     * `with('error', …)` REPLACES the funnel's `generic sentence + ' ' + Reference: <ref>`. The
+     * merchant was shown a sentence with no reference while a reference was minted and written to
+     * the operator log — **precisely the useless state the owner's own cost note for `J63` warns
+     * about**: the diagnostic is taken away from the payer and nothing is given back, so support
+     * contact cannot be matched to the log line.
+     *
+     * Every other call site returns the funnel's answer unchanged. This was the only override —
+     * checked by the census below rather than by reading them, which is the point.
+     *
+     * THE FIX IS IN THE FUNNEL, NOT AT THE CALL SITE. A gateway-specific sentence is legitimate
+     * under `J63` (it is generic, translated and names no provider payload); what is not legitimate
+     * is composing it anywhere but where the reference is composed. `redirectBack()` now takes an
+     * optional payer sentence and does the composition once, so a call site CANNOT have one without
+     * the other.
+     *
+     * WHY THE BEHAVIOURAL CASE CALLS THE FUNNEL DIRECTLY. The arm itself cannot be driven from this
+     * container: `initiatePayment()` builds a live `GuzzleHttp\Client` against
+     * `api.tap.company`, and what this container produces is a `ConnectException` — the `else` arm —
+     * so the `ClientException` branch is unreachable here. That is stated rather than worked around,
+     * and it is exactly why the structural census beside it is the real control.
+     */
+    #[Test]
+    public function test_a_gateway_specific_sentence_still_carries_the_reference(): void
+    {
+        Log::spy();
+
+        $response = PaymentFailure::redirectBack(
+            new \RuntimeException('provider said no'),
+            'benefit',
+            [],
+            __('Currency Not Supported.Contact To Your Site Admin')
+        );
+
+        $flash = (string) session('error');
+
+        $this->assertStringContainsString(
+            'Currency Not Supported.Contact To Your Site Admin',
+            $flash,
+            'the gateway-specific sentence did not reach the payer, so the parameter does nothing'
+        );
+
+        $this->assertMatchesRegularExpression(
+            '/' . preg_quote(__('Reference'), '/') . ': [A-Z0-9-]+/',
+            $flash,
+            'A GATEWAY-SPECIFIC SENTENCE ARRIVED WITHOUT A CORRELATION REFERENCE. That is the state '
+            . 'J63 exists to prevent: a reference is minted and logged, and the payer is given a '
+            . 'sentence they cannot quote to anybody.'
+        );
+
+        $logged = null;
+        Log::shouldHaveReceived('warning')->withArgs(function ($message, $context = []) use (&$logged) {
+            if ($message === 'Payment could not be started') {
+                $logged = $context['reference'] ?? null;
+            }
+
+            return $message === 'Payment could not be started';
+        })->atLeast()->once();
+
+        $this->assertNotNull($logged, 'premise broken: the funnel logged no reference to compare against');
+
+        $this->assertStringContainsString(
+            (string) $logged,
+            $flash,
+            'the reference shown to the payer is not the one in the log, so quoting it finds nothing'
+        );
+
+        $this->assertStringNotContainsString(
+            'provider said no',
+            $flash,
+            'the gateway\'s own words reached the payer'
+        );
+    }
+
+    /**
+     * AND NO CALL SITE MAY REPLACE THE FUNNEL'S ANSWER — the assertion whose absence let the one
+     * override ship.
+     *
+     * KEYED ON THE SAFE SET AND ON STRUCTURE, not on a spelling. Every `app/` file that calls the
+     * funnel is found first; then, in each, the funnel's own result — whether used directly or
+     * through the variable it was assigned to — must never be the receiver of a `->with()` call.
+     * `with()` is the only way to replace a flashed key on a `RedirectResponse`, so this is the
+     * whole of the hazard rather than one shape of it.
+     *
+     * A call site that needs its own sentence passes it as the funnel's fourth argument, which is
+     * composed WITH the reference instead of over it.
+     */
+    #[Test]
+    public function test_no_call_site_replaces_the_flash_the_funnel_composed(): void
+    {
+        $callers = [];
+
+        foreach ($this->appFiles() as $relative) {
+            $code = $this->sourceWithoutComments($relative);
+
+            if (str_contains($code, 'PaymentFailure::redirectBack(') || str_contains($code, 'self::redirectBack(')) {
+                $callers[] = $relative;
+            }
+        }
+
+        $this->assertGreaterThanOrEqual(
+            5,
+            count($callers),
+            'premise broken: the funnel\'s call sites were not found, so "no override" would be free'
+        );
+
+        foreach ($callers as $relative) {
+            $code = $this->sourceWithoutComments($relative);
+
+            $this->assertSame(
+                [],
+                $this->overridesOfTheFunnelsAnswer($code),
+                $relative . ' REPLACES the flash the funnel composed. RedirectResponse::with() '
+                . 'flashes immediately, so a second with(\'error\', …) overwrites the generic '
+                . 'sentence AND the correlation reference with a sentence that has none. Pass the '
+                . 'gateway\'s sentence to PaymentFailure::redirectBack() as its fourth argument '
+                . 'instead, so the reference is composed in with it.'
+            );
+        }
+    }
+
+    /**
+     * Every `->with(` whose receiver is the funnel's answer, as `name -> reason` strings.
+     *
+     * A TOKEN WALK AND NOT A REGEX, because the two shapes that matter look nothing alike in text:
+     * `redirectBack(...)->with(...)` chains directly, while the override that shipped assigned the
+     * answer to `$failure` and called `with()` on it three lines later, inside a ternary. A
+     * proximity regex would have caught the first and missed the second — which is the one that
+     * happened.
+     *
+     * @return list<string>
+     */
+    private function overridesOfTheFunnelsAnswer(string $code): array
+    {
+        $tokens = array_values(array_filter(
+            token_get_all($code),
+            static fn ($t) => ! is_array($t) || ! in_array($t[0], [T_WHITESPACE], true)
+        ));
+
+        $found = [];
+        $holders = [];
+
+        foreach ($tokens as $i => $token) {
+            $text = is_array($token) ? $token[1] : $token;
+
+            if ($text !== 'redirectBack') {
+                continue;
+            }
+
+            /* `$var = … redirectBack(` — walk back to the assignment, if there is one. */
+            for ($back = $i - 1; $back >= 0 && $back > $i - 12; $back--) {
+                $prev = is_array($tokens[$back]) ? $tokens[$back][1] : $tokens[$back];
+
+                if ($prev === ';' || $prev === '{' || $prev === '}') {
+                    break;
+                }
+
+                if ($prev === '=' && $back >= 1 && is_array($tokens[$back - 1])
+                    && $tokens[$back - 1][0] === T_VARIABLE) {
+                    $holders[$tokens[$back - 1][1]] = true;
+                    break;
+                }
+            }
+
+            /* `redirectBack(…)->with(` — the directly chained shape. */
+            $depth = 0;
+            for ($fwd = $i + 1; $fwd < count($tokens); $fwd++) {
+                $next = is_array($tokens[$fwd]) ? $tokens[$fwd][1] : $tokens[$fwd];
+
+                if ($next === '(') {
+                    $depth++;
+                    continue;
+                }
+
+                if ($next === ')') {
+                    $depth--;
+
+                    if ($depth === 0) {
+                        $after = is_array($tokens[$fwd + 1] ?? '') ? $tokens[$fwd + 1][1] : ($tokens[$fwd + 1] ?? '');
+                        $name = is_array($tokens[$fwd + 2] ?? '') ? $tokens[$fwd + 2][1] : ($tokens[$fwd + 2] ?? '');
+
+                        if ($after === '->' && $name === 'with') {
+                            $found[] = 'redirectBack(…)->with() chained directly';
+                        }
+
+                        break;
+                    }
+                }
+            }
+        }
+
+        /* …and every `->with(` on a variable that held the funnel's answer. */
+        foreach ($tokens as $i => $token) {
+            if (! is_array($token) || $token[0] !== T_VARIABLE || ! isset($holders[$token[1]])) {
+                continue;
+            }
+
+            $arrow = is_array($tokens[$i + 1] ?? '') ? $tokens[$i + 1][1] : ($tokens[$i + 1] ?? '');
+            $name = is_array($tokens[$i + 2] ?? '') ? $tokens[$i + 2][1] : ($tokens[$i + 2] ?? '');
+
+            if ($arrow === '->' && $name === 'with') {
+                $found[] = $token[1] . '->with() on the variable holding the funnel\'s answer';
+            }
+        }
+
+        return array_values(array_unique($found));
+    }
+
+    /** @return list<string> every first-party PHP file under `app/` */
+    private function appFiles(): array
+    {
+        $root = dirname(__DIR__, 3);
+        $found = [];
+
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root . '/app')) as $file) {
+            if ($file->isFile() && $file->getExtension() === 'php') {
+                $found[] = ltrim(str_replace($root, '', $file->getPathname()), '/');
+            }
+        }
+
+        sort($found);
+
+        return $found;
+    }
+
 }

@@ -370,7 +370,7 @@ class PaytmPaymentController extends Controller
                      *
                      * This must come BEFORE `refusePlanActivationReplay()`, because that guard's
                      * same-buyer-same-plan branch RE-RUNS `assignPlan()`
-                     * (`GuardsPlanActivation.php:463`) with the **route's** plan id -- 46 lines
+                     * (`GuardsPlanActivation::refusePlanActivationReplay()`) with the **route's** plan id -- 46 lines
                      * before the intent is consulted and 67 before the intent is consumed. So it
                      * was a write that happened before verification, which is the F196 Option A
                      * ordering D-28b settled.
@@ -616,7 +616,7 @@ class PaytmPaymentController extends Controller
                      *
                      * What stood here was the vendored block, with two `return redirect()->back()`
                      * paths and an `is_active` filter -- both of which this trait had already ruled
-                     * out in writing. `GuardsPlanActivation.php:179-185`:
+                     * out in writing, in `GuardsPlanActivation::serverOwnedPlanPrice()`'s docblock:
                      *
                      * > *"Each gateway's checkout initiator deactivates a coupon once its usage
                      * > limit is reached. A coupon that was valid when checkout started can
@@ -703,7 +703,7 @@ class PaytmPaymentController extends Controller
                      *   * the refresh short-circuit above keys on `plan_order_id`, so a buyer whose
                      *     order landed and whose ENTITLEMENT did not was told "Plan activated
                      *     Successfully." on every retry, with no write -- permanently stranded.
-                     *     `GuardsPlanActivation.php:437-443` had already settled that exact
+                     *     `GuardsPlanActivation::refusePlanActivationReplay()` had already settled that exact
                      *     question: *"a bare 'already recorded, report success' guard would then
                      *     strand that buyer permanently: every retry, including a perfectly clean
                      *     one, would be told the plan was activated while it never was."*

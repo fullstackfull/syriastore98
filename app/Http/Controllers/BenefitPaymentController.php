@@ -193,11 +193,34 @@ class BenefitPaymentController extends Controller
                      * reason: PaymentFailure::redirectBack() records the gateway, the exception
                      * class and the first 300 characters of its message -- never the request headers.
                      */
-                    $failure = \App\Services\PaymentFailure::redirectBack($th, 'benefit');
-
-                    return $th instanceof \GuzzleHttp\Exception\ClientException
-                        ? $failure->with('error', __('Currency Not Supported.Contact To Your Site Admin'))
-                        : $failure;
+                    /*
+                     * AND THE SENTENCE GOES THROUGH THE FUNNEL RATHER THAN OVER IT — `GAP-1184`,
+                     * found by independent review of the `J63` change.
+                     *
+                     * This was `$failure = PaymentFailure::redirectBack($th, 'benefit');` followed
+                     * by `$failure->with('error', __('Currency Not Supported…'))` on the
+                     * `ClientException` arm. `RedirectResponse::with()` flashes IMMEDIATELY, so
+                     * that second call REPLACED the funnel's `generic sentence + ' ' + Reference:
+                     * <ref>` — the merchant was shown a sentence with no reference while a
+                     * reference was minted and written to the operator log. `J63`'s own cost note
+                     * names that state: the diagnostic is taken away from the payer and nothing is
+                     * given back, so support contact cannot be matched to the log line. This was
+                     * the only one of the funnel's ten call sites that overrode it, and
+                     * `PaymentRefusalCorrelationTest::test_no_call_site_replaces_the_flash_the_funnel_composed`
+                     * now asserts that from the source rather than leaving it to a reader.
+                     *
+                     * The sentence itself is unchanged and is still `J63`-safe: generic, present in
+                     * both language files, naming no provider payload. It is now composed where the
+                     * reference is composed, which is the only place it can be composed WITH one.
+                     */
+                    return \App\Services\PaymentFailure::redirectBack(
+                        $th,
+                        'benefit',
+                        [],
+                        $th instanceof \GuzzleHttp\Exception\ClientException
+                            ? __('Currency Not Supported.Contact To Your Site Admin')
+                            : null
+                    );
                 }
 
                 $data = $response->getBody();

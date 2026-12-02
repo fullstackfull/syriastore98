@@ -124,7 +124,24 @@ class GatewayClassificationInventoryTest extends TestCase
      * comment prose and at an array key in a payload. See the document's section 7.3.
      */
     private const OWN_CHECK_NOTES = [
-        'provider call, answer discarded' => 7,
+        /*
+         * 7 UNTIL 2026-12-02. `tap`'s storefront block moved out of this class and into the one
+         * below when `GAP-1182` made it fail closed, and this ratchet is what required the move to
+         * be a deliberate edit of the document's section 4.5 rather than a sentence going stale.
+         * The failure message two methods down anticipated exactly this: *"saying 'answer
+         * discarded' about a gateway that now verifies is as wrong as one saying the opposite."*
+         */
+        'provider call, answer discarded' => 6,
+
+        /*
+         * THE THIRD NOTE, WITH ONE ROW IN IT, AND IT IS A DIFFERENT CLAIM FROM THE OTHER TWO: the
+         * gateway's own code asks the provider AND refuses the return on the answer — but still
+         * records nothing, so the row stays `NO VERIFICATION PATH`. Both halves have to be sayable
+         * at once or a reader cannot tell "no control" from "a control with no PAID half", which is
+         * the whole distinction `GAP-1182` turned on.
+         */
+        'provider call, answer refuses' => 1,
+
         'request field only' => 7,
     ];
 

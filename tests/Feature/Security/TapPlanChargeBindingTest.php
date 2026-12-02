@@ -287,6 +287,125 @@ class TapPlanChargeBindingTest extends PlanPaymentTestCase
     }
 
     /**
+     * AND THE ONE FIGURE MUST BE EXPRESSIBLE IN THE CURRENCY IT IS CHARGED IN — `GAP-1181`.
+     * =============================================================================================
+     *
+     * THE CASE ABOVE CANNOT FAIL IN THIS DIRECTION, BY CONSTRUCTION. It compares *sent* against
+     * *recorded*, and both are the same `$price` variable, so the verdict is `AMOUNT_MATCHES`
+     * whatever that variable holds. Its coupon is 50% of `499.50` — `249.75`, a figure that lands
+     * exactly on two decimals — so it would have passed just as happily on an unquantised one.
+     *
+     * THE DEFECT, measured: `planPayWithTap()` computed `($plan->price / 100) * $coupons->discount`
+     * and subtracted it with **no rounding at all**, then sent that figure to tap and recorded it as
+     * the intent's `expected_amount`. A `29.99` plan with a 10% coupon is `26.991`: the intent
+     * stored `26.9910` and the charge asked tap for `26.991`. Tap settles in the currency's own
+     * smallest unit, so the capture it reports is `26.99` — which is neither equal to `26.9910` nor
+     * a 10^2/10^3 multiple of it, so `amountVerdict()` returns `AMOUNT_UNDERPAID`,
+     * `recordRefusal()` closes the intent **terminally**, the retry path dies on
+     * `where('status', PENDING)` and `PlanPaymentReconciler::reconcile()` answers `NOT_ELIGIBLE`.
+     * **Money captured, no entitlement, no retry, no reconciliation** — the remedy a human plus
+     * `--acknowledge-intent`.
+     *
+     * AND THE CLASSIFICATION WAS WRONG AS WELL AS THE FIGURE. The terminal/recoverable split rests
+     * on *"a refusal whose cause cannot change"*. A server-side rounding artefact can change — it is
+     * the server's own arithmetic — so filing it in the fraud-shaped bucket destroyed the purchase
+     * for a reason the buyer had no part in. The fix is on the server side of the equality rather
+     * than in the classification: **one quantised expression** feeds the charge, the intent and
+     * `plan_orders.price`, which is why `GuardsPlanActivation::quantisePlanPayable()` now has two
+     * callers instead of two different expressions having one each.
+     *
+     * NO TOLERANCE IS INTRODUCED AND NO CURRENCY TABLE IS BUILT. The owner refused the first
+     * (*"Do not invent an arbitrary tolerance"*) and `J5` reserves the second. The quantum is the
+     * platform's own existing one for a plan payable — `serverOwnedPlanPrice()` has rounded to two
+     * decimals since it was written — so this makes the two sides agree rather than asserting
+     * anything new about a provider. The three-decimal currency remains stated as a residual on the
+     * handler, under `J5`.
+     *
+     * WHAT THIS ASSERTS, in three steps, because any one alone passes for the wrong reason:
+     *
+     *   1. the figure sent is expressible at the platform's quantum — `26.99`, not `26.991`;
+     *   2. it is the figure the intent recorded (the property the case above does measure);
+     *   3. a capture reporting it VERIFIES and activates, and `plan_orders.price` is that same
+     *      figure — the round trip, which is the only thing that proves the two sides agree.
+     */
+    #[Test]
+    public function test_a_coupon_whose_discount_does_not_land_on_two_decimals_still_completes(): void
+    {
+        $this->seedTap();
+        $merchant = $this->makeMerchant();
+        $plan = $this->makePlan('29.99');
+        $coupon = $this->makeCoupon('TAPTEN', 10);
+
+        $this->startCheckout($merchant, $plan, $coupon->code);
+
+        $recorder = $this->recorder();
+        $this->assertCount(1, $recorder->created, 'the charge was not created exactly once');
+
+        $sent = (string) ($recorder->created[0]['amount'] ?? '');
+        $intent = $this->intentRow('chg_fixture');
+
+        $this->assertNotNull($intent, 'premise broken: no intent was recorded, so nothing below measures the binding');
+
+        /*
+         * PREMISE: the raw arithmetic really does overflow two decimals here, so this case is about
+         * the quantisation and not about some other property of the fixture.
+         */
+        $this->assertSame(
+            '26.991',
+            (string) ((float) $plan->price - (((float) $plan->price / 100) * 10)),
+            'premise broken: this plan and coupon no longer produce a third decimal, so the case '
+            . 'would pass against an unquantised payable'
+        );
+
+        /* 1. The figure ASKED FOR is expressible in the currency it is charged in. */
+        $this->assertSame(
+            '26.99',
+            $sent,
+            'THE SERVER ASKED TAP FOR A FIGURE THE CURRENCY CANNOT SETTLE (' . $sent . '). Tap '
+            . 'captures in the smallest unit, so the capture it reports can never equal this, and '
+            . 'the return refuses a real payment TERMINALLY.'
+        );
+
+        /* 2. …and it is the figure recorded, which is what the return compares against. */
+        [$verdict] = PlanPurchaseIntent::amountVerdict((string) $intent->expected_amount, $sent);
+
+        $this->assertSame(
+            PlanPurchaseIntent::AMOUNT_MATCHES,
+            $verdict,
+            'the amount sent to tap (' . $sent . ') and the amount recorded on the intent ('
+            . $intent->expected_amount . ') are different figures'
+        );
+
+        /* 3. The round trip: a capture reporting that figure activates the plan. */
+        $this->presentCharge(
+            $merchant,
+            $this->charge(['status' => 'CAPTURED', 'amount' => $sent, 'currency' => self::CURRENCY]),
+            $plan->id
+        );
+
+        $this->assertSame(
+            $plan->id,
+            (int) DB::table('users')->where('id', $merchant->id)->value('plan_id'),
+            'A GENUINE CAPTURE OF THE AMOUNT THE SERVER ASKED FOR WAS REFUSED. Reason recorded on '
+            . 'the intent: ' . (string) ($this->intentRow('chg_fixture')->failure_reason ?? '(none)')
+        );
+
+        $this->assertSame(
+            PlanPurchaseIntent::CONSUMED,
+            $this->intentRow('chg_fixture')->status,
+            'the intent did not reach consumed, so the activation above cannot have come through '
+            . 'the binding'
+        );
+
+        $this->assertSame(
+            $sent,
+            (string) DB::table('plan_orders')->where('user_id', $merchant->id)->value('price'),
+            'the price RECORDED on the plan order is not the figure that was charged, so the two '
+            . 'expressions have diverged again on the other side of the round trip'
+        );
+    }
+
+    /**
      * FAIL CLOSED WHEN THE INTENT CANNOT BE RECORDED — and the refusal is BEFORE the buyer pays.
      *
      * `PlanPurchaseIntent::available()` is false wherever the table is absent, and the migration's
@@ -761,4 +880,146 @@ class TapPlanChargeBindingTest extends PlanPaymentTestCase
         $this->assertSame('sk_test_not_a_real_key', $recorder->lookups[0][1],
             'the lookup used a credential that is not the platform\'s stored key');
     }
+    /**
+     * A MALFORMED `plan_id` CIPHERTEXT IS A REFUSAL, NOT A 500 — `GAP-1187`.
+     *
+     * `Crypt::decrypt($request->plan_id)` sat OUTSIDE the initiator's `try`, so a value that is not
+     * a valid payload raised `DecryptException` and reached the merchant as a 500 on a payment door.
+     * The value is not a control — `APP_KEY` is in git history, so per CLAUDE.md an encrypted id in
+     * a URL is forgeable by design and this only selects which plan the buyer is CHARGED for, which
+     * `J23`'s intent then binds. Nothing is tightened; a door that answers unusable input with an
+     * error page rather than a stack trace is.
+     *
+     * AND NO CHARGE IS CREATED, which is the half a status-code assertion would miss: a 500 raised
+     * after the charge had been minted would leave a payable charge at tap with no intent behind it.
+     */
+    #[Test]
+    public function test_an_unusable_plan_id_ciphertext_refuses_without_creating_a_charge(): void
+    {
+        $this->seedTap();
+        $merchant = $this->makeMerchant();
+        $recorder = $this->recorder();
+        $recorder->createAnswer = $this->charge(['id' => 'chg_should_never_happen']);
+
+        $response = $this->actingAs($merchant)->post(route('pay.tap.payment'), [
+            'plan_id' => 'not-a-ciphertext',
+        ]);
+
+        $this->assertSame(
+            302,
+            $response->getStatusCode(),
+            'an unusable plan_id ciphertext was not refused with a redirect; status '
+            . $response->getStatusCode()
+        );
+
+        $this->assertSame(
+            [],
+            $recorder->created,
+            'a charge was created for a purchase whose plan could not even be read'
+        );
+
+        $this->assertSame(
+            0,
+            (int) DB::table('plan_purchase_intents')->count(),
+            'an intent was recorded for a plan nobody could name'
+        );
+    }
+
+    /**
+     * AND THE OPERATOR LOG'S AMOUNT VERDICT IS NEVER DERIVED FROM A STRANGER'S INTENT — `GAP-1188`.
+     *
+     * The replay lookup is deliberately NOT scoped to the caller (scoping it would let a second
+     * account present a spent reference, find nothing, and have its own plan activated on a
+     * stranger's payment), so `verifyAndConsume()` hands back whichever row the REFERENCE matched.
+     * When a stranger presents a foreign charge id, that row is somebody else's purchase — and the
+     * refusal log's `amount_verdict` was computed from THEIR `expected_amount`.
+     *
+     * It never reached the response, so *"a prober learns nothing"* survived in substance; what is
+     * wrong is that a figure attributed to this request came from a row this request does not own.
+     * The verdict is now `AMOUNT_UNREADABLE` for a stranger and the recorded reason falls back to
+     * the intent's own — which is the informative one for that case.
+     *
+     * THE OWNER'S OWN MISMATCH IS THE CONTROL: without it this case would pass against a handler
+     * that had stopped computing the verdict at all.
+     */
+    #[Test]
+    public function test_a_strangers_refusal_does_not_carry_a_verdict_from_the_owners_intent(): void
+    {
+        $this->seedTap();
+        $owner = $this->makeMerchant();
+        $stranger = $this->makeMerchant();
+        $plan = $this->makePlan('499');
+
+        $this->startCheckout($owner, $plan);
+
+        $this->assertNotNull($this->intentRow('chg_fixture'), 'premise broken: no intent to present');
+
+        Log::spy();
+
+        /* The stranger presents the owner's charge, reporting a SHORT amount — the shape that would
+           otherwise have produced an UNDERPAID verdict derived from the owner's figure. */
+        $this->presentCharge(
+            $stranger,
+            $this->charge(['status' => 'CAPTURED', 'amount' => 1, 'currency' => self::CURRENCY]),
+            $plan->id
+        );
+
+        $verdicts = [];
+        Log::shouldHaveReceived('warning')->withArgs(function ($message, $context = []) use (&$verdicts) {
+            if ($message === 'Tap plan activation refused: the payment does not match a recorded purchase intent.') {
+                $verdicts[] = $context['amount_verdict'] ?? null;
+            }
+
+            return $message === 'Tap plan activation refused: the payment does not match a recorded purchase intent.';
+        })->atLeast()->once();
+
+        $this->assertNotEmpty($verdicts, 'premise broken: the stranger was not refused by this branch');
+
+        foreach ($verdicts as $verdict) {
+            $this->assertSame(
+                PlanPurchaseIntent::AMOUNT_UNREADABLE,
+                $verdict,
+                'the refusal of a stranger carries an amount verdict computed from the OWNER\'s '
+                . 'expected_amount, which is a figure derived from a row this caller does not own'
+            );
+        }
+    }
+
+    /**
+     * THE CONTROL FOR THE CASE ABOVE: the OWNER's own short payment still gets a real verdict.
+     */
+    #[Test]
+    public function test_the_owners_own_short_payment_still_carries_its_verdict(): void
+    {
+        $this->seedTap();
+        $merchant = $this->makeMerchant();
+        $plan = $this->makePlan('499');
+
+        $this->startCheckout($merchant, $plan);
+
+        Log::spy();
+
+        $this->presentCharge(
+            $merchant,
+            $this->charge(['status' => 'CAPTURED', 'amount' => 1, 'currency' => self::CURRENCY]),
+            $plan->id
+        );
+
+        $verdicts = [];
+        Log::shouldHaveReceived('warning')->withArgs(function ($message, $context = []) use (&$verdicts) {
+            if ($message === 'Tap plan activation refused: the payment does not match a recorded purchase intent.') {
+                $verdicts[] = $context['amount_verdict'] ?? null;
+            }
+
+            return $message === 'Tap plan activation refused: the payment does not match a recorded purchase intent.';
+        })->atLeast()->once();
+
+        $this->assertContains(
+            PlanPurchaseIntent::AMOUNT_UNDERPAID,
+            $verdicts,
+            'the buyer\'s OWN underpayment no longer records a verdict, so the ownership condition '
+            . 'has switched the diagnostic off for everybody'
+        );
+    }
+
 }

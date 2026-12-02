@@ -113,7 +113,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 369 lines
+### `warning` — 372 lines
 > **[2026-11-26] 238 -> 259. TWENTY-ONE LINES THIS DOCUMENT'S OWN RATCHET COULD NOT SEE.** Not
 > twenty-one new log calls: twenty-one that have been in `app/` all along, invisible because their
 > message sits on the line *after* the call while the census matched one line at a time. The ratchet
@@ -272,6 +272,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | Plan purchase refused before any write: the provider has no usable credentials. |
 | `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | Plan activation refused: this provider reference has already activated a plan. |
 | `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | Plan activation refused: provider is disabled pending verification. |
+| `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | Plan activation not re-run: the period this payment bought has already ended. |
 | `app/Http/Controllers/Concerns/RefusesDeferredGateway.php` | Paid plan checkout refused before any charge: this gateway is deferred from Phase 02. |
 | `app/Http/Controllers/Concerns/RefusesDeferredGateway.php` | Paid plan activation refused: this gateway is deferred from Phase 02 and its payment evidence cannot be verified. |
 | `app/Http/Controllers/Concerns/ResolvesPendingPartialPayment.php` | Pending partial payment lookup failed; the payment is refused. |
@@ -363,6 +364,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/PaymentController.php` | Paymera callback could not identify the order it created; the pending record names none |
 | `app/Http/Controllers/PaymentController.php` | Paymera pending record vanished before the order was created |
 | `app/Http/Controllers/PaymentController.php` | Paymera callback signature NOT verified and not enforced |
+| `app/Http/Controllers/PaymentController.php` | Tap storefront return refused: the capture was not established |
 | `app/Http/Controllers/PaystackPaymentController.php` | Paystack plan activation refused: the transaction is not a matching success. |
 | `app/Http/Controllers/PaystackPaymentController.php` | Paystack plan activation refused: this reference is already recorded against a different buyer or plan. |
 | `app/Http/Controllers/PaystackPaymentController.php` | Paystack plan activation refused: the captured payment does not match the plan being activated. |
@@ -501,6 +503,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/PlanPurchaseIntent.php` | Plan purchase intent refusal not recorded. |
 | `app/Services/PlanPurchaseIntent.php` | Plan purchase intent recoverable refusal not recorded. |
 | `app/Services/PlanPurchaseIntent.php` | Plan purchase intent order not attached. |
+| `app/Services/PlanPurchaseIntent.php` | Plan purchase intent refused: the provider reference is longer than the column that keys it. |
 | `app/Services/PlatformContentWriteGuard.php` | Refused a non-operator write to the official website content |
 | `app/Services/PlatformUploadPolicy.php` | a platform upload was refused |
 | `app/Services/ProductStockService.php` | Stock decrement rejected: insufficient stock |

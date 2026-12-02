@@ -377,6 +377,25 @@ final class SubscriptionLifecycle
     }
 
     /**
+     * HAS THIS EXPIRY DATE PASSED? The same boundary, for a caller holding a date rather than a user.
+     *
+     * A DELEGATION AND NOT A SECOND COPY, which is the whole point of it being here.
+     * `App\Support\Saas\PaidPeriod` computes the expiry a payment bought from the moment it was
+     * recorded, and `GuardsPlanActivation` has to ask whether that date has passed. Writing
+     * `$date < now()->format('Y-m-d')` at the call site would be a second spelling of the boundary
+     * this class exists to own — the one that five surfaces previously spelled five ways and did
+     * not agree on, with the expiry date itself falling on opposite sides.
+     *
+     * The boundary is unchanged: the expiry date is the LAST DAY OF SERVICE, so a plan expiring
+     * today has not passed. `SubscriptionLifecycleTest::test_the_boundary_agrees_with_the_revenue_
+     * classifiers_own_expression` is what holds it there.
+     */
+    public static function expiryDateHasPassed(string $expiry, ?CarbonImmutable $now = null): bool
+    {
+        return self::expiryHasPassed($expiry, $now ?? CarbonImmutable::now());
+    }
+
+    /**
      * The expiry as a midnight instant, or null when the stored text is not a usable date.
      *
      * TWO FAILURE MODES, MEASURED SEPARATELY, AND THE SECOND IS THE DANGEROUS ONE:

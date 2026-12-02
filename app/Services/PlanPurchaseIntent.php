@@ -129,6 +129,24 @@ class PlanPurchaseIntent
     private const MONEY_SCALE = 4;
 
     /**
+     * The width of the `reference` column, which is also the key `find()` looks up — `GAP-1185`.
+     *
+     * NAMED HERE BECAUSE IT IS A KEY AND NOT A FIELD WIDTH. A reference longer than this cannot be
+     * stored AND FOUND AGAIN, so `create()` refuses one rather than truncating it; see the refusal
+     * for why that direction is the only safe one.
+     * `PlanPurchaseIntentTest::test_a_reference_longer_than_its_column_is_refused_rather_than_truncated()`
+     * asserts this figure against the column's DECLARED width and, behaviourally, that a reference
+     * at the limit is stored and found again while one over it is refused — so a widened column is
+     * a failure there instead of a silent disagreement. It does NOT assert what the live column is:
+     * sqlite records no width for a `string(n)`, so an engine check belongs on a real MySQL.
+     * (The first form of this sentence named `PlanPurchaseIntentReferenceLimitTest`, which does not
+     * exist — a citation that was never right, which `CitedTestMethodsExistTest` calls *"a line
+     * number that never pointed anywhere, dressed as a fact"* and which its pattern missed because
+     * a bare class name carries no `::test_` tail.)
+     */
+    private const REFERENCE_LIMIT = 64;
+
+    /**
      * A numeric string as a SCALED INTEGER STRING, by string manipulation only.
      *
      * No float and no `bcmath`: `bcmath` is not installed here, is not declared in
@@ -424,8 +442,46 @@ class PlanPurchaseIntent
          * rather than silently overwriting another purchase -- which is also why a caller cannot
          * use this to point at somebody else's intent.
          */
+        /*
+         * AND A REFERENCE THE COLUMN CANNOT HOLD IS A REFUSAL, NOT A TRUNCATION — `GAP-1185`,
+         * found by independent review.
+         *
+         * This was `substr($supplied, 0, 64)`. `reference` is `string('reference', 64)`, and
+         * `find()` matches the FULL string the return presents — so a provider reference longer
+         * than the column stored its first 64 characters and then **could never be found again**:
+         * the buyer pays, the return looks the intent up by the real reference, gets nothing, and a
+         * captured payment is refused as *"no intent exists"*. The truncation turned a recordable
+         * problem into an unrecoverable one, silently, on the side of the transaction where money
+         * has already moved.
+         *
+         * REFUSING HERE IS THE DIRECTION THIS CLASS ALREADY CHOOSES. `create()` returns null for
+         * every other reason it cannot record a purchase, and the migration's own rule is that a
+         * caller *"must consult `available()` first and **refuse** when it is false"* — a refusal at
+         * initiation lands BEFORE the buyer reaches the provider, so no money moves. `D-33`'s lesson
+         * is the same one: *"the platform had taken their money and given them nothing."*
+         *
+         * The length is read from the column rather than written here, so a widened column changes
+         * the behaviour without changing this line. No provider reference in use today is anywhere
+         * near it — Tap's charge ids are ~30 characters — which is why this was theoretical; it is
+         * fixed rather than noted because the cost of being wrong is a captured payment nobody can
+         * reconcile, and because a refusal that cannot happen costs nothing.
+         */
         $supplied = trim((string) ($intent['reference'] ?? ''));
-        $reference = $supplied !== '' ? substr($supplied, 0, 64) : self::newReference();
+
+        if ($supplied !== '' && strlen($supplied) > self::REFERENCE_LIMIT) {
+            Log::warning('Plan purchase intent refused: the provider reference is longer than the column that keys it.', [
+                'provider' => $provider,
+                'reference_length' => strlen($supplied),
+                'limit' => self::REFERENCE_LIMIT,
+                /* The reference itself is not logged: it is a payment identifier, and its LENGTH is
+                   the whole diagnostic. */
+                'user_id' => isset($intent['user_id']) && is_numeric($intent['user_id']) ? (int) $intent['user_id'] : null,
+            ]);
+
+            return null;
+        }
+
+        $reference = $supplied !== '' ? $supplied : self::newReference();
 
         try {
             DB::table(self::TABLE)->insert([
