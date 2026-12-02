@@ -56,18 +56,22 @@ class HostUtilityCensusPopulationTest extends TestCase
      * pinned here is the membership, with the growth declared beside it and named.
      *
      * THE NINETEEN ARE DERIVED, NOT RETYPED FROM THE REGISTER, which records only the number.
-     * They are the 28 the census reports today minus the nine in `ADDED_SINCE_GAP_179` below,
-     * each of which was shown absent from `routes/web.php` at `60e7ef589` — the commit that pinned
-     * the 19 — by `git show 60e7ef589:routes/web.php`. 28 − 9 = 19 is therefore a check on the
-     * derivation and not an assumption: if either list were wrong the arithmetic would not close.
+     * They are what the census reports today, minus the additions in `ADDED_SINCE_GAP_179` below
+     * and plus the departures in `MOVED_OFF_THE_OPERATOR_GATE` — each addition shown absent from
+     * `routes/web.php` at `60e7ef589`, the commit that pinned the 19, by
+     * `git show 60e7ef589:routes/web.php`. The arithmetic is a check on the derivation and not an
+     * assumption: if any list were wrong it would not close, and the last assertion in the first
+     * case below is that sum.
      *
-     * **THIS SENTENCE READ "26 … seven … 26 − 7 = 19" UNTIL 2026-11-29 AND NOTHING ASSERTED IT.**
-     * The consolidated gates caught the population having grown by two undeclared operator screens
-     * (`platform.feature_control.index`, `platform.maintenance.index`, both from `d4a9fed6a`) — and
-     * declaring them moved the total without moving this prose, which is the stale-duplicated-figure
-     * shape `CLAUDE.md` names: the ARITHMETIC closes because the test derives it, but the NUMBERS
-     * in this sentence are a copy, and a copy is only safe if something checks it. If you add a
-     * row below, change these two figures in the same edit.
+     * **AND THE SUM IS NOT WRITTEN OUT HERE ANY MORE, BECAUSE IT WAS WRONG TWICE.** The sentence
+     * read *"26 … seven … 26 − 7 = 19"* until 2026-11-29, when the consolidated gates caught two
+     * undeclared operator screens (`platform.feature_control.index`, `platform.maintenance.index`,
+     * both `d4a9fed6a`); it was then corrected to *"the 28 … minus the nine"* and was stale again
+     * within two days, because `platform.support_access.index` was declared below and this prose
+     * was not touched. **Both times the test stayed GREEN** — it derives the arithmetic, so only
+     * the copy in the prose rots, which is exactly `CLAUDE.md`'s *a duplicated figure is only safe
+     * if something checks it*. Nothing checks a sentence. So the sentence no longer carries the
+     * figures: read the three lists and the assertion that adds them up.
      *
      * Two of the nineteen carry no route name and are identified by their uri, exactly as the
      * census emits them.
@@ -124,6 +128,63 @@ class HostUtilityCensusPopulationTest extends TestCase
         'platform.stores.index' => 'ADM-002 Store 360 index (3d72820e6)',
         'platform.stores.show' => 'ADM-002 Store 360 for one store, parameterised (3d72820e6)',
         'platform.support_access.index' => "SUPPORT-004 (b) / SUPPORT-005 operator support-access request and approval queue -- the half both requirement rows name as missing and put on Phase 06",
+        'platform.release_notes.index' => 'J46 the operator writes the merchant-readable release notes (2026-12-02); the same change left it out of the operator sidebar and out of the contrast harness, both named by their own censuses',
+    ];
+
+    /**
+     * ...AND THE OPERATOR-GATED GET ROUTES THAT HAVE **LEFT** THIS POPULATION, with why.
+     * =============================================================================================
+     *
+     * A THIRD LIST, AND IT IS NOT A WEAKENING OF THE SECOND ASSERTION — IT IS THE ONLY HONEST
+     * ANSWER TO A QUESTION THIS FILE HAD NOT BEEN ASKED BEFORE.
+     *
+     * `$lost` says *"a route LEAVING this population is a security question before it is a UI
+     * one — the operator gate came off it, or the census stopped reaching it"*. On 2026-12-02 the
+     * gate did come off two routes, and the question has a third answer the message does not offer:
+     * **it was replaced by a NAMED RULE whose operator limb is `PlatformOperatorOnly`'s own.**
+     *
+     * WHY THIS CENSUS DECLARES THE DEPARTURE INSTEAD OF WIDENING ITS FILTER, which is what two
+     * other censuses correctly did with the same fact. The population here IS the middleware:
+     * `census-host-utility-surfaces.php` prints it as *"OLD GAP-179: + PlatformOperatorOnly"*, and
+     * GAP-179's 19 routes, its view set, its occurrence counts and the ratios the register
+     * attributes to them were all measured over exactly that filter. Teaching the filter about
+     * named rules would silently redefine the population those figures belong to — a different
+     * defect from the one being fixed, and a worse one, because the numbers would still look like
+     * the register's. `OperatorPlatformNavigationTest` and `OperatorContrastSurfaceCensusTest` ask
+     * *"which screens are the operator's"*, so they share
+     * `Tests\Support\Security\RecognisesOperatorGatedRoutes` and recognise the rule; this file asks
+     * *"what did GAP-179 measure"*, so it records what left. Two censuses that look like they ask
+     * the same question have different right answers, and that is the point of the note.
+     *
+     * NEITHER SCREEN WENT AWAY AND NEITHER IS LESS GATED. `DocumentationEditorialAccessOnly`
+     * admits the platform operator through `DocumentationEditorialAccess::allows()` —
+     * `instanceof User`, then `UserPolicy::isOperator()`, BEFORE any permission — and the only
+     * principal it admits that the old gate did not is a user holding `Review Documentation` AND an
+     * unrevoked `documentation_reviewers` row, a table with no merchant-facing writer. Owner ruling
+     * `I10`/`I19` asked for that delegation; `PlatformOperatorOnly` `abort(403)`s before any
+     * handler runs, so keeping it would have made the delegation dead code every HTTP test agreed
+     * with. The refusals are driven by `Tests\Feature\Documentation\EditorialWorkflowGateTest` and
+     * `…\DocumentationDelegationTest`, and the route partition by
+     * `PlatformOperatorOnlyPrincipalTest`, which moved its own ratcheted figures in the same change.
+     *
+     * A ROW HERE IS NOT CHEAP AND MUST NOT BECOME SO. It is the one list in this file that makes
+     * `$lost` quieter, so it carries the rule that replaced the gate and the evidence for the
+     * operator limb — "the gate moved" is not a reason, "the gate moved to this rule, which admits
+     * the operator here, driven by these tests" is. An entry whose route has genuinely gone away
+     * fails the premise case below rather than sitting here.
+     *
+     * @var array<string, string>  route identity => the rule it moved to, and why
+     */
+    private const MOVED_OFF_THE_OPERATOR_GATE = [
+        'platform.documentation.index' => 'Owner ruling I10/I19 (2026-12-02): the gate is now '
+            . 'DocumentationEditorialAccessOnly, whose operator limb is PlatformOperatorOnly\'s '
+            . 'own, so a delegated reviewer is not refused before the handler runs. The editorial '
+            . 'list of every article and its state; still an operator screen, still in the '
+            . 'operator\'s sidebar, still contrast-measured as /platform/documentation.',
+        'platform.documentation.preview' => 'Same ruling and same rule: an unpublished article '
+            . 'rendered for the reviewer, with the handler narrowing to the ARTICLE\'s own locale. '
+            . 'Declared NOT_THE_ADMIN_CHROME in OperatorContrastSurfaceCensusTest, for a measured '
+            . 'reason that is unaffected by the gate change.',
     ];
 
     /** @var array<string,mixed>|null */
@@ -180,13 +241,36 @@ class HostUtilityCensusPopulationTest extends TestCase
             'the census named ' . count($names) . ' routes for '
             . $this->census()['old_population_routes'] . ' rows in the old population.');
 
-        $lost = array_values(array_diff(self::GAP_179_POPULATION, $names));
+        $lost = array_values(array_diff(
+            self::GAP_179_POPULATION, $names, array_keys(self::MOVED_OFF_THE_OPERATOR_GATE)));
 
         $this->assertSame([], $lost,
             "These routes were in GAP-179's operator-gated GET population and are not any more.\n"
             . "A route LEAVING this population is a security question before it is a UI one — the\n"
-            . "operator gate came off it, or the census stopped reaching it. Missing:\n  "
+            . "operator gate came off it, the gate was REPLACED BY A NAMED RULE, or the census\n"
+            . "stopped reaching it. The third is the cheapest mistake to make and the hardest to\n"
+            . "see, so settle which it is before declaring anything: a rule that admits the\n"
+            . "operator goes in MOVED_OFF_THE_OPERATOR_GATE with its limb and its driven\n"
+            . "refusals, and the other two are findings. Missing:\n  "
             . implode("\n  ", $lost));
+
+        /* AND A DECLARED DEPARTURE MUST STILL NAME A ROUTE THAT EXISTS, in the other direction:
+           an entry for a route that has genuinely gone away is an exemption the next route with
+           that name inherits for free -- the shape `OperatorContrastSurfaceCensusTest` pins for
+           its own exceptions. The departures are not in the operator-gated population by
+           definition, so they are asked of the ROUTER. */
+        $vanished = [];
+
+        foreach (array_keys(self::MOVED_OFF_THE_OPERATOR_GATE) as $name) {
+            if (! \Illuminate\Support\Facades\Route::has($name)) {
+                $vanished[] = $name;
+            }
+        }
+
+        $this->assertSame([], $vanished,
+            "A route declared as having MOVED off the operator gate does not exist at all any "
+            . "more, so the declaration is covering an absence rather than a gate change. Remove "
+            . "it and re-derive GAP_179_POPULATION:\n  " . implode("\n  ", $vanished));
 
         $joined = array_values(array_diff($names, self::GAP_179_POPULATION, array_keys(self::ADDED_SINCE_GAP_179)));
 
@@ -198,10 +282,14 @@ class HostUtilityCensusPopulationTest extends TestCase
             . "hole again. Add it to ADDED_SINCE_GAP_179 with the screen it is. Found:\n  "
             . implode("\n  ", $joined));
 
-        /* AND THE COUNT, LAST, so a duplicate or a miscount cannot hide behind two clean set
-           differences. */
+        /* AND THE COUNT, LAST, so a duplicate or a miscount cannot hide behind clean set
+           differences. THE DEPARTURES ARE SUBTRACTED, which is what makes that third list cost
+           something: declaring one moves this sum, so it cannot be used to quieten `$lost` without
+           the arithmetic being re-closed in the same edit. */
         $this->assertSame(
-            count(self::GAP_179_POPULATION) + count(self::ADDED_SINCE_GAP_179),
+            count(self::GAP_179_POPULATION)
+                + count(self::ADDED_SINCE_GAP_179)
+                - count(self::MOVED_OFF_THE_OPERATOR_GATE),
             $this->census()['old_population_routes'],
             'the declared membership and the measured count disagree.'
         );
