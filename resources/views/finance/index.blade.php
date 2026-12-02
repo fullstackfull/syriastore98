@@ -409,7 +409,10 @@
                                     @forelse($transactions as $transaction)
                                         <tr>
                                             <td class="text-nowrap fw-bold text-muted">#{{ $transaction->id }}</td>
-                                            <td class="text-nowrap">{{ optional($transaction->created_at)->format('Y-m-d H:i') }}</td>
+                                            {{-- J183. Was `->format('Y-m-d H:i')`: a literal clock AND a literal date, so neither the
+                                                 merchant's Time Format nor their Date Format choice reached this cell.
+                                                 `Utility::dateTimeFormat()` joins the two stored patterns. --}}
+                                            <td class="text-nowrap">{{ optional($transaction->created_at) ? \App\Models\Utility::dateTimeFormat($transaction->created_at) : '' }}</td>
                                             <td>
                                                 {{-- A TYPE, not a status, so this is the DS chip and not x-ss.status-badge: status-badge.blade.php:3-5 states the dot IS the status signal. The old `badge bg-light text-dark border` measured 1.09:1 in dark mode -- `.bg-light` keeps its near-white #f8f9fa fill while the shipped A-05 block lifts `.text-dark` to #eeeff1 outside `.modal-content`. `.ss-chip` keeps the border (store-syria-ds.css:2058) at 8.12:1 light / 8.98:1 dark. --}}
                                                 <x-ss.chip :interactive="false"

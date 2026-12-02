@@ -110,6 +110,20 @@ final class DeferredChoiceGuidanceTest extends SecurityTestCase
         'Sidebar Settings', 'Layout Settings', 'Send an email when', 'Notifications',
         // GAP-526 — instructed once its switches saved; see SETTINGS_GROUP_INSTRUCTIONS.
         'Send a WhatsApp message when',
+        /* J183 — instructed once `Utility::timeFormat()` existed (GAP-984). It was open because
+           NOTHING formatted a time with the value; the owner ruled it be implemented, three panel
+           sites that printed a literal clock now call the formatter, and `MerchantTimeFormatTest`
+           is the measurement. */
+        'site_time_format',
+        /* J182 — the storage group and its three extension lists. They were open because a
+           merchant's choice was read by nothing (`Utility::upload_file()` resolves the driver from
+           `Setting::where('created_by', 1)`, the operator's rows, with no store predicate). The
+           owner ruled storage platform-managed, `App\Services\PlatformManagedSettings` refuses the
+           panel and the writer to every non-operator, and the four controls are instructed on the
+           OPERATOR's copy — where they really do steer every store's uploads, which is what their
+           sentences say. `StorageSettingsArePlatformManagedTest` carries the removal. */
+        'storage_setting',
+        'local_storage_validation', 's3_storage_validation', 'wasabi_storage_validation',
     ];
 
     /**
@@ -133,31 +147,28 @@ final class DeferredChoiceGuidanceTest extends SecurityTestCase
      * @var array<string, string>
      */
     private const SETTINGS_OPEN = [
-        // tax_opt_setting — written and read by nothing. MEASURED, not inferred: the only
-        // occurrence of `['display_tax_option']` anywhere in `app/` is the assignment at
-        // TaxOptionController:98, pinned by test_the_dead_tax_display_setting_is_read_by_nothing.
-        'display_tax_option' => 'written at TaxOptionController:98 and read by nothing in app/, so '
-            . 'there is no behaviour to describe; an instruction would be a false statement',
-        // system_setting — the function the old reason asked to read does not exist.
-        'site_time_format' => 'Utility::timeFormat() does not exist and nothing formats a time with '
-            . 'this value, so there is no behaviour to describe',
         // otp_setting — four names behind an owner decision that is genuinely in flight.
         'otp_channel' => 'OTP delivery; P01-OTP-LENGTH-COMPATIBILITY is an owner decision in flight',
         'sms_mode' => 'same family as otp_channel',
         'sms_priority' => 'same family as otp_channel',
         'sms_sim' => 'same family as otp_channel',
-        // storage_setting — and the group above them is already declared BROKEN by the other test.
-        'local_storage_validation' => 'the storage_setting group it belongs to has a recorded defect',
-        's3_storage_validation' => 'the storage_setting group it belongs to has a recorded defect',
-        'wasabi_storage_validation' => 'the storage_setting group it belongs to has a recorded defect',
     ];
 
-    /** The two groups the other test declares BROKEN and therefore deliberately silent. */
-    /* GAP-528 removed `currency_space` from this list by FIXING it: two money formatters compared
-       a boolean against the setting, so "Without space" printed a space. It is instructed now and
-       sits in SETTINGS_INSTRUCTED above. `storage_setting` remains, and its reason is a tenancy
-       defect in a shared uploader rather than anything a guidance slice should patch. */
-    private const SETTINGS_BROKEN = ['storage_setting'];
+    /**
+     * The groups the other test declares BROKEN and therefore deliberately silent. **EMPTY SINCE
+     * 2026-12-02, AND BOTH ENTRIES LEFT BY BEING RESOLVED RATHER THAN RECLASSIFIED.**
+     *
+     * `GAP-528` removed `currency_space` by FIXING it: two money formatters compared a boolean
+     * against the setting, so "Without space" printed a space. `J182` removed `storage_setting` by
+     * REMOVING THE CONTROL from the merchant's screen — the owner ruled storage platform-managed,
+     * so a merchant has no storage group at all and the operator's copy is instructed. Two
+     * different exits, neither of them a relabelling, and `SettingsChoiceGroupGuidanceTest` holds
+     * the evidence for each.
+     *
+     * AN EMPTY LIST IS NOT A LICENCE TO PARK THE NEXT BROKEN CONTROL HERE — the same rule the
+     * known-outcome manifest carries for its empty failure set.
+     */
+    private const SETTINGS_BROKEN = [];
 
     /**
      * THE SIXTEEN INSTRUCTIONS GAP-060 WS5 ADDED, and the claim each one is pinned on.
@@ -202,6 +213,18 @@ final class DeferredChoiceGuidanceTest extends SecurityTestCase
         // index.blade.php:423 rebuilds the fields on `change`; email_fields.blade.php's preset table
         // makes host/port/encryption readonly for every driver but custom and smtp.
         'email_setting' => ['email_setting', 'cannot be edited'],
+        /* J183 / GAP-984. `Utility::timeFormat()` exists now and reaches the three panel sites that
+           printed a literal clock. The phrase is `AM or PM marker`, not the "translated" wording
+           its date sibling uses, because the invisible fact here is the MARKER: a plain
+           `date('g:i A')` emits a Latin `PM` inside a right-to-left line. */
+        'site_time_format' => ['system_setting', 'AM or PM marker'],
+        /* J182. One shared sentence for the three extension lists, on the OPERATOR's panel. The
+           phrase is `driver selected above`, which is the fact no screen shows: `UploadLimits::
+           forStore()` reads ONLY the list belonging to the stored `storage_setting`, so an
+           operator can fill in the S3 list while the driver is Local and nothing changes. */
+        'local_storage_validation' => ['storage_setting', 'driver selected above'],
+        's3_storage_validation' => ['storage_setting', 'driver selected above'],
+        'wasabi_storage_validation' => ['storage_setting', 'driver selected above'],
     ];
 
     /**
@@ -291,10 +314,19 @@ final class DeferredChoiceGuidanceTest extends SecurityTestCase
      * `is_success: false` for anyone whose `users.type` is not `super admin`), so driving it as the
      * merchant would assert against an empty panel and pass for the wrong reason. The operator is
      * made once and cached.
+     *
+     * `storage_setting` JOINED IT ON 2026-12-02 (`J182`), and the list is a CONSTANT rather than
+     * two string comparisons so the two facts cannot drift: the names here must be exactly the
+     * tabs `App\Services\PlatformManagedSettings` and the `chat_gpt_setting` branch refuse to a
+     * merchant, and `test_premise_the_operator_only_panels_really_refuse_a_merchant` asserts that
+     * in both directions — a tab wrongly in this list would be driven as the operator and its
+     * merchant-side refusal would never be noticed.
      */
+    private const OPERATOR_ONLY_PANELS = ['chat_gpt_setting', 'storage_setting'];
+
     private function panelFor(string $tab, string $language): string
     {
-        if ($tab !== 'chat_gpt_setting') {
+        if (! in_array($tab, self::OPERATOR_ONLY_PANELS, true)) {
             return $this->panel($tab, $language);
         }
 
@@ -483,8 +515,14 @@ final class DeferredChoiceGuidanceTest extends SecurityTestCase
            group already accounted for by name, so what is left is the 5 switch/checkbox groups —
            and 5 is the honest figure for "fieldsets nothing else accounts for". Both numbers are
            asserted now so neither can be quietly reinterpreted. */
-        $this->assertSame(22, count($census['selects']),
-            'the census no longer finds exactly the 22 selects measured in resources/views/setting/');
+        /* 22 UNTIL 2026-12-02. `J183` removed the `display_tax_option` select from
+           `tax_opt_setting.blade.php` -- the owner ruled the control redundant because nothing read
+           the value -- so the settings tree holds one fewer choice control and the reconciliation's
+           population below drops with it. This is the only one of the figures in this file that a
+           ruling moved; the rest are bucket moves that leave the total alone. */
+        $this->assertSame(21, count($census['selects']),
+            'the census no longer finds exactly the 21 selects in resources/views/setting/ (22 '
+            . 'before J183 removed display_tax_option)');
         $this->assertSame(6, count($census['radios']),
             'the census no longer finds exactly the 6 radio groups measured there');
         $this->assertSame(11, $census['fieldsets'],
@@ -530,38 +568,98 @@ final class DeferredChoiceGuidanceTest extends SecurityTestCase
      * And the count is pinned, so a control DELETED from a settings view is noticed too. The census
      * above only catches additions; a shrinking tree would satisfy it silently.
      *
-     * **26 UNTIL GAP-060 WS5, TEN AFTER IT, NINE NOW**, and the sum is asserted rather than just
-     * the remainder: 17 instructed + 9 open is the same 26 items, so lowering the remainder by
-     * deleting a row instead of instructing it fails here.
+     * **26 UNTIL GAP-060 WS5, TEN AFTER IT, NINE AFTER GAP-526, AND FOUR NOW.** The sum is
+     * asserted as well as the remainder, so lowering the remainder by deleting a row instead of
+     * closing it fails here.
      *
-     * `GAP-526` took the ninth, and it is worth naming HOW, because it is the method this whole
-     * list exists for: the WhatsApp group was not open for want of a sentence, it was open because
-     * its switches answered HTTP 500 and saved nothing, so any sentence would have been false. It
-     * closed by fixing the control. Of the nine that remain, four are an owner decision in flight
-     * and five are controls that are dead or broken -- **none of them is a writing job.**
+     * HOW THE NINE BECAME FOUR, 2026-12-02, and every one of the five was an OWNER RULING rather
+     * than a sentence somebody got round to writing -- which is what this list said would be
+     * needed, and is the reason it was worth keeping:
+     *
+     *   `display_tax_option`        J183 -- the control is REMOVED from the product. It stored a
+     *                               value nothing read. It therefore leaves the census POPULATION
+     *                               too, which is why the total below is 25 and not 26: the one
+     *                               figure in this file a ruling moved.
+     *                               (TaxOptionSaveKeepsPriceBehaviourTest)
+     *   `site_time_format`          J183 -- INSTRUCTED, because `Utility::timeFormat()` exists now.
+     *                               (MerchantTimeFormatTest)
+     *   `local_storage_validation`  J182 -- INSTRUCTED on the operator's panel. The merchant's copy
+     *   `s3_storage_validation`            is gone: storage is platform-managed and
+     *   `wasabi_storage_validation`        `PlatformManagedSettings` refuses every non-operator.
+     *                               (StorageSettingsArePlatformManagedTest)
+     *
+     * `storage_setting` left `SETTINGS_BROKEN` in the same change, which is why that list is empty;
+     * it is not in the arithmetic below because the reconciliation counted single selects and
+     * switch groups, and it is a radio group.
+     *
+     * THE FOUR THAT REMAIN ARE ONE OWNER DECISION, NOT FOUR JOBS: the `otp_channel` family behind
+     * `P01-OTP-LENGTH-COMPATIBILITY`. **None of them is a writing job**, which was true of the nine
+     * and is the part a brief has to carry.
      */
-    public function test_the_settings_remainder_is_exactly_nine_items(): void
+    public function test_the_settings_remainder_is_exactly_four_items(): void
     {
-        $this->assertCount(9, self::SETTINGS_OPEN,
+        $this->assertCount(4, self::SETTINGS_OPEN,
             'the declared settings remainder changed size. If an item was closed, its assertion '
             . 'belongs in this file; if one was added, say why it is open.');
 
-        $this->assertCount(12, self::SETTINGS_SELECT_INSTRUCTIONS,
-            'the twelve single selects GAP-060 WS5 instructed are no longer twelve');
+        $this->assertCount(16, self::SETTINGS_SELECT_INSTRUCTIONS,
+            'the instructed single selects are no longer sixteen (twelve from GAP-060 WS5, plus '
+            . 'site_time_format from J183 and the three storage extension lists from J182)');
         $this->assertCount(5, self::SETTINGS_GROUP_INSTRUCTIONS,
             'the switch groups instructed in setting/ are no longer five (four from GAP-060 WS5 '
             . 'plus the WhatsApp group GAP-526 closed by making its switches save)');
 
+        $this->assertCount(0, self::SETTINGS_BROKEN,
+            'a control has been declared BROKEN again. The list emptied when J182 removed the '
+            . 'storage group from the merchant panel; an empty list is not somewhere to park the '
+            . 'next one.');
+
         $this->assertSame(
-            26,
+            25,
             count(self::SETTINGS_OPEN)
                 + count(self::SETTINGS_SELECT_INSTRUCTIONS)
                 + count(self::SETTINGS_GROUP_INSTRUCTIONS),
-            'the reconciliation counted 26 uninstructed choice controls in resources/views/setting/. '
-            . 'Instructed + open must still come to 26: if it does not, an item was dropped from the '
-            . 'ledger rather than closed, which is the one way this census can be made to read green '
-            . 'without any work being done.'
+            'the reconciliation counted 26 uninstructed choice controls in resources/views/setting/, '
+            . 'and J183 REMOVED one of them from the product (display_tax_option), so instructed + '
+            . 'open must come to 25. If it does not, an item was dropped from the ledger rather '
+            . 'than closed -- which is the one way this census can be made to read green without '
+            . 'any work being done -- or a control was deleted without this figure moving with it.'
         );
+    }
+
+    /**
+     * PREMISE FOR `OPERATOR_ONLY_PANELS`, BOTH DIRECTIONS.
+     *
+     * A tab wrongly IN the list is driven as the operator, so a merchant-side regression on it is
+     * invisible here. A tab wrongly OUT of it is driven as the merchant and `panel()` fails with
+     * "came back as a refusal", which is loud — so only the first direction is silent, and it is
+     * the one this asserts first.
+     */
+    public function test_premise_the_operator_only_panels_really_refuse_a_merchant(): void
+    {
+        foreach (self::OPERATOR_ONLY_PANELS as $tab) {
+            $response = $this->actingAs(User::find($this->merchant->id))
+                ->post('/setting-form', ['tab_type' => $tab]);
+
+            $this->assertSame(403, $response->getStatusCode(), sprintf(
+                "`%s` is in OPERATOR_ONLY_PANELS and a merchant can open it, so every assertion "
+                . 'about it is made against the OPERATOR\'s render while the merchant gets an '
+                . 'uninstructed panel nothing measures.', $tab
+            ));
+        }
+
+        /* And the other way: a tab NOT in the list must be open to the merchant, or the list is
+           short by one and `panel()` would be asserting against a refusal. `tax_opt_setting` and
+           `system_setting` are the two this file's own closed items live on. */
+        foreach (['tax_opt_setting', 'system_setting'] as $tab) {
+            $this->assertNotContains($tab, self::OPERATOR_ONLY_PANELS);
+
+            $response = $this->actingAs(User::find($this->merchant->id))
+                ->post('/setting-form', ['tab_type' => $tab]);
+
+            $this->assertSame(200, $response->getStatusCode(),
+                "`{$tab}` is no longer open to a merchant, so it belongs in OPERATOR_ONLY_PANELS.");
+        }
     }
 
     /** Everything this file instructs is also in the census's own INSTRUCTED list. */
@@ -1191,86 +1289,86 @@ final class DeferredChoiceGuidanceTest extends SecurityTestCase
     }
 
     // =============================================================================================
-    //  THE THREE THAT STAY SILENT, and WHY — executable, not prose
+    //  THE TWO THAT USED TO STAY SILENT — now CLOSED by `J183`, and asserted in the new direction
     // =============================================================================================
 
     /**
-     * `display_tax_option` IS WRITTEN AND READ BY NOTHING, so it gets no instruction.
+     * `display_tax_option` IS GONE FROM THE PRODUCT, which is a stronger answer than the silence
+     * that stood here.
+     * =============================================================================================
      *
-     * The old census reason said "needs its call sites read; may interact with the pair above".
-     * Read: `TaxOptionController:98` assigns it and no file under `app/` ever reads it back —
-     * the cart, the product page, the POS and the tax calculation all read `price_type` and
-     * `shop_price` and none of them mentions this name. An instruction describing what "As a single
-     * total" versus "Itemized" does would be invented, and this project has already paid for one of
-     * those in this very file.
+     * WHAT THIS CASE USED TO ASSERT, and why it was right at the time: the select was on the panel,
+     * it carried no `aria-describedby`, and every occurrence of `['display_tax_option']` under
+     * `app/` was an ASSIGNMENT — so there was no behaviour an instruction could describe truthfully.
+     * Its own failure message said *"if something now READS the value, write the sentence"*.
      *
-     * ASSERTED BY SHAPE RATHER THAN BY COUNT: every occurrence of `['display_tax_option']` under
-     * `app/` must be an ASSIGNMENT. The moment somebody adds a reader, this test fails and tells
-     * them the control can now be instructed.
+     * NEITHER LIMB WAS TAKEN. The owner ruled (`J183`): *"Remove the redundant nonfunctional tax
+     * display control while preserving the working `price_type`/`shop_price` behaviour."* So the
+     * select left `tax_opt_setting.blade.php` and the assignment left
+     * `TaxOptionController::taxSettings()`, and the name is now written by nothing as well as read
+     * by nothing. The removal, the four-combination proof that the `price_type` rewrite beside it is
+     * intact, and the `app/` census are
+     * `Tests\Feature\Merchant\TaxOptionSaveKeepsPriceBehaviourTest`.
+     *
+     * WHAT IS KEPT HERE IS THE CENSUS HALF, INVERTED: the control must be ABSENT from the rendered
+     * panel. A source assertion would be satisfied by a control moved into a component, and the
+     * name's absence from `app/` is asserted in the other file where the removal lives.
+     *
+     * THE CITATION THIS DOCBLOCK USED TO CARRY WAS STALE BY 33 LINES — it said
+     * `TaxOptionController:98` and the assignment was at `:131`. Nothing checked it, and the claim
+     * it supported was true the whole time, which is the worst shape of stale citation
+     * (`CLAUDE.md` §3). Cite the METHOD.
      */
-    public function test_the_dead_tax_display_setting_is_read_by_nothing_and_so_says_nothing(): void
+    public function test_the_dead_tax_display_setting_is_gone_from_the_panel(): void
     {
         $html = $this->panel('tax_opt_setting');
 
-        $this->assertMatchesRegularExpression('/<select[^>]*id="display_tax_option"/', $html,
-            'the control this test is about is not on the panel, so the assertion would be vacuous');
+        $this->assertMatchesRegularExpression('/<select[^>]*id="checkout_price"/', $html,
+            'the tax panel did not render its own controls, so "the select is absent" here is '
+            . 'satisfied by an empty page and this case would pass vacuously.');
 
-        $this->assertDoesNotMatchRegularExpression(
-            '/<select[^>]*id="display_tax_option"[^>]*aria-describedby/',
-            $html,
-            'display_tax_option has been given an instruction. That is only correct if something '
-            . 'now READS the value — if it does, write the sentence and move the name out of '
-            . 'SETTINGS_OPEN; if it does not, the instruction describes behaviour that does not '
-            . 'happen.'
-        );
-
-        $reads = [];
-
-        foreach ($this->phpFilesUnderApp() as $path) {
-            $source = $this->sourceWithoutComments($path);
-
-            if (preg_match_all('/\[\s*([\'"])display_tax_option\1\s*\](\s*=(?!=))?/', $source, $m, PREG_SET_ORDER)) {
-                foreach ($m as $hit) {
-                    if (trim($hit[2] ?? '') === '') {
-                        $reads[] = $path;
-                    }
-                }
-            }
-        }
-
-        $this->assertSame([], array_values(array_unique($reads)), sprintf(
-            "`display_tax_option` is now READ in %s. It was written and never read, which is why it "
-            . 'carries no instruction; if it has a behaviour now, instruct it.',
-            implode(', ', array_unique($reads))
-        ));
+        $this->assertDoesNotMatchRegularExpression('/<select[^>]*id="display_tax_option"/', $html,
+            '`display_tax_option` is back on the tax panel. It stored a value nothing read, which '
+            . 'is why J183 removed it; if a reader exists now, the control comes back WITH an '
+            . 'instruction and a row moves back into SETTINGS_OPEN until one is written.');
     }
 
     /**
-     * `site_time_format` HAS NO FORMATTER AT ALL, so it gets no instruction.
+     * `site_time_format` HAS A FORMATTER NOW, so it is instructed — and this case asserts the
+     * CONDITION the sentence is allowed on, not the sentence.
+     * =============================================================================================
      *
-     * The old reason said "needs Utility::timeFormat read". That method DOES NOT EXIST — grepped
-     * for `function timeFormat` across `app/`, `resources/views/` and `packages/workdo/` and there
-     * is none, and the only other mentions of the name are a default in `Utility::$defaults`, the
-     * seeder, and `defaultSetting()`'s bag, all of which WRITE it. Its sibling `site_date_format`
-     * has `Utility::dateFormat()` and 34 call sites, which is exactly why that one IS instructed
-     * here and this one is not.
+     * WHAT THIS CASE USED TO ASSERT: that `Utility::timeFormat()` did not exist and that the select
+     * therefore carried no `aria-describedby`. Its failure message said *"read it, write the
+     * sentence, and move `site_time_format` out of SETTINGS_OPEN"*, and that is exactly what `J183`
+     * instructed: *"Implement the declared time-format preference correctly."*
+     *
+     * SO THE PIN IS INVERTED RATHER THAN DELETED. The instruction on the panel is a statement about
+     * a formatter that reaches real times; if the formatter is removed again, the sentence becomes
+     * false and the item has to go back into `SETTINGS_OPEN`. That condition is what this measures.
+     * `MerchantTimeFormatTest` measures the formatter's behaviour, the three render sites and the
+     * rendered page; the per-select association and both languages are measured by
+     * `test_each_instructed_settings_select_is_described_by_its_own_instruction`, which this name
+     * is now a provider row of.
      */
-    public function test_the_time_format_setting_has_no_formatter_and_so_says_nothing(): void
+    public function test_the_time_format_setting_has_a_formatter_and_so_may_speak(): void
     {
-        $this->assertFalse(method_exists(\App\Models\Utility::class, 'timeFormat'), sprintf(
-            'Utility::timeFormat() now exists. That is the condition this item was open on: read '
-            . 'it, write the sentence, and move `site_time_format` out of SETTINGS_OPEN. (Its '
-            . 'sibling Utility::dateFormat() exists and `site_date_format` is instructed.)'
-        ));
+        $this->assertTrue(method_exists(\App\Models\Utility::class, 'timeFormat'),
+            'Utility::timeFormat() has been removed. `site_time_format` is instructed on '
+            . 'setting/system_setting.blade.php, so without the formatter that instruction is a '
+            . 'false statement: either restore it or move the name back into SETTINGS_OPEN.');
+
+        $this->assertTrue(method_exists(\App\Models\Utility::class, 'dateTimeFormat'),
+            'Utility::dateTimeFormat() has been removed, so the two finance views that print a '
+            . 'date AND a time have nothing to call and will have gone back to a literal.');
 
         $html = $this->panel('system_setting');
 
-        $this->assertMatchesRegularExpression('/<select[^>]*id="site_time_format"/', $html,
-            'the control this test is about is not on the panel');
-        $this->assertDoesNotMatchRegularExpression(
-            '/<select[^>]*id="site_time_format"[^>]*aria-describedby/',
+        $this->assertMatchesRegularExpression(
+            '/<select[^>]*id="site_time_format"[^>]*aria-describedby="site_time_format-help"/',
             $html,
-            'site_time_format has been given an instruction while nothing formats a time with it.'
+            'the `site_time_format` select no longer references its own instruction, so the item '
+            . 'is uninstructed again while SETTINGS_OPEN says it is closed.'
         );
     }
 

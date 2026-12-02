@@ -114,7 +114,8 @@
 
                             <td>
                                 @if($withdrawal->requested_at)
-                                    {{ $withdrawal->requested_at->format('Y-m-d H:i') }}
+                                    {{-- J183. Was `->format('Y-m-d H:i')`; see finance/index. --}}
+                                    {{ \App\Models\Utility::dateTimeFormat($withdrawal->requested_at) }}
                                 @else
                                     -
                                 @endif

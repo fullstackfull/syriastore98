@@ -128,7 +128,8 @@ class TaxOptionController extends Controller
                 $tax = Tax::where('store_id' ,getCurrentStore())->first();
                 $post['tax_id'] = $tax->id ?? null;
             }
-            $post['display_tax_option']  = $request->display_tax_option;
+            // J183: `display_tax_option` was assigned here and read by NOTHING under `app/`. The owner ruled the control redundant, so the
+            // select is gone from `setting/tax_opt_setting.blade.php` and so is the write. Stored rows are left alone; nothing reads them.
             $post['price_suffix']        = $request->price_suffix;
 
             if ($request->price_type == 'inclusive' && ($request->shop_price != 'including' || $request->checkout_price != 'including')) {
