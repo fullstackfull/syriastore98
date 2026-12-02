@@ -585,14 +585,27 @@ class BundleProductStorefrontReadTest extends SecurityTestCase
      * — but a historical row of the caller's own store may NAME another tenant's product, and that
      * product's name is then printed in a badge on their screen.
      *
-     * **THE CONTAINMENT CANNOT REACH IT, and that is a property of the surface, not an omission.**
-     * The names are built inside a DataTable column closure and returned in the AJAX payload, so
-     * there is no view key to be the last writer of — the seam
-     * `BundleProductStorefrontScope` uses does not exist here. The three ways to close it are a
-     * vendored edit (CLAUDE.md §2 forbids it), a data migration that strips foreign member ids
-     * from live rows (an owner decision, CLAUDE.md §2), or binding over the DataTable class, which
-     * the controller takes by injection — the route `CampaignsTenantFilterScope`'s docblock
-     * records as having been available for the Campaigns list and not for its inline lists.
+     * **THE COMPOSER SEAM CANNOT REACH IT, and that is a property of the surface.** The names are
+     * built inside a DataTable column closure and returned in the AJAX payload, so there is no
+     * view key to be the last writer of — the seam `BundleProductStorefrontScope` uses does not
+     * exist here. Three other routes do exist, and the third is the real one:
+     *
+     *   1. a vendored edit — CLAUDE.md §2 forbids it;
+     *   2. a data migration stripping foreign member ids from live rows — an owner decision,
+     *      CLAUDE.md §2, and it is the only route that fixes the DATA rather than a renderer;
+     *   3. **binding over the DataTable class**, which `BundleProductController::index()` takes by
+     *      injection. The tenancy skill's §"A vendored module's VIEW or DATATABLE can be replaced
+     *      from the host" is explicit that this is NOT an edit of `packages/workdo/`:
+     *      `$this->app->bind(Workdo\BundleProduct\DataTables\BundleProductData::class, …)` by NAME
+     *      hands the controller a subclass, and P1-SEC-75 already does it for Helpdesk.
+     *
+     * **ROUTE 3 CARRIES A MEASURED TRAP AND IS THEREFORE ITS OWN SLICE, NOT A LINE HERE.** The
+     * skill's rule 2: a subclass that calls `parent::dataTable()` and adds its own `editColumn()`
+     * **still runs every vendored closure first** — Yajra keeps them all — so a store-scoped
+     * replacement closure would be dead code while the vendored one printed the foreign name, and
+     * that exact mistake "took the operator's list down". The method has to be REBUILT and the
+     * vendored file pinned by hash (`HelpdeskRawSinksTest` is the pattern). Named at this
+     * precision so the next lane starts from the trap rather than from the idea.
      *
      * It is pinned rather than left in prose so that an upstream change to either call site
      * reddens and the disposition is re-read. It asserts nothing about severity: the reader is a
