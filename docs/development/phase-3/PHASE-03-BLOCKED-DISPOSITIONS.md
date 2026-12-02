@@ -477,7 +477,7 @@ Pinned by `tests/Unit/Ui/StorefrontSectionOrderPermutationTest.php`,
 | `P03-A-04` | A | Engineering complete; the row's own `Gap` field is stale and should be corrected |
 | `P03-E-02` | A | Targets written and now **ratcheted** (§2.1 derives every current-state figure from its transcript); **the INP deferral is a recommendation, not an owner decision — raised 2026-12-01 as `J160`**, which is the only thing left in the row |
 | `P03-C-03` | B | Owner item: contact details + legal text. No engineering action |
-| `P03-D-03` | B | Owner item: native Arabic review. Code samples closed by `GAP-106` |
+| `P03-D-03` | B | Owner item: native Arabic review. Code samples closed by `GAP-106` — **and this table was right while the traceability row was not: 2026-12-02 found that row's `Actual behaviour` and `Gap` still recording the limb as unexercised, 4 corpus files and 4 test cases later. Corrected, and the two documents are now compared by `Phase03DocsCodeSampleRowIsNotStaleTest`** |
 | `P03-D-07` | B | Owner item: human a11y review. Automated coverage is not a pass |
 | `P03-A-02` | B | Owner item: visual acceptance. Plus: recommend declaring harnesses manual-by-design |
 | `P03-C-01` | C | Owner decision. Recommend accepting the deviation |
