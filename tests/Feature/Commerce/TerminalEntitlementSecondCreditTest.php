@@ -170,7 +170,12 @@ class TerminalEntitlementSecondCreditTest extends TestCase
             'product_order_id' => 'ORD-GAP257', 'product_json' => json_encode([]),
             'product_price' => 250.0, 'delivery_price' => 0.0, 'tax_price' => 0.0,
             'coupon_price' => 0.0, 'final_price' => 250.0,
-            'payment_type' => 'cod', 'payment_status' => 'Unpaid',
+            // `J57` -- NOT `cod`. An unevidenced cash-on-delivery settlement no longer credits the
+            // wallet (`CodSettlementRule`, read inside `markFinancialAsPaid()`), and this file's
+            // subject is the SETTLED-ORDER rule, not COD. Leaving the fixture on `cod` would make
+            // every "no credit" case here pass for the wrong reason -- the two readings could not
+            // disagree -- which is the ninth way a test passes for the wrong reason.
+            'payment_type' => 'stripe', 'payment_status' => 'Unpaid',
             'delivered_status' => 0,
             'store_id' => $this->storeId,
             'created_at' => now(), 'updated_at' => now(),

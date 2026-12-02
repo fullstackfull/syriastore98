@@ -111,7 +111,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 330 lines
+### `warning` — 335 lines
 > **[2026-11-26] 238 -> 259. TWENTY-ONE LINES THIS DOCUMENT'S OWN RATCHET COULD NOT SEE.** Not
 > twenty-one new log calls: twenty-one that have been in `app/` all along, invisible because their
 > message sits on the line *after* the call while the census matched one line at a time. The ratchet
@@ -231,6 +231,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/Api/ApiController.php` | payment_sheet: refused, basket holds a non-positive quantity |
 | `app/Http/Controllers/Api/AuthController.php` | register: social identity verification refused |
 | `app/Http/Controllers/Api/DashboardController.php` | Payment status changed on a settled order |
+| `app/Http/Controllers/Api/DashboardController.php` | COD settlement refused: no authoritative cash-collection evidence |
 | `app/Http/Controllers/Api/DashboardController.php` | api category delete refused: products would be cascade-deleted with it |
 | `app/Http/Controllers/Api/DashboardController.php` | api variant delete refused: the variant is still referenced |
 | `app/Http/Controllers/Api/DeliverySyriaOrderController.php` | Delivery Syria invalid credentials |
@@ -291,7 +292,10 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/MolliePaymentController.php` | Mollie plan activation refused: the intent names a plan that no longer exists. |
 | `app/Http/Controllers/NMIPayController.php` | Pending partial payment refused: the balance named does not belong to this customer. |
 | `app/Http/Controllers/OrderController.php` | order receipt could not be rendered |
+| `app/Http/Controllers/CodCollectionController.php` | COD collection recording attempted while the mechanism is unavailable |
+| `app/Http/Controllers/CodCollectionController.php` | COD collection could not be written although the event was verifiable |
 | `app/Http/Controllers/OrderController.php` | order packing list could not be rendered |
+| `app/Http/Controllers/OrderController.php` | COD settlement refused: no authoritative cash-collection evidence |
 | `app/Http/Controllers/OrderController.php` | Return approval withheld a line from sale: its recorded condition is not resellable |
 | `app/Http/Controllers/OrderController.php` | Return approval restored no stock: order carries no readable product_json |
 | `app/Http/Controllers/OrderController.php` | Return approval skipped a line whose stock was already credited |
@@ -423,7 +427,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Observers/OrderObserver.php` | Gateway capture not bound: the order belongs to another store. |
 | `app/Observers/OrderObserver.php` | Gateway capture was not bound to the order it produced. |
 | `app/Services/CodCollectionService.php` | COD collection refused: the event is not verifiable |
-| `app/Services/CodCollectionService.php` | COD collection refused: the amount collected does not settle the order |
+| `app/Services/CodCollectionService.php` | COD collection refused: the event could not be written |
 | `app/Services/DeliveryBoyNotificationService.php` | No active Delivery Firebase devices found for delivery boy. |
 | `app/Services/GatewayReference.php` | gateway reference not recorded: the table is absent |
 | `app/Services/GatewayReference.php` | gateway reference not recorded: the store id or reference is unusable |
@@ -449,6 +453,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/OrderFinancialService.php` | Refused to credit a financial record whose entitlement was reversed. |
 | `app/Services/OrderFinancialService.php` | Crediting a financial record whose order row could not be read; the historical total was used. |
 | `app/Services/OrderFinancialService.php` | Refused to credit a settled order; its goods were cancelled or returned. |
+| `app/Services/OrderFinancialService.php` | Refused to credit a cash-on-delivery order with no authoritative collection evidence. |
 | `app/Services/OrderFulfilment.php` | An order fulfilment stage could not be read; it reads as not started |
 | `app/Services/OrderFulfilment.php` | An order fulfilment stage was refused: it is not one this platform records |
 | `app/Services/OrderTaxResolver.php` | Checkout: client-supplied tax_price discarded (server value used) |
@@ -814,6 +819,70 @@ completes the same checkout the moment the channel comes back.
 **Reader: a human, after the fact.** Nothing on this platform alerts anybody (`J42`). This is read
 when a merchant asks why a shopper could not finish, or alongside
 `tests/Feature/Security/RelayChannelOrderGateTest` when somebody asks what the gate refused.
+
+
+### The six rows added 2026-12-02 (`J57`, the COD collection and settlement workflow), with their destination and reader — **and one row REMOVED**
+
+`app/Services/OrderFinancialService.php` — *Refused to credit a cash-on-delivery order with no
+authoritative collection evidence.*
+
+`app/Http/Controllers/OrderController.php` and `app/Http/Controllers/Api/DashboardController.php` —
+*COD settlement refused: no authoritative cash-collection evidence* (one each; the two payment-status
+doors).
+
+`app/Http/Controllers/CodCollectionController.php` — *COD collection recording attempted while the
+mechanism is unavailable* and *COD collection could not be written although the event was
+verifiable*.
+
+`app/Services/CodCollectionService.php` — *COD collection refused: the event could not be written*.
+
+**ONE ROW WAS REMOVED AND THAT IS THE PART TO READ, because a removal breaks a ratchet as surely as
+an addition and reads as a tidy-up.** *COD collection refused: the amount collected does not settle
+the order* no longer exists as a MESSAGE. The amount rule did not go anywhere — it moved into
+`CodCollectionService::refusalFor()`, which RETURNS the sentence so the recording door can show the
+merchant which of the four approved fields is wrong. It is now carried in the `reason` key of the
+surviving *COD collection refused: the event is not verifiable* line, so nothing is lost from the
+trail; what changed is that one message no longer appears in `app/`.
+
+**Why they exist.** The owner's `J57` ruling withholds money, and like `J20` above it the decision
+is INVISIBLE to the person it affects: a merchant marks a COD order paid, the request succeeds, and
+the wallet simply does not move. The owner's decision of 2026-10-24 requires a verified cash
+collection event before a COD order settles, and the predicate implementing it
+(`PaymentVerificationService::codMayBeSettled()`) had **zero callers in `app/`** until `J57` — so
+the first of these lines is also the first observable evidence that the rule is being applied at
+all.
+
+**The credit refusal is the money one.** It carries the financial id, the order, the store, the
+`payment_type`, the machine-readable `reason` (no event recorded · the recorded event does not
+settle this order · the evidence is not of an authoritative kind) and whether the collection
+mechanism is available at all. Those five reasons are not interchangeable: *no event recorded* with
+`mechanism_available: false` is the expected steady state until the owner promotes the
+collection-events migration, while the same reason with `mechanism_available: true` means a merchant
+has a recording surface and did not use it. **It is expected to fire, constantly, today**, which is
+why it is `warning` and not `critical`.
+
+**The two door lines are the audit trail of a REFUSED request** and can only fire once the mechanism
+is available — before then the doors still write `payment_status` (decision `J20`: a genuine late
+payment must stay recordable, and with no table a merchant has no alternative route). They carry
+both payment statuses and the actor, so a refused settlement can be reconstructed and, if it was
+genuine, followed by a recorded collection.
+
+**`COD collection recording attempted while the mechanism is unavailable` is for the OPERATOR, not
+the merchant,** and it is the one worth counting: it measures demand for a feature held behind
+GATE F. A rising rate is the argument for promoting the migration.
+
+**`COD collection could not be written although the event was verifiable` should essentially never
+fire.** The door asks `refusalFor()` and `isAvailable()` before it, so reaching this means a write
+failed for a reason neither names — a unique-index collision on `order_id` being the designed one,
+since the draft schema permits exactly one event per order and partial collection is a concept this
+product does not have. The service's own paired line names that cause.
+
+**Destination.** The default channel, as every other row in this inventory.
+
+**Reader: a human, after the fact; nothing alerts anybody (`J42`).** The credit refusal is read by
+the merchant's own operator when a merchant asks why a COD order is marked paid and the balance did
+not move; the recording-attempt line is read by the platform operator when deciding whether
+`J271`'s accounting question and the migration are worth taking.
 
 
 ### The five rows added 2026-11-29 (`J39` and `J20`, the two money rulings), with their destination and reader

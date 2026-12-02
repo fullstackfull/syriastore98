@@ -84,6 +84,7 @@ use App\Http\Controllers\ReportController;
 use App\Http\Controllers\Customer\Auth\CustomerLoginController;
 use App\Http\Controllers\ThemeAnalyticController;
 use App\Http\Controllers\OrderNoteController;
+use App\Http\Controllers\CodCollectionController;
 use App\Http\Controllers\WoocomCategoryController;
 use App\Http\Controllers\WoocomProductController;
 use App\Http\Controllers\WoocomCustomerController;
@@ -2526,6 +2527,21 @@ Route::get(
    */
   Route::post('order-replace/{id}', [OrderController::class, 'order_replace'])->name('order.replace')->middleware('themelanguage');
   Route::post('order-payment-status', [OrderController::class, 'order_payment_status'])->name('order.payment.status')->middleware('themelanguage');
+  /*
+   * `J57` -- THE COLLECTION-RECORDING SURFACE, and it is HERE on purpose.
+   *
+   * Inside the same `auth` group as `order-payment-status`, because it is the other end of the
+   * same workflow: the owner's ruling is that COD settlement needs authoritative cash-collection
+   * evidence, and this is where that evidence is recorded. It is authorised by the same
+   * `OrderPolicy` ability (`Manage Order`, through `recordCashCollection`), so a merchant who may
+   * assert a payment may record the collection that justifies it and no wider permission is
+   * introduced.
+   *
+   * The brace comment above this block records what being OUTSIDE this group cost
+   * `order-payment-status`: an anonymous arbitrary payment_status write on any order in any store.
+   * A new route for a money-adjacent write belongs inside it and nowhere else.
+   */
+  Route::post('cod-collection', [CodCollectionController::class, 'store'])->name('cod.collection.store')->middleware('themelanguage');
   // GAP-268. MEASURED: OrderNoteController defines exactly `store` and `destroy`. index /
   // create / show / edit / update were each an HTTP 500.
   Route::resource('order-note', OrderNoteController::class)->only(['store', 'destroy']);

@@ -8,6 +8,7 @@ use App\Models\StoreWallet;
 use App\Models\StoreWalletTransaction;
 use App\Models\Setting;
 use App\Services\OrderEntitlementReversal;
+use App\Services\CodSettlementRule;
 use App\Services\SettledOrderRule;
 use App\Services\StoreWalletProvisioning;
 use Illuminate\Support\Facades\DB;
@@ -667,7 +668,7 @@ class OrderFinancialService
             $settledOrder = DB::table('orders')
                 ->where('id', $financial->order_id)
                 ->where('store_id', $financial->store_id)
-                ->first(['delivered_status', 'return_price', 'final_price']);
+                ->first(['delivered_status', 'return_price', 'final_price', 'payment_type']);
 
             if ($settledOrder === null) {
                 \Log::warning('Crediting a financial record whose order row could not be read; the historical total was used.', [
@@ -691,6 +692,85 @@ class OrderFinancialService
                 ]);
 
                 return;
+            }
+
+            /*
+             * `J57` -- A COD ORDER WITH NO AUTHORITATIVE CASH-COLLECTION EVIDENCE DOES NOT CREDIT.
+             * =====================================================================================
+             *
+             * OWNER RULING, verbatim: **"COD payment settlement must not be represented as completed
+             * without authoritative cash-collection evidence. ... Prevent inappropriate wallet credit
+             * and stock restocking for goods still in transit."** The owner REFUSED the engineering
+             * recommendation, which was to declare COD settlement unavailable and say so at the door.
+             *
+             * AND IT IS THE 2026-10-24 DECISION FINALLY APPLIED TO THE CREDIT, not a new policy.
+             * That decision -- quoted verbatim in {@see \App\Services\CodCollectionService} -- says
+             * *"Delivered must never, by itself, mark COD as Paid **or credit a merchant wallet**.
+             * Require a separate verified cash collection event"*. Half of it shipped: the Delivered
+             * trigger was withdrawn and `PaymentVerificationService::codMayBeSettled()` was written.
+             * **The other half never reached any caller -- measured, `codMayBeSettled()` had ZERO
+             * callers in `app/`** -- so a merchant holding `Manage Order` moved a `cod`/`Unpaid`
+             * order to `Paid` in one request and the wallet rose for a parcel whose cash nobody had
+             * recorded collecting (`GAP-400`, driven through the real panel route).
+             *
+             * IT IS HERE AND NOT IN A CALLER, WHICH IS `J20`'s OWN LESSON ONE GUARD UP. This method
+             * has two callers -- `syncFromOrder()` and the finance surface that the sibling guard's
+             * docblock nominates as the SAFE route for a deliberate correction -- so a check one
+             * caller deep is bypassable through the very door recommended as deliberate. Both
+             * callers inherit this one.
+             *
+             * THE ROW IS LEFT ALONE RATHER THAN WRITTEN `paid`, for the same reason the two guards
+             * above leave it: a financial row reading `paid` whose money never entered the wallet
+             * would make {@see self::markFinancialAsUnpaid()} and
+             * `OrderEntitlementReversal::amountToReverse()` later DEBIT a credit that was never
+             * made, because both fall back to `paid_amount`.
+             *
+             * NOTHING IS REFUSED AT THE DOOR WHILE THE MECHANISM IS UNAVAILABLE, and that split is
+             * `J20` plus one fact: with `cod_collection_events` absent under decision D-15 a merchant
+             * has NO route to record a collection, so refusing the column write would remove a
+             * legitimate action and leave nothing in its place. `OWNER-DECISION-PACKAGE.md`'s `J57`
+             * entry measured that trade and called it "a worse product than the hole".
+             * {@see \App\Services\CodSettlementRule} carries both halves, and the staging is a
+             * property of the rule rather than a flag somebody has to remember to flip.
+             *
+             * WHICH BALANCE AN EVIDENCED COLLECTION CREDITS IS **NOT** DECIDED HERE. It credits
+             * `available_balance` exactly as before. Routing a courier's collection to
+             * `pending_balance` instead is `DECISION-ID-REGISTER.md` section 04-D bullet 7, which
+             * `CodCollectionAndRemittanceSeparationTest` already records as the owner's and not
+             * engineering's because it changes which money every merchant may withdraw today. Open
+             * as `J271`.
+             *
+             * AN UNREADABLE ORDER IS NOT ASKED, following the branch above: `$settledOrder` is null
+             * only where an order and its financial row name different stores, which nothing in the
+             * product writes, and failing closed on missing data would withhold a legitimate credit.
+             * It is already logged there.
+             *
+             * THE ORDER IS NOT RE-READ THROUGH ELOQUENT. `Order` is `Cachable` and this runs inside
+             * the transaction that brought us here, so a model read can serve the row from before
+             * the write -- three measured false readings in this codebase. The raw row above already
+             * carries everything the rule needs.
+             */
+            if ($settledOrder !== null) {
+                $codRefusal = CodSettlementRule::refusalForCredit((object) [
+                    'id' => (int) $financial->order_id,
+                    'store_id' => $financial->store_id,
+                    'payment_type' => $settledOrder->payment_type ?? null,
+                    'payment_status' => null,
+                    'final_price' => $settledOrder->final_price,
+                ]);
+
+                if ($codRefusal !== null) {
+                    \Log::warning('Refused to credit a cash-on-delivery order with no authoritative collection evidence.', [
+                        'financial_id' => (int) $financial->id,
+                        'order_id' => (int) $financial->order_id,
+                        'store_id' => (int) $financial->store_id,
+                        'payment_type' => $settledOrder->payment_type ?? null,
+                        'reason' => $codRefusal,
+                        'mechanism_available' => CodSettlementRule::mechanismIsAvailable(),
+                    ]);
+
+                    return;
+                }
             }
 
             $wallet = StoreWallet::where(

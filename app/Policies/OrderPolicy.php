@@ -102,6 +102,25 @@ class OrderPolicy
         return $this->allow($actor, $order, 'Manage Order');
     }
 
+    /**
+     * `J57` — RECORDING A VERIFIED CASH COLLECTION.
+     *
+     * `Manage Order` AND NOT A NEW PERMISSION NAME, deliberately. A permission that no row exists
+     * for can be held by no role, so gating on a new name would be a permanent 403 until somebody
+     * seeded it -- and each vendored module seeds its own, so there is no single host mechanism to
+     * rely on. `Manage Order` is the ability the two payment-status doors already require, it is
+     * seeded, and recording a collection is strictly narrower than the `Paid` write it unlocks.
+     *
+     * The owner's decision of 2026-10-24 names who may COLLECT the cash (merchant, courier or
+     * delivery company) and says nothing about who may RECORD the event. So this reuses the
+     * platform's existing authorisation for an order write rather than inventing one; whether a
+     * merchant may self-attest a COURIER's collection is part of owner question `J270`.
+     */
+    public function recordCashCollection(User $actor, Order $order): bool
+    {
+        return $this->allow($actor, $order, 'Manage Order');
+    }
+
     public function assign(User $actor, Order $order): bool
     {
         return $this->allow($actor, $order, 'Manage Order');

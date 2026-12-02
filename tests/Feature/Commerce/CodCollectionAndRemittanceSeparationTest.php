@@ -45,6 +45,23 @@ use Tests\Feature\Security\SecurityTestCase;
  * request money the platform has not yet received.
  *
  * -------------------------------------------------------------------------------------------------
+ * `J57` (2026-12-02) SHARPENED THE MEASUREMENT AND DID NOT CLOSE IT
+ * -------------------------------------------------------------------------------------------------
+ * The owner's `J57` ruling put the 2026-10-24 decision on the credit at last: an unevidenced COD
+ * settlement no longer credits anything (`App\Services\CodSettlementRule`, read inside
+ * `markFinancialAsPaid()`). So the bare `payment_status = 'Paid'` these cases used to drive now
+ * moves NO money, which would have turned every figure below into a vacuous zero -- "pending is
+ * 0.00" satisfied by a credit that never ran, which is a different and much weaker statement than
+ * bullet 7's.
+ *
+ * **SO EVERY CASE NOW RECORDS A VERIFIED COLLECTION EVENT FIRST**, through the real
+ * `CodCollectionService` against the owner-reconciled draft schema, and the finding becomes the
+ * sharper one: *even a verified, evidenced, full-amount cash collection by a COURIER credits the
+ * merchant's SPENDABLE balance, never the pending one.* That is bullet 7 stated more precisely than
+ * before, because the collection is now an explicit, evidenced event rather than a merchant's
+ * click -- and the leg that is missing is unambiguously the THIRD one, transfer to the merchant.
+ *
+ * -------------------------------------------------------------------------------------------------
  * THIS FILE CHANGES NO AMOUNT, AND THE REPAIR IS NOT ENGINEERING'S
  * -------------------------------------------------------------------------------------------------
  * Routing a COD collection into `pending_balance` would change which money a merchant can withdraw
@@ -121,7 +138,59 @@ final class CodCollectionAndRemittanceSeparationTest extends SecurityTestCase
             'return_status' => 0,
         ]);
 
+        /*
+         * `J57` -- A VERIFIED COLLECTION EVENT, so the credit this file measures still HAPPENS.
+         *
+         * Without it `CodSettlementRule` withholds the credit and every figure below reads 0.00 for
+         * the wrong reason. The table is created by running the OWNER-RECONCILED DRAFT rather than
+         * by a `Schema::create()` typed out here, for the reason
+         * `SecurityTestCase::assertCurrencyRatesIsMigrated()` records: a fabricated money schema
+         * carries none of production's keys and a suite green against one is worse than a red one.
+         * `RefreshDatabase` rolls it back after each case.
+         *
+         * ONLY FOR A COD ORDER. `test_a_gateway_order_takes_the_identical_path...` calls this
+         * helper with `stripe`, and a cash-collection event against a card order is refused by
+         * `CodCollectionService::refusalFor()` -- correctly, since the gateway already holds the
+         * money. That case needs no event: `CodSettlementRule` says nothing about a gateway order,
+         * so its credit lands exactly as it always did, which is what makes it the control.
+         */
+        if (app(\App\Services\PaymentVerificationService::class)->isCashOnDelivery($paymentType)) {
+            $this->recordTheCollection($order);
+        }
+
         return [User::find($merchant->id), $store, $order];
+    }
+
+    /**
+     * Record a verified, evidenced, full-amount COURIER collection against this order.
+     *
+     * A COURIER on purpose: it is the collector for whom bullet 7's third leg actually matters,
+     * because the cash is in the courier's hands and not the platform's.
+     */
+    private function recordTheCollection(Order $order): void
+    {
+        $draft = base_path('database/migrations/_gate_f_pending/0009_draft_create_cod_collection_events_table.php.draft');
+
+        $this->assertFileExists($draft, 'the collection-events draft is gone, so the owner-approved '
+            . 'mechanism has lost its implementation path and this file can no longer measure a '
+            . 'collection at all.');
+
+        if (! \Illuminate\Support\Facades\Schema::hasTable(\App\Services\CodCollectionService::TABLE)) {
+            (require $draft)->up();
+        }
+
+        $this->assertTrue(
+            app(\App\Services\CodCollectionService::class)->record($order, [
+                'collector_type' => 'courier',
+                'collector_id' => 7,
+                'amount' => (float) $order->final_price,
+                'collected_at' => '2026-12-01 09:00:00',
+                'evidence' => 'signed delivery note ' . $order->id,
+                'recorded_by' => null,
+            ]),
+            'the collection event was refused, so the credit below cannot happen and every figure '
+            . 'in this file would be a vacuous zero.'
+        );
     }
 
     /** @return array{available: float, pending: float} */

@@ -4895,3 +4895,86 @@ rather than at this one key.
 
 **What it blocks:** nothing. The shipped value is understood either way. `GAP-646` stays open against
 this entry rather than being closed on engineering's taste.
+
+### J270 — `J57` follow-on: what counts as *authoritative* cash-collection evidence, and may a merchant self-attest a courier's collection?
+
+**`J57` is BUILT. This is the one narrow thing your own words did not settle, presented separately exactly as
+you asked.** No work is waiting on it; the workflow ships and enforces the approved minimum.
+
+**What your decision of 2026-10-24 already settles, and is therefore enforced in code and not configurable.**
+It names the event's four fields — *"recording the collector (merchant, courier or delivery company),
+collection amount, time and supporting evidence"* — so the collector's type and identity, the amount, the time
+and the **presence** of supporting evidence are all enforced by `CodCollectionService::refusalFor()`. A
+collection that does not settle the order total is refused; a fourth collector type is refused; an event
+against a non-COD order is refused.
+
+**What it does not settle.** It says evidence must EXIST. `J57` then raised the bar in one word —
+*"authoritative"* — without saying which kinds are. `CodCollectionService`'s own docblock had already drawn
+that boundary before either ruling: *"What counts as sufficient is the owner's to define per store; that it
+EXISTS is enforced here."*
+
+**So the decision has a home and the home ships EMPTY.** `config('cod.authoritative_evidence')` has one cell
+per collector type — `merchant`, `courier`, `delivery_company` — and all three are `[]`. **An empty cell means
+the approved minimum: evidence present and non-empty, your 2026-10-24 wording and not one word more.** A cell
+you fill tightens it: the event's evidence must then name one of the listed kinds for that collector.
+`CodEvidenceDecisionTest` asserts all three cells are empty, that an empty cell admits any present evidence,
+and — in the other direction — that a filled cell really does refuse evidence of another kind and does not
+leak across collectors. **Engineering has filled nothing**, because filling a cell is inventing collection
+policy, which `J57` forbids in terms.
+
+**Why empty means the minimum rather than deny, since the sibling pattern is the opposite.**
+`config('kyc.document_kinds')` ships empty and empty means DENY, because there no decision existed about
+collecting identity documents at all. Here a decision DOES exist and it approves presence-checked evidence, so
+denying would withhold something you already authorised and would make the whole workflow inert — the
+closure-by-disablement you refused. The default-deny in this workflow is on the **money** instead and is not
+configurable: no COD order credits a wallet without a verified collection event, whatever this file says.
+
+**The second half of the same question, and it is smaller.** Your decision names who may **collect**; it says
+nothing about who may **record**. The recording door therefore reuses the platform's existing authorisation
+for an order write — `Manage Order`, through `OrderPolicy::recordCashCollection()`, operator-first and
+tenant-scoped — and `recorded_by` is captured from the session separately from `collector_id`, so the
+collector-liability trail you asked to keep survives. **What is unanswered is whether a merchant may record a
+COURIER's collection on their own say-so**, which is what that authorisation currently permits. A tighter
+reading would require the courier's own credential; a looser one is what ships.
+
+**Recommendation.** Engineering recommends **nothing on which evidence kinds count** — choosing them is
+inventing collection policy. On the second half, engineering recommends leaving it as it ships (a `Manage
+Order` holder may record any collector's collection) **until you say otherwise**, because the alternative
+needs a courier-facing credential this platform does not have and the event already records who entered it.
+`Blocks: NOTHING` — the workflow ships and enforces the approved minimum; your answer only tightens it.
+
+### J271 — `J57` follow-on: which balance does a verified COD collection credit, and when?
+
+**This is the accounting half of `J57` and it is the recovered obligation `DECISION-ID-REGISTER.md` section
+04-D bullet 7 already states**, so it is yours twice over. It is presented separately because `J57` says *"Do
+not invent the ... accounting policy where it is not already approved."*
+
+**Bullet 7, verbatim:** *«الفصل بين التسليم والتحصيل والتحويل للتاجر»* — separate delivery, collection, and
+transfer to the merchant. Three legs.
+
+**Measured, and unchanged by `J57`.** `store_wallets` carries both `available_balance` and `pending_balance`,
+so the schema can express the separation. The writer does not use it: once an order's payment status reaches
+`Paid`, `OrderFinancialService::markFinancialAsPaid()` credits **`available_balance`** — the merchant's
+SPENDABLE balance — and `StoreFinanceController`'s withdrawal path draws on exactly that. So for a courier-
+collected COD order the merchant may request money the platform has not yet received. There is no state for
+*"the courier has collected this cash and has not yet remitted it"*.
+
+**What `J57` changed, and what it deliberately did not.** A COD order now reaches that credit only on a
+verified, evidenced, full-amount collection event. **Where the money then goes is untouched.**
+`CodCollectionAndRemittanceSeparationTest` has recorded since it was written that *"the repair is not
+engineering's"*, because routing a collection to `pending_balance` changes which money every merchant on the
+platform may withdraw today — and that test now measures the sharper statement: *even a verified, evidenced,
+full-amount collection by a COURIER credits the spendable balance and never the pending one.*
+
+**The question in one line:** does a verified collection credit the merchant's spendable balance at the moment
+of collection, or does a courier-collected COD sit in `pending_balance` until the cash is remitted to the
+platform — and if so, what event marks the remittance?
+
+**Recommendation.** Engineering recommends **nothing**, and this is a case where that is the answer rather than
+caution. The three readings — credit on collection regardless of collector; credit on collection only when the
+MERCHANT collected and hold a courier's in `pending_balance`; hold every collection until a remittance event —
+are each defensible, they produce different withdrawable balances for every store on the platform, and the
+third needs a remittance event the product does not have. **Cost of leaving it:** the platform can report a
+merchant as able to withdraw cash a courier is still carrying. That is narrower than it was before `J57` (it
+now requires an evidenced collection rather than a click) but it is not closed. `Blocks: NOTHING for `J57`;
+blocks bullet 7's third leg and bullet 9's "pending amounts".`

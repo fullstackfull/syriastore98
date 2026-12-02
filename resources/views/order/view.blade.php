@@ -371,11 +371,18 @@
                                 {{-- P2.5 detail-note-form-labels-unassociated. Unnamed for the same
                                      reason as the driver select above, and it CHANGES THE PAYMENT STATUS.
                                      See that comment for why `aria-label` and not a Blade interpolation. --}}
+                                {{-- `J57`. `data-ss-last-value` carries the STORED value so the script below can put
+                                     the select back when the write is refused. Without it the reset guard
+                                     (`typeof previous !== 'undefined'`) skips the FIRST refusal and the select
+                                     keeps showing a status the column does not hold -- the half-fix is worse
+                                     than none, because the merchant then believes the second state. `data-ss-*`
+                                     is the convention this file already uses (`data-ss-copy`). --}}
                                 {!! Form::select('payment_status', $ssPaymentOptions, $order['payment_status'], [
                                     'class' => 'form-control select category btn-badge h-100 ss-select',
                                     'id' => 'payment_status',
                                     'aria-describedby' => 'order-controls-help',
                                     'aria-label' => __('Payment Status'),
+                                    'data-ss-last-value' => $order['payment_status'],
                                 ]) !!}
                             </div>
                         </div>
@@ -1110,8 +1117,32 @@ class="text-start ps-3"><b>{{ order_currency_format_with_sym($order['coupon_pric
             });
         });
 
+        {{-- `J57` -- THIS HANDLER SHOWED EVERY ANSWER AS A SUCCESS, AND THE NEW REFUSAL MADE THAT
+             A LIE RATHER THAN MERELY UNHELPFUL. Found by the independent review of the J57 change,
+             not by its tests.
+
+             `order_payment_status` answers HTTP 200 for a refusal as well as for a write -- that is
+             deliberate (`ApiResponser`'s shape, and a 401/409 here is a client contract change) --
+             and it now has a refusal to answer: a COD order with no authoritative cash-collection
+             evidence, once the collection mechanism is available. The old `success` callback read
+             only `data.message` and always passed `'success'`, so the merchant would have seen the
+             REFUSAL sentence in a GREEN toast while the select kept showing `Paid` and the column
+             stayed `Unpaid`.
+
+             This is P1-PLT-08's defect in the mirror -- that one showed the merchant NOTHING on a
+             refusal; this one would have shown them a confirmation of something that did not
+             happen. The `error` callback the sibling `#delivery_boy` handler gained for P1-PLT-08
+             is reproduced here for the 403 the policy throws, and `data.status` is read for the
+             in-band refusal.
+
+             LATENT, NOT LIVE, AT THE TIME OF WRITING: `cod_collection_events` has no migration, so
+             `CodSettlementRule::refusalForAssertedSettlement()` answers null and this door still
+             writes. It goes live with the migration, which is the owner's act -- so the branch has
+             to exist before then, or the gate ships a green toast for a refused settlement. --}}
         $(document).on('change', '#payment_status', function() {
             var payment_status = $(this).val();
+            var select = $(this);
+            var previous = select.data('ssLastValue');
             var data = {
                 payment_status: payment_status,
                 order_id: "{{ $order['id'] }}",
@@ -1124,9 +1155,38 @@ class="text-start ps-3"><b>{{ order_currency_format_with_sym($order['coupon_pric
                 context: this,
                 success: function(data) {
                     $('#loader').fadeOut();
+
+                    if (data && data.status === false) {
+                        var refusal = data.message
+                            ? data.message
+                            : '{{ __('The payment status could not be changed.') }}';
+
+                        show_toastr('{{ __('Error') }}', refusal, 'error');
+
+                        if (typeof previous !== 'undefined') {
+                            select.val(previous);
+                        }
+
+                        return;
+                    }
+
+                    select.data('ssLastValue', payment_status);
                     show_toastr('{{ __('Success') }}', data.message, 'success')
 
 
+                },
+                error: function(xhr) {
+                    $('#loader').fadeOut();
+
+                    var message = (xhr.responseJSON && xhr.responseJSON.message)
+                        ? xhr.responseJSON.message
+                        : '{{ __('The payment status could not be changed.') }}';
+
+                    show_toastr('{{ __('Error') }}', message, 'error');
+
+                    if (typeof previous !== 'undefined') {
+                        select.val(previous);
+                    }
                 }
             });
         });

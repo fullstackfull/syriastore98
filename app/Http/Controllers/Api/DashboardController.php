@@ -894,6 +894,65 @@ $storeId = getCurrentStore();
             }
         }
 
+        /*
+         * `J57` -- AN UNEVIDENCED COD SETTLEMENT, ONCE THE APPROVED MECHANISM EXISTS.
+         * =========================================================================================
+         *
+         * OWNER RULING, verbatim: **"COD payment settlement must not be represented as completed
+         * without authoritative cash-collection evidence. Complete the approved collection and
+         * settlement workflow rather than declaring the functionality complete through a disabled
+         * door alone."**
+         *
+         * THE SAME ONE COPY THE PANEL TWIN AND THE CREDIT READ.
+         * {@see \App\Services\CodSettlementRule} -- this door, `OrderController::order_payment_status()`
+         * and `OrderFinancialService::markFinancialAsPaid()`. That is `J20`'s lesson applied from
+         * the start rather than after a drift: the settled-order predicate below this block had to
+         * be collapsed into `SettledOrderRule` precisely because this handler and its web twin each
+         * carried their own literal copy.
+         *
+         * **ONLY ON A REAL TRANSITION.** `$hasPaymentStatus` is already false for an ECHO: the
+         * shipped app sends `payment_status` on EVERY call, filling it with the order's own stored
+         * value on a delivery-status change (`payment_status_bottom_sheet.dart` ->
+         * `order_screen.dart`), and PART 1 above drops that before anything judges it. So a
+         * merchant moving a COD order's DELIVERY status is not asked for collection evidence --
+         * which it must not be, since `J57` and the 2026-10-24 decision are about settlement and
+         * `P4-F145` exists to keep the two axes apart.
+         *
+         * IT ANSWERS NULL WHILE `cod_collection_events` HAS NO TABLE, which is `J20` plus the fact
+         * that a merchant then has no route to record a collection at all; the wallet credit is
+         * refused regardless, one layer down. The rule's own docblock derives both halves.
+         *
+         * THE SHAPE IS THIS HANDLER'S OWN: HTTP 200, `success: false`, `data` => `orderResponse()`,
+         * matching the three refusals above rather than inventing a fourth. **NOT 401** -- the
+         * shipped Flutter admin app force-clears its session on any 401 -- and not 409, which
+         * decision `H3` reserves for the courier webhook because that is the shape ITS client
+         * expects. Each door keeps its own client's envelope until a coordinated Flutter release.
+         */
+        if ($hasPaymentStatus) {
+            $codRefusal = \App\Services\CodSettlementRule::refusalForAssertedSettlement(
+                $order,
+                $newPaymentStatus
+            );
+
+            if ($codRefusal !== null) {
+                Log::warning('COD settlement refused: no authoritative cash-collection evidence', [
+                    'order_id' => $order->id,
+                    'product_order_id' => $order->product_order_id,
+                    'store_id' => $order->store_id,
+                    'actor_id' => auth()->id(),
+                    'payment_type' => $order->payment_type,
+                    'old_payment_status' => $oldPaymentStatus,
+                    'new_payment_status' => $newPaymentStatus,
+                ]);
+
+                return response()->json([
+                    'success' => false,
+                    'message' => $codRefusal,
+                    'data' => $this->orderResponse($order),
+                ]);
+            }
+        }
+
         try {
             DB::transaction(function () use (
                 $request,
