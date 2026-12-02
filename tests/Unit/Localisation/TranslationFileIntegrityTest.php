@@ -619,6 +619,13 @@ class TranslationFileIntegrityTest extends TestCase
         $repaired = [
             'ar' => [
                 'Logout'   => ['تسجيل الخروج', '"إغلاق" = "Close" -- ar.json\'s own word for Close'],
+                'Checkout' => ['إتمام الشراء', '"الخروج" = "the exit / leaving"'],
+                'Proceed to Checkout' => ['المتابعة إلى الدفع', '"إذهب إلى الخروج" = "go to the EXIT"'],
+                'Complete Order'      => ['إتمام الطلب', '"النظام الكامل" = "the complete SYSTEM"'],
+                ' Return Order'       => ['إرجاع الطلب', '"أمر الإرجاع" = "the return DECREE" -- أمر is an order-as-command'],
+                'view order'          => ['عرض الطلب', '"ترتيب الرؤية" = "the ARRANGEMENT of VISION"'],
+                'Accept Request'      => ['قبول الطلب', '"إرفاق الطلب" = "ATTACH the request"'],
+                'Exit Admin Login'    => ['إنهاء تسجيل الدخول كمسؤول', '"إغلاق إدخال المستخدم" = "close the user DATA ENTRY"'],
             ],
             'da' => [
                 'pay'      => ['betal', '"løn" = "wage / salary"'],
