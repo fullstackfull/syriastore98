@@ -59,9 +59,16 @@
  *     export DB_DATABASE="$PWD/database/p2dev.sqlite"                     # the name IS the guard
  *     : > "$DB_DATABASE"                                                  # sqlite needs the file
  *
+ *     APP_ENV=local php artisan cache:clear       # NOT optional -- see below
  *     APP_ENV=local php artisan migrate:fresh --seed --force
  *     APP_ENV=local php artisan tinker --execute="require base_path('database/seed-p2dev.php');"
  *     APP_ENV=local php docs/development/phase-3/tools/seed-storefront-fixture.php
+ *
+ * `cache:clear` IS IN THE SEQUENCE RATHER THAN BESIDE IT. 79 of the 95 models in `app/Models/` are
+ * `Cachable` and `CACHE_STORE=file` persists across runs, so a rebuild leaves the file cache
+ * populated against the PREVIOUS database and Eloquent reads -- route-model binding included --
+ * serve pre-rebuild rows. `docs/development/phase-2.5/tools/serve-dev.sh` records that as costing
+ * an hour, with every symptom pointing at the stylesheets instead.
  *
  * DO NOT `export` THOSE DB VARIABLES AND THEN RUN THE TEST SUITE IN THE SAME SHELL -- see the
  * banner in `docs/development/phase-2.5/tools/serve-dev.sh`. Prefix them per command.
