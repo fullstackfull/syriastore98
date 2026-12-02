@@ -124,6 +124,25 @@ class OperatorRootedSettingsTest extends SecurityTestCase
         return (string) $response->getContent();
     }
 
+    /**
+     * THE STORAGE TAB IS OPERATOR-ONLY SINCE `J182`, so for every other principal the instrument above is a refusal.
+     *
+     * This returns the refusal's own body and asserts its REASON, not just its status: `settingForm()` already answers 403 with
+     * `Permission denied.` for a principal without `Manage Setting`, so a status-only read would pass identically whether the
+     * platform-managed rule fired or the permission did -- opposite facts behind one number (CLAUDE.md §1). The body is still
+     * returned so the "does not contain the platform's bucket" assertions below keep measuring real bytes.
+     */
+    private function refusedStorageTab(User $user): string
+    {
+        $response = $this->actingAs($user)->postJson('/setting-form', ['tab_type' => 'storage_setting']);
+
+        $this->assertSame(403, $response->getStatusCode(), 'Premise: the storage tab refuses a non-operator (J182).');
+        $this->assertSame(\App\Services\PlatformManagedSettings::reason(), (string) $response->json('msg'),
+            'Premise: the refusal is the platform-managed one, not the permission gate answering first.');
+
+        return (string) $response->getContent();
+    }
+
     public function test_a_self_demoted_merchant_is_not_served_the_platforms_mail_settings(): void
     {
         $demoted = $this->selfDemotedMerchant();
@@ -137,14 +156,32 @@ class OperatorRootedSettingsTest extends SecurityTestCase
         $this->assertStringNotContainsString(self::MERCHANT_HOST, $html, "A self-demoted merchant was served ANOTHER merchant's mail host.");
     }
 
+    /**
+     * REWRITTEN FOR `J182`, AND THE CLAIM IS STRONGER RATHER THAN NARROWER.
+     *
+     * This case used to read the RENDERED storage tab and assert the platform's bucket was absent from it. Since `J182` the tab is
+     * operator-only (`App\Services\PlatformManagedSettings`), so there is no rendered tab for a self-demoted merchant to read -- the
+     * ruling removed the control rather than fixing what it printed. Both halves of the original claim are kept:
+     *
+     *   - the DOOR: the tab refuses them, with the platform-managed reason, so no bucket of anybody's is printed at all;
+     *   - the RESOLUTION, which is this file's actual subject and which the tab was only an instrument for: `getAdminAllSetting()`
+     *     called as the demoted principal must not answer with the platform's or another tenant's bucket. Asserted directly, so the
+     *     P1-SEC-67c resolution stays measured now that the screen that displayed it is gone.
+     */
     public function test_a_self_demoted_merchant_is_not_served_the_platforms_storage_settings(): void
     {
         $demoted = $this->selfDemotedMerchant();
 
-        $content = $this->storageTab($demoted);
+        $content = $this->refusedStorageTab($demoted);
 
         $this->assertStringNotContainsString(self::OPERATOR_BUCKET, $content, "The storage tab printed the PLATFORM's bucket to a self-demoted merchant.");
         $this->assertStringNotContainsString(self::MERCHANT_BUCKET, $content, "A self-demoted merchant was served ANOTHER merchant's storage bucket.");
+
+        $this->actingAs($demoted);
+        $resolved = getAdminAllSetting()['s3_bucket'] ?? null;
+
+        $this->assertNotSame(self::OPERATOR_BUCKET, $resolved, "getAdminAllSetting() resolves a self-demoted merchant to the PLATFORM's storage bucket.");
+        $this->assertNotSame(self::MERCHANT_BUCKET, $resolved, "getAdminAllSetting() resolves a self-demoted merchant to ANOTHER merchant's storage bucket.");
     }
 
     public function test_staff_the_operator_created_are_not_served_the_platforms_settings_either(): void
@@ -244,7 +281,15 @@ class OperatorRootedSettingsTest extends SecurityTestCase
 
         // the merchant sees their own
         $this->assertStringContainsString(self::MERCHANT_HOST, $this->emailFields($this->merchant->fresh()), 'Premise: a merchant sees their own mail host.');
-        $this->assertStringContainsString(self::MERCHANT_BUCKET, $this->storageTab($this->merchant->fresh()), 'Premise: a merchant sees their own storage bucket.');
+
+        /* J182 moved this control from the merchant's screen to the operator's, so the POSITIVE control moves with it: the storage tab
+           must still RENDER the platform's own bucket for the operator. Without this the refusals above could be a tab that refuses
+           everybody, which is exactly the "it 500s for everyone" trap this method exists to rule out (CLAUDE.md §6 trap 1). The
+           merchant's own row is still asserted to be resolvable -- through `getAdminAllSetting()`, which is where the resolution lives
+           now that the screen does not print it. */
+        $this->assertStringContainsString(self::OPERATOR_BUCKET, $this->storageTab($this->operator->fresh()), 'Premise: the operator still sees the platform storage bucket on the tab J182 left them.');
+        $this->actingAs($this->merchant->fresh());
+        $this->assertSame(self::MERCHANT_BUCKET, getAdminAllSetting()['s3_bucket'] ?? null, 'Premise: a merchant\'s own storage row is still resolved for them.');
 
         // and the operator sees the platform's, through the path that was always theirs
         $this->assertStringContainsString(self::OPERATOR_HOST, $this->emailFields($this->operator->fresh()), 'Premise: the operator sees the platform mail host.');

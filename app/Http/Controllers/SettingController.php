@@ -215,6 +215,7 @@ $u->save();
         if (! \App\Services\StoreSettingsAccess::permits(auth()->user())) {
             return redirect()->back()->with('error', __('Permission denied.'));
         }
+        if (($refusal = \App\Services\PlatformManagedSettings::refusalBack(auth()->user())) !== null) { return $refusal; } // J182: storage is the platform's -- see App\Services\PlatformManagedSettings
 
         session()->put(['setting_tab' => 'storage_setting']);
         $theme_id = APP_THEME();
@@ -2163,6 +2164,7 @@ $currencyRates = $storeExists
                 $get_setting = $setting['email_setting'] ?? 'smtp';
                 $view = view($views[$tabType], compact('get_setting', 'email_setting', 'setting'));
             } elseif ($tabType == 'storage_setting') {
+                if (($refusal = \App\Services\PlatformManagedSettings::refusalJson($user)) !== null) { return $refusal; } // J182: storage is the platform's -- see App\Services\PlatformManagedSettings
                 $file_type = config('files_types');
                 $view = view($views[$tabType], compact('setting', 'file_type'));
             } elseif ($tabType == 'pwa_setting') {

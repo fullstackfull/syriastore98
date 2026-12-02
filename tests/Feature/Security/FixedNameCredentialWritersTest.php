@@ -28,12 +28,20 @@ class FixedNameCredentialWritersTest extends SecurityTestCase
 {
     use RefreshDatabase;
 
-    /** @return array<string, array{0: string, 1: array<string, mixed>, 2: list<string>}> uri, a VALID body, the setting names it writes */
+    /**
+     * @return array<string, array{0: string, 1: array<string, mixed>, 2: list<string>, 3?: bool}>
+     *         uri, a VALID body, the setting names it writes, and whether the writer is PLATFORM-MANAGED (`J182`)
+     */
     public static function writers(): array
     {
         return [
+            /* PLATFORM-MANAGED SINCE `J182` (the fourth column): the storage tab's values are the platform's, not a store's --
+               `Utility::upload_file()` resolves the driver from `Setting::where('created_by', 1)` with no store predicate, so a
+               merchant's rows were written and read by nobody. `App\Services\PlatformManagedSettings` refuses every non-operator.
+               The permission question P1-SEC-30 asked is unchanged and still asserted below; what changed is that the OWNER and
+               permission-holding staff are now refused here too, which the positive-control cases say in terms rather than skipping. */
             'storage' => ['/storage-settings', ['storage_setting' => 'local', 'local_storage_validation' => ['jpg'], 'local_storage_max_upload_size' => 2048],
-                ['storage_setting', 'local_storage_validation', 'local_storage_max_upload_size']],
+                ['storage_setting', 'local_storage_validation', 'local_storage_max_upload_size'], true],
             'woocommerce' => ['/woocommerce-settings', ['woocommerce_setting_enabled' => 'on', 'woocommerce_store_url' => 'https://shop.example.test',
                 'woocommerce_consumer_key' => 'ck_FIXTURE', 'woocommerce_consumer_secret' => 'cs_FIXTURE'],
                 ['woocommerce_setting_enabled', 'woocommerce_store_url', 'woocommerce_consumer_key', 'woocommerce_consumer_secret']],
@@ -56,7 +64,7 @@ class FixedNameCredentialWritersTest extends SecurityTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\DataProvider('writers')]
-    public function test_a_staff_member_without_a_settings_permission_cannot_write_the_credentials(string $uri, array $body, array $names): void
+    public function test_a_staff_member_without_a_settings_permission_cannot_write_the_credentials(string $uri, array $body, array $names, bool $platformManaged = false): void
     {
         [$merchant, $store] = $this->makeTenant();
         $staff = $this->makeStaff($merchant);
@@ -69,29 +77,44 @@ class FixedNameCredentialWritersTest extends SecurityTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\DataProvider('writers')]
-    public function test_the_store_owner_still_saves(string $uri, array $body, array $names): void
+    public function test_the_store_owner_still_saves(string $uri, array $body, array $names, bool $platformManaged = false): void
     {
         [$merchant, $store] = $this->makeTenant();
 
-        $this->actingAs($merchant->fresh())->post($uri, $body);
+        $response = $this->actingAs($merchant->fresh())->from('/setting')->post($uri, $body);
+
+        if ($platformManaged) {
+            $this->assertSame(0, $this->written($store->id, $names), "{$uri}: J182 makes this writer the platform's, and a store owner still wrote " . json_encode($names));
+            $response->assertSessionHas('error', \App\Services\PlatformManagedSettings::reason());
+            $this->assertNotSame(401, $response->status(), 'a refusal is a redirect/403, never a 401');
+
+            return;
+        }
 
         $this->assertGreaterThan(0, $this->written($store->id, $names), "{$uri}: the owner could not save (Premise for the refusals above).");
     }
 
     #[\PHPUnit\Framework\Attributes\DataProvider('writers')]
-    public function test_a_staff_member_holding_the_settings_permission_still_saves(string $uri, array $body, array $names): void
+    public function test_a_staff_member_holding_the_settings_permission_still_saves(string $uri, array $body, array $names, bool $platformManaged = false): void
     {
         [$merchant, $store] = $this->makeTenant();
         $staff = $this->makeStaff($merchant);
         $this->grantPermission($staff, 'Manage Setting');
 
-        $this->actingAs($staff->fresh())->post($uri, $body);
+        $response = $this->actingAs($staff->fresh())->from('/setting')->post($uri, $body);
+
+        if ($platformManaged) {
+            $this->assertSame(0, $this->written($store->id, $names), "{$uri}: J182 makes this writer the platform's, and permission-holding staff still wrote " . json_encode($names));
+            $response->assertSessionHas('error', \App\Services\PlatformManagedSettings::reason());
+
+            return;
+        }
 
         $this->assertGreaterThan(0, $this->written($store->id, $names), "{$uri}: a user holding Manage Setting could not save.");
     }
 
     #[\PHPUnit\Framework\Attributes\DataProvider('writers')]
-    public function test_the_platform_operator_is_admitted(string $uri, array $body, array $names): void
+    public function test_the_platform_operator_is_admitted(string $uri, array $body, array $names, bool $platformManaged = false): void
     {
         [, $store] = $this->makeTenant();
         $operator = $this->makePlatformAdmin(['current_store' => $store->id]);
