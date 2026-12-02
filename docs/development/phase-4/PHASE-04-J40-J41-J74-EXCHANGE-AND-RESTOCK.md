@@ -196,6 +196,21 @@ needs a merchant to record an exchange and then approve a refund for the same li
 they control, and the exchange is in the audit log with its credit, so the double is visible after
 the fact. The remedy is one read of the same method once authorised.
 
+**And then the bound itself was wrong in the other direction.** Found by driving the question this
+lane had put to its own independent financial reviewer rather than waiting for the answer. Summing
+EVERY paid refund subtracts a figure that is not of the same kind: the whole-order entitlement counts
+only RETURNED goods, while an unfiltered refund sum counts money paid for goods the customer still
+has. On the same fixture, a 50.00 refund recorded against the OTHER line — never returned — credited
+**150.00** where 200.00 is owed, turning a −70.00 difference into −20.00: the customer asked for
+50.00 they do not owe. A refund now counts only when it names a product the order records as
+returned, and an unattributable one counts deliberately, because ignoring it risks paying for the
+same goods twice and that is the worse direction.
+
+**One mutant on that bound SURVIVES and is recorded rather than replaced with a weaker one.**
+Removing the per-row `max(0.0, …)` floor leaves every case green: the floor is not what protects the
+credit, the outer `min()` against the per-line entitlement is, and the two behaviours cannot disagree
+about the credit at all. The test's prose had claimed the floor was the protection and is corrected.
+
 **And it found a second defect in the same fix.** A `REFUSED_NO_ENTITLEMENT_LEFT` arm refused an
 exchange whose entitlement was spent, while **permitting the identical case** where the entitlement
 was legitimately 0.00 (an unpaid COD order). Both produce credit 0.00 and the whole quoted price
@@ -284,14 +299,14 @@ behaviour.
 | `tests/Unit/Commerce/J74ReaderSideOversellGuardTest` | 10 passed, 29 assertions |
 | `tests/Feature/Commerce/J74LegacyBackorderNullMeasurementTest` | 8 passed, 39 assertions |
 | `tests/Feature/Commerce/J40RestockEligibilityTest` | 13 passed, 57 assertions |
-| `tests/Feature/Commerce/J41OrderExchangeTest` | 25 passed, 131 assertions |
+| `tests/Feature/Commerce/J41OrderExchangeTest` | 28 passed, 142 assertions |
 | `tests/Feature/Commerce/J41OrderExchangeDoorTest` | 6 passed, 54 assertions |
 | `tests/Feature/Commerce` (whole directory, the J74 blast radius) | 2202 passed, 30337 assertions, 0 failed |
 | `tests/Feature/Tenancy` | 502 passed, 2393 assertions |
 | `tests/Unit/Governance` | 141 passed, 1632 assertions |
 | `tests/Feature/Journeys` | 35 passed, 1284 assertions |
 
-**Mutation results, after the fixes were reverted and confirmed red — twelve mutants, all caught:**
+**Mutation results, after the fixes were reverted and confirmed red — fifteen mutants, fourteen caught and one recorded as surviving:**
 
 | mutant | caught by |
 |---|---|
@@ -307,6 +322,9 @@ behaviour.
 | the refund sum dropped from the committed-credit bound | `J41OrderExchangeTest`, 1 case |
 | every refund row counted regardless of state | `J41OrderExchangeTest`, 1 case |
 | the store predicate dropped from the refund read | `J41OrderExchangeTest`, 1 case |
+| the refund attribution filter removed | `J41OrderExchangeTest`, 1 case |
+| an unattributable refund ignored | `J41OrderExchangeTest`, 1 case |
+| the per-row floor on `refund_amount` removed | **NOTHING — recorded as surviving, see above** |
 
 **The fourth is the one worth reading.** On the paid fixture the line's value and the engine's figure
 are both 200.00, so every other money assertion in that file passes for a line-priced
