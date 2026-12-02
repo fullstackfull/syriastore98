@@ -18,10 +18,23 @@ use Illuminate\Console\Command;
  * is deliberately the opposite way round from the projection pattern elsewhere in this codebase: a
  * projection the gate trusts is a projection whose staleness is an authorization bug.
  *
- * IT IS NOT SCHEDULED HERE. `routes/console.php` is where this application declares its schedule,
- * and how often a platform runs its compliance housekeeping is an operations decision. Adding a
- * schedule entry would also change what every deployment of this branch does on its own, which is
- * not this workstream's to decide.
+ * IT IS SCHEDULED DAILY, SINCE `J85` (2026-12-02), AND THIS PARAGRAPH USED TO SAY THE OPPOSITE.
+ * It said *"how often a platform runs its compliance housekeeping is an operations decision"* and
+ * refused to take it, which was the right refusal and is now spent: the owner answered
+ * *"Authorize daily scheduled KYC expiry processing in development and test. Preserve audit
+ * evidence. Do not invent new notification, suspension or entitlement policies."* The entry is in
+ * `routes/console.php` beside the other four, and `KycExpirySweepCadenceTest` asserts the cadence is
+ * daily and exactly daily — the ratchet that used to pin the absence now pins the grant, so a lane
+ * that quietly makes it hourly reddens instead of succeeding.
+ *
+ * AND IT STILL TELLS NOBODY — `J85`'s second sentence. No merchant notification, no suspension, no
+ * plan withdrawal; what a lapse COSTS is `D-P6-46` and is still open. The sweep's only outputs are
+ * the stored status and one audit row per transition, and
+ * `KycExpirySweepCadenceTest::test_the_sweep_notifies_nobody` fakes both transports and asserts
+ * nothing leaves through either.
+ *
+ * `J85` AUTHORISES THIS IN DEVELOPMENT AND TEST. It is not a production deployment and implies none;
+ * `php artisan schedule:run` in a server's crontab remains an unverified Phase 7 readiness item.
  */
 class ExpireKycVerifications extends Command
 {

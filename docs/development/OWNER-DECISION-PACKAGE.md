@@ -4012,6 +4012,54 @@ question `OPS-003`'s severities ask and may want the same answer, and the choice
 `Blocks: IMPLEMENTATION` — **a narrow disagreement with this entry's own "Nothing is blocked"**,
 which is right about entitlements; what is blocked is the one-line schedule entry, which engineering
 declines to write without a cadence.
+
+**ANSWERED 2026-12-02 — DAILY, ON THE SCHEDULER, TELLING NOBODY.** (A bolded paragraph and not a
+second `### J85` heading, for the reason `J43`'s answer gives: a duplicate id makes one entry
+un-findable by its own number, and `OwnerDecisionPackageIntegrityTest` refuses one.)
+
+The ruling: *"Authorize daily scheduled KYC expiry processing in development and test. Preserve
+audit evidence. Do not invent new notification, suspension or entitlement policies."* So (1) is
+**daily**, (2) is **the application's scheduler**, and (3) is **no** — the refusal engineering
+recommended, taken as a ruling.
+
+**What changed, and it is one line plus three docblocks.** `routes/console.php` now holds
+`Schedule::command('kyc:expire')->daily()->withoutOverlapping()`, so the booted schedule went from
+eleven entries to twelve. `ExpireKycVerifications`' docblock said *"IT IS NOT SCHEDULED HERE"* and
+now says why it is; `KycExpirySweepCadenceTest`'s class docblock records that its subject changed
+sides rather than that the case was deleted.
+
+**The ratchet turned over instead of off, which is the part worth copying.**
+`test_the_kyc_expiry_sweep_is_deliberately_not_scheduled` pinned the ABSENCE so nobody could take
+the cadence decision quietly. Deleting it on the grant would have left the owner's *daily* protected
+by nothing. It is now `test_the_kyc_expiry_sweep_is_scheduled_daily` and asserts the **cron
+expression** (`0 0 * * *`, exactly one entry), not the presence of the string — so `everyMinute()`
+reddens, which is a different decision from the one granted and would multiply the audit rows for a
+day's lapses by 1,440.
+
+**Daily and not hourly, measured rather than assumed, and the reason is the opposite of its four
+neighbours'.** Those four are deduplicated, so their tick rate only bounds how late their work can
+be. This one is not deduplicated — it writes one `audit_logs` row per transition every time it finds
+one — but its subject is a DATE, and a date turns over once a day: an hourly sweep finds the day's
+lapses at 00:00 and nothing for the next twenty-three hours. Daily is the owner's word and is also
+the only rate at which the work exists.
+
+**The two refusals are now asserted and not merely stated.**
+`KycExpirySweepCadenceTest::test_the_sweep_notifies_nobody` drives `kyc:expire` through the console
+with `Notification::fake()` and `Mail::fake()` and asserts nothing was sent or queued, behind a
+premise proving the sweep really did expire a record — without that premise it would pass against a
+sweep that found nothing, which is failure mode 3 in the project skill's list.
+`test_the_sweep_writes_one_audit_row_per_transition` reads `audit_logs` raw and asserts exactly one
+`kyc.verification.expired` row for the subject, which is `J85`'s *"preserve audit evidence"* as a
+positive rather than an intention. Both were proved in both directions: with the schedule line
+reverted the cadence case and the premise count fail, and with it restored all seven pass.
+
+**Still open, and untouched by this:** what a lapse COSTS a merchant — suspension, payment
+withdrawal, plan change — is `D-P6-46`, and this ruling explicitly declines to invent it. The sweep
+changes the stored status and the trail; it changes no entitlement answer, which
+`test_the_sweep_changes_no_entitlement_answer` drives across all three shapes a record can have.
+
+**Status: ANSWERED (2026-12-02). Development and test only; no production deployment is implied, and
+`php artisan schedule:run` in a server's crontab remains an unverified Phase 7 readiness item.**
 ---
 
 ### J110 — `P01-D2`: does "replay of a gateway return" cover SUBSCRIPTION purchases, or only storefront orders?

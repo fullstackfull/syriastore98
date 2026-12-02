@@ -3,22 +3,39 @@
 namespace Tests\Unit\Kyc;
 
 use App\Models\KycVerification;
+use App\Services\Kyc\KycAccessLog;
 use App\Services\Kyc\KycAuthority;
 use App\Services\Kyc\KycRenewal;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Notification;
 use Tests\Support\Kyc\MakesKycFixtures;
 use Tests\TestCase;
 
 /**
- * `KYC-002`'s RENEWAL CLAUSE — THE SWEEP NOBODY RUNS, AND WHY THAT IS SAFE RATHER THAN A BYPASS.
+ * `KYC-002`'s RENEWAL CLAUSE — THE SWEEP THAT NOW RUNS NIGHTLY, AND WHAT IT STILL MUST NOT DO.
  * =================================================================================================
  *
  * «إدارة الوثائق الخاصة والمراجعات والتجديد وسجلات الوصول» — *manage private documents, reviews,
  * renewal and access logs*. The renewal limb is `KycRenewal::sweep()`, reached by
- * `php artisan kyc:expire`, which is registered as a command, tested, and **not scheduled**.
+ * `php artisan kyc:expire`, which is registered as a command, tested, and — since `J85` on
+ * 2026-12-02 — **scheduled daily**.
+ *
+ * THIS FILE'S SUBJECT CHANGED SIDES AND THE FILE WAS KEPT. It was written to ratchet an ABSENCE:
+ * the command refused to schedule itself because the cadence was an operations decision, nothing
+ * checked that refusal, and a lane adding a schedule entry would have taken the decision silently.
+ * The owner has now taken it — *"Authorize daily scheduled KYC expiry processing in development and
+ * test. Preserve audit evidence. Do not invent new notification, suspension or entitlement
+ * policies."* — so `test_the_kyc_expiry_sweep_is_deliberately_not_scheduled` became
+ * `test_the_kyc_expiry_sweep_is_scheduled_daily`, asserting the expression and not merely the
+ * presence. Deleting the case instead would have thrown away the only thing standing between the
+ * owner's *daily* and somebody's `everyMinute()`.
+ *
+ * AND THE GRANT CAME WITH TWO REFUSALS, which are the two cases added with it: the sweep must
+ * preserve its audit evidence (one `audit_logs` row per transition) and must still tell nobody.
  *
  * AND "NOT SCHEDULED" HAD TO BE ASKED OF THE CONTAINER RATHER THAN OF THE FILE, which is the first
  * thing this file measured and the reason the premise case below enumerates eleven entries.
@@ -97,7 +114,7 @@ final class KycExpirySweepCadenceTest extends TestCase
         $this->assertNotSame([], $commands, 'premise: no scheduled command was found, so the next case reads nothing');
 
         $this->assertCount(
-            11,
+            12,
             $commands,
             "the number of scheduled commands moved. That is not this file's subject, but it is this "
             . "file's premise, and the figure is the BOOTED schedule's rather than "
@@ -108,21 +125,121 @@ final class KycExpirySweepCadenceTest extends TestCase
     }
 
     /**
-     * AND `kyc:expire` IS NOT AMONG THEM — the deliberate absence, now visible.
+     * AND `kyc:expire` IS NOW AMONG THEM, DAILY — `J85`, answered 2026-12-02.
+     *
+     * THIS CASE USED TO ASSERT THE OPPOSITE and it is replaced rather than deleted, because the
+     * absence it pinned was a deliberate refusal and the owner has now lifted it:
+     *
+     *   > "Authorize daily scheduled KYC expiry processing in development and test. Preserve audit
+     *   > evidence. Do not invent new notification, suspension or entitlement policies."
+     *
+     * So the ratchet turns over rather than off. What it pinned was "nobody took the cadence
+     * decision"; what it pins now is the cadence the owner took — **daily**, and daily exactly. A
+     * lane that makes this hourly, or every minute, is taking a different decision from the one
+     * granted, and the expression is asserted rather than merely the presence of the entry.
      */
-    public function test_the_kyc_expiry_sweep_is_deliberately_not_scheduled(): void
+    public function test_the_kyc_expiry_sweep_is_scheduled_daily(): void
     {
         $scheduled = implode(' | ', $this->scheduledCommands());
 
-        $this->assertStringNotContainsString(
+        $this->assertStringContainsString(
             'kyc:expire',
             $scheduled,
-            "`kyc:expire` has been added to the schedule. That is an OPERATIONS DECISION, not an "
-            . "engineering one -- how often a platform runs its compliance housekeeping, and "
-            . "therefore how long a lapsed verification keeps reading `approved` on the operator's "
-            . "screens. `ExpireKycVerifications`' docblock refuses to take it and `J85` puts it to "
-            . "the owner. If it has now been answered, say so at BOTH sites and then change this "
-            . "case; do not simply delete it.\n  scheduled: " . $scheduled
+            "`kyc:expire` has left the schedule. `J85` authorised a DAILY sweep in development and "
+            . "test; removing the entry withdraws an owner decision. If it is being withdrawn on "
+            . "purpose, say so at BOTH sites -- `routes/console.php` and "
+            . "`ExpireKycVerifications`' docblock -- and then change this case."
+            . "\n  scheduled: " . $scheduled
+        );
+
+        $expressions = [];
+
+        foreach (app(Schedule::class)->events() as $event) {
+            if (str_contains((string) ($event->command ?? $event->getSummaryForDisplay()), 'kyc:expire')) {
+                $expressions[] = (string) $event->expression;
+            }
+        }
+
+        $this->assertSame(
+            ['0 0 * * *'],
+            $expressions,
+            "`kyc:expire` is scheduled, but not once daily. `J85` authorised *daily* processing; a "
+            . "different cadence is a different decision -- an hourly sweep writes up to 24 times "
+            . "the audit rows for the same lapses, and `everyMinute()` would do so 1,440 times. "
+            . "Exactly one entry, at `0 0 * * *`."
+        );
+    }
+
+    /**
+     * AND THE SWEEP TELLS NOBODY — the half of `J85` that is a refusal rather than a grant.
+     *
+     * *"Do not invent new notification, suspension or entitlement policies."* A lapse notification
+     * is a communication about a merchant's standing, and nothing in the three approved `KYC-*`
+     * sentences says a merchant is told, by what channel, or in whose words. Before `J85` the sweep
+     * ran nowhere, so the absence was free; now it runs every night on every deployment of this
+     * branch, and the absence is a property that has to hold on a schedule.
+     *
+     * DRIVEN THROUGH THE COMMAND AND NOT THE SERVICE, because the schedule invokes the command and
+     * a notification could be added at either layer.
+     *
+     * THE PREMISE IS THE LOAD-BEARING HALF: without it this passes against a sweep that found
+     * nothing to expire, which is failure mode 3 in the project skill's list -- a precondition
+     * never met, so the handler was never reached. The fixture has one record to expire and the
+     * assertion below proves the sweep expired it.
+     */
+    public function test_the_sweep_notifies_nobody(): void
+    {
+        [, , $expired] = $this->expiredRecordFixture();
+
+        Notification::fake();
+        Mail::fake();
+
+        $this->artisan('kyc:expire')->assertSuccessful();
+
+        $this->assertSame(
+            KycVerification::EXPIRED,
+            (string) DB::table('kyc_verifications')->where('id', $expired->id)->value('status'),
+            'premise: the sweep expired nothing, so "it notified nobody" is vacuous'
+        );
+
+        Notification::assertNothingSent();
+        Mail::assertNothingSent();
+        Mail::assertNothingQueued();
+    }
+
+    /**
+     * AND IT PRESERVES THE AUDIT EVIDENCE — the other half of `J85`, as a positive.
+     *
+     * *"Preserve audit evidence."* One access-log row per transition, which is the whole reason the
+     * sweep writes through Eloquent in a chunked loop rather than one bulk `update()`. Asserted
+     * through the raw table: a count that the sweep's own reader produced could be wrong in the
+     * same direction as the sweep.
+     */
+    public function test_the_sweep_writes_one_audit_row_per_transition(): void
+    {
+        [, , $expired] = $this->expiredRecordFixture();
+
+        $before = (int) DB::table('audit_logs')->count();
+
+        $this->artisan('kyc:expire')->assertSuccessful();
+
+        $rows = DB::table('audit_logs')
+            ->where('action', KycAccessLog::VERIFICATION_EXPIRED)
+            ->where('subject_type', KycVerification::class)
+            ->where('subject_id', $expired->id)
+            ->count();
+
+        $this->assertSame(
+            1,
+            (int) $rows,
+            'the nightly sweep transitioned a verification and left no audit row for it, so `J85`\'s '
+            . '"preserve audit evidence" is not satisfied by the thing the schedule now runs'
+        );
+
+        $this->assertGreaterThan(
+            $before,
+            (int) DB::table('audit_logs')->count(),
+            'premise: the log did not grow at all'
         );
     }
 
