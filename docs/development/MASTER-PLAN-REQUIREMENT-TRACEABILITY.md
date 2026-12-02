@@ -6265,7 +6265,7 @@ carries a caveat today", and as of P5-10 two do.)*
 - **Actual behaviour:** **Built and gated.** `GET platform/stores` and `GET platform/stores/{store}` are declared at `routes/web.php:1414` and `:1418` onto `StoreThreeSixtyController::index()` / `::show()`, both behind `PlatformOperatorOnly` **at the route and again in the handler** — the `GAP-307` double-check, which this slice reproduced in its own code: deleting the handler-level check left the route-driven refusals green and only the direct-call case red. «من أنظمته الأصلية» is satisfied by `StoreThreeSixty::doors()` returning five **existing** routes with their **existing** gates, so the screen reads and management happens in the merchant's own systems. Every query names its store rather than trusting the scope, for three measured reasons CLAUDE.md §1 also records (`StoreScope::apply()` has an operator bypass, `null_tenant` is `'open'`, and `Product`/`Category` are not in `scoped_models`), and the scope is dropped **by name** so `Customer`'s `SoftDeletingScope` is not dropped with it. **Two deliberate refusals to invent a vocabulary:** order lifecycle buckets come off `OrderStatusContract::allKeys()` with a visible `unclassified` bucket, and there is **no payment breakdown at all**, because a census of `orders.payment_status` literal writes found eight spellings in two casings.
 - **Implementation:** `app/Support/Operator/StoreThreeSixty.php`; `app/Http/Controllers/StoreThreeSixtyController.php`; `routes/web.php:1414-1420`
 - **Evidence:** `GAP-232` and `GAP-358` in `MASTER-PLAN-GAP-REGISTER.md`; `tests/Feature/Saas/StoreThreeSixtyFactsTest.php`, `StoreThreeSixtyOperatorGateTest.php`, `StoreThreeSixtyBilingualScreenTest.php` (file existence confirmed in this pass). The register records **28 cases across three files and 9 mutants all caught** — that figure is the register's, not re-measured here.
-- **Gap:** **(a) Missing verification — this is why the row is not promoted:** the two screens have had no four-combination (AR/EN × light/dark) visual capture and **the contrast harness was not run**; bilingual *content* is asserted, bilingual *appearance* is not. **(b) Missing functionality:** none for `ADM-002` itself. **(c) A live adjacent defect, open:** `GAP-358` — `StoreController::show()` answers HTTP 200 with a zero-length body to **any verified user** behind `web,auth,xss,setlocate,verified` with no operator gate, and `Route::resource('stores', …)` is declared **twice** (`routes/web.php:992` and `:1018`), the shape CLAUDE.md §1 warns about. The stub was deliberately **pinned rather than filled**, so the day somebody fills it its gate is a decision; the duplicate declaration is untouched. **(d) Human acceptance:** absent. **(e)** the family pairing caveat in the note above this group.
+- **Gap:** **(a) Missing verification — this is why the row is not promoted:** the two screens have had no four-combination (AR/EN × light/dark) visual capture and **the contrast harness was not run**; bilingual *content* is asserted, bilingual *appearance* is not. **(b) Missing functionality:** none for `ADM-002` itself. **(c) A live adjacent defect, open:** `GAP-358` — `StoreController::show()` answers HTTP 200 with a zero-length body to **any verified user** behind `web,auth,xss,setlocate,verified` with no operator gate, and `Route::resource('stores', …)` was declared **twice**, 26 lines apart and byte-identical, the shape CLAUDE.md §1 warns about — *later route declarations REPLACE earlier ones for the same method+URI, silently dropping the earlier middleware* — and one `Route::resource` generates seven routes, so it was the widest version of that defect in the file. **THE DUPLICATE IS GONE, CORRECTED HERE 2026-12-02: THIS BULLET SAID IT WAS UNTOUCHED AND IT HAD BEEN FIXED BY ANOTHER LANE.** Verified by reading `routes/web.php`, which carries the removal and this row's own *Next action* wording as the reason. **The two line citations are dropped rather than re-pointed**, per §3's convention: the surviving declaration is the one inside the Store Setting group and a grep for `Route::resource('stores'` finds it, while `:992`/`:1018` could not survive the very edit that closed the defect. The stub half stands: `StoreController::show()` is deliberately **pinned rather than filled**, so the day somebody fills it its gate is a decision. **(d) Human acceptance:** absent. **(e)** the family pairing caveat in the note above this group.
 - **Responsible:** Phase 06 (the visual capture); owner (acceptance); whoever owns the duplicate route declaration
 - **Next action:** Run the four-combination capture with `APP_DEBUG` **off** and `tests/Support/bin/grant-dev-operator-role.php` first, per `P06-06`'s two standing conditions; then present both screens for acceptance. Remove one of the two `Route::resource('stores', …)` declarations, or record why both stand.
 
@@ -6333,6 +6333,29 @@ carries a caveat today", and as of P5-10 two do.)*
 ### `SAAS-005` — SAAS. Subscriptions
 
 **Status: IMPLEMENTED - VERIFICATION INCOMPLETE**
+
+> **A PROMOTION TO `VERIFIED COMPLETE` WAS ATTEMPTED AND WITHDRAWN ON 2026-12-02, AND THE WITHDRAWAL
+> IS RECORDED BECAUSE THE REASONING THAT NEARLY LANDED IT IS AVAILABLE TO THE NEXT READER TOO.**
+> A lane re-measuring this row reported it as *a stale STATUS over finished work* and named it a
+> promotion candidate on the `SAAS-003`/`SAAS-006` precedent; the integrator agreed, promoted it,
+> re-ran the evidence (`ReactivationFunnelTest`, **6 passed, 3,282 assertions**), resynced all five
+> derived summaries — and was then refused by
+> `RowsDoNotNameCompletedRequirementsTest`, whose declared reason for this row's own cross-reference
+> states the counter-argument in as many words.
+>
+> **THE ERROR WAS READING HALF THE OBLIGATION.** «إعادة التفعيل دون فقد البيانات» has two limbs, and
+> *"without data loss"* is only the second. The universal negative that freed `SAAS-003` and
+> `SAAS-006` — `assignPlan()` removes no row of any kind — satisfies that limb and says **nothing**
+> about the first, which is that reactivation RESTORES what lapsing switched off. This row had
+> already considered and rejected exactly that move, in its own words: it is a **POSITIVE
+> obligation**, *"and a positive obligation has no such escape: its verdict is about THIS text, so it
+> rests on the Nth-bullet pairing the family note forbids as a sole basis."*
+>
+> **So the label is correct and the lane was right not to move it** — but not for the reason it gave.
+> Its own reason was that promotion moves a per-phase figure and its brief forbade counters, which
+> would have left the row promotable by whoever owned the counters. The real bar is in this row and
+> is not a counting question at all. The two things that ARE discharged stay discharged: the SQLite
+> basis, and the 71-handler door set asserted in both directions.
 
 - **Requirement (original wording / faithful reference):** «إعادة التفعيل دون فقد البيانات.» — *Reactivation without data loss*. **Per-id text is derivable** (the family's text count equals its id count); the id-to-bullet pairing is the register's ordered reading.
 - **Source:** `docs/development/master-plan/DECISION-ID-REGISTER.md §2, the SAAS table, row 5`
