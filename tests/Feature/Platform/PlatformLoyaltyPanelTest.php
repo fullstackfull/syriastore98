@@ -205,6 +205,62 @@ final class PlatformLoyaltyPanelTest extends SecurityTestCase
             'an empty panel with no sentence is a hole in the page, not a disclosure');
     }
 
+    /**
+     * NOTHING OBSERVED IS NOT A ZERO, AND THE TWO REASONS FOR IT ARE DIFFERENT FACTS -- the pair
+     * the merchant panel has carried all along and this one did not. Found by an independent
+     * authorization review of the operator slice, not by a test: the panel printed ONE sentence for
+     * both causes, and for the cause below that sentence asserted something about a movement log
+     * that is beside the point.
+     *
+     * ACROSS TENANTS THE SUBJECT IS THE PLATFORM AND NOT A STORE, because
+     * `LoyaltyBalance::available()` is `Schema::hasColumn()` -- an installation-wide fact. "Not
+     * installed on this store" would be the merchant sentence worn by a figure that is not about a
+     * store.
+     *
+     * THE NEGATIVE HALF IS THE POINT OF THE CASE. Asserting that "not installed" appears is also
+     * satisfied by a panel that prints it for everybody, so each leg also asserts that the OTHER
+     * sentence is absent, and the installed leg below is the positive control.
+     */
+    public function test_a_platform_whose_programme_is_not_installed_says_so_rather_than_naming_the_log(): void
+    {
+        $this->assertFalse(\Illuminate\Support\Facades\Schema::hasColumn('customers', 'total_club_point'),
+            'Premise: the vendored balance column is absent from this schema (GAP-191).');
+
+        $this->makeTenant();
+        $this->makeTenant();
+
+        $this->assertSame(2, \App\Models\Store::query()->count(),
+            'Premise: stores DO exist, so this is not the no-store branch answering.');
+
+        $panel = PlatformAnalyticsFigures::forPlatform()['loyalty'];
+
+        $this->assertSame([], $panel['rows'],
+            'a platform with no loyalty programme was shown a panel of confident zeroes');
+        $this->assertStringContainsStringIgnoringCase('not installed', $panel['hint']);
+        $this->assertStringNotContainsStringIgnoringCase('movement has been recorded', $panel['hint'],
+            'the panel asserted what the log has seen for a platform where no balance can move');
+    }
+
+    /** The programme is installed and has simply never moved a balance: a different sentence. */
+    public function test_an_installed_platform_programme_with_an_empty_log_says_something_different(): void
+    {
+        \Illuminate\Support\Facades\Schema::table('customers', function ($table) {
+            $table->float('total_club_point', 15, 2)->default(0);
+        });
+
+        $this->assertTrue(\Illuminate\Support\Facades\Schema::hasColumn('customers', 'total_club_point'),
+            'Premise: the vendored balance column is present for this leg.');
+
+        $this->makeTenant();
+
+        $panel = PlatformAnalyticsFigures::forPlatform()['loyalty'];
+
+        $this->assertSame([], $panel['rows']);
+        $this->assertStringContainsStringIgnoringCase('movement has been recorded', $panel['hint']);
+        $this->assertStringNotContainsStringIgnoringCase('not installed', $panel['hint'],
+            'an installed programme that has simply never moved a balance was told it is not installed');
+    }
+
     /*
     |--------------------------------------------------------------------------
     | 2 — it reaches the page and the file

@@ -28,10 +28,17 @@ use Shetabit\Visitor\Models\Visit;
  *   - `forPlatform()` -- `PlatformAnalyticsController`, behind `PlatformOperatorOnly` ON THE ROUTE,
  *     which answers 403 (never 401 — the shipped Flutter app forces a logout on any 401).
  *   - `topStoresByOrderValue()` and `topStoresByPageViews()` -- `HomeController::
- *     handleSuperAdmin()`, which carries NO route middleware of its own. Its gate is the dispatch in `HomeController::index()`: an exact,
- *     case-sensitive `$user->type == 'super admin'`, stricter than `UserPolicy::isOperator()`.
+ *     handleSuperAdmin()`, which carries NO route middleware of its own. Its gate is the dispatch in `HomeController::index()`: a
+ *     `UserPolicy::isOperator($user)` call -- the SAME definition `PlatformOperatorOnly` uses.
  *     `OperatorDashboardTopStoresTest` holds a merchant out of it, and a mutation that dispatches
- *     every signed-in user there is caught.
+ *     every signed-in user there is caught. THIS CLAUSE WENT STALE A SECOND TIME, in the direction
+ *     that produces a MISSED finding: it named an exact `$user->type == 'super admin'` and called
+ *     it STRICTER than `isOperator()`. That comparison is gone -- `ADM-001`/`GAP-231` replaced it
+ *     with `isOperator()` precisely BECAUSE the two disagreed for `'super admin '` -- and the
+ *     surviving helper lowercases and rtrims, so it ADMITS `'Super Admin'` and a trailing space,
+ *     which `==` refused. Both are operator-only in substance and the looser one is the correct
+ *     one; what was wrong was a paragraph whose whole job is to say which caller is gated by what.
+ *     Found by an independent authorization review, not by a test: nothing reads a docblock.
  *
  * A third caller must bring a third gate. Nothing in this class will refuse it.
  *
@@ -1364,10 +1371,33 @@ final class PlatformAnalyticsFigures
         );
 
         if (! $figures->hasObserved()) {
+            /*
+             * TWO CAUSES, TWO SENTENCES, as the merchant twin already does -- this printed ONE for
+             * both, and an independent review of the slice caught it. `balance_observable` is the
+             * vendored `customers.total_club_point` column read through `LoyaltyBalance`: with it
+             * absent, no balance can move and no movement could ever have been logged, so a
+             * sentence about what the log has seen asserts something about a log that is beside the
+             * point. The wording is the merchant sentence with "this store" widened, because
+             * `LoyaltyBalance::available()` is `Schema::hasColumn()` -- an INSTALLATION-wide fact,
+             * not a per-store one, so across tenants the honest subject is the platform.
+             *
+             * ONE RESIDUAL, NAMED RATHER THAN PAPERED OVER: `LoyaltyPointActivity::for()` also
+             * returns the nothing-observed state when the LOG TABLE itself is absent
+             * (`LoyaltyLedger::available()` is `Schema::hasTable()`), and that case still gets the
+             * movement sentence below. It is not folded in here because the metric's `notes()`
+             * exposes the balance substrate only, and asking `LoyaltyLedger` a second time from
+             * this surface would put two answers to "is it installed" in the application -- which
+             * is the thing `notes()`'s own docblock says it exists to prevent. It is bounded: that
+             * table is first-party, so the state is reachable only before its migration has run.
+             */
+            $reason = ($figures->notes()['balance_observable'] ?? false) === true
+                ? __('No loyalty point movement has been recorded for any store yet, so there is nothing to measure. Movements are recorded from when the log first sees one, and earlier history is not reconstructed.')
+                : __('The loyalty points programme is not installed on this platform, so there are no points and no history to show.');
+
             return [
                 'rows' => [],
                 'period' => self::recentPeriod(),
-                'hint' => __('No loyalty point movement has been recorded for any store yet, so there is nothing to measure. Movements are recorded from when the log first sees one, and earlier history is not reconstructed.'),
+                'hint' => $reason,
             ];
         }
 
