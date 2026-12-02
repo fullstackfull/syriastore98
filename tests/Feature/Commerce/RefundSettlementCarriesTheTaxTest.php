@@ -1958,21 +1958,59 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
         $this->assertSame(240.0, $entitlement['bound_amount'],
             'and the figure is the order\'s own written-down total, which is what the driver '
             . 'actually collected');
-        $this->assertFalse($entitlement['whole_order_returned'],
-            'PREMISE: line 501 still carries its qty, so this is a PARTIAL return and no tax or '
-            . 'shipping term is in play — the case is about the bound alone');
-        $this->assertSame(200.0, $entitlement['limit'],
-            'the ceiling is the returned goods, bounded by a figure that now exists');
+        /*
+         * REVISED BY `J49`(B), 2026-12-02 — AND THE PREMISE IT REPLACES WAS A STATEMENT ABOUT THE
+         * PREDICATE RATHER THAN ABOUT THE ORDER.
+         *
+         * It read: *"PREMISE: line 501 still carries its qty, so this is a PARTIAL return and no
+         * tax or shipping term is in play — the case is about the bound alone"*, with
+         * `assertFalse($entitlement['whole_order_returned'])` and a 200.00 ceiling.
+         *
+         * **Every unit of this order has come back**: 501's three through
+         * `Order::product_return()` (which flags the line and leaves its `qty`) and 502's two
+         * through the storefront request door (which zeroes the `qty` and writes the counter). The
+         * old answer was false only because the ceiling could not READ the first door's flag, which
+         * is exactly the `J49`(B) shortfall — so this case was unknowingly driving it, which is why
+         * it is the test that found my first form of the fix. The order's components are now
+         * goods 500.00 + shipping 20.00 + tax 20.00 = 540.00.
+         *
+         * **THE CASE'S OWN POINT IS UNCHANGED AND STILL ASSERTED**: the remaining goods are
+         * refundable rather than permanently refused, and the figure is bounded by what the driver
+         * actually collected. `paid_ceiling_applied` is now TRUE and asserted, which is the bound
+         * doing its job on a larger entitlement — a stronger statement of the same thing, not a
+         * weaker one. MEASURED: limit 240.00, basis `amount_actually_paid`, bound 240.00 from
+         * `BOUND_ORDER_TOTAL_ORDER_RECORDS_PAYMENT`, `order_total` 540.00 reconstructed,
+         * `order_total_recorded` 240.00.
+         */
+        $this->assertTrue($entitlement['whole_order_returned'],
+            'J49(B): 501 came back through the line-return door and 502 through the request door, '
+            . 'so every unit this order was ordered with has come back. If this is FALSE again the '
+            . 'flag read has been removed — see ReturnFlagWholeOrderEntitlementTest.');
+        $this->assertSame(500.0, $entitlement['goods'],
+            'and the two doors compose: 300.00 flagged + 200.00 counted, once');
+        $this->assertSame(240.0, $entitlement['limit'],
+            'the ceiling is what the driver actually collected — the 540.00 of components clamped '
+            . 'by the 240.00 bound, not the 540.00 J39\'s last sentence forbids');
+        $this->assertTrue($entitlement['paid_ceiling_applied'],
+            'and the clamp reports that it bit. This is the assertion that would have caught the '
+            . 'first form of the J49(B) fix on its own.');
 
         $settled = $this->settle($operator, $order->fresh(), $refundId, '200', false);
 
-        $this->assertSame(200.0, (float) $settled['amount'],
+        /*
+         * 220.00 AND NOT 200.00, FOR THE REASON `J39`-a EXISTS. The order is a whole-order return
+         * with 20.00 of recorded tax charged ON TOP of its lines, so `settlementAmount()` completes
+         * the posted goods figure with the tax the customer paid — the owner's *"a full refund must
+         * include the applicable tax actually paid by the customer"*. It is still under the 240.00
+         * bound, so nothing exceeds what arrived.
+         */
+        $this->assertSame(220.0, (float) $settled['amount'],
             'so the remaining goods are refundable. This answered a 422 — "Nothing has been '
             . 'recorded as paid on this order, so there is nothing to refund. Record the payment '
             . 'against the order first." — permanently, because recording the payment re-enters '
             . 'the same refused credit. Response: ' . json_encode($settled));
         $this->assertSame(
-            200.0,
+            220.0,
             (float) DB::table('order_refunds')->where('id', $refundId)->value('refund_amount'),
             'and the figure is stored'
         );

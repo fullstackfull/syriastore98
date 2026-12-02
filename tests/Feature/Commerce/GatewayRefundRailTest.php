@@ -1,0 +1,542 @@
+<?php
+
+namespace Tests\Feature\Commerce;
+
+use App\Services\Payments\Refunds\RefundDriver;
+use App\Services\Payments\Refunds\RefundDriverRegistry;
+use App\Services\Payments\Refunds\RefundOutcome;
+use App\Services\RefundIntegrityService;
+use Tests\Support\StripsSourceComments;
+use Tests\TestCase;
+
+/**
+ * `I6` — THE GATEWAY REFUND RAIL: implemented, empty, and honest about why.
+ * =================================================================================================
+ *
+ * THE OWNER'S RULING, VERBATIM (2026-12-02), which **refused** the recommended deferral:
+ *
+ *   *"Gateway refunds remain part of the product completion objective. **Do NOT record blanket
+ *   owner-approved deferral.** Implement supported refund rails through the existing financial
+ *   architecture. Respect provider capabilities, original captured payments, currency, partial
+ *   refunds, idempotency, authorization and confirmed provider settlement. **Never label an
+ *   approved request as refunded before genuine settlement evidence exists.** Missing credentials
+ *   or provider capabilities are genuine dependencies, not authorization to fabricate
+ *   functionality. Mandatory independent financial review applies."*
+ *
+ * SO THIS FILE ASSERTS TWO THINGS THAT PULL IN OPPOSITE DIRECTIONS AND ARE BOTH THE RULING.
+ *
+ *   **THE RAIL IS REAL.** `RefundDriver`, `RefundOutcome` and `RefundDriverRegistry` exist;
+ *   `hasGatewayRefundDriver()` is a lookup rather than a literal; a driver lands by adding one row;
+ *   and a settled status is **unexpressible** without the provider's own reference.
+ *
+ *   **NO RAIL IS SUPPORTED, AND THE REASON IS MEASURED PER GATEWAY.** The refund contracts that
+ *   exist in this repository and the captures that are identifiable here do not intersect — so a
+ *   driver written today would have nothing to name as the original captured payment. That is the
+ *   ruling's *"genuine dependency"*, and these cases make it a fact rather than a claim.
+ */
+class GatewayRefundRailTest extends TestCase
+{
+    use StripsSourceComments;
+
+    /*
+    |--------------------------------------------------------------------------
+    | §A — the settlement-evidence gate: the ruling's sharpest sentence
+    |--------------------------------------------------------------------------
+    */
+
+    /**
+     * A SETTLED OUTCOME CANNOT BE CONSTRUCTED WITHOUT THE PROVIDER'S REFERENCE.
+     *
+     * The owner: *"Never label an approved request as refunded before genuine settlement evidence
+     * exists."* A `bool $succeeded` would have had a sequence of calls producing
+     * "refunded, evidence unknown"; this type does not. Asserted as a THROW rather than as a
+     * degraded outcome, because a caller that gets here without a reference has a bug and a
+     * plausible state would hide it.
+     */
+    public function test_a_settled_outcome_without_a_provider_reference_cannot_be_built(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessageMatches('/genuine settlement evidence/');
+
+        RefundOutcome::settled('   ', 1000, 'USD');
+    }
+
+    /** And a settlement of nothing is not evidence of a settlement either. */
+    public function test_a_settled_outcome_of_zero_cannot_be_built(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+
+        RefundOutcome::settled('re_abc123', 0, 'USD');
+    }
+
+    /** The three non-settled states are all reachable, and none of them claims settlement. */
+    public function test_no_other_state_claims_a_settlement(): void
+    {
+        $outcomes = [
+            'pending' => RefundOutcome::pending('accepted, awaiting the provider webhook', 'rf_1'),
+            'rejected' => RefundOutcome::rejected('the provider refused the amount'),
+            'unavailable' => RefundOutcome::unavailable('no credential is configured'),
+        ];
+
+        foreach ($outcomes as $state => $outcome) {
+            $this->assertSame($state, $outcome->state);
+            $this->assertFalse($outcome->isGenuineSettlement(),
+                $state . ' must not read as a genuine settlement. PENDING is the one that bites: a '
+                . 'provider that ACCEPTS a refund asynchronously has not settled it, and there is '
+                . 'no refund webhook route in this application to hear the confirmation.');
+        }
+
+        $settled = RefundOutcome::settled('re_abc123', 54000, 'SYP', 'confirmed');
+
+        $this->assertTrue($settled->isGenuineSettlement());
+        $this->assertSame('re_abc123', $settled->providerReference);
+        $this->assertSame(54000, $settled->settledMinorUnits);
+        $this->assertSame('SYP', $settled->currencyCode);
+    }
+
+    /**
+     * THE PREDICATE IS A GUARD IN ITS OWN RIGHT, NOT A RESTATEMENT OF THE CONSTRUCTOR — and this
+     * case exists because the mutation that removes the reference check from
+     * `isGenuineSettlement()` **SURVIVED** the rest of this file.
+     *
+     * It survived for a reason worth stating rather than papering over: `settled()` is the only
+     * path to `state === SETTLED` and it already refuses a blank reference, so through the public
+     * API the two readings can never disagree. The skill's rule is *"when a mutation survives, do
+     * not weaken the mutation; ask what input would make the two behaviours disagree"* — and the
+     * answer is a SETTLED outcome carrying no reference, which only reflection can build.
+     *
+     * SO THE INPUT IS BUILT. This is defence in depth on the owner's sharpest sentence, and the
+     * two guards cover different futures: the constructor covers today's callers, the predicate
+     * covers a second factory, a deserialised instance, or a `readonly` that stops being one. A
+     * guard nothing can fail is indistinguishable from an absent one — which is this repository's
+     * own standing complaint about dead defence on a money path.
+     */
+    public function test_a_settled_state_carrying_no_reference_is_still_not_a_settlement(): void
+    {
+        $outcome = RefundOutcome::settled('re_abc123', 54000, 'USD');
+
+        $this->assertTrue($outcome->isGenuineSettlement(), 'PREMISE: the control reads as settled');
+
+        /* The state the constructor forbids, built so the predicate can be asked about it. */
+        $forged = (new \ReflectionClass(RefundOutcome::class))->newInstanceWithoutConstructor();
+
+        foreach (['state' => RefundOutcome::SETTLED, 'providerReference' => '  ', 'reason' => ''] as $name => $value) {
+            $property = new \ReflectionProperty(RefundOutcome::class, $name);
+            $property->setValue($forged, $value);
+        }
+
+        $this->assertSame(RefundOutcome::SETTLED, $forged->state,
+            'PREMISE: the forged instance really is in the settled STATE, so the predicate is '
+            . 'being asked the question that matters');
+        $this->assertFalse($forged->isGenuineSettlement(),
+            'I6: a settled state with no provider reference is not genuine settlement evidence, '
+            . 'and the predicate the settlement door reads must say so on its own account.');
+
+        $nulled = (new \ReflectionClass(RefundOutcome::class))->newInstanceWithoutConstructor();
+
+        foreach (['state' => RefundOutcome::SETTLED, 'providerReference' => null, 'reason' => ''] as $name => $value) {
+            (new \ReflectionProperty(RefundOutcome::class, $name))->setValue($nulled, $value);
+        }
+
+        $this->assertNull($nulled->providerReference, 'PREMISE: and this one has none at all');
+        $this->assertFalse($nulled->isGenuineSettlement(),
+            'a null reference is refused by the same predicate');
+    }
+
+    /**
+     * THE GATE ITSELF: even a genuine settlement is refused when the type has no driver.
+     *
+     * Not redundant with the type's own guard. A driver removed between the provider call and the
+     * status write would otherwise let an outcome from a rail that no longer exists set `Refunded`,
+     * and `RefundIntegrityService::resolveRefundStatus()`'s own branch for a driver is reached by
+     * the payment TYPE rather than by the outcome.
+     */
+    public function test_a_genuine_settlement_on_a_type_with_no_driver_is_still_not_settled(): void
+    {
+        $service = app(RefundIntegrityService::class);
+
+        $this->assertSame(
+            RefundIntegrityService::STATUS_APPROVED_NOT_SETTLED,
+            $service->settlementStatusFor(
+                'stripe',
+                RefundOutcome::settled('re_abc123', 54000, 'USD'),
+                __METHOD__
+            ),
+            'stripe has no driver, so nothing may be labelled refunded on it however good the '
+            . 'evidence looks. The evidence is necessary and not sufficient.'
+        );
+    }
+
+    /** A missing outcome is a refusal, not an absence of opinion. */
+    public function test_a_missing_outcome_records_approved_not_settled(): void
+    {
+        $this->assertSame(
+            RefundIntegrityService::STATUS_APPROVED_NOT_SETTLED,
+            app(RefundIntegrityService::class)->settlementStatusFor('stripe', null, __METHOD__),
+            'a caller that passes no outcome must get the true statement -- approved, not settled '
+            . '-- and never the convenient one'
+        );
+    }
+
+    /**
+     * **THE EXISTENCE OF A DRIVER IS NOT EVIDENCE THAT IT RAN** — a latent trap in
+     * `resolveRefundStatus()` that my own change made cheaper to reach, found by reviewing the diff
+     * against the `tenant-authz-reviewer` checklist rather than by a test.
+     *
+     * That branch read *"Unreachable today. Left here so that adding a driver does not also require
+     * finding this branch"* and returned `STATUS_SETTLED`: the moment ANY driver existed for a type,
+     * every refund on that type would be labelled `Refunded` **before a call was placed**. Making
+     * `hasGatewayRefundDriver()` a registry lookup means that branch goes live on the day somebody
+     * adds one row — exactly the convenience the comment promised, with a consequence it did not
+     * state, and exactly the owner's prohibition.
+     *
+     * It now refuses. DRIVEN with a registry that really does report a driver, because with the
+     * production registry empty the branch is unreachable and a test of it would be measuring
+     * nothing — failure mode 3 of the skill's list.
+     */
+    public function test_a_type_that_has_a_driver_is_still_not_settled_without_an_outcome(): void
+    {
+        $withADriver = new class extends RefundDriverRegistry {
+            protected function drivers(): array
+            {
+                return ['paypal' => GatewayRefundRailTestPaypalDriver::class];
+            }
+        };
+
+        $this->app->instance(RefundDriverRegistry::class, $withADriver);
+
+        $service = app(RefundIntegrityService::class);
+
+        $this->assertTrue($service->hasGatewayRefundDriver('paypal'),
+            'PREMISE: the branch under test is REACHABLE in this test, which it is not in '
+            . 'production. Without this the case would assert nothing.');
+
+        $this->assertSame(
+            RefundIntegrityService::STATUS_APPROVED_NOT_SETTLED,
+            $service->resolveRefundStatus('paypal', 100, __METHOD__),
+            'a driver exists and was not asked, so nothing may claim the money moved. '
+            . 'resolveRefundStatus() is never handed a provider answer — it takes a payment type '
+            . 'and an amount — so it cannot know, and settlementStatusFor() is where the question '
+            . 'belongs.'
+        );
+
+        $this->assertFalse($service->mayRecordAsSettled('paypal'),
+            'and the branching predicate agrees, which is what OrderReplacement reads'
+        );
+
+        /* THE CONTROL: with a real outcome, the same type settles. Otherwise the assertion above
+           is satisfied by a service that can never settle anything. */
+        $this->assertSame(
+            RefundIntegrityService::STATUS_SETTLED,
+            $service->settlementStatusFor(
+                'paypal',
+                RefundOutcome::settled('re_live_1', 10000, 'USD'),
+                __METHOD__
+            ),
+            'the evidence-carrying path DOES settle for a type with a driver, so the refusal above '
+            . 'is about the missing evidence and not about an unsettleable service'
+        );
+    }
+
+    /** The offline arm is untouched: the merchant hands the cash back, so `Refunded` is true. */
+    public function test_the_offline_arm_is_unchanged_by_the_evidence_gate(): void
+    {
+        $service = app(RefundIntegrityService::class);
+
+        foreach (RefundIntegrityService::OFFLINE_PAYMENT_TYPES as $type) {
+            $this->assertSame(
+                RefundIntegrityService::STATUS_SETTLED,
+                $service->settlementStatusFor($type, null, __METHOD__),
+                $type . ' is settled off-platform, so no provider evidence exists OR is needed. '
+                . 'If this arm ever needs an outcome, every offline refund in the product stops '
+                . 'settling.'
+            );
+        }
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | §B — the registry, and the measurement that makes it empty
+    |--------------------------------------------------------------------------
+    */
+
+    /**
+     * THE BEHAVIOURAL CONTRACT THE FOUR CALLERS DEPEND ON IS UNCHANGED.
+     *
+     * `hasGatewayRefundDriver()` is now a lookup rather than `return false`. This asserts the
+     * ANSWER did not move, which is the thing `OrderReplacement` (twice), this service and
+     * `App\Support\Metrics\CompletedRefunds` all rest on.
+     */
+    public function test_the_lookup_answers_false_for_every_payment_type_in_the_product(): void
+    {
+        $service = app(RefundIntegrityService::class);
+
+        $types = array_merge(
+            RefundIntegrityService::OFFLINE_PAYMENT_TYPES,
+            array_keys(app(RefundDriverRegistry::class)->unsupportedMatrix()),
+            [null, '', '  ', 'stripe', 'STRIPE', 'Stripe', 'paymera', 'not-a-gateway']
+        );
+
+        foreach ($types as $type) {
+            $this->assertFalse($service->hasGatewayRefundDriver($type),
+                'adding a driver must be deliberate: ' . var_export($type, true));
+        }
+
+        $this->assertSame([], app(RefundDriverRegistry::class)->paymentTypes(),
+            'the registry is empty. When this stops being true, every case in this file that '
+            . 'asserts "no rail" is stating something else and must be re-read rather than '
+            . 'resynced.');
+    }
+
+    /**
+     * EVERY GATEWAY'S REFUSAL NAMES ITS OWN CAUSE, and the three causes are genuinely different
+     * facts about different gateways.
+     *
+     * This is `I6`'s *"Respect provider capabilities"*: a merchant on Stripe is blocked by one
+     * thing and a merchant on Tap by another, and one sentence for both would be false for both.
+     */
+    public function test_each_gateway_is_refused_for_its_own_measured_reason(): void
+    {
+        $registry = app(RefundDriverRegistry::class);
+
+        /* The provider's own SDK is installed, so the contract is here; the capture is not. */
+        foreach (['stripe', 'mollie', 'Braintree', 'midtrans', 'Xendit', 'iyzipay',
+                  'AuthorizeNet', 'yookassa', 'paypal', 'coingate'] as $type) {
+            $this->assertSame(
+                RefundDriverRegistry::NO_CAPTURE_REFERENCE,
+                $registry->unsupportedReason($type),
+                $type . ': the provider SDK is a composer dependency, so a driver could be written '
+                . 'against the provider\'s own contract -- and it would have nothing to pass as the '
+                . 'original captured payment.'
+            );
+        }
+
+        /* The capture reference IS recorded; no refund contract exists here. */
+        foreach (['khalti', 'cinetpay', 'Tap', 'benefit'] as $type) {
+            $this->assertSame(
+                RefundDriverRegistry::NO_REFUND_CONTRACT,
+                $registry->unsupportedReason($type),
+                $type . ': GuardsGatewayReturn reads a provider reference for this rail, so the '
+                . 'capture IS nameable -- and there is no documented refund contract in this '
+                . 'repository to name it to. Writing one from memory is the fabrication I6 forbids.'
+            );
+        }
+
+        /* Offline: nothing to call. */
+        foreach (RefundIntegrityService::OFFLINE_PAYMENT_TYPES as $type) {
+            $this->assertSame(
+                RefundDriverRegistry::NO_GATEWAY_NEEDED,
+                $registry->unsupportedReason($type),
+                $type . ' is settled by hand'
+            );
+        }
+
+        /* And the DEFAULT is the safe one, for a spelling nobody thought of. */
+        $this->assertSame(
+            RefundDriverRegistry::NO_CONTRACT_AND_NO_REFERENCE,
+            $registry->unsupportedReason('some-gateway-added-next-year'),
+            'PaymentService::process() has 57 arms and a list of names is always short by the one '
+            . 'nobody thought of, so the default must be the refusing answer rather than a '
+            . 'missing key'
+        );
+    }
+
+    /**
+     * THE TWO AXES REALLY DO NOT INTERSECT — asserted as a SET relation rather than restated.
+     *
+     * This is the whole argument for the registry being empty. If the two lists ever overlap, a
+     * driver is writable for that gateway and this case says so by failing.
+     */
+    public function test_the_refund_contracts_and_the_identifiable_captures_do_not_intersect(): void
+    {
+        $registry = app(RefundDriverRegistry::class);
+        $matrix = $registry->unsupportedMatrix();
+
+        $withContract = array_keys(array_filter(
+            $matrix,
+            fn ($cause) => $cause === RefundDriverRegistry::NO_CAPTURE_REFERENCE
+        ));
+        $withCapture = array_keys(array_filter(
+            $matrix,
+            fn ($cause) => $cause === RefundDriverRegistry::NO_REFUND_CONTRACT
+        ));
+
+        $this->assertNotEmpty($withContract, 'PREMISE: some gateways do have a contract here');
+        $this->assertNotEmpty($withCapture, 'PREMISE: some gateways do record a capture reference');
+
+        $this->assertSame(
+            [],
+            array_intersect(
+                array_map('strtolower', $withContract),
+                array_map('strtolower', $withCapture)
+            ),
+            'A ∩ B must be empty, because a gateway in BOTH sets has a writable driver and the '
+            . 'registry would then be empty for no reason. This is the measurement I6 is answered '
+            . 'with, so it is asserted rather than asserted-about.'
+        );
+    }
+
+    /**
+     * PREMISE FOR AXIS A: the provider SDKs really are installed.
+     *
+     * The claim *"the contract is available in this repository"* rests on it. A composer entry that
+     * is not installed is a claim about a lockfile, not about a contract a driver could be written
+     * against — and this is the half that would rot silently if a dependency were dropped.
+     */
+    public function test_premise_the_provider_refund_sdks_are_really_installed(): void
+    {
+        $classes = [
+            'stripe' => \Stripe\Refund::class,
+            'Braintree' => \Braintree\Gateway::class,
+            'midtrans' => \Midtrans\Transaction::class,
+            'AuthorizeNet' => \net\authorize\api\contract\v1\CreateTransactionRequest::class,
+        ];
+
+        foreach ($classes as $gateway => $class) {
+            $this->assertTrue(class_exists($class),
+                $gateway . ': ' . $class . ' is not loadable, so the claim that this provider\'s '
+                . 'refund contract is available in this repository is false and its row in the '
+                . 'matrix must move to NO_CONTRACT_AND_NO_REFERENCE.');
+        }
+    }
+
+    /**
+     * PREMISE FOR AXIS B, AND IT IS THE DECIDING MEASUREMENT: the gateway return reads a provider
+     * reference for THREE rails and no more.
+     *
+     * Read out of the source rather than restated, with comments stripped so prose about the three
+     * cannot satisfy it — the census trap this repository records eight instances of. If a fourth
+     * rail starts supplying one, this fails and the matrix needs a new row.
+     */
+    public function test_premise_only_three_rails_record_a_provider_capture_reference(): void
+    {
+        $source = $this->sourceWithoutComments(
+            base_path('app/Http/Controllers/Concerns/GuardsGatewayReturn.php')
+        );
+
+        $start = strpos($source, 'private function gatewayTransactionIdentity');
+        $this->assertNotFalse($start, 'the producer of the reference has been renamed');
+
+        $end = strpos($source, 'private function normalisedGatewayIdentity', (int) $start);
+        $this->assertNotFalse($end, 'the method after it has been renamed');
+
+        $body = substr($source, (int) $start, (int) $end - (int) $start);
+
+        foreach (["'khalti'", "'cinetpay'", 'MULTI_RAIL_RETURN'] as $rail) {
+            $this->assertStringContainsString($rail, $body,
+                $rail . ' no longer appears in the only producer of '
+                . 'order_gateway_references.reference, so axis B of the matrix has moved');
+        }
+
+        /* The default arm -- the one 26 of 28 rails take -- must still be "no reference". */
+        $this->assertStringContainsString('return $absent;', $body,
+            'the else branch that answers "this rail sends no transaction identifier at all" is '
+            . 'what makes axis B three rails wide rather than all of them');
+
+        /*
+         * COUNTED ON THE **COMPARISON**, NOT ON `if`/`elseif`. The first form of this assertion
+         * added `substr_count('if ($gateway ===')` to `substr_count('elseif ($gateway ===')` and
+         * read **5** for three rails, because `elseif ($gateway ===` CONTAINS `if ($gateway ===`.
+         * A census keyed on a spelling, in the file whose own header warns about them. The
+         * comparison is the fact: one per rail, whatever keyword introduces it.
+         */
+        $this->assertSame(
+            3,
+            substr_count($body, '$gateway ==='),
+            'exactly three rails are named. A fourth means a gateway has become identifiable and '
+            . 'RefundDriverRegistry::CAPTURE_REFERENCE_WITHOUT_A_CONTRACT needs it -- which may '
+            . 'make a driver writable, so read it rather than resync this number. Body: '
+            . substr($body, 0, 400)
+        );
+    }
+
+    /**
+     * A DRIVER REGISTERED UNDER THE WRONG KEY IS NO DRIVER — DRIVEN, in both directions.
+     *
+     * The mistake this guard exists for sends a refund for one provider to another's API, which
+     * moves money to the wrong place and cannot be undone from here. `CaptureVerifierRegistry` has
+     * the same guard with nothing driving it, which is why the registry exposes a seam.
+     */
+    public function test_a_driver_whose_name_disagrees_with_its_key_is_refused(): void
+    {
+        $misregistered = new class extends RefundDriverRegistry {
+            protected function drivers(): array
+            {
+                /* Registered under `stripe`; the driver says it refunds paypal. */
+                return ['stripe' => GatewayRefundRailTestPaypalDriver::class];
+            }
+        };
+
+        $this->assertNull($misregistered->for('stripe'),
+            'the key says stripe and the driver says paypal, so this must read as NO DRIVER. '
+            . 'Trusting it would send a stripe order\'s refund to paypal\'s API.');
+        $this->assertFalse($misregistered->supports('stripe'));
+        $this->assertSame(
+            RefundDriverRegistry::NO_CAPTURE_REFERENCE,
+            $misregistered->unsupportedReason('stripe'),
+            'and the refusal still names stripe\'s own cause rather than the registration fault'
+        );
+    }
+
+    /**
+     * THE CONTROL FOR THE CASE ABOVE: a correctly registered driver IS reached, and the
+     * capitalisation a `case` label happens to use does not hide it.
+     *
+     * Without this, the guard test passes for an empty registry and proves nothing —
+     * failure mode 1 of the skill's list, where the mechanism under test was never live.
+     */
+    public function test_a_correctly_registered_driver_is_reached_whatever_the_capitalisation(): void
+    {
+        $registered = new class extends RefundDriverRegistry {
+            protected function drivers(): array
+            {
+                return ['paypal' => GatewayRefundRailTestPaypalDriver::class];
+            }
+        };
+
+        foreach (['paypal', 'PayPal', 'PAYPAL', '  paypal  '] as $spelling) {
+            $this->assertInstanceOf(RefundDriver::class, $registered->for($spelling),
+                var_export($spelling, true) . ' must reach the driver: PaymentService::process() '
+                . 'spells seven of its arms with a capital, and resolveRefundStatus() lower-cases '
+                . 'before comparing, so a registry that did not would disagree with it about one '
+                . 'order');
+            $this->assertTrue($registered->supports($spelling));
+            $this->assertNull($registered->unsupportedReason($spelling),
+                'a supported rail must not also carry a refusal reason -- that is the shape that '
+                . 'prints "unsupported" over a refund that worked');
+        }
+
+        $this->assertSame(['paypal'], $registered->paymentTypes());
+    }
+}
+
+/**
+ * A driver that names `paypal`, used by the two registry cases above.
+ *
+ * A named class rather than an anonymous one because the registry resolves its map through the
+ * container by CLASS NAME, which an anonymous class has no usable spelling for.
+ */
+class GatewayRefundRailTestPaypalDriver implements RefundDriver
+{
+    public function paymentType(): string
+    {
+        return 'paypal';
+    }
+
+    public function supportsPartialRefund(): bool
+    {
+        return true;
+    }
+
+    public function refund(
+        string $captureReference,
+        int $amountInMinorUnits,
+        string $currencyCode,
+        string $idempotencyKey
+    ): RefundOutcome {
+        throw new \LogicException(
+            'This test double must never place a call. If this throws, something is driving a '
+            . 'refund through a fixture rather than through a provider.'
+        );
+    }
+}

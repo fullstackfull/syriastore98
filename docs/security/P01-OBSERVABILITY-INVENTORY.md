@@ -111,7 +111,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 330 lines
+### `warning` — 333 lines
 > **[2026-11-26] 238 -> 259. TWENTY-ONE LINES THIS DOCUMENT'S OWN RATCHET COULD NOT SEE.** Not
 > twenty-one new log calls: twenty-one that have been in `app/` all along, invisible because their
 > message sits on the line *after* the call while the census matched one line at a time. The ratchet
@@ -304,6 +304,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/OrderController.php` | Order assignment refused: the delivery boy is not in a store this caller owns |
 | `app/Http/Controllers/OrderController.php` | Manual order total did not match its components; the computed total was stored |
 | `app/Http/Controllers/OrderController.php` | Status Change webhook skipped: no store could be resolved for the order |
+| `app/Http/Controllers/OrderRefundController.php` | Refund refused the shipping component: the store does not offer a shipping refund |
 | `app/Http/Controllers/OrderRefundController.php` | Refund transition refused: illegal transition |
 | `app/Http/Controllers/OrderRefundController.php` | Refund transition refused: unrecognised current state |
 | `app/Http/Controllers/OrderRefundController.php` | Refund settled but the order totals were left unchanged: product_json is unparseable |
@@ -487,6 +488,8 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/ProductStockService.php` | Warehouse sourcing was not recorded for a stock decrement |
 | `app/Services/ProductStockService.php` | Could not flush the model cache after a stock change |
 | `app/Services/RefundIntegrityService.php` | Refund recorded as approved but NOT settled: no gateway refund was made |
+| `app/Services/RefundIntegrityService.php` | Refund recorded as approved but NOT settled: a driver exists and was not asked |
+| `app/Services/RefundIntegrityService.php` | Refund recorded as approved but NOT settled: no provider settlement evidence |
 | `app/Services/RefundIntegrityService.php` | Refunds awaiting settlement could not be listed. |
 | `app/Services/RefundIntegrityService.php` | Refund entitlement fell back to the order total: the order carries no readable lines |
 | `app/Services/RefundIntegrityService.php` | Refund entitlement fell back to the order total: a line is not an array |

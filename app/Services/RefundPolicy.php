@@ -113,8 +113,12 @@ use Illuminate\Support\Facades\DB;
  * `RefundSettlementCarriesTheTaxTest::test_premise_the_entitlement_reversal_amount_does_not_come_from_the_order_total`,
  * so the claim cannot go stale the way the one it replaces did.
  *
- * Pinned by `RefundPolicyEnforcementTest::test_the_shipping_deduction_toggle_is_read_by_no_php_in_the_application`,
- * which now asks the question over the whole of `app/` rather than over three files.
+ * Pinned by `RefundPolicyEnforcementTest::test_the_shipping_deduction_toggle_is_read_at_exactly_one_door`,
+ * which asks the question over the whole of `app/` rather than over three files and fails in BOTH
+ * directions -- a reader that removed the enforcement, and a second door that started consulting it.
+ * That case is the INVERSION of the one that used to assert the toggle was read by no php at all;
+ * the old name is deliberately not cited here, because a citation of a test that does not exist
+ * sends a reader away believing a true claim is unproven.
  */
 class RefundPolicy
 {
@@ -134,6 +138,23 @@ class RefundPolicy
      * to.
      */
     public const ATTACHMENT = 'attachment';
+
+    /**
+     * Does this store offer to refund the shipping amount at all?
+     *
+     * **ENFORCED SINCE THE OWNER'S `J1` RULING OF 2026-12-02** -- *"Honour the merchant's disclosed
+     * deduct-shipping refund policy where applicable. Never deduct shipping twice."* Before it,
+     * this toggle gated MARKUP AND NOTHING ELSE and the class docblock above records, at length,
+     * why engineering declined to enforce it without a ruling. The ruling is the input that was
+     * missing, so the analysis above stands as the reason the question needed asking rather than as
+     * a live deferral.
+     *
+     * Gates the `isTrendingChecked` arm of `OrderRefundController::RefundAmonut()`, which is what
+     * the "Refund Shipping Amount" box at `resources/views/order/refund_details.blade.php` sets --
+     * a box that RENDERS only when this row is on, which is why a request carrying the flag from a
+     * store with it off did not come from the screen.
+     */
+    public const SHIPPING_DEDUCT = 'shiping_deduct';
 
     /**
      * Is the named toggle switched on for this store?
