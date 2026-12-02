@@ -114,6 +114,28 @@ class GatewayClassificationInventoryTest extends TestCase
     private const TERMS_REQUIRING_A_PATH = ['VERIFIED', 'GUARDED, UNVERIFIED', 'EXTERNALLY BLOCKED'];
 
     /**
+     * THE ONLY TWO THINGS A GATEWAY'S OWN CODE DOES ON THE RETURN, with the counts section 4.5 of
+     * the document publishes. Both halves are asserted against the parsed column in BOTH
+     * directions, so a 15th own-check cell, a lost one, or a row re-noted from one class to the
+     * other fails here rather than leaving that section's prose wrong.
+     *
+     * The note was FREE TEXT until 2026-12-02 and nothing read it -- nothing read the file or the
+     * line either, which is how four of the twelve distinct citations came to be pointing at
+     * comment prose and at an array key in a payload. See the document's section 7.3.
+     */
+    private const OWN_CHECK_NOTES = [
+        'provider call, answer discarded' => 7,
+        'request field only' => 7,
+    ];
+
+    /**
+     * And the rows with no gateway-owned code on the return at all. 7 + 7 + 30 = 44, which is the
+     * arithmetic section 4.5 states; without this third figure the two above could both hold while
+     * a row quietly lost its citation and became a dash.
+     */
+    private const OWN_CHECK_ABSENT = 30;
+
+    /**
      * THE DERIVATION, AND ITS THREE BRANCHES, AS THE DOCUMENT NOW CITES THEM.
      *
      * All three branches live in ONE method, which is precisely why the conversion from line keys
@@ -580,6 +602,48 @@ class GatewayClassificationInventoryTest extends TestCase
         }
 
         return [$relative, $body, $offset, $absolute];
+    }
+
+    /**
+     * AN `own check` CELL, PARSED: the member citations, and the NOTE, which is one of exactly two.
+     *
+     * THE GRAMMAR is `memberCitations()`'s, plus a trailing ` (qualification)`:
+     *
+     *     `<Class>::<method>()` -> `the fragment that does the asking` (provider call, answer discarded)
+     *
+     * The note group is lowercase letters, commas and spaces ONLY, which is what lets the greedy
+     * split work on an anchor that itself ends in `(` or contains a parenthesised expression --
+     * `$gateway->transaction()->sale(` and `if ($request->status_id == 3)` are both live cells.
+     * Neither can be mistaken for the note, because neither is spellable in that character set.
+     *
+     * THE CITATION HALF IS HANDED STRAIGHT TO `memberCitations()`, which rebuilds it and compares,
+     * so the total-parse guarantee is inherited rather than re-implemented: a leftover line number
+     * or a stray word in the citation half fails there, by name. A second copy of that parser would
+     * be the same hazard as a second copy of a figure.
+     *
+     * @return array{citations: list<array{class: string, member: string, kind: string, anchor: string}>, note: string}
+     */
+    private function ownCheckCitation(string $type, string $cell): array
+    {
+        if (preg_match('/^(.+) \(([a-z][a-z, ]*[a-z])\)$/', trim($cell), $m) !== 1) {
+            $this->fail(
+                $type . "'s own-check cell is \"" . $cell . '", which this grammar does not '
+                . 'describe. A cell is `Class::method()` -> `the fragment that does the asking` '
+                . 'followed by one of exactly two qualifications in brackets. A BARE `file.php:line` '
+                . 'is the shape all 14 of these carried until 2026-12-02, when four of the twelve '
+                . 'distinct citations were measured pointing at comment prose or at an array key in '
+                . 'a payload -- unnoticed, because nothing in this file read the cell at all.'
+            );
+        }
+
+        $this->assertArrayHasKey($m[2], self::OWN_CHECK_NOTES,
+            $type . "'s own-check note is \"" . $m[2] . '", which is neither of the two things a '
+            . "gateway's own code does on the return. The note is part of the claim, not a comment: "
+            . 'one of them carries an assertion that the cited member records nothing, and the other '
+            . 'that the value judged is the caller\'s own. A third kind is a real finding about this '
+            . 'codebase and needs a disposition in section 4.5, not a new string here.');
+
+        return ['citations' => $this->memberCitations($m[1]), 'note' => $m[2]];
     }
 
     /**
@@ -1229,6 +1293,116 @@ class GatewayClassificationInventoryTest extends TestCase
         $this->assertGreaterThan(45, $checked,
             'Only ' . $checked . ' replay citations were checked; the table has ' . count($rows)
             . ' rows and all but the three non-selectable ones cite a claim.');
+    }
+
+    /**
+     * THE `own check on the order return` CITATIONS, WHICH NOTHING READ AT ALL UNTIL 2026-12-02.
+     *
+     * This column held 14 `file.php:line` citations and `rowsFromDocument()` parsed the cell into
+     * `own_check` and then NOTHING used it. Not the file, not the line, not the note. They were the
+     * least guarded citations in the document, and they had rotted exactly as a line key does --
+     * four of the twelve distinct ones measured on 2026-12-02:
+     *
+     *   - `PaymentController.php:3469` (phonepe) and `:3501` (tap): both DOCBLOCK PROSE inside
+     *     `getProductStatus()`, blank once comments are stripped, 64 lines above the real calls.
+     *     One of them is itself a line of prose containing a test citation, so a census that read
+     *     comments would have been satisfied there.
+     *   - `PaymentController.php:3487` (toyyibpay): a live statement, and the wrong one --
+     *     `'payment_type' => $requests_data['payment_type'] ?? null,`, an array key in a payload.
+     *   - `SenangPayController.php:122` (senagepay, senangpay): docblock prose at FILE SCOPE,
+     *     inside no method at all.
+     *
+     * The other eight pointed at the handler's `public function …(Request $request)` DECLARATION:
+     * the right method, one line above its brace, and saying nothing whatever about the provider
+     * call inside it. That is the shape this key replaces -- a coordinate where a claim belongs.
+     *
+     * WHAT THIS ASSERTS, AND WHY THE NOTE IS PART OF IT.
+     *
+     *   1. The cell parses WHOLE, note included, so a leftover line number fails by name.
+     *   2. The anchor occurs EXACTLY ONCE in the cited member -- `anchorInMember()`, the same
+     *      check sections 5's two tests make, on the same tokenizer-cut body.
+     *   3. The cited member contains NO `recordVerification(` at all. This is the column's whole
+     *      claim: *the answer is discarded*. Measured zero in all twelve on 2026-12-02, so the
+     *      sentence is a measurement rather than a turn of phrase -- and the day somebody wires one
+     *      up, this row goes red instead of the document keeping a stale sentence. It is also the
+     *      assertion a bare method key could not have carried.
+     *   4. Every own-check row is `NO VERIFICATION PATH`, because a check that recorded anything
+     *      would not be an own check.
+     *   5. The 7 / 7 / 30 split section 4.5 publishes is compared with the parsed column in BOTH
+     *      directions. A set comparison that can be satisfied by two empty arrays is the failure
+     *      this file's section 5 docblock records, so the totals are asserted as well as the
+     *      membership: a 15th cell, a lost one, or a row re-noted from one class to the other all
+     *      fail, and so does the column going empty.
+     */
+    public function test_every_cited_own_check_is_in_that_member_and_records_nothing(): void
+    {
+        $rows = $this->rowsFromDocument();
+
+        $tally = [];
+        $absent = 0;
+        $checked = 0;
+
+        foreach ($rows as $type => $row) {
+            if ($row['own_check'] === '—') {
+                if ($row['classification'] === 'NO VERIFICATION PATH') {
+                    $absent++;
+                }
+
+                continue;
+            }
+
+            $parsed = $this->ownCheckCitation($type, $row['own_check']);
+            $tally[$parsed['note']] = ($tally[$parsed['note']] ?? 0) + 1;
+
+            $this->assertSame('NO VERIFICATION PATH', $row['classification'],
+                $type . ' carries an own-check citation and is classified '
+                . $row['classification'] . '. The own-check column describes a gateway asking the '
+                . 'provider something and THROWING THE ANSWER AWAY; a row that records an answer '
+                . 'has a verification path, and belongs in the column that cites one.');
+
+            foreach ($parsed['citations'] as $citation) {
+                $checked++;
+
+                $this->assertSame('method', $citation['kind'],
+                    $type . ' cites ' . $citation['class'] . '::' . $citation['member'] . ' as its '
+                    . 'own check. A constant cannot ask a provider anything; this column names the '
+                    . 'method that makes the call and the fragment in it that makes it.');
+
+                [$file, $body] = $this->anchorInMember($citation);
+
+                $this->assertStringNotContainsString('recordVerification(', $body,
+                    $type . ' cites ' . $citation['class'] . '::' . $citation['member'] . ' as an '
+                    . 'own check noted "' . $parsed['note'] . '", and ' . $file . ' now calls '
+                    . 'recordVerification() inside that member. THE ANSWER IS NO LONGER DISCARDED, '
+                    . 'which is the good news this row can no longer state: re-classify it and move '
+                    . 'the citation to the "what decides it" column. This is the only assertion in '
+                    . 'this file that goes red on an IMPROVEMENT, and it is deliberate -- a row '
+                    . 'saying "answer discarded" about a gateway that now verifies is as wrong as '
+                    . 'one saying the opposite.');
+            }
+        }
+
+        ksort($tally);
+        $expected = self::OWN_CHECK_NOTES;
+        ksort($expected);
+
+        $this->assertSame($expected, $tally,
+            'The own-check notes in the table are ' . json_encode($tally) . ' against the '
+            . json_encode($expected) . ' section 4.5 of ' . self::DOC . ' publishes. One of the '
+            . 'two is now wrong, and since that section is the one that says which gateways can be '
+            . 'improved WITHOUT a provider credential, the figure is load-bearing: it is the split '
+            . 'between first-party work and externally blocked work.');
+
+        $this->assertSame(self::OWN_CHECK_ABSENT, $absent,
+            $absent . ' of the NO VERIFICATION PATH rows have no gateway-owned code on the return, '
+            . 'against the ' . self::OWN_CHECK_ABSENT . ' section 4.5 publishes as 7 + 7 + 30 = 44. '
+            . 'Without this third figure a row could quietly lose its citation and become a dash '
+            . 'while the two counts above still held.');
+
+        $this->assertSame(14, $checked,
+            'Only ' . $checked . ' own-check citations were read, against the 14 cells measured on '
+            . '2026-12-02. This assertion is the one that was absent entirely until then, so a '
+            . 'floor that could be satisfied by nothing would be no improvement at all.');
     }
 
     // =======================================================================================
