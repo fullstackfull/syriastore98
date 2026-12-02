@@ -80,7 +80,8 @@ use Tests\Support\StripsSourceComments;
  * -------------------------------------------------------------------------------------------------
  * The row's criterion is *"Every no-argument `getAdminAllSetting()` caller is classified"*.
  *
- * A RAW GREP SAYS 68 ACROSS 30 FILES. THE CODE HAS **33 ACROSS 8**, and the gap is the census trap:
+ * A RAW GREP SAID 68 ACROSS 30 FILES WHEN THIS WAS WRITTEN and says 71 across 32 on 2026-12-02;
+ * THE CODE HAS **34 ACROSS 9**, and the gap is the census trap:
  * a raw grep counts the MENTIONS in comments — two of them in views whose comments explain that the
  * view calls `getSuperAdminAllSetting()` *instead* — and it counts `resources/views`, where every
  * hit is a Blade template reading the bag the controller already resolved rather than a new entry
@@ -88,7 +89,12 @@ use Tests\Support\StripsSourceComments;
  * and writing the raw number down would have made this census agree with a list nobody could
  * reproduce.
  *
- * Classifying all 33 by hand is not what makes the criterion checkable — a new one arriving
+ * THE RAW PAIR ABOVE IS A DATED MEASUREMENT AND NOTHING ASSERTS IT, which is why it is now written
+ * with its date instead of as a present-tense fact: it moved by three while the classified
+ * population moved by one, so a reader who treated it as current would have gone looking for two
+ * callers that are comments and Blade reads. The pair that IS checked is the array below.
+ *
+ * Classifying all 34 by hand is not what makes the criterion checkable — a new one arriving
  * unclassified is. So the census pins the population per file and fails when it moves, naming the
  * file, which is the same device the operator-route census uses and the reason that one caught a
  * handler the money lane added without a disposition.
@@ -116,6 +122,20 @@ final class Sec26NoPrincipalSettingsBagTest extends SecurityTestCase
         'app/Http/Controllers/HomeController.php' => 2,
         'app/Http/Controllers/SettingController.php' => 2,
         'app/DataTables/ProductDataTable.php' => 1,
+        /* ARRIVED IN `d63a9878d` (`GAP-663`) WITHOUT A DISPOSITION, which is the arrival this
+           census exists to catch -- found by the settings lane running the suite, which correctly
+           declined to classify a file in a security census it does not own, so the classification
+           is the integrator's and it is this: SAFE, because the dangerous branch is unreachable.
+           `PanelAppearance::forHandoffPage()` reaches this helper only through
+           `($user && (string) $user->type === 'admin')`, so the no-principal case this census is
+           about takes the `getSuperAdminAllSetting()` arm instead and never serves a merchant's bag
+           to nobody. `Auth::user()` reads the DEFAULT guard, so a shopper answers null and lands on
+           that same platform arm; a visitor who also holds a panel login answers as THAT merchant
+           and is served THAT merchant's own rows, which is their own tenant and not a crossing.
+           The call is a deliberate copy of the panel layout's own derivation rather than a second
+           opinion about it, and `Tests\Feature\Ui\PaymentHandoffAppearanceTest` keeps the copy
+           from drifting from the layout. */
+        'app/Support/Appearance/PanelAppearance.php' => 1,
         'app/Http/Controllers/TaxController.php' => 1,
         'app/Http/Controllers/DPOPayController.php' => 1,
     ];
