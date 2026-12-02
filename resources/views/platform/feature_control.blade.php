@@ -456,7 +456,7 @@
 <div class="row">
     <div class="col-12">
         <x-ss.card :title="__('Change log')"
-                   :note="__('What was switched, when, and by whom. These entries are kept and cannot be edited or removed.')">
+                   :note="__('What was switched, when, and by whom. The platform only ever adds entries here: no screen edits or deletes one. That is a record the platform keeps, not a guarantee the database itself enforces.')">
             @if ($changes === [])
                 <p class="ss-muted">{{ __('Nothing has been changed yet.') }}</p>
             @else

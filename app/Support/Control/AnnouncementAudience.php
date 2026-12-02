@@ -1,0 +1,196 @@
+<?php
+
+namespace App\Support\Control;
+
+use App\Models\PlatformFeatureFlagTarget;
+
+/**
+ * PHASE 06 `CTRL-003` / OWNER RULING `J45` — WHO AN ANNOUNCEMENT IS FOR, AND WHO IT IS NOT.
+ * =================================================================================================
+ *
+ * > `J45` — Support platform-wide maintenance announcements and authorized audience targeting.
+ * > Preserve tenant boundaries and auditability.
+ *
+ * The shipped behaviour was platform-wide with no targeting, and the engineering recommendation was
+ * to keep it. The owner answered the other way, so this class is the axis. The migration
+ * `2026_12_02_000100_add_audience_to_platform_maintenance_announcements_table` carries the schema
+ * reasoning and quotes the earlier decision it supersedes.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * THE VOCABULARY IS `CTRL-001`'S, REUSED AND NOT RESTATED.
+ *
+ * `CTRL-001` is *"تفعيل الميزات حسب الباقات والمتاجر والمجموعات التجريبية"* — plan, store, pilot
+ * group — and `PlatformFeatureFlagTarget::TARGET_TYPES` already spells those three. `AXES` below is
+ * that constant, by reference rather than by copy, and
+ * `MaintenanceAnnouncementAudienceTest::test_the_audience_axes_are_exactly_the_feature_control_target_types`
+ * asserts the equality in both directions. CLAUDE.md records what a duplicated figure costs when
+ * nothing checks it; a duplicated VOCABULARY is the same hazard with a worse failure, because a
+ * `pilot_group` target and a `pilot-group` audience would both look correct in isolation.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * THE SUBJECT IS DERIVED, NEVER SUPPLIED.
+ *
+ * `reaches()` takes a `$subject` array — `['store' => ?int, 'plan' => ?string, 'groups' => string[]]`
+ * — and that array comes from `FeatureControl::subjectAxesFor()`, which reads `stores.created_by`
+ * and `users.plan_id` out of the database. CLAUDE.md records that a tenant predicate built from
+ * caller-supplied input *"is not a tenant check — it only compares the caller's own two values"*,
+ * and names four defects produced by exactly that. Nothing in this class or its callers reads a
+ * store, plan or group from a request.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * A NULL SUBJECT MATCHES `everyone` AND NOTHING ELSE, WHICH IS THE OPPOSITE OF THE HOUSE DEFAULT.
+ *
+ * `config/tenancy.php` sets `null_tenant => 'open'`, so when no tenant resolves the global scope
+ * adds **no predicate at all** — CLAUDE.md's warning that a handler relying on the scope is
+ * unprotected for any principal that does not resolve a tenant. A targeting resolver must fail the
+ * other way: an unresolved subject is told only what the platform is telling everybody. Handing a
+ * targeted announcement to a principal whose audience could not be computed is the same mistake
+ * wearing an announcement instead of a row.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * TWO DEFAULTS, AND THEY DIFFER ON PURPOSE.
+ *
+ * | stored `audience_type` | reaches |
+ * |---|---|
+ * | `everyone`, `''`, `null` | everybody |
+ * | `plan` / `store` / `pilot_group` with a matching key | that subject |
+ * | anything else | **nobody** |
+ *
+ * The empty case predates the field: a row written before `J45` expressed no audience and the
+ * opinion it did not express was "the whole platform", so reading it as "nobody" would silently
+ * withdraw every announcement the platform has ever published. The unrecognised case is the
+ * opposite, because somebody meant something and we cannot tell what —
+ * `PlatformFeatureFlagTarget`'s own docblock already rules that *"an unrecognised type never
+ * matches"* in either direction, and the alternative is a truncated column shouting at every
+ * merchant on the platform. `DocumentationStatus` makes the same pair of choices for the same
+ * stated reason, and both halves are asserted here rather than left as prose.
+ *
+ * -------------------------------------------------------------------------------------------------
+ * `J47` RUNS THROUGH THIS CLASS, SO IT SAYS SO.
+ *
+ * > `J47` — Keep internal pilot membership details private unless explicitly intended for merchant
+ * > disclosure.
+ *
+ * A pilot-targeted announcement is the operator deliberately speaking to a group, so the WORDS are
+ * intended for disclosure. The TARGETING is not. Nothing in this class is rendered to a merchant:
+ * `MaintenanceAnnouncements::live()` returns the resolved title, body, severity and window and
+ * **never the audience**, and the test asserts the slug and the word "pilot" are both absent from a
+ * targeted merchant's banner. `merchantSafeSummary()` exists so that no caller has to decide what
+ * is safe to print — it answers nothing at all for a merchant.
+ *
+ * WHAT THIS CANNOT HIDE, SAID PLAINLY RATHER THAN LEFT TO BE DISCOVERED: a merchant who receives a
+ * notice their neighbour did not can infer that *some* audience applied to them. That inference is
+ * inherent in targeting and no implementation removes it; what is removable, and is removed, is
+ * learning the AXIS, the GROUP NAME or the membership list. The operator screen says so at the point
+ * of choosing a pilot audience, because the person choosing is the one who should know.
+ */
+final class AnnouncementAudience
+{
+    /** The whole platform. The default, and what an empty stored value means. */
+    public const EVERYONE = 'everyone';
+
+    /** `CTRL-001`'s three axes, by reference to the table that already spells them. */
+    public const PLAN = PlatformFeatureFlagTarget::TYPE_PLAN;
+    public const STORE = PlatformFeatureFlagTarget::TYPE_STORE;
+    public const PILOT_GROUP = PlatformFeatureFlagTarget::TYPE_PILOT_GROUP;
+
+    /** @var array<int, string> the three targeting axes, exactly as feature control spells them */
+    public const AXES = PlatformFeatureFlagTarget::TARGET_TYPES;
+
+    /** @var array<int, string> every audience an operator may choose */
+    public const ALL = [self::EVERYONE, self::PLAN, self::STORE, self::PILOT_GROUP];
+
+    /**
+     * Does an announcement with this audience reach this subject?
+     *
+     * @param  string|null  $type     the stored `audience_type`
+     * @param  string|null  $key      the stored `audience_key`
+     * @param  array{store: ?int, plan: ?string, groups: array<int, string>}|null  $subject
+     *                                the reader's derived axes, or null when none could be resolved
+     */
+    public static function reaches(?string $type, ?string $key, ?array $subject): bool
+    {
+        $type = self::normalise((string) $type);
+
+        /* The empty default. See the table in the class docblock. */
+        if ($type === '' || $type === self::EVERYONE) {
+            return true;
+        }
+
+        if ($subject === null) {
+            return false;       // fail closed; see the class docblock on `null_tenant`
+        }
+
+        $key = self::normalise((string) $key);
+
+        if ($key === '') {
+            /*
+             * A TARGETED AUDIENCE WITH NO KEY NAMES NOBODY, and that is the honest answer rather
+             * than a fallback to the platform. An operator who chose "one store" and left the box
+             * empty has an announcement that reaches no merchant -- which the operator screen
+             * refuses at the form, so this limb is the defence for a row written another way.
+             */
+            return false;
+        }
+
+        return match ($type) {
+            self::STORE => $subject['store'] !== null && $key === (string) $subject['store'],
+            self::PLAN => $subject['plan'] !== null && $key === self::normalise((string) $subject['plan']),
+            self::PILOT_GROUP => in_array($key, array_map(
+                static fn ($group) => self::normalise((string) $group),
+                $subject['groups'] ?? []
+            ), true),
+            /*
+             * UNRECOGNISED NEVER MATCHES, in either direction -- it cannot reach anybody and it
+             * cannot be read as the platform. `PlatformFeatureFlagTarget::matches()` has the same
+             * `default => false` for the same reason.
+             */
+            default => false,
+        };
+    }
+
+    /** Is this a type an operator may choose? Used by the write path's validation. */
+    public static function isChoosable(?string $type): bool
+    {
+        return in_array(self::normalise((string) $type), self::ALL, true);
+    }
+
+    /**
+     * Does this audience name a subject, i.e. does it need a key?
+     *
+     * `everyone` is the only audience that names nothing, so this is the one question the form and
+     * the writer both have to ask and it is asked in one place.
+     */
+    public static function needsKey(?string $type): bool
+    {
+        return self::normalise((string) $type) !== self::EVERYONE;
+    }
+
+    /**
+     * What a MERCHANT may be told about an announcement's audience: nothing.
+     *
+     * A method rather than an omission, because an omission is something a later caller adds back
+     * by accident. `J47` makes the targeting internal, and
+     * `MaintenanceAnnouncementAudienceTest::test_a_pilot_targeted_announcement_tells_the_merchant_nothing_about_the_pilot`
+     * drives a real banner to prove it.
+     */
+    public static function merchantSafeSummary(?string $type, ?string $key): string
+    {
+        return '';
+    }
+
+    /**
+     * The stored form of an audience type, or `everyone` when it is empty.
+     *
+     * ONE NORMALISATION USED ON BOTH SIDES, which is `FeatureControl::normaliseKey()`'s own stated
+     * rule: *"a key normalised on only one of them is worse than no normalisation at all"*, because
+     * MySQL's default collation is case-insensitive and SQLite's `=` is not, so `Early-Access` and
+     * `early-access` would be ONE group in production and TWO under the suite. Every comparison in
+     * this class runs through `normalise()` on both sides, and the write path stores the normalised
+     * form, so the two engines cannot disagree.
+     */
+    public static function normalise(string $value): string
+    {
+        return strtolower(trim($value));
+    }
+}

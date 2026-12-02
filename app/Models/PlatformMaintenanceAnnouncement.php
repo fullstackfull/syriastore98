@@ -15,8 +15,16 @@ use Illuminate\Database\Eloquent\Model;
  * `PlanController::update`'s docblock records that on production's non-taggable `database` store a
  * model-cache flush degrades to `Cache::flush()` over everything.
  *
- * NO GLOBAL SCOPE AND NO `store_id`: the announcement is the PLATFORM's and reaches every tenant.
- * `CTRL-003` names no audience, and `MaintenanceAnnouncements`' docblock says why none is invented.
+ * NO GLOBAL SCOPE AND NO `store_id`, AND THAT IS STILL TRUE AFTER `J45` ADDED AN AUDIENCE. The row
+ * belongs to the PLATFORM; `audience_type`/`audience_key` say who it is FOR, which is a different
+ * thing from who owns it. A `store_id` would make the announcement tenant data and would put it
+ * inside a global scope that `config/tenancy.php` does not list — so the resolver would silently
+ * depend on `null_tenant => 'open'` for the operator's own screen. The audience is matched by
+ * `App\Support\Control\AnnouncementAudience` against axes derived from the reader's own store.
+ *
+ * `CTRL-003` NAMES NO AUDIENCE AND THE OWNER ADDED ONE: the original decision text is three limbs
+ * with no targeting axis, which is why none was invented, and `J45` instructed the axis afterwards.
+ * The migration that adds the columns quotes both in order.
  */
 class PlatformMaintenanceAnnouncement extends Model
 {
@@ -30,7 +38,8 @@ class PlatformMaintenanceAnnouncement extends Model
 
     protected $fillable = [
         'title_en', 'title_ar', 'body_en', 'body_ar',
-        'severity', 'starts_at', 'ends_at', 'is_published', 'created_by',
+        'severity', 'audience_type', 'audience_key',
+        'starts_at', 'ends_at', 'is_published', 'created_by',
     ];
 
     protected $casts = [
@@ -54,5 +63,30 @@ class PlatformMaintenanceAnnouncement extends Model
         $severity = strtolower(trim((string) $this->getAttribute('severity')));
 
         return in_array($severity, self::SEVERITIES, true) ? $severity : self::SEVERITY_NOTICE;
+    }
+
+    /**
+     * `J45`. The stored audience type as written, normalised, with an empty value read as `everyone`.
+     *
+     * DELIBERATELY NOT "VALIDATED" HERE, which is the difference from `resolvedSeverity()` above and
+     * is worth stating because the two methods look alike and answer opposite questions. A severity
+     * nobody recognises is reported as the quieter badge, because a corrupted column must not shout.
+     * An AUDIENCE nobody recognises must not be reported as `everyone` for exactly the same reason —
+     * that WOULD be the shout — so this method hands back whatever is stored and
+     * `App\Support\Control\AnnouncementAudience::reaches()` reads an unrecognised value as reaching
+     * nobody. The operator screen prints the raw value so the row can be repaired rather than left
+     * silently unreachable.
+     */
+    public function resolvedAudienceType(): string
+    {
+        $type = strtolower(trim((string) $this->getAttribute('audience_type')));
+
+        return $type === '' ? \App\Support\Control\AnnouncementAudience::EVERYONE : $type;
+    }
+
+    /** The plan id, store id or pilot-group slug this announcement names, normalised; '' for none. */
+    public function resolvedAudienceKey(): string
+    {
+        return strtolower(trim((string) $this->getAttribute('audience_key')));
     }
 }

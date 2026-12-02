@@ -287,7 +287,7 @@ keeps the semantics byte-identical to today.
 
 ```
                      ┌──────────────────────────────┐
-  merchant edits ───▶│ theme_versions               │  immutable payload once published
+  merchant edits ───▶│ theme_versions               │  the editor revises drafts only
                      │  status: draft|published|    │  payload = the OVERRIDE SET (JSON)
                      │          archived            │  ~31–35 KB at full size
                      └───────────────┬──────────────┘
@@ -321,13 +321,40 @@ keeps the semantics byte-identical to today.
 | `status` | varchar(16) NOT NULL | `draft` / `published` / `archived` |
 | `label` | varchar(255) NULL | merchant's own name for it |
 | `payload` | longtext NOT NULL | the override set as JSON |
-| `payload_hash` | char(64) NOT NULL | SHA-256 of the canonical payload — immutability evidence |
+| `payload_hash` | char(64) NOT NULL | SHA-256 of the canonical payload — corruption evidence; see the note below |
 | `created_by` | bigint unsigned NULL | FK → `users.id` ON DELETE SET NULL |
 | `published_at` | timestamp NULL | |
 | `published_by` | bigint unsigned NULL | FK → `users.id` ON DELETE SET NULL |
 | timestamps | | |
 
 Constraints: `UNIQUE (store_id, theme_id, version_no)`; index `(store_id, theme_id, status)`.
+
+> **CORRECTED 2026-12-02 UNDER OWNER RULING `J46`: THIS TABLE IS NOT IMMUTABLE AND THIS DOCUMENT
+> USED TO SAY IT WAS.** The ruling's second sentence is *"Do not describe a mutable table as
+> immutable."* Two labels above said otherwise — the diagram read *"immutable payload once
+> published"* and this table's `payload_hash` row read *"immutability evidence"* — and both are
+> **measured false** by
+> `tests/Feature/Control/ImmutabilityIsNotClaimedTest::test_a_published_theme_version_is_mutable_at_the_table_and_the_hash_does_not_notice`:
+>
+> - A **published** version's `payload` is rewritable through plain Eloquent. `ThemeVersion`
+>   registers no `updating` or `deleting` guard, which is the difference from `PlatformControlChange`
+>   and `LoyaltyPointTransaction`, both of which **throw**.
+> - `hashIsIntact()` still answers **true** afterwards, because the hash lives in the row it
+>   vouches for and is rewritten with it. `ThemeConfigurationService::updateDraft()`'s own docblock
+>   already said so — *"`hashIsIntact()` would still say the payload matched, since the hash is
+>   rewritten with it"* — so the admission and the claim were five directories apart.
+>
+> **WHAT IS TRUE, AND IT IS WORTH KEEPING RATHER THAN DELETING WITH THE FALSE HALF.** The *editor*
+> refuses to revise anything but a draft: `updateDraft()` checks `status !== STATUS_DRAFT` and
+> checks the live pointer as well, and the same test asserts that guard is still there, so the
+> correction cannot overshoot into "a published version is freely editable through the product". It
+> is not. The hash is real evidence of **corruption and partial writes** — the case
+> `ThemePublishingService` refuses to publish on — and it is not evidence against anybody who can
+> write the row, because they rewrite the hash with it.
+>
+> `ThemePublicationEvent`'s docblock had this right all along and is the wording to copy:
+> *"APPEND-ONLY IS A CONVENTION HERE, NOT A CONSTRAINT … Nothing in the database refuses an `UPDATE`
+> or a `DELETE`; omitting `updated_at` discourages one."*
 
 **`theme_published_versions`** — the pointer, so "exactly one live version" is enforced by the
 database and not only by application code.
@@ -792,7 +819,7 @@ reads, so this is structural rather than a filter that could be forgotten.
 5. **Route the Flutter `updateStoreOwnerInfo` write through the same service** (§1.3), keeping the
    HTTP contract byte-identical, which also fixes the stale-storefront defect.
 6. **Define a CANONICAL form for `payload_hash` before anything relies on it.** Three claims rest on
-   it — immutability evidence, an independent record of what was published, and an O(1)
+   it — corruption evidence, an independent record of what was published, and an O(1)
    "is this draft identical to what is live" check — and key order, unicode/slash escaping and
    numeric-string normalisation are all currently unspecified, so logically identical payloads can
    hash differently.

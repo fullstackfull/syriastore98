@@ -240,6 +240,32 @@ final class FeatureControl
             ->all();
     }
 
+    /**
+     * What `CTRL-001`'s three axes resolve to for one store: its id, its plan, its pilot groups.
+     *
+     * PUBLIC SO `J45`'s ANNOUNCEMENT AUDIENCE REUSES THIS RESOLVER RATHER THAN GROWING A SECOND
+     * ONE. `CTRL-003` now has an audience on the same three axes `CTRL-001` names, and a second
+     * chain through `stores.created_by` to `users.plan_id` would be a parallel engine that agrees
+     * with this one only until one of them is changed — which `ARCH-002` forbids and which this
+     * codebase has paid for elsewhere. The memo, the string comparison on the drifting `plan_id`
+     * type, and the fail-without-a-subject behaviour on an unreadable database all come with it.
+     *
+     * NULL FOR "NO SUBJECT AT ALL", which is a different answer from "a subject with no plan".
+     * `AnnouncementAudience::reaches()` reads null as *reaches only the platform-wide
+     * announcements*, so the distinction is load-bearing: a store with no plan must still match a
+     * store-targeted announcement, while a principal with no store must match neither.
+     *
+     * @return array{store: int, plan: ?string, groups: array<int, string>}|null
+     */
+    public static function subjectAxesFor(?int $storeId): ?array
+    {
+        if ($storeId === null || $storeId <= 0) {
+            return null;
+        }
+
+        return self::subject($storeId);
+    }
+
     /** Drop every memoised answer. Called by every write below; public for a test's own fixtures. */
     public static function forget(): void
     {

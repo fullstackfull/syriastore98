@@ -5,9 +5,12 @@ namespace App\Http\Controllers;
 use App\Models\PlatformMaintenanceAnnouncement;
 use App\Models\User;
 use App\Policies\UserPolicy;
+use App\Support\Control\AnnouncementAudience;
+use App\Support\Control\FeatureControl;
 use App\Support\Control\MaintenanceAnnouncements;
 use App\Support\Control\PlatformChangeLog;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 /**
  * PHASE 06 `CTRL-003` — THE OPERATOR WRITES, SCHEDULES AND WITHDRAWS A MAINTENANCE ANNOUNCEMENT.
@@ -53,6 +56,18 @@ class PlatformMaintenanceController extends Controller
             'announcements' => MaintenanceAnnouncements::all(),
             'severities' => PlatformMaintenanceAnnouncement::SEVERITIES,
             /*
+             * `J45`. THE AUDIENCE CHOICES, AND THE PILOT GROUPS THAT ACTUALLY EXIST.
+             *
+             * The group list comes from `FeatureControl::pilotGroups()` -- the groups with at least
+             * one member -- so the operator picks a group that exists rather than retyping a slug.
+             * It is a CONVENIENCE and not the validation: a slug may legitimately be typed for a
+             * group about to be populated, which the form allows and says so. The store and plan
+             * axes are the other way round and `apply()` refuses an id no row carries, because
+             * those are rows that either exist or do not.
+             */
+            'audiences' => AnnouncementAudience::ALL,
+            'pilotGroups' => FeatureControl::pilotGroups(),
+            /*
              * THIS SUBJECT'S CHANGES AND NOT THE WHOLE FEED. `PlatformChangeLog::recent()` would
              * put feature-flag rollouts on an announcements screen, where every row an operator
              * reads is one they have to decide is irrelevant. `forSubjectType()` exists for this
@@ -84,6 +99,17 @@ class PlatformMaintenanceController extends Controller
              */
             'starts_at' => 'nullable|date',
             'ends_at' => 'nullable|date|after_or_equal:starts_at',
+            /*
+             * `J45`. A CLOSED LIST FOR THE AXIS AND A LENGTH FOR THE KEY, AND NOTHING MORE HERE.
+             *
+             * `in:` is the whole validation the axis needs -- `AnnouncementAudience::ALL` is four
+             * values. The KEY cannot be validated by a rule, because what makes it valid depends on
+             * which axis was chosen: a store id must name a store, a plan id must name a plan, and a
+             * pilot slug may legitimately name a group with no members yet. `refuseAnAudienceThatNamesNobody()`
+             * below asks the question the rule cannot.
+             */
+            'audience_type' => 'nullable|string|in:' . implode(',', AnnouncementAudience::ALL),
+            'audience_key' => 'nullable|string|max:191',
         ]);
 
         $actor = auth()->user();
@@ -104,6 +130,12 @@ class PlatformMaintenanceController extends Controller
                 && trim((string) ($validated['title_ar'] ?? '')) === '') {
                 return redirect()->route('platform.maintenance.index')
                     ->with('error', __('An announcement needs a title in at least one language, or no merchant can see it.'));
+            }
+
+            $audienceRefusal = $this->refuseAnAudienceThatNamesNobody($validated);
+
+            if ($audienceRefusal !== null) {
+                return redirect()->route('platform.maintenance.index')->with('error', $audienceRefusal);
             }
 
             MaintenanceAnnouncements::save($validated, $actor, $id);
@@ -140,6 +172,82 @@ class PlatformMaintenanceController extends Controller
                 ? __('The announcement is withdrawn. Its wording and its dates are kept, so it can be published again.')
                 : __('That announcement no longer exists.')
         );
+    }
+
+    /**
+     * `J45`. Refuse an audience that reaches nobody, with the reason. Null when the audience is fine.
+     *
+     * WHY THIS IS A HANDLER CHECK AND NOT A VALIDATION RULE. An `exists:` rule would need a
+     * different table per axis, and the axis is a sibling field — so the rule would have to be
+     * composed at runtime, which is the shape that silently validates against the wrong table when a
+     * fifth axis arrives. Asking the three questions here, in one method, keeps them readable.
+     *
+     * AND IT IS A PRODUCT REQUIREMENT RATHER THAN HARDENING. An operator who aims a notice at store
+     * `4242` and mistypes a digit gets a published announcement that looks configured and reaches
+     * nobody — the exact failure this whole family keeps refusing at the door, and the one that
+     * CLAUDE.md records as *"HTTP 200 on the dashboard, which a status-code assertion photographs as
+     * the screen"* in a different costume. The window and the publication flag already have four
+     * named states on this screen for the same reason.
+     *
+     * THE PILOT AXIS IS DELIBERATELY NOT SYMMETRICAL, and the asymmetry is the point. A store id and
+     * a plan id are rows that exist or do not, so an id no row carries is a typo. A pilot group is a
+     * SLUG THE OPERATOR INVENTS — `FeatureControl::addToPilotGroup()` creates the group by naming it
+     * — so an empty group is a real intention ("announce to the ring I am about to populate") and
+     * refusing it would make the axis unusable in the order an operator actually works. The screen
+     * prints the current membership count beside the choice instead, which is the honest answer:
+     * `0 stores` is information, not an error.
+     *
+     * NO REQUEST VALUE REACHES A TENANT PREDICATE HERE. These lookups ask *"does any row carry this
+     * id"* — a platform-wide existence question asked by the platform operator about the platform.
+     * They are not a tenant check and are not used as one: the tenant boundary is enforced on the
+     * READ side, by `AnnouncementAudience::reaches()` against axes derived from the reader's own
+     * store. CLAUDE.md records a predicate built from caller input being mistaken for a tenant check
+     * as the cause of four defects, so the distinction is written down rather than assumed.
+     *
+     * @param  array<string, mixed>  $validated
+     */
+    private function refuseAnAudienceThatNamesNobody(array $validated): ?string
+    {
+        $type = AnnouncementAudience::normalise((string) ($validated['audience_type'] ?? ''));
+
+        if (! AnnouncementAudience::needsKey($type) || $type === '') {
+            return null;        // the whole platform names nobody in particular, by design
+        }
+
+        $key = AnnouncementAudience::normalise((string) ($validated['audience_key'] ?? ''));
+
+        if ($key === '') {
+            return __('Choose who the announcement is for, or leave it set to every merchant. A targeted announcement with nothing named reaches nobody.');
+        }
+
+        if ($type === AnnouncementAudience::STORE) {
+            /*
+             * `FILTER_VALIDATE_INT` AND NOT `is_numeric`. The skill records that `is_numeric`
+             * accepts `'5.9'` and rejects `'5abc'` while MySQL coerces `'5abc'` to row 5 in a
+             * `WHERE id = ?` comparison -- so a key that is not strictly an integer must be refused
+             * here rather than handed to the engine to interpret.
+             */
+            $storeId = filter_var($key, FILTER_VALIDATE_INT);
+
+            if ($storeId === false || $storeId <= 0 || ! DB::table('stores')->where('id', $storeId)->exists()) {
+                return __('No store has that identifier, so the announcement would reach nobody. Check the number and try again.');
+            }
+
+            return null;
+        }
+
+        if ($type === AnnouncementAudience::PLAN) {
+            $planId = filter_var($key, FILTER_VALIDATE_INT);
+
+            if ($planId === false || $planId <= 0 || ! DB::table('plans')->where('id', $planId)->exists()) {
+                return __('No plan has that identifier, so the announcement would reach nobody. Check the number and try again.');
+            }
+
+            return null;
+        }
+
+        /* The pilot axis. See the method docblock for why an empty group is allowed. */
+        return null;
     }
 
     /**
