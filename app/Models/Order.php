@@ -1173,6 +1173,86 @@ if ($order_status == 'cancel') {
     }
 
     /**
+     * THE ORDER'S **ORIGINAL** RECORDED TOTAL, reconstructed exactly as `performProductReturn()`
+     * reconstructs it -- the owner's `J39` sentence *"Use the original recorded order amounts, not
+     * current tax settings"*, as a READ.
+     * =============================================================================================
+     *
+     * WHY THIS EXISTS. `product_return()` writes `orders.final_price` DOWN by what came back, so
+     * once a line has been returned the stored total is the amount STILL OWED and not what the
+     * customer was charged. A refund ceiling computed against it is bounded by a post-return
+     * figure: MEASURED on the canonical 500 goods / 20 shipping / 20 tax order whose every line
+     * was returned through that door, `orders.final_price` is **40.00** and the ceiling came out at
+     * **40.00** against a payment of **540.00** -- a 500.00 shortfall to a customer who had
+     * returned everything. `RefundIntegrityService::refundEntitlementLimit()` is the caller this
+     * was written for.
+     *
+     * IT IS THE SAME RECONSTRUCTION, NOT A SECOND ONE. `performProductReturn()` computes
+     * `$original_total = (float) $Order->final_price + $alreadyTakenOff`, where `$alreadyTakenOff`
+     * is `returnedAmountOf()` over the lines whose `return` flag is set. This method is that
+     * expression and nothing else, so there is one formula and `ReturnFlagWholeOrderEntitlementTest`
+     * asserts the two agree. It is deliberately NOT `final_price + return_price`: that premise was
+     * tried, measured wrong and is recorded as wrong in `performProductReturn()`'s own docblock,
+     * because `OrderController::order_return_request` writes `return_price` without reducing
+     * `final_price`. The LINE FLAGS are the authority; the column is not.
+     *
+     * WHAT IT DOES NOT DO, carried forward verbatim in substance from that docblock because it is
+     * the same limitation and not a new one: it does not repair an order already driven negative by
+     * the compounding defect `P4-F082` fixed. For such a row the reconstruction is not the original
+     * total either, and writing a plausible number into a money column is what that note refuses to
+     * do. Reconciling rows already written needs a production read first and is an owner item.
+     *
+     * NULL-PERMISSIVE ON THE LINES AND NEVER ON THE MONEY. Unreadable `product_json`, a non-array
+     * line, or no flagged line at all each answer the order's stored total unchanged -- which is
+     * the figure every caller had before this method existed -- so an order that never went through
+     * the return door is unaffected. A NULL `final_price` stays NULL-shaped (0.0 through the
+     * caller's own coercion) rather than acquiring a total it does not have: `J7` makes that
+     * "unknown", and this method must not turn unknown into a number.
+     *
+     * @param  \App\Models\Order|object  $order  a model, or the engine's own row
+     */
+    public static function originalRecordedTotalFor($order): float
+    {
+        $stored = $order->final_price ?? null;
+
+        /*
+         * `J7` -- AN UNREADABLE TOTAL RECONSTRUCTS NOTHING, AND THIS GUARD WAS MISSING FROM THE
+         * FIRST FORM OF THIS METHOD. The owner: *"A missing `final_price` is **unknown, not zero
+         * and not an unlimited refund entitlement**."* With `$total` floored to 0.00 first and the
+         * flagged lines added afterwards, a NULL total on an order whose every line had been
+         * returned answered **500.00** -- measured by this method's own test, which is how it was
+         * found. That is unknown turned into a number, in a money ceiling, which is the one thing
+         * `J7` names. Returning early keeps the answer 0.00, i.e. the caller's existing
+         * "no recorded total" arm and its refusal.
+         */
+        if (! is_numeric($stored)) {
+            return 0.0;
+        }
+
+        $total = (float) $stored;
+
+        $lines = json_decode((string) ($order->product_json ?? ''), true);
+
+        if (! is_array($lines)) {
+            return $total;
+        }
+
+        $returned = [];
+
+        foreach ($lines as $line) {
+            if (is_array($line) && (int) ($line['return'] ?? 0) === 1) {
+                $returned[] = $line;
+            }
+        }
+
+        if ($returned === []) {
+            return $total;
+        }
+
+        return $total + self::returnedAmountOf($returned, $order->id ?? null);
+    }
+
+    /**
      * The amount a set of RETURNED lines takes off an order: their `final_price` summed, less the
      * order's coupon, once.
      *
