@@ -114,19 +114,31 @@ class ViewportAllowsZoomTest extends TestCase
      * none of them `@extends` anything -- each is a standalone document with its own `<head>` -- so
      * there is no first-party layout where the fix could land instead.
      *
-     * A FIX IS AVAILABLE AND IS AN OWNER DECISION, not an oversight: these are module views
-     * addressed as `<namespace>::payment.<gateway>`, so `resources/views/vendor/<namespace>/...`
-     * overrides them, and THREE SUCH OVERRIDES ALREADY EXIST in this repository
-     * (`vendor/campaigns/payment/midtrans.blade.php` and its Donation and LotteryPrizes siblings,
-     * all three with a zoom-permitting viewport). Taking that route forks eight vendored documents
-     * into first-party maintenance to change one attribute in each, which is a cost the owner
-     * should accept rather than a lane. Raised as J196.
+     * **THE OWNER RULED AND THE OVERRIDES EXIST (`J196`, 2026-12-02):** *"Authorize the eight
+     * necessary payment-view host overrides under `resources/views/vendor` where required.
+     * Preserve the approved WorkDo vendor boundary. Support accessible pinch-zoom without changing
+     * financial behaviour."* So all eight now have a host override at
+     * `resources/views/vendor/<namespace>/payment/<gateway>.blade.php`, which Laravel resolves
+     * BEFORE the module's own directory -- the same mechanism the three
+     * `payment/midtrans.blade.php` overrides already used.
+     *
+     * **THIS LIST STAYS EXACTLY AS IT IS, AND THAT IS THE POINT.** It is a census of
+     * `packages/workdo/`, which is UNCHANGED: not one vendored byte was edited, which is the
+     * boundary the ruling told us to preserve. The overrides are a separate population with their
+     * own ratchet, `Tests\Unit\Ui\PaymentDocumentModeTest`, which asserts in both directions
+     * that each override is its module view with ONLY the viewport changed -- so an upstream module
+     * update is a RED BUILD rather than a silently frozen payment page -- and that the vendored
+     * view still restricts zoom, so an override that has become unnecessary is noticed instead of
+     * carried. The two directory-wide assertions in THIS file also cover the overrides, because
+     * `resources/views/vendor/{campaigns,donation,lottery-prizes}/payment` are already in
+     * `PAYMENT_VIEW_DIRECTORIES`.
      *
      * REACHABILITY IS A SEPARATE QUESTION AND IS NOT ASSUMED HERE. `CLAUDE.md` §1: most WorkDo
      * modules load only if an `add_on_managers` row exists, and `Campaigns`, `Donation` and
      * `LotteryPrizes` are not in `PackageServiceProvider`'s `$staticAddons`. So these pages are
      * reachable only on a store that has activated the module. That lowers the exposure; it does
-     * not change the markup, which is what this list is about.
+     * not change the markup, which is what this list is about -- and it is why the override, not an
+     * upstream patch, is the right mechanism: the host's copy is found whenever the module is.
      */
     private const VENDORED_PAYMENT_VIEWS_THAT_DISABLE_ZOOM = [
         'packages/workdo/Campaigns/src/resources/views/payment/Braintree.blade.php',
