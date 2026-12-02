@@ -82,17 +82,38 @@ use Tests\TestCase;
  * exception list. The lookup is built only when something is about to be reported, so the green
  * steady state never pays for walking `vendor/`.
  *
- * WHAT IS DELIBERATELY NOT IN THE CORPUS, and why it is not an oversight
+ * THE CORPUS IS NOW ALL OF `docs/`, AND THIS SECTION USED TO EXPLAIN WHY IT WAS NOT (2026-12-02)
  * =================================================================================================
  *
- * **DATED REPORTS UNDER `docs/development/<phase>/` AND `docs/security/`.** Measured: extending the
- * corpus to all of `docs/` recursively adds **21** citations of absent methods, and every one is a
- * dated record of code that WAS there -- five of a private `isInsideUploadsRoot()` that
- * `ProductController` once carried and P1-INV-09 deleted, and seven of a customer-creation twin the
- * owner authorised the removal of on 2026-11-07, under a heading that says "the method is deleted".
- * Re-wording a dated report to satisfy a census would falsify the record. Living documents are in:
- * the top-level `docs/development/*.md`, which includes the traceability matrix and the gap
- * register.
+ * **WHAT IT SAID, AND WHY THE EXCLUSION'S REASONING DID NOT SURVIVE.** This file carried a
+ * measured argument for the narrow corpus: extending to all of `docs/` recursively adds citations
+ * of absent methods which are *"a dated record of code that WAS there"* -- a private containment
+ * helper `ProductController` once carried and P1-INV-09 deleted, and a customer-creation twin the
+ * owner authorised removing on 2026-11-07 -- and *"re-wording a dated report to satisfy a census
+ * would falsify the record."* **The premise is true. The conclusion drawn from it was wrong,
+ * because this file's OWN second remedy answers it**: write the absence AS an absence, outside the
+ * citation shape, naming the class and the method separately. Splitting `Class::method()` into two
+ * code spans changes no word's meaning and falsifies nothing -- and a past-tense sentence written
+ * in the present-tense citation shape is itself the defect this docblock opens by describing,
+ * because a reader greps, finds nothing, and cannot tell deleted from renamed from never-existed.
+ *
+ * **WHAT THE NARROWING COST, measured 2026-12-02 on `bcef0b2ec` by driving this file's own
+ * `unsatisfiedCitations()` over a recursive corpus:** the one-level pattern matched **10** of the
+ * **506** Markdown files under `docs/` -- 2.0 % by file, 20.9 % of the citations -- hiding **28**
+ * findings in **18** documents. Three of them asserted the OPPOSITE of the code, including a
+ * security work-queue row standing as OPEN for a defect the phase-1 ledger records CLOSED, and a
+ * money-schema claim defending a GATE F stand-in that was deleted *because* it invented one. All
+ * 28 were repaired with **no exemption entry added** -- this gate still has no declared-stale list
+ * at all, and widening a corpus into one would be this docblock violated by the change that
+ * widened it. Full triage, including the near miss that was deliberately NOT re-pointed:
+ * `docs/development/evidence/cited-application-method-corpus-triage-2026-12-02.md`.
+ *
+ * **ONE HOLE IN THE SUPPRESSION STEP, FOUND BY THAT WIDENING AND STILL OPEN.** The safe-set step
+ * gates every candidate class on `isResolvable()`, i.e. `class_exists()`, and **no**
+ * `packages/workdo/` class autoloads in the test environment -- so the step is dead for vendored
+ * classes. Three findings were one method that really does exist on a vendored module's controller
+ * of the same short name. It failed in the lucky direction (the citations did name the wrong
+ * class, which is a defect in its own right) but it could as easily blame a correct citation.
  *
  * AND THE SENTENCE ABOVE IS WHY THE SELF-COVERAGE CASE IS NOT DECORATION. On its first run, this
  * file FAILED ON ITS OWN DOCBLOCK: the paragraph above had named that deleted helper in the
@@ -126,20 +147,53 @@ class CitedMethodsExistTest extends TestCase
     /** First-party source whose comments and strings carry citations. */
     private const CORPUS_DIRS = ['app', 'tests', 'routes', 'database', 'config'];
 
-    /** Living project documents. Dated phase reports are excluded -- see the class docblock. */
-    private const CORPUS_DOCS = 'docs/development/*.md';
+    /**
+     * EVERY project document, read RECURSIVELY. This was the one-level glob `docs/development/*`
+     * with a `.md` suffix until 2026-12-02, which matched **10** of the **506** Markdown files
+     * under `docs/` -- 2.0 % of this gate's own subject, and 20.9 % of the citations in it. See
+     * the class docblock for what that hid and why the exclusion's reasoning did not survive.
+     */
+    private const CORPUS_DOCS = 'docs';
+
+    private const CORPUS_DOC_EXTENSION = 'md';
 
     /**
      * FLOORS, NOT EXACT COUNTS, so that honest work does not redden the gate -- but low enough
-     * that a corpus or scope collapse cannot hide behind them. Measured at the first green run, by
-     * raising each floor until the premise printed its own figure: **2,271 corpus files, 549 classes
-     * in scope, 3,755 citations verified.**
+     * that a corpus or scope collapse cannot hide behind them. First measured at the first green
+     * run: **2,271 corpus files, 549 classes in scope, 3,755 citations verified**, and the floors
+     * were 1800 / 450 / 3000, i.e. 79 % / 82 % / 80 % of those.
+     *
+     * **A FLOOR IS ONLY A COLLAPSE DETECTOR RELATIVE TO WHAT THE CORPUS SHOULD HOLD, AND ALL THREE
+     * HAD ROTTED BELOW USEFULNESS -- WHICH IS WHY THE 98 % DOCUMENTARY BLIND SPOT PASSED THEM.**
+     * Re-measured 2026-12-02 on the recursive corpus: **3,270 corpus files** (2,763 PHP + 507
+     * Markdown), **2,223 classes in scope**, **7,701 citations verified**. Against those, 1800 was
+     * 55 %, 3000 was 39 % -- and 450 was **20 %**, which had nothing to do with this change: the
+     * declared universe gained `tests/` and `database/` on 2026-12-01 and no floor moved with it.
+     * At 39 % the documentary half could have fallen back to TEN files and the premise would still
+     * have passed, so the detector that was supposed to catch this defect could not have.
+     *
+     * The floors below restore the original ratios against the re-measured figures. Raising one is
+     * a decision; lowering one to get a run green is the thing this docblock exists to forbid.
      */
-    private const MIN_CORPUS_FILES = 1800;
+    private const MIN_CORPUS_FILES = 2600;
 
-    private const MIN_IN_SCOPE_CLASSES = 450;
+    private const MIN_IN_SCOPE_CLASSES = 1800;
 
-    private const MIN_VERIFIED_CITATIONS = 3000;
+    private const MIN_VERIFIED_CITATIONS = 6100;
+
+    /**
+     * THE DEFECT'S OWN SIGNATURE, and the one assertion no non-recursive corpus can satisfy.
+     *
+     * **A VOLUME FLOOR CANNOT SEE THIS, WHICH IS THE WHOLE POINT.** A one-level pattern over `docs`
+     * may match any number of files and still match **ZERO** that live in a subdirectory of it --
+     * and a subdirectory is where every phase, security, discovery, design-system, finance,
+     * integrations and lynomia-integration document is. So the shape is asserted separately from
+     * the count: `docs/<area>/<file>` and deeper. Measured 2026-12-02: **502** of the 507, of which
+     * **413** are deeper still. The floor is deliberately well under 502 so that moving documents
+     * between folders cannot redden it, while a pattern that stops being recursive fails at once
+     * however large the corpus is.
+     */
+    private const MIN_NESTED_CORPUS_DOCS = 300;
 
     /**
      * THE SILENT-ROT DIRECTION, AND THE ONLY ONE A FINDINGS-COUNT CANNOT SEE.
@@ -277,9 +331,9 @@ class CitedMethodsExistTest extends TestCase
         $out = [];
 
         $roots = array_merge(
-            $this->phpFilesIn(base_path('app')),
-            $this->phpFilesIn(base_path('tests')),
-            $this->phpFilesIn(base_path('database'))
+            $this->filesIn(base_path('app'), 'php'),
+            $this->filesIn(base_path('tests'), 'php'),
+            $this->filesIn(base_path('database'), 'php')
         );
 
         foreach ($roots as $path) {
@@ -325,8 +379,15 @@ class CitedMethodsExistTest extends TestCase
 
     // ---------------------------------------------------------------- corpus
 
-    /** @return list<string> */
-    private function phpFilesIn(string $dir): array
+    /**
+     * One recursive walk, used for both halves of the corpus. ONE walk rather than two, because a
+     * second copy of a scanner is this project's recorded hazard even when the copy is this simple
+     * -- and because the documentary half being non-recursive while this half always was is
+     * precisely the defect of 2026-12-02.
+     *
+     * @return list<string>
+     */
+    private function filesIn(string $dir, string $extension): array
     {
         if (! is_dir($dir)) {
             return [];
@@ -338,7 +399,7 @@ class CitedMethodsExistTest extends TestCase
         );
 
         foreach ($walk as $file) {
-            if ($file->isFile() && $file->getExtension() === 'php') {
+            if ($file->isFile() && $file->getExtension() === $extension) {
                 $out[] = $file->getPathname();
             }
         }
@@ -354,12 +415,12 @@ class CitedMethodsExistTest extends TestCase
         $out = [];
 
         foreach (self::CORPUS_DIRS as $dir) {
-            foreach ($this->phpFilesIn(base_path($dir)) as $path) {
+            foreach ($this->filesIn(base_path($dir), 'php') as $path) {
                 $out[] = $path;
             }
         }
 
-        foreach ((array) glob(base_path(self::CORPUS_DOCS)) as $path) {
+        foreach ($this->filesIn(base_path(self::CORPUS_DOCS), self::CORPUS_DOC_EXTENSION) as $path) {
             $out[] = $path;
         }
 
@@ -646,6 +707,43 @@ class CitedMethodsExistTest extends TestCase
             'PREMISE: only ' . $census['verified'] . ' citations were verified against a real method, '
             . 'below the floor of ' . self::MIN_VERIFIED_CITATIONS . '. The census is no longer reading '
             . 'the citations it is supposed to police.'
+        );
+    }
+
+    /**
+     * THE PREMISE THE VOLUME FLOORS CANNOT CARRY: the documentary corpus is read RECURSIVELY.
+     *
+     * This is not a restatement of the file count above. The defect of 2026-12-02 was a corpus
+     * SHAPE, not a corpus size: a one-level pattern can match any number of files and still match
+     * none inside a subdirectory of `docs/`, which is where every phase, security and discovery
+     * document lives. Measured then: 10 files matched, 506 reachable, 28 findings invisible. So
+     * this case fails for a non-recursive corpus however large that corpus happens to be -- and
+     * it is the only assertion here that would have failed BEFORE the widening.
+     */
+    #[Test]
+    public function test_the_premise_the_documentary_corpus_is_read_recursively(): void
+    {
+        $docs = array_values(array_filter(
+            $this->corpusFiles(),
+            fn (string $path): bool => str_ends_with($path, '.' . self::CORPUS_DOC_EXTENSION)
+        ));
+
+        $nested = array_values(array_filter($docs, function (string $path): bool {
+            $relative = str_replace(base_path() . DIRECTORY_SEPARATOR, '', $path);
+
+            return substr_count(str_replace(DIRECTORY_SEPARATOR, '/', $relative), '/') >= 2;
+        }));
+
+        $this->assertGreaterThanOrEqual(
+            self::MIN_NESTED_CORPUS_DOCS,
+            count($nested),
+            'only ' . count($nested) . ' of the ' . count($docs) . ' documentary corpus files lie in '
+            . 'a SUBDIRECTORY of ' . self::CORPUS_DOCS . '/, against a floor of '
+            . self::MIN_NESTED_CORPUS_DOCS . '. A one-level pattern produces ZERO of these, and that '
+            . 'is exactly how this gate read 2% of its own subject while reporting clean: every '
+            . 'phase, security and discovery document was invisible, hiding 28 findings of which '
+            . 'THREE asserted the opposite of the code. Do not narrow this corpus to get a run '
+            . 'green -- repair the citations, as the class docblock prescribes.'
         );
     }
 
