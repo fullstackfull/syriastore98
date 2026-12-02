@@ -1,0 +1,467 @@
+# `GAP-143` (a) / `S21.4` — the tax band is applied twice to what the shopper is charged
+
+**Status: verified independently, correction PREPARED and NOT LANDED. The owner has three
+questions to answer, and engineering must not answer them.**
+
+Measured 2026-12-02 on branch `claude/w8-taxdouble` at integration tip `79c331138`, driven end to
+end through the shipped storefront checkout on SQLite. Every figure in this document was executed;
+none is expected or inferred. The evidence is
+`tests/Feature/Commerce/TaxBandDoubleApplicationMeasurementTest` (12 cases, 141 assertions) and
+`tests/Unit/Commerce/SingleTaxApplicationTest` (9 cases).
+
+---
+
+## 1. What is charged today, measured
+
+Fixture: a zone on the shopper's country and state, one method in it at **25.00**, a **10%** band
+naming that country/state/city, the shopper's own default address, **2 × 100.00** of goods. Driven
+through `get-shipping-data` → `shipping-method` → `get-tax-data` → `process-order` with
+`payment_type=cod`, then the `orders` row read **raw through `DB::table()`** (`Order` is `Cachable`
+and an Eloquent read can serve a mutated in-memory instance).
+
+| | `product_price` | `tax_price` | `delivery_price` | `coupon_price` | `final_price` | reconciles |
+|---|---|---|---|---|---|---|
+| web COD, in the band's jurisdiction | 220.00 | 22.00 | 25.00 | 0.00 | **267.00** | **yes** |
+| web COD, 3 × 50.00 @ 20% + 15.00 | 180.00 | 36.00 | 15.00 | 0.00 | **231.00** | **yes** |
+| web COD, **inclusive** pricing | 200.00 | 18.18 | 25.00 | 0.00 | **243.18** | **yes** |
+| web COD, shopper **outside** the band | 220.00 | 0.00 | 25.00 | 0.00 | **245.00** | yes |
+| `whatsapp` relay, in the jurisdiction | 242.00 | 22.00 | 25.00 | 0.00 | **245.00** | **no** |
+| API `place_order`, shipping **off** | 242.00 | 0.00 | 0.00 | 0.00 | **220.00** | no |
+| API `place_order`, shipping **on** | — | — | — | — | **HTTP 500** | — |
+
+The register's claim is **confirmed exactly**: 220.00 / 22.00 / 25.00 / **267.00**, with
+`OrderTotalReconciler::reconcile()` answering `matches: true`.
+
+### The mechanism, measured upstream of every writer
+
+`api/{slug}/cart-list` on the same basket:
+
+| posted | `original_price` | `total_final_price` | `tax_price` | `total_sub_price` |
+|---|---|---|---|---|
+| no jurisdiction | 200.00 | **220.00** | 0.00 | 220.00 |
+| the jurisdiction | 200.00 | **220.00** | **22.00** | **242.00** |
+
+`Product::ProductPrice()` adds the band to reach 220.00 — the first row is the control: the subtotal
+is already 220.00 while `tax_price` is 0.00, so the 220.00 cannot be read as "goods plus the tax the
+next column reports". `ApiController::cart_list()` then hands **that tax-inclusive line price** to
+`Cart::getProductTaxAmount()` and adds the answer. **The defect is one argument.**
+
+The second application **compounds**, which the 10% fixture hides and the 20% one separates: the
+excess is `G·r·(1+r)`, so 22.00 rather than 20.00 on 200.00 of goods, and **36.00** rather than
+30.00 on 150.00. 3 × 50.00 at 20% stores 180.00 / 36.00 / 15.00 / 231.00 where 195.00 is owed.
+
+---
+
+## 2. The correct total, and the authority for it
+
+**245.00** for the measured fixture: the merchant's 10% band applied **once** to the 200.00 of goods
+they typed, plus 25.00 of carriage. **225.00** under inclusive pricing. Three independent grounds,
+in increasing order of force:
+
+1. **The merchant's own configuration.** The tax options form offers *"No, I will enter prices
+   exclusive of tax"* against *"Yes, I will enter prices inclusive of tax"*. Exclusive means the
+   typed 100.00 is net and the band is added **once**. `price_type` and `shop_price` are tested as a
+   **pair** at ten sites in `app/`, and `TaxOptionController::taxSettings()` forces them to agree,
+   so a store with neither row set — which is every store, since nothing seeds `tax_options` — is
+   **exclusive**.
+2. **No merchant control taxes carriage.** `Cart::getProductTaxAmount()` is never called with a
+   figure that includes shipping, on any path; there is no setting for it. So "goods only" is what
+   the product offers, and taxing carriage would be a new feature rather than this correction.
+3. **The shipped product itself answers 245.00, twice, on the same basket.** This is the decisive
+   ground, because it is not arithmetic written by engineering:
+   - **`PaymentController::whatsapp()` charges 245.00.** It computes
+     `$final_price = $cartlist['final_price'] - $cartlist['tax_price']` from a cart read taken
+     before any jurisdiction is known, where `tax_price` is 0.00, so the expression reduces to the
+     tax-inclusive 220.00; `+ delivery_price` gives 245.00. Its stored components do **not**
+     reconcile (expected 289.00 against a charged 245.00).
+   - **The COD writer charges 245.00 for a shopper outside the band.** Same writer, same cart, one
+     address field changed: `getProductTaxAmount()` filters by jurisdiction and adds nothing, while
+     `ProductPrice()` has already embedded the band.
+
+   **So two shipped checkouts in the same store charge different amounts for the same basket —
+   267.00 and 245.00 — and the one whose row does not add up is the one charging correctly.**
+
+### And the fix was executed, not promised
+
+The two-line change in §6 was applied to the shipped cart, the suite re-driven, and the tree
+restored (verified by checksum both ways;
+`storage/logs/w8-taxdouble-patch-verification.txt`). Measured through the real COD checkout with it
+applied:
+
+| fixture | before | after | owed |
+|---|---|---|---|
+| 2 × 100.00 @ 10% + 25.00 | 267.00 | **245.00** | 245.00 |
+| 3 × 50.00 @ 20% + 15.00 | 231.00 | **195.00** | 195.00 |
+| inclusive, 2 × 100.00 @ 10% + 25.00 | 243.18 | **225.00** | 225.00 |
+
+---
+
+## 3. The second finding: inclusive pricing overcharges too, by a different mechanism
+
+**Not recorded in the gap register's `GAP-143` row.** With the inclusive pair set, the merchant has
+said the typed price already contains tax. `ProductPrice()` correctly adds nothing and answers
+100.00 per unit. The cart then **extracts** the contained share — `200.00 × 10 / 110 = 18.18`,
+which is the right figure to *disclose* — and **adds it to the charge anyway**: 200.00 + 18.18 +
+25.00 = **243.18** where 225.00 is owed.
+
+A different mechanism from the exclusive case — extraction and re-addition rather than compounding —
+with the same direction and the same cause: a tax figure added to a base that already contains it.
+
+The **guest** cart does not have this half: `Cart::cart_list_cookie()` carries
+`($is_inclusive_tax ? 0 : $tax_price)`. `ApiController::cart_list()`, the signed-in cart, has no
+such exemption. So a shopper who signs in is charged 18.18 more than the same shopper who does not.
+
+**A third, smaller divergence on the same checkout:** `shipping-method` reports the inclusive 18.18
+while `get-tax-data` reports an exclusive **20.00** on the same basket, because `Tax::TaxCount()` is
+reached on a branch the cart does not share. One checkout, two answers about one store's tax.
+
+---
+
+## 4. Blast radius, measured
+
+### 4.1 The writers
+
+**80 assignments to a model's `final_price` across `app/` and `packages/workdo/`, in 26 distinct
+right-hand sides** (tokenizer-stripped, so prose cannot inflate it). They do not disagree about the
+tax: **every one of them reads the cart**, and the cart is where the double count is. Grouped by the
+base each takes:
+
+| base | sites | handlers | shape |
+|---|---|---|---|
+| `$total_sub_price` (+ `$delivery_price`) | 7 | `PaymentService::getProductStatus` — the web **COD / bank-transfer** writer | **overcharges**, components add up |
+| `$final_sub_total_price` = `$cartlist['total_sub_price']` | 17 + 6 + 7 | `PaymentController::getProductStatus` and the nine gateway returns (`PayU`, `NMI`, `CinetPay`, `Easebuzz`, `Khalti`, `AuthorizeNet`, `PaiementPro`) | **overcharges** by the same figure |
+| `$final_price + $tax_price − $coupon_price`, `$final_price` from `total_final_price` | 14 + 8 + 2 | the same handlers' shipping-**off** arms | **overcharges** by the tax **and undercharges by the carriage** |
+| `$final_price + $delivery_price`, `$final_price` = `final_price − tax_price` | 4 | `PaymentController::whatsapp` (the whatsapp/telegram relay) | **charges correctly**, components do **not** add up |
+| `$data['shipping_total_price'] (± $tax_price)` | 4 | `Api\ApiController::place_order` | **HTTP 500** — see §4.2 |
+| `$order_array['final_price']` | 1 | `Api\ApiController::ordersave` | not driven here |
+| recomputations of an existing order | 5 | `Order::performProductReturn`, `OrderRefundController::{CancelRefundStatus,RefundAmonut}`, `StoreCurrencyConversionService::convertStoreCurrentValues` | inherit whatever the order was written with |
+| display formatting only | 2 | `Api\DashboardController` | no charge |
+| the till | 1 | `PosController::store` | a separate derivation, not measured here |
+
+**So the answer to "is it specific to the web writer or general" is: GENERAL, and it is general
+because it is ONE defect in ONE place.** The correction is in the cart, not in twenty writers — which
+is why the fix is two lines rather than twenty, and why the register's worry (*"a fix that corrects
+one writer and leaves others is a worse state than one that corrects none"*) does not arise for the
+charge. It **does** arise for the stored components: see §5.
+
+### 4.2 `ApiController::place_order` cannot complete a shipping-on order at all
+
+`docs/development/phase-4/findings/order-write.md` recorded this as an unmeasured lead. **Measured
+now.** `$data['shipping_total_price']` comes from `CartController::get_shipping_method()` through
+`currency_format_with_sym()`, so it is a formatted string — `'$267.00'`, for which `is_numeric` is
+false and `(float)` is `0.0`. On PHP 8.3 the branch at the signed-in arm raises
+**`TypeError: Unsupported operand types: string + string`** — HTTP 500, no `orders` row.
+
+**The lead's harmful reading is refuted.** It said the throw happens *"after the stock has been
+taken"*. It does, and `restoreStockDecrements()` fires: `stock_movements` gains an `order_place`
+row **and** an `order_cancel` row, and `products.product_stock` is unchanged (500 → 500). The
+liveness control is the same fixture with the plan's `shipping_method` off: HTTP 200, an order row,
+stock 500 → 498. **So this is a dead endpoint, not a half-written state.** It is a separate finding
+from the overcharge and should get its own row; it is **not** fixed here either, because repairing
+it would make the API write its first-ever shipping-on order at whatever total the branch then
+computes, which is a charge decision.
+
+The true guest arm of that branch could **not** be reached from here: a merchant's Sanctum token on
+`place-order` answered **HTTP 401**, so the `custom.auth` guest-branch route `CLAUDE.md` records was
+not available on this endpoint. Recorded as not reached, not as unreachable.
+
+### 4.3 A third finding: the band has no jurisdiction filter
+
+`ProductPrice()` walks `Tax::tax_methods()` with **no** country/state/city predicate;
+`getProductTaxAmount()` filters by all four branches. So:
+
+- the band is embedded in the price for **every** shopper, including those the merchant excluded;
+- the out-of-jurisdiction order records `tax_price` **0.00** while the 20.00 band sits inside
+  `product_price` 220.00 — **the merchant's VAT record says no tax was collected on an order whose
+  price contains the band.**
+
+A tax-record defect in the **opposite** direction from the overcharge, on the same two methods.
+
+---
+
+## 5. What is prepared, and how it is kept inert
+
+### What was built
+
+| | |
+|---|---|
+| `app/Support/Commerce/SingleTaxApplication.php` | the corrected derivation. Pure, no writes, no side effects |
+| `config/commerce.php` | three flags, all shipping **off**, reading **no `env()`** |
+| `tests/Feature/Commerce/TaxBandDoubleApplicationMeasurementTest.php` | the measurements above, pinned |
+| `tests/Unit/Commerce/SingleTaxApplicationTest.php` | the derivation, the conventions' trade-off, and the **inertness census** |
+
+**How inertness is kept, and why this shape rather than the alternatives.** The brief offered a
+config flag that ships off *or* a failing-by-design pinned test plus a patch. Neither alone is
+honest here, so this is both, with the emphasis chosen deliberately:
+
+- **The corrected derivation is committed and is executed by tests**, so the owner is shown a
+  measured answer rather than a promise. A patch file nobody runs rots; this one is exercised on
+  every CI run, in both tax configurations, and a mutation that breaks it is caught (8 of 8 below).
+- **It is wired into nothing, and that is asserted rather than claimed.**
+  `SingleTaxApplicationTest::test_no_order_writer_cart_reader_or_payment_service_reads_it_yet`
+  enumerates the **safe** set — the only file under `app/` permitted to name the class is the class
+  itself — so an unthought-of spelling (an alias, a container binding, a string handed to `app()`)
+  is a finding by default. Comments are stripped with the tokenizer, and the census's own premise
+  case proves it can see a real call **and** that prose naming the class does not register.
+- **The flags read no `env()`**, pinned by a test. An environment variable is exactly how a material
+  change to prices lands without a decision: a deployer would move what every taxed order is charged
+  with no diff and no review. Flipping these requires an edit to a committed file.
+- **Not one charged figure moves today.** The two pins in §7 assert the 267.00 and the 243.18 as they
+  stand, so a change that altered a charge would redden them.
+
+### The derivation, and the one property that makes the duplication safe
+
+It computes no price. It asks `ProductPrice()` — the shipped engine — for the line figure, inverts
+that engine's own expression to recover the base, and then **re-applies the band and demands the
+engine's figure back**. On disagreement it answers `self_check => false` and explains nothing rather
+than asserting a breakdown that would be a lie. That is the discipline
+`App\Services\Commerce\PriceExplanation` already uses here, and it is why this class cannot drift
+when `J18` or a flash-sale rule changes the engine. The jurisdiction's own rate is likewise
+**recovered by probing the shipped filter** rather than by re-implementing its four branches.
+
+**One caveat the correction cannot remove, measured:** with `round_tax = 1` the engine answers
+`round($price + $tax)` — a whole unit — so the base the inversion recovers is the base *consistent
+with the charge*, not necessarily the price the merchant typed. On a typed 33.33 at 10% the engine
+returns **37.00** and the recovered base is **33.64**. `net_goods` must not be reported to a merchant
+as "what you typed".
+
+---
+
+## 6. The prepared patch — NOT APPLIED
+
+Two lines of behaviour, plus the pin inversions. Written out rather than applied because it changes
+what every taxed order is charged.
+
+```diff
+--- a/app/Http/Controllers/Api/ApiController.php
++++ b/app/Http/Controllers/Api/ApiController.php
+@@ (ApiController::cart_list, the $final_total block)
+         if ($coupon_price == '') {
+-            $final_total = $cart_final_price + $shipping_price + $tax_price;
++            /*
++             * GAP-143 (a) / S21.4, landed under owner decision <ID>. `$cart_final_price` is the
++             * sum of `Product::ProductPrice()`, which has ALREADY applied the merchant's band, so
++             * adding `$tax_price` -- which is that same band taken AGAIN on this tax-inclusive
++             * figure -- charged it twice. `$tax_price` stays in the payload as the DISCLOSED tax.
++             */
++            $final_total = $cart_final_price + $shipping_price;
+         } else {
+ 
+-            $final_total = $cart_final_price - $coupon_price + $shipping_price + $tax_price;
++            $final_total = $cart_final_price - $coupon_price + $shipping_price;
+         }
+--- a/app/Models/Cart.php
++++ b/app/Models/Cart.php
+@@ (Cart::cart_list_cookie, the $final_total block)
+-        // For inclusive tax, don't add tax to total but keep tax_price for display
+         if ($coupon_price == '') {
+-            $final_total = $cart_final_price - $coupon_price + $shipping_price + ($is_inclusive_tax ? 0 : $tax_price);
++            // GAP-143 (a): the band is never added, inclusive or exclusive -- ProductPrice()
++            // already applied it. The `$is_inclusive_tax` exemption becomes unconditional.
++            $final_total = $cart_final_price - $coupon_price + $shipping_price;
+         } else {
+-            $final_total = ($cart_final_price - $coupon_price) + $shipping_price + ($is_inclusive_tax ? 0 : $tax_price);
++            $final_total = ($cart_final_price - $coupon_price) + $shipping_price;
+         }
+```
+
+**What the measurement showed this patch does NOT do, and must be landed with.** Applied alone it
+turned `Gap143ShippingTaxOrderTotalsTest::test_the_stored_order_totals_reconcile_with_shipping_and_tax_present`
+— **`GAP-143`'s own acceptance clause** — **RED**, because the row stops adding up: the tax is now
+inside `product_price` and `tax_price` is a disclosure beside it. So landing the charge correction
+**requires** a decision on §8 Q2 and the matching change to `OrderTotalReconciler`'s component map
+or to `product_price`'s meaning. The charge fix is two lines; the record fix is not.
+
+---
+
+## 7. The pins to invert, with the old text verbatim
+
+Both pins record **what is**, not what should be, and both say so in their own failure messages. The
+moment the owner rules, they are inverted **in the same change as the patch** — not relaxed, not
+deleted.
+
+### 7.1 `Gap143ShippingTaxOrderTotalsTest::test_the_charged_total_applies_the_band_twice_which_is_an_owner_decision`
+
+Its assertion today, verbatim:
+
+```php
+        $this->assertEqualsWithDelta($charged, (float) $order->final_price, 0.0001, sprintf(
+            'THE CHARGED TOTAL IS NO LONGER THE DOUBLE-BANDED %s. It is %s. If it is now %s, the '
+            . 'single-band total, then work-queue item S21.4 has been fixed on the WEB writer: '
+            . 'invert this case, and say which owner decision authorised it. If it is some third '
+            . 'figure, something else moved and this is the place to find out what.',
+            number_format($charged, 2), var_export($order->final_price, true),
+            number_format($correct, 2)
+        ));
+```
+
+It fired exactly as written when the patch was applied: *"THE CHARGED TOTAL IS NO LONGER THE
+DOUBLE-BANDED 267.00. It is 245.0."* The inversion replaces `$charged` with `$correct`, renames the
+case to `test_the_charged_total_applies_the_band_once`, and cites the decision id in the docblock
+where the *"NOT FIXED HERE"* paragraph stands.
+
+### 7.2 The exact set that goes red, measured
+
+Applying the patch and re-driving both files: **10 failed, 18 passed**. Every one of the ten is a
+pin on a figure this correction moves — none is a collateral break:
+
+| file | case | from → to |
+|---|---|---|
+| `TaxBandDoubleApplicationMeasurementTest` | `test_the_cart_subtotal_is_already_tax_inclusive_before_any_tax_is_added` | `total_sub_price` 242.00 → 220.00 |
+| | `test_the_stored_cod_charge_applies_the_band_twice` | 267.00 → **245.00** |
+| | `test_the_second_application_compounds_on_the_tax_inclusive_base` | 231.00 → **195.00** |
+| | `test_inclusive_pricing_adds_the_contained_tax_on_top_as_well` | 243.18 → **225.00** |
+| | `test_the_api_writer_throws_on_a_shipping_on_order_and_leaves_no_state` | the operand `'$267.00'` → `'$245.00'` |
+| | `test_premise_the_api_writer_works_with_shipping_off` | `product_price` 242.00 → 220.00 |
+| | `test_the_prepared_correction_answers_the_single_application_total` | its model of the **defect** no longer matches the cart |
+| | `test_the_prepared_correction_answers_the_inclusive_total` | the same, inclusive |
+| `Gap143ShippingTaxOrderTotalsTest` | `test_the_charged_total_applies_the_band_twice_which_is_an_owner_decision` | 267.00 → **245.00** |
+| | `test_the_stored_order_totals_reconcile_with_shipping_and_tax_present` | **the acceptance clause stops reconciling** |
+
+Three cases **passed under the patch and must keep passing**, which is the non-regression half:
+`test_a_shopper_outside_the_band_is_charged_the_corrected_total` (already 245.00),
+`test_the_relay_checkout_charges_the_corrected_total_and_does_not_reconcile` (already 245.00) and
+`test_the_two_readings_diverge_only_outside_the_bands_jurisdiction`.
+
+### 7.3 Mutation evidence for the prepared work
+
+8 mutations, applied one at a time, each verified **applied and restored by checksum**, the harness
+failing loudly when a search string did not occur exactly once. **8 caught, 0 survived**
+(`storage/logs/w8-taxdouble-mutations.txt`): the jurisdiction tax taken on the gross line; the
+inclusive pair read as one half; the two readings made identical; an unexplainable basket answering
+a figure; the inclusive share computed exclusively; `enabled` switched on; the out-of-jurisdiction
+reading switched on; and a real `app/` file calling the prepared derivation.
+
+---
+
+## 8. The owner's questions — engineering must not answer these
+
+**Q1 — Authorise the charge correction?** 267.00 → 245.00 on the measured fixture; 243.18 → 225.00
+under inclusive pricing. The direction is unambiguous: the band is applied twice and the product
+itself computes 245.00 on two other paths. *What is being authorised is a reduction in what every
+taxed order is charged.*
+
+**Q2 — What do `orders.product_price` and `orders.tax_price` mean?** Both conventions produce the
+**same charge** and different records, and this one cannot be deferred because the charge fix alone
+breaks `GAP-143`'s acceptance clause (§6).
+
+| | `gross_base` (prepared default) | `net_base` |
+|---|---|---|
+| `product_price` | 220.00, the figure the storefront already prints | 200.00, the net goods |
+| `tax_price` | 20.00, a **disclosure** of tax inside `product_price` | 20.00, **additive** |
+| components sum to `final_price` | **no** | **yes** |
+| `OrderTotalReconciler` | its component map must learn about disclosures | unchanged |
+| `ProductPrice()` | **untouched** | must stop embedding the band |
+| displayed prices move | **no** | **yes — 37 call sites, most of them display** |
+
+Measured both ways against the shipped reconciler in
+`SingleTaxApplicationTest::test_only_the_net_convention_reconciles_against_the_shipped_reconciler`.
+
+**Q3 — Does a merchant's jurisdiction restriction apply to the PRICE or only to the ADDITION?** The
+only place the two readings of the merchant's configuration disagree. **They agree at 245.00 for a
+shopper inside the jurisdiction, so Q1 does not depend on this** — asserted in
+`TaxBandDoubleApplicationMeasurementTest::test_the_two_readings_diverge_only_outside_the_bands_jurisdiction`.
+
+- *the band is part of the price for everyone* → the out-of-jurisdiction shopper pays **245.00**,
+  and the VAT record showing 0.00 tax on a price containing the band (§4.3) is the thing to fix.
+- *the band applies only where the merchant said* → that shopper pays **225.00**, and the
+  out-of-jurisdiction orders already written were overcharged by the embedded band.
+
+**Q4 — Three further findings, each needing its own row rather than absorption into this one:** the
+dead shipping-on API writer (§4.2); the signed-in/guest inclusive asymmetry and the
+`shipping-method` / `get-tax-data` disagreement (§3); and the missing jurisdiction filter on the
+embedded band (§4.3).
+
+---
+
+## 9. Orders already written at the inflated total
+
+**Stated, not recommended. No production access, no migration, no backfill, and none is proposed.**
+This is the owner's question and it needs asking rather than answering.
+
+**What is true of those rows today.** They hold a `final_price` that includes the band twice; they
+`reconcile` against their own components, so no existing control flags them; `orders.tax_price`
+holds the second application (22.00 on the measured fixture), which is the figure a VAT return would
+be built from and is **not** the tax the merchant configured (20.00). For COD the inflated amount is
+cash a driver collected. For a card order it is an amount actually captured at a gateway. Whether
+any merchant has been affected, and by how much, is **unknown here**: incident #120 forbids bringing
+a production copy into this environment, so no figure about live data appears in this document.
+
+**The options, with their costs.**
+
+1. **Leave them.** The ledger stays internally consistent and the overcharge stays in the
+   historical record. Cheapest, changes no financial record, and means refund entitlement is never
+   established. A shopper who recomputes their own receipt can show it is wrong.
+2. **Annotate without recomputing.** Record alongside each affected order what the single-band total
+   would have been, leaving `final_price` as the amount genuinely charged. Preserves the truth that
+   *this* is what was collected, surfaces the difference for whatever the owner decides next, and
+   makes no financial restatement. Needs a decision about where such an annotation lives and who
+   can see it.
+3. **Recompute the stored figures.** Would make every affected row disagree with the amount actually
+   captured or collected, which is a false statement in a financial record unless a refund
+   accompanies it. Not a data operation on its own.
+4. **Refund the difference.** The only option that makes the shopper whole. It is a payments
+   operation per order against a live gateway or in cash, needs the affected set established from
+   production, and is squarely a `D-29.4`-class authorisation.
+
+**What engineering can say about sequencing:** whichever of 2–4 the owner chooses, it needs the
+affected set defined first, and that definition depends on Q2 and Q3 — the per-order excess is
+`G·r·(1+r)` under one reading of Q3 and something else under the other. So **Q2 and Q3 are
+upstream of any historical-order work**, and landing the charge correction does not block it.
+
+---
+
+## 10. What this document deliberately does not do
+
+- It does not edit `MASTER-PLAN-GAP-REGISTER.md`, `OWNER-DECISION-PACKAGE.md` or the work queue.
+  Several Governance tests stand over those files and the cross-links belong in one change by
+  whoever runs them; this document is self-contained so that change is a pointer, not a rewrite.
+- It does not advance `GAP-143` / `P04-P8-02` to VERIFIED COMPLETE. The integrator's reason for
+  holding it stands and is strengthened: the derivation the acceptance clause exercises overcharges,
+  and it now also overcharges under inclusive pricing.
+- It quotes no figure it did not execute, and names the log for each: the measurements are in the
+  two test files, the patch verification in
+  `storage/logs/w8-taxdouble-patch-verification.txt`, the mutations in
+  `storage/logs/w8-taxdouble-mutations.txt`.
+
+---
+
+## 11. What was run, and seven pre-existing failures found on the way
+
+Executed on `claude/w8-taxdouble` at integration tip `79c331138`, one `php artisan test` process at a
+time in this worktree, every long run redirected to a file rather than piped through `tail`.
+
+| run | result |
+|---|---|
+| `tests/Feature/Commerce/TaxBandDoubleApplicationMeasurementTest` | **12 passed, 141 assertions** |
+| `tests/Unit/Commerce/SingleTaxApplicationTest` | **9 passed** |
+| `tests/Feature/Commerce` + `tests/Unit/Commerce` (227 files) | 2829 passed, **2 failed** — both pre-existing |
+| `tests/Unit/Governance` + `tests/Unit/Tenancy` | **163 passed** |
+| `--testsuite=Contract` + `tests/Feature/Tenancy` | **503 passed** |
+| `--testsuite=Unit` (the blocking gate) | 8812 passed, 1 skipped, **5 failed** — all pre-existing |
+| 8 mutations on the prepared work | **8 caught, 0 survived** |
+| the §6 patch applied, both charge files re-driven, tree restored by checksum | 18 passed, 10 failed — the expected set in §7.2 |
+
+**Seven failures are PRE-EXISTING on `79c331138` and none is this work's.** Proved rather than
+asserted: the five added files were moved out of the tree so that `git status` was empty, and each
+failure reproduced identically on the pristine tip. **This work adds zero new failures.** The seven,
+for whoever owns them — none is mentioned in `.github/known-test-outcomes.json`, which declares **0**
+accepted Feature failures:
+
+- `Feature\Commerce\PreOrderAndBackorderStayIndependentTest::test_the_oversell_deciders_name_no_pre_order_signal`
+  — its own PREMISE assertion fails, and the claim it guards is still true. `mustNotOversell` has
+  been refactored to a one-line delegation, `return ! BackorderPolicy::permitsOversell($model);`, so
+  the method's own source no longer contains `stock_order_status` — the decision moved into
+  `BackorderPolicy`, where the case already checks it separately. A census keyed on a spelling that
+  moved one call deeper, which is `CLAUDE.md` §7's failure mode and not a product defect.
+- `Feature\Commerce\RefundSettlementColumnWriteGateTest::test_the_audit_row_records_the_column_that_was_written_and_not_the_box_that_was_ticked`
+  — a settled refund amount reads 240.0 where the case expects 300.0.
+- `Unit\Database\GateFCoverageLedgerTest::test_no_test_creates_or_branches_on_a_gate_f_money_table`
+- `Unit\Localisation\StorefrontMessagesAreDeclaredTest::test_every_storefront_message_is_declared_in_both_language_files`
+- `Unit\Merchant\ArabicUiCoverageTest::test_every_phase_02_surface_string_has_an_arabic_translation`
+- `Unit\Metrics\ProductLineKeySpellingCensusTest::test_each_quoting_docblock_states_the_census_it_was_measured_from`
+- `Unit\Security\UnescapedOutputCensusTest::test_the_totals_this_file_states_are_the_measured_ones`
+
+The last four are the duplicated-figure class `CLAUDE.md` §3 describes: censuses whose stated totals
+have drifted from what they now measure. They are reported here because a lane that runs the blocking
+Unit gate and sees five reds needs to know they are not its own.
