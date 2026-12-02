@@ -111,7 +111,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 335 lines
+### `warning` — 336 lines
 > **[2026-11-26] 238 -> 259. TWENTY-ONE LINES THIS DOCUMENT'S OWN RATCHET COULD NOT SEE.** Not
 > twenty-one new log calls: twenty-one that have been in `app/` all along, invisible because their
 > message sits on the line *after* the call while the census matched one line at a time. The ratchet
@@ -209,6 +209,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 
 | line | message |
 |---|---|
+| `app/Console/Commands/ZidProcessEvents.php` | a channel order import was not recorded in the ledger |
 | `app/Helper/helper.php` | paid download url not issued |
 | `app/Helper/helper.php` | an image upload was refused |
 | `app/Http/Controllers/AccountProfileController.php` | A refund request carried attachments to a store that accepts none; nothing was stored |
@@ -547,6 +548,35 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 <!-- counts: error=95 info=22 debug=1 -->
 
 ---
+
+### The row added 2026-12-02 (`CHAN-001`…`CHAN-004` obligation 4, the import ledger), with its destination and reader
+
+`app/Console/Commands/ZidProcessEvents.php` — *a channel order import was not recorded in the ledger*
+
+**Why it exists.** §04-G's fourth obligation is «استيراد الطلبات الخارجية دون تكرار» — importing
+external orders without duplication. `ExternalOrderImport` is the cross-channel claim point a second
+importer would use, and `ZidProcessEvents::recordExternalImport()` writes to it **after** the order
+row has already been written. A failure there must not propagate: losing an imported order because a
+ledger insert failed would be strictly worse than an unrecorded import, and
+`ZidExternalOrderImportTest::test_a_ledger_failure_does_not_stop_an_order_import` drops the table
+mid-run to assert exactly that. The `catch (\Throwable)` is deliberate, and this line is what stops
+it being silent — the same reasoning `StockMovement::record()`'s lines carry.
+
+**It carries the channel, the external order id and the engine's message.** No customer name, no
+address and no total: the order's own row holds those, and a log is not a second copy of a channel's
+payload.
+
+**THE ORDINARY ABSENT CASE LOGS NOTHING, which is worth stating.** The `channel_order_imports`
+migration is development-and-test only, so in production the table does not exist — and
+`available()` is checked first and returns before anything is attempted. This line fires only when
+the table exists and the write fails, which is a real database problem worth seeing.
+
+**Destination.** The default channel, as every other row in this inventory.
+
+**Reader: a human, after the fact.** Nothing on this platform alerts anybody (`J42`). This is read
+when the channel import ledger disagrees with `zid_orders`, alongside
+`tests/Feature/Commerce/ZidExternalOrderImportTest` and `tests/Unit/Commerce/ExternalOrderImportTest`.
+
 
 ### The three rows added 2026-12-02 (`CHAN-001`…`CHAN-004` obligation 2, the OUTBOUND door), with their destination and reader
 

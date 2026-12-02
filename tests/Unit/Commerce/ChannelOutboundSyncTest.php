@@ -425,8 +425,26 @@ final class ChannelOutboundSyncTest extends TestCase
     {
         $declaredExceptions = ['ChannelOrderConflicts.php'];
 
+        /*
+         * THE CHANNEL-KEYED FILE, with its own rule rather than an exemption.
+         *
+         * `ExternalOrderImport`'s operator-level reads are keyed on the CHANNEL's own identifiers,
+         * because for the one channel that imports orders today no column ties a channel store to a
+         * tenant. Its merchant-scoped reader names `store_id` and is subject to the normal rule;
+         * the channel-keyed statements must name all three key columns, so a statement that names
+         * neither a tenant nor the full channel key still fails.
+         *
+         * **AND THE SUBSTRING TRAP IS THE REASON THIS IS SPELLED OUT.** `channel_store_id` contains
+         * `store_id`, so a census asking `str_contains($statement, 'store_id')` would have passed
+         * every statement in that file for the wrong reason -- CLAUDE.md's census trap in its
+         * cheapest form. The match below requires the QUOTED column name.
+         */
+        $channelKeyed = [
+            'ExternalOrderImport.php' => ['channel_code', 'channel_store_id', 'external_order_id'],
+        ];
+
         $files = glob(base_path('app/Support/Channels/*.php')) ?: [];
-        $this->assertGreaterThanOrEqual(4, count($files),
+        $this->assertGreaterThanOrEqual(5, count($files),
             'the channels namespace is not where this expects it: the census is vacuous');
 
         $unscoped = [];
@@ -443,9 +461,33 @@ final class ChannelOutboundSyncTest extends TestCase
                     continue;
                 }
 
-                if (! str_contains($statement, 'store_id')) {
-                    $unscoped[] = basename($file) . ': ' . trim((string) preg_replace('/\s+/', ' ', $statement));
+                /*
+                 * `store_id` AS A WHOLE IDENTIFIER, matching both a PHP column name (`'store_id'`)
+                 * and a SQL one (`WHERE store_id = ?`) and NOT `channel_store_id`, whose preceding
+                 * character is `_`. A plain `str_contains` would have passed every channel-keyed
+                 * statement in `ExternalOrderImport` for the wrong reason, which is CLAUDE.md's
+                 * census trap in its cheapest form -- caught here by the file being added, not by
+                 * anybody reading it.
+                 */
+                if (preg_match('/(?<![A-Za-z0-9_])store_id\b/', $statement) === 1) {
+                    continue;
                 }
+
+                $key = $channelKeyed[basename($file)] ?? null;
+
+                if ($key !== null) {
+                    $namesWholeKey = true;
+
+                    foreach ($key as $column) {
+                        $namesWholeKey = $namesWholeKey && str_contains($statement, "'" . $column . "'");
+                    }
+
+                    if ($namesWholeKey) {
+                        continue;
+                    }
+                }
+
+                $unscoped[] = basename($file) . ': ' . trim((string) preg_replace('/\s+/', ' ', $statement));
             }
         }
 

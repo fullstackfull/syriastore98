@@ -124,6 +124,59 @@ class ZidProcessEvents extends Command
                 'created_at'    => now(),
             ]);
         }
+
+        $this->recordExternalImport($o, (string) ($data['store_id'] ?? ''));
+    }
+
+    /**
+     * `CHAN-001`..`CHAN-004` OBLIGATION 4 -- «استيراد الطلبات الخارجية دون تكرار.»
+     *
+     * RECORDS the import in the cross-channel ledger. It DECIDES NOTHING: the duplicate question is
+     * answered six lines above by `zid_orders.zid_order_id`'s own UNIQUE index, and two mechanisms
+     * that could disagree about whether an order is new would need a reconciler -- the parallel
+     * engine `ARCH-002` («عدم تكرار محركات ... الطلبات ...») and `EX-002` forbid.
+     * `ZidExternalOrderImportTest::test_the_ledger_does_not_decide_whether_a_zid_order_is_new`
+     * empties the ledger and re-runs the same event to assert that separation, rather than leaving
+     * it to this comment.
+     *
+     * `store_id` IS LEFT NULL ON PURPOSE. The second argument is ZID's own store identifier and
+     * goes in `channel_store_id`; `zid_stores` links it to a Delivery Syria account rather than to a
+     * StoreSyria tenant, so there IS no tenant to record (`ChannelOrderConflicts`'s header; the
+     * reason the two `/zid/{storeId}/...` routes are operator-only, P1-SEC-18 F7). The ledger's
+     * merchant-scoped reader shows nothing for such a row, which is the control.
+     *
+     * ISOLATED, WHICH IS OBLIGATION 5 («عزل التكاملات غير الجاهزة حتى لا توقف المتجر») APPLIED TO A
+     * TABLE THAT MAY NOT EXIST. The migration is development-and-test only, so in production the
+     * ledger is absent and `available()` answers false; and a database error here must not lose an
+     * order that has already been written. So nothing propagates: `ZidExternalOrderImportTest::
+     * test_a_ledger_failure_does_not_stop_an_order_import` drops the table mid-run and asserts the
+     * order still arrives.
+     */
+    private function recordExternalImport(array $o, string $channelStoreId): void
+    {
+        try {
+            $ledger = new \App\Support\Channels\ExternalOrderImport(DB::connection());
+
+            if (! $ledger->available()) {
+                return;
+            }
+
+            $externalId = (string) $o['id'];
+
+            $ledger->claim('zid', $channelStoreId, $externalId);
+
+            $localId = DB::table('zid_orders')->where('zid_order_id', $o['id'])->value('id');
+
+            if ($localId !== null) {
+                $ledger->linkTo('zid', $channelStoreId, $externalId, 'zid_orders', (int) $localId);
+            }
+        } catch (\Throwable $ex) {
+            Log::warning('a channel order import was not recorded in the ledger', [
+                'channel'     => 'zid',
+                'external_id' => $o['id'] ?? null,
+                'error'       => $ex->getMessage(),
+            ]);
+        }
     }
 
     // 2) الطلبات اللي لسا ما إلها طرد ← Delivery Syria

@@ -483,7 +483,11 @@ final class ChannelCataloguePerChannelRulesTest extends TestCase
             if (! preg_match('/\$this->db->(table|select|insert|update|delete)\s*\(/', $statement)) {
                 continue;
             }
-            if (! str_contains($statement, 'store_id')) {
+            // `store_id` AS A WHOLE IDENTIFIER -- a PHP column name (`'store_id'`) or a SQL one
+            // (`WHERE store_id = ?`), and NOT `channel_store_id`, whose preceding character is `_`.
+            // A plain substring match would credit a channel-keyed statement with a tenant it has
+            // not got.
+            if (preg_match('/(?<![A-Za-z0-9_])store_id\b/', $statement) !== 1) {
                 $unscoped[] = trim(preg_replace('/\s+/', ' ', $statement));
             }
         }
