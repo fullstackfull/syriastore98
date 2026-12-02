@@ -272,14 +272,96 @@ class RefundIntegrityService
     /**
      * Whether a gateway refund driver exists for a payment type.
      *
-     * Hardcoded false, and deliberately a method rather than a constant: it is
-     * the single place that becomes a real lookup on the day a refund driver is
-     * written, and until then it states the truth plainly instead of leaving
-     * callers to assume.
+     * **IT IS NOW THE LOOKUP THIS DOCBLOCK PROMISED.** It read *"Hardcoded false, and deliberately
+     * a method rather than a constant: it is the single place that becomes a real lookup on the day
+     * a refund driver is written"* -- and the owner's `I6` ruling of 2026-12-02 is that day:
+     * *"Implement supported refund rails through the existing financial architecture."* So the
+     * answer is derived from {@see \App\Services\Payments\Refunds\RefundDriverRegistry}, which
+     * is the sibling of `CaptureVerifierRegistry` for the other direction of the same money.
+     *
+     * **THE ANSWER IS STILL `false` FOR EVERY TYPE, AND THE REGISTRY CARRIES THE MEASUREMENT THAT
+     * MAKES IT SO** -- the refund contracts available in this repository (ten vendored provider
+     * SDKs) and the captures that are identifiable here (three rails) do not intersect. A refund
+     * names its capture in the PROVIDER's identifier, and for the ten there is none to name. That
+     * is `I6`'s *"Missing credentials or provider capabilities are genuine dependencies, not
+     * authorization to fabricate functionality"*, as a measurement rather than a position.
+     *
+     * So nothing about this platform's behaviour changes: the four callers that depend on this
+     * being honestly `false` -- this service, `OrderReplacement` twice, and
+     * `App\Support\Metrics\CompletedRefunds` -- answer exactly as they did, and
+     * `RefundIntegrityTest::test_no_gateway_refund_driver_exists` is green on its own terms. What
+     * changed is that it is no longer a literal: adding a driver is one row in the registry, and
+     * `OrderReplacement`'s own docblock already promises it widens with no edit there.
+     *
+     * RESOLVED THROUGH THE CONTAINER rather than `new`, so a test (and a future driver) can bind a
+     * registry -- the same construction `OrderReplacement` already uses to reach this method.
      */
     public function hasGatewayRefundDriver(?string $paymentType): bool
     {
-        return false;
+        return app(\App\Services\Payments\Refunds\RefundDriverRegistry::class)
+            ->supports($paymentType);
+    }
+
+    /**
+     * WHY a payment type has no refund rail, as one of `RefundDriverRegistry`'s four causes.
+     *
+     * Separate from {@see hasGatewayRefundDriver()} because *"no"* and *"no, because"* are
+     * different answers and this repository keeps re-finding that a refusal nobody can read is the
+     * trap (`GAP-316`). `null` when a rail DOES exist.
+     */
+    public function gatewayRefundUnsupportedReason(?string $paymentType): ?string
+    {
+        return app(\App\Services\Payments\Refunds\RefundDriverRegistry::class)
+            ->unsupportedReason($paymentType);
+    }
+
+    /**
+     * MAY THIS OUTCOME BE RECORDED AS A SETTLED REFUND? -- the owner's `I6` sentence *"Never label
+     * an approved request as refunded before genuine settlement evidence exists"*, as a gate rather
+     * than as a rule somebody has to remember.
+     *
+     * TWO CONDITIONS, AND BOTH ARE NECESSARY. The outcome must be a genuine settlement -- which
+     * {@see \App\Services\Payments\Refunds\RefundOutcome} cannot be constructed as without the
+     * provider's own reference -- AND the payment type must still have a driver at the moment the
+     * status is written. The second is not redundant: a driver removed between the call and the
+     * write would otherwise let an outcome from a rail that no longer exists set `Refunded`.
+     *
+     * A NULL OUTCOME IS A REFUSAL, not an absence of opinion. Every arm of this method answers
+     * `STATUS_APPROVED_NOT_SETTLED`, so a caller that forgets to pass an outcome records
+     * "approved, not settled" -- which is the true statement, and the direction every other
+     * refusal in this service takes.
+     */
+    public function settlementStatusFor(
+        $paymentType,
+        ?\App\Services\Payments\Refunds\RefundOutcome $outcome,
+        string $site
+    ): string {
+        $type = strtolower(trim((string) $paymentType));
+
+        if (in_array($type, self::OFFLINE_PAYMENT_TYPES, true)) {
+            /* No gateway to call, so no provider evidence exists OR is needed. Behaviour
+               preserved exactly: {@see resolveRefundStatus()} is the authority for this arm. */
+            return self::STATUS_SETTLED;
+        }
+
+        if ($outcome === null || ! $outcome->isGenuineSettlement() || ! $this->hasGatewayRefundDriver($type)) {
+            Log::warning('Refund recorded as approved but NOT settled: no provider settlement evidence', [
+                'site' => $site,
+                'payment_type' => $type !== '' ? $type : null,
+                'outcome_state' => $outcome?->state,
+                'outcome_reason' => $outcome?->reason,
+                'has_driver' => $this->hasGatewayRefundDriver($type),
+                'unsupported_reason' => $this->gatewayRefundUnsupportedReason($type),
+                'stored_status' => self::STATUS_APPROVED_NOT_SETTLED,
+                'reason' => 'I6: "Never label an approved request as refunded before genuine '
+                    . 'settlement evidence exists." A settled status needs the provider\'s own '
+                    . 'refund reference and a live driver for the type.',
+            ]);
+
+            return self::STATUS_APPROVED_NOT_SETTLED;
+        }
+
+        return self::STATUS_SETTLED;
     }
 
     /**
@@ -1930,6 +2012,40 @@ class RefundIntegrityService
                 'source' => "Paymera's own integration document",
                 'note' => 'The only gateway with any server-to-server call in this platform, '
                     . 'and even that one is a status poll, not a refund.',
+            ],
+            /*
+             * `I6`, 2026-12-02 -- THE DEPENDENCY THAT APPLIES TO **EVERY** GATEWAY AND THAT NO
+             * PER-GATEWAY ROW COULD STATE, because it is a property of this platform rather than
+             * of any provider.
+             */
+            'original_captured_payment' => [
+                'status' => 'blocked_on_owner',
+                'applies_to' => 'every online payment type',
+                'measured' => 'A refund names its capture in the PROVIDER\'s own identifier. '
+                    . '`GuardsGatewayReturn::gatewayTransactionIdentity()` is the single producer '
+                    . 'of `order_gateway_references.reference`, and it reads a provider reference '
+                    . 'for exactly three labels: khalti (payload.token), cinetpay (cpm_trans_id) '
+                    . 'and storefront-return (tap_id, supplied only by the Tap and benefit rails). '
+                    . 'Every other label takes its `return $absent` branch and records '
+                    . '`checkout:<nonce>` -- this server\'s own nonce, which names no payment at '
+                    . 'any provider. `orders` carries no gateway reference of any kind either '
+                    . '(measured in the order_gateway_references migration).',
+                'consequence' => 'The ten gateways whose refund contract IS available here (the '
+                    . 'provider\'s own SDK is an installed composer dependency: stripe, mollie, '
+                    . 'braintree, midtrans, xendit, iyzipay, authorizenet, yookassa, paypal, '
+                    . 'coingate) all record no capture identifier, and the three that record one '
+                    . 'have no refund contract here. The intersection is EMPTY, so a driver '
+                    . 'written today would have nothing to pass as the original captured payment.',
+                'needs' => [
+                    'which gateways are contractually in use, so the reference field each return '
+                        . 'already carries can be read for those rails',
+                    'or an owner decision on persisting the provider capture identifier, which is '
+                        . 'a schema question and therefore an escalation',
+                ],
+                'source' => 'measured in this repository; no provider was contacted',
+                'note' => 'This is `I6`\'s "original captured payments" clause as a measurement. '
+                    . 'It is a genuine dependency in the ruling\'s own words, not a deferral: '
+                    . '`RefundDriverRegistry` exists, is empty, and carries the matrix.',
             ],
             'all_other_gateways' => [
                 'status' => 'blocked_on_owner',
