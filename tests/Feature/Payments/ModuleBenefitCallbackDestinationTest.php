@@ -132,16 +132,78 @@ class ModuleBenefitCallbackDestinationTest extends SecurityTestCase
      */
     public function test_premise_no_payment_module_is_loaded_until_it_is_enabled(): void
     {
+        /*
+         * WHAT THIS ASSERTED UNTIL 2026-12-02, AND WHY THE REPLACEMENT IS A CORRECTION RATHER THAN
+         * A WEAKENING.
+         * ---------------------------------------------------------------------------------------
+         * It asserted, flatly, `assertFalse(class_exists($flow['vendored']))`. The property it was
+         * reaching for is right and is kept: nothing must resolve a payment module's service
+         * without the production loading path. But "is this class resolvable RIGHT NOW" is a
+         * question about THIS PROCESS'S HISTORY, not about the product, and the answer stops being
+         * observable the moment any earlier class in the same PHPUnit process has loaded one of
+         * these modules. MEASURED:
+         *
+         *   php artisan test tests/Feature/Security/CampaignsCostOwnershipTest.php \
+         *                    tests/Feature/Payments/ModuleBenefitCallbackDestinationTest.php
+         *     -> 1 failed  "Campaigns resolves before any add_on_managers row exists"
+         *   this file alone -> 25 passed
+         *
+         * `PackageServiceProvider::loadAddons()` calls `addPsr4()` on the process-global Composer
+         * ClassLoader and the class is then DECLARED; `class_exists()` answers true for a declared
+         * class without consulting any autoloader, so the state is IRREVERSIBLE inside the process
+         * -- measured in a fresh process, false/false before `loadAddons(['DigitalProduct'])` and
+         * true/true after, resolvable AND declared. No teardown, cache flush or loader surgery can
+         * put it back, which is why this is re-stated rather than cleaned up around.
+         *
+         * It is green in the full Feature run today only because `tests/Feature/Payments` sorts
+         * before `tests/Feature/Security` and `phpunit.xml` sets no `executionOrder` -- i.e. the
+         * premise was resting on filename collation. A lane running a slice saw it red.
+         *
+         * THE REPLACEMENT IS THE FORMULATION `ResidualTenancyExposureTest` ALREADY ARRIVED AT for
+         * this exact pollution: a claim that holds in BOTH orders. Each module must be either
+         * unresolvable, or resolvable only because the runtime loader has registered its prefix in
+         * this process -- which is the single mechanism that can make it so. And the compile-time
+         * half, which is the real ratchet and is wholly order-independent, is now asserted
+         * explicitly: no `Workdo\` prefix may appear in `composer.json`'s psr-4 map. If a module
+         * ever became autoloadable without `loadAddons()`, THAT is what stops being true, and the
+         * old assertion would have reported it only on a lucky ordering.
+         */
+        $psr4 = json_decode((string) file_get_contents(base_path('composer.json')), true);
+        $compileTime = array_keys($psr4['autoload']['psr-4'] ?? []);
+
+        foreach ($compileTime as $prefix) {
+            $this->assertStringStartsNotWith('Workdo\\', $prefix, 'composer.json declares the '
+                . 'psr-4 prefix `' . $prefix . '`, so a module class resolves WITHOUT '
+                . 'PackageServiceProvider::loadAddons() and this suite is no longer measuring the '
+                . 'production loading path. This is the premise, not a style rule.');
+        }
+
+        /* WHICH MODULE PREFIXES THIS PROCESS HAS HAD REGISTERED -- read off the Composer
+           ClassLoader singleton, which is what persists, and not off the Application, which is
+           rebuilt for every test. The shape is `ResidualTenancyExposureTest`'s. */
+        $loader = require base_path('vendor/autoload.php');
+        $registered = array_keys($loader->getPrefixesPsr4());
+
         foreach (self::flows() as $module => $flow) {
+            /* ROUTES ARE NOT POLLUTED and so stay an unconditional assertion: a module's provider
+               is registered per application boot from the `add_on_managers` rows, which
+               RefreshDatabase rolls back, so a route another test's module declared is gone. The
+               measured red above confirms the split -- this assertion passed and the class one
+               did not. */
             $this->assertFalse(
                 Route::has($flow['route']),
                 $module . ": the module route `{$flow['route']}` exists before any add_on_managers "
                 . 'row does, so this suite is not measuring the production loading path.'
             );
+
+            $prefixRegisteredByTheRuntimeLoader = in_array('Workdo\\' . $module . '\\', $registered, true);
+
             $this->assertFalse(
-                class_exists($flow['vendored']),
-                $module . ' resolves before any add_on_managers row exists, so this suite is not '
-                . 'measuring the production loading path. Re-derive before trusting it.'
+                class_exists($flow['vendored']) && ! $prefixRegisteredByTheRuntimeLoader,
+                $module . ' resolves although nothing has registered `Workdo\\' . $module
+                . '\\` on the Composer ClassLoader, so it is reachable WITHOUT '
+                . 'PackageServiceProvider::loadAddons() and this suite is not measuring the '
+                . 'production loading path. Re-derive before trusting it.'
             );
         }
 

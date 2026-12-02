@@ -159,6 +159,15 @@ final class JourneyCrossTenantSweepTest extends SecurityTestCase
         'refund.accept', 'refund.restock', 'register',
     ];
 
+    /**
+     * THE KEYS A DATATABLE RESPONSE CARRIES ONLY WHEN `app.debug` IS TRUE.
+     *
+     * `QueryDataTable::showDebugger()` sets exactly these two. They are named here so
+     * `assertTheResponseIsMeasurable()` can ask a STRUCTURAL question of the decoded response
+     * rather than grep the raw body, and so a reader can see what the debug surface is.
+     */
+    private const DEBUG_ONLY_RESPONSE_KEYS = ['queries', 'input'];
+
     private const FOREIGN_PRINCIPALS = ['foreign merchant', 'foreign customer', 'driver'];
 
     private array $a = [];
@@ -170,6 +179,51 @@ final class JourneyCrossTenantSweepTest extends SecurityTestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        /*
+         * APP_DEBUG OFF, AND THIS IS A CORRECTION TO THIS FILE'S INSTRUMENT RATHER THAN A
+         * CONVENIENCE.
+         * ---------------------------------------------------------------------------------------
+         * WHAT THIS FILE USED TO DO: it read `$response->getContent()` with APP_DEBUG left at
+         * whatever the environment supplied. `phpunit.xml` sets `APP_ENV=testing` and does NOT set
+         * `APP_DEBUG`, so Laravel loads `.env.testing`, which sets `APP_DEBUG=true` -- measured by
+         * booting the container with `APP_ENV=testing`: `environmentFile = .env.testing`,
+         * `app.debug = true`.
+         *
+         * WHAT THAT DID TO THE SWEEP. Five of these probes are Yajra DataTable legs
+         * (`dataTableLeg()`). `QueryDataTable::__construct()` calls `enableQueryLog()` when
+         * `app.debug` is true, and `showDebugger()` then appends `$output['queries'] =
+         * $this->getConnection()->getQueryLog()` -- the WHOLE accumulated log for that connection,
+         * not the statements of this request. Under `RefreshDatabase` on sqlite `:memory:` the
+         * connection lives for the entire test method, so that array carries this file's OWN
+         * fixture writes, bindings included.
+         *
+         * MEASURED on 2026-12-02, probe `order.list` as a foreign merchant: the response was
+         * `{"draw":1,"recordsTotal":0,"recordsFiltered":0,"data":[], ... "queries":[...]}` -- store
+         * A's rows absent from `data`, store A's product name present TWICE inside `queries`, both
+         * times as a `product_name_snapshot` binding of this file's own `insert into "carts"`. So
+         * `assertNoPrivateDataOfStoreA()` failed on a response that disclosed nothing. The product
+         * was correct and the instrument was wrong, and it is wrong in the worse direction than it
+         * looks: with that payload in the body the needle is present whether or not the handler
+         * leaks, so the assertion could no longer FAIL for the right reason either -- it had
+         * stopped being a measurement of isolation on every DataTable leg.
+         *
+         * WHY DEBUG-OFF RATHER THAN STRIPPING THE PAYLOAD. Stripping `queries` would be a list of
+         * dangerous spellings, which CLAUDE.md records as always short by the one nobody thought
+         * of (the same response also carries `input`, and the debugbar and Telescope each have
+         * their own). Turning the setting off instead makes the body the sweep measures the body
+         * production serves -- `config/app.php` defaults `app.debug` to false and `.env` sets it
+         * false -- so the class of hazard goes rather than one instance of it. It is also the house
+         * remedy: `ReportAuthorizationTest`'s docblock already records that *"an APP_DEBUG query
+         * log was once nearly mis-filed as a disclosure"*, and ~30 files set this in `setUp()`.
+         * CLAUDE.md states the rule for contrast harnesses in the same words -- the control is the
+         * setting, never a number.
+         *
+         * THE CONTROL IS ASSERTED, NOT ASSUMED, by
+         * `test_the_sweep_measures_the_production_body_and_not_a_debug_payload`, and every probe
+         * re-checks it through `assertTheResponseIsMeasurable()`.
+         */
+        config(['app.debug' => false]);
 
         /* `Utility::upload_file()` writes through the `theme` disk, rooted at `base_path('')`. */
         Storage::fake('theme');
@@ -254,6 +308,7 @@ final class JourneyCrossTenantSweepTest extends SecurityTestCase
                 $response = $this->attempt($probe, $who);
                 $after = $this->storeASnapshot();
 
+                $this->assertTheResponseIsMeasurable($probe, $who, $response);
                 $this->assertStoreAUntouched($probe, $who, $before, $after);
                 $this->assertNoPrivateDataOfStoreA($probe, $who, (string) $response->getContent());
                 $this->assertNoForeignObjectWasServed($probe, $who, (string) $response->getContent());
@@ -291,6 +346,107 @@ final class JourneyCrossTenantSweepTest extends SecurityTestCase
         foreach ($this->probeKeys() as $probe) {
             $this->assertRightfulPrincipalIsAdmitted($probe);
         }
+    }
+
+    // =============================================================================================
+    //  4. THE PREMISE OF THE SWEEP'S OWN INSTRUMENT
+    // =============================================================================================
+
+    /**
+     * THE SWEEP READS THE BODY PRODUCTION SERVES, AND NOT A DEBUG PAYLOAD — ASSERTED IN BOTH
+     * DIRECTIONS.
+     *
+     * Added 2026-12-02. This file's sweep asserts that store A's private data is ABSENT from the
+     * body, and on 2026-12-02 it reported a disclosure at `order.list` that was not one: the
+     * needle was inside a Yajra debug query log, twice, as a binding of this file's OWN fixture
+     * write, while `data` was `[]` and `recordsTotal` was 0. `setUp()` records the mechanism and
+     * the measurement. The FINDING was withdrawn; the INSTRUMENT was still broken, and a broken
+     * instrument produces the same false positive again with nobody left who remembers why.
+     *
+     * So this test pins the premise rather than trusting it, and pins BOTH halves, for the reason
+     * CLAUDE.md gives for `BuilderWriteCacheFlushTest`: a negative that nothing asserts decays
+     * silently, and a change in the package's behaviour should SAY so instead of passing.
+     *
+     *  (a) WITH THE CONTROL IN FORCE the DataTable leg's body carries no query log, and store A's
+     *      product name is genuinely absent — so the sweep's silence at this probe is evidence.
+     *  (b) WITH `app.debug` TRUE the payload returns, and it carries a datum from a statement the
+     *      request never needed — so the sweep's silence would be worth nothing. This half is what
+     *      makes (a) a measurement rather than a coincidence.
+     *
+     * THE TWO REQUESTS IN (b) ARE THE REAL SEQUENCE, NOT PADDING. `QueryDataTable::__construct()`
+     * calls `enableQueryLog()`, so the log starts at the FIRST DataTable request of the process and
+     * `showDebugger()` then publishes everything logged SINCE — which is why the original false
+     * positive carried a fixture write at all. One request enables the log; the probe query runs;
+     * the second request's body carries it. The accumulation across requests is the surprising
+     * part and it is the part asserted.
+     */
+    public function test_the_sweep_measures_the_production_body_and_not_a_debug_payload(): void
+    {
+        $this->world();
+
+        $needle = (string) $this->a['product']->name;
+
+        $this->assertNotSame('', $needle, 'the fixture has no product name, so neither half of '
+            . 'this test would be measuring anything');
+
+        /* ---- (a) THE CONTROL IN FORCE ---------------------------------------------------- */
+
+        $this->assertFalse(config('app.debug'), 'setUp() sets `app.debug` false and it is not '
+            . 'false, so every absence this file asserts is being read off a body that may carry '
+            . 'a debug query log. Nothing below this line is a measurement until that is fixed.');
+
+        $clean = $this->assertIsTheAjaxLeg($this->dataTableLeg('foreign merchant', '/order'));
+        $cleanBody = (string) $clean->getContent();
+
+        $this->assertStringNotContainsString('"queries":', $cleanBody, 'the DataTable leg published '
+            . 'a query log with `app.debug` false, so turning the setting off is not what removes '
+            . 'the payload and this file needs a different control.');
+
+        $this->assertStringNotContainsString($needle, $cleanBody, 'store A\'s product name is in a '
+            . 'foreign merchant\'s order list even with the debug payload gone — which would be a '
+            . 'real disclosure, not an instrument fault.');
+
+        /* ---- (b) THE HAZARD, REPRODUCED ------------------------------------------------- */
+
+        config(['app.debug' => true]);
+
+        try {
+            /* Request one: this is what turns the connection's query log on. */
+            $this->dataTableLeg('foreign merchant', '/order');
+
+            /*
+             * A STATEMENT THE NEXT REQUEST DOES NOT NEED, whose BINDING is store A's product name.
+             * A `select ... where name = ?` is enough: the hazard is that the log publishes
+             * bindings, so any private datum the test touched reaches the body regardless of what
+             * the handler did. The original instance was a `product_name_snapshot` binding on this
+             * file's own `insert into "carts"`.
+             */
+            DB::table('products')->where('name', $needle)->count();
+
+            /* Request two: its body carries everything logged since request one. */
+            $dirtyBody = (string) $this->dataTableLeg('foreign merchant', '/order')->getContent();
+        } finally {
+            config(['app.debug' => false]);
+        }
+
+        $this->assertStringContainsString('"queries":', $dirtyBody, 'with `app.debug` true the '
+            . 'DataTable leg published no query log, so the hazard this file guards against is '
+            . 'gone from the package. Re-read `setUp()` and `assertTheResponseIsMeasurable()` '
+            . 'before deleting either — a guard that is merely unnecessary is cheap, and this '
+            . 'assertion failing is how you learn it became so.');
+
+        $this->assertStringContainsString($needle, $dirtyBody, 'the debug payload did not carry '
+            . 'the needle, so half (b) is not reproducing the false positive that motivated this '
+            . 'test and half (a) proves less than it claims.');
+
+        /*
+         * AND THE DISCLOSURE WAS NEVER IN THE DATA — the half that makes the withdrawal correct
+         * rather than convenient. The handler answered a foreign merchant with no rows of store
+         * A's in either body; only the debug payload differed.
+         */
+        $this->assertSame([], json_decode($dirtyBody, true)['data'] ?? null, 'the foreign '
+            . 'merchant\'s order list returned rows. That IS a cross-tenant disclosure and the '
+            . 'withdrawal of the 2026-12-02 finding would have been wrong.');
     }
 
     // =============================================================================================
@@ -684,6 +840,76 @@ final class JourneyCrossTenantSweepTest extends SecurityTestCase
                 . '  after:  ' . json_encode($after[$key])
             );
         }
+    }
+
+    /**
+     * THE PREMISE OF EVERY ASSERTION BELOW: THE RESPONSE IS ONE WHOSE SILENCE MEANS SOMETHING.
+     *
+     * Added 2026-12-02 with the APP_DEBUG correction in `setUp()`. The three assertions this file
+     * makes per probe are all assertions of ABSENCE -- store A's rows did not move, store A's
+     * private data is not in the body -- and an absence is only evidence when the response was
+     * capable of carrying the thing. Two responses are not, and NEITHER was refused before:
+     *
+     *  (a) A SERVER ERROR. A 5xx moves nothing and renders nobody's data, so it satisfies all
+     *      three silently and deletes that probe from the sweep while the file still reads as
+     *      covering it. That is the shape `GAP-840` records on the shipping-quote predicate, where
+     *      a 500 from leaked module activation made a tenancy check stop measuring inside the full
+     *      suite. This file had no guard against it at all, and turning APP_DEBUG off removes the
+     *      exception trace that was the only thing that would have made such a probe look odd --
+     *      so the guard is what keeps that change a correction rather than a loss.
+     *
+     *  (b) A DEBUG PAYLOAD. If `app.debug` is ever true again, Yajra appends the connection's
+     *      whole query log to five of these probes and the needles are in the body unconditionally
+     *      -- see `setUp()`. Keyed on the SAFE condition (the body carries no debug payload) rather
+     *      than on a list of keys to strip, so a payload nobody thought of still fails here.
+     *
+     * The message says WHICH of the two it is, because CLAUDE.md records that keying a refusal on
+     * a status code rather than a reason is how a missing row and a gate become the same fact.
+     */
+    private function assertTheResponseIsMeasurable(string $probe, string $who, $response): void
+    {
+        $context = 'step `' . $probe . '` attempted by a ' . $who;
+        $status = $response->getStatusCode();
+
+        $this->assertLessThan(500, $status, $context . ' answered HTTP ' . $status . '. A server '
+            . 'error is not a tenant refusal: it moves nothing and renders nobody, so every '
+            . 'assertion this sweep makes would pass without measuring the predicate. Fix the '
+            . 'error -- do not let this probe count as isolation.');
+
+        $body = (string) $response->getContent();
+
+        /*
+         * BY STRUCTURE WHERE THE BODY HAS ONE. The payload is a TOP-LEVEL KEY of the DataTable's
+         * JSON output (`QueryDataTable::showDebugger()` sets `$output['queries']` and
+         * `$output['input']`), so the structural question is "does the decoded response carry a
+         * debug key", not "does some string appear somewhere". Asked this way a datum that merely
+         * CONTAINS the word is not mistaken for the payload, and a debug key added under a
+         * different name is still caught, because the test is against the SAFE set -- the keys a
+         * DataTable response is allowed to have -- rather than against a blacklist.
+         *
+         * The raw tripwire below it is for the bodies that are not JSON (the panel and storefront
+         * HTML probes), where there is no structure to interrogate.
+         */
+        $decoded = json_decode($body, true);
+
+        if (is_array($decoded)) {
+            foreach (self::DEBUG_ONLY_RESPONSE_KEYS as $key) {
+                $this->assertArrayNotHasKey($key, $decoded, $context . ' answered JSON carrying the '
+                    . 'debug-only key `' . $key . '`. `QueryDataTable::showDebugger()` adds it when '
+                    . '`app.debug` is true, and `queries` is the WHOLE connection query log -- so '
+                    . 'it holds this file\'s own fixture writes and their bindings, every needle '
+                    . 'below is then present whether or not the handler disclosed anything, and '
+                    . 'this sweep stops being a measurement of isolation. `setUp()` sets '
+                    . '`app.debug` false to prevent it; something has turned it back on.');
+            }
+        }
+
+        $this->assertStringNotContainsString('"queries":', $body, $context . ' answered a body '
+            . 'carrying a DataTables debug query log. That log is the WHOLE connection log, so it '
+            . 'holds this file\'s own fixture writes and their bindings -- every needle below '
+            . 'would be present whether or not the handler disclosed anything, and this sweep '
+            . 'would stop being a measurement of isolation. `setUp()` sets `app.debug` false to '
+            . 'prevent it; something has turned it back on.');
     }
 
     /**

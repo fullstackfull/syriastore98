@@ -142,33 +142,53 @@ class J41OrderExchangeTest extends SecurityTestCase
         ]);
         $order->save();
 
-        if (Schema::hasTable('store_order_financials')) {
+        /*
+         * THE PRESENCE OF THE TABLE IS ASSERTED, NOT BRANCHED ON. This block used to be wrapped in
+         * `if (Schema::hasTable('store_order_financials'))`, written while the table had no
+         * migration. GATE F closed on 2026-11-02 and
+         * `database/migrations/2026_11_02_000400_create_store_order_financials_table.php` runs
+         * under `RefreshDatabase`, so that condition could no longer be false -- and a dead
+         * condition reads as coverage deliberately skipped: if the migration were ever reverted,
+         * this fixture would silently stop writing the ledger row, the entitlement bound would
+         * fall back to `orders.final_price`, and every `paid_amount` override below -- including
+         * the part-paid cases this file exists to measure -- would quietly measure the wrong arm
+         * while staying green. Asserting presence is the shape `GateFCoverageLedgerTest::
+         * test_no_test_creates_or_branches_on_a_gate_f_money_table` permits.
+         */
+        $this->assertTrue(
+            Schema::hasTable('store_order_financials'),
+            'the GATE F ledger table is missing, so this fixture cannot set the paid-amount bound '
+            . 'and every `paid_amount` override in this file would measure the '
+            . '`orders.final_price` fallback arm instead. Expected '
+            . 'database/migrations/2026_11_02_000400_create_store_order_financials_table.php to '
+            . 'have run.'
+        );
+
+        /*
+         * `updateOrInsert` AND NOT `insert`: `OrderFinancialService` already writes a ledger row
+         * for a saved order, and `store_order_financials.order_id` is UNIQUE -- a first draft
+         * of this fixture used `insert()` and the engine refused it. That is worth a sentence
+         * because it also means the entitlement bound is LIVE for every order in this file,
+         * not only for the ones this fixture writes a row for.
+         */
+        DB::table('store_order_financials')->updateOrInsert(['order_id' => $order->id], [
             /*
-             * `updateOrInsert` AND NOT `insert`: `OrderFinancialService` already writes a ledger row
-             * for a saved order, and `store_order_financials.order_id` is UNIQUE -- a first draft
-             * of this fixture used `insert()` and the engine refused it. That is worth a sentence
-             * because it also means the entitlement bound is LIVE for every order in this file,
-             * not only for the ones this fixture writes a row for.
+             * ONLY THE FOUR COLUMNS THIS FIXTURE IS ABOUT. `wallet_id` and `store_id` are left
+             * to whatever `OrderFinancialService` wrote: `wallet_id` carries a foreign key to
+             * `store_wallets`, so a fixture that set it to 0 was refused by the engine. The
+             * figures the entitlement bound reads are `paid_amount` and `payment_status`.
              */
-            DB::table('store_order_financials')->updateOrInsert(['order_id' => $order->id], [
-                /*
-                 * ONLY THE FOUR COLUMNS THIS FIXTURE IS ABOUT. `wallet_id` and `store_id` are left
-                 * to whatever `OrderFinancialService` wrote: `wallet_id` carries a foreign key to
-                 * `store_wallets`, so a fixture that set it to 0 was refused by the engine. The
-                 * figures the entitlement bound reads are `paid_amount` and `payment_status`.
-                 */
-                'paid_amount' => $overrides['paid_amount'] ?? 280,
-                'customer_total' => 280,
-                'currency_code' => 'USD',
-                /* The column is `payment_status`, an ENUM of six words, and
-                   `RefundIntegrityService::LEDGER_STATES_THAT_RECORD_A_PAYMENT` is the two that
-                   mean money arrived. Named rather than guessed: a first draft of this fixture
-                   wrote `payment_state` and SQLite refused it, which is the cheap half of the
-                   lesson -- on MySQL an unknown ENUM value would have been coerced instead. */
-                'payment_status' => $overrides['payment_state'] ?? 'paid',
-                'updated_at' => now(),
-            ]);
-        }
+            'paid_amount' => $overrides['paid_amount'] ?? 280,
+            'customer_total' => 280,
+            'currency_code' => 'USD',
+            /* The column is `payment_status`, an ENUM of six words, and
+               `RefundIntegrityService::LEDGER_STATES_THAT_RECORD_A_PAYMENT` is the two that
+               mean money arrived. Named rather than guessed: a first draft of this fixture
+               wrote `payment_state` and SQLite refused it, which is the cheap half of the
+               lesson -- on MySQL an unknown ENUM value would have been coerced instead. */
+            'payment_status' => $overrides['payment_state'] ?? 'paid',
+            'updated_at' => now(),
+        ]);
 
         /*
          * THE MERCHANT IS SIGNED IN ON THE `web` GUARD, AND THAT IS NOT DECORATION.

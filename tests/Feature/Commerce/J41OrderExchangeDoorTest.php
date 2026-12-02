@@ -419,26 +419,45 @@ class J41OrderExchangeDoorTest extends TestCase
          * (which provisions one), so it provisions its own. Without the ledger row the entitlement
          * engine falls back to `orders.final_price` as its bound and the figures asserted in the
          * happy-path case above would be measuring a different arm.
+         *
+         * THE PRESENCE OF THE TABLE IS ASSERTED, NOT BRANCHED ON. This block used to be wrapped in
+         * `if (Schema::hasTable('store_order_financials'))`, written while the table had no
+         * migration. GATE F closed on 2026-11-02 and
+         * `database/migrations/2026_11_02_000400_create_store_order_financials_table.php` runs
+         * under `RefreshDatabase`, so that condition could no longer be false -- and a dead
+         * condition reads as coverage deliberately skipped: if the migration were ever reverted
+         * this fixture would silently stop writing the ledger row and the entitlement figures
+         * below would measure the `orders.final_price` fallback arm instead, still green.
+         * Asserting presence is the shape `GateFCoverageLedgerTest::
+         * test_no_test_creates_or_branches_on_a_gate_f_money_table` permits, and it turns that
+         * silent change of arm into a named failure.
          */
-        if (\Illuminate\Support\Facades\Schema::hasTable('store_order_financials')) {
-            $walletId = DB::table('store_wallets')->where('store_id', $storeId)->value('id')
-                ?? DB::table('store_wallets')->insertGetId([
-                    'store_id' => $storeId,
-                    'currency_code' => 'USD',
-                    'created_at' => now(),
-                    'updated_at' => now(),
-                ]);
+        $this->assertTrue(
+            \Illuminate\Support\Facades\Schema::hasTable('store_order_financials'),
+            'the GATE F ledger table is missing, so this fixture cannot write the paid-amount '
+            . 'bound `J39`-b requires and the entitlement figures below would measure the '
+            . '`orders.final_price` fallback arm instead. Expected '
+            . 'database/migrations/2026_11_02_000400_create_store_order_financials_table.php to '
+            . 'have run.'
+        );
 
-            DB::table('store_order_financials')->updateOrInsert(['order_id' => $order->id], [
+        $walletId = DB::table('store_wallets')->where('store_id', $storeId)->value('id')
+            ?? DB::table('store_wallets')->insertGetId([
                 'store_id' => $storeId,
-                'wallet_id' => $walletId,
-                'paid_amount' => 280,
-                'customer_total' => 280,
-                'payment_status' => 'paid',
                 'currency_code' => 'USD',
+                'created_at' => now(),
                 'updated_at' => now(),
             ]);
-        }
+
+        DB::table('store_order_financials')->updateOrInsert(['order_id' => $order->id], [
+            'store_id' => $storeId,
+            'wallet_id' => $walletId,
+            'paid_amount' => 280,
+            'customer_total' => 280,
+            'payment_status' => 'paid',
+            'currency_code' => 'USD',
+            'updated_at' => now(),
+        ]);
 
         return [$order, $returned, $replacement];
     }
