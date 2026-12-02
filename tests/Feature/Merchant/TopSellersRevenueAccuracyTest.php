@@ -997,11 +997,17 @@ class TopSellersRevenueAccuracyTest extends SecurityTestCase
     /**
      * THE KEY SPELLINGS, driven directly, because the platform's writers do not agree.
      *
-     * Census, 2026-12-01, every `*.php` under `app/` and `packages/workdo/`, tokenised, counting
-     * each place a quoted literal equal to the key is followed by `=>` (the writer position, so
-     * comments do not count): `product_id` = 152, `price` = 70, `final_price` = 55,
-     * `variant_id` = 57, `quantity` = 54, `qty` = 35. A reader that knows one spelling silently
+     * Census, re-measured 2026-12-02, every `*.php` under `app/` and `packages/workdo/`, tokenised,
+     * counting each place a quoted literal equal to the key is followed by `=>` (the writer
+     * position, so comments do not count): `product_id` = 155, `price` = 74, `final_price` = 55,
+     * `variant_id` = 58, `quantity` = 54, `qty` = 35. A reader that knows one spelling silently
      * reports zero for every line the other spelling's writers emit — this card's old failure mode.
+     *
+     * Three moved from 152 / 70 / 57 on 2026-12-02 and **not one of the eight new sites writes an
+     * order line**: they are `CHAN-001`…`CHAN-004`'s channel work — log-context keys,
+     * `ChannelOutboundSync`'s own return shape, the JSON body it would send to Shopify, and a column
+     * name in a rule insert. The figures count a SPELLING, which is what makes them the right
+     * instrument for a reader that has to know both and the wrong one for counting writers.
      *
      * This docblock used to restate four of those figures from `TopSellersByRevenue`'s own, which
      * was wrong about its scope AND had drifted. Both copies are now asserted against a freshly
