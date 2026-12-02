@@ -133,7 +133,7 @@ trust it.
   - `tests/Support/bin/mutate-b2-identity-and-finding4.py` (mapped by `PaymentService`)
 - **`P5-16`** — D1 and D2 on `/finance` — **BUILT LOCALLY; THE REPORTS AND EXPORTS ARE NOT DONE**
   - `tests/Support/bin/mutate-gap152.py` (mapped by `StoreRevenueMargin`)
-  - `tests/Support/bin/mutate-j39-authz-review.py` (mapped by `refund`)
+  - `tests/Support/bin/mutate-j37-referral-rewards.py` (mapped by `refund`)
 - **`P5-15`** — D8 first-party consent store — **BUILT LOCALLY, UNWIRED, GAP-200 STAYS OPEN**
   - `tests/Support/bin/mutate-d1-recovery-activation.py` (mapped by `ConsentLedgerCensusTest`)
 

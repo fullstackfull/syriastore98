@@ -189,6 +189,8 @@ class OrderObserver
      */
     public function updated(Order $order): void
     {
+        $this->reverseReferralRewardIfSettled($order);
+
         /*
          * ما نهتم بأي تعديل آخر على الطلب.
          * فقط إذا تغيرت حالة الدفع (payment_status)
@@ -203,5 +205,62 @@ class OrderObserver
         } catch (\Exception $e) {
             \Log::error('Order Observer - Updated Error: ' . $e->getMessage());
         }
+    }
+
+    /**
+     * `MKT-006` / `J37` — «عكس المكافآت عند الإلغاء والاسترداد». REVERSE A REFERRAL COMMISSION.
+     * =============================================================================================
+     *
+     * The recovered plan's own words: *reverse rewards on cancellation and refund*. `GAP-191`
+     * measured the gap — the vendored referral module *"has no cancel, refund or reversal
+     * handling"* — so a cancelled order left its commission on a referrer's balance for ever.
+     *
+     * WHY HERE AND NOT IN THE HANDLERS, which is the same argument `bindPendingGatewayClaim()`
+     * makes one method up: this is the one place every order UPDATE passes through. Cancellation
+     * and return are written from several screens and an API, two of the shipped controllers are
+     * over 1,300 lines with several branches each, and a control that must be remembered at every
+     * branch is one that will be missed at one.
+     *
+     * IT IS A NO-OP FOR EVERY STORE THAT HAS NOT SWITCHED A REFERRAL PROGRAMME ON, which is the
+     * safety argument for landing it on a money path at all. `ReferralRewards::reverseFor()`
+     * returns immediately when the substrate is absent, and then again when no
+     * `affiliate_transactions` row exists for the order — and `affiliate_settings.is_enable`
+     * defaults to `0`, so no commission has ever been granted anywhere in this deployment. The
+     * change therefore cannot alter any balance that exists today; what it changes is what happens
+     * to a commission granted AFTER a merchant configures a rule.
+     *
+     * `delivered_status` AND `wasChanged`, SO IT FIRES ON THE TRANSITION AND NOT ON EVERY SAVE. A
+     * cancelled order is saved again by other writers, and a reversal that re-ran would be refused
+     * by its own idempotence anyway — but asking `wasChanged` first keeps the cost at zero and
+     * keeps the intent readable: this acts when an order BECOMES settled.
+     *
+     * BOTH TERMINAL STATES, because the plan names both halves: `STATE_CANCELLED` is the
+     * cancellation and `STATE_RETURN` is the refund route — `FulfilmentStateMachine::TERMINAL` is
+     * exactly those two, and reading it rather than restating the integers is what stops this and
+     * the state machine drifting apart.
+     *
+     * IT CANNOT FAIL THE SAVE. `reverseFor()` swallows and reports everything it throws, for the
+     * reason the two methods above record: this runs inside an order write, and letting reward
+     * bookkeeping roll back a merchant's status change would be a far worse outcome than a
+     * commission that stayed on a balance.
+     */
+    private function reverseReferralRewardIfSettled(Order $order): void
+    {
+        if (! $order->wasChanged('delivered_status')) {
+            return;
+        }
+
+        $state = \App\Support\Orders\FulfilmentStateMachine::stateOf(
+            $order->getAttributes()['delivered_status'] ?? null
+        );
+
+        if ($state === null || ! in_array($state, \App\Support\Orders\FulfilmentStateMachine::TERMINAL, true)) {
+            return;
+        }
+
+        \App\Support\Referrals\ReferralRewards::reverseFor(
+            $order,
+            $state === \App\Support\Orders\FulfilmentStateMachine::STATE_CANCELLED ? 'cancelled' : 'returned'
+        );
     }
 }

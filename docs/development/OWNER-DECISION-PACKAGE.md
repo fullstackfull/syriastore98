@@ -1605,6 +1605,106 @@ marketing policy; and nothing is saved by waiting, because a later yes still nee
 plus a reward-value decision that is yours. `Blocks: IMPLEMENTATION` — activation, which no lane may take
 alone; nothing shipping depends on it.
 
+**ANSWERED 2026-12-02 — THE RECOMMENDATION ABOVE WAS REFUSED, AND REFUSED CORRECTLY.** (A bolded
+paragraph rather than a second `### J37` heading, for the reason `J43`'s answer gives.)
+
+The ruling: *"**Do NOT accept an indefinite referral deferral merely to close the requirement.**
+Complete the original approved referral and loyalty scope using the existing architecture. **Recover
+approved reward rules first.** Do not invent monetary reward policies. Prepare necessary
+development/test migrations and verification without executing production changes."*
+
+**WHY THE REFUSAL WAS RIGHT, STATED PLAINLY BECAUSE THE RECOMMENDATION WAS MINE.** The argument above
+is that the substrate has no host migration, so *"nothing in the suite can verify that code,
+activated or not"*. That is true and it is not a reason to leave the requirement unbuilt — it is a
+description of the first task. The owner's reading is the correct one: **the migrations are part of
+the work.** And the cost of the recommendation was not neutral, which the entry itself half-admits
+(*"nothing is saved by waiting"*): leaving it unbuilt kept four cross-tenant and arithmetic defects
+on a money path **invisible**, because nothing could reach them.
+
+**THE APPROVED REWARD RULES, RECOVERED FIRST, AND THERE ARE NO NUMBERS IN THEM.** Recovered from
+`docs/development/master-plan/` before a line was written. The whole of what the plan says about
+rewards is three sentences — `MKT-005` «نقاط ولاء وVIP وإحالات مع سجل حركات», `MKT-006` «عكس
+المكافآت عند الإلغاء والاسترداد», `CUST-002` «عزل العناوين والطلبات والمفضلة والولاء» — plus the
+Phase 05 constraint «دون إنشاء نظام محاسبي موازٍ». **Measured across both recovered texts and the
+decision register: not one percentage, threshold, tier or currency amount appears anywhere.** So the
+plan names the mechanism and leaves every value open. The reward percentage is therefore the
+MERCHANT'S own `affiliate_settings` row, `is_enable` defaults to `0`, and **nothing is rewarded
+anywhere today** — the `kyc.document_kinds` shape: built, gated, logged and closed until somebody
+decides.
+
+**FOUR MIGRATIONS PREPARED, DEVELOPMENT AND TEST ONLY, NONE EXECUTED AGAINST PRODUCTION.**
+`affiliate_settings`, `affiliate_transactions`, `transaction_orders` and the three `customers`
+columns. Their basis is the **vendored migration source** and not a measured production dump —
+stated as the weaker basis it is, because these tables are not in the dump either — so the four
+vendored files are **pinned by hash** and their column sets compared, in
+`ReferralSubstrateMigrationParityTest`. Every `down()` is a documented no-op, for the Gate F reason
+one column worse: `commission_amount` is money owed to a person, and the tables may have been
+created by the module in an environment where it is installed. The host migration deliberately does
+**not** copy the vendored backfill of a random `affiliate_code` for every existing shopper — a data
+write does not belong in a migration nobody has approved for production, its uniqueness check is
+cross-tenant and guarantees nothing without an index, and a code nobody asked for is a referral
+identity attached to people before any merchant has switched a programme on.
+
+**AND THE PATH WAS WRONG IN FOUR WAYS, ALL ON A MONEY PATH, NONE PREVIOUSLY REACHABLE** — recorded in
+full as `GAP-960`: the referrer was matched **across tenants** (and `Customer` being in
+`scoped_models` is exactly why it looked safe: no tenant resolves for a shopper and `null_tenant`
+is `open`); "has this buyer already earned" was asked of a table in no scope at all **and per buyer
+rather than per order**, so a shopper's second referred order paid nothing; the balance was a
+read-modify-write where `increment()` is atomic; and a shopper arriving with their **own** code was
+paid a percentage of their own order. All four are closed in `App\Support\Referrals\ReferralRewards`,
+which `Utility::affiliateTransaction()` now delegates to, so the fix reaches all seven call sites
+without touching any of them.
+
+**A FIFTH CAME FROM REVIEWING MY OWN CLASS AGAINST THE PROJECT'S AUTHORIZATION CHECKLIST, NOT FROM A
+FAILURE.** `reverseFor()` is public and took the store from the OBJECT it was handed, so a caller
+choosing that value would aim a balance DEBIT at another tenant's log row. The store is now re-read
+from the `orders` row, which a caller cannot choose — CLAUDE.md's rule applied to an internal caller,
+because "its only caller today passes the real model" is a premise and not a control.
+
+**AND A FALSE CLAIM OF MINE WAS CAUGHT BY THE SAME REVIEW AND IS CORRECTED RATHER THAN QUIETLY
+FIXED.** My first docblock said three of the seven callers pass the shopper explicitly. A grep across
+`app/` and all 70 vendored modules returns **seven calls, every one with a single argument**; the only
+two-argument match is the declaration. I wrote the claim from the signature instead of from the call
+sites, which is the exact failure the project skill names — *"list EVERY call site and read how each
+uses the result"*.
+
+**`MKT-006` IS BUILT AND WIRED.** The reversal recomputes the amount from the log row's own
+`final_price` and `commission`, so it invents nothing; it does **not** delete the log row, because
+`MKT-005` requires a transaction log and a log that erases undone entries cannot answer what
+happened; it is idempotent on the trail, because a cancellation and a refund both fire for one order.
+It is reached from `OrderObserver::updated()` — the one place every order update passes through,
+gated on a transition into `FulfilmentStateMachine::TERMINAL`. **The safety argument for landing it
+on a money path: it cannot alter any balance that exists today**, because no commission has ever been
+granted anywhere (`is_enable` defaults to `0`).
+
+**NO NEW TABLE, NO NEW MODEL, AND THE SECOND IS A CHOICE ON THE MERITS.** The three tables are
+vendored-owned; a first-party Eloquent model over them would be two authorities for the same rows,
+and the vendored models are not reliably autoloadable here (`ProductAffiliate` is not in
+`$staticAddons`), so a service depending on them would be unusable in exactly the environment this
+slice exists to make verifiable. A raw `DB::table()` reader is right on the merits; **the
+`app/Models/` census is a second reason and not the reason.** The money column is still written
+through Eloquent, which is measured and not stylistic: `Model::query()->increment()` flushes the
+model cache and `DB::table()` does not, so a raw write would show a referrer the balance they had
+before their commission.
+
+**Evidence:** 30 cases in `tests/Feature/Marketing/ReferralRewardsTest`, 5 in
+`tests/Unit/Database/ReferralSubstrateMigrationParityTest`; `tests/Feature/Marketing` +
+`tests/Unit/Marketing` + `tests/Unit/Database` + `tests/Unit/Loyalty` = 628 passed, 3,387 assertions;
+`tests/Unit/Governance` 141 passed. 19 mutations in
+`tests/Support/bin/mutate-j37-referral-rewards.py` — **18 caught, one declared survivor**, and the
+two that survived the first run were both real test gaps closed with a case each. The declared one is
+the read-modify-write, and the measurement is the useful part: a single-process test cannot race, and
+the prediction that a stale `Cachable` instance would show it sequentially was tried and is **false**,
+so that defect is stated as an argument about atomicity rather than as a measurement.
+
+**STILL OPEN:** `J310` above (the negative-balance policy), `GAP-961` (no unique key on
+`(store_id, order_id)`, so idempotence is a predicate and not a constraint) and `GAP-962` (money in an
+`integer` column, which **this suite structurally cannot see** — SQLite stores `2.5` in an `INTEGER`
+column, measured, which is how `P01-SEC-13` survived, and no MySQL is reachable in this container).
+
+**Status: ANSWERED (2026-12-02). Built, verified, and inert until a merchant configures a rule. No
+production migration was executed and none is implied.**
+
 ### J38 — `CUST-003`: what does "dynamic filters" mean, and how far should Arabic search normalise?
 
 The filter set (category, brand, price band, sort; the API adds rating) is **hard-coded**. Whether
@@ -5211,3 +5311,56 @@ rather than at this one key.
 
 **What it blocks:** nothing. The shipped value is understood either way. `GAP-646` stays open against
 this entry rather than being closed on engineering's taste.
+
+---
+
+## V. The decision raised by the 2026-12-02 referral build (`J37`)
+
+### J310 — `MKT-006`: may reversing a referral commission drive a referrer's balance below zero?
+
+**THE ONLY MONETARY QUESTION `J37`'s RECOVERY COULD NOT ANSWER, AND IT IS NARROW ON PURPOSE.** The
+approved reward rules were recovered from `docs/development/master-plan/` before anything was built,
+and the whole of what the plan says about rewards is three sentences, quoted verbatim:
+
+| id | recovered text | English |
+|---|---|---|
+| `MKT-005` | «نقاط ولاء وVIP وإحالات مع سجل حركات» | loyalty points, VIP and referrals, with a transaction log |
+| `MKT-006` | «عكس المكافآت عند الإلغاء والاسترداد» | reverse rewards on cancellation and refund |
+| `CUST-002` | «عزل العناوين والطلبات والمفضلة والولاء» | isolate addresses, orders, wishlists and loyalty |
+
+plus the Phase 05 objective's constraint, «دون إنشاء نظام محاسبي موازٍ» — *without creating a parallel
+accounting system*. **Measured across both recovered texts and the decision register: not one
+percentage, threshold, tier or currency amount appears anywhere.** So the plan names the mechanism
+and leaves every value open — which is why the reward percentage is the MERCHANT'S, in their own
+`affiliate_settings` row, with `is_enable` defaulting to `0` so a merchant who has not switched a
+referral programme on does not have one. Nothing was invented, and nothing is rewarded today.
+
+**THE GAP.** `MKT-006` says to reverse a reward on cancellation and refund. It does not say what to
+do when there is nothing left to reverse — and there often will not be, because a referrer can
+request a payout, so by the time an order is cancelled the commission may already have left.
+
+**The two answers cost different things, and neither is engineering's to pick.**
+
+1. **Clamp at zero** — the shipped behaviour. The balance stops at zero and the un-recoverable
+   remainder is **recorded** in `audit_logs` under `referral.commission.shortfall`, with the amount
+   granted, the amount recovered and the cause. The platform or the merchant absorbs the difference.
+2. **Allow a negative balance** — `config('referrals.allow_negative_balance')`, which ships `null`
+   and is compared with `=== true` so no truthy string can switch it on by accident. The product
+   then asserts a **debt against a shopper**, which is a claim on a person rather than a bookkeeping
+   entry, and the next commission they earn silently pays it off.
+
+**Engineering recommends the shipped default — the clamp — and recommends it weakly**, because it is
+the one that asserts nothing against a person, not because it is right. It is also the one that
+quietly costs money, and that is exactly why the shortfall is written down rather than forgiven: the
+decision should be taken with a figure. **A third answer nobody has priced** is to chase the
+shortfall against the referrer's future earnings without a negative balance — which is option 2 in
+substance with better manners, and is more engineering than either.
+
+**What it blocks:** nothing today. The referral programme is inert everywhere
+(`affiliate_settings.is_enable` defaults to `0`), so no commission has been granted and no reversal
+has run. The question becomes live the first time a merchant switches a programme on, and it is
+cheaper to answer before that than after.
+
+**Status: OPEN.** `Blocks: IMPLEMENTATION` only in the narrow sense that option 2 is one
+configuration line and option 3 is a slice; the mechanism, the log, the reversal and the shortfall
+record all ship.
