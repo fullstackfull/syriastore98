@@ -84,9 +84,11 @@ in increasing order of force:
 ### And the fix was executed, not promised
 
 The two-line change in §6 was applied to the shipped cart, the suite re-driven, and the tree
-restored (verified by checksum both ways;
-`storage/logs/w8-taxdouble-patch-verification.txt`). Measured through the real COD checkout with it
-applied:
+restored — verified by checksum both ways, and reproducible:
+**`tests/Support/Security/bin/verify-gap143-patch-charges-once.py`**. It lives there rather than in
+the suite because it edits application code on a money path while the suite runs, which is what
+`CLAUDE.md` §3 says about evidence that cannot be a test. Measured through the real COD checkout
+with the patch applied:
 
 | fixture | before | after | owed |
 |---|---|---|---|
@@ -326,8 +328,9 @@ Three cases **passed under the patch and must keep passing**, which is the non-r
 ### 7.3 Mutation evidence for the prepared work
 
 8 mutations, applied one at a time, each verified **applied and restored by checksum**, the harness
-failing loudly when a search string did not occur exactly once. **8 caught, 0 survived**
-(`storage/logs/w8-taxdouble-mutations.txt`): the jurisdiction tax taken on the gross line; the
+failing loudly when a search string did not occur exactly once. **8 caught, 0 survived** —
+**`tests/Support/Security/bin/mutate-single-tax-application.py`**: the jurisdiction tax taken on
+the gross line; the
 inclusive pair read as one half; the two readings made identical; an unexplainable basket answering
 a figure; the inclusive share computed exclusively; `enabled` switched on; the out-of-jurisdiction
 reading switched on; and a real `app/` file calling the prepared derivation.
@@ -419,10 +422,11 @@ upstream of any historical-order work**, and landing the charge correction does 
 - It does not advance `GAP-143` / `P04-P8-02` to VERIFIED COMPLETE. The integrator's reason for
   holding it stands and is strengthened: the derivation the acceptance clause exercises overcharges,
   and it now also overcharges under inclusive pricing.
-- It quotes no figure it did not execute, and names the log for each: the measurements are in the
-  two test files, the patch verification in
-  `storage/logs/w8-taxdouble-patch-verification.txt`, the mutations in
-  `storage/logs/w8-taxdouble-mutations.txt`.
+- It quotes no figure it did not execute, and every figure is **re-runnable** rather than a log that
+  has since been cleared: the measurements are the two test files, and the two harnesses in
+  `tests/Support/Security/bin/` state their own preconditions, restore the tree by checksum and
+  abort rather than leave it edited. Their output lands in `storage/logs/`, which is not committed,
+  so the scripts are the evidence and the logs are its last run.
 
 ---
 
@@ -439,8 +443,23 @@ time in this worktree, every long run redirected to a file rather than piped thr
 | `tests/Unit/Governance` + `tests/Unit/Tenancy` | **163 passed** |
 | `--testsuite=Contract` + `tests/Feature/Tenancy` | **503 passed** |
 | `--testsuite=Unit` (the blocking gate) | 8812 passed, 1 skipped, **5 failed** — all pre-existing |
-| 8 mutations on the prepared work | **8 caught, 0 survived** |
-| the §6 patch applied, both charge files re-driven, tree restored by checksum | 18 passed, 10 failed — the expected set in §7.2 |
+| `tests/Support/Security/bin/mutate-single-tax-application.py` | **8 caught, 0 survived** |
+| `tests/Support/Security/bin/verify-gap143-patch-charges-once.py` | 18 passed, 10 failed — the expected set in §7.2 |
+
+Both harnesses were re-run from their committed path after being moved there, each restoring the
+tree by checksum; `git status` was empty afterwards.
+
+**A real MySQL is NOT available in this container** — re-measured rather than assumed, as `CLAUDE.md`
+§3 requires, and in both directions: no `mysqld`, `mariadbd`, `mysql`, `mysqladmin` or `mariadb` on
+`PATH` or in `/usr/sbin`; no `/var/lib/mysql`, `/etc/mysql` or `/run/mysqld`; `service mariadb start`
+answers *"mariadb: unrecognized service"*; and `apt-cache policy mariadb-server` returns nothing, so
+the package is not in the index. Only the client extensions (`pdo_mysql`, `mysqli`, `mysqlnd`) are
+present. **So every figure here is SQLite, and `P04-P8-01` still applies — but none of these findings
+rests on decimal behaviour.** The overcharge is an explicit second multiplication in the source, the
+excesses are whole currency units (22.00, 36.00, 18.18), and `orders.{product_price,tax_price,final_price}`
+are `$table->float()`, which `CLAUDE.md` records as emitting a MySQL `double` that round-trips
+`2500000.49` exactly. Attributing any of this to float precision would be the error a caveat was
+attached and withdrawn for.
 
 **Seven failures are PRE-EXISTING on `79c331138` and none is this work's.** Proved rather than
 asserted: the five added files were moved out of the tree so that `git status` was empty, and each
