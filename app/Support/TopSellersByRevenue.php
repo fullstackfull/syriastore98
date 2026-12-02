@@ -68,7 +68,7 @@ use Illuminate\Support\Facades\DB;
  * because the tokenizer sees them as comments:
  *
  *     `product_id` = 152, `price` = 70, `final_price` = 55, `variant_id` = 57,
- *     **`quantity` = 54 and `qty` = 35**, in 25 and 16 distinct files respectively.
+ *     **`quantity` = 57 and `qty` = 35**, in 26 and 16 distinct files respectively.
  *
  * So a reader that knows only one spelling is blind to the other's writers — silently, which is the
  * failure mode this card already had.
