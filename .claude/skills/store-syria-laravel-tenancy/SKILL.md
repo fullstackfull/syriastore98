@@ -317,7 +317,18 @@ vacuous tests repeatedly. Seventeen ways they pass for the wrong reason, all mea
     them before the ownership rule was ever asked. Assert the premise (`assertContains('Helpdesk', ActivatedModule($user->id))`) for every principal a negative
     case depends on. **Same family:** assert on the field the screen PRINTS (the reply screen prints the description, not the subject); and give every
     negative leg a reason only the control produces (`HelpdeskTicketOwnershipTest::refusedByTheGuard()` asserts the 302 to the dashboard AND the flash
-    `Permission denied`, which differs from the plan gate's `Permission denied ` and the handlers' `Permission Denied !!`).
+    `Permission denied`, which differs from the handlers' `Permission Denied !!`). **BUT THE GUARD AND THE PLAN
+    GATE CANNOT BE TOLD APART BY THEIR FLASH, AND THIS LINE SAID THEY COULD UNTIL 2026-12-02.** The guard writes
+    `__('Permission denied')` and `PlanModuleCheck` writes `__('Permission denied ')` -- a trailing space in the
+    SOURCE literal, which is what this sentence was reading. `resources/lang/en.json` maps
+    `"Permission denied"` to `"Permission denied "`, so **after translation both are the same 18 bytes and `===`
+    is true** (measured). `refusedByTheGuard()` is unaffected because it calls `__()` on its expected value too;
+    what was wrong was the advice. So a LITERAL `'Permission denied'` fails against the guard's own refusal, and
+    no flash assertion can name which middleware answered. The discriminator is a POSITIVE CONTROL: the same
+    principal, route and verb succeeding for a row they own. A plan-gate refusal is per route and per principal
+    and cannot refuse one request while admitting the other; only an ownership rule can
+    (`MarketingStoreScreenOwnershipTest::assertRefusedByTheGuard()` and
+    `assertTheEntitlementAdmitsThisPrincipal()`).
 17. **A run with `LARAVEL_STORAGE_PATH` on a private directory is a different run.** The census-based tests print nothing and fail (the census subprocess inherits
     the variable), and `RegisteredUserController::__construct` calls `die()` when `storage/installed` is missing -- `tests/bootstrap.php` creates it only in the
     repository's own storage -- so the whole run can END SILENTLY with exit 0 and no summary line, having executed part of the suite. A `--bootstrap` override

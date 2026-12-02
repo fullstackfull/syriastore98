@@ -94,8 +94,41 @@ final class MarketingStoreScreenOwnershipTest extends SecurityTestCase
     }
 
     /**
+     * A store whose id is neither 1 nor its owner's user id.
+     *
+     * THE FIRST FORM OF THIS FILE CLAIMED THIS IN ITS DOCBLOCK AND ARRANGED NOTHING, and an
+     * independent review caught it. `makeTenant()` under `RefreshDatabase` creates the caller as
+     * `users.id = 1` and the store as `stores.id = 1` -- the same fact this change's own harness fix
+     * to `ModuleAdministrativeRouteGuardTest` asserts -- so "the caller's store", "store 1" and "the
+     * caller's user id" were ONE number and two ways of choosing the wrong value passed every case:
+     * mutating `ComparesRowOwnership::storeMatches()`'s `getCurrentStore($user->id)` to `$user->id`,
+     * or to the literal `1`, left the whole file green (the negative legs name store 2 and still
+     * refuse; the positive legs name store 1 and still admit). Both are executed as mutants below
+     * and both now die.
+     *
+     * The shape is `PlatformUploaderDoorsTest::aStoreWhoseIdIsNobodyElses()`'s, which exists for
+     * exactly this (TST-01): burn a tenant, then a merchant who owns nothing, so the store counter
+     * and the user counter are out of step.
+     *
+     * @return array{0: User, 1: Store}
+     */
+    private function aStoreWhoseIdIsNobodyElses(): array
+    {
+        $this->makeTenant();                        // store 1, owned by user 1
+        $this->makeMerchant();                      // user 2 owns nothing
+        [$merchant, $store] = $this->makeTenant();  // store 2, owned by user 3
+
+        $this->assertGreaterThan(1, (int) $store->id, 'PREMISE: the store under test must not be store 1.');
+        $this->assertNotSame((int) $store->id, (int) $merchant->id,
+            "PREMISE: the store under test must not share its id with its owner's user id, or a guard that "
+            . 'compared the caller\'s USER id instead of their store would pass every case here.');
+
+        return [$merchant, $store];
+    }
+
+    /**
      * Merchant A (signed in, entitled, holding every permission these handlers ask for) and a
-     * SECOND tenant's store. A's store id is deliberately not 1 and not its owner's user id.
+     * SECOND tenant's store.
      *
      * @return array{0: User, 1: Store, 2: Store}
      */
@@ -103,7 +136,7 @@ final class MarketingStoreScreenOwnershipTest extends SecurityTestCase
     {
         $this->enableMarketing();
 
-        [$a, $storeA] = $this->makeTenant();
+        [$a, $storeA] = $this->aStoreWhoseIdIsNobodyElses();
         [, $storeB] = $this->makeTenant();
 
         foreach (['Update Store Data', 'Update Block Setting', 'Update PWA Setting', 'Update QR Setting'] as $p) {
@@ -118,6 +151,9 @@ final class MarketingStoreScreenOwnershipTest extends SecurityTestCase
             'PREMISE: the caller must resolve to its OWN store, or "the store from the request" and '
             . '"the store from the principal" are the same number and no mutation of the guard is visible.');
         $this->assertNotSame((int) $storeA->id, (int) $storeB->id, 'PREMISE: two distinct stores.');
+        $this->assertNotSame((int) $storeA->id, (int) $a->id,
+            "PREMISE, re-asserted at the point of use: the caller's store id and the caller's user id must "
+            . 'differ, or the two mutants this file exists to kill survive it.');
 
         $this->assertTheEntitlementAdmitsThisPrincipal($a);
 
@@ -441,5 +477,60 @@ final class MarketingStoreScreenOwnershipTest extends SecurityTestCase
         $this->assertRefusedByTheGuard($response,
             'The request was not refused, so the guard accepted a key it cannot have read the same way '
             . 'the handler does.');
+    }
+
+    /**
+     * THE EMPTY FILE PART IS NOT A SECOND BYPASS, AND THIS CASE RECORDS THE REFUTATION.
+     *
+     * An independent review raised it as one: `hasFile()` tests a VALID upload, while what would
+     * cause a guard/handler divergence is the key being PRESENT in `allFiles()`. On a `Request`
+     * built directly that is true, and measured below. **Through the kernel it is not**: the empty
+     * part is normalised away before any middleware runs, so the guard and the handler read the
+     * same value and there is nothing to disagree about.
+     *
+     * The guard keys on key presence anyway, as a superset that costs nothing -- but the claim in
+     * its docblock is hardening, not a closed hole, and this case is what keeps it honest. If a
+     * framework change ever lets the shape through, the second half of this test fails and the
+     * guard's predicate is already right.
+     */
+    public function test_an_empty_file_part_does_not_reach_the_guard_through_the_kernel(): void
+    {
+        [$a, $storeA] = $this->arrange();
+
+        $files = ['store_id' => ['name' => '', 'type' => '', 'tmp_name' => '', 'error' => UPLOAD_ERR_NO_FILE, 'size' => 0]];
+
+        // (1) On a Request built DIRECTLY the divergence is real -- this is the review's claim, measured.
+        $direct = \Illuminate\Http\Request::create('/probe', 'POST', ['store_id' => (string) $storeA->id], [], $files);
+
+        $this->assertFalse($direct->hasFile('store_id'), 'hasFile() must be blind to this shape.');
+        $this->assertTrue(array_key_exists('store_id', $direct->allFiles()),
+            'On a directly built Request the key must be present in allFiles(), or claim (1) is wrong.');
+        $this->assertNull($direct->store_id,
+            "all() must replace the value for the handler's reader on a directly built Request.");
+        $this->assertSame((string) $storeA->id, $direct->input('store_id'), 'input() must still see the posted id.');
+
+        // (2) THROUGH THE KERNEL it does not survive, so no guard can be bypassed by it.
+        $seen = [];
+        \Illuminate\Support\Facades\Route::middleware('web')->post('w8-files-probe', function (\Illuminate\Http\Request $r) use (&$seen) {
+            $seen = [
+                'hasFile' => $r->hasFile('store_id'),
+                'keyInAllFiles' => array_key_exists('store_id', $r->allFiles()),
+                'input' => $r->input('store_id'),
+                'get' => $r->store_id,
+            ];
+
+            return response('ok');
+        });
+
+        $this->actingAs($a)->call('POST', 'w8-files-probe', ['store_id' => (string) $storeA->id], [], $files);
+
+        $this->assertNotSame([], $seen, 'PREMISE: the probe route was not reached, so nothing was measured.');
+        $this->assertFalse($seen['keyInAllFiles'],
+            'The empty file part now SURVIVES into middleware. The guard already refuses on key presence, so '
+            . 'nothing is open -- but the docblock in ModuleAdministrativeRouteGuard calls this unreachable and '
+            . 'must be corrected.');
+        $this->assertSame($seen['input'], $seen['get'],
+            'input() and $request->store_id diverged through the kernel, which is the bypass this case says '
+            . 'does not happen.');
     }
 }

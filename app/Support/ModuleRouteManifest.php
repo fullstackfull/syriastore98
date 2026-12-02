@@ -261,7 +261,7 @@ final class ModuleRouteManifest
         'POST contacts/update/{id}' => 'store-row:marketing_contacts:id',
         'POST count-down-setting' => 'settings:store',
         /*
-         * P1-SEC-96 (a) -- A CUSTOMER'S LOYALTY HISTORY, KEYED ON THE CUSTOMER'S ID.
+         * P1-SEC-89 (a) -- A CUSTOMER'S LOYALTY HISTORY, KEYED ON THE CUSTOMER'S ID.
          *
          * `RewardClubPointController::clubPointHistory($customerId)` runs
          * `RewardClubPoint::with('orderData')->where('customer_id', $customerId)->get()` with no
@@ -682,7 +682,7 @@ final class ModuleRouteManifest
         'POST recent-orders-settings' => 'settings:store',
         'POST recently-view-setting' => 'settings:store',
         /*
-         * P1-SEC-96 (b) -- THE POINT TRANSACTION ITSELF.
+         * P1-SEC-89 (b) -- THE POINT TRANSACTION ITSELF.
          *
          * `show($id)` is `RewardClubPoint::find($id)` then `explode(',', $row->product_id)`, with
          * no check of any kind, so another tenant's transaction rendered its product ids; and a

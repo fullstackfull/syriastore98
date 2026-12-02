@@ -104,8 +104,22 @@ final class VendoredMarketingRouteInventory
      *   operator    the platform operator only -- the handler's own `type == 'super admin'` test or
      *               the manifest's `operator` rule.
      *   dead        the route points at a method the controller does not define, so the route
-     *               throws. Listed, never omitted: a disposition must not depend on a method
+     *               throws, AND the missing method is the only thing standing between the caller
+     *               and the row. Listed, never omitted: a disposition must not depend on a method
      *               staying absent.
+     *
+     *               THE AXIS IS THE CONTROL, NOT THE HANDLER, and an independent review was right
+     *               that the published `dead` count reads as the second. **NINE routes of these
+     *               three modules point at an absent method** (verified by source: Campaigns'
+     *               `CampaignsController` defines no `destroy`, `show`, `edit` or `update` -- five
+     *               routes -- and Marketing's `AppointmentController` defines no `show`, `edit` or
+     *               `update` -- four more). Only the five are filed `dead`: the four appointment
+     *               routes carry `store-row:appointment_deatails:appointment`, so a rule refuses a
+     *               foreign caller BEFORE the absent method is reached, and filing them by the
+     *               weaker fact would hide the control that is actually there. Each of those four
+     *               names the absent method in its own note. If the module ever defines them, the
+     *               rule is already in place -- which is exactly why a disposition must not rest on
+     *               a method staying absent.
      *   residual    READ, and the target is not principal-derived and nothing here guards it. The
      *               note carries the reason and the owner. This is the only disposition that is an
      *               open item, and the test prints them.
@@ -125,10 +139,10 @@ final class VendoredMarketingRouteInventory
         // The upsell popup. Its resource controller is a scaffold: four methods render a view with
         // no row lookup and three have empty bodies, which is why no plan check on them is not an
         // exposure (PLAN_UNCHECKED).
-        'Workdo\BoostSales\app\Http\Controllers\BoostSalesController@index' => ['inert', 'returns view(boostsales::index); no query'],
-        'Workdo\BoostSales\app\Http\Controllers\BoostSalesController@create' => ['inert', 'returns view(boostsales::create); no query'],
-        'Workdo\BoostSales\app\Http\Controllers\BoostSalesController@show' => ['inert', 'returns view(boostsales::show); the {boostsale} parameter is not read'],
-        'Workdo\BoostSales\app\Http\Controllers\BoostSalesController@edit' => ['inert', 'returns view(boostsales::edit); the {boostsale} parameter is not read'],
+        'Workdo\BoostSales\app\Http\Controllers\BoostSalesController@index' => ['inert', 'reads and writes NOTHING. It returns `view(\'boostsales::index\')` and that namespace DOES NOT EXIST -- the provider registers `boost-sales` -- so the route throws rather than rendering (measured). `inert` is still the disposition, because the axis this inventory is on is rows, and no row is touched either way'],
+        'Workdo\BoostSales\app\Http\Controllers\BoostSalesController@create' => ['inert', 'as index(): the `boostsales` view namespace does not exist (the provider registers `boost-sales`), so it throws; no row is read or written'],
+        'Workdo\BoostSales\app\Http\Controllers\BoostSalesController@show' => ['inert', 'the {boostsale} parameter is not read at all; it returns a view in the non-existent `boostsales` namespace and therefore throws'],
+        'Workdo\BoostSales\app\Http\Controllers\BoostSalesController@edit' => ['inert', 'the {boostsale} parameter is not read at all; it returns a view in the non-existent `boostsales` namespace and therefore throws'],
         'Workdo\BoostSales\app\Http\Controllers\BoostSalesController@store' => ['inert', 'the resource scaffold: the method body is empty, so the route writes nothing and reads nothing'],
         'Workdo\BoostSales\app\Http\Controllers\BoostSalesController@update' => ['inert', 'the resource scaffold: the method body is empty, so the {boostsale} parameter is never used'],
         'Workdo\BoostSales\app\Http\Controllers\BoostSalesController@destroy' => ['inert', 'the resource scaffold: the method body is empty, so the {boostsale} parameter is never used'],
@@ -194,7 +208,7 @@ final class VendoredMarketingRouteInventory
         'Workdo\Marketing\app\Http\Controllers\StoreController@getcard' => ['storefront', 'the public business card by {slug}'],
         'Workdo\Marketing\app\Http\Controllers\StoreController@getVcardDownload' => ['storefront', 'the public vCard download by {slug}'],
         'Workdo\Marketing\app\Http\Controllers\StoreController@cardpdf' => ['storefront', "a PDF of the same public card, by getStore({slug}); it is behind `auth` only because the module declared it in the authenticated group, and it reads nothing the slug's own page does not already show"],
-        'Workdo\Marketing\app\Http\Controllers\StoreController@cardCookieConsent' => ['residual', "P1-SEC-77 (d), THE OWNER'S AND ALREADY RECORDED: this is the vendored twin of the ip-api.com call that unserialize()s a plaintext HTTP response. The bytes are the remote host's or any on-path party's, and packages/workdo/ is not edited; the first-party copy was fixed and a census (UnserializeInAppNamesItsAllowedClassesTest) keeps app/ clean. The consent row it appends is keyed on the posted {slug}'s own store, which is the storefront shape"],
+        'Workdo\Marketing\app\Http\Controllers\StoreController@cardCookieConsent' => ['residual', "P1-SEC-77 (d), THE OWNER'S AND ALREADY RECORDED: this is the vendored twin of the ip-api.com call that unserialize()s a plaintext HTTP response. The bytes are the remote host's or any on-path party's, and packages/workdo/ is not edited; the first-party copy was fixed and a census (UnserializeInAppNamesItsAllowedClassesTest) keeps app/ clean. AND THE FIRST FORM OF THIS NOTE WAS WRONG ABOUT THE SECOND HALF, which an independent review caught: it said the consent row \"is keyed on the posted {slug}'s own store, which is the storefront shape\". There is no slug in the ROUTE. `GET card_cookie_consent` carries `Authenticate` and `PlanModuleCheck:Marketing` (measured), and the handler resolves `Store::where('slug', \$request->slug)->first()` -- request-keyed, with `Store` absent from `scoped_models`, so no predicate at all -- and then appends a line to `uploads/sample/<that store's slug>.csv`. That is the P1-SEC-95 shape on an authenticated route: an entitled merchant can append to ANOTHER tenant's GDPR consent file by naming its slug, gated only on that store's own `is_gdpr_enabled` and `cookie_logging`. Recorded as `P1-SEC-97`, OPEN: it needs a rule keyed on a request SLUG, which does not exist yet, and the same handler is held by P1-SEC-77 (d), which is the owner's. A path-traversal lead through the STORED slug is noted there as speculative and unchased"],
 
         // ---- Marketing: contacts (P1-SEC-84) ---------------------------------------------------
         'Workdo\Marketing\app\Http\Controllers\ContactController@index' => ['principal', "MarketingContactDataTable::query() reads where('created_by', creatorId())->where('store_id', \$user->current_store); the `contacts/store/show{id}` route's {id} is not read. Its name, email, phone and message cells are NOT in the DataTable's raw-column list, so yajra escapes them. (The spelling of that method with its call parens is deliberately avoided here: these notes are STRING LITERALS, which survive the comment stripping DataTableRawColumnsTest does with the tokenizer, and an empty-parens occurrence failed that census from this file.)"],
@@ -235,7 +249,7 @@ final class VendoredMarketingRouteInventory
     public const PLAN_UNCHECKED = [
         'BoostSales' => [
             'count' => 11,
-            'why' => 'Every route of the module. Seven of the nine administrative routes are `inert` (four render an empty view, three have empty bodies), the one real writer is behind settings:store and writes only the caller\'s own store\'s settings, and the remaining two are storefront endpoints. Adding the check host-side would change a vendored module\'s ENTITLEMENT behaviour, which is an owner decision (D-N37) and not a containment: nothing a merchant without the entitlement can reach here acts on another tenant.',
+            'why' => 'Every route of the module. Seven of the nine administrative routes are `inert`: four return a view in the `boostsales` namespace, WHICH DOES NOT EXIST (the provider registers `boost-sales`), so they throw -- a 500, not an empty screen, and the first form of this sentence said the latter -- and three have empty bodies. The one real writer is behind settings:store and writes only the caller\'s own store\'s settings, and the remaining two are storefront endpoints. Adding the check host-side would change a vendored module\'s ENTITLEMENT behaviour, which is an owner decision (D-N37) and not a containment: nothing a merchant without the entitlement can reach here acts on another tenant.',
         ],
         'Campaigns' => [
             'count' => 45,

@@ -122,21 +122,36 @@ are exactly these eleven handlers:
 | `StoreController::saveseo` | 1 | `principal` |
 | `StoreController::saveCookiesetting` | 1 | `principal` |
 | `StoreController::cardpdf` | 1 | `storefront` |
-| `StoreController::cardCookieConsent` | 1 | `residual` (`P1-SEC-77` §d, the owner's) |
+| `StoreController::cardCookieConsent` | 1 | `residual` (`P1-SEC-77` §d **and `P1-SEC-97`**) |
 | `ContactController::index` | 2 | `principal` |
 | `AppointmentController::index` | 1 | `principal` |
 | `AppointmentController::create` | 1 | `inert` |
 | `AppointmentController::store` | 1 | `storefront` (the public booking form's own handler) |
 | `AppointmentController::get_appointment_data` | 6 | `principal` |
 
-### The one open residual
+### The one residual handler, and the TWO open items on it
 
-`StoreController::cardCookieConsent` — the vendored twin of the ip-api.com call that `unserialize()`s
-a plaintext HTTP response. **Already recorded and already the owner's** (`P1-SEC-77` §d): the
-first-party copy was fixed and `UnserializeInAppNamesItsAllowedClassesTest` keeps `app/` clean, but
-this one is in `packages/workdo/` and needs the repository's override pattern or an owner decision.
-It is counted here so the inventory's residual total is not silently zero; the gate asserts there is
-**exactly one** and that its note names a queue id, so a new one cannot arrive unnoticed.
+`StoreController::cardCookieConsent`.
+
+1. The vendored twin of the ip-api.com call that `unserialize()`s a plaintext HTTP response.
+   **Already recorded and already the owner's** (`P1-SEC-77` §d): the first-party copy was fixed and
+   `UnserializeInAppNamesItsAllowedClassesTest` keeps `app/` clean, but this one is in
+   `packages/workdo/` and needs the override pattern or an owner decision.
+2. **`P1-SEC-97`, which this document's first form got wrong**, and an independent review caught it.
+   The note said the consent row "is keyed on the posted `{slug}`'s own store, which is the
+   storefront shape". **There is no slug in the route.** `GET card_cookie_consent` carries
+   `Authenticate` and `PlanModuleCheck:Marketing` (measured), and the handler resolves
+   `Store::where('slug', $request->slug)->first()` — request-keyed, with `Store` absent from
+   `scoped_models`, so no predicate at all — then appends a line to
+   `uploads/sample/<that store's slug>.csv`. That is the **`P1-SEC-95` shape on an authenticated
+   route**: an entitled merchant can append to another tenant's GDPR consent file by naming its
+   slug, gated only on that store's own `is_gdpr_enabled` and `cookie_logging`. **Open**: the rule
+   it needs is keyed on a request SLUG, which this manifest has no vocabulary for, and the same
+   handler is held by item 1. A path-traversal lead through the STORED slug is recorded in the queue
+   as speculative and unchased.
+
+It is counted here so the residual total is not silently zero; the gate asserts there is **exactly
+one** residual handler and that its note names a queue id, so a new one cannot arrive unnoticed.
 
 ## 5. The two `P05-09` plan-gating claims, refined
 
@@ -165,11 +180,22 @@ number, because a duplicated figure is only safe if something checks it.
 
 ## 6. Two findings that are NOT in this inventory, and why
 
-**`CampaignsController` defines no `destroy`, `show`, `edit` or `update`**, while five resource
-routes point at them, so those routes throw. That is the `P05-09` usability finding (*"a merchant
-cannot edit or delete a campaign"*) and it is recorded as `dead` rather than omitted: a disposition
-must not depend on a method staying absent. The same holds for the three Marketing appointment
-resource routes P1-SEC-87 listed for the same reason.
+**NINE routes point at a method the controller does not define**, verified by source:
+`CampaignsController` defines no `destroy`, `show`, `edit` or `update` (five routes) and
+`AppointmentController` defines no `show`, `edit` or `update` (four more). The `dead` tally in
+section 3 is **five**, and an independent review was right that the bare figure reads as if it were
+nine.
+
+The difference is deliberate, and the axis is the thing to state: **a disposition names the CONTROL,
+not the handler.** The four appointment routes carry `store-row:appointment_deatails:appointment`, so
+a rule refuses a foreign caller before the absent method is ever reached; filing them `dead` would
+hide a control that is really there, and each of their notes names the absent method anyway. The five
+Campaigns routes carry only `auth`, so there the absent method is the only thing between the caller
+and the row. Either way a disposition must not depend on a method staying absent — if the module
+defines them tomorrow, the appointment rules are already in place and the Campaigns ones are not.
+
+The five Campaigns routes are also the `P05-09` usability finding (*"a merchant cannot edit or delete
+a campaign"*).
 
 **`blocksetting` writes `created_by` from `\Auth::user()->$creatorId`** — a variable property access
 on an integer, so the column lands null for `card_products`. A vendored correctness defect, recorded

@@ -8513,6 +8513,28 @@ Campaigns' `productData`, the other handler behind that rule and one that reads
   are **string literals in a data structure**, which survive stripping, and one of them spelled the
   raw-column method with empty parens. Reworded, as the project rule requires, rather than added to
   the census's exception list.
+- **AND AN INDEPENDENT REVIEW OF THE FIX FOUND A VACUITY IN THIS FILE'S OWN FIXTURE, which was the
+  most valuable thing it found.** The docblock said *"A's store id is deliberately not 1 and not its
+  owner's user id"* and **nothing arranged or asserted it**: `makeTenant()` under `RefreshDatabase`
+  makes the caller `users.id = 1` and the store `stores.id = 1` — the very fact this change's own
+  harness correction asserts elsewhere — so "the caller's store", "store 1" and "the caller's user
+  id" were ONE number. **Executed both ways:** mutating
+  `ComparesRowOwnership::storeMatches()`'s `getCurrentStore($user->id)` to `$user->id`, and to the
+  literal `1`, left the whole file GREEN (6 passed each) against the old fixture, and kills both
+  (4 failed each) against the corrected one. The fixture now uses
+  `PlatformUploaderDoorsTest::aStoreWhoseIdIsNobodyElses()`'s shape and asserts both properties.
+- **One of the review's claims is REFUTED, and it is recorded because the premise matters.** It
+  reported the multipart refusal as incomplete: `hasFile()` tests a *valid* upload, so a part named
+  `store_id` with an empty filename would leave the key in `allFiles()`, replace the value through
+  `all()`, and let the guard authorise on `input()` while the handler read null. **On a `Request`
+  built directly that is exactly right, and measured.** **Through the kernel it does not happen:**
+  driven with that `$files` array against a route carrying the `web` group, a middleware sees
+  `hasFile` false, the key **absent** from `allFiles()`, and `input($key) === $request->store_id`.
+  The shape is normalised away before any middleware runs. The predicate was still widened to
+  `array_key_exists($key, $request->allFiles())`, as a superset that costs nothing and does not
+  depend on the stack continuing to normalise it — but it is hardening, not a second closed hole,
+  and `test_an_empty_file_part_does_not_reach_the_guard_through_the_kernel` records both halves so
+  the next reader does not chase it.
 
 ### f) What this does NOT close
 
@@ -8525,7 +8547,7 @@ Campaigns' `productData`, the other handler behind that rule and one that reads
 
 ---
 
-## P1-SEC-96 — the Marketing appointment list printed an anonymous visitor's text as markup — **FIXED on the branch 2026-12-02; nothing is deployed**
+## P1-SEC-96 — the Marketing appointment screen printed an anonymous visitor's text as markup, at TWO sinks — **BOTH FIXED on the branch 2026-12-02 (the second was found by an independent review AFTER the first was written up as closed); one sibling sink on the same screen is OPEN as `P1-SEC-98`; nothing is deployed**
 
 **Severity: S2 HIGH.** Stored cross-site scripting into the merchant panel, written by a caller with
 no account. Live wherever `Marketing` is enabled.
@@ -8551,11 +8573,38 @@ The **public booking form**. `appoinments/store/{slug}` is classified `storefron
 it sets `created_by` from the store — so the row lands in exactly the list the merchant opens. The
 booker is a visitor with no account and no session.
 
+### b2) THE SECOND SINK, found by an independent review of the first fix
+
+The first write-up called this finding closed on the DataTable alone. It was not. The same screen
+has a second print of the same string:
+
+`AppointmentController::get_appointment_data()` builds each calendar event's title as
+`'(' . $stime . ' - ' . $etime . ') ' . $appointent->name . '-' . $appointent->getStoreName()` and
+returns it as JSON. `marketing::appointments.index` feeds those events to FullCalendar and, in
+`eventClick`, writes it into the shared modal with
+`$("#commanModel .modal-title").html(e.event.title)`. Every event carries a `url`, so `e.el.href` is
+always defined and that branch always runs, and `#commanModel` is rendered by the host
+`layouts/app.blade.php` on every route but `pos.index`. **So the same anonymous visitor's markup runs
+on one merchant click, on the very screen the first fix was written for.** The modal *body* is
+escaped; the *title* was not. All of it verified by reading, then driven.
+
+`appointments/calender.blade.php:135` has the identical sink, and is **unreachable**: its only
+renderer is `getCalenderAllData()`, which the booted route table reaches from no route (asserted —
+the inventory's handler set is exactly the routed set).
+
 ### c) The fix
 
-`App\DataTables\SafeMarketingAppointmentData`, bound over the vendored class in
-`AppServiceProvider::register()` — the P1-SEC-75 vehicle, by NAME, so nothing loads while the module
-is off. It calls `parent::dataTable()` and appends one `editColumn('name', …)` through `e()`; the
+**Sink 2** is closed with the other P1-SEC-75 vehicle, an override view:
+`resources/views/vendor/marketing/appointments/index.blade.php`, which Laravel's
+`loadViewsFrom($path, 'marketing')` resolves **before** the module's own copy. It is a verbatim copy
+of the 193-line vendored file with exactly one expression changed, `.html(...)` to `.text(...)`, and
+a test pins it equal to the vendored file except that expression (rule 1) so a module update fails
+the build instead of silently serving the old markup. The override being the file the ROUTE actually
+renders is asserted against the rendered page, not assumed — an override that does not win is worse
+than none, because it reads as a fix.
+
+**Sink 1** is closed with `App\DataTables\SafeMarketingAppointmentData`, bound over the vendored class in
+`AppServiceProvider::register()` — by NAME, so nothing loads while the module is off. It calls `parent::dataTable()` and appends one `editColumn('name', …)` through `e()`; the
 appended closure is the last writer for that column and replaces the vendored output, which still
 runs first (yajra keeps every closure) and is harmless here because it is `ucfirst()` on an
 attribute.
@@ -8581,5 +8630,73 @@ attribute.
 |---|---|
 | The stored row is still **raw** | the sanitiser is an output filter; any other sink that prints `appointment_deatails.name` is still open. `AppointmentController::store()` is vendored and validates nothing |
 | `marketing::appointments.add_note` prints `{!! $appointment->note !!}` | already on the `J43`/`P1-SEC-80` disposition-`M` list, not re-opened here |
-| `MarketingContactDataTable` is **clean** — stated as a READING of its `rawColumns()` set, not as an executed negative | its `name`, `email`, `phone` and `message` cells are not named there, so yajra escapes them; only `status` and `action` are raw and both are module-built markup. The sibling list was driven and this one was not, so it is a lead-grade clean rather than a measured one |
+| `MarketingContactDataTable` — **the first form of this row said it was CLEAN because `status` and `action` are "module-built markup", and that sentence was doing work the code does not support** | the review that caught it is right: the module builds markup *around* `status`, and `ContactController::note_store()` writes `$contacts->status = $request->status` unvalidated into a `string` column behind `Edit Marketing Contact` alone. Its `name`, `email`, `phone` and `message` cells really are escaped (not named in the raw set). `status` is **not**, on this list and on the appointment list, and is now `P1-SEC-98` rather than a reassuring clause here |
 | Nothing is deployed | the owner's |
+
+---
+
+## P1-SEC-97 — an entitled merchant can append to ANOTHER tenant's GDPR consent file by naming its slug — **OPEN; read and verified, not executed; found by an independent review of P1-SEC-95**
+
+**Severity: S3 MEDIUM.** An integrity defect on a compliance artefact: no cross-tenant *read*, no
+code execution, and the target store must have consent logging on. Live wherever `Marketing` is
+enabled.
+
+**The shape is P1-SEC-95's, on a route that looks like a storefront one and is not.** The
+`P05-09` inventory's first form dispositioned this handler's consent write as *"keyed on the posted
+`{slug}`'s own store, which is the storefront shape"*. **There is no slug in the route.**
+`GET card_cookie_consent` carries `Illuminate\Auth\Middleware\Authenticate` and
+`PlanModuleCheck:Marketing` — measured on the booted table — and
+`StoreController::cardCookieConsent()` resolves `Store::where('slug', '=', $request->slug)->first()`.
+`Store` is absent from `config/tenancy.php` `scoped_models`, so that is the whole of the predicate:
+none. It then appends a line to `base_path() . '/uploads/sample/' . $data->slug . '.csv'`.
+
+So a signed-in merchant holding the Marketing entitlement can append an attacker-chosen consent row
+— their IP, the date, and a `cookie` array filtered to `necessary|analytics|targeting` — to any other
+store's consent file, gated only on **that** store's `is_gdpr_enabled` and `cookie_logging`.
+
+**Why it is not fixed here.** The rule it needs is keyed on a **request slug** resolving to the
+caller's own store, and `ModuleRouteManifest` has no vocabulary for that — every existing rule keys
+on a route parameter or a body id. Inventing a rule type for one route, on a handler that is already
+held by `P1-SEC-77` (d), is not something to do under a merge deadline. The disposition is recorded
+in `App\Support\Modules\VendoredMarketingRouteInventory` and the `P05-09` inventory document, and
+the inventory gate asserts the residual count so this cannot quietly disappear.
+
+**Two leads, both stated as leads.** (a) `$data` is dereferenced with no null guard, so an unknown
+slug is a 500 rather than a refusal. (b) The filename is built from the **stored** slug, so a
+traversing slug would escape `uploads/sample/`; slugs are merchant-set and `updatedata` validates
+only uniqueness. Not chased — it needs `StoredPathPolicy`'s lens and a measurement, and the review
+that raised it marked it speculative.
+
+---
+
+## P1-SEC-98 — `status` is a raw list cell on two Marketing lists and is written unvalidated from the request — **OPEN; read and verified, not executed; found by an independent review of P1-SEC-96**
+
+**Severity: S3 MEDIUM.** Within-tenant: it needs an edit permission on your own tenant's row. The
+reader is the merchant and their colleagues, which is the staff-to-owner direction `P1-SEC-80`
+round 3 already established as real.
+
+Both vendored lists declare `status` raw and interpolate it into their own badge markup:
+
+| list | raw cell | writer | column |
+|---|---|---|---|
+| `AppointmentDataTable` | `rawColumns(['name', 'status', 'action'])`, `editColumn('status', …ucFirst($row->status)…)` | `AppointmentController::note_store()`: `$appointment->status = $request->status`, behind `Edit Appointment` alone | `appointment_deatails.status`, `string` |
+| `MarketingContactDataTable` | `rawColumns(['status', 'action'])`, same shape | `ContactController::note_store()`: `$contacts->status = $request->status`, behind `Edit Marketing Contact` alone | `marketing_contacts.status`, `string` |
+
+Neither writer validates, and neither column is an enum — both are `varchar`. `P1-SEC-96`'s fix
+escaped `name` and deliberately left `status` alone, and **the sentence that licensed that was
+wrong**: the queue said `MarketingContactDataTable` was clean because `status` and `action` are
+"module-built markup". The module builds markup *around* an unescaped request-written string.
+
+**Why it is a separate slice.** The fix has to REBUILD each badge in the bound subclass (the
+vendored closure produces the `<span>` and the data in one string, so there is nothing to escape
+without re-emitting the markup), which is the work `SafeHelpdeskData` does and which
+`DataTableRawColumnsTest` then needs an entry for. That is a different change from appending one
+`editColumn`.
+
+**One half of the review's claim on this is REFUTED, by execution.** It also said
+`MarketingAppointmentListCellEscapingTest::test_the_status_badge_is_still_rendered_as_markup` now
+*pins* that cell as markup, so a later fix would read as a regression. It does not: the case asserts
+the badge's own markup is present (`<span`) and not escaped (`&lt;span`), which says nothing about
+the data inside it. **Measured** by simulating the future fix — the badge rebuilt with
+`e(ucfirst($row->status))` inside — and the case still passes. It is a control on the module's
+markup, which is what it was written for, and it does not stand in the way of this finding's fix.

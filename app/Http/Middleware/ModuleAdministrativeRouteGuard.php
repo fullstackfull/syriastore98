@@ -245,8 +245,31 @@ class ModuleAdministrativeRouteGuard
          * ownership check (P1-SEC-69 c). A guard that authorises one value while the handler acts on
          * another is the thing this class exists not to be, so the ambiguity is refused rather than
          * reasoned about. No legitimate caller uploads a file named like these keys.
+         *
+         * `array_key_exists`, NOT `hasFile`, AND THE REASON IS HARDENING RATHER THAN A SECOND HOLE --
+         * which is worth stating precisely, because an independent review raised it as a live
+         * bypass and the measurement REFUTES that for the real request path.
+         *
+         * `hasFile()` asks whether there is a VALID upload; what would cause a divergence is the key
+         * being PRESENT in `allFiles()` at all. On a `Request` built directly, with the array PHP
+         * writes for a file input submitted with nothing chosen
+         * (`['name' => '', 'error' => UPLOAD_ERR_NO_FILE, ...]`), the divergence is real and
+         * measured: `hasFile()` false, the key present in `allFiles()` with value NULL,
+         * `input($key)` the posted id and `$request->store_id` NULL.
+         *
+         * THROUGH THE KERNEL IT DOES NOT HAPPEN. Driven with that exact `$files` array against a
+         * route carrying the `web` group, a middleware sees `hasFile` false, the key **absent** from
+         * `allFiles()`, and `input($key) === $request->store_id` -- the empty part is normalised away
+         * before any middleware runs, so there is nothing for the guard to disagree with. The
+         * reachable shape is a VALID upload, and `hasFile()` already caught that one (driven:
+         * MarketingStoreScreenOwnershipTest).
+         *
+         * So key presence is kept as the predicate because it is a superset that costs nothing and
+         * does not depend on the stack continuing to normalise that shape -- not because it closes
+         * something. `MarketingStoreScreenOwnershipTest::test_an_empty_file_part_does_not_reach_the_guard_through_the_kernel()`
+         * records the refutation in both halves, so the next reader does not chase it again.
          */
-        if ($request->hasFile($key)) {
+        if (array_key_exists($key, $request->allFiles())) {
             return false;
         }
 

@@ -167,6 +167,134 @@ final class MarketingAppointmentListCellEscapingTest extends SecurityTestCase
     }
 
     /**
+     * THE VENDORED LIST CLASS IS PINNED, because the subclass gives up the ratchet that would
+     * otherwise notice a module update.
+     *
+     * `SafeMarketingAppointmentData` calls `parent::dataTable()` and declares no `rawColumns()` of
+     * its own, so `DataTableRawColumnsTest` -- which keys on files that CALL `rawColumns(` -- never
+     * sees it. That is a deliberate trade (rebuilding the method would duplicate the vendored badge
+     * and the action view, which is what P1-SEC-75 rule 2 warns about), and an independent review
+     * was right that it buys simplicity by losing the ratchet. This is the replacement, and it
+     * pins the two STRUCTURAL FACTS the subclass depends on as well as the bytes, because a hash
+     * alone says only "something changed":
+     *
+     *   - the vendored list still names `name` in its raw-column set, so escaping that cell is
+     *     still necessary;
+     *   - it still defines its own closure for `name`, so the appended `editColumn` is still the
+     *     LAST writer rather than the only one.
+     *
+     * A module update changes the hash and the build asks somebody to re-read both.
+     */
+    public function test_the_vendored_appointment_list_is_pinned_and_still_has_the_shape_the_subclass_assumes(): void
+    {
+        $path = base_path('packages/workdo/Marketing/src/DataTables/AppointmentDataTable.php');
+
+        $this->assertFileExists($path);
+
+        $source = str_replace("\r\n", "\n", (string) file_get_contents($path));
+
+        $this->assertSame('d31303c7ff527b6522ab15d4a9e7ccd0dc93ccd3a45e68c687bcdf735c2da7ed', hash('sha256', $source),
+            'The vendored AppointmentDataTable changed. App\\DataTables\\SafeMarketingAppointmentData appends one '
+            . 'editColumn() to its output and assumes two things about it (below). Re-read the file, re-check both, '
+            . 'then update this hash -- do not update the hash first.');
+
+        $this->assertMatchesRegularExpression('/\$rowColumn\s*=\s*\[\s*\x27name\x27\s*,/', $source,
+            'The vendored list no longer declares `name` as its first raw column, so the premise of the override has changed.');
+        $this->assertStringContainsString("editColumn('name'", $source,
+            'The vendored list no longer defines its own closure for `name`; the subclass assumes it is appending AFTER one.');
+    }
+
+    /**
+     * THE SECOND SINK ON THE SAME SCREEN, and the reason this finding was not closed by the
+     * DataTable alone.
+     *
+     * `AppointmentController::get_appointment_data()` builds each calendar event's `title` as
+     * `'(' . $stime . ' - ' . $etime . ') ' . $appointent->name . '-' . $appointent->getStoreName()`
+     * and returns it as JSON. `marketing::appointments.index` feeds those events to FullCalendar
+     * and, in `eventClick`, writes the title into the shared modal with
+     * `$("#commanModel .modal-title").html(e.event.title)`. Every event carries a `url`, so
+     * `e.el.href` is always defined and that branch always runs, and `#commanModel` is rendered by
+     * the host `layouts/app.blade.php` on every route but `pos.index`. So the same anonymous
+     * visitor's markup runs on one merchant click, on the very screen the DataTable fix was
+     * written for.
+     *
+     * Both halves are vendored -- the controller builds the string, the view prints it -- so the
+     * seam is the P1-SEC-75 override view, which Laravel's `loadViewsFrom($path, 'marketing')`
+     * resolves from `resources/views/vendor/marketing/` BEFORE the module's own copy. The override
+     * is a verbatim copy with ONE expression changed, `.html(...)` to `.text(...)`, and
+     * `test_the_override_view_differs_from_the_vendored_one_only_in_the_print` pins that.
+     */
+    public function test_the_calendar_does_not_write_an_event_title_into_the_dom_as_html(): void
+    {
+        [$a, $storeA] = $this->arrange();
+
+        $this->bookAsAnAnonymousVisitor($storeA, self::PAYLOAD);
+
+        // PREMISE, and the reason the fix must be at the PRINT: the vendored handler really does
+        // hand the browser the raw name inside `title`, and it cannot be edited.
+        $json = $this->actingAs($a)->post('get_appointment_data', ['id' => $storeA->id]);
+
+        $this->assertSame(200, $json->status(), 'PREMISE: the calendar feed did not answer 200.');
+        $this->assertStringContainsString('<img', (string) $json->getContent(),
+            'PREMISE: the calendar feed no longer carries the raw name, so this case is measuring nothing. '
+            . 'Body: ' . substr((string) $json->getContent(), 0, 300));
+
+        /*
+         * THE FULL-PAGE RENDER LEAVES AN OUTPUT BUFFER OPEN, AND IT IS THE VENDORED RENDER'S, NOT
+         * THIS TEST'S. Measured: `ob_get_level()` is 1 before, 1 after the calendar feed and 2
+         * after this page request, so PHPUnit reports the case as RISKY -- "test code or tested
+         * code did not close its own output buffers" -- for a leak in the module's own screen.
+         * The HTTP request is kept because it is the reachability proof (it is what shows the
+         * override view is the one the ROUTE renders), and the level is restored here so the case
+         * reports on what it measures. Nothing is swallowed: the body is captured first.
+         */
+        $entryLevel = ob_get_level();
+        $page = $this->actingAs($a)->get('appoinments');
+        $html = (string) $page->getContent();
+
+        while (ob_get_level() > $entryLevel) {
+            ob_end_clean();
+        }
+
+        $this->assertSame(200, $page->status(), 'PREMISE: the appointments screen did not render.');
+
+        $this->assertStringNotContainsString('.modal-title").html(e.event.title)', $html,
+            "The appointments screen still writes the calendar event TITLE into the modal as HTML, and that "
+            . "title carries an anonymous visitor's booking name verbatim. One merchant click runs it.");
+        $this->assertStringContainsString('.modal-title").text(e.event.title)', $html,
+            'The override view is not the one being rendered: Laravel resolved the module\'s own copy. '
+            . 'An override that does not win is worse than none, because it reads as a fix.');
+    }
+
+    /**
+     * P1-SEC-75 rule 1: an override view is a VERBATIM copy and a test pins it equal to the
+     * vendored one except the changed expressions, so a module update FAILS the build instead of
+     * silently serving the old markup.
+     */
+    public function test_the_override_view_differs_from_the_vendored_one_only_in_the_print(): void
+    {
+        $vendored = base_path('packages/workdo/Marketing/src/resources/views/appointments/index.blade.php');
+        $override = base_path('resources/views/vendor/marketing/appointments/index.blade.php');
+
+        $this->assertFileExists($vendored);
+        $this->assertFileExists($override);
+
+        $expected = str_replace(
+            '$("#commanModel .modal-title").html(e.event.title);',
+            '$("#commanModel .modal-title").text(e.event.title);',
+            (string) file_get_contents($vendored)
+        );
+
+        $this->assertNotSame((string) file_get_contents($vendored), $expected,
+            'The vendored file no longer contains the print this override exists to change, so the '
+            . 'substitution above matched nothing and the comparison below is vacuous.');
+
+        $this->assertSame($expected, (string) file_get_contents($override),
+            'The override view is no longer the vendored file with ONLY that one print changed. Either the '
+            . 'module was updated (re-copy it and re-apply the one change) or the override has drifted.');
+    }
+
+    /**
      * The module's OWN markup must survive. Escaping the data by escaping the whole cell would
      * break the badge, and this is the assertion that tells the two apart.
      */
