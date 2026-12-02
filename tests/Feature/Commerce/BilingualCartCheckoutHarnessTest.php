@@ -688,22 +688,43 @@ class BilingualCartCheckoutHarnessTest extends SecurityTestCase
         $this->assertStringContainsString(trans('Payment Method', [], 'ar'), $readable);
     }
 
+    /**
+     * PREMISE INVERTED 2026-12-02, ON THIS CASE'S OWN INSTRUCTION AND NOT TO MAKE IT PASS.
+     *
+     * It used to be `the_fallback_layout_declares_no_direction_and_no_shopper_reaches_it`, and it
+     * asserted the ABSENCE of a `dir` on the `resources/views` copy, with this message: *"the
+     * `resources/views` copy of front_end/layouts/app.blade.php now declares a direction (%s). That
+     * is an improvement, and this premise should be rewritten -- but the four copies still have to
+     * agree."* `GAP-760`'s fix gave that copy a real direction, so the case went red against an
+     * improvement and said so itself. The old reasoning, kept verbatim because it is still why the
+     * theme half matters: *"Every theme's own copy DOES declare one, and the theme's copy wins
+     * through `Theme::set()` -> `prependLocation()`. So a shopper always gets a direction."*
+     *
+     * WHAT CHANGED IN THE PRODUCT, measured by the lane that changed it: all three theme copies
+     * link `main-style.css` unconditionally and carry `dir` on `<html>`, and the fallback was the
+     * one copy of four that did neither. On `ar` its conditional loaded only a file that does not
+     * exist in any theme, so nothing loaded at all -- `rgba(0,0,0,0)` and 7 rules against 124.
+     *
+     * The obligation the old message named is the one kept: **the four copies have to agree**, and
+     * that is now asserted in the direction the product actually ships rather than against the
+     * absence it used to have. A test that had been inverted to match a fix would assert only the
+     * fallback; this asserts all four, so losing the direction from any one of them is still red.
+     */
     #[Test]
-    public function the_fallback_layout_declares_no_direction_and_no_shopper_reaches_it(): void
+    public function the_four_storefront_layout_copies_all_declare_a_direction(): void
     {
         $fallback = file_get_contents(resource_path('views/front_end/layouts/app.blade.php'));
         $openingTag = preg_match('/<html[^>]*>/', $fallback, $matches) ? $matches[0] : '';
 
         $this->assertNotSame('', $openingTag, 'the fallback layout has no <html> element');
-        $this->assertStringNotContainsString('dir=', $openingTag, sprintf(
-            'the `resources/views` copy of front_end/layouts/app.blade.php now declares a '
-            . 'direction (%s). That is an improvement, and this premise should be rewritten -- but '
-            . 'the four copies still have to agree.',
+        $this->assertStringContainsString('dir=', $openingTag, sprintf(
+            'the `resources/views` copy of front_end/layouts/app.blade.php has LOST the direction '
+            . '`GAP-760` gave it (%s). A store with an empty `theme_id` renders a theme copy rather '
+            . 'than this one, so the shopper-facing consequence is narrow -- but the four copies '
+            . 'have to agree, and this is the copy that disagreed before.',
             $openingTag
         ));
 
-        /* Every theme's own copy DOES declare one, and the theme's copy wins through
-           Theme::set() -> prependLocation(). So a shopper always gets a direction. */
         foreach (['stylique', 'greentic', 'techzonix'] as $theme) {
             $this->assertStringContainsString('dir=', (string) file_get_contents(
                 base_path('themes/' . $theme . '/views/front_end/layouts/app.blade.php')
