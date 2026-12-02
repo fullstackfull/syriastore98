@@ -1164,28 +1164,28 @@ private function paymeraOrderHighWaterMark(mixed $storeId): int
  * `$pending['processed']` still false, and **no in-process marker of either**: not a return
  * value, not a binding, not a flag. The only witness is the row.
  *
- * (Measured anchors: `DB::beginTransaction()` :4570, `DB::commit()` :4772, `$owner->email`
- * :4828, `OrderCompleteBinding::remember()` :4917. Re-measured twice on 2026-10-30: F210's
- * ownership gate moved them 71 lines, then F216's guard above this method moved them 49 more.
- * Re-measured TWICE MORE on 2026-10-31, and the second time is the lesson: F237's attribution
- * call inside this very transaction moved the last three by 4; correcting THIS COMMENT then added
- * four lines above the method and moved all four by 4 again, so the first correction was stale
- * the moment it was written -- the third time that has happened to this block, and the reason it
- * is ratcheted at all. P4-3's two notes above then moved all four by 7 and 11. P4-F026's intake
- * claim and transaction boundary in this same method moved them 97 more. P4-F046's instanceof
- * guard in processPayment -- which is ABOVE this method -- moved all four by 29, the eighth time
- * this block has gone stale and the first time the full Feature suite caught it rather than a
- * reviewer: the narrower filters miss it because "Paymera" does not contain "Payment". Measure
- * AFTER. P5-9's loyalty slice then moved all four by 12 -- the NINTH time -- and the sentence
- * immediately above CALLED IT: the targeted filter run before pushing was
- * `Payment|Reward|Checkout|ClubPoint|Order`, and "Paymera" does not match "Payment", so once
- * again only the full Feature suite caught it. The numbers above were re-measured AFTER this
- * paragraph was added, because adding it moved them a further three.
+ * (Measured anchors: all four sit inside `getProductStatus()`, and their ORDER is the claim.
+ * ANCHORS, in source order: `DB::beginTransaction()` then `DB::commit()` then `$owner->email`
+ * then `OrderCompleteBinding::remember()` (last statement of the tail). Each occurs exactly
+ * ONCE in that method and TWICE in this file, so the method scope is what pins them -- measured
+ * 2026-12-02, when the key stopped being a line number. The history is the argument: this block
+ * cited four lines and went stale TEN times. F210's ownership gate moved them 71, F216's guard
+ * 49 more, F237's attribution call 4, correcting THIS COMMENT another 4 (so the first correction
+ * was stale the moment it was written), P4-3's notes 7 then 11, P4-F026 97, P4-F046's guard in
+ * processPayment -- ABOVE this method -- 29, P5-9's loyalty slice 12, and on 2026-12-02 a merged
+ * lane's 190 lines moved them by FOUR DIFFERENT amounts (+41, +68, +68, +68). Every repair was
+ * correct and every one was obsolete within days, because the key was a line and the claim never
+ * was. Twice the full Feature suite was the only thing that caught it: a targeted filter of
+ * `Payment|Reward|Checkout|ClubPoint|Order` does not match "Paymera", and the second time the
+ * sentence warning about that was already in this block. Measure AFTER.
  * THE MARKER IS DATE-FREE ON PURPOSE: dating it is what the ratchet's own needle matches on, and
- * writing "Re-measured 2026-10-30:" here emptied that needle. These are STRUCTURAL claims and the numbers
- * drift -- two earlier versions of this comment cited lines this very change had already moved,
- * which is why `PaymeraPostCommitClaimTest::test_the_cited_anchors_still_name_what_they_claim`
- * now asserts them. Read the structure as the claim and the numbers as a pointer.)
+ * writing "Re-measured 2026-10-30:" here emptied that needle while all four pointers were right.
+ * `PaymeraPostCommitClaimTest::test_the_cited_anchors_still_name_what_they_claim` reads the
+ * order out of THIS block and the positions out of the method body, and asserts presence,
+ * uniqueness and that order -- so a reordering of the tail, a removal, or a second copy of an
+ * anchor each fail, while an insertion anywhere above cannot. It also fails on a line number
+ * reintroduced here, in both directions, so the old key cannot come back by habit.
+ * Read the structure as the claim.)
  *
  * FAIL CLOSED WHEN THE QUESTION CANNOT BE ASKED. Without a usable store id this returns `true`,
  * i.e. "assume an order committed", because the caller's only use of the answer is whether to
