@@ -2948,6 +2948,7 @@
     "The company has subscribed to this plan, so it cannot be deleted.": "الشركة قد قامت بالتوقيع على هذه الخطة، لذا لا يمكن حذفها.",
     "The company has subscribed to this plan, so it cannot be disabled.": "الشركة قد اشتركت في هذه الخطة، لذلك لا يمكن تعطيل.",
     "The delivery boy could not be assigned.": "لم يتمكن النظام من تعيين مندوب التوصيل.",
+    "The payment status could not be changed.": "لم يتمكن النظام من تغيير حالة الدفع.",
     "The discounted price customers pay. It must be lower than the price.": "السعر المخفّض الذي يدفعه العملاء. يجب أن يكون أقل من السعر.",
     "The email is already being used in another account. please choose another email": "تم استخدام البريد الإلكتروني بالفعل في حساب آخر. يرجى اختيار بريد إلكتروني آخر",
     "The file was not accepted.": "لم يتم قبول الملف.",

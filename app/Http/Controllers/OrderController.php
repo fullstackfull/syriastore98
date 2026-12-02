@@ -2839,6 +2839,59 @@ public function store(Request $request)
             ]);
         }
 
+        /*
+         * `J57` -- AN UNEVIDENCED COD SETTLEMENT, ONCE THE APPROVED MECHANISM EXISTS.
+         * =========================================================================================
+         *
+         * OWNER RULING, verbatim: **"COD payment settlement must not be represented as completed
+         * without authoritative cash-collection evidence. Complete the approved collection and
+         * settlement workflow rather than declaring the functionality complete through a disabled
+         * door alone."** The owner REFUSED the engineering recommendation to leave COD settlement
+         * unavailable and say so here in a comment.
+         *
+         * THE RULE IS ONE COPY AND THE CREDIT READS THE SAME ONE.
+         * {@see \App\Services\CodSettlementRule} is asked here, by the admin API twin, and inside
+         * `OrderFinancialService::markFinancialAsPaid()` -- which is `J20`'s own lesson, recorded
+         * two guards above this one: a predicate written twice drifts, and one written in a single
+         * caller is bypassable through the other.
+         *
+         * **IT ANSWERS NULL WHILE THE MECHANISM IS UNAVAILABLE, AND THAT IS `J20` RATHER THAN A
+         * SOFTENED RULE.** `cod_collection_events` is still a draft under `_gate_f_pending/`
+         * (decision D-15 gates every production migration on verified backups and a restoration
+         * rehearsal), so today a merchant has NO route to record a collection and refusing this
+         * write would remove a legitimate action and put nothing in its place --
+         * `OWNER-DECISION-PACKAGE.md`'s own `J57` measurement calls that "a worse product than the
+         * hole". The MONEY is already closed regardless: the credit guard refuses an unevidenced
+         * COD wallet credit whether or not the table exists, because "there is no event" is exactly
+         * what an absent table means. The moment the owner promotes the migration, the recording
+         * surface (`CodCollectionController`) becomes functional and this line starts refusing,
+         * with no further code change.
+         *
+         * THE REFUSAL USES THIS DOOR'S OWN ENVELOPE. HTTP 200 with `status => false`, which is what
+         * the detail page's AJAX already reads (`resources/views/order/view.blade.php`) and what
+         * `OrderStatusChangeOwnershipTest` pins for the sibling route's not-found limb. NOT 401 --
+         * the shipped Flutter admin app force-clears its session on any 401 -- and not 409, which
+         * no caller of this route expects; decision `H3` keeps each door in its own client's shape.
+         */
+        $codRefusal = \App\Services\CodSettlementRule::refusalForAssertedSettlement($order, $newPaymentStatus);
+
+        if ($codRefusal !== null) {
+            \Illuminate\Support\Facades\Log::warning('COD settlement refused: no authoritative cash-collection evidence', [
+                'order_id' => $order->id,
+                'product_order_id' => $order->product_order_id,
+                'store_id' => $order->store_id,
+                'actor_id' => auth()->id(),
+                'payment_type' => $order->payment_type,
+                'old_payment_status' => $oldPaymentStatus,
+                'new_payment_status' => $newPaymentStatus,
+            ]);
+
+            return response()->json([
+                'status' => false,
+                'message' => $codRefusal,
+            ]);
+        }
+
         $order->payment_status = $newPaymentStatus;
         $order->save();
 

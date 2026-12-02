@@ -82,6 +82,10 @@ use Illuminate\Support\Facades\DB;
  * has to know about, which is what makes them the right instrument for this card and the wrong one
  * for anything else.)
  *
+ * `final_price` went 55 -> 56 on 2026-12-02 (`J57`): the COD credit guard in
+ * `OrderFinancialService::markFinancialAsPaid()` builds the rule's input as an object literal and
+ * names the key. Re-measured by this census, not adjusted by the difference.
+ *
  * So a reader that knows only one spelling is blind to the other's writers — silently, which is the
  * failure mode this card already had.
  *

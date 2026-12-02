@@ -134,12 +134,87 @@ class CodCollectionService
             return 'amount must be a positive number; zero is not a collection';
         }
 
-        if (trim((string) ($event['collected_at'] ?? '')) === '') {
+        $collectedAt = is_scalar($event['collected_at'] ?? null) ? trim((string) $event['collected_at']) : '';
+
+        if ($collectedAt === '') {
             return 'collected_at must record WHEN the cash changed hands, not when this row was written';
+        }
+
+        /*
+         * AND IT MUST BE A TIME. `J57`.
+         *
+         * The non-empty check above is all this method had, and the draft column is a `timestamp`.
+         * Under production's `strict => false` MySQL connection an unparseable string does not
+         * fail the insert -- it coerces, and a zero date is a collection that happened at no time,
+         * which is the one field reconciliation keys on. SQLite's affinity hides that entirely,
+         * which is the class of defect `P01-SEC-13` survived on. Judged here rather than with a
+         * `date` rule in the door, so the event's rules stay in ONE place and the refusal names
+         * the field.
+         */
+        if (strtotime($collectedAt) === false) {
+            return 'collected_at must be a date and time that can be read; "' . $collectedAt . '" cannot';
         }
 
         if (trim((string) ($event['evidence'] ?? '')) === '') {
             return 'evidence must be present; what counts as sufficient is the store owner\'s to define';
+        }
+
+        return null;
+    }
+
+    /**
+     * WHY THIS EVENT MAY NOT BE RECORDED AGAINST THIS ORDER, or null when it may. `J57`.
+     *
+     * SPLIT OUT OF `record()` SO THE RECORDING DOOR CAN SHOW THE MERCHANT THE REASON. That is not
+     * cosmetic: `record()` answered a bare `false` for five different refusals, so a merchant whose
+     * event was rejected could not tell a short collection from a missing signature, and neither
+     * could a test -- the skill's fourteenth way a test passes for the wrong reason is a refusal
+     * asserted without its reason, and a mutant that changes WHICH rule refuses is invisible to it.
+     *
+     * THE AVAILABILITY OF THE TABLE IS DELIBERATELY NOT ASKED HERE. It is an OPERATOR condition and
+     * not a property of the event, the door reports it in its own sentence naming GATE F, and
+     * `record()` still asks it separately with its own `critical` log. Folding it in would make
+     * "your evidence is wrong" and "this platform cannot store anything yet" the same answer.
+     *
+     * @param  \App\Models\Order|object  $order
+     */
+    public function refusalFor($order, array $event): ?string
+    {
+        /*
+         * A COLLECTION IS ONLY MEANINGFUL FOR CASH ON DELIVERY, and this check was missing.
+         *
+         * The owner's decision of 2026-10-24 is about COD; an event recorded against a card order
+         * would assert that cash changed hands when the gateway already holds the money, and
+         * `CodSettlementRule` would then read it as settling evidence. Asked through
+         * `PaymentVerificationService::isCashOnDelivery()` so every spelling the platform
+         * recognises is covered and this is not a fourth place that decides what COD means.
+         */
+        $paymentType = $order->payment_type ?? null;
+
+        if (! app(PaymentVerificationService::class)->isCashOnDelivery(
+            $paymentType === null ? null : (string) $paymentType
+        )) {
+            return 'payment_type is not cash on delivery, so there is no cash collection to record';
+        }
+
+        $reason = $this->rejectionReason($event);
+
+        if ($reason !== null) {
+            return $reason;
+        }
+
+        // The amount must settle what is owed. A short collection is a PARTIAL collection, which is
+        // a different record this product does not yet have, and must not be written as if it were
+        // a full one.
+        $owed = (float) ($order->final_price ?? 0);
+
+        if (abs((float) $event['amount'] - $owed) > self::AMOUNT_TOLERANCE) {
+            return sprintf(
+                'amount %.2f does not settle the order total %.2f; a partial collection is a '
+                . 'different record this product does not have',
+                (float) $event['amount'],
+                $owed
+            );
         }
 
         return null;
@@ -155,29 +230,13 @@ class CodCollectionService
      */
     public function record($order, array $event): bool
     {
-        $reason = $this->rejectionReason($event);
+        $reason = $this->refusalFor($order, $event);
 
         if ($reason !== null) {
             Log::warning('COD collection refused: the event is not verifiable', [
                 'order_id' => $order->id ?? null,
                 'store_id' => $order->store_id ?? null,
                 'reason' => $reason,
-            ]);
-
-            return false;
-        }
-
-        // The amount must settle what is owed. A short collection is a PARTIAL collection, which is
-        // a different record this product does not yet have, and must not be written as if it were
-        // a full one.
-        $owed = (float) ($order->final_price ?? 0);
-
-        if (abs((float) $event['amount'] - $owed) > self::AMOUNT_TOLERANCE) {
-            Log::warning('COD collection refused: the amount collected does not settle the order', [
-                'order_id' => $order->id ?? null,
-                'store_id' => $order->store_id ?? null,
-                'collected' => (float) $event['amount'],
-                'owed' => $owed,
             ]);
 
             return false;
@@ -193,18 +252,47 @@ class CodCollectionService
             return false;
         }
 
-        DB::table('cod_collection_events')->insert([
-            'order_id' => (int) $order->id,
-            'store_id' => $order->store_id,
-            'collector_type' => strtolower(trim((string) $event['collector_type'])),
-            'collector_id' => (int) $event['collector_id'],
-            'amount' => (float) $event['amount'],
-            'collected_at' => $event['collected_at'],
-            'evidence' => (string) $event['evidence'],
-            'recorded_by' => $event['recorded_by'] ?? (auth('web')->id() ?: null),
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
+        /*
+         * THE INSERT IS GUARDED BECAUSE THE DRAFT SCHEMA HAS A UNIQUE INDEX ON `order_id`, AND THIS
+         * METHOD'S OWN DOCBLOCK PROMISES IT NEVER THROWS. `J57`.
+         *
+         * One event per order is deliberate -- the draft says so in terms, because a second
+         * collection against the same order is either a duplicate or a partial-collection record
+         * and partial collection is a concept this product does not have. So a merchant recording
+         * the same collection twice is an ORDINARY thing to do, and before this guard it was an
+         * uncaught QueryException, i.e. HTTP 500 on a merchant workflow. The duplicate is refused
+         * and logged, which is what "one event per order" should feel like.
+         */
+        try {
+            DB::table('cod_collection_events')->insert([
+                'order_id' => (int) $order->id,
+                'store_id' => $order->store_id,
+                'collector_type' => strtolower(trim((string) $event['collector_type'])),
+                'collector_id' => (int) $event['collector_id'],
+                'amount' => (float) $event['amount'],
+                /*
+                 * NORMALISED, NOT PASSED THROUGH. `rejectionReason()` has already proved this
+                 * parses; writing the parsed value means the `timestamp` column receives a real
+                 * time whatever format the merchant typed, instead of relying on the engine to
+                 * interpret it -- and the engines disagree.
+                 */
+                'collected_at' => date('Y-m-d H:i:s', (int) strtotime(trim((string) $event['collected_at']))),
+                'evidence' => (string) $event['evidence'],
+                'recorded_by' => $event['recorded_by'] ?? (auth('web')->id() ?: null),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        } catch (\Throwable $e) {
+            Log::warning('COD collection refused: the event could not be written', [
+                'order_id' => $order->id ?? null,
+                'store_id' => $order->store_id ?? null,
+                'reason' => 'one event per order is enforced by a unique index; this order may '
+                    . 'already have a recorded collection',
+                'exception' => $e::class,
+            ]);
+
+            return false;
+        }
 
         return true;
     }
@@ -219,7 +307,34 @@ class CodCollectionService
      */
     public function verifiedCollectionFor($order): ?object
     {
-        if ($order === null || !$this->isAvailable()) {
+        if ($order === null) {
+            return null;
+        }
+
+        return $this->verifiedCollectionForOrder((int) ($order->id ?? 0), $order->store_id ?? null);
+    }
+
+    /**
+     * The same read, keyed on the two values rather than on a model. `J57`.
+     *
+     * WHY BOTH EXIST. The credit guard in `OrderFinancialService::markFinancialAsPaid()` runs
+     * inside a transaction that has already read the financial row RAW, so it holds an `order_id`
+     * and a `store_id` and no `Order` instance -- and loading one there would be an Eloquent read
+     * of a `Cachable` model from inside the write that brought us there, which CLAUDE.md records as
+     * three measured false readings. `verifiedCollectionFor()` keeps its model-shaped signature for
+     * the callers that have a model, and delegates, so there is still exactly ONE query.
+     *
+     * AND THERE IS STILL EXACTLY ONE `DB::table()` SITE FOR THE READ, which matters beyond tidiness:
+     * `RawQueryTenancyInventoryTest`'s per-table exposure ratchet counts quoted literals, so a
+     * second copy of this statement would move its figures and a second place would have to carry
+     * the `store_id` predicate correctly for ever.
+     *
+     * @param  int  $orderId
+     * @param  mixed  $storeId  the order's own store, from the caller's authenticated context
+     */
+    public function verifiedCollectionForOrder(int $orderId, $storeId): ?object
+    {
+        if ($orderId <= 0 || $storeId === null || !$this->isAvailable()) {
             return null;
         }
 
@@ -239,8 +354,8 @@ class CodCollectionService
              * event's is a data fault that should return nothing rather than settle something.
              */
             return DB::table('cod_collection_events')
-                ->where('order_id', (int) $order->id)
-                ->where('store_id', $order->store_id)
+                ->where('order_id', $orderId)
+                ->where('store_id', $storeId)
                 ->orderBy('id')
                 ->first();
         } catch (\Throwable $e) {

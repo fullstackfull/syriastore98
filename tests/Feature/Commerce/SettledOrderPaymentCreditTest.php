@@ -94,9 +94,18 @@ class SettledOrderPaymentCreditTest extends SecurityTestCase
     /**
      * A merchant holding `Manage Order`, their store with a provisioned wallet, and one order.
      *
-     * The order is `cod`/`Unpaid` by default, which is the state every case here starts from: the
-     * financial row is written at `unpaid` and the wallet is untouched, so any later movement is
-     * attributable to the request under test and nothing else.
+     * The order is `stripe`/`Unpaid` by default, which is the state every case here starts from:
+     * the financial row is written at `unpaid` and the wallet is untouched, so any later movement
+     * is attributable to the request under test and nothing else.
+     *
+     * **IT WAS `cod` UNTIL `J57` (2026-12-02) AND THE CHANGE IS A STRENGTHENING, NOT A RETREAT.**
+     * An unevidenced cash-on-delivery settlement no longer credits the wallet at all
+     * (`CodSettlementRule`, read inside `markFinancialAsPaid()` where both its callers inherit it).
+     * This file's subject is the SETTLED-ORDER rule, so on a `cod` fixture every "no credit" case
+     * would have passed whether or not that rule worked -- the two readings could not disagree,
+     * which is the ninth way a test passes for the wrong reason. A gateway order is the input where
+     * they do, and the premise case below reads the credit LANDING, which is what makes the
+     * refusals attributable.
      *
      * @return array{0: User, 1: Store, 2: Order}
      */
@@ -111,7 +120,12 @@ class SettledOrderPaymentCreditTest extends SecurityTestCase
         $order = $this->makeOrder($store, array_merge([
             'delivered_status' => HomeController::ORDER_STATUS_PENDING,
             'payment_status' => 'Unpaid',
-            'payment_type' => 'cod',
+            // `J57` -- NOT `cod`. An unevidenced cash-on-delivery settlement no longer credits the
+            // wallet (`CodSettlementRule`, read inside `markFinancialAsPaid()`), and this file's
+            // subject is the SETTLED-ORDER rule, not COD. Leaving the fixture on `cod` would make
+            // every "no credit" case here pass for the wrong reason -- the two readings could not
+            // disagree -- which is the ninth way a test passes for the wrong reason.
+            'payment_type' => 'stripe',
             'final_price' => 100.00,
             'product_price' => 100.00,
             'product_json' => '[]',

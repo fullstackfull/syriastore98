@@ -693,8 +693,19 @@ final class DeliverySyriaOrderTransitionTest extends SecurityTestCase
                  * correct, for every from-state including both terminal ones. The row-level question
                  * is what the handler now asks first, and the census has to ask what the single
                  * definition answers rather than recomputing the handler's own arithmetic.
+                 *
+                 * **AND OWNER DECISION `H4` (2026-12-02) ADDED A THIRD, WHICH IS WHY THE
+                 * COMPOSITION IS READ OFF THE MACHINE AND NOT TYPED OUT HERE.**
+                 * `refusalForTargetState()` makes PENDING a target no door may write, closing the
+                 * `6 -> 0 -> 2` waypoint that restocked goods in transit and reversed the
+                 * merchant's entitlement -- on THIS endpoint the principal is a third party holding
+                 * the merchant's `deliverysyria_secret`. The census's expectation moved on its own
+                 * the moment the predicate was composed into the handler, which is exactly what a
+                 * coupling assertion is for; `InTransitCancelWaypointTest` is the measurement.
                  */
-                $expectedRefusal = SM::refusalForLeaving($from) ?? SM::refusalFor($from, $word);
+                $expectedRefusal = SM::refusalForLeaving($from)
+                    ?? SM::refusalForTargetState($from, $target)
+                    ?? SM::refusalFor($from, $word);
 
                 $order = $this->orderAt((int) $from);
                 $response = $this->push($order, $target);

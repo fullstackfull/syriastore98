@@ -46,10 +46,56 @@ use Tests\Feature\Security\SecurityTestCase;
  * THAT IS THE ESCALATION, AND IT IS SMALLER THAN "BUILD COD": the owner has already decided the
  * mechanism; what is missing is the table and the surface, and until they exist this door cannot be
  * closed without removing a legitimate action.
+ *
+ * =================================================================================================
+ *  **INVERTED ON 2026-12-02 BY THE OWNER'S `J57` RULING. READ THIS BEFORE THE CASES BELOW.**
+ * =================================================================================================
+ *
+ *     "COD payment settlement must not be represented as completed without authoritative
+ *      cash-collection evidence. Complete the approved collection and settlement workflow rather
+ *      than declaring the functionality complete through a disabled door alone. Prevent
+ *      inappropriate wallet credit and stock restocking for goods still in transit. Do not invent
+ *      the exact cash-collection event or accounting policy where it is not already approved.
+ *      Present that narrow decision separately."
+ *
+ * The owner took the FIRST of the two options this file's docblock named, and REFUSED engineering's
+ * recommendation (which was the second — "state that COD settlement stays unavailable").
+ *
+ * **THE MONEY HALF IS CLOSED AND THE COLUMN HALF IS DELIBERATELY NOT.** The two cases below are
+ * inverted accordingly, and the split is not a compromise:
+ *
+ *   - `App\Services\CodSettlementRule`, read inside `OrderFinancialService::markFinancialAsPaid()`
+ *     where BOTH callers of the credit inherit it, refuses the wallet credit for any COD order with
+ *     no authoritative collection event. That needs no table — "there is no event" is exactly what
+ *     an absent table means — so **it is live today**, and it is what this file's docblock above
+ *     identified as the thing that "matters more than a status column".
+ *   - the `payment_status` column still moves, because this file's own argument still holds:
+ *     *"a gate here today could only refuse the transition OUTRIGHT ... and that would stop a
+ *     merchant recording a genuine collection at all, which is a worse product than the hole."*
+ *     That is also `J20`'s ruling on the adjacent question, quoted in `markFinancialAsPaid()`:
+ *     *"NOTHING IS REFUSED AT THE DOOR ... What is withheld is the WALLET CREDIT."*
+ *
+ * **AND THE GATE COMPLETES ITSELF WITHOUT A FURTHER CODE CHANGE.** `refusalForAssertedSettlement()`
+ * is keyed on whether `cod_collection_events` exists, so the moment the owner promotes the draft
+ * migration — their single remaining act, and a persistent migration on a money path — the
+ * recording surface (`CodCollectionController`) becomes functional and this door starts requiring
+ * an event. `CodSettlementWorkflowTest` drives BOTH sides of that, by running the draft's own
+ * `up()` inside the cases that need the table.
+ *
+ * SO WHAT IS LEFT HERE is the premise that the table is still absent (which is what keeps the
+ * column half correct), the control that a non-COD order is untouched, and the two cases below
+ * stating the halved behaviour. **If the migration is promoted, `test_premise_*_has_no_migration`
+ * fails and this file should be re-read: the column half closes too, and
+ * `CodSettlementWorkflowTest::test_once_the_mechanism_is_available_the_door_refuses_an_unevidenced_settlement`
+ * becomes the live contract for this door.**
+ *
+ * @see \App\Services\CodSettlementRule
+ * @see \Tests\Feature\Commerce\CodSettlementWorkflowTest  the workflow, driven end to end
  */
 final class CodPaidAfterCreationTest extends SecurityTestCase
 {
     use RefreshDatabase;
+    use \Tests\Support\StripsSourceComments;
 
     private function codOrder($store)
     {
@@ -108,11 +154,24 @@ final class CodPaidAfterCreationTest extends SecurityTestCase
     // =============================================================================================
 
     /**
-     * THE PRESENT BEHAVIOUR, asserted so the decision shows up as a failing test rather than as
-     * silence. INVERT when the owner rules; do not delete.
+     * **INVERTED ON `J57`: THE COLUMN STILL MOVES AND THE MONEY NO LONGER DOES.**
+     *
+     * This case used to assert the column write alone, and passing meant the defect was live. It
+     * now asserts BOTH halves, so neither can change without saying so:
+     *
+     *   - `payment_status` reaches `Paid`, which is deliberate while the approved mechanism has
+     *     nowhere to write (this file's docblock derives it, and `J20` ruled the same way on the
+     *     adjacent question);
+     *   - **the store wallet does NOT move**, which is the defect the register row and the owner
+     *     decision package both describe as the reason this was a money path and not a status
+     *     column.
+     *
+     * The method name says "but credits nothing" rather than being deleted, because a reader
+     * arriving from `GAP-400` or from `OWNER-DECISION-PACKAGE.md` needs to find this file and see
+     * which half closed.
      */
     #[Test]
-    public function test_pinned_a_cod_order_can_be_marked_paid_after_creation_with_no_collection_event(): void
+    public function test_a_cod_order_can_still_be_marked_paid_after_creation_but_credits_nothing(): void
     {
         [$merchant, $store] = $this->makeTenant();
         $this->grantPermission($merchant, 'Manage Order');
@@ -120,6 +179,12 @@ final class CodPaidAfterCreationTest extends SecurityTestCase
 
         $this->assertSame('Unpaid', (string) DB::table('orders')->where('id', $order->id)->value('payment_status'),
             'premise: the order starts unpaid.');
+
+        $this->assertTrue(\Illuminate\Support\Facades\Schema::hasTable('store_wallets'),
+            'premise: the wallet table exists (GATE F closed 2026-11-02), so the money assertion '
+            . 'below is not vacuous.');
+
+        $before = (float) DB::table('store_wallets')->where('store_id', $store->id)->value('available_balance');
 
         $this->actingAs($merchant)->post('/order-payment-status', [
             'order_id' => $order->id,
@@ -129,11 +194,24 @@ final class CodPaidAfterCreationTest extends SecurityTestCase
         $after = (string) DB::table('orders')->where('id', $order->id)->value('payment_status');
 
         $this->assertSame('Paid', $after,
-            'THE SECOND DOOR IS NOW GATED, WHICH IS THE FIX THIS PIN ASKS FOR -- so INVERT this case '
-            . 'rather than deleting it: assert that a COD order without a verified collection event '
-            . 'is REFUSED here, and that a genuine recorded collection still settles. '
-            . '`CodStateMachineTest` already owns the second half of that pair. An inverted pin is '
-            . 'what stops the gate being reverted silently.');
+            'THE COLUMN WRITE IS NOW REFUSED TOO. That is only correct once a merchant has a route '
+            . 'to record a collection -- i.e. once `cod_collection_events` exists. If the migration '
+            . 'has been promoted, the premise case above should already have failed and this case '
+            . 'should be inverted to expect `Unpaid`; `CodSettlementWorkflowTest::'
+            . 'test_once_the_mechanism_is_available_the_door_refuses_an_unevidenced_settlement` '
+            . 'already drives that contract. If the migration has NOT been promoted, this is a '
+            . 'regression: refusing here removes a legitimate action and puts nothing in its place.');
+
+        $this->assertEquals(
+            $before,
+            (float) DB::table('store_wallets')->where('store_id', $store->id)->value('available_balance'),
+            'J57 IS REVERTED: a COD order with no authoritative cash-collection evidence credited '
+            . 'the store wallet again. The owner ruled that COD settlement must not be represented '
+            . 'as completed without such evidence, and the 2026-10-24 decision says Delivered '
+            . '"must never, by itself, mark COD as Paid or credit a merchant wallet". The refusal '
+            . 'lives in `OrderFinancialService::markFinancialAsPaid()`, where both callers of the '
+            . 'credit inherit it; see `App\Services\CodSettlementRule`.'
+        );
     }
 
     /**
@@ -174,9 +252,43 @@ final class CodPaidAfterCreationTest extends SecurityTestCase
             'premise: the request still validates against a declared vocabulary.');
 
         $this->assertStringNotContainsString('payment_type', $source,
-            'THE REQUEST NOW KNOWS ABOUT THE PAYMENT TYPE. That is where a COD rule would naturally '
-            . 'go, so this pin and the one above should be inverted together -- and check that the '
-            . 'rule requires a verified collection event rather than refusing COD outright, which '
-            . 'would remove a legitimate action while `cod_collection_events` does not exist.');
+            'THE REQUEST NOW KNOWS ABOUT THE PAYMENT TYPE. `J57`\'s gate deliberately did NOT go '
+            . 'here: a FormRequest cannot see the ORDER, so it cannot ask whether a verified '
+            . 'collection event exists -- it could only refuse COD outright, which is the option '
+            . 'the owner refused. The rule lives in `App\Services\CodSettlementRule`, asked by '
+            . 'the handler and by the credit. If a payment-type rule has appeared here, check it '
+            . 'requires an EVENT and is not a blanket refusal.');
+    }
+
+    /**
+     * **AND THE RULE REALLY IS ASKED, BY ALL THREE READERS.** `J57`.
+     *
+     * The 2026-10-24 decision's predicate, `PaymentVerificationService::codMayBeSettled()`, was
+     * correct and complete and had **ZERO callers in `app/`** — which is how this whole row
+     * survived. A published rule nothing consults is a comment, and that failure mode leaves no
+     * behavioural trace to test, so it is asserted on the source.
+     *
+     * Scoped to the readers rather than counting call sites, because a count would go stale on the
+     * next legitimate caller; and comments are stripped, because this project's censuses have been
+     * satisfied by prose about the thing they measure eight times.
+     */
+    #[Test]
+    public function test_the_settlement_rule_is_read_by_the_credit_and_by_both_payment_doors(): void
+    {
+        foreach ([
+            'app/Services/OrderFinancialService.php' => 'refusalForCredit',
+            'app/Http/Controllers/OrderController.php' => 'refusalForAssertedSettlement',
+            'app/Http/Controllers/Api/DashboardController.php' => 'refusalForAssertedSettlement',
+        ] as $file => $method) {
+            $source = $this->sourceWithoutComments($file);
+
+            $this->assertStringContainsString('CodSettlementRule::' . $method . '(', $source, sprintf(
+                '%s no longer asks `CodSettlementRule::%s()`. That is the failure mode that let '
+                . 'GAP-400 survive: the owner\'s 2026-10-24 predicate existed, was correct, and '
+                . 'nothing called it. A rule with no reader cannot be caught by a behavioural '
+                . 'test, because the behaviour it would change simply does not happen.',
+                $file, $method
+            ));
+        }
     }
 }

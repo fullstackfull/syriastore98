@@ -879,7 +879,43 @@ $storeId = getCurrentStore();
              * otherwise reopen a cancelled order exactly as `-> 0` did. The explicit list gave the
              * same answers and read as though the machine needed correcting here.
              */
+            /*
+             * `H4` -- PENDING IS A TARGET NO DOOR MAY WRITE. OWNER DECISION, 2026-12-02.
+             *
+             *     "Refuse invalid status targets and preserve backward-compatible legitimate
+             *      integrations. Verify state-transition integrity and independent financial/
+             *      security review."
+             *
+             * THE THIRD PREDICATE, composed between the other two. The paragraph above records
+             * that `refusalForLeaving()` closed `2 -> 0 -> 1` by refusing the FIRST hop out of a
+             * terminal row -- and that the same waypoint out of an IN-FLIGHT row was still open,
+             * because an in-flight state is not terminal and `refusalFor()` answers null for a
+             * target it has no word for. `FulfilmentStateMachine::FORWARD_ONLY`'s docblock carries
+             * the measurement: `6 -> 0 -> 2` landed, and so did it from 4, 5, 7 and 8.
+             *
+             * THE HARM IS `case 2` BELOW, whose comment says "The guard above means this only ever
+             * runs from Pending". True -- and the waypoint makes the old status genuinely Pending,
+             * so the restock and `OrderEntitlementReversal` ran for goods in transit.
+             *
+             * ASKED INSIDE `if ($deliveredStatusChanges)`, WHICH IS WHAT KEEPS THE SHIPPED APP
+             * WORKING. The app fills `delivered_status` with the order's own stored value on a
+             * payment-only change (`payment_status_bottom_sheet.dart` -> `order_screen.dart`), so
+             * every payment edit on a PENDING order -- the commonest row there is -- posts
+             * `delivered_status = 0`. `$deliveredStatusChanges` is false for that echo, so it never
+             * reaches here; `refusalForTargetState()` would admit it anyway (`$from === $to`), and
+             * both bounds are deliberate. A rule in the validator could not have either, because a
+             * validator does not know the stored value -- which is why `P4-F145` moved the
+             * `payment_status` vocabulary out of the rule array too.
+             *
+             * THE SHAPE AND THE SENTENCE ARE BOTH ALREADY ON THIS PATH: HTTP 200 with
+             * `success: false`, and `MESSAGE_NOT_PERMITTED`, which `H2` put here. No client sees
+             * anything new. The webhook keeps 409 because that is ITS client's shape -- `H3`.
+             */
             $fulfilmentRefusal = \App\Support\Orders\FulfilmentStateMachine::refusalForLeaving($order->delivered_status)
+                ?? \App\Support\Orders\FulfilmentStateMachine::refusalForTargetState(
+                    $order->delivered_status,
+                    $newDeliveredStatus
+                )
                 ?? \App\Support\Orders\FulfilmentStateMachine::refusalFor(
                     $order->delivered_status,
                     self::FULFILMENT_WORD_FOR_STATUS[$newDeliveredStatus] ?? null
@@ -889,6 +925,65 @@ $storeId = getCurrentStore();
                 return response()->json([
                     'success' => false,
                     'message' => $fulfilmentRefusal,
+                    'data' => $this->orderResponse($order),
+                ]);
+            }
+        }
+
+        /*
+         * `J57` -- AN UNEVIDENCED COD SETTLEMENT, ONCE THE APPROVED MECHANISM EXISTS.
+         * =========================================================================================
+         *
+         * OWNER RULING, verbatim: **"COD payment settlement must not be represented as completed
+         * without authoritative cash-collection evidence. Complete the approved collection and
+         * settlement workflow rather than declaring the functionality complete through a disabled
+         * door alone."**
+         *
+         * THE SAME ONE COPY THE PANEL TWIN AND THE CREDIT READ.
+         * {@see \App\Services\CodSettlementRule} -- this door, `OrderController::order_payment_status()`
+         * and `OrderFinancialService::markFinancialAsPaid()`. That is `J20`'s lesson applied from
+         * the start rather than after a drift: the settled-order predicate below this block had to
+         * be collapsed into `SettledOrderRule` precisely because this handler and its web twin each
+         * carried their own literal copy.
+         *
+         * **ONLY ON A REAL TRANSITION.** `$hasPaymentStatus` is already false for an ECHO: the
+         * shipped app sends `payment_status` on EVERY call, filling it with the order's own stored
+         * value on a delivery-status change (`payment_status_bottom_sheet.dart` ->
+         * `order_screen.dart`), and PART 1 above drops that before anything judges it. So a
+         * merchant moving a COD order's DELIVERY status is not asked for collection evidence --
+         * which it must not be, since `J57` and the 2026-10-24 decision are about settlement and
+         * `P4-F145` exists to keep the two axes apart.
+         *
+         * IT ANSWERS NULL WHILE `cod_collection_events` HAS NO TABLE, which is `J20` plus the fact
+         * that a merchant then has no route to record a collection at all; the wallet credit is
+         * refused regardless, one layer down. The rule's own docblock derives both halves.
+         *
+         * THE SHAPE IS THIS HANDLER'S OWN: HTTP 200, `success: false`, `data` => `orderResponse()`,
+         * matching the three refusals above rather than inventing a fourth. **NOT 401** -- the
+         * shipped Flutter admin app force-clears its session on any 401 -- and not 409, which
+         * decision `H3` reserves for the courier webhook because that is the shape ITS client
+         * expects. Each door keeps its own client's envelope until a coordinated Flutter release.
+         */
+        if ($hasPaymentStatus) {
+            $codRefusal = \App\Services\CodSettlementRule::refusalForAssertedSettlement(
+                $order,
+                $newPaymentStatus
+            );
+
+            if ($codRefusal !== null) {
+                Log::warning('COD settlement refused: no authoritative cash-collection evidence', [
+                    'order_id' => $order->id,
+                    'product_order_id' => $order->product_order_id,
+                    'store_id' => $order->store_id,
+                    'actor_id' => auth()->id(),
+                    'payment_type' => $order->payment_type,
+                    'old_payment_status' => $oldPaymentStatus,
+                    'new_payment_status' => $newPaymentStatus,
+                ]);
+
+                return response()->json([
+                    'success' => false,
+                    'message' => $codRefusal,
                     'data' => $this->orderResponse($order),
                 ]);
             }
