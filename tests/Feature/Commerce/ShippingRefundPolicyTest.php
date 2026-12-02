@@ -29,9 +29,11 @@ use Tests\Feature\Security\SecurityTestCase;
  *
  * **HALF ONE — THE POLICY IS NOW HONOURED.** `shiping_deduct` gated markup and nothing else;
  * `RefundPolicy`'s docblock records at length why engineering declined to enforce it without a
- * ruling, and `RefundPolicyEnforcementTest::test_the_shipping_deduction_toggle_is_read_by_no_php_in_the_application`
- * pinned that non-enforcement with *"If this assertion fails, somebody has enforced it: read
- * GAP-140's row and get an owner decision first."* `J1` is that decision. Measured here: a
+ * ruling, and `RefundPolicyEnforcementTest` pinned that non-enforcement in a case whose message was
+ * *"If this assertion fails, somebody has enforced it: read GAP-140's row and get an owner decision
+ * first."* `J1` is that decision, and that case is now
+ * `RefundPolicyEnforcementTest::test_the_shipping_deduction_toggle_is_read_at_exactly_one_door`,
+ * inverted rather than deleted. Measured here: a
  * hand-crafted `isTrendingChecked=true` against a store whose policy is OFF used to zero
  * `orders.delivery_price` and have the shipping added to the payout; it is now refused with the
  * cause named, and nothing is written.

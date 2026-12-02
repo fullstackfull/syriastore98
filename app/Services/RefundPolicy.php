@@ -113,8 +113,12 @@ use Illuminate\Support\Facades\DB;
  * `RefundSettlementCarriesTheTaxTest::test_premise_the_entitlement_reversal_amount_does_not_come_from_the_order_total`,
  * so the claim cannot go stale the way the one it replaces did.
  *
- * Pinned by `RefundPolicyEnforcementTest::test_the_shipping_deduction_toggle_is_read_by_no_php_in_the_application`,
- * which now asks the question over the whole of `app/` rather than over three files.
+ * Pinned by `RefundPolicyEnforcementTest::test_the_shipping_deduction_toggle_is_read_at_exactly_one_door`,
+ * which asks the question over the whole of `app/` rather than over three files and fails in BOTH
+ * directions -- a reader that removed the enforcement, and a second door that started consulting it.
+ * That case is the INVERSION of the one that used to assert the toggle was read by no php at all;
+ * the old name is deliberately not cited here, because a citation of a test that does not exist
+ * sends a reader away believing a true claim is unproven.
  */
 class RefundPolicy
 {

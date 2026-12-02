@@ -1738,9 +1738,12 @@ class OrderRefundController extends Controller
          * `shiping_deduct` gated MARKUP AND NOTHING ELSE, that enforcing it *"is a money-policy
          * change reserved to the owner, so it is REPORTED and not implemented"*, and that
          * `isTrendingChecked` *"itself is applied unconditionally"*.
-         * `RefundPolicyEnforcementTest::test_the_shipping_deduction_toggle_is_read_by_no_php_in_the_application`
-         * pinned that non-enforcement with the instruction *"If this assertion fails, somebody has
-         * enforced it: read GAP-140's row and get an owner decision first."* The decision is above.
+         * `RefundPolicyEnforcementTest` pinned that non-enforcement in a case whose own message was
+         * the instruction *"If this assertion fails, somebody has enforced it: read GAP-140's row and
+         * get an owner decision first."* The decision is above. That case is now
+         * `test_the_shipping_deduction_toggle_is_read_at_exactly_one_door`; its former name is not
+         * cited, because a citation of a renamed test is worse than none -- it can assert the
+         * opposite of what the code does.
          * That pin is INVERTED rather than deleted, which is what this repository did with the two
          * `J39` pins when the owner ruled.
          *
