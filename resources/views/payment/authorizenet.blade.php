@@ -39,39 +39,39 @@
                         <div class="row">
                             <div class="col-12">
                                 <div class="form-group mb-3">
-                                    <label class="d-block mb-1">{{ __('Owner Name') }} <span class="ss-label__required" aria-hidden="true">*</span></label>
-                                    <input class="form-control" type="text" placeholder="Name" value="{{ $other_info['firstname'] }}" disabled>
+                                    <label for="authorizenet_owner_name" class="d-block mb-1">{{ __('Owner Name') }} <span class="ss-label__required" aria-hidden="true">*</span></label>
+                                    <input class="form-control" id="authorizenet_owner_name" type="text" placeholder="Name" value="{{ $other_info['firstname'] }}" disabled>
                                 </div>
                             </div>
                             <div class="col-12">
                                 <div class="form-group mb-3">
-                                    <label class="d-block mb-1">{{ __('Amount') }}<span class="ss-label__required" aria-hidden="true">*</span></label>
+                                    <label for="authorizenet_amount" class="d-block mb-1">{{ __('Amount') }}<span class="ss-label__required" aria-hidden="true">*</span></label>
                                     <div class="input-group">
                                         <span class="input-group-prepend"><span
                                                 class="input-group-text">{{ $admin_payment_setting['CURRENCY_NAME'] ? $admin_payment_setting['CURRENCY_NAME'] : 'USD' }}</span></span>
-                                                <input class="form-control" type="number" placeholder="Amount" value="{{ $get_amount }}" disabled>
+                                                <input class="form-control" id="authorizenet_amount" type="number" placeholder="Amount" value="{{ $get_amount }}" disabled>
                                     </div>
                                 </div>
                             </div>
                             <div class="col-12">
                                 <div class="form-group mb-3">
-                                    <label class="d-block mb-1">{{ __('Card Number') }}<span class="ss-label__required" aria-hidden="true">*</span></label>
-                                    <input class="form-control" pattern="\d{16}"  type="text" placeholder="Enter Card Number" name="cardNumber" required>
+                                    <label for="authorizenet_card_number" class="d-block mb-1">{{ __('Card Number') }}<span class="ss-label__required" aria-hidden="true">*</span></label>
+                                    <input class="form-control" pattern="\d{16}"  type="text" placeholder="Enter Card Number" id="authorizenet_card_number" name="cardNumber" required>
                                     <small class="form-text text-muted">{{ __('Please enter a 16-digit card number.') }}</small>
                                 </div>
                             </div>
                             <div class="col-sm-4">
                                 <div class="form-group ">
-                                    <label class="d-block mb-1">{{ __('CVV') }}<span class="ss-label__required" aria-hidden="true">*</span></label>
-                                    <input class="form-control" type="text" placeholder="Enter CVV" name="cvv" maxlength="3" size="3" required>
+                                    <label for="authorizenet_cvv" class="d-block mb-1">{{ __('CVV') }}<span class="ss-label__required" aria-hidden="true">*</span></label>
+                                    <input class="form-control" type="text" placeholder="Enter CVV" id="authorizenet_cvv" name="cvv" maxlength="3" size="3" required>
                                 </div>
                             </div>
                             <div class="col-sm-4 form-group" >
-                                <label class="d-block mb-1">{{ __('Expiration') }}<span class="ss-label__required" aria-hidden="true">*</span></label>
+                                <label for="authorizenet_month" class="d-block mb-1">{{ __('Expiration') }}<span class="ss-label__required" aria-hidden="true">*</span></label>
                                 <div class=" expiration form-control">
-                                    <input type="text" class="" name="month" placeholder="MM" maxlength="2" size="2" />
+                                    <input type="text" class="" id="authorizenet_month" name="month" placeholder="MM" maxlength="2" size="2" aria-label="{{ __('Expiration') }} {{ __('Month') }}" />
                                     <span>/</span>
-                                    <input type="text" class="" name="year" placeholder="YYYY" maxlength="4" size="4" />
+                                    <input type="text" class="" id="authorizenet_year" name="year" placeholder="YYYY" maxlength="4" size="4" aria-label="{{ __('Expiration') }} {{ __('Year') }}" />
                                 </div>
                             </div>
                             <div class="col-12 w-50 m-auto">

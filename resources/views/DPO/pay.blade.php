@@ -292,37 +292,37 @@
                     <input type="hidden" name="total_price" value="{{ $data['total_price'] }}"> --}}
                     <div class="col-12">
                         <div class="form-group">
-                            <label>{{__('Name')}}</label>
+                            <label for="dpo_name">{{__('Name')}}</label>
                             <input type="text" class="form-control" placeholder="Name" required="" maxlength="10"
-                                name="name">
+                                id="dpo_name" name="name">
                         </div>
                     </div>
                     <div class="col-12">
                         <div class="form-group">
-                            <label>{{__('Card number')}}</label>
+                            <label for="dpo_card_number">{{__('Card number')}}</label>
                             <input type="text" class="form-control" placeholder="Card Number" required=""
-                                name="card_number">
+                                id="dpo_card_number" name="card_number">
                         </div>
                     </div>
                     <div class="col-lg-6 col-sm-6 col-12">
                         <div class="form-group">
-                            <label>{{__('Expiry date')}}</label>
+                            <label for="expiryDate">{{__('Expiry date')}}</label>
                             <input type="text" id="expiryDate" class="form-control" placeholder="mm/yy"
                                 maxlength="5" name="expiry" oninput="formatExpiryDate(this)">
                         </div>
                     </div>
                     <div class="col-lg-6 col-sm-6 col-12">
                         <div class="form-group">
-                            <label>{{__('cvv')}}</label>
+                            <label for="dpo_cvv">{{__('cvv')}}</label>
                             <input type="number" class="form-control" placeholder="Cvv" pattern="\d{3,4}"
-                                maxlength="3" name="cvv">
+                                maxlength="3" id="dpo_cvv" name="cvv">
                         </div>
                     </div>
                     <div class="col-12">
                         <div class="form-group">
-                            <label>{{__('pin code')}}</label>
+                            <label for="dpo_pin_code">{{__('pin code')}}</label>
                             <input type="number" class="form-control" placeholder="Pin Code" required=""
-                                name="pin_code">
+                                id="dpo_pin_code" name="pin_code">
                         </div>
                     </div>
                     <div class="text-center col-12">
