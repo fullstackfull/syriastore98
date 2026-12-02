@@ -477,6 +477,99 @@ would message every basket ever abandoned.
 
 **Recommendation.** **On (1) engineering recommends none, because classifying a recovery nudge as transactional *is* the consent decision** — it decides whether this platform may message a shopper who has recorded no permission, which the standing rule at the top of this file reserves to you. Re-measured 2026-12-02 so the recommendation does not rest on a stale reading of the two switches: `config/marketing_consent.php` ships `enforcement => env('MARKETING_CONSENT_ENFORCEMENT', 'off')` and `config/marketing.php` ships `nudge_min_interval_seconds => env('MARKETING_NUDGE_MIN_INTERVAL_SECONDS', null)`, so both are off exactly as the entry says. The smallest safe interim posture is to leave them there: the pipeline keeps detecting, deduplicating and queueing, and sends nothing. **On (2), the backlog, engineering does recommend one of the entry's own three options, because it rests on a mechanism rather than on a preference: "only candidates newer than a date", the date being the day you approve sending.** The queue already stores `detected_at`, so that cut-off needs no new mechanism and no new concept, and for today's backlog it produces the same outcome as "not at all" while leaving the forward case open. **The cost of both halves, named:** no shopper is recovered at all while (1) is unanswered; and under the dated cut-off every basket abandoned before your approval is never recovered — a one-time, permanent loss of whatever that backlog is worth, chosen deliberately over messaging people whose baskets are up to a year old. The classification in (1) remains yours. `Blocks: IMPLEMENTATION` — agreeing with the entry's own "all outbound recovery messaging; engineering has nothing further to do without (1)".
 
+**ANSWERED 2026-12-02 — PROMOTIONAL, AND A DATED CUT-OFF.** (A bolded paragraph rather than a second
+`### D1` heading, for the reason `J43`'s answer gives: a duplicate id makes one entry un-findable by
+its own number, and `OwnerDecisionPackageIntegrityTest` refuses one.)
+
+The ruling: *"Classify abandoned-cart recovery nudges as **promotional by default**. Respect explicit
+consent, opt-out and applicable legal requirements. **Release only eligible candidates detected after
+the approved activation point. No retrospective bulk sending.**"* So **(1)** is promotional — the
+opposite of the classification that would have let a nudge send on consent enforcement alone — and
+**(2)** is the dated cut-off, which engineering had recommended because it rests on `detected_at`
+rather than on a preference.
+
+**What was built, and it is a decision class with no transport.** `App\Support\Marketing\RecoveryRelease`,
+plus one configuration key: `marketing_consent.recovery_activation_at`, **shipped unset**. The
+verdict for one queued candidate is one of six, asked in a fixed order: no approved activation point ·
+detected at or before it · consent enforcement off · no approved cadence · no address · no recorded
+consent · eligible. **Nothing sends**, and the ruling authorised no sender, so `GAP-226`'s release
+step stays open.
+
+**THE ACTIVATION QUESTION IS ASKED FIRST AND UNCONDITIONALLY, WHICH IS WHAT MAKES THE REFUSAL
+PERMANENT.** A candidate detected before the approved point is not *waiting*; it can never become
+eligible. Driven across five configuration combinations — nothing set, consent reporting, consent
+enforced, cadence only, both — with an explicit grant on file for the very address, and the verdict
+does not move. Asking it after the consent and cadence gates would have made the backlog releasable
+by loosening either, which is exactly the retrospective bulk send the ruling forbids; that
+re-ordering is a mutation in the group and is caught.
+
+**"PROMOTIONAL BY DEFAULT" WAS BUILT AS AN INVERSION, NOT A LIST.** `messageClassFor()` answers
+`MessageClass::Marketing` for every kind, **including a kind that does not exist**, and the test
+drives a spelling no `RecoveryCandidates::KINDS` entry carries. A `match` over the known kinds with a
+transactional fallback would make a recovery kind added next year consent-free by omission; that
+mutation is in the group and is caught. This is deliberately the opposite ruling from
+`MessageClass`'s own *"THERE IS NO DEFAULT"*, and the two are consistent: inside the recovery
+pipeline every message is a win-back by construction, so the safe answer is known in advance,
+whereas in the general mail seam a guess either stops receipts or leaks promotions.
+
+**A REAL DEFECT WAS FOUND BY THIS WORK'S OWN TEST AND FIXED.** The first form of
+`activationPoint()` read the key with `CarbonImmutable::parse()` inside a `try/catch`.
+`parse('0000-00-00 00:00:00')` — MySQL's zero-date, which MySQL itself writes outside strict mode —
+does **not** throw: it answers `-0001-11-30`, year minus one. That is before every row in the table,
+so the whole queue would have read as post-activation and therefore **eligible**: `D1`'s
+retrospective bulk send, arriving through a parse quirk rather than through a decision.
+`parse('2026-13-45 99:99:99')` is the same shape. The reader now enumerates the five **accepted**
+spellings and refuses everything else, which is the project's safe-set rule applied to a value
+rather than to a census — a list of bad spellings would have been short by exactly this one.
+
+**A SECOND CORRECTION CAME FROM A CENSUS NOBODY IN THIS LANE OWNS, AND IT CHANGED THE DESIGN RATHER
+THAN BEING WAVED THROUGH.** The first form asked `MarketingSendGate::decide()` for the per-address
+consent question. `ConsentLedgerCensusTest` flagged it as a third `->decide()` caller, and the flag
+was substantively right: `decide()` answers **allow** in `report` mode — that is the whole point of
+report mode, and it is correct for a live pipeline under observation — so a release authority reading
+it would have recorded "consent verified" when consent was merely being observed. The class now reads
+`ConsentLedger::stateOf()` and `ConsentState::permitsMarketing()`, the path that census's own
+docblock names as sanctioned, and `RecoveryRelease.php` is registered in `GATE_MODE_READERS`, a list
+that still holds it to the `->decide()` ban **and** to naming no sender. Adding it to `GATE_CALLERS`
+would have been the evasion and is recorded as rejected in that file.
+
+**OPT-OUT IS RESPECTED AND THE TEST CAN SEE IT.** The four ledger states give three different
+answers: silence and a withdrawal and a suppression all refuse, an explicit current grant permits, and
+a suppression outranks a later opt-in. A mutation reading "anything but silence" as permission — which
+releases every withdrawn and suppressed address — is caught, and it is the one a weaker test could not
+have seen: a case driving only "no record" against "granted" cannot tell `permitsMarketing()` from
+`!== None`.
+
+**A PHONE CHANNEL CANNOT REACH THE ELIGIBLE VERDICT AT ALL,** and it is asked before the ledger
+rather than after. While `marketing_consent.phone_identity_canonical` is false, `0912345678` and
+`963912345678` are one handset and two keys, so a withdrawal recorded under one spelling does not
+*bind* a send addressed under the other — which means the ledger's answer is not evidence in either
+direction. A distinct verdict says so instead of guessing.
+
+**THE MERCHANT SURFACE TELLS THE TRUTH IN BOTH DIRECTIONS.** `/recovery-queue` prints either *"No
+start date for automatic follow-up has been approved yet"* or the approved date **and the number of
+queued rows that can never be followed up automatically**. The count is measured against the table
+with the store stated — the list is paginated at 50, so counting the rendered rows would have answered
+"of the fifty shown" — and it is **zero** when nothing is approved, because with no activation point
+every row is held for want of an approval, which is reversible, and calling that *permanent* would
+tell a merchant their queue is dead when it is merely unapproved. Both strings are in `en.json` and
+`ar.json`. A mutation dropping the store predicate is caught by a second store's rows.
+
+**Evidence:** 18 cases in `tests/Feature/Marketing/RecoveryReleaseEligibilityTest`, 3 added to
+`RecoveryQueueScreenTest`; `tests/Feature/Marketing` + `tests/Unit/Marketing` = 406 passed, 1,819
+assertions; 16 mutations in `tests/Support/bin/mutate-d1-recovery-activation.py` — 15 caught, **one
+declared survivor**, measured: on PHP 8.3.6 `createFromFormat('!Y-m-d\TH:i:sP', '…Z')` succeeds, so
+the explicit `Z` format is redundant on this build. It is **kept** rather than deleted, because that
+is one build's parser edge and this project has had a required CI job go red on exactly such a pin;
+the harness checks the equivalence in both directions, so a build whose `P` stops taking `Z` turns
+that mutation CAUGHT and fails the run.
+
+**Still open:** the release step itself, and therefore `GAP-226`. `D1` authorised a classification
+and an eligibility rule; it authorised no sender, and none was built.
+
+**Status: ANSWERED (1) and (2) (2026-12-02). Nothing sends. The activation point ships unset, so no
+candidate is eligible today.**
+
 ### D2 — GAP-225 / threshold alerts: delivery, and trend/anomaly/forecast
 
 **(a)** The alert is written to `store_notifications` with `push_sent => false` and sends nothing. Is

@@ -359,11 +359,24 @@ class ConsentLedgerCensusTest extends TestCase
      *
      * A file here is NOT protection: it reads whether enforcement is on, it does not enforce anything.
      *
+     * `RecoveryRelease` IS THE THIRD, ADDED WITH `D1` (2026-12-02), AND THIS CENSUS CHANGED ITS DESIGN rather than merely
+     * admitting it -- which is the outcome worth recording. The owner's `D1` ruling releases only recovery candidates detected
+     * after an approved activation point, and the first form of that class asked `MarketingSendGate::decide()` for the per-address
+     * consent question. This census flagged it as a third `->decide()` caller, and the flag was substantively right and not
+     * merely procedural: `decide()` answers ALLOW in `report` mode, which is correct for a live pipeline under observation and
+     * precisely wrong for a release authority, because it reads as "consent verified" when consent is only being observed. The
+     * class now reads `ConsentLedger::stateOf()` and `ConsentState::permitsMarketing()` -- the path this file's own docblock names
+     * as sanctioned -- and names the gate only for `mode()`, which is what this list is for. ITS SENDER CENSUS IS AN ABSENCE
+     * CENSUS, because the class has no transport at all: `RecoveryReleaseEligibilityTest::test_nothing_in_this_pipeline_sends`
+     * enumerates its permitted IMPORTS as a safe set and fails on anything else, which catches a mailer reached through the
+     * container or a facade alias that a list of sender names would not. `SENDER_MARKERS` below applies to it as well.
+     *
      * @var list<string>
      */
     private const GATE_MODE_READERS = [
         'app/Console/Commands/DetectRecoveryCandidates.php',
         'app/Http/Controllers/RecoveryQueueController.php',
+        'app/Support/Marketing/RecoveryRelease.php',
         /*
          * `resources/views/recovery_queue/index.blade.php` WAS HERE AND WAS REMOVED after review.
          * It was listed because a Blade COMMENT named the gate, and `sources()` cannot strip a
