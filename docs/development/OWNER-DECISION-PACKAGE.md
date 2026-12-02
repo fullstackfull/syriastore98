@@ -2137,6 +2137,38 @@ and `::test_pin_a_storefront_path_whole_return_is_not_a_whole_order_return`, and
 suggested change for (A) was driven against that pin to confirm it reddens — so answering this
 entry either way is a visible, tested change rather than a quiet one.
 
+**Recommendation (added 2026-12-02 by the integrator, because the recommendation pass's four ranges
+did not cover this entry and the directive asks for one per decision).** The two halves get
+different answers, and the reason is that **your own ruling already settles one of them and not the
+other.**
+
+**(A) — engineering recommends NO change to any amount, and ONE change to what is accepted.** The
+reviewer's proposal pays out **less** in those rows, which is a refund rule and therefore yours. But
+the entry's own measurement is the way out: *"the shipped screen cannot produce these rows — it has
+no editable amount box, so only 500.00 and 520.00 are reachable and both are correct. The shape
+needs a hand-crafted request."* So the exposure is not a wrong payout policy, it is a door accepting
+an amount the product never offers. **Refuse the unreachable shape** — accept only amounts the screen
+can post — and no figure moves, no ceiling changes and nobody is paid a different sum. That is the
+derive-from-the-product rule this codebase applies everywhere else, not a new refund rule.
+**Cost, stated:** it is still a merchant-visible change, because a crafted request that used to
+settle 21.00 would be refused rather than settled, so it needs your word even though it invents no
+policy. **If you would rather rule on the payout question itself, engineering recommends none of its
+answers** — "is the goods all came back enough?" is a statement about when a refund is complete.
+
+**(B) — engineering recommends making the storefront path qualify, because YOU HAVE ALREADY RULED ON
+THE PRINCIPLE.** Your 2026-11-30 sentence is *"a full refund must include the applicable tax actually
+paid by the customer"*, and these orders are a **shortfall to the customer** of 40.00 and 200.00 on
+the measured fixture — so leaving it is the one option that contradicts a decision you have taken.
+What is genuinely open is only the mechanism, and of the entry's two, **prefer "has as much come back
+as was ordered" over zeroing a fully returned line's quantity**: the predicate is a READ, while
+zeroing destroys the record of what was ordered and would make the same question unanswerable next
+time. **Cost, stated plainly and it is the whole of the decision: this pays out MORE on live orders**
+— up to 200.00 on an order with no payment record — and that is money leaving the merchant, so the
+recommendation is on the mechanism and the amount consequence is yours to accept.
+
+**Blocks: IMPLEMENTATION** of both remedies. Present behaviour is pinned in both directions, so
+neither can move quietly.
+
 ## Q. Decisions raised by the 2026-12-01 parallel batch
 
 ### J50 — `P06-07`: may merchants configure payment gateways from the Flutter admin app?
@@ -2913,6 +2945,30 @@ was being recorded at all.
 | **Let the platform tick it off** | Needs the platform to mark a payment settled by itself — the one thing **D-29.4** forbids, and the absence of that ability is asserted in the test suite by name. |
 
 **What is being asked:** should an online part payment appear on the merchant's follow-up list?
+
+**Recommendation (added 2026-12-02 by the integrator, for the reason given in `J49`).**
+**Leave it — the entry's first option.** It is the only one of the three that writes nothing untrue:
+tying the payment to the original order *"would say the payment produced that order, which it did
+not"*, and letting the platform tick it off is the single thing `D-29.4` forbids, with its absence
+asserted. A follow-up list that is occasionally longer than necessary costs a merchant attention; a
+ledger that records a payment as having produced an order it did not costs them the ability to
+reconcile at all, and that is not recoverable by looking harder.
+
+**Cost, stated:** every online part payment adds an item a person must clear by hand, and that list
+grows with payment volume rather than with the number of problems — so on a busy store the signal
+this screen exists to carry gets quieter over time. That is a real cost of the recommendation and
+not a detail.
+
+**One thing engineering CAN do under this answer, and it is mine rather than the entry's — offered,
+not assumed.** The note's wording is not part of `D-29.4`. Today an online part payment joins a list
+headed *"needs follow-up"*, which tells the merchant there may be a problem when there is not one;
+the same row could say *"part payment settled online — no order to attach"*. That changes a label,
+not a ledger: nothing is marked settled by the platform, nothing is tied to an order, and the item
+still waits for a person. Say the word and it is a small slice; it is listed here rather than built
+because it changes what a merchant reads on a finance screen.
+
+**Blocks: NOTHING.** The balance settles correctly today; what is at issue is one line on a list.
+
 
 If yes, nothing changes and the answer is recorded. If no, the third option is what it takes, and
 that is an exception to D-29.4 that only you can grant.
@@ -4688,3 +4744,44 @@ the original spelling, 23 across all five, and exactly these two missing.**
 once because the decision has the same *shape*; the recommendation splits because the two controls
 differ in the one way that matters — whether another control already does the job. Answering them
 together would take the cheaper answer for both.
+
+---
+
+## T. Decisions raised by the 2026-12-02 payment-surface accessibility pass
+
+All three come from one lane's measurements over nine first-party payment views, 36 page loads with
+`APP_DEBUG=false` forced, and a safe-set viewport recogniser. `GAP-660`…`GAP-664` carry the full
+evidence. **The escalation census named all three the moment the rows landed**, which is the
+inverted gate added the same day doing its job on its second real case.
+
+### J196 — `GAP-660`: eight VENDORED payment views restrict pinch-zoom, and there is no first-party layout to fix them from
+
+| | |
+|---|---|
+| **Exact question** | Should the platform **fork** eight vendored payment documents to let a shopper zoom a payment form, or leave them as the vendor ships them? |
+| **State today, measured** | Nine **first-party** views restricted zoom and all nine are fixed. Eight **vendored** ones carry the same defect: six under `packages/workdo/Campaigns/src/resources/views/payment/`, one under `Donation`, one under `LotteryPrizes`. **None `@extends` anything** — each is a standalone document with its own `<head>` — so there is no first-party layout where a fix could land. WCAG 2.1 SC 1.4.4 is **level AA**. |
+| **Why it is yours** | `CLAUDE.md` §2's safety boundary: *"Do not edit vendored `packages/workdo/` as a shortcut."* An override path exists and is already in use — `resources/views/vendor/<namespace>/payment/…`, with three such overrides in the tree — so the mechanism is not the obstacle. **Forking eight vendored documents is a maintenance commitment**: each becomes a file this project owns and must re-reconcile on every vendor update, on a payment path. |
+| **Options** | (a) Override all eight through `resources/views/vendor/…`. (b) Override only those a merchant can actually reach today, and record the rest. (c) Leave them, record the defect, and raise it with the vendor. |
+| **Recommended** | **(a).** The edit is one `content` attribute per file, the override mechanism is already proven here, and the alternative leaves a shopper unable to zoom a payment form on eight surfaces — a level-A-adjacent failure on the one page where a mistyped digit costs money. **The cost, stated plainly:** eight more vendored documents this project owns, to re-reconcile whenever those modules update. (c) is the cheapest and leaves the defect live for however long the vendor takes. |
+| **Blocks** | **IMPLEMENTATION** of the vendored half only. The nine first-party views ship fixed, and two directory-wide assertions now cover a tenth payment page nobody has written yet. |
+
+### J197 — `GAP-662`: four payment documents render in quirks mode, and the Arabic payment form comes out left-aligned
+
+| | |
+|---|---|
+| **Exact question** | Should these documents get a doctype and a `dir`, which **moves box sizing and mirrors the layout on a live payment form**, or should quirks mode be recorded and left? |
+| **State today, measured** | Four payment documents have **no `<html>` and no doctype** — they begin at `<meta charset>` — and Chromium reports `compatMode: BackCompat`. Probed against a standards-mode twin whose only difference is a prepended `<!DOCTYPE html><html lang dir>`, at 1280px and 375px in both languages: `storefront-nmi`'s inputs compute `border-box` as shipped against `content-box` in the twin, and **the Arabic form renders LTR although it loads `rtl-main-style.css`** — both storefront views do switch stylesheet, measured, but all 18 captures compute `direction: ltr` because no element carries `dir`. In the twin the first label moves `left` 240 → 911 at 1280px and 23 → 223 at 375px. The other five views hardcode `lang="en"` with no `dir`. **Explicitly NOT a reflow failure:** `scrollWidth == clientWidth` at 375px everywhere. |
+| **Options** | (a) Add the doctype and `dir` to all nine, and re-capture every payment surface in both languages before and after. (b) Add `dir` only, leaving quirks mode, so the Arabic form reads right-to-left without changing box sizing. (c) Record quirks mode as accepted and leave the Arabic form left-aligned. |
+| **Recommended** | **(b) now, (a) when a payment-surface capture round is scheduled.** An Arabic payment form that renders left-to-right is a defect a merchant's own customers meet, and `dir` alone does not touch box sizing, so it is the smaller of the two changes by a wide margin. (a) is correct and larger: it moves control geometry on nine money surfaces, which is exactly the class this project does not change without captures the owner has looked at. |
+| **Consequence** | (b) mirrors the Arabic payment form and changes nothing else — measurable in one capture pair. (a) additionally changes every input's computed box model on those documents; nothing says it breaks, and nothing has looked. |
+| **Blocks** | **IMPLEMENTATION.** The measurement is complete; the remedy is one decision. |
+
+### J198 — `GAP-664`: a DISCLOSURE, not a question left open — the DPO accent was darkened on engineering's own authority
+
+| | |
+|---|---|
+| **What was done, and under what authority** | `DPO/pay`'s submit button measured **2.03:1** (white on `rgb(84,199,195)`, 16px/500) against a 4.5 floor, and its `:hover` failed by the same number where a DOM walk structurally cannot see it — it swaps the same two colours, and a contrast ratio is symmetric, **so fixing only the resting state would have read as a discharge**. The lane changed three declarations in that view's own inline `<style>`: `#54C7C3` → `#287B78`, **same hue (177.9°), same saturation (51%)**, lightness 55% → 32%. Rest **5.01:1**, hover **5.01:1**, hover border **5.01:1** (which also clears SC 1.4.11), focus border 2.03 → **5.01:1**. The authority claimed was "change markup and styling", on the ground that leaving a 2.03:1 submit button on a payment form was worse than acting. |
+| **Why you are being told rather than asked** | It is a **third party's brand colour on a page that carries their name**. The gateway **logo keeps the exact brand teal** — WCAG exempts logos — and that is *asserted*, so a future palette sweep must fail rather than repaint DPO's mark. But if DPO's brand guidelines mandate the button **fill**, this change is not ours to have made. |
+| **The alternative, measured** | Keeping `#54C7C3` exactly and darkening the **ink** instead: `#174544` on the brand teal reads **5.24:1**. One line, same clearance, brand fill preserved. |
+| **Recommended** | **Keep the darkened fill unless DPO's guidelines mandate the fill colour**, in which case switch to the dark-teal ink. Either clears the floor; only one of them is a question about somebody else's trademark, and that is why this entry exists. |
+| **Blocks** | **NOTHING.** Both options ship today. |

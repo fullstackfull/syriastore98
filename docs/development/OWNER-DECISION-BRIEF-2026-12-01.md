@@ -68,11 +68,11 @@ and `J1` through `J9`. They are not new work; they are old questions that a sent
 
 | | |
 |---|---|
-| decisions **declared** in the package | **143** (two shapes: `### <id>` sections and `| **<id>** |` table rows — a census that knows only one shape misses half, which is how the 27 table-row decisions went unnoticed) |
+| decisions **declared** in the package | **146** (two shapes: `### <id>` sections and `| **<id>** |` table rows — a census that knows only one shape misses half, which is how the 27 table-row decisions went unnoticed) |
 | **provably decided** — a dated `DECIDED` marker in the entry, its row, or its section's heading | **22** |
-| **genuinely open** | **121** |
-| of those, carrying a recommendation | **30** — 28 before today, plus `J182` and `J183`, raised and recommended today |
-| of those, carrying **no recommendation at all** | 91 |
+| **genuinely open** | **124** |
+| of those, carrying a recommendation | **124** — the four recommendation lanes finished on 2026-12-02 and every open decision now carries one, which is what the directive asked for |
+| of those, carrying **no recommendation at all** | **0** — down from 91 measured this morning |
 
 The directive asks for a recommended answer to each. **Four lanes are writing them into the package
 entries now**, in four disjoint ranges so the owner's decision record cannot be corrupted by a merge:
@@ -233,6 +233,14 @@ are on record; this is the eighth.
 | **`J183`** | **Two merchant controls save a value nothing reads.** `display_tax_option` is written at `TaxOptionController::taxSettings()` and that is its only occurrence in `app/`; `site_time_format` has no formatter at all — `Utility::timeFormat()` does not exist. A merchant chooses, saves, sees a success message, and nothing behaves differently. |
 | **Recommended** | **Remove `display_tax_option`; implement `site_time_format`** — they are not the same control and one answer flatters one of them. The first duplicates a choice `price_type`/`shop_price` already make (ten call sites read that pair). The second has no duplicate and the work is one formatter plus a named surface list. |
 | **Blocks** | **IMPLEMENTATION** of six of the nine open settings-guidance items — four behind `J182`, two behind `J183`. An instruction for any of them would describe behaviour that does not happen, and the tests pin that silence. |
+
+### 4.5 · `J196`, `J197`, `J198` — raised 2026-12-02 by the payment-surface accessibility pass
+
+| | |
+|---|---|
+| **`J196`** | **Eight VENDORED payment views restrict pinch-zoom and there is no first-party layout to fix them from** — none `@extends` anything, each being a standalone document with its own `<head>`. The nine first-party ones are fixed. **Recommended: override all eight** through `resources/views/vendor/…`, a mechanism already in use here three times; the edit is one attribute per file. **Cost: eight more vendored documents this project owns and must re-reconcile on every vendor update, on a payment path.** |
+| **`J197`** | **Four payment documents render in QUIRKS MODE and the Arabic payment form comes out left-aligned**, although it loads the RTL stylesheet, because no element carries `dir`. Measured against a standards-mode twin: the first label moves `left` 240 → 911 at 1280px. **Recommended: add `dir` now, add the doctype when a payment-surface capture round is scheduled** — `dir` alone mirrors the Arabic form and does not touch box sizing, while the doctype moves every input's computed box model on nine money surfaces and nothing has looked at that. |
+| **`J198`** | **A DISCLOSURE, not a question left open.** A payment form's submit button measured **2.03:1** and its `:hover` failed by the same number where a DOM walk cannot see it. The accent was darkened on engineering's own authority at **equal hue and saturation** (5.01:1 rest and hover), and the gateway **logo keeps the exact brand teal**, asserted. **You are told rather than asked because it is a third party's brand colour on a page carrying their name.** If DPO's guidelines mandate the fill, the alternative that keeps `#54C7C3` exactly is dark-teal ink on it: `#174544`, measured at **5.24:1**. |
 
 ---
 
