@@ -72,7 +72,14 @@ use Illuminate\Support\Facades\Log;
  * records four defects from predicates that compared the caller's own two values.
  *
  * The token is read and handed to the transport and is **never logged**: {@see push()}'s log lines
- * carry the store, the channel and the outcome.
+ * carry the store, the channel and the outcome. The `missing` field names WHAT is absent — *"a
+ * `shopify_access_token` setting for this store, with the `write_products` scope"* — and never a
+ * value, so a refusal can be shown to a merchant.
+ *
+ * **NO PERMISSION CHECK HERE EITHER, AND A FUTURE DOOR MUST SUPPLY ONE.** Everything below is an
+ * ownership and readiness question. Whether a given principal may make a merchant's catalogue leave
+ * the platform is a permission question, and the handler that eventually calls {@see push()} owns
+ * it — with the OPERATOR LIMB FIRST, since `isAbleTo()` alone refuses the platform operator.
  */
 final class ChannelOutboundSync
 {

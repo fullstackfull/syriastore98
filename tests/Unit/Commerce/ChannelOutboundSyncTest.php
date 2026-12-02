@@ -396,9 +396,25 @@ final class ChannelOutboundSyncTest extends TestCase
         );
     }
 
-    /** The write client refuses a verb it does not make, before any byte leaves. */
+    /**
+     * The write client refuses a verb it does not make, before any byte leaves.
+     *
+     * **ASSERTED ON THE REASON, NOT ON `false`, and the first form of this test was the wrong one.**
+     * `write()` answers `false` for several reasons — an unusable shop label, an address
+     * `SafeRemoteFetch` refuses, a transport failure — so with the method check REMOVED this case
+     * would still have gone green: the call would have reached a DNS lookup for
+     * `mystore.myshopify.com`, failed, and returned `false`. That is CLAUDE.md's rule exactly:
+     * *"key a refusal assertion on the REASON"*, because two `false`s can be opposite facts. The
+     * log line is the reason, so the log is what is asserted.
+     */
     public function test_the_shopify_client_refuses_a_method_it_does_not_make(): void
     {
+        \Illuminate\Support\Facades\Log::shouldReceive('warning')
+            ->once()
+            ->withArgs(fn (string $message, array $context = []): bool => $message
+                === 'a Shopify Admin API write used a method this client does not make'
+                && ($context['method'] ?? null) === 'DELETE');
+
         $this->assertFalse(
             \App\Services\ShopifyAdminApi::write('mystore', 'admin/api/2023-07/products/1.json', 'tok', 'DELETE', [])
         );

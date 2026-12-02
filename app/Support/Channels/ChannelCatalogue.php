@@ -74,6 +74,14 @@ use Illuminate\Support\Facades\Log;
  *   - `channel_product_rules.store_id` is denormalised for exactly this reason: a predicate that
  *     had to be reached through a join is a predicate a future reader forgets.
  *
+ * **AND THERE IS NO PERMISSION CHECK HERE, WHICH A FUTURE DOOR MUST SUPPLY.** This is a service, not
+ * a handler: it answers "does this store own that channel and that product", which is an OWNERSHIP
+ * question, and says nothing about whether the principal may edit a channel's pricing. Nothing calls
+ * it over HTTP today. When a merchant surface is built, its gate goes in the handler and must put
+ * the OPERATOR LIMB FIRST — `isAbleTo()` alone refuses the platform operator, and reversing the two
+ * is a lockout rather than a tightening (`App\Http\Middleware\FinancePermission` records it
+ * happening once already).
+ *
  * **THIS CLASS IS NOT OPERATOR-ONLY, AND THAT IS A REAL DIFFERENCE FROM ITS SIBLING.**
  * `ChannelOrderConflicts` must stay operator-only because `zid_orders.store_id` is Zid's own
  * identifier and no column ties a Zid store to a tenant. These two tables name `stores.id`
