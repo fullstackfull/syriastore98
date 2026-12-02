@@ -186,7 +186,22 @@ class StorefrontFixtureStoreSetIsReproducibleTest extends TestCase
         $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root));
 
         foreach ($it as $file) {
-            if (! $file->isFile() || ! in_array($file->getExtension(), ['md', 'php', 'sh'], true)) {
+            /* EXTENSIONS, AND THE SET WAS WRONG WHEN THIS WAS WIDENED TO `docs/development`.
+               It read `['md', 'php', 'sh']`, which widened the DIRECTORY and left the FILE TYPE
+               alone -- and `.cjs` is the extension almost every harness in this project uses. An
+               independent shell cross-check over all file types found two `.cjs` harnesses
+               spawning the invocation with no APP_ENV, which this test could not see. Widening one
+               dimension of a scope and not the other is the same shape as the repair that stopped
+               at the edge of its measurement.
+
+               `.txt` IS DELIBERATELY NOT HERE, AND THE REASON IS NOT A PATH EXEMPTION. A `.txt`
+               under an evidence directory is a TRANSCRIPT -- the recorded output of a run, which
+               for `1-ARM-A-recipe-without-app-env.txt` is a run deliberately made WITHOUT
+               `APP_ENV` to measure what happens. Forbidding the broken command inside a transcript
+               would forbid recording the measurement. A transcript is evidence of what was run; a
+               recipe is an instruction to run it, and only the second is in scope. */
+            if (! $file->isFile()
+                || ! in_array($file->getExtension(), ['md', 'php', 'sh', 'cjs', 'js'], true)) {
                 continue;
             }
 
@@ -253,6 +268,14 @@ class StorefrontFixtureStoreSetIsReproducibleTest extends TestCase
                 continue;
             }
 
+            /* A `.cjs` harness spawns it with an `env` OBJECT rather than a shell prefix, so the
+               region for those is the enclosing `execFileSync(...)` call and not a fenced block.
+               Measured on both harnesses: the object sets DB_CONNECTION, DB_DATABASE and
+               CACHE_STORE and inherits the rest from `process.env`. The region scan below already
+               covers it, because `APP_ENV: 'local'` written into that object sits within the same
+               region and a few lines after the invocation -- so for these files the region is
+               extended FORWARD to the end of the call, which is why `$lookahead` exists. */
+
             /* THE LOGICAL LINE: walk BACK over physical lines that were continued into this one. */
             $first = $i;
 
@@ -266,7 +289,26 @@ class StorefrontFixtureStoreSetIsReproducibleTest extends TestCase
                `export APP_ENV=local` would sit. */
             $region = implode("\n", array_slice($lines, $regionStart, $i - $regionStart + 1));
 
-            if (! str_contains($logical, 'APP_ENV=local') && ! str_contains($region, 'APP_ENV=local')) {
+            /* FORWARD WINDOW, for the `env: { … }` form only: a JavaScript object literal puts the
+               variables AFTER the command, so a backward-only scan reads a correct harness as
+               broken. Bounded to 12 lines so it cannot reach an unrelated later call. */
+            $lookahead = implode("\n", array_slice($lines, $i, 12));
+
+            /* ONE REGEX FOR EVERY SPELLING, AND str_contains WAS WRONG THREE TIMES.
+               It began as `'APP_ENV=local'`, which misses the JS object form; adding
+               `"APP_ENV: 'local'"` then missed `APP_ENV:'local'` WITHOUT THE SPACE, which is how
+               `check-variant-persistence-live.cjs` actually writes it -- so the ratchet reported a
+               harness I had just FIXED. A literal match on code formatting is brittle by nature;
+               this matches `APP_ENV` followed by `=` or `:`, optional quotes, and `local`, so the
+               shell prefix, the export and both object spellings are one rule. `APP_ENV=production`
+               still fails it, because `local` is required and not merely permitted. */
+            $sets = '/\bAPP_ENV\s*[:=]\s*[\x27"]?local[\x27"]?/';
+
+            $compliant = preg_match($sets, $logical) === 1
+                || preg_match($sets, $region) === 1
+                || preg_match($sets, $lookahead) === 1;
+
+            if (! $compliant) {
                 $bad[] = $i + 1;
             }
         }

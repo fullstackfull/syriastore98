@@ -207,3 +207,57 @@ documents `1` as *"the fixture's only store"*. Running the Phase 03 recipe and t
 would photograph **`my-store`** under `adm-002`'s name and satisfy every premise the harness
 asserts. Neither recipe is wrong; they are not interchangeable. The warning is recorded in
 `adm-002` itself, and nowhere else, because it is the only Phase 06 evidence file that names an id.
+
+### 6e. AND MY OWN WIDENING WAS INCOMPLETE IN THE OTHER DIMENSION — TWO LIVE HARNESSES
+
+`6-CJS-harness-shape.txt`. An independent shell cross-check over **every** file type under
+`docs/development/` — run precisely because §6a had just caught the check being unsound — found two
+invocations the widened ratchet still could not see. **I had widened the DIRECTORY and left the
+EXTENSION set at `md`, `php`, `sh`**, and `.cjs` is what nearly every harness in this project is
+written in. Widening one dimension of a scope and not the other is the same shape as a repair that
+stops at the edge of its measurement.
+
+`docs/development/phase-2/tools/check-variant-persistence-live.cjs:16` and
+`check-media-variant-lifecycle-live.cjs:72` are **not printed recipes — they are executable code**,
+and that makes them worse:
+
+```js
+execFileSync('php', ['artisan','tinker','--execute',"require <the seeder>"], {
+    cwd: REPO,
+    env: Object.assign({}, process.env, { DB_CONNECTION:'sqlite', DB_DATABASE:…, CACHE_STORE:'file' }),
+    stdio: 'pipe',
+});
+```
+
+*(The seeder path is a placeholder, and that is the ratchet working on its author: quoting the
+broken call verbatim here made the check name THIS file, correctly — a `.md` fenced block is a
+recipe as far as a reader copying it is concerned. The same answer as the fixture tool's own
+docblock, and for the same reason: an exemption is where the next broken recipe would hide.)*
+
+Measured by reproducing that exact call shape on a freshly migrated throwaway database with no
+`.env`: **`execFileSync` returns normally** — `tinker --execute` exits 0, so there is nothing for it
+to throw on — **`stdio: 'pipe'` discards the `RuntimeException`**, and the database is left at
+**`{"users":0,"stores":0,"variants":0}`**. `check-media-variant-lifecycle-live.cjs`'s own comment
+beside that call reads *"Re-seed so the run starts from a known state whatever a previous run did"*:
+that premise was **void**, the harness carried on against whatever a previous run had left, and the
+evidence of the failure was thrown away rather than printed.
+
+With `APP_ENV:'local'` added to the same env object and `stdio` unchanged:
+**`{"users":6,"stores":2,"variants":8}`** — and 8 is the figure that matters, because
+`check-variant-persistence-live.cjs` reads `product_variants` for `product_id` 1 and compares
+BEFORE against AFTER.
+
+**THE DETECTOR WAS WRONG THREE TIMES BEFORE IT WAS RIGHT, AND ALL THREE ARE RECORDED IN IT.**
+`str_contains('APP_ENV=local')` missed the JS object form; adding `"APP_ENV: 'local'"` then missed
+`APP_ENV:'local'` **without the space**, which is how one of those two files actually writes it — so
+the ratchet reported a harness I had just fixed. It is now one regex over `APP_ENV` followed by `=`
+or `:`, optional quotes and `local`, so the shell prefix, an `export` and both object spellings are
+one rule, and `APP_ENV=production` still fails it. Proved on the `.cjs` forms in three directions:
+no-space form removed → red; spaced form removed → red; set to `production` → red; restored → green.
+
+**`.txt` is deliberately out of scope and that is not a path exemption.** A `.txt` in an evidence
+directory is a **transcript** — the recorded output of a run, and for
+`1-ARM-A-recipe-without-app-env.txt` that is a run made deliberately **without** `APP_ENV` in order
+to measure what happens. Forbidding the broken command inside a transcript would forbid recording
+the measurement. A transcript is evidence of what was run; a recipe is an instruction to run it, and
+only the second is in scope.
