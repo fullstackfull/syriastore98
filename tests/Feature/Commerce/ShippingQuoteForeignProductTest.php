@@ -12,6 +12,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Feature\Security\SecurityTestCase;
+use Tests\Support\ModuleSchemaInvariant;
 use Tests\Support\StripsSourceComments;
 
 /**
@@ -75,9 +76,70 @@ class ShippingQuoteForeignProductTest extends SecurityTestCase
 
     private int $stateId;
 
+    /**
+     * THE CLASS OF DIGITAL PRODUCT MODEL THIS FIXTURE'S BASKETS MAKE THE CART READER ASK ABOUT.
+     *
+     * Spelled here rather than inline so the premise assertion and the repair name the same thing.
+     * `Cart::cart_list_cookie()` branches on `class_exists()` of exactly this string.
+     */
+    private const DIGITAL_IMAGE_MODEL = '\\Workdo\\DigitalProduct\\app\\Models\\DigitalProductImage';
+
     protected function setUp(): void
     {
         parent::setUp();
+
+        /*
+         * `GAP-840` -- THE PREDICATE BELOW STOPPED BEING MEASURED IN THE FULL SUITE, AND THE CAUSE
+         * WAS ANOTHER TEST CLASS RATHER THAN ANYTHING IN THIS ONE.
+         * ---------------------------------------------------------------------------------------
+         * Two of this file's cases build a basket whose lines are `product_type = 'digital'` --
+         * they have to, because the money consequence this file exists to measure is the
+         * digital-only classification. `Cart::cart_list_cookie()` then asks
+         * `class_exists('\Workdo\DigitalProduct\app\Models\DigitalProductImage')` and, when the
+         * answer is true, selects from `digital_product_images`.
+         *
+         * Run alone, that answer is FALSE: no module is loaded, the handler takes the else-branch
+         * and this file is 8 passed. Run after any class that loads the DigitalProduct module --
+         * `tests/Feature/Security/DigitalProductOwnershipTest` is the one that bisected to it --
+         * the answer is TRUE for the rest of the process, because
+         * `PackageServiceProvider::loadAddons()` calls `addPsr4()` on the process-global Composer
+         * ClassLoader and the class is then DECLARED (both measured). The table, however, was
+         * created inside that other class's own `RefreshDatabase` transaction and rolled back with
+         * it. So the handler reaches a table that is not there and answers HTTP 500 --
+         *
+         *   php artisan test tests/Feature/Security/DigitalProductOwnershipTest.php \
+         *                    tests/Feature/Commerce/ShippingQuoteForeignProductTest.php
+         *     -> 2 failed, "the quote endpoint raised a 500, so nothing below measures the predicate"
+         *
+         * -- and `quotedShipping()`'s own 500 guard then says, correctly, that nothing below it
+         * measured the cross-tenant predicate. The file read as present and covered nothing.
+         *
+         * THE REPAIR IS ON THE SCHEMA SIDE BECAUSE THE CLASS SIDE CANNOT BE REPAIRED. A declared
+         * class is `class_exists() === true` for ever, with no autoloader consulted, so neither
+         * un-registering the prefix nor flushing the module caches (the two fixes `GAP-840` itself
+         * proposes) can reach this. `Tests\Support\ModuleSchemaInvariant` instead puts the process
+         * back into the only state production is ever in -- a module whose classes resolve is a
+         * module whose tables exist -- and its docblock carries the full measurement.
+         *
+         * THIS IS NOT A SKIP AND NOT A TOLERANCE. Every case below still drives the real handler
+         * through the real digital classification and asserts the real quoted figure; what it can
+         * no longer do is depend on which other file ran first.
+         */
+        $invariant = ModuleSchemaInvariant::ensure('DigitalProduct', self::DIGITAL_IMAGE_MODEL);
+
+        $this->assertSame([], $invariant['skipped'], 'a DigitalProduct migration does not follow '
+            . 'the `create_<table>_table` convention, so ModuleSchemaInvariant did not run it and '
+            . 'the module schema is only half restored. Name the table explicitly rather than '
+            . 'letting this file run against a partial schema.');
+
+        $this->assertFalse(
+            $invariant['resolves'] && ! \Illuminate\Support\Facades\Schema::hasTable('digital_product_images'),
+            'the DigitalProduct model resolves in this process but `digital_product_images` is '
+            . 'absent, which is a state no installed environment is ever in. Every digital basket '
+            . 'below would raise a 500 out of `Cart::cart_list_cookie()` and the cross-tenant '
+            . 'shipping predicate this file exists to measure would go unmeasured while the file '
+            . 'still read as covering it -- `GAP-840`.'
+        );
 
         $this->countryId = (int) DB::table('countries')->insertGetId(['name' => 'Testland ' . uniqid()]);
         $this->stateId = (int) DB::table('states')->insertGetId([

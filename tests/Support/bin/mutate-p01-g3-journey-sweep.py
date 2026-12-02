@@ -74,8 +74,14 @@ MUTATIONS = [
         name="2. the refund lookup loses its store predicate "
              "(a foreign merchant accepts another store's return)",
         path='app/Http/Controllers/OrderRefundController.php',
-        old="        return OrderRefund::where('id', $refundId)\n            ->where('store_id', $storeId)\n            ->first();",
-        new="        return OrderRefund::where('id', $refundId)\n            ->first();",
+        # ANCHOR RE-POINTED 2026-12-02: `GAP-1228` added a `filter_var` parse and an `(int)` cast
+        # to this lookup, so the previous anchor (`where('id', $refundId)`) matched ZERO times and
+        # this mutation and `2b` were reported as survivors that had NEVER BEEN APPLIED -- the
+        # stale-citation class CLAUDE.md records, where the CLAIM is still true and the KEY rotted.
+        # The store predicate is intact at `OrderRefundController::findRefundInCurrentStore()`;
+        # nothing about the equivalence argument below changed.
+        old="        return OrderRefund::where('id', (int) $refundId)\n            ->where('store_id', $storeId)\n            ->first();",
+        new="        return OrderRefund::where('id', (int) $refundId)\n            ->first();",
         test_file=SWEEP,
         filter=SWEEP_TEST,
         expected='survives',
@@ -84,8 +90,9 @@ MUTATIONS = [
         name="2b. the refund lookup loses BOTH controls -- the handler's predicate and the "
              "global scope -- in the shape the bypass really takes",
         path='app/Http/Controllers/OrderRefundController.php',
-        old="        return OrderRefund::where('id', $refundId)\n            ->where('store_id', $storeId)\n            ->first();",
-        new="        return OrderRefund::withoutGlobalScopes()->where('id', $refundId)->first();",
+        # ANCHOR RE-POINTED 2026-12-02 for the same reason as mutation 2 above.
+        old="        return OrderRefund::where('id', (int) $refundId)\n            ->where('store_id', $storeId)\n            ->first();",
+        new="        return OrderRefund::withoutGlobalScopes()->where('id', (int) $refundId)->first();",
         test_file=SWEEP,
         filter=SWEEP_TEST,
     ),
