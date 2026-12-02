@@ -129,7 +129,10 @@ class BankTransferController extends Controller
      * there is no check here. What was missing was everything downstream of it:
      *
      *   - NOT IDEMPOTENT. The handler re-granted the plan on every call regardless of the
-     *     order's current status, and assignPlan() resets plan_expire_date to now()+period
+     *     order's current status, and assignPlan() rewrites plan_expire_date (now()+period, or
+     *     -- since owner ruling J28, 2026-12-02 -- the merchant's own unexpired expiry +period
+     *     when the approved order is for the plan they already hold, so a second approval of the
+     *     same order adds a whole period rather than resetting to the same date)
      *     (User.php). A double-submit, a browser retry or a refresh therefore extended a
      *     subscriber's term for free, as many times as the button was pressed. The status
      *     guard below is the fix; it is the one behaviour change in this method.

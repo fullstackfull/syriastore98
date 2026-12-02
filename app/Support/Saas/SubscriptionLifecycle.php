@@ -396,6 +396,36 @@ final class SubscriptionLifecycle
     }
 
     /**
+     * THE STORED EXPIRY AS A USABLE MIDNIGHT INSTANT, OR NULL — the one parser, made reachable.
+     *
+     * A DELEGATION AND NOT A SECOND COPY, for the same reason `expiryDateHasPassed()` above is one.
+     * Owner ruling `J28` makes a renewal measure its new period from the expiry already stored, so
+     * `App\Support\Saas\RenewalAnchor` has to turn `users.plan_expire_date` into an instant. That
+     * column is `$table->string('plan_expire_date')->nullable()` and this repository's own
+     * artefacts put `'Yearly'`-era junk, `''`, `'1999-99-99'` and MySQL's `'0000-00-00 00:00:00'`
+     * zero-date sentinel through it, so the parsing is not a formality: it is the difference
+     * between "no judgement available" and a date in 2 BC that would anchor a paid period before
+     * the Christian era.
+     *
+     * `normalise()` + `startOfDay()` — both already private here, both already used by `stateFor()`
+     * — so the renewal anchor and the lifecycle predicate cannot drift apart on what counts as a
+     * readable expiry. A fourth copy of this parse was the alternative and this project has
+     * measured what a duplicated expression costs on a money path twice over (`PaidPeriod`'s own
+     * docblock, and the eleven stale model-caching docblocks CLAUDE.md records).
+     *
+     * IT ANSWERS "READABLE", NOT "LIVE". Whether the date has passed is `expiryDateHasPassed()`,
+     * deliberately a separate question: a caller that collapsed the two would treat an unreadable
+     * expiry as a lapsed one, which is the fail-open/fail-closed confusion `PaidPeriod::anchorFrom()`
+     * exists to keep apart.
+     */
+    public static function readableExpiryDate(mixed $value): ?CarbonImmutable
+    {
+        $text = self::normalise($value);
+
+        return $text === null ? null : self::startOfDay($text);
+    }
+
+    /**
      * The expiry as a midnight instant, or null when the stored text is not a usable date.
      *
      * TWO FAILURE MODES, MEASURED SEPARATELY, AND THE SECOND IS THE DANGEROUS ONE:

@@ -265,34 +265,161 @@ class PreOrderAndBackorderStayIndependentTest extends SecurityTestCase
     }
 
     /**
-     * CLAIM 2 — NO HOST DECIDER NAMES A PRE-ORDER SIGNAL, and the detector is proved in both
-     * directions on the decider's own source.
+     * The whole of the oversell decision's source, FOLLOWED BY SYMBOL rather than named by hand.
      *
-     * The census is scoped to the METHOD, not the file: `ProductStockService` mentions pre-order
+     * **WHY THIS EXISTS: THE CENSUS BELOW WAS KEYED ON ONE METHOD'S TEXT AND AN EXTRACTION BROKE
+     * IT, WITH THE CLAIM STILL TRUE.** It read `methodSource('ProductStockService.php',
+     * 'mustNotOversell')` and required that text to contain `stock_order_status` as its premise.
+     * Commit `a55c28020` extracted the decision into
+     * `App\Support\Commerce\BackorderPolicy::permitsOversell()`, leaving `mustNotOversell()` as
+     * `return ! BackorderPolicy::permitsOversell($model);` — which names no `stock_order_status` at
+     * all. The premise failed, in isolation, on the integration tip, **against correct code**:
+     * the signal had simply moved one call along. `CLAUDE.md` §3 records this exact class — *"a
+     * removal breaks a line-keyed inventory too, which is the half nobody expects"*, and an
+     * extraction reads as a tidy-up rather than as a census edit, which is why nothing flagged it.
+     *
+     * **SO THE CENSUS FOLLOWS THE CALL INSTEAD OF THE FILENAME.** Starting at the host method, every
+     * `Class::method(`, `self::method(` and `static::method(` reference is resolved to a real
+     * application method through reflection and added to the chain, transitively. The next
+     * extraction therefore moves the census with it, and a decider that delegates somewhere
+     * unexpected is READ rather than quietly dropped — which is the safe-set direction: anything
+     * the decision reaches is in scope BY DEFAULT.
+     *
+     * It is still scoped to METHODS and not to files. `ProductStockService` mentions pre-order
      * state nowhere, but `App\Models\Cart` legitimately does, in branches that have nothing to do
-     * with the oversell refusal. A whole-file search would therefore answer the wrong question —
-     * the skill's §7 "keyed on spelling rather than on the handler".
+     * with the oversell refusal, so a whole-file search would answer the wrong question — the
+     * skill's §7 "keyed on spelling rather than on the handler".
+     *
+     * @return array<string, string> `Class::method` => its comment-stripped body
+     */
+    private function oversellDecisionChain(): array
+    {
+        $root = $this->repositoryRoot();
+
+        $queue = [[\App\Services\ProductStockService::class, 'mustNotOversell']];
+        $chain = [];
+
+        while ($queue !== []) {
+            [$class, $method] = array_shift($queue);
+            $key = $class . '::' . $method;
+
+            if (isset($chain[$key])) {
+                continue;
+            }
+
+            try {
+                $file = (new \ReflectionClass($class))->getFileName();
+            } catch (\ReflectionException) {
+                continue;
+            }
+
+            if ($file === false || ! str_starts_with($file, $root . '/app/')) {
+                /* Only FIRST-PARTY code is read. A framework or vendor method cannot be the place
+                   a pre-order signal is introduced into this decision, and walking into Laravel
+                   would make the chain unbounded. */
+                continue;
+            }
+
+            $relative = ltrim(str_replace($root, '', $file), '/');
+
+            $body = null;
+            foreach ($this->methodsIn($relative) as $found) {
+                if ($found['name'] === $method) {
+                    $body = $found['body'];
+                    break;
+                }
+            }
+
+            if ($body === null) {
+                continue;
+            }
+
+            $chain[$key] = $body;
+
+            /* `Foo::bar(`, `\Foo\Bar::baz(`, `self::bar(` and `static::bar(`. The class part is
+               resolved against this method's own class for `self`/`static`, and taken as written
+               otherwise -- an unqualified name is resolved through the host class's namespace by
+               trying the host namespace first and then the global one, which is all this codebase
+               needs and is why an unresolvable name is SKIPPED rather than failing the census:
+               the absence assertions below still read every body that WAS resolved. */
+            preg_match_all('/(\\\\?[A-Za-z_][A-Za-z0-9_\\\\]*)::([a-zA-Z_][a-zA-Z0-9_]*)\s*\(/', $body, $calls, PREG_SET_ORDER);
+
+            foreach ($calls as $call) {
+                /*
+                 * `self`, `static` and `parent` MATCH THE CLASS-NAME PATTERN, which is the trap
+                 * the first form of this walk fell into: `self::recognised(` was read as a call on
+                 * a class literally named `self`, `class_exists('self')` answered false, and the
+                 * call was silently dropped -- so `BackorderPolicy`'s own two helpers were outside
+                 * the chain while the walk reported success. Measured: the chain held 2 members
+                 * where it should hold 4. They are mapped to the host class instead.
+                 */
+                $target = in_array(strtolower($call[1]), ['self', 'static', 'parent'], true)
+                    ? $class
+                    : $call[1];
+                $callee = $call[2];
+
+                foreach ([$target, '\\' . ltrim($target, '\\')] as $candidate) {
+                    if (class_exists($candidate) && method_exists($candidate, $callee)) {
+                        $queue[] = [ltrim($candidate, '\\'), $callee];
+                        break;
+                    }
+                }
+            }
+        }
+
+        return $chain;
+    }
+
+    /**
+     * CLAIM 2 — NO PART OF THE OVERSELL DECISION NAMES A PRE-ORDER SIGNAL, and the detector is
+     * proved in both directions on the decision's own source.
+     *
+     * The chain is resolved by symbol (see `oversellDecisionChain()`), so the host method, the
+     * policy it delegates to, and anything that policy delegates to in turn are all read. The
+     * premise names which member carries `stock_order_status`, so a future extraction that moved it
+     * somewhere this walk cannot reach fails here with the chain it DID read.
      */
     public function test_the_oversell_deciders_name_no_pre_order_signal(): void
     {
-        $decider = $this->methodSource('app/Services/ProductStockService.php', 'mustNotOversell');
+        $chain = $this->oversellDecisionChain();
 
-        $this->assertStringContainsString(
-            'stock_order_status',
-            $decider,
-            'premise: the located method is not the oversell decider at all, so its silence about '
-            . 'pre-orders proves nothing'
+        $this->assertGreaterThan(
+            1,
+            count($chain),
+            'the decision chain is a single method, so the symbol walk resolved nothing and this '
+            . 'census has collapsed back into the file-keyed form an extraction already broke. '
+            . 'Found: ' . implode(', ', array_keys($chain))
         );
 
-        foreach (['enable_pre_order', 'pre_orders', 'PreOrder', 'pre_order_settings'] as $signal) {
-            $this->assertStringNotContainsString(
-                $signal,
-                $decider,
-                'the oversell decider reads `' . $signal . '`, so the pre-order permission reaches '
-                . 'the ordinary backorder decision'
-            );
+        $carriers = array_keys(array_filter(
+            $chain,
+            static fn (string $body): bool => str_contains($body, 'stock_order_status')
+        ));
+
+        $this->assertNotSame(
+            [],
+            $carriers,
+            'premise: NOTHING in the oversell decision reads `stock_order_status`, so the chain\'s '
+            . 'silence about pre-orders proves nothing -- it is not the decider. Chain read: '
+            . implode(', ', array_keys($chain))
+        );
+
+        foreach ($chain as $key => $body) {
+            foreach (['enable_pre_order', 'pre_orders', 'PreOrder', 'pre_order_settings'] as $signal) {
+                $this->assertStringNotContainsString(
+                    $signal,
+                    $body,
+                    $key . ' reads `' . $signal . '`, so the pre-order permission reaches the '
+                    . 'ordinary backorder decision'
+                );
+            }
         }
 
+        /*
+         * AND THE POLICY CLASS AS A WHOLE, which is a narrower claim than the chain and still
+         * worth making: `BackorderPolicy` is small and exists only to answer this question, so a
+         * pre-order read ANYWHERE in it is the defect even in a method the chain does not reach.
+         */
         $policy = $this->sourceWithoutComments('app/Support/Commerce/BackorderPolicy.php');
 
         foreach (['enable_pre_order', 'pre_orders'] as $signal) {
@@ -305,13 +432,13 @@ class PreOrderAndBackorderStayIndependentTest extends SecurityTestCase
         }
 
         /*
-         * THE DETECTOR CAN FAIL — proved on a copy of the decider's own text rather than on a
+         * THE DETECTOR CAN FAIL — proved on a copy of the real carrier's own text rather than on a
          * hand-written stand-in, so what is exercised is the real string the real assertion reads.
          */
         $planted = str_replace(
             'stock_order_status',
             "enable_pre_order') === 'on' || (\$model->stock_order_status",
-            $decider
+            $chain[$carriers[0]]
         );
 
         $this->assertStringContainsString(
@@ -323,8 +450,8 @@ class PreOrderAndBackorderStayIndependentTest extends SecurityTestCase
 
         /*
          * AND A COMMENT MENTION DOES NOT COUNT, which is the half that makes the census honest.
-         * `sourceWithoutComments()` is what removes it; a naive grep would be satisfied by this
-         * file's own prose about `enable_pre_order`.
+         * `methodsIn()` strips comments; a naive grep would be satisfied by this file's own prose
+         * about `enable_pre_order`.
          */
         $prose = $this->sourceWithoutComments('app/Services/ProductStockService.php');
 

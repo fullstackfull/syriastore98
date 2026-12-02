@@ -68,7 +68,36 @@ class PlanActivationReplayGuardTest extends PlanPaymentTestCase
         Log::spy();
     }
 
-    /** The three, as `[route name, canonical payment_type, how the reference arrives]`. */
+    /**
+     * The three, as `[route name, canonical payment_type, how the reference arrives]`.
+     *
+     * **WHAT THIS SET IS AND IS NOT A MEASUREMENT OF — stated 2026-12-02 after an independent
+     * review read "DONE for the four live rails" off `GAP-1180` and could not find the fourth.**
+     * Every `GAP-1180` and `GAP-1193` case here runs over Cashfree, Mollie and Tap. **Paytm is
+     * NOT in this provider set**, and its only case in this file
+     * (`test_paytm_refuses_a_transaction_id_that_already_activated_a_plan`) drives the
+     * DIFFERENT-plan refusal, never the same-plan repair arm. Benefit is out by owner decision
+     * `D-33`, explained below.
+     *
+     * So the four-rail claim is true of the **shared trait**, which all four include, and it was
+     * not a measurement on Paytm. Two cases were added to close that: the one above for the
+     * same-plan arm on Paytm specifically
+     * (`test_paytm_a_replayed_reference_grants_no_time_while_the_paid_time_is_live`), written
+     * separately rather than by adding Paytm to this provider set because its return is a signed
+     * POST with its own body and checksum rather than a GET carrying a query parameter — it does
+     * not fit the `[route, type, how]` shape at all.
+     *
+     * **AND ON PAYTM THE GUARD IS LARGELY UNREACHABLE FOR A MODERN PURCHASE, which is a good
+     * thing and worth knowing before anyone keys a claim on it.**
+     * `PaytmPaymentController::getPaymentStatus()` short-circuits ABOVE the guard whenever a
+     * `PlanPurchaseIntent` for the reference is `CONSUMED`, owned by this user and carries a
+     * `plan_order_id`, answering "you already have it" from the server's own record with no
+     * entitlement write. A purchase made through the normal flow writes such an intent, so the
+     * guard's same-plan arm is reached on Paytm only for a reference with no consumed intent
+     * behind it — a legacy or hand-made `plan_orders` row. The Paytm case below therefore writes
+     * no intent on purpose, which is also what makes it a measurement of the guard rather than of
+     * the short-circuit.
+     */
     public static function providers(): array
     {
         return [
@@ -193,11 +222,42 @@ class PlanActivationReplayGuardTest extends PlanPaymentTestCase
      */
     public const PERIOD_ENDED_LOG = 'Plan activation not re-run: the period this payment bought has already ended.';
 
+    /**
+     * AND THE MERCHANT IS TOLD THE TRUTH — added 2026-12-02 from an independent review.
+     *
+     * This helper asserted the log line ALONE, so a change that kept the gate and flashed
+     * `Plan activated Successfully.` would have passed it: the merchant would have been told their
+     * plan was activated while holding nothing, which is the exact lie the trait's own docblock
+     * argues against (*"Telling them 'Plan activated Successfully.' would be a plain lie about an
+     * entitlement they do not hold"*). The negative twin
+     * (`test_a_merchant_holding_a_renewed_plan_is_not_told_it_expired`) does pin the message, so
+     * the pair pinned ONE direction only.
+     *
+     * Three assertions now, and the third is the one that was missing: the success flash must be
+     * ABSENT, not merely different. A handler that set both would satisfy the first two.
+     */
     private function assertTheGuardRefusedAnEndedPeriod(string $paymentType): void
     {
         Log::shouldHaveReceived('warning')
             ->withArgs(fn ($message, $context = []) => $message === self::PERIOD_ENDED_LOG)
             ->atLeast()->once();
+
+        $this->assertSame(
+            'Your Plan is expired.',
+            session('error'),
+            $paymentType . ': the refusal did not reach the merchant as the expiry message. It is '
+            . 'the operative fact for them, it is the message the login downgrade already gives '
+            . 'for the same condition, and it is present in both language files -- a new English '
+            . 'literal would render raw to an Arabic merchant.'
+        );
+
+        $this->assertNull(
+            session('success'),
+            $paymentType . ': the merchant was ALSO told the plan was activated. The gate held and '
+            . 'the flash lied: they hold no entitlement. This assertion exists because the helper '
+            . 'used to key on the log line alone, so a success flash beside a correct refusal '
+            . 'would have passed.'
+        );
     }
 
     /**
@@ -738,18 +798,32 @@ class PlanActivationReplayGuardTest extends PlanPaymentTestCase
      * per use — not the repeatable free renewal, and not fixable without giving `assignPlan()` an
      * anchor, which is a change to every one of its twenty-plus callers.
      *
-     * WHAT THIS CASE PINS NOW is the half that must not be lost in either direction: a stranded
-     * buyer INSIDE the period their payment bought is still repaired. Without it, a future
+     * **AND THE CAP IS BACK, 2026-12-02, BY THE ROUTE `GAP-1193` NAMED.** Owner ruling `J28` gave
+     * `User::assignPlan()` an optional anchor — *"so the ONE writer can be told which moment to
+     * measure from"* — and `refusePlanActivationReplay()` now passes `$ssPaidFrom`, the moment the
+     * platform recorded the payment. So the quoted paragraph above is live again and the assertion
+     * it used to carry is restored here, **with no second writer**: the expiry census still reads
+     * exactly `['app/Models/User.php' => 4]`, all four writes still inside `assignPlan()`, and the
+     * trait still writes nothing. That is the difference between this form and the withdrawn one,
+     * and it is the whole reason `GAP-1193` said the fix belonged in `J28`'s slice.
+     *
+     * The case is renamed from `test_a_repair_inside_the_paid_period_still_lands` because it now
+     * asserts both halves: the repair still LANDS (the half that was kept when the cap went) and it
+     * grants only the period that was PAID FOR (the half that came back).
+     *
+     * WHAT THIS CASE PINS is therefore the half that must not be lost in either direction: a
+     * stranded buyer INSIDE the period their payment bought is still repaired. Without it, a future
      * tightening of the gate could refuse every repair and nothing would say so — which is the
      * failure mode the gate's own unmeasurable-anchor leg was written to avoid.
      *
      * TWENTY DAYS, NOT ONE, is kept from the withdrawn form for a different reason: it puts the
      * repair deep inside the period rather than on its first day, so the gate is genuinely being
-     * asked a question whose answer could go either way.
+     * asked a question whose answer could go either way — and it makes the cap VISIBLE, because the
+     * capped expiry and the recompute-from-now answer are twenty days apart.
      *
      * @dataProvider providers
      */
-    public function test_a_repair_inside_the_paid_period_still_lands(
+    public function test_a_repair_inside_the_paid_period_grants_only_the_period_that_was_paid_for(
         string $route,
         string $paymentType,
         string $how
@@ -797,8 +871,230 @@ class PlanActivationReplayGuardTest extends PlanPaymentTestCase
             $paymentType . ': the repair did not land, so a buyer whose entitlement really failed '
             . 'has no way to recover it'
         );
+
+        /*
+         * THE CAP, RESTORED. `$paidThrough` is the recorded order's own `created_at` plus the
+         * plan's duration -- the period the payment bought -- and twenty days have passed, so the
+         * recompute-from-now answer would be twenty days further out. Asserted as the exact date
+         * rather than as an inequality so a half-applied anchor cannot pass.
+         */
+        $this->assertSame(
+            $paidThrough,
+            DB::table('users')->where('id', $merchant->id)->value('plan_expire_date'),
+            $paymentType . ': THE REPAIR GRANTED A FRESH PERIOD INSTEAD OF THE ONE THAT WAS PAID '
+            . 'FOR. assignPlan() anchors at Carbon::now() unless it is told otherwise, so a repair '
+            . 'twenty days into a monthly period writes an expiry twenty days past what the '
+            . 'payment bought -- and a merchant who moves to another plan can collect that '
+            . 'remainder again on every switch-and-replay (GAP-1193).'
+        );
+
+        $this->assertNotSame(
+            \Carbon\CarbonImmutable::now()->addMonths(1)->isoFormat('YYYY-MM-DD'),
+            DB::table('users')->where('id', $merchant->id)->value('plan_expire_date'),
+            $paymentType . ': the expiry is the recompute-from-now answer, so the anchor was not '
+            . 'read at all'
+        );
     }
 
+
+    /**
+     * A REPLAY GRANTS NO TIME AT ALL WHILE THE MERCHANT'S PAID TIME IS STILL LIVE — `J28` safety.
+     * =============================================================================================
+     *
+     * **THE STATE THE EXISTING TWIN CANNOT REACH, AND OWNER RULING `J28` IS WHY IT NOW MATTERS.**
+     * `test_a_buyer_who_already_holds_the_plan_does_not_have_it_extended` travels **31 days**
+     * forward before replaying, so by then the merchant's monthly expiry has PASSED: it measures a
+     * held plan whose paid time is gone. This case replays at **20 days**, with the expiry still in
+     * the future, and that is the one state in which the `J28` accumulation branch is live —
+     * `App\Support\Saas\RenewalAnchor` preserves unused paid time for a SAME-PLAN assignment whose
+     * expiry has not passed, and this replay IS a same-plan assignment of a plan with live time.
+     *
+     * So if the accumulating branch were ever reached from the replay guard, this is the case that
+     * would catch it: the merchant would gain a whole further month on a payment already spent,
+     * which is `GAP-1180`'s defect back in a worse form — it used to RESET the expiry (a loss for a
+     * live merchant, which is why nobody exploited it) and would now ADD to it, making the replay
+     * profitable and repeatable.
+     *
+     * **IT HOLDS BECAUSE THE GUARD NEVER GETS THAT FAR, NOT BECAUSE THE ANCHOR IS KIND.** A buyer
+     * who holds the plan satisfies `$ssAlreadyHoldsIt`, so `assignPlan()` is not called at all:
+     * success, no write, no period arithmetic. The second line of defence is
+     * `RenewalAnchor::explicitAnchor()` winning over the preserved expiry
+     * (`RenewalAnchorPremiseTest::test_an_explicit_anchor_wins_over_a_preserved_expiry`), so even a
+     * future caller that reached the repair arm holding the plan would be bounded rather than
+     * extended. Two independent reasons, asserted separately, because a case that rests on one of
+     * them silently stops measuring if the other changes.
+     *
+     * @dataProvider providers
+     */
+    public function test_a_replayed_reference_grants_no_time_while_the_merchants_paid_time_is_live(
+        string $route,
+        string $paymentType,
+        string $how
+    ): void {
+        $this->seedProviderSettings();
+        $merchant = $this->makeMerchant();
+        $plan = $this->makePlan('499');
+        $plan->duration = 'Month';
+        $plan->save();
+
+        $reference = 'REF-' . strtoupper(uniqid());
+        $this->recordSpentReference($paymentType, $reference, $plan->id, $merchant->id);
+
+        $assigned = $merchant->assignPlan($plan->id);
+        $this->assertNotEmpty($assigned['is_success'] ?? null, 'premise broken: the first activation did not take');
+
+        $expiryBefore = DB::table('users')->where('id', $merchant->id)->value('plan_expire_date');
+        $this->assertNotNull($expiryBefore, 'premise broken: no expiry was set');
+
+        /* TWENTY days, not 31: the paid period must still be RUNNING at the replay, which is the
+           whole difference from the twin and the only state J28's accumulation can apply in. */
+        $this->travel(20)->days();
+
+        $this->assertFalse(
+            \App\Support\Saas\SubscriptionLifecycle::expiryDateHasPassed($expiryBefore),
+            'PREMISE BROKEN: the merchant\'s paid time has already lapsed at the moment of the '
+            . 'replay, so this case has become a second copy of '
+            . 'test_a_buyer_who_already_holds_the_plan_does_not_have_it_extended and no longer '
+            . 'measures the J28 accumulation branch at all.'
+        );
+        $this->assertSame(
+            $plan->id,
+            (int) DB::table('users')->where('id', $merchant->id)->value('plan_id'),
+            'premise broken: the merchant no longer holds the plan, so the same-plan branch this '
+            . 'case exists to probe cannot be reached'
+        );
+
+        $response = $this->callReturn($route, $how, $reference, $plan->id, $merchant->fresh());
+
+        $response->assertRedirect(route('plan.index'));
+
+        $this->assertSame(
+            $expiryBefore,
+            DB::table('users')->where('id', $merchant->id)->value('plan_expire_date'),
+            $paymentType . ': A REPLAY MOVED THE EXPIRY OF A MERCHANT WHOSE PAID TIME WAS STILL '
+            . 'LIVE. Under J28 a same-plan assignment with an unexpired expiry ACCUMULATES, so a '
+            . 'replay reaching assignPlan() here would add a whole further month to a payment '
+            . 'already spent -- repeatable, and profitable in a way the pre-J28 reset never was. '
+            . 'The guard must answer a held plan with success and no write.'
+        );
+
+        $this->assertNotSame(
+            \Carbon\CarbonImmutable::parse($expiryBefore)->addMonths(1)->isoFormat('YYYY-MM-DD'),
+            DB::table('users')->where('id', $merchant->id)->value('plan_expire_date'),
+            $paymentType . ': the expiry is exactly one accumulated period further out, which is '
+            . 'the J28 branch firing on a replay'
+        );
+    }
+
+    /**
+     * MEASURED: A REPLAY IS UNBOUNDED WHERE THE PLAN GRANTS NO DATED PERIOD — recorded, not fixed.
+     * =============================================================================================
+     *
+     * **A MEASUREMENT, NOT AN ENDORSEMENT**, in the same shape `SubscriptionRenewalTest` used to
+     * carry `J28` before the owner ruled. Found by an independent review of the `GAP-1180`
+     * remediation, 2026-12-02.
+     *
+     * The period gate reads:
+     *
+     *     $ssUnmeasurable = $ssPeriodKind === PaidPeriod::DATED && $ssPaidFrom === null;
+     *     $ssPeriodEnded  = $ssPaidThrough !== null && SubscriptionLifecycle::expiryDateHasPassed($ssPaidThrough);
+     *
+     * `PaidPeriod::endsAt()` answers null for `OPEN_ENDED` **and** for `UNDETERMINED`, so
+     * `$ssPaidThrough` is null and **both flags read FALSE at any distance in time from the
+     * purchase**. The repair therefore re-runs `assignPlan()` without any bound for those two
+     * kinds — and `J28`'s anchor cannot bound it either, because neither kind writes a dated
+     * expiry for an anchor to measure.
+     *
+     * **WHY THAT IS NOT HARMLESS, WHICH IS THE PART THE TRAIT'S OWN DOCBLOCK GETS WRONG.** It
+     * argues *"`assignPlan()` grants no dated expiry in either case, so a repair cannot leak
+     * time"*. True of `plan_expire_date` and false of the rest of what `assignPlan()` writes:
+     * `plan_id`, `active_module`, the `userActiveModule` rows, and `is_active` on sub-users and on
+     * `Store` rows inside the new allowance. An `UNDETERMINED` plan writes no expiry at all, so
+     * `SubscriptionLifecycle::recurringSubscriptionNeedsDowngrade()` is true for that merchant at
+     * their next login and `plan_id` moves off the plan again — which makes this arm reachable once
+     * per login, for ever, on one old payment.
+     *
+     * **`UNDETERMINED` IS A REAL SHAPE AND THIS FILE'S OWN FIXTURE IS ONE.**
+     * `PlanPaymentTestCase::makePlan()` defaults to `duration => 'Monthly'`, every other case here
+     * overwrites it with `'Month'`, and `LegacyPlanDurationLosesTheEntitlementTest` exists because
+     * such rows lose the entitlement by themselves. `plans.duration` is nullable free text with no
+     * validation on legacy rows (`H1` re-admits a row's own historical word).
+     *
+     * **BOTH KINDS IN ONE CASE, DELIBERATELY.** A case for either alone passes against code that
+     * answers the same way to both — the identical reasoning the gate's own two-legged
+     * unmeasurable/ended case was written under.
+     *
+     * **WHY IT IS RECORDED RATHER THAN CLOSED HERE.** Refusing an `UNDETERMINED` repair changes
+     * WHETHER a stranded buyer is remedied, and
+     * `test_an_order_with_no_usable_timestamp_refuses_only_where_a_period_is_granted` currently
+     * pins that question as settled the other way, with a reasoned docblock
+     * (*"Refusing here would take a remedy from a buyer whose entitlement really did fail, for no
+     * gain at all"*). Overturning it trades a module/seat leak against taking a remedy from a real
+     * victim, which is a billing-policy call and not a guard's. `J28`'s anchor is about WHICH
+     * MOMENT a dated period runs from and cannot reach a plan that has none. Carried as the
+     * residual of `GAP-1193`.
+     *
+     * @dataProvider providers
+     */
+    public function test_a_replay_is_unbounded_where_the_plan_grants_no_dated_period(
+        string $route,
+        string $paymentType,
+        string $how
+    ): void {
+        $this->seedProviderSettings();
+
+        $kinds = [
+            \App\Support\Saas\PaidPeriod::UNDETERMINED => ['duration' => 'Monthly', 'trial_days' => null],
+            \App\Support\Saas\PaidPeriod::OPEN_ENDED   => ['duration' => 'Unlimited', 'trial_days' => null],
+        ];
+
+        foreach ($kinds as $expectedKind => $attributes) {
+            $merchant = $this->makeMerchant();
+            $plan = $this->makePlan('499');
+            $plan->duration = $attributes['duration'];
+            $plan->trial_days = $attributes['trial_days'];
+            $plan->save();
+
+            $this->assertSame(
+                $expectedKind,
+                \App\Support\Saas\PaidPeriod::kindOf($plan->fresh()),
+                'premise broken: this plan shape is not the ' . $expectedKind . ' kind, so the case '
+                . 'is measuring a different branch of the gate than it claims'
+            );
+
+            $reference = 'REF-' . strtoupper(uniqid());
+            $this->recordSpentReference($paymentType, $reference, $plan->id, $merchant->id);
+
+            $expiryBefore = DB::table('users')->where('id', $merchant->id)->value('plan_expire_date');
+
+            /* FAR past any period such a plan could plausibly have granted. The point is that
+               distance in time changes nothing for these two kinds. */
+            $this->travel(400)->days();
+
+            $response = $this->callReturn($route, $how, $reference, $plan->id, $merchant->fresh());
+            $response->assertRedirect(route('plan.index'));
+
+            $this->assertSame(
+                $plan->id,
+                (int) DB::table('users')->where('id', $merchant->id)->value('plan_id'),
+                $paymentType . ' / ' . $expectedKind . ': MEASURED EXPECTATION. The gate is inert '
+                . 'for this plan kind -- both of its flags read false because PaidPeriod::endsAt() '
+                . 'answers null -- so the repair re-grants the plan 400 days after the purchase. '
+                . 'If this now REFUSES, the gate has been bounded for the undated kinds: that is '
+                . 'the change GAP-1193 records as an open question, so revise this case with its '
+                . 'reasoning kept rather than deleting it, and revise '
+                . 'test_an_order_with_no_usable_timestamp_refuses_only_where_a_period_is_granted '
+                . 'in the same change.'
+            );
+
+            $this->assertSame(
+                $expiryBefore,
+                DB::table('users')->where('id', $merchant->id)->value('plan_expire_date'),
+                $paymentType . ' / ' . $expectedKind . ': a DATED expiry appeared for a plan kind '
+                . 'that grants none, so this case is no longer measuring the undated branch'
+            );
+        }
+    }
 
     /**
      * AND A MERCHANT WHO RENEWED LEGITIMATELY IS NOT TOLD THEIR LIVE PLAN HAS EXPIRED.
@@ -1477,6 +1773,66 @@ class PlanActivationReplayGuardTest extends PlanPaymentTestCase
      * Seeding the spent reference instead is deterministic and measures the guard itself, which is
      * what the other three providers' cases do.
      */
+    /**
+     * PAYTM, SAME PLAN, PAID TIME STILL LIVE — the arm this file never drove on this rail.
+     * =============================================================================================
+     *
+     * `providers()` explains why Paytm is not in the shared provider set and why the guard is
+     * reached here only for a reference with no consumed intent behind it. This case is the
+     * fourth rail's copy of
+     * `test_a_replayed_reference_grants_no_time_while_the_merchants_paid_time_is_live`: under owner
+     * ruling `J28`, a same-plan assignment with an unexpired expiry ACCUMULATES, so a replay that
+     * reached `assignPlan()` here would hand the merchant a further month on a spent payment.
+     *
+     * NO `PlanPurchaseIntent` IS WRITTEN, deliberately — see `providers()`. With one, the
+     * controller's own refresh short-circuit answers first and this case would measure that
+     * instead of the guard.
+     */
+    public function test_paytm_a_replayed_reference_grants_no_time_while_the_paid_time_is_live(): void
+    {
+        $this->seedSuperAdminCurrency('USD', ['paytm_merchant_key' => self::PAYTM_KEY]);
+        $plan = $this->makePlan('499');
+        $plan->duration = 'Month';
+        $plan->save();
+        $merchant = $this->makeMerchant();
+
+        $body = $this->paytmBody();
+        $this->recordSpentReference('Paytm', (string) $body['TXNID'], $plan->id, $merchant->id);
+
+        $assigned = $merchant->assignPlan($plan->id);
+        $this->assertNotEmpty($assigned['is_success'] ?? null, 'premise broken: the first activation did not take');
+
+        $expiryBefore = DB::table('users')->where('id', $merchant->id)->value('plan_expire_date');
+        $this->assertNotNull($expiryBefore, 'premise broken: no expiry was set');
+
+        $ordersBefore = (int) DB::table('plan_orders')->count();
+
+        $this->travel(20)->days();
+
+        $this->assertFalse(
+            \App\Support\Saas\SubscriptionLifecycle::expiryDateHasPassed($expiryBefore),
+            'PREMISE BROKEN: the paid time has lapsed by the replay, so the J28 accumulation '
+            . 'branch cannot apply and this case measures nothing it claims to'
+        );
+
+        $this->paytmReturn($body, $plan->id, $merchant->fresh());
+
+        $this->assertSame(
+            $expiryBefore,
+            DB::table('users')->where('id', $merchant->id)->value('plan_expire_date'),
+            'Paytm: A REPLAYED SIGNED BODY MOVED THE EXPIRY OF A MERCHANT WHOSE PAID TIME WAS '
+            . 'STILL LIVE. A valid checksum stays valid on a re-POST, and under J28 a same-plan '
+            . 'assignment with live time accumulates, so reaching assignPlan() here adds a month '
+            . 'per replay on one payment.'
+        );
+
+        $this->assertSame(
+            $ordersBefore,
+            (int) DB::table('plan_orders')->count(),
+            'Paytm: the replay wrote a second plan order'
+        );
+    }
+
     public function test_paytm_refuses_a_transaction_id_that_already_activated_a_plan(): void
     {
         $this->seedSuperAdminCurrency('USD', ['paytm_merchant_key' => self::PAYTM_KEY]);

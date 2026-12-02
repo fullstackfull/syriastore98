@@ -293,8 +293,14 @@ class PlanPaymentReconciliationTest extends SecurityTestCase
 
         $this->assertSame(ReconciliationOutcome::SETTLED, $this->reconcile($reference, true)->kind, 'premise');
 
-        /* `assignPlan()` recomputes the expiry from NOW, so a second activation would be a free
-           renewal. Push the stored expiry somewhere a recomputation could not land on. */
+        /* A second activation would be a free renewal. Push the stored expiry somewhere a
+           recomputation could not land on.
+
+           THE DATE IS IN THE PAST ON PURPOSE AND THAT IS NOW LOAD-BEARING. Owner ruling `J28`
+           (2026-12-02) makes `assignPlan()` measure a SAME-PLAN renewal from the stored expiry when
+           it has NOT passed; `2001-01-01` has passed, so the period still runs from `now()` and
+           this technique still detects a second activation as a date change. A FUTURE sentinel
+           would now be accumulated onto and the case would read as a pass for the wrong reason. */
         DB::table('users')->where('id', $this->purchaser->id)->update(['plan_expire_date' => '2001-01-01']);
         (new User)->flushCache();
 

@@ -98,10 +98,20 @@ final class ReconciliationOutcome
      * again and the expiry pushed out a month; and two captured intents of one purchaser both
      * settled, recording two sales for one month of service.
      *
-     * `assignPlan()` SETS the plan and recomputes the expiry from NOW -- it does not accumulate --
-     * so "apply the payment late" and "give them what they paid for" are not the same operation
-     * once anything else has happened. Whether such a payment should ever be applied unattended is
-     * a settlement question and the owner's; this refuses and records instead of deciding.
+     * `assignPlan()` SETS the plan, so "apply the payment late" and "give them what they paid for"
+     * are not the same operation once anything else has happened. Whether such a payment should
+     * ever be applied unattended is a settlement question and the owner's; this refuses and records
+     * instead of deciding.
+     *
+     * THIS PARAGRAPH SAID "-- it does not accumulate --" UNTIL OWNER RULING `J28` (2026-12-02), AND
+     * THE CORRECTION STRENGTHENS THE REFUSAL RATHER THAN WEAKENING IT. `assignPlan()` now measures
+     * a SAME-PLAN renewal from the expiry already stored
+     * (`App\Support\Saas\RenewalAnchor`), so the second finding above -- *"a purchase an operator
+     * had already granted by hand was granted again and the expiry pushed out a month"* -- would
+     * today push the expiry out by a WHOLE further month rather than resetting it to one month from
+     * the run. The harm this code refuses is larger than when it was written, not smaller. The
+     * first finding is unchanged: a DIFFERENT plan still recomputes from `now()`, so a stale intent
+     * for another plan still moves the expiry closer.
      */
     public const ENTITLEMENT_MOVED_ON = 'entitlement_moved_on';
 

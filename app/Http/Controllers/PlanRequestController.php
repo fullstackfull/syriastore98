@@ -180,8 +180,31 @@ class PlanRequestController extends Controller
                 $user = User::find($plan_request->user_id);
 
                 if ($response == 1) {
+                    /*
+                     * `$user->plan_id = $plan_request->plan_id;` USED TO SIT HERE AND IS GONE —
+                     * owner ruling `J28`, 2026-12-02.
+                     *
+                     * It was redundant: `User::assignPlan()` three lines below sets `plan_id` from
+                     * the plan it resolves and saves the row itself, and
+                     * `$plan_request->plan_id === $plan->id` by construction, so the only case it
+                     * changed was a request naming a plan that no longer exists — where it left a
+                     * DANGLING `plan_id` that `assignPlan()` then declined to touch. Removing it is
+                     * strictly safer there.
+                     *
+                     * AND IT BROKE `J28`. `RenewalAnchor` preserves unused paid time only for a
+                     * SAME-PLAN renewal, which it decides from the subject's `plan_id` as it stands
+                     * when `assignPlan()` is entered. Writing the target id here made that test
+                     * TRUE for every accepted plan request, including a genuine CHANGE of plan — so
+                     * an operator accepting a merchant's move from plan A to plan B would have
+                     * handed them A's unused remainder on top of B's period, which is entitlement
+                     * nobody bought and a question CLAUDE.md §2 reserves to the owner.
+                     *
+                     * MEASURED: of 99 `->assignPlan(` invocations with a variable receiver across
+                     * `app/` and `packages/`, this was the ONLY one that wrote the receiver's own
+                     * `plan_id` beforehand. `RenewalAnchorPremiseTest::test_no_caller_writes_the_subjects_plan_id_before_assigning`
+                     * is the census that keeps it the only one.
+                     */
                     $user->requested_plan = $plan_request->plan_id;
-                    $user->plan_id = $plan_request->plan_id;
                     $user->	requested_plan = '0';
                     $user->save();
 

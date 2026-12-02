@@ -98,12 +98,28 @@ final class PlanDurationEntitlementVocabularyTest extends TestCase
     {
         $source = $this->sourceWithoutComments('app/Models/User.php');
 
+        /*
+         * THE PREMISE IS THE DECLARATION, NOT ITS ARITY — re-pointed 2026-12-02 for `J28`.
+         *
+         * This read `assignPlan\(\$planID\)\s*\{` and went red the moment owner ruling `J28` gave
+         * the method its optional renewal anchor (`assignPlan($planID, $measureFrom = null)`). The
+         * failure was correct and its message said what to do, so it was re-pointed rather than
+         * relaxed — but it is re-pointed to the CLAIM this file actually depends on instead of to
+         * the signature's exact text, which is the same correction CLAUDE.md §3 records as "cite
+         * the METHOD, not the line": what matters here is that the method exists, still takes the
+         * plan as its FIRST parameter, and is therefore the slice whose `$plan->duration ==`
+         * branches are read below. A second parameter cannot change that, and pinning the arity
+         * made an unrelated change red in a file about the duration vocabulary.
+         *
+         * `\(\s*\$planID\b` — the word boundary matters: without it `$planIDSomething` would also
+         * match, and a renamed first parameter is exactly the drift this premise is for.
+         */
         $this->assertSame(
             1,
-            preg_match('/public function assignPlan\(\$planID\)\s*\{/', $source),
-            'User::assignPlan($planID) is no longer declared with that signature. If it was '
-            . 'renamed, re-point this file AND ReactivationFunnelTest, which enumerates the 71 '
-            . 'routed handlers that reach it.'
+            preg_match('/public function assignPlan\(\s*\$planID\b/', $source),
+            'User::assignPlan() is no longer declared taking $planID first. If it was renamed, '
+            . 're-point this file AND ReactivationFunnelTest, which enumerates the routed handlers '
+            . 'that reach it.'
         );
 
         preg_match_all("/\\\$plan->duration\s*==\s*'([^']+)'/", $source, $m);
