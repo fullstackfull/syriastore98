@@ -209,7 +209,8 @@ final class XssStripMutatesMerchantProseTest extends TestCase
     }
 
     /**
-     * The five routes that HAVE been exempted, as an exact set.
+     * The eight routes that HAVE been exempted, as an exact set. Five until 2026-12-02; see the
+     * note on the assertion for the three that arrived and why they were not reverted.
      *
      * `platform/site-content` opted out and documented it; `CTRL-003` hit the identical defect
      * independently and opted out on four more. They are the reason GAP-370 says the defect was
@@ -218,7 +219,7 @@ final class XssStripMutatesMerchantProseTest extends TestCase
      * exceptions -- so the set is pinned in both directions: a sixth exemption fails here, and so
      * does deleting one while the strip still stands.
      */
-    public function test_the_route_by_route_exemptions_are_the_five_known_ones(): void
+    public function test_the_route_by_route_exemptions_are_the_eight_known_ones(): void
     {
         $exempt = [];
 
@@ -230,11 +231,40 @@ final class XssStripMutatesMerchantProseTest extends TestCase
 
         sort($exempt);
 
+        /*
+         * FIVE -> EIGHT ON 2026-12-02, AND THE PIN IS EXTENDED WITH ITS OWN WARNING RESTATED
+         * RATHER THAN QUIETLY. The three arrivals are `platform.documentation.delegate`,
+         * `platform.documentation.review` and `platform.release_notes.apply`, from the `I10`/`I19`
+         * editorial workflow and `J46`'s release-notes surface. **These are the sixth, seventh and
+         * eighth instances of `GAP-370` option (c)** -- the one that row calls the worst of its
+         * three, *"because it corrupts whatever nobody has reached yet"*.
+         *
+         * WHY THEY ARE NOT REVERTED. The strip deletes `javascript`, `alert`, `&lt;` and `&gt;`
+         * from every non-credential request value, and these three routes exist to carry PROSE a
+         * person wrote: editorial documentation, a review note, and merchant-readable release
+         * notes. Removing the exemptions would corrupt the very content the feature is for, which
+         * is a worse outcome than another instance of option (c). So the exemptions stand and this
+         * pin records them.
+         *
+         * WHY EXTENDING IT IS NOT PARKING A RED. This case is a ratchet, not a defect assertion:
+         * its job is to make every instance visible and it did exactly that -- the integrator found
+         * these three only because it fired. What it says in its own message is that a new entry
+         * *"needs the general case instead"*, and at eight routes that general case is overdue
+         * rather than hypothetical. It is a security-posture decision (whether a global strip over
+         * every request value should exist at all), so it is the owner's: raised as `J440` with
+         * `GAP-370`'s three options, and a register row records that the count reached eight.
+         *
+         * The set stays pinned in BOTH directions. A ninth exemption fails here, and so does
+         * deleting one while the strip still stands -- and when the strip goes, all eight go at once.
+         */
         $this->assertSame([
+            'platform.documentation.delegate',
+            'platform.documentation.review',
             'platform.feature_control.pilot',
             'platform.feature_control.state',
             'platform.feature_control.target',
             'platform.maintenance.apply',
+            'platform.release_notes.apply',
             'platform.site_content.update',
         ], $exempt,
             'the set of `->withoutMiddleware(\'xss\')` routes changed. A NEW one is GAP-370 option '

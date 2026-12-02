@@ -912,7 +912,24 @@ class OperatorPlanDeletionApprovalTest extends SecurityTestCase
            WAS NOT RUN ON THAT CHANGE -- `tests/Feature/Security` was skipped for it -- so the
            omission sat undetected until a later breadth run. Re-measured by running this test, not
            added up. */
-        $this->assertSame(61, count($gated),
+        /* 61 -> 62 on 2026-12-02, and the net of ONE is three movements rather than one arrival,
+           which is why this is re-measured and never adjusted: `PlatformReleaseNotesController`
+           arrived with `@index` and `@apply` (+2, both `route_dispositions.safe`);
+           `DocumentationEditorialController@delegate` arrived (+1, `safe`); and that same
+           controller's `@index` and `@preview` LEFT the gate for `DocumentationEditorialAccessOnly`
+           under the owner's `I10`/`I19` ruling (-2), so their entries came out of the config as
+           `$stale` rather than being re-pointed. Arithmetic on the old figure would have landed on
+           61 again and read as "no change".
+
+           THIS IS ONE OF THREE RELATED FIGURES AND THEY DO NOT COUNT THE SAME THING. Measured
+           2026-12-02 on the booted route table: `PlatformOperatorOnly`'s own docblock partition and
+           `PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_63`
+           count **ROUTES** (63, of which 35 are under `platform/`); this counts **DISTINCT
+           HANDLERS** (62). The gap is exactly one and is not drift: the only handler serving more
+           than one gated route is the `Closure` key, which the two `zid/{storeId}/*` diagnostics
+           share -- 63 routes - 1 collapsed duplicate = 62 handlers. `gatedClosureRouteCount()` is
+           pinned below for that reason, so the reconciliation cannot rot silently. */
+        $this->assertSame(62, count($gated),
             'the count of distinct handlers behind `PlatformOperatorOnly` has changed. That is not '
             . 'a defect by itself, but re-measure it here and classify any new handler in '
             . '`config/operator_approvals.php`\'s `route_dispositions`.');

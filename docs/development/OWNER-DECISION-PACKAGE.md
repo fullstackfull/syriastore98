@@ -6453,3 +6453,113 @@ column either, it would have been silently truncated.
 | all three cells ship empty | `CodEvidenceDecisionTest::test_the_authoritative_evidence_decision_ships_unset` — invert it, naming the decision, when `J270` is answered |
 | the collector id is of the order's store | `Tests\Feature\Commerce\CodSettlementWorkflowTest::test_a_courier_collector_must_name_a_delivery_boy_of_the_orders_store` and `::test_a_merchant_collector_must_name_a_user_of_the_orders_store` |
 | `delivery_company` is unresolvable by design | `CodSettlementWorkflowTest::test_a_delivery_company_collector_is_still_only_a_positive_integer` — fails the day a `delivery_companies` table appears |
+
+## AH. Decisions raised by the 2026-12-02 route-census classification, and one the integrator raises
+
+> **MOVED HERE AT INTEGRATION, 2026-12-02.** Twelfth section letter. `J430` and `J431` are the
+> lane's, written into `docs/development/phase-6/PHASE-06-CENSUS-CLASSIFICATION-W7.md`; `J440` is
+> mine, raised because a ratchet fired and the remedy it names is a security-posture decision.
+>
+> **That lane inverted my own brief's premise and was right.** I had told it two of its six failures
+> "change what a gate admits, so this is not optional". **Neither did.** In both cases the gate was
+> the half that was done and the census was the half that was stale -- and it proved the first by
+> mutation: deleting the explicit permission entry reddens the census while the behavioural test
+> stays GREEN, because the fallback resolves to the same permission. Nothing under `app/`,
+> `routes/`, `resources/`, `database/` or `packages/` changed in that slice.
+
+### `J430` — should `ReportPermission`'s fallback REFUSE an action it does not know, instead of admitting it under `Manage Reports`?
+
+**The question, in the owner's terms.** The report gate resolves a permission from
+`ReportPermission::ACTIONS[$action] ?? 'Manage Reports'`. An action nobody has mapped is therefore
+admitted to everyone holding `Manage Reports`. Should an unmapped action be refused instead?
+
+**Why it is being asked now.** The census
+`AnalyticsRouteAuthorizationCensusTest::test_every_merchant_analytics_action_resolves_to_its_declared_permission`
+fails with the message *"the report gate falls back to Manage Reports for a name it does not know,
+which admits by the wrong permission rather than refusing"*, and this slice was asked whether the
+fallback itself should change. **It is not change-on-sight**: a gate that starts refusing is a
+behaviour change on a shipped surface.
+
+**The measured blast radius today is ZERO.** 2026-12-02, against the booted route table: **34 routes
+carry `ReportPermission`, across 31 distinct actions; `ACTIONS` holds exactly 31 entries; the
+routed set and the mapped set are IDENTICAL in both directions** — no routed action relies on the
+fallback, and no map entry names an action that is not routed behind the gate. So flipping the
+fallback to refuse would change the answer for **no request that exists today**.
+
+**What it would change, which is the part that needs a decision.**
+
+* **The failure mode for a future unmapped action.** Today: admitted to `Manage Reports` holders,
+  silently and possibly too widely — the exact harm `ReportPermission`'s own `FINANCE` comment
+  records (*"an unmapped finance action would have been admitted by the wrong permission rather than
+  refused"*). With a refusing fallback: refused. The refusal would **not** lock out the operator or
+  the tenant owner, because `ReportAccess::permits()` admits both **before** the permission is asked
+  — so the loss falls on delegated staff only, and presents as "this report screen 403s for my
+  staff", which is discoverable and reversible by one map entry.
+* **The property the constructor attachment was chosen for.** `ReportPermission` is attached in
+  `ReportController`'s constructor precisely so that *"a handler added later is covered without a
+  line of its own"*. A refusing fallback keeps the coverage and makes it fail closed instead of
+  open; the cost is that a new report screen does not work for staff until it is mapped.
+* **The existing belt.** `ReportAuthorizationTest::test_every_routed_report_action_is_mapped_and_gated`
+  already fails CI on an unmapped routed action, so the fallback is the runtime braces to a CI belt.
+  The case where only the runtime matters is a change that reaches production without that gate
+  running.
+
+**Engineering has taken no default.** The recommendation, offered and not applied: the tightening is
+small, has zero measured blast radius, and fails closed on the one principal class that is
+substantially self-assignable — but it is a behaviour change on a shipped surface and the owner's to
+authorise. If authorised, the safe form is a sentinel permission resolved **after** the operator and
+owner limbs, never a bare `abort()`, so the ordering trap CLAUDE.md records for `FinancePermission`
+is not re-run.
+
+---
+
+### `J431` — should a write route gated by a named rule that admits the operator carry a disposition?
+
+`GAP-1341` above is the concrete instance: `DocumentationEditorialController@review`. The IAM
+family's inverted census classifies every handler the operator can reach **through
+`PlatformOperatorOnly`, or through a handler that names the operator itself**. A third shape now
+exists — a write gated by a named rule whose operator limb lives one call deeper, in a service —
+and it is in neither input.
+
+Two answers are defensible and the choice is a governance-scope one, not an engineering one:
+
+1. **Widen input 2** to recognise any predicate that admits the operator. Honest, and it would pull
+   in every handler that delegates its check to a service, which is a much larger declared set than
+   the family currently claims to have read.
+2. **Declare the named rules**, as `AnalyticsRouteAuthorizationCensusTest` now does for the
+   `platform/` prefix, and require a disposition for the writes behind each. Narrower, and it keeps
+   the census's input a closed, readable set — but it only covers the rules somebody has declared.
+
+Engineering's own preference is (2), because it keeps the safe set enumerated rather than hunting
+for dangerous spellings, which is the rule this project has paid for repeatedly. No default has been
+taken, and `@review` carries no disposition today.
+
+### `J440` — a global strip mutates every request value, and route-by-route exemption has now happened eight times
+
+**A ratchet fired and I am passing on what it says rather than what I did.** `XSS::handle()` deletes
+`javascript`, `alert`, `&lt;` and `&gt;` from every non-credential request value.
+`GAP-370` records that this corrupts merchant prose, offers **three options and no recommendation**,
+and calls route-by-route exemption **(c)** the worst of the three *"because it corrupts whatever
+nobody has reached yet"*.
+
+**It has now been done eight times.** Five were already pinned. Three arrived on 2026-12-02 with the
+`I10`/`I19` editorial workflow and `J46`'s release-notes surface:
+`platform.documentation.delegate`, `platform.documentation.review`, `platform.release_notes.apply`.
+
+**I extended the pin rather than reverting them, and the reasoning is the decision you are being
+asked to confirm or overturn.** Those three routes exist to carry **prose a person wrote** —
+editorial documentation, a review note, merchant-readable release notes — so removing their
+exemptions would corrupt the very content the feature exists to publish. That is a worse outcome
+than another instance of option (c). The exemptions stand, the pin records all eight in both
+directions, and a ninth still fails.
+
+**What is overdue is the general case.** At eight routes, "exempt the next one too" is a pattern
+rather than an exception, and the thing being decided is a **security posture**: whether a global
+strip over every request value should exist at all, or be replaced by escaping at the point of
+output (which `J43`'s census already measures) and validation at the point of input. That is yours
+rather than engineering's, which is why `GAP-370` has carried three options and no recommendation
+since it was raised.
+
+**What it blocks:** nothing today. **Status: OPEN**, and the cost of leaving it is one more exemption
+per feature that publishes prose, each of which is a route whose input is no longer stripped while
+every other route's still is — so the posture is already inconsistent and becoming more so.

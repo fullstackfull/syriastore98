@@ -223,7 +223,7 @@ also closes the decode, which is the one place the middleware creates markup tha
    `platform.site_content.update`, `platform.feature_control.{state,target,pilot}` and
    `platform.maintenance.apply` — and the paragraphs of route comment that explain the strip. They
    were GAP-370's option (c), the route-by-route one the register calls the worst of the three.
-   `XssStripMutatesMerchantProseTest::test_the_route_by_route_exemptions_are_the_five_known_ones`
+   `XssStripMutatesMerchantProseTest::test_the_route_by_route_exemptions_are_the_eight_known_ones`
    pins the set in both directions, so this step cannot be half-done. **Note that removing an
    exemption restores the updater gate on those five POST routes**; it can only fire for a
    `super admin` with a pending migration, who could not have reached the screen that posts to them.
