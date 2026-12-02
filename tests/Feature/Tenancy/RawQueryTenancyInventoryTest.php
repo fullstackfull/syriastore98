@@ -958,7 +958,14 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            CLAUDE.md names as acceptable. This note records the trade rather than leaving the next
            reader to infer it.
 
-           326 -> 327 IN app/ ON 2026-12-02 [`PRD-005` / `GAP-184`]: ONE statement, in
+           326 -> 328 IN app/ ON 2026-12-02, BY TWO LANES ON THE SAME BASE [`PRD-005` / `GAP-184`,
+           and `P1-SEC-95`]: the note below describes the FIRST of the two and was written
+           when it was the only one. The second is `ModuleAdministrativeRouteGuard`'s new
+           `stores` existence read, which also moves `stores` to [29, 28]. Each lane correctly
+           declared 326 -> 327 against the base it branched from, and the integrator resolved
+           the conflict by RE-MEASURING rather than taking a side or adding the deltas --
+           adding them is right here only because the two sites are genuinely distinct, which
+           the measurement is what establishes. First statement, in
            `App\View\Composers\BundleProductStorefrontScope::ownRowMembers()`, and it carries
            `store_id`. It re-resolves the `bundle_products` row for the product a storefront page
            is about WITH the `store_id` predicate the vendored
@@ -982,7 +989,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            it is. `Product` carries no `SoftDeletes`, so the two spellings select the same rows.
            Recorded because "a raw query became Eloquent" is the improvement this assertion's own
            message asks to see written down. */
-        $this->assertSame(['app' => 327, 'packages' => 45], $perDir,
+        $this->assertSame(['app' => 328, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -1170,7 +1177,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            it or one of the two is measuring nothing.
            371 -> 372 [2026-12-02, `PRD-005` / `GAP-184`]: the one new `bundle_products` statement,
            same single site as the per-directory delta above and for the reason recorded there. */
-        $this->assertSame(372, array_sum($perDir));
+        $this->assertSame(373, array_sum($perDir));
     }
 
     /**
@@ -1602,7 +1609,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
                predicate would compare the column with itself, exactly as the P1-SEC-69 pair below
                records; what makes it safe is that it returns a boolean to a `PlatformOperatorOnly`
                screen and that the READ side, not this, decides who an announcement reaches. */
-            'stores' => [28, 27],    // P1-SEC-10 (DeliverySyriaCredential: stores created by a matched owner), P1-SEC-04 (Duo setting rule) and the P0 deletion guard; the Zid controller's own stores read is gone. 24 -> 26, AND THE UNSCOPED HALF 23 -> 25 [2026-11-22, P1-SEC-69 b and c]: the two ownership reads that fetch the `created_by` of the store a caller NAMED, so that it can be compared with their merchant tenant root and the request refused -- ModuleAdministrativeRouteGuard's `tenant-store:` rule and CampaignIntentOwnershipGuard. Neither can carry a `store_id` predicate, because the row IS the store; a predicate would compare the column with itself. The thing that makes them safe is not a predicate but the comparison that follows, and the value compared against comes from UserPolicy::merchantTenantRoot(), never from the request. This is the one direction this ratchet is designed to make somebody read, so it is spelled out rather than absorbed.
+            'stores' => [29, 28],    // P1-SEC-10 (DeliverySyriaCredential: stores created by a matched owner), P1-SEC-04 (Duo setting rule) and the P0 deletion guard; the Zid controller's own stores read is gone. 24 -> 26, AND THE UNSCOPED HALF 23 -> 25 [2026-11-22, P1-SEC-69 b and c]: the two ownership reads that fetch the `created_by` of the store a caller NAMED, so that it can be compared with their merchant tenant root and the request refused -- ModuleAdministrativeRouteGuard's `tenant-store:` rule and CampaignIntentOwnershipGuard. Neither can carry a `store_id` predicate, because the row IS the store; a predicate would compare the column with itself. The thing that makes them safe is not a predicate but the comparison that follows, and the value compared against comes from UserPolicy::merchantTenantRoot(), never from the request. This is the one direction this ratchet is designed to make somebody read, so it is spelled out rather than absorbed.
                                      // 20 -> 23 and 20 -> 22 with ModuleStorefrontInputGuard: two slug resolutions (no store_id to predicate on yet) and the thread read's by-id lookup, whose statement names `store_id` because the id comes from the body and is compared, not trusted
             // [1, 0], DOWN FROM [2, 0]. The remaining raw statement is the READ at
             // Api/DashboardController::extractSocialMediaLinks(), which constrains store_id,
@@ -1872,7 +1879,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // total. The other nine of the eleven address their table through a constant.
         // 247 -> 248 on 2026-12-02 [`PRD-005` / `GAP-184`]: the one new `bundle_products` site,
         // which names its table by a literal and so reaches this attributable subtotal too.
-        $this->assertSame(248, array_sum(array_map(fn ($r) => $r[0], $actual)),
+        $this->assertSame(249, array_sum(array_map(fn ($r) => $r[0], $actual)),
             'THE FIGURES INSIDE THIS MESSAGE ARE THE 2026-11-02 MEASUREMENT AND ARE NOT RATCHETED; '
             . 'the current totals are the ones ASSERTED above and in the dated notes beside them. '
             . 'That split is itself one of this file\'s findings, recorded rather than tidied away '
@@ -2031,7 +2038,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            `FeatureControl::subjectAxesFor()` derives from the reader's own store. Keeping those two
            apart is the distinction CLAUDE.md names as the cause of four separate defects, so it is
            stated here, where a reader counting unscoped statements will look for it. */
-        $this->assertSame(113, array_sum(array_map(fn ($r) => $r[1], $actual)));
+        $this->assertSame(114, array_sum(array_map(fn ($r) => $r[1], $actual)));
     }
 
     /**

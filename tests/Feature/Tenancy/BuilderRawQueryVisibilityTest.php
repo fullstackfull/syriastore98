@@ -333,7 +333,7 @@ class BuilderRawQueryVisibilityTest extends TestCase
                delimiter as prose inside the comment closed it early and broke the file a FOURTH
                time -- which is the same class as the censuses here that read their own explanatory
                text, arriving in the sentence that was describing it. */
-            ['app' => 327, 'packages' => 45],
+            ['app' => 328, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight, '
