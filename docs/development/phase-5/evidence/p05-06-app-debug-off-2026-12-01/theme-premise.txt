@@ -1,0 +1,16 @@
+en/ltr/light  HTTP 200  data-ss-theme=null  dir=ltr  lang=en  bodyBg=rgb(249, 250, 251)  debugbars=0
+    sheets: style.css, style.css
+    h1: "Analytics"
+    state tool: store=1 cust_darklayout=off SITE_RTL=off users.language=en (merchant@example.test, type=admin, current_store=1)
+ar/rtl/light  HTTP 200  data-ss-theme=null  dir=rtl  lang=ar  bodyBg=rgb(249, 250, 251)  debugbars=0
+    sheets: style.css, style-rtl.css, rtl-custom.css, rtl-loader.css
+    h1: "التحليلات"
+    state tool: store=1 cust_darklayout=off SITE_RTL=on users.language=ar (merchant@example.test, type=admin, current_store=1)
+en/ltr/dark  HTTP 200  data-ss-theme=dark  dir=ltr  lang=en  bodyBg=rgb(34, 36, 44)  debugbars=0
+    sheets: style.css, style-dark.css
+    h1: "Analytics"
+    state tool: store=1 cust_darklayout=on SITE_RTL=off users.language=en (merchant@example.test, type=admin, current_store=1)
+ar/rtl/dark  HTTP 200  data-ss-theme=dark  dir=rtl  lang=ar  bodyBg=rgb(34, 36, 44)  debugbars=0
+    sheets: style.css, rtl-style-dark.css, rtl-custom.css, rtl-loader.css
+    h1: "التحليلات"
+    state tool: store=1 cust_darklayout=on SITE_RTL=on users.language=ar (merchant@example.test, type=admin, current_store=1)

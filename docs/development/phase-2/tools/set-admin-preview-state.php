@@ -23,7 +23,15 @@
  * serving the pre-write row -- the trap CLAUDE.md records under "Model caching", and the reason
  * the first attempt at this appeared to do nothing.
  *
- * usage: php set-admin-preview-state.php <storeId> <light|dark> <ltr|rtl> <lang> <email>
+ * THE ENVIRONMENT IS NOT OPTIONAL AND IS NO LONGER ONLY DOCUMENTED. `DevFixtureDatabaseGuard`
+ * refuses, before the application boots, anything that is not an EXISTING `p2dev.sqlite` on a
+ * sqlite connection, checking every source rather than the first one present. Prefix the command;
+ * do NOT `export` those variables -- `serve-dev.sh` records that exporting them destroyed the
+ * fixture twice.
+ *
+ * usage:
+ *   DB_CONNECTION=sqlite DB_DATABASE=<repo>/database/p2dev.sqlite CACHE_STORE=file \
+ *     php set-admin-preview-state.php <storeId> <light|dark> <ltr|rtl> <lang> <email>
  */
 
 use App\Models\Setting;
@@ -31,8 +39,59 @@ use App\Models\User;
 use Illuminate\Support\Facades\Cache;
 
 require __DIR__ . '/../../../../vendor/autoload.php';
+
+/*
+ * THIS WAS THE ONE WRITE TOOL OF ITS FAMILY WITH NO GUARD, AND IT IS THE MOST-CALLED ONE.
+ * -------------------------------------------------------------------------------------------------
+ * `P2.5-SAFETY-W` put `DevFixtureDatabaseGuard` in front of every WRITING dev tool under
+ * `docs/development/phase-2.5/tools/` -- six of them -- because each resolved its target purely
+ * from the environment and carried only a comment saying which environment to pass, and the owner's
+ * directive is explicit that a written warning is not a control. This file was missed, while thirty
+ * harnesses execute it once per combination. It UPDATES OR CREATES two `settings` rows, WRITES
+ * `users.language` on whichever principal it is handed, and calls `Cache::flush()`.
+ *
+ * MEASURED 2026-12-01, before this guard existed: run with DB_CONNECTION and DB_DATABASE unset it
+ * fell through to the configured default, failed with `no such table: users` -- AND EXITED 0. So a
+ * caller's `execFileSync` did not throw, and the harness carried on believing the theme, direction
+ * and language had been set. On a developer's machine or a server, where `.env` names the real
+ * MySQL, the same run would have changed a REAL user's interface language and the store's dark-mode
+ * setting, flushed the cache, and printed its success line.
+ *
+ * The guard lives under `tests/`, which composer maps by autoload-DEV, so on a production install
+ * this class does not exist and the refusal below is unconditional. That is deliberate and is the
+ * strongest form of it.
+ */
+if (! class_exists(\Tests\Support\DevFixtureDatabaseGuard::class)) {
+    fwrite(STDERR, "REFUSING TO WRITE: Tests\\Support\\DevFixtureDatabaseGuard is not autoloadable, "
+        . "which means this is a --no-dev install. Development fixture tools do not run here.\n");
+    exit(1);
+}
+
+try {
+    \Tests\Support\DevFixtureDatabaseGuard::assertCurrentEnvironmentIsADevFixture();
+} catch (\RuntimeException $e) {
+    fwrite(STDERR, "\n" . $e->getMessage() . "\n\n");
+    exit(1);
+}
+
 $app = require_once __DIR__ . '/../../../../bootstrap/app.php';
 $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+
+/*
+ * AND A FAILURE AFTER THE BOOT MUST BE A NON-ZERO EXIT, which it was not.
+ *
+ * `HandleExceptions::bootstrap()` installs Laravel's own handler, which RENDERS a fatal and leaves
+ * the exit status at 0. Measured: `no such table: users` printed a Symfony error block and exited
+ * 0, so `execFileSync` returned normally and every caller treated a tool that had written NOTHING
+ * as a tool that had set the state. This replaces that handler, after the boot so it wins, and is
+ * the exit-code half of the rule this file's own summary line already follows: report what
+ * happened, not what was asked for.
+ */
+set_exception_handler(function (\Throwable $e): void {
+    fwrite(STDERR, 'FAILED: ' . get_class($e) . ': ' . $e->getMessage() . "\n"
+        . '  nothing is guaranteed to have been written. ' . $e->getFile() . ':' . $e->getLine() . "\n");
+    exit(1);
+});
 
 [$self, $storeId, $theme, $dir, $lang, $email] = array_pad($argv, 6, null);
 

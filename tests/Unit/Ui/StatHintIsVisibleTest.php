@@ -527,10 +527,28 @@ class StatHintIsVisibleTest extends TestCase
         // than two literals that can drift; `ReportFigureNoteIsTheOnlySourceTest` refuses a third
         // copy. Still a COUNT, so it carries no money caveat -- the hint is a definition only.
         // The file count stays at ten because `_sales_stats` already had hints.
-        $this->assertCount(22, $hits,
+        // 22 -> 26 and 10 -> 11 files [ANA-007(g)]: `reports/chart_data` -- the customer report --
+        // gains a hint on ALL FOUR of its summary tiles, which had none between them while the two
+        // charts beneath them both carried a `:note`. That is the whole of clause (g): "the customer
+        // report's four summary tiles disclose nothing, and one silently omits rows". It is a new
+        // file in this census, so the file count moves for the first time since the three that LEFT
+        // it for `<x-ss.figure>`.
+        //
+        // THREE OF THE FOUR SENTENCES ARE NOT NEW TEXT. `Orders` reads the same
+        // `ReportFigureNote::ordersPlaced()` that ANA-007(h) made the single definition of that word
+        // for `/analytics` and the sales card, and the two `is_guest` tiles share one new sentence
+        // naming what that column really splits on. The fourth is the one with an omission: it
+        // states the registration-date predicate unconditionally and appends a COUNT of the
+        // customers it drops only when that count is above zero, so a clean store is not shown
+        // "excluded: 0".
+        //
+        // WHY THE COUNT DOES NOT MAKE THIS FOUR-PLUS-A-VARIANT: the census reads `:hint=`
+        // attributes in source, and the conditional is inside one attribute expression, so a store
+        // with nothing omitted and a store with three omitted are the same single hint here.
+        $this->assertCount(26, $hits,
             "x-ss.stat hint count moved. Found:\n  " . implode("\n  ", $hits));
 
-        $this->assertCount(10, array_unique($hits),
-            'x-ss.stat hints should span ten files: ' . implode(', ', array_unique($hits)));
+        $this->assertCount(11, array_unique($hits),
+            'x-ss.stat hints should span eleven files: ' . implode(', ', array_unique($hits)));
     }
 }
