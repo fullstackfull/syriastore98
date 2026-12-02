@@ -100,6 +100,28 @@ class CodCollectionService
     /** Money comparison tolerance, matching PaymentVerificationService::codMayBeSettled(). */
     private const AMOUNT_TOLERANCE = 0.005;
 
+    /**
+     * THE RANGE THE DRAFT'S `collected_at` COLUMN CAN ACTUALLY HOLD. `J57`.
+     *
+     * A MySQL `timestamp` spans 1970-01-01 00:00:01 .. 2038-01-19 03:14:07 UTC, which is the whole
+     * of the finding these two constants close: `strtotime()` bounds the FORMAT and said nothing
+     * about the RANGE, so `1900-01-01` parsed (to -2208988800, not `false`), was written, and under
+     * production's `strict => false` connection COERCED to a zero date rather than failing the
+     * insert -- "a collection that happened at no time", in the one field this class's own comment
+     * says reconciliation keys on. A far-future value does the same at the other end.
+     *
+     * SQLite HAS NO SUCH RANGE, so the engine half of this is invisible to the suite: that is
+     * `tests/Support/Security/bin/verify-cod-collected-at-range-on-mysql.php`, and the rule half is
+     * `Tests\Unit\Commerce\CodCollectionEventRulesTest`. The `P01-SEC-13` class exactly.
+     *
+     * JUDGED AS A UNIX TIMESTAMP, because that is what the engine's limit really is. The
+     * application's timezone is UTC (`config/app.php`), so the two agree; a few hours of offset at
+     * the extreme edge would not matter either way, because the values this refuses are 1900 and
+     * 9999 rather than 2038-01-19 03:14:06.
+     */
+    public const COLLECTED_AT_EARLIEST = 1;             // 1970-01-01 00:00:01 UTC
+    public const COLLECTED_AT_LATEST = 2147483647;      // 2038-01-19 03:14:07 UTC
+
     /** Is the schema-dependent half available? Everything else keys on this. */
     public function isAvailable(): bool
     {
@@ -151,8 +173,26 @@ class CodCollectionService
          * `date` rule in the door, so the event's rules stay in ONE place and the refusal names
          * the field.
          */
-        if (strtotime($collectedAt) === false) {
+        $collectedAtTimestamp = strtotime($collectedAt);
+
+        if ($collectedAtTimestamp === false) {
             return 'collected_at must be a date and time that can be read; "' . $collectedAt . '" cannot';
+        }
+
+        /*
+         * AND IT MUST BE A TIME THE COLUMN CAN HOLD. `J57`, second half.
+         *
+         * The check above bounds the FORMAT and said nothing about the RANGE -- see
+         * {@see self::COLLECTED_AT_EARLIEST} for the measurement. The refusal is kept SEPARATE from
+         * the unreadable-value one above, and deliberately: a mutant that changes WHICH rule
+         * refuses rather than whether is invisible to a test that reads only the status, which is
+         * the skill's fourteenth way a test passes for the wrong reason.
+         */
+        if ($collectedAtTimestamp < self::COLLECTED_AT_EARLIEST
+            || $collectedAtTimestamp > self::COLLECTED_AT_LATEST) {
+            return 'collected_at "' . $collectedAt . '" is outside the range this record can hold '
+                . '(' . date('Y-m-d H:i:s', self::COLLECTED_AT_EARLIEST) . ' to '
+                . date('Y-m-d H:i:s', self::COLLECTED_AT_LATEST) . ')';
         }
 
         if (trim((string) ($event['evidence'] ?? '')) === '') {
@@ -203,6 +243,16 @@ class CodCollectionService
             return $reason;
         }
 
+        $unresolved = $this->collectorDoesNotBelongToThisStore(
+            strtolower(trim((string) $event['collector_type'])),
+            (int) $event['collector_id'],
+            $order->store_id ?? null
+        );
+
+        if ($unresolved !== null) {
+            return $unresolved;
+        }
+
         // The amount must settle what is owed. A short collection is a PARTIAL collection, which is
         // a different record this product does not yet have, and must not be written as if it were
         // a full one.
@@ -218,6 +268,155 @@ class CodCollectionService
         }
 
         return null;
+    }
+
+    /**
+     * WHY THIS COLLECTOR ID DOES NOT NAME A COLLECTOR OF THIS ORDER'S STORE, or null when it does.
+     * `J57`.
+     *
+     * =============================================================================================
+     *  THE RULE THE DRAFT MIGRATION ALREADY CLAIMED EXISTED
+     * =============================================================================================
+     * The draft's own prose said, of `collector_id`: *"Deliberately NOT a foreign key: the three
+     * collector types live in three different tables (`users`, `delivery_boys`, and a
+     * delivery-company table that does not exist yet), so a single FK cannot express it. **The
+     * integrity rule is enforced in the service.**"* **There was no such rule.** `rejectionReason()`
+     * checked membership in `COLLECTOR_TYPES` and a positive integer, and nothing resolved the id
+     * against any table or against the order's store -- so a merchant recording a collection named
+     * a courier who does not exist, or another store's, and the collector-liability trail the
+     * owner's 2026-10-24 decision asks to preserve recorded a fiction. The draft's sentence is
+     * corrected in the same change, in both directions.
+     *
+     * =============================================================================================
+     *  THIS IS EXISTENCE AND TENANCY. AUTHORISATION IS `J270` AND IS NOT TOUCHED
+     * =============================================================================================
+     * Two different questions hid behind one omission:
+     *
+     *   - *May a merchant self-attest a COURIER's collection?* Authorisation, already deferred to
+     *     owner question `J270` in {@see \App\Policies\OrderPolicy::recordCashCollection()}'s
+     *     docblock. Correctly deferred, and deliberately still permitted here.
+     *   - *Does the id name a real collector in THIS order's store?* Existence and tenancy, settled
+     *     by no decision and answerable without one. That is this method.
+     *
+     * AND THE SECOND HALF OF `J270` IS SHARPER THAN THE FIRST: `CodSettlementRule::
+     * evidenceIsAuthoritative()` selects the governing evidence rule with
+     * `config('cod.authoritative_evidence.' . $collectorType)`, and `$collectorType` came off the
+     * REQUEST. Once the owner fills the `courier` cell and leaves `merchant` empty, a merchant who
+     * records `collector_type=merchant` escapes the courier rule on their own event. Reported for
+     * `J270`'s second limb; wording the evidence kinds is pointless while the subject is
+     * caller-chosen, and choosing that subject is not engineering's. Opened as `J410`, the second
+     * limb of `J270`, with its four options and their consequences measured in
+     * `docs/development/phase-4/PHASE-04-J410-COD-COLLECTOR-SUBJECT.md`.
+     *
+     * =============================================================================================
+     *  THE PREDICATE IS EXPLICIT, AND IT HAS TO BE
+     * =============================================================================================
+     * `DeliveryBoy` IS in `config/tenancy.php`'s `scoped_models` and its `StoreScope` really does
+     * filter -- but the event is written through `DB::table()`, which no global scope can see, and
+     * the scope resolves the tenant from the AMBIENT principal rather than from the order. For the
+     * platform operator that is `MODE_SUPER_ADMIN` (no predicate at all) and for a merchant whose
+     * `current_store` has moved it could be a different store entirely, so an ambient answer is the
+     * wrong one in both directions. `withoutGlobalScopes()` plus an explicit `store_id` taken from
+     * the POLICY-VOUCHED order is the only predicate that says what is meant: `$order->store_id` is
+     * never request input -- `OrderPolicy::recordCashCollection()` has already compared it with the
+     * principal's own store -- and CLAUDE.md records four separate defects produced by a tenant
+     * predicate built from a caller-supplied `store_id`.
+     *
+     * `created_by = 1` IS NOT A TENANT, which is why the staff limb is conditional. Every merchant
+     * is created with `created_by = 1`, so a store whose owner is the platform operator would fan
+     * `created_by = <owner>` out across the whole platform. `UserPolicy::tenantRootIsAMerchant()`
+     * is the rule that closed exactly that as an account takeover, and it is asked here rather than
+     * re-implemented; where it answers false only the store's own owner qualifies.
+     *
+     * `delivery_company` KEEPS THE POSITIVE-INTEGER CHECK AND NOTHING MORE, because there is no
+     * table to resolve it against -- the draft says so in terms. Refusing it instead would remove
+     * the only way to record a delivery company's collection at all, which is the
+     * closure-by-disablement `J57` refused. Stated rather than silent, and pinned in both
+     * directions by
+     * `CodSettlementWorkflowTest::test_a_delivery_company_collector_is_still_only_a_positive_integer`,
+     * which fails the day a `delivery_companies` table appears.
+     *
+     * @param  string  $type        one of COLLECTOR_TYPES, already normalised and validated
+     * @param  int  $collectorId    already proved a positive integer by rejectionReason()
+     * @param  mixed  $storeId      the ORDER's own store, which the policy has vouched for
+     */
+    private function collectorDoesNotBelongToThisStore(string $type, int $collectorId, $storeId): ?string
+    {
+        if ($storeId === null || (int) $storeId <= 0) {
+            return 'collector_id cannot be checked because this order names no store';
+        }
+
+        if ($type === 'delivery_company') {
+            // No table exists. See the docblock: declared, not silently skipped.
+            return null;
+        }
+
+        if ($type === 'courier') {
+            $exists = \App\Models\DeliveryBoy::withoutGlobalScopes()
+                ->whereKey($collectorId)
+                ->where('store_id', $storeId)
+                ->exists();
+
+            return $exists
+                ? null
+                : 'collector_id ' . $collectorId . ' is not a courier of the store this order belongs to';
+        }
+
+        /*
+         * AND THE THREE ARMS ARE ENUMERATED RATHER THAN FALLEN THROUGH. `rejectionReason()` has
+         * already refused any type outside `COLLECTOR_TYPES`, so a fourth value cannot arrive
+         * today -- but a fall-through would silently treat a type ADDED to that constant tomorrow
+         * as a `merchant`, and the safe set is the thing to enumerate. An unrecognised type is
+         * refused by default and whoever adds the fourth collector has to say what resolves it.
+         */
+        if ($type !== 'merchant') {
+            return 'collector_type ' . $type . ' has no rule for resolving a collector_id';
+        }
+
+        $ownerId = (int) (\App\Models\Store::withoutGlobalScopes()
+            ->whereKey($storeId)
+            ->value('created_by') ?? 0);
+
+        if ($ownerId <= 0) {
+            return 'collector_id cannot be checked because this order\'s store has no owner';
+        }
+
+        if ($collectorId === $ownerId) {
+            return null;
+        }
+
+        /*
+         * THE STAFF LIMB IS ASKED THROUGH `User::creatorId()` AND NOT THROUGH `created_by`, AND THE
+         * FIRST DRAFT OF THIS METHOD GOT IT WRONG IN EXACTLY THE WAY CLAUDE.md WARNS ABOUT.
+         *
+         * `where('created_by', $ownerId)` reads plausibly and is a cross-tenant hole whenever
+         * `$ownerId` is 1: EVERY merchant row is created with `created_by = 1`, so the predicate
+         * matched every merchant on the platform as a "staff member" of the store owned by user 1.
+         * Found by a red test, not by reading -- `test_a_merchant_collector_must_name_a_user_of_the
+         * _orders_store` accepted another store's merchant, because under `RefreshDatabase` the
+         * first fixture merchant IS user 1.
+         *
+         * `creatorId()` is the platform's ONE definition of "which tenant is this user rooted in":
+         * `$this->id` for a type-`admin`/`super admin` row, `created_by` for everything else. So
+         * another merchant answers with their OWN id and is refused however their `created_by`
+         * reads, and a staff member answers with their employer's. Reused rather than re-expressed,
+         * because a second copy of a tenant-root rule is a second thing to get wrong.
+         *
+         * AND THE `tenantRootIsAMerchant()` GUARD STAYS IN FRONT OF IT. Where the store's owner is
+         * NOT a merchant root -- the platform operator's own store, or an owner who demoted their
+         * own `type` -- `created_by = <that root>` is not a tenant at all, so only the owner
+         * themselves qualifies. That is the rule `UserPolicy::sameTenant()` records as an
+         * account-takeover when it was missing.
+         */
+        if (\App\Policies\UserPolicy::tenantRootIsAMerchant($ownerId)) {
+            $candidate = \App\Models\User::withoutGlobalScopes()->whereKey($collectorId)->first();
+
+            if ($candidate !== null && (int) $candidate->creatorId() === $ownerId) {
+                return null;
+            }
+        }
+
+        return 'collector_id ' . $collectorId . ' is not a merchant of the store this order belongs to';
     }
 
     /**

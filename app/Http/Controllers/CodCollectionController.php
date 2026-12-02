@@ -46,12 +46,29 @@ use Illuminate\Support\Facades\Log;
  * posts one and asserts the refusal.
  *
  * -------------------------------------------------------------------------------------------------
- *  WHY `findOrFail` AND NOT `find`
+ *  WHY `findOrFail` AND NOT `find`, AND THE CLAIM THAT USED TO FOLLOW IT WAS FALSE
  * -------------------------------------------------------------------------------------------------
  * The sibling door `OrderController::order_payment_status()` uses it for the stated reason that a
- * bad id should be a 404 rather than a null dereference 500, and the same answer for a
- * NON-EXISTENT order and for ANOTHER STORE's order is what stops this endpoint being an existence
- * oracle over every store's order ids.
+ * bad id should be a 404 rather than a null dereference 500.
+ *
+ * **THIS PARAGRAPH USED TO END "and the same answer for a NON-EXISTENT order and for ANOTHER
+ * STORE's order is what stops this endpoint being an existence oracle over every store's order
+ * ids". THAT WAS CONTRADICTED BY THE VALIDATOR TWELVE LINES BELOW IT.** `'order_id' => ['required',
+ * 'integer', 'exists:orders,id']` is a raw rule with no tenant predicate, so it answers FIRST and
+ * the three answers are different: a non-existent id gets **422** from the validator before
+ * `findOrFail` is reached, another store's gets **403** from `authorize()`, and the caller's own
+ * gets **200**. So this endpoint IS an existence oracle over `orders.id`, and `findOrFail` is not
+ * what prevents it -- it never had the chance to.
+ *
+ * THE BEHAVIOUR IS LEFT AS IT IS AND THE SENTENCE IS CORRECTED, which is a judgement and is
+ * recorded as one. What leaks is the existence of a sequential integer: no contents, no customer,
+ * no money, no name. `exists:` is also what gives a merchant who mistypes an id a 422 naming the
+ * field rather than a bare 404 page. And the sibling `order_payment_status` has the identical
+ * shape, so collapsing the two answers HERE alone would be a local inconsistency dressed as a fix
+ * -- while collapsing them everywhere is a product decision about a whole family of doors.
+ * `CodSettlementWorkflowTest::test_the_order_id_validator_distinguishes_a_missing_order_from_a_foreign_one`
+ * MEASURES all three answers, so this corrected sentence cannot rot the way the old one did, and
+ * whoever collapses them has to invert that case and name the decision.
  *
  * @see \App\Services\CodCollectionService  the four approved fields and their rules
  * @see \App\Services\CodSettlementRule     what a recorded event then permits
@@ -90,6 +107,14 @@ class CodCollectionController extends Controller
          * because the service judges them with `filter_var(..., FILTER_VALIDATE_INT)` and
          * `is_numeric()`, both of which answer false for an array rather than warning.
          *
+         * **THAT LAST SENTENCE WAS TRUE OF THE RULE AND FALSE OF THIS HANDLER UNTIL 2026-12-02**,
+         * and it named the array shape specifically, which is what made it convincing: the event
+         * built below cast `collector_id` with `(int)` before the service ever saw it, so
+         * `collector_id[]=99` arrived as the integer 1 and `7abc` as 7. The cast is gone -- see the
+         * note at the `collector_id` line itself -- and `amount` on the adjacent line never had
+         * one, which is why only ONE of the two was exposed. A docblock asserting a protection is
+         * not the protection.
+         *
          * `nullable` IS LOAD-BEARING AND WAS FOUND BY A RED TEST, not reasoned to. The framework's
          * `ConvertEmptyStringsToNull` middleware turns a posted `''` into `null`, so `present` plus
          * `string` answered 422 "The collected at must be a string" for an EMPTY evidence or time
@@ -103,7 +128,30 @@ class CodCollectionController extends Controller
             'collector_id' => ['present'],
             'amount' => ['present'],
             'collected_at' => ['present', 'nullable', 'string'],
-            'evidence' => ['present', 'nullable', 'string', 'max:65535'],
+            /*
+             * `max:16000` AND NOT `max:65535`, BECAUSE LARAVEL'S `max` COUNTS CHARACTERS AND THE
+             * COLUMN COUNTS BYTES.
+             *
+             * `Validator::validateMax()` on a string is `Str::length()`, i.e. CHARACTERS. The
+             * draft's `evidence` column is a `text`, i.e. **65,535 BYTES**. Arabic is this
+             * product's primary language at ~2 bytes per character, so `max:65535` admitted up to
+             * 131,070 bytes of Arabic evidence against a 65,535-byte column -- and production's
+             * `strict => false` connection TRUNCATES that silently rather than refusing it, so the
+             * stored evidence would be a prefix of what the merchant typed with nothing saying so.
+             *
+             * 16,000 CHARACTERS CANNOT EXCEED THE COLUMN EVEN AT utf8mb4'S WORST CASE of 4 bytes
+             * per character (16,000 x 4 = 64,000 < 65,535). The alternative -- widening the draft's
+             * column to `mediumText` -- was rejected: the draft is the owner's to promote and its
+             * shape was reconciled on 2026-10-24, so changing a column type to accommodate a
+             * validator is the larger and less reversible of the two edits. A limit that no
+             * realistic receipt reference approaches costs nothing; a silently truncated evidence
+             * record costs the thing this table exists to hold.
+             *
+             * THIS IS A SHAPE RULE AND NOT A SECOND COPY OF A SERVICE RULE -- it bounds what a
+             * `text` column can physically carry, which the service has no way to know and which
+             * the block above deliberately leaves to a validator.
+             */
+            'evidence' => ['present', 'nullable', 'string', 'max:16000'],
         ]);
 
         $order = Order::findOrFail((int) $validated['order_id']);
@@ -136,7 +184,29 @@ class CodCollectionController extends Controller
 
         $event = [
             'collector_type' => $validated['collector_type'],
-            'collector_id' => (int) $validated['collector_id'],
+            /*
+             * UNCAST, AND THE `(int)` THAT STOOD HERE WAS THE WHOLE OF A FINDING.
+             *
+             * `collector_id` is validated only `['present']` -- on purpose, so the SERVICE names
+             * the field in its refusal rather than a validator saying "the selected collector id is
+             * invalid". The service's rule is strict: `filter_var(..., FILTER_VALIDATE_INT)`, which
+             * answers `false` for an array and for trailing garbage. A `(int)` cast HERE defeated it
+             * before it ran: `(int) ['99']` is **1**, so `collector_id[]=99` recorded collector id
+             * 1; `(int) '7abc'` is **7**, so a typo recorded collector 7. Both ACCEPTED, with a
+             * false id written into the collector-liability trail the owner's 2026-10-24 decision
+             * asks to preserve.
+             *
+             * `amount` BELOW WAS ALREADY RIGHT, which is what made this one character wide and easy
+             * to miss: `is_numeric([])` is false, so the unprocessed value reaches the service and
+             * is refused by name. The two lines now agree, and `CodCollectionService::record()`
+             * still does its own `(int)` at the insert, where the value has been judged.
+             *
+             * `CodSettlementWorkflowTest::test_a_posted_collector_id_is_judged_and_not_coerced`
+             * drives all three shapes through this door, with a control; the service-level rule has
+             * its own test and passes either way, which is why only a door-level case could find
+             * this.
+             */
+            'collector_id' => $validated['collector_id'],
             'amount' => $validated['amount'],
             'collected_at' => $validated['collected_at'],
             'evidence' => $validated['evidence'],

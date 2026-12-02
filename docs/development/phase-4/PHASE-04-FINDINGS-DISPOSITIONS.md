@@ -42,7 +42,7 @@ None. Every confirmed finding is named by a test, the traceability matrix or the
 | `P4-F014` | checkout | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F023` | order-write | test | 1 file: `tests/Feature/Commerce/OrderTotalUsesTheStoresOwnPlanTest.php` |
 | `P4-F026` | order-write | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
-| `P4-F032` | order-write | test | 2 files: `tests/Feature/Journeys/MerchantJourneyTest.php`, `tests/Support/Security/bin/verify-store-wallet-provisioning-on-mysql.php` |
+| `P4-F032` | order-write | test | 3 files: `tests/Feature/Commerce/CodSettlementWorkflowTest.php`, `tests/Feature/Journeys/MerchantJourneyTest.php`, `tests/Support/Security/bin/verify-store-wallet-provisioning-on-mysql.php` |
 | `P4-F034` | order-lifecycle | test | 1 file: `tests/Feature/Commerce/MerchantCancelRestockTest.php` |
 | `P4-F037` | order-lifecycle | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F044` | payments-core | test | 2 files: `tests/Feature/Commerce/GatewayCancelReturnWritesNoOrderTest.php`, `tests/Support/bin/mutate-p4f144-aamarpay-cancel-leg.py` |
@@ -66,7 +66,7 @@ None. Every confirmed finding is named by a test, the traceability matrix or the
 | `P4-F025` | order-write | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F027` | order-write | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F029` | order-write | test | 2 files: `tests/Feature/Commerce/ManualOrderProductCostTest.php`, `tests/Support/bin/mutate-p04-f029-product-cost.py` |
-| `P4-F031` | order-write | test | 2 files: `tests/Feature/Commerce/ManualOrderStoreResolutionTest.php`, `tests/Support/bin/mutate-p04-f031-f059-order-writer.py` |
+| `P4-F031` | order-write | test | 3 files: `tests/Feature/Commerce/CodSettlementWorkflowTest.php`, `tests/Feature/Commerce/ManualOrderStoreResolutionTest.php`, `tests/Support/bin/mutate-p04-f031-f059-order-writer.py` |
 | `P4-F033` | order-lifecycle | test | 3 files: `tests/Feature/Merchant/OrderStatusToastTellsTheTruthTest.php`, `tests/Support/bin/mutate-p04-order-status-toast.py`, `tests/Unit/Ui/Ord008FulfilmentStageScreenTest.php` |
 | `P4-F035` | order-lifecycle | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F036` | order-lifecycle | test | 1 file: `tests/Feature/Security/Gap135ShopperFulfilmentTransitionTest.php` |

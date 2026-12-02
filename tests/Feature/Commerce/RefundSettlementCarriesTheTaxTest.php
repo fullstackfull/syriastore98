@@ -1359,13 +1359,61 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
         ]);
 
         /* The conversion's own predicate: `cod` and NOT YET DELIVERED. The order is flipped to
-           `Paid` first, which is what gives the ledger row a positive `paid_amount` in USD. */
-        $order = $this->paidOrder($store, ['delivered_status' => 0], [
+           `Paid` first, which is what gives the ledger row a positive `paid_amount` in USD.
+
+           `payment_type` IS NAMED EXPLICITLY HERE AND IS THE ONE CASE IN THIS FILE THAT NEEDS
+           `cod`: `StoreCurrencyChange::apply()` converts exactly the undelivered cash-on-delivery
+           orders, so the shared fixture's `pos` would make the conversion a no-op and this case
+           would measure nothing. The fixture therefore overrides it back. */
+        $order = $this->paidOrder($store, ['delivered_status' => 0, 'payment_type' => 'cod'], [
             ['product_id' => 501, 'name' => 'Alpha', 'variant_id' => 0, 'qty' => 3,
                 'orignal_price' => 100, 'total_orignal_price' => 300, 'final_price' => 300],
             ['product_id' => 502, 'name' => 'Beta', 'variant_id' => 0, 'qty' => 2,
                 'orignal_price' => 100, 'total_orignal_price' => 200, 'final_price' => 200],
         ]);
+
+        /*
+         * `J57` -- AND BECAUSE IT IS `cod`, THE 540.00 HAS TO BE EARNED RATHER THAN ASSUMED.
+         *
+         * `OrderFinancialService::createForOrder()` now withholds the credit for a COD order with
+         * no recorded collection and writes the financial row UNPAID, so the premise below
+         * (`paid_amount` = 540.00) is no longer a consequence of writing `Paid` into the order. It
+         * is earned the way the owner's workflow says: a verified collection event, and then the
+         * ordinary `syncFromOrder()` path completes the credit.
+         *
+         * THIS STRENGTHENS THE CASE RATHER THAN PROPPING IT UP. The premise it rests on -- "540.00
+         * USD arrived and the ledger records it" -- is now true because a collection was recorded,
+         * which is what "arrived" means for a COD order.
+         */
+        $courier = \App\Models\DeliveryBoy::create([
+            'name' => 'Courier for store ' . $store->id,
+            'email' => 'courier-' . $store->id . '-' . uniqid() . '@example.test',
+            'contact' => '0100000000',
+            'created_by' => (int) $store->created_by,
+            'store_id' => $store->id,
+        ]);
+
+        $draft = base_path('database/migrations/_gate_f_pending/'
+            . '0009_draft_create_cod_collection_events_table.php.draft');
+
+        $this->assertFileExists($draft, 'the collection-events draft is gone, so a COD order can '
+            . 'no longer be settled at all and this case cannot reach its own subject.');
+
+        if (! \Illuminate\Support\Facades\Schema::hasTable(\App\Services\CodCollectionService::TABLE)) {
+            (require $draft)->up();
+        }
+
+        $this->assertTrue(app(\App\Services\CodCollectionService::class)->record($order, [
+            'collector_type' => 'courier',
+            'collector_id' => $courier->id,
+            'amount' => (float) $order->final_price,
+            'collected_at' => '2026-12-01 09:00:00',
+            'evidence' => 'signed delivery note ' . $order->id,
+            'recorded_by' => null,
+        ]), 'the collection event was refused, so no credit can follow and the premise below would '
+            . 'read 0.00 for a reason this case is not about.');
+
+        app(\App\Services\OrderFinancialService::class)->syncFromOrder(Order::find($order->id));
 
         $this->assertSame(540.0, $this->paidAmountOf($order),
             'PREMISE: 540.00 USD arrived and the ledger records it');
@@ -3083,7 +3131,34 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
             'customer_id' => $shopper->id,
             'is_guest' => 0,
             'delivered_status' => 1,
-            'payment_type' => 'cod',
+            /*
+             * `J57` -- AN EXPLICIT PREPAID `payment_type`. THIS WAS `'cod'`, AND IT WAS `cod` ONLY
+             * BECAUSE `makeOrder()` DEFAULTS TO IT.
+             *
+             * A cash-on-delivery order whose collection nobody has recorded now credits no wallet
+             * and writes an UNPAID financial record at creation -- `CodSettlementRule::
+             * refusalForCredit()`, read in `OrderFinancialService::createForOrder()`, which is the
+             * owner's `J57` ruling applied to the creation door. Since `J39-b` the refund bound is
+             * `store_order_financials.paid_amount`, so on a `cod` fixture every ceiling in this
+             * file would read the shipping figure alone and every case would measure the COD gate
+             * rather than its own subject.
+             *
+             * NAMING THE TYPE IS A STRENGTHENING, not an accommodation: these cases are about what
+             * a PAID order may have refunded, and the fixture now says so instead of relying on a
+             * default that means something else.
+             *
+             * `'pos'` AND NOT A GATEWAY TYPE, AND A FIRST ATTEMPT WITH `'stripe'` WAS RED -- which
+             * is the measurement that chose this value. `cod` is in
+             * `RefundIntegrityService::OFFLINE_PAYMENT_TYPES`, so a refund of one SETTLES with no
+             * gateway call ("Refunded"), and a gateway type answers "Accept" with the money not
+             * yet returned. `'pos'` is in BOTH that list and
+             * `PaymentVerificationService::OFFLINE_PAYMENT_TYPES` -- a counter sale is cash handed
+             * back at the counter -- so it preserves every behaviour this file measures and changes
+             * only the one thing that must change: it is not cash on delivery. Its own docblock in
+             * `CodAssertedPaidAtCreationTest` records it as the already-approved vocabulary for a
+             * settled off-gateway sale, so nothing is invented here either.
+             */
+            'payment_type' => 'pos',
             'product_price' => 500, 'delivery_price' => 20, 'tax_price' => 20,
             'coupon_price' => 0, 'final_price' => 540,
             'product_json' => json_encode($lines ?? [

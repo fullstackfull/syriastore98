@@ -1094,6 +1094,20 @@ run_one verify-settled-order-credit-on-mysql \
   "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
   "FRESH_MYSQL_DATABASE=settled_order_credit_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" "FRESH_MYSQL_PASSWORD=${PASS}"
 
+# J57 -- THE COD COLLECTION EVENT'S TWO ENGINE-ONLY BOUNDS. `collected_at` is a `timestamp`
+# (1970..2038) and `evidence` is a `text` (65,535 BYTES), and the service's checks bounded the
+# FORMAT of the first and the CHARACTER count of the second. Both gaps are invisible to the suite:
+# SQLite stores `1900-01-01` in a timestamp column and 80,000 bytes in a text one without
+# complaint. This measures what production's `strict => false` connection really does with each
+# (coercion to a zero date; silent truncation), measures the SAME inserts raising 1292 on a strict
+# connection so the difference is attributable to the setting, and then measures that the new rule
+# refuses both ends while still accepting every representable value -- the inert direction, which
+# would look exactly like the gate working. The table is built by the GATE F draft's own up() inside
+# a throwaway database, so nothing is promoted.
+run_one verify-cod-collected-at-range-on-mysql \
+  "CODAT_MYSQL_SOCKET=${SOCK}" "CODAT_MYSQL_HOST=${HOST}" "CODAT_MYSQL_PORT=${PORT}" \
+  "CODAT_MYSQL_DATABASE=codat_verify" "CODAT_MYSQL_USERNAME=${USER_NAME}" "CODAT_MYSQL_PASSWORD=${PASS}"
+
 # J17 -- ADDED 2026-11-30 BY THE ORD-008 WORKSTREAM, AND IT IS NOT ORD-008's SCRIPT. The closing
 # ratchet below reported it as the ONLY unaccounted script on the branch, which made the runner exit
 # 1 and would have made every other result on it ambiguous. Measured against this branch's own base
