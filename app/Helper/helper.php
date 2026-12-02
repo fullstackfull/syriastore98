@@ -1780,8 +1780,16 @@ if (!function_exists('currency_format_with_sym')) {
         // which IS set and is a TypeError in number_format() -- a 500 on every priced surface.
         // The panel's own round-trip then turns '' into 0, dropping every price's minor units.
         $format = \App\Support\Money\CurrencyDecimals::fromSettings($company_settings);
+        /* GAP-528. INITIALISED, AND COMPARED STRICTLY -- as `order_currency_format_with_sym`
+           already did, which is why that one formatter was correct. The comparison here used to
+           parenthesise `isset(...) && $currency_space` as its LEFT OPERAND, making it a BOOLEAN, so
+           PHP cast the right-hand string and every non-empty value matched. MEASURED: a store that
+           chose "without space" rendered a space on BOTH sides of the number, and only a store that
+           had never saved the panel got none -- so the control did nothing in the one direction a
+           merchant would ever set it for. */
+        $currency_space = '';
         if (isset($company_settings['currency_space'])) {
-            $currency_space = isset($company_settings['currency_space']) ? $company_settings['currency_space'] : '';
+            $currency_space = $company_settings['currency_space'];
         }
         if (isset($company_settings['site_currency_symbol_name'])) {
             $defult_currancy = $company_settings['defult_currancy'];
@@ -1789,8 +1797,8 @@ if (!function_exists('currency_format_with_sym')) {
             $currancy_symbol = $company_settings['site_currency_symbol_name'] == 'symbol' ? $defult_currancy_symbol : $defult_currancy;
         }
         $currancy_symbol = \App\Support\Money\CurrencySymbol::clean($currancy_symbol); return ( // P1-SEC-80 round 4: whichever branch chose it, the symbol is cleaned where it is printed
-            ($symbol_position == "pre") ? $currancy_symbol : '') . ((isset($currency_space) && $currency_space) == 'withspace' ? ' ' : '')
-            . number_format($price, $format, $decimal_separator, $thousand_separator) . ((isset($currency_space) && $currency_space) == 'withspace' ? ' ' : '') .
+            ($symbol_position == "pre") ? $currancy_symbol : '') . (($currency_space === 'withspace') ? ' ' : '')
+            . number_format($price, $format, $decimal_separator, $thousand_separator) . (($currency_space === 'withspace') ? ' ' : '') .
             (($symbol_position == "post") ? $currancy_symbol : '');
     }
 }
@@ -2474,8 +2482,16 @@ if (!function_exists('default_currency_format_with_sym')) {
         // which IS set and is a TypeError in number_format() -- a 500 on every priced surface.
         // The panel's own round-trip then turns '' into 0, dropping every price's minor units.
         $format = \App\Support\Money\CurrencyDecimals::fromSettings($company_settings);
+        /* GAP-528. INITIALISED, AND COMPARED STRICTLY -- as `order_currency_format_with_sym`
+           already did, which is why that one formatter was correct. The comparison here used to
+           parenthesise `isset(...) && $currency_space` as its LEFT OPERAND, making it a BOOLEAN, so
+           PHP cast the right-hand string and every non-empty value matched. MEASURED: a store that
+           chose "without space" rendered a space on BOTH sides of the number, and only a store that
+           had never saved the panel got none -- so the control did nothing in the one direction a
+           merchant would ever set it for. */
+        $currency_space = '';
         if (isset($company_settings['currency_space'])) {
-            $currency_space = isset($company_settings['currency_space']) ? $company_settings['currency_space'] : '';
+            $currency_space = $company_settings['currency_space'];
         }
         if (isset($company_settings['site_currency_symbol_name'])) {
             $defult_currancy = $company_settings['defult_currancy'];
@@ -2484,8 +2500,8 @@ if (!function_exists('default_currency_format_with_sym')) {
         }
 
         $currancy_symbol = \App\Support\Money\CurrencySymbol::clean($currancy_symbol); return ( // P1-SEC-80 round 4: whichever branch chose it, the symbol is cleaned where it is printed
-            ($symbol_position == "pre") ? $currancy_symbol : '') . ((isset($currency_space) && $currency_space) == 'withspace' ? ' ' : '')
-            . number_format($price, $format, $decimal_separator, $thousand_separator) . ((isset($currency_space) && $currency_space) == 'withspace' ? ' ' : '') .
+            ($symbol_position == "pre") ? $currancy_symbol : '') . (($currency_space === 'withspace') ? ' ' : '')
+            . number_format($price, $format, $decimal_separator, $thousand_separator) . (($currency_space === 'withspace') ? ' ' : '') .
             (($symbol_position == "post") ? $currancy_symbol : '');
     }
 }
