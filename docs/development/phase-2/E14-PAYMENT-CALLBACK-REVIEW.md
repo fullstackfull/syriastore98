@@ -116,8 +116,19 @@ plan is activated**, repeatably.
 *Certain* — the handler never tests `data.status`, never compares the amount, has no activation
 guard and no replay guard. That is structural and readable in the file.
 *Not executed* — that Paystack's envelope really is `true` for a failed transaction. It is
-Paystack's documented contract (`status` describes the API call, `data.status` the transaction) but
-this environment makes no outbound call to Paystack and this review did not fabricate one. The
+Paystack's documented contract (`status` describes the API call, `data.status` the transaction);
+this review made no outbound call and did not fabricate one. **CORRECTED 2026-12-02, AND THE OLD
+WORDING WAS A SAFETY HAZARD RATHER THAN MERELY WRONG.** This sentence used to read *"this
+environment makes no outbound call to Paystack"*, i.e. a claim about the CONTAINER rather than
+about this review. **The container has egress.** Measured 2026-12-02: `https_proxy` and
+`HTTPS_PROXY` are set to a local agent proxy, `api.paystack.co` is **not** in `no_proxy`, and a
+PHP `curl` to a benign host returned a real body. A lane acting on the old sentence wrote a
+reachability test that drove the route with a valid plan id — so every run **really sent a probe
+and a fabricated bearer header to `api.paystack.co`**. It caught that itself and rebuilt the case
+to name a plan id with no row, which the handler refuses ABOVE the `try` holding the curl: zero
+egress, and the refusal flash is a signature only that handler gives. **If you need to prove a
+gateway handler's refusal path, choose an input refused before the outbound call — never a
+credential-shaped placeholder, and never a live provider host.** The
 structural half is sufficient on its own: a gate that ignores the field the handler itself records
 as the payment status is wrong whatever the provider returns.
 
