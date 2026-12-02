@@ -5158,16 +5158,50 @@ narrowed; no new permission was invented.
 > `docs/development/phase-4/PHASE-04-GAP-138-MODULE-BENEFIT-CALLBACK.md`. The original wording
 > of this section is kept below unchanged.
 
+> **CORRECTED 2026-12-02 — "`P5-FIN-6` IS NOT STARTED" IS FALSE, AND IT WAS A SHIPPED MONEY-PATH
+> FEATURE RECORDED AS NOT STARTED.** Found by the lane that widened
+> `CitedTestMethodsExistTest`'s corpus from 10 documents to 506 — this was one of the claims only
+> the widening could see — and **re-measured by the integrator before this correction was written**,
+> because a money path is the last place to take a figure on trust.
+>
+> Measured: `PaymentController::getProductStatus()` contains `== 'benefit'` **once**, and inside
+> that branch calls `benefitChargeStatus()` and then `claimBenefitCharge()`. The tripwire this
+> block says *"holds that absence so it cannot be forgotten"* **was inverted** — it is now
+> `GatewayCallbackDestinationTest::test_the_storefront_return_verifies_a_benefit_capture_before_claiming_the_return`,
+> and it passes (5 cases, 2,472 assertions in that file). `BenefitCaptureVerificationTest` adds
+> **10 behavioural cases, 31 assertions**, including *one captured charge cannot pay for a second
+> order*, *a refused charge does not burn its own id*, *every refusal records its reason* and *a tap
+> return does not enter the benefit branch*. All green.
+>
+> **ORDERING IS ASSERTED BY A TEST AND NOT BY MY ARITHMETIC, and the distinction matters here.**
+> `claimGatewayReturn(` occurs **five** times inside `getProductStatus()` and the first of them is
+> above the benefit branch, so a first-occurrence comparison cannot establish which one the benefit
+> path reaches. The named case above is what establishes it. A reader tempted to re-derive the
+> ordering by offset will get a different answer; this note exists so they do not conclude the
+> claim is wrong.
+>
+> **THE STATUS IS DELIBERATELY NOT PROMOTED, and that is a lesson from earlier the same day rather
+> than caution.** The integrator promoted `SAAS-005` on a lane's "stale status over finished work"
+> report and a ratchet refused it, because the obligation had a second limb the promotion ignored.
+> This row has a second limb too: its `Owner decisions` field reads *"Escalated, unanswered"* and
+> its `Next action` routes the destination choice to `P1-SEC-55`. **Two things about that are now
+> measurably stale and neither is engineering's to settle:** `P1-SEC-55` reads **CLOSED** in
+> `P01-SECURITY-WORK-QUEUE.md` (with `P1-SEC-57` open and escalated) and the queue entry carrying
+> that id is about OTP sender pinning rather than a payment callback destination — so the pointer
+> is either a reused id or a mis-citation. **What is corrected here is the measurement. What remains
+> is the destination decision and whichever queue entry really carries it**, and that is for the
+> security queue's owner to re-read.
+
 - **Requirement (original wording / faithful reference):** P4-F046 — 'Storefront Benefit/Tap charge sets its server-to-server callback to a hardcoded public webhook.site bin, and the storefront return performs no capture verification for benefit at all'. Owner principle 6: 'Payment callbacks require trusted destinations and server-side verification'.
 - **Source:** `docs/development/phase-4/PHASE-04-FINDINGS-REGISTER.md high table; PHASE-04-FINAL-REPORT.md §4; docs/finance/P4-FINANCIAL-POLICY-DECISION-PACKAGE.md §1 principle 6`
 - **Owner decisions:** Escalated, unanswered. Listed in PHASE-04-FINAL-REPORT.md §4 as one of the six questions that are 'the owner's, not engineering's'.
 - **Expected behaviour:** No first-party payment callback points at a public bin; Benefit returns verify the capture server-side.
 - **Actual behaviour:** STILL OPEN IN FIRST-PARTY CODE — I read the live lines: app/Services/PaymentService.php:1817 and app/Http/Controllers/BenefitPaymentController.php:129 both still set `"post" => ["url" => "https://webhook.site/fd8b0712-..."]`. Three further copies are in vendored modules (Campaigns, Donation, LotteryPrizes) which must not be edited. Only the DEAD webhook_backup() path was removed and ratcheted by GatewayCallbackDestinationTest. No Benefit capture verification exists.
 - **Implementation:** partial: dead webhook_backup() removed
-- **Evidence:** tests/Feature/Commerce/GatewayCallbackDestinationTest.php covers the removed dead path only
+- **Evidence:** ~~tests/Feature/Commerce/GatewayCallbackDestinationTest.php covers the removed dead path only~~ **That file now carries the capture-ordering case as well** (`::test_the_storefront_return_verifies_a_benefit_capture_before_claiming_the_return`), alongside `tests/Feature/Commerce/BenefitCaptureVerificationTest.php` — 10 cases, 31 assertions. Re-executed 2026-12-02.
 - **Gap:** A live payment callback still points at a public bin; Benefit capture is unverified.
 - **Responsible:** owner dependency for the destination; engineering for the removal and the capture check
-- **Next action:** Remove the first-party egress and add Benefit capture verification (task P5-FIN-6, pending); the destination choice is the open P1-SEC-55 escalation.
+- **Next action:** ~~Remove the first-party egress and add Benefit capture verification (task P5-FIN-6, pending); the destination choice is the open P1-SEC-55 escalation.~~ **BOTH ENGINEERING HALVES ARE DISCHARGED — the egress on 2026-11-26, the Benefit capture verification before 2026-12-02 — and this field was the last place still dispatching them.** Re-measured by the integrator; see the dated block above for the named cases and counts. **What is left is NOT engineering's and the pointer to it is stale:** the destination choice, whose cited escalation `P1-SEC-55` now reads CLOSED and whose queue entry under that id is about OTP sender pinning rather than a callback destination. **Next action for a reader of this row: do not dispatch engineering against it.** Re-read the security queue for the entry that really carries the destination decision; the capture check it was waiting on is in the tree and asserted.
 
 ### `P04-P6-01` — P4-6 Refunds, returns, cancellations
 
