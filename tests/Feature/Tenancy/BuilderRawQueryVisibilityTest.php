@@ -185,7 +185,11 @@ class BuilderRawQueryVisibilityTest extends TestCase
     {
         $census = $this->census();
 
-        /* 295 -> 296 in app/ on 2026-12-02, LATER THE SAME DAY [`GAP-1004`]: ONE more statement,
+        /* 296 -> 299 in app/ on 2026-12-02, after the independent financial review [`GAP-1005`]:
+           THREE more statements in `OrderExchange` -- an order-scoped `lockForUpdate()`, the
+           in-flight refund read, and `productsAlreadyExchanged()` -- all naming `store_id`.
+
+           295 -> 296 in app/ on 2026-12-02, LATER THE SAME DAY [`GAP-1004`]: ONE more statement,
            the `order_refunds` sum in `OrderExchange::creditAlreadyCommitted()`, closing a measured
            double payout. It names `store_id`.
 
@@ -307,11 +311,11 @@ class BuilderRawQueryVisibilityTest extends TestCase
                a per-file diff shows in only one of them, THAT is where to look first.
                The new site is `store_id`-predicated with the id from the controller's own
                `resolveStore()`, so the store-less set is unchanged. */
-            ['app' => 296, 'packages' => 45],
+            ['app' => 299, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight, '
-            . 'whose assertion is `[app => 296, packages => 45]`. A disagreement means one of the '
+            . 'whose assertion is `[app => 299, packages => 45]`. A disagreement means one of the '
             . 'two moved, and the blind-spot figures below are measured against nothing until it is '
             . 'resolved. Do NOT adjust this to match: find out which census changed.'
         );

@@ -132,6 +132,14 @@ return new class extends Migration
             $table->integer('replacement_product_id');
             $table->integer('replacement_variant_id')->default(0);
 
+            /*
+             * **`units` IS BOUNDED BY WHAT THE LINE RECORDS AS RETURNED, and the bound is in
+             * `OrderExchange::record()` rather than here.** An independent financial review drove
+             * the unbounded version: the same quote with `units` 1 / 2 / 5 moved replacement stock
+             * 50 -> 49 / 48 / 45 and left credit, quoted price and difference identical every time,
+             * so five units could leave the shelf against a two-unit returned line for a one-unit
+             * quote.
+             */
             $table->integer('units')->default(1);
 
             /*
@@ -144,6 +152,14 @@ return new class extends Migration
              * across and be surprised by. `15, 2` is `GateFProductionSchema`'s measured shape.
              */
             $table->decimal('original_refundable', 15, 2)->default(0);
+            /*
+             * **A TOTAL, NOT A PER-UNIT PRICE — stated because neither this file nor the service
+             * said which, and an independent review asked.** `difference` has always been
+             * `replacement_price - original_refundable`, i.e. the quote is the whole amount for the
+             * `units` being sent. A per-unit reading would make every multi-unit exchange wrong by
+             * a factor of the quantity, and the merchant-facing refusal for an over-large `units`
+             * says so too.
+             */
             $table->decimal('replacement_price', 15, 2)->default(0);
 
             /** SIGNED: positive means the customer owes, negative means the merchant does. */
@@ -170,6 +186,20 @@ return new class extends Migration
              */
             $table->string('entitlement_basis', 64)->nullable();
             $table->string('entitlement_bound', 64)->nullable();
+
+            /*
+             * WHICH BOUND PRODUCED THE STORED CREDIT — `OrderExchange::CLAMP_*`.
+             *
+             * **The two columns above are the per-line ENTITLEMENT's provenance and not the
+             * clamp's**, so before this column a clamped credit was byte-identical to an unclamped
+             * one: `settlementAmount()` returns `capped` and the caller discarded it. An
+             * independent review's finding, and it lands on `J41`'s first word — *"auditable"*.
+             * Measured there: with a flat coupon and both lines returned, one ordering stores
+             * 200.00 then 30.00 and the other 50.00 then 180.00; the aggregate is right and the
+             * apportionment follows whichever order the merchant used, with nothing on either row
+             * saying so.
+             */
+            $table->string('credit_clamped_by', 48)->nullable();
 
             /** `users.id` of whoever recorded it. The audit trail proper is `AuditLog::record()`. */
             $table->integer('created_by')->nullable();

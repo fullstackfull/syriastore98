@@ -900,7 +900,11 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            from a figure adjusted to match, so the next reader cannot tell a measurement from an
            evasion. The same commit also missed `BuilderRawQueryVisibilityTest`'s premise, which
            states this figure a SECOND time, and that premise reddened on the next lane's merge. */
-        /* 295 -> 296 in app/ on 2026-12-02, LATER THE SAME DAY [`GAP-1004`]: ONE more statement,
+        /* 296 -> 299 in app/ on 2026-12-02, after the independent financial review [`GAP-1005`]:
+           THREE more statements in `OrderExchange` -- an order-scoped `lockForUpdate()`, the
+           in-flight refund read, and `productsAlreadyExchanged()` -- all naming `store_id`.
+
+           295 -> 296 in app/ on 2026-12-02, LATER THE SAME DAY [`GAP-1004`]: ONE more statement,
            the `order_refunds` sum in `OrderExchange::creditAlreadyCommitted()`, closing a measured
            double payout. It names `store_id`.
 
@@ -912,7 +916,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            bucket moves 63 -> 70 with `$storeLess` unchanged at 57, which is the evidence that the
            exchange operation added no cross-tenant exposure. `packages/` is unchanged at 45:
            nothing vendored was touched, and nothing may be. */
-        $this->assertSame(['app' => 296, 'packages' => 45], $perDir,
+        $this->assertSame(['app' => 299, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -1094,12 +1098,12 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            tree, which is the only thing CLAUDE.md permits when two figure-moving branches meet. The
            argument for each site is in the per-directory note above.
 
-           333 -> 341 on 2026-12-02 [`RET-003`/`RET-004`, the owner's `J41`]: the same +7 as the
+           333 -> 344 on 2026-12-02 [`RET-003`/`RET-004`, the owner's `J41`]: the same +7 as the
            per-directory figure above -- `app/Services/OrderExchange.php`'s seven `DB::table()`
            statements -- restated here because this is a SECOND statement of the same measurement
            and CLAUDE.md's rule is that a duplicated figure is only safe if something checks it.
            Both are checked, by this one test, which is why the second has to move with the first. */
-        $this->assertSame(341, array_sum($perDir));
+        $this->assertSame(344, array_sum($perDir));
     }
 
     /**
@@ -1270,7 +1274,14 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
              * the duplicate-refund rule has to ask `order_id` alone because `Order::refund()` is a
              * hasOne, and the document guard resolves a refund id to its ORDER.
              */
-            'order_refunds' => [3, 2],    // P1-ORD-12: OrderDocumentAccessGuard resolves a refund id to its order id; the ORDER's store is what is compared to the caller
+            /* 3 -> 4 on 2026-12-02 after the independent financial review [`GAP-1005`], and the
+               UNSCOPED HALF STAYS AT 2: the fourth site is the `Accept`-refund existence read in
+               `OrderExchange::aRefundIsAwaitingSettlement()`, which names `store_id` taken from
+               the order row. It is what makes the stored exchange credit a stable snapshot rather
+               than a frozen guess -- `LEGAL_TRANSITIONS` makes `Refunded` and `Cancel` terminal, so
+               refusing while a refund sits in `Accept` leaves the credit reading only states that
+               can never change. */
+            'order_refunds' => [4, 2],    // P1-ORD-12: OrderDocumentAccessGuard resolves a refund id to its order id; the ORDER's store is what is compared to the caller
             // 1 -> 3 [2026-11-01]: OrderReplacement's lockForUpdate re-read (E13 / D-15 condition 8) and
             // TopSellersByRevenue's line-revenue query (F242). **THE UNSCOPED HALF STAYS AT 0, which is the
             // assertion that matters** -- both new sites name `store_id` at the call site.
@@ -1727,7 +1738,11 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // same reason `GatewayReference`'s and `StockMovement`'s do; what covers them instead is
         // direct -- `J41OrderExchangeTest` drives every one through the real operation, including
         // the cross-tenant refusal and the case where the table does not exist.
-        $this->assertSame(235, array_sum(array_map(fn ($r) => $r[0], $actual)),
+                // 235 -> 236 [2026-12-02, `GAP-1005`]: the `Accept`-refund existence read, which names
+        // `order_refunds` as a LITERAL and so lands in that row above (3 -> 4) with its unscoped
+        // count unchanged at 2. The exchange's other two new statements name their table through
+        // `self::TABLE` and join the unattributable remainder, like its original seven.
+        $this->assertSame(236, array_sum(array_map(fn ($r) => $r[0], $actual)),
             'THE FIGURES INSIDE THIS MESSAGE ARE THE 2026-11-02 MEASUREMENT AND ARE NOT RATCHETED; '
             . 'the current totals are the ones ASSERTED above and in the dated notes beside them. '
             . 'That split is itself one of this file\'s findings, recorded rather than tidied away '

@@ -334,6 +334,96 @@ class OrderRefundController extends Controller
         return null;
     }
 
+    /**
+     * `GAP-1004` — HAS AN EXCHANGE ALREADY PAID FOR A LINE OF THIS REFUND, IN GOODS?
+     *
+     * ═════════════════════════════════════════════════════════════════════════════════════════════
+     * TWO PAYOUT CHANNELS AGAINST ONE RETURNED LINE, DRIVEN END TO END BY AN INDEPENDENT FINANCIAL
+     * REVIEW
+     * ═════════════════════════════════════════════════════════════════════════════════════════════
+     *
+     * `App\Services\OrderExchange` credits the customer the line's refundable value against a
+     * replacement item. This door pays that same value in cash. Neither read the other, and the
+     * `paid_amount` bound cannot connect them because `OrderEntitlementReversal` deliberately
+     * preserves that column (`P4-F124`).
+     *
+     * MEASURED, not reasoned: an exchange credits 200.00 against a 130.00 replacement, then this
+     * door answers HTTP 200 `{"status":"Refunded","amount":200}` and stores 200.00. For one
+     * returned line worth 200.00 on an order paid 280.00 — **270.00 in cash plus goods quoted at
+     * 130.00, so 400.00 of value out and a net loss of 200.00.**
+     *
+     * The owner's `J41` is *"Any difference must be collected or refunded through approved financial
+     * rails. No fabricated settlement or double inventory movement."* A second unreconciled payout
+     * channel against the same goods is that prohibition in its money form.
+     *
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     * A REFUSAL AND NOT A NETTING-OFF, AND THAT KEEPS IT INSIDE A LANE'S AUTHORITY
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     *
+     * Netting the exchange credit off the refund would change what this door PAYS, which this
+     * project reserves to the owner even as a conservative tightening — the disposition `GAP-398`
+     * records for this same engine. **Refusing changes nothing in the world:** no figure moves, no
+     * customer is paid less than before, and the merchant is told which item and what to do. The
+     * exchange row is immutable, so the merchant's route is to refund a different line or to treat
+     * the exchange as the settlement for that one.
+     *
+     * **It refuses the WHOLE refund when ANY of its lines is exchanged, which is coarse and
+     * deliberate.** A refund row covers several lines in one `product_refund_id` JSON array and
+     * this door pays one amount for all of them; there is no per-line payout to withhold. Splitting
+     * the payment would be inventing an apportionment on a money path.
+     *
+     * **FAILS CLOSED.** `productsAlreadyExchanged()` answers `null` when it could not read, and
+     * that refuses — the reading under which money leaves twice must not be reachable by a dropped
+     * connection.
+     *
+     * @return array|null  a [message, status] pair to refuse with, or null when the refund may proceed
+     */
+    protected function exchangeAlreadyPaidForALine($order, $refund): ?array
+    {
+        $exchanged = \App\Services\OrderExchange::productsAlreadyExchanged(
+            $order->store_id ?? null,
+            $order->id ?? null
+        );
+
+        if ($exchanged === null) {
+            return [
+                'message' => 'This refund could not be checked against the order\'s exchanges. Nothing was changed.',
+                'status' => 422,
+            ];
+        }
+
+        if ($exchanged === []) {
+            return null;
+        }
+
+        $named = json_decode((string) ($refund->product_refund_id ?? ''), true);
+
+        if (! is_array($named)) {
+            /* The approval path refuses such a refund on its own account elsewhere; here an
+               unreadable list cannot be shown NOT to overlap, so it refuses. */
+            return [
+                'message' => 'This refund request has no readable products, so it cannot be checked against the order\'s exchanges.',
+                'status' => 422,
+            ];
+        }
+
+        foreach ($named as $entry) {
+            $productId = filter_var(
+                is_array($entry) ? ($entry['product_refund_id'] ?? null) : $entry,
+                FILTER_VALIDATE_INT
+            );
+
+            if ($productId !== false && in_array((int) $productId, $exchanged, true)) {
+                return [
+                    'message' => 'An exchange has already been recorded for an item in this refund request, so it cannot also be refunded in cash.',
+                    'status' => 422,
+                ];
+            }
+        }
+
+        return null;
+    }
+
     /** The atomic stock writer, shared with the order paths. */
     protected function stockService(): \App\Services\ProductStockService
     {
@@ -709,6 +799,13 @@ class OrderRefundController extends Controller
         // 'Cancel'led one revived. See illegalTransition().
         if ($illegal = $this->illegalTransition($order, self::STATE_ACCEPT)) {
             return $this->refundDenied($illegal['message'], $illegal['status']);
+        }
+
+        /* `GAP-1004`: refuse at the EARLIEST door, so a refund an exchange has already paid for in
+           goods is never approved rather than being approved and then blocked at the payout. See
+           {@see exchangeAlreadyPaidForALine()}. */
+        if ($exchanged = $this->exchangeAlreadyPaidForALine($order, $order)) {
+            return $this->refundDenied($exchanged['message'], $exchanged['status']);
         }
 
         // Read BEFORE the write: `update()` syncs the model's original, so a read after it
@@ -1747,6 +1844,14 @@ class OrderRefundController extends Controller
          */
         if ((int) $order_refund->order_id !== (int) $order->id) {
             return $this->refundDenied('Refund request not found.', 404);
+        }
+
+        /* `GAP-1004`: AND AGAIN HERE, which is not redundant. This is the door that MOVES MONEY and
+           it is reachable for a refund already in `Accept` — including one accepted before the
+           exchange was recorded, which the approval guard above could not have seen. The two guards
+           ask one predicate so they cannot disagree. */
+        if ($exchanged = $this->exchangeAlreadyPaidForALine($order, $order_refund)) {
+            return $this->refundDenied($exchanged['message'], $exchanged['status']);
         }
 
         /*

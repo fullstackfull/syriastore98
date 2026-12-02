@@ -2030,6 +2030,15 @@ public function store(Request $request)
                 'status' => 'error',
                 'state' => $state,
                 'message' => $this->exchangeRefusalMessage($state),
+                /*
+                 * **THE SERVICE'S SENTENCE, NEVER AN ENGINE MESSAGE.** This echoed `$reason`
+                 * straight out, and an independent review found that a duplicate-key insert
+                 * reached it as a `QueryException` message carrying the full INSERT statement and
+                 * every bound value — out to the client, over HTTP. `OrderExchange::refusalFor()`
+                 * now returns this class's own wording for every arm and logs the engine text
+                 * instead, so this key is safe; it is kept because a client branches on `state` and
+                 * a human reads `reason` beside it.
+                 */
                 'reason' => $reason,
             ], $state === \App\Services\OrderExchange::REFUSED_NOT_AUTHORISED ? 403 : 422);
         }
@@ -2086,6 +2095,10 @@ public function store(Request $request)
             \App\Services\OrderExchange::REFUSED_REPLACEMENT_FOREIGN => __('That replacement item does not belong to this store.'),
             \App\Services\OrderExchange::REFUSED_REPLACEMENT_MISSING => __('That replacement item could not be found.'),
             \App\Services\OrderExchange::REFUSED_REPLACEMENT_UNAVAILABLE => __('There is not enough stock of the replacement item.'),
+            \App\Services\OrderExchange::REFUSED_ENTITLEMENT_UNREADABLE => __('What this order has already paid back could not be read. Nothing was changed.'),
+            \App\Services\OrderExchange::REFUSED_REFUND_IN_FLIGHT => __('A refund on this order is approved and not yet paid. Settle or cancel it first.'),
+            \App\Services\OrderExchange::REFUSED_UNREADABLE_LINE_SHAPE => __('This order\'s items could not be read.'),
+            \App\Services\OrderExchange::REFUSED_UNITS_EXCEED_RETURN => __('You have asked for more units than this item records as returned. The replacement price is the total for the units being sent.'),
             \App\Services\OrderExchange::REFUSED_WRITE_FAILED => __('The exchange could not be recorded. Nothing was changed.'),
         };
     }

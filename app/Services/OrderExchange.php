@@ -186,6 +186,49 @@ class OrderExchange
     /** The table is not installed. Additive and dev/test only, so an installation may lack it. */
     public const REFUSED_TABLE_ABSENT = 'table_absent';
 
+    /**
+     * What is already committed against this order could not be read, so no credit can be computed.
+     *
+     * **ADDED AFTER AN INDEPENDENT REVIEW FOUND THAT REMOVING `REFUSED_NO_ENTITLEMENT_LEFT` HAD
+     * TURNED A FAIL-CLOSED PATH INTO ITS OPPOSITE.** {@see creditAlreadyCommitted()} returned
+     * `PHP_FLOAT_MAX` on a read failure, and its docblock said that *"reporting the whole
+     * entitlement as committed makes the caller refuse"* — which was true only while that arm
+     * existed. Without it the sentinel drove `$remaining` to 0.00, so a transient read failure
+     * **recorded an exchange crediting nothing and billing the customer the entire replacement
+     * price**, permanently: the row is immutable, the unique index blocks re-recording the line,
+     * and the only trace is one `warning`. That was worse than the defect the removal fixed.
+     *
+     * So the failure now has its OWN state rather than sharing a number with a real figure. The
+     * removal's reasoning was right about the two shapes it named — a spent entitlement and an
+     * unpaid order genuinely do produce an identical, safe 0.00 credit — and wrong that those were
+     * the only shapes reading that variable.
+     */
+    public const REFUSED_ENTITLEMENT_UNREADABLE = 'entitlement_unreadable';
+
+    /**
+     * A refund on this order is APPROVED and not yet settled, so what the customer is owed is
+     * still moving.
+     *
+     * **ADDED AFTER AN INDEPENDENT REVIEW.** `OrderRefundController::LEGAL_TRANSITIONS` permits
+     * `Accept -> Cancel`, so an approved refund can be withdrawn with nothing ever paid. Counting
+     * it against the credit — which the first form of the bound did — froze a reduction into
+     * `original_refundable` that nothing afterwards can correct: there is no update door for an
+     * exchange row, `storeSettlement()` writes only the settlement columns, and the unique index
+     * stops the line being recorded again. The customer lost the credit permanently because of a
+     * refund that never paid them.
+     *
+     * Refusing is the only option that neither freezes a loss nor risks a double payment, and it is
+     * actionable: settle or cancel the refund, then record the exchange. The bound then counts only
+     * `Refunded`, which is unambiguous.
+     */
+    public const REFUSED_REFUND_IN_FLIGHT = 'refund_approved_and_unsettled';
+
+    /** A line of the order is not a readable record, so no per-line figure can be derived from it. */
+    public const REFUSED_UNREADABLE_LINE_SHAPE = 'a_line_is_not_a_readable_record';
+
+    /** More units were asked for than the line records as returned. See the note at `$units`. */
+    public const REFUSED_UNITS_EXCEED_RETURN = 'units_exceed_the_returned_quantity';
+
     /** An exchange is against a DELIVERED order. */
     public const REFUSED_NOT_DELIVERED = 'not_delivered';
 
@@ -250,8 +293,28 @@ class OrderExchange
     /** The customer owes the difference and this platform has no rail to request it. */
     public const SETTLEMENT_COLLECTION_DUE = 'collection_due';
 
+    /**
+     * The merchant owes the difference and the rail has not been asked yet.
+     *
+     * The initial state for a `refund_to_customer` exchange, written inside the transaction and
+     * corrected by {@see settleRefundDifference()} after the commit. **It exists because the row
+     * used to be born saying `collection_due` in this direction** — the opposite obligation — and
+     * the post-commit update that fixed it can fail silently. A row stuck in this state says
+     * truthfully that nobody has asked a rail yet.
+     */
+    public const SETTLEMENT_REFUND_PENDING_RAIL = 'refund_rail_not_yet_asked';
+
     /** The named reason there is no collection rail. See clause 5. */
     public const RAIL_NO_PLATFORM_COLLECTION = 'no_platform_rail_can_request_a_further_payment';
+
+    /** The stored credit is the per-line entitlement, unclamped. */
+    public const CLAMP_NONE = 'not_clamped';
+
+    /** The stored credit was clamped by what is left of the ORDER's entitlement. */
+    public const CLAMP_ORDER_REMAINDER = 'order_entitlement_remainder';
+
+    /** The stored credit was clamped by the value the order's own line record carries. */
+    public const CLAMP_LINE_VALUE = 'recorded_line_value';
 
     /** Is the table installed? */
     public static function available(): bool
@@ -342,8 +405,37 @@ class OrderExchange
             ];
         }
 
+        /*
+         * **`units` MOVED STOCK AND TOUCHED NO MONEY, AND IT WAS UNBOUNDED. An independent
+         * financial review drove it:** the same quote with `units` 1 / 2 / 5 gave credit 200.00,
+         * quoted 130.00 and difference −70.00 every time, while replacement stock went 50 → 49 /
+         * 48 / 45. Five units could leave the shelf against a two-unit returned line for a
+         * one-unit quote.
+         *
+         * **BOUNDED BY WHAT THE LINE RECORDS AS RETURNED**, which is the only figure in the order
+         * that says how many units came back. A request for more is refused rather than silently
+         * clamped: a merchant who typed 5 against a 2-unit return has made a mistake about the
+         * goods, and shipping them 2 without saying so is the kind of quiet correction that leaves
+         * nobody able to explain the stock.
+         *
+         * **AND `replacement_price` IS A TOTAL, NOT A PER-UNIT PRICE.** Neither the service nor the
+         * migration said which, and `$difference` has always treated it as a total — so that is
+         * what it is, stated here, in the migration's column note, and in the merchant-facing
+         * sentence for this refusal. A per-unit reading would have made every multi-unit exchange
+         * wrong by a factor of the quantity.
+         */
         $units = filter_var($input['units'] ?? 1, FILTER_VALIDATE_INT);
         $units = ($units === false || $units < 1) ? 1 : $units;
+
+        $returnedUnits = self::returnedUnitsOnLine($lines, $productId, $variantId);
+
+        if ($returnedUnits !== null && $units > $returnedUnits) {
+            return [
+                self::REFUSED_UNITS_EXCEED_RETURN,
+                null,
+                'the exchange asks for more units than this line records as returned',
+            ];
+        }
 
         /* ONE EXCHANGE PER RETURNED LINE -- the cheap early answer. The authoritative check is the
            unique index, which a concurrent second call cannot pass; see the insert below. */
@@ -357,67 +449,211 @@ class OrderExchange
             return [$replacementFailure, null, 'the replacement goods are not usable for this store'];
         }
 
-        /* ═══ THE CREDIT. NOT COMPUTED HERE -- see clause 3 on the class. ═══ */
+        /*
+         * **EVERY LINE MUST BE A READABLE RECORD, AND THIS GUARD CAME FROM AN INDEPENDENT REVIEW.**
+         *
+         * {@see lineOnlyView()} passes a non-array line through untouched, and the entitlement
+         * engine's own loop answers a non-array line by returning its **whole-order fallback** —
+         * `$fallback['limit']` is the ORDER's total bounded by what was paid. So a delivered order
+         * whose `product_json` held any scalar beside a valid returned line would hand ONE line the
+         * whole order's entitlement. The review could not name a first-party writer that stores
+         * such a row, so it is latent — but the engine's authors guarded the shape, and
+         * `OrderReplacement` carries a `REFUSED_UNREADABLE_LINES` state for the same family.
+         *
+         * Refused here rather than defended in `lineOnlyView()`, because a view that silently
+         * dropped the bad line would change which lines the engine counts and so change the figure
+         * by a different route.
+         */
+        foreach ($lines as $line) {
+            if (! is_array($line)) {
+                return [
+                    self::REFUSED_UNREADABLE_LINE_SHAPE,
+                    null,
+                    'a line of this order is not a readable record, so no per-line figure can be derived',
+                ];
+            }
+        }
+
+        /*
+         * ═════════════════════════════════════════════════════════════════════════════════════════
+         * THE CREDIT, COMPUTED INSIDE THE TRANSACTION THAT WRITES IT — AND IT WAS OUTSIDE UNTIL AN
+         * INDEPENDENT REVIEW FOUND THE WINDOW
+         * ═════════════════════════════════════════════════════════════════════════════════════════
+         *
+         * The committed-credit read and the two entitlement reads used to run here, before
+         * `DB::transaction()`, with no lock. The unique index serialises two requests for the SAME
+         * line and does nothing for two requests on DIFFERENT lines of one order: both read
+         * `committed = 0`, both pass, and the order's entitlement is credited twice. Measured shape
+         * from the review: lines A and B each worth 100.00 on an order with `paid_amount` 100.00 —
+         * **200.00 credited against a 100.00 payment.**
+         *
+         * That is the same defect this method already guarded against two statements above, in the
+         * author's own words: *"The early check above can be passed by two concurrent requests; the
+         * unique index cannot."* The money bound had been left behind by that reasoning.
+         *
+         * So the whole computation moves inside the transaction and opens with a `lockForUpdate()`
+         * over this order's exchange rows. Two concurrent creates on one order now serialise on
+         * that lock, and the second reads the first's committed credit.
+         */
         $engine = app(RefundIntegrityService::class);
-        $entitlement = $engine->refundEntitlementLimit(
-            self::lineOnlyView($original, $lines, $productId, $variantId),
-            __CLASS__
-        );
 
-        $committed = self::creditAlreadyCommitted($storeId, (int) $original->id, self::returnedProductIds($lines));
-        $wholeOrder = $engine->refundEntitlementLimit($original, __CLASS__ . '::wholeOrderBound');
-        $remaining = max(0.0, round((float) $wholeOrder['limit'] - $committed, 2));
-
-        /*
-         * THE ENGINE DOES THE CLAMPING, through its own `settlementAmount()`, so the coercion, the
-         * sign refusal and the cap are its arithmetic rather than a second copy here. What is
-         * passed as "requested" is the per-line entitlement; what bounds it is whatever is left of
-         * the ORDER's entitlement after the exchanges already recorded against it.
-         */
-        $credit = (float) $engine->settlementAmount(
-            (float) $entitlement['limit'],
-            ['limit' => $remaining, 'whole_order_returned' => false, 'tax' => 0.0, 'charge_shape' => ''],
-            __CLASS__
-        )['amount'];
-
-        /*
-         * **A SPENT ENTITLEMENT IS A 0.00 CREDIT, NOT A REFUSAL, AND THE FIRST FORM OF THIS METHOD
-         * HAD IT WRONG — removed after the measurement above found the shape it was guarding.**
-         *
-         * There was a `REFUSED_NO_ENTITLEMENT_LEFT` arm here, refusing when the order's entitlement
-         * was fully committed while the order HAD one, and deliberately permitting the case where
-         * the entitlement was legitimately 0.00 (an unpaid COD order). **Those two produce an
-         * identical outcome** — credit 0.00, the customer owes the whole quoted replacement price —
-         * so the arm drew a distinction with no difference in effect, and then refused one of the
-         * two. That is CLAUDE.md's *"a check that can never disagree with the one before it is a
-         * trap, not depth"* with a worse edge: it removed a legitimate operation. A customer whose
-         * refund has already been paid and who now wants the replacement is owed nothing and owes
-         * the full price, which is exactly what a 0.00 credit records — and recording it keeps the
-         * audit link between the return and the replacement, which refusing it destroys.
-         *
-         * Nothing is unsafe about a 0.00 credit: no money moves on it, the difference is the whole
-         * quoted price, and the direction says the customer owes it.
-         */
-
-        $difference = round($quoted - $credit, 2);
-        $direction = self::directionOf($difference);
-        $currency = self::currencyOf($original);
-
-        /* ═══ THE WRITE AND THE ONE STOCK MOVEMENT, TOGETHER OR NOT AT ALL ═══ */
         try {
             $exchangeId = DB::transaction(function () use (
-                $storeId, $original, $productId, $variantId, $replacement, $units,
-                $credit, $quoted, $difference, $direction, $currency, $entitlement, $actor, $input
+                $storeId, $original, $lines, $productId, $variantId, $replacement, $units,
+                $quoted, $engine, $actor, $input
             ) {
                 /*
-                 * THE STOCK FIRST, INSIDE THE TRANSACTION, AND THE ORDER MATTERS.
+                 * THE LOCK. `order_exchanges` rows for this order, taken first so the credit is
+                 * computed against a set no concurrent create can extend underneath it. On SQLite
+                 * `lockForUpdate()` is a no-op and the whole transaction is serialised anyway,
+                 * which is why this is reasoned from the engine rather than asserted by a test --
+                 * stated here rather than left to be assumed.
+                 */
+                DB::table(self::TABLE)
+                    ->where('store_id', $storeId)
+                    ->where('original_order_id', (int) $original->id)
+                    ->lockForUpdate()
+                    ->get(['id']);
+
+                /* ONE EXCHANGE PER RETURNED LINE, re-asked under the lock. The index is still the
+                   authority; this is what turns a duplicate into a NAMED refusal rather than a
+                   query exception. */
+                if (self::rowFor($storeId, (int) $original->id, $productId, $variantId) !== null) {
+                    throw new \RuntimeException(self::REFUSED_ALREADY_EXCHANGED);
+                }
+
+                /*
+                 * **AN APPROVED-AND-UNSETTLED REFUND IS A REFUSAL, NOT A DEDUCTION** — see
+                 * {@see REFUSED_REFUND_IN_FLIGHT}. Asked INSIDE the transaction, under the same
+                 * lock as the credit, because a check read outside it can be stale by the time the
+                 * figure it protects is written.
+                 *
+                 * ─────────────────────────────────────────────────────────────────────────────
+                 * **THIS IS ALSO WHAT MAKES THE STORED CREDIT A STABLE SNAPSHOT RATHER THAN A
+                 * FROZEN GUESS, and that is the answer to a finding an independent review raised
+                 * as an owner decision.**
+                 * ─────────────────────────────────────────────────────────────────────────────
+                 *
+                 * The review measured that a refund in `Accept` makes the credit 0.00, and that
+                 * CANCELLING that refund afterwards leaves the exchange row still reading 0.00 —
+                 * the customer charged for the replacement and owed nothing for the returned goods,
+                 * with no door able to recompute it. It framed the remedy as a choice between two
+                 * wrong answers (recompute on cancellation, or count only `Refunded` and re-open a
+                 * smaller double) and asked for an owner ruling.
+                 *
+                 * **There is a third option and it is a refusal, so it is a lane's to take.** With
+                 * this check, no exchange can be recorded while any refund on the order is in
+                 * `Accept`. MEASURED from `OrderRefundController::LEGAL_TRANSITIONS`:
+                 * `Refunded => []` and `Cancel => []` are **terminal**, and `Accept` is the only
+                 * non-terminal state that counts toward the credit. So at the only moment the sum
+                 * is read, every refund it can see is in a state it can never leave — the snapshot
+                 * cannot go stale, by construction rather than by luck. `Accept` is still counted
+                 * as well, which is unreachable here and kept as defence in depth: if this check
+                 * ever fails open, the sum is the second thing standing between a cancelled refund
+                 * and a double credit.
+                 *
+                 * `J41ExchangeFinancialReviewTest::test_an_approved_refund_blocks_the_exchange_until_it_is_resolved`
+                 * drives the whole sequence — approve, refused, cancel, correct credit — so the
+                 * argument is executed and not merely written.
+                 */
+                if (self::aRefundIsAwaitingSettlement($storeId, (int) $original->id)) {
+                    throw new \RuntimeException(self::REFUSED_REFUND_IN_FLIGHT);
+                }
+
+                $committed = self::creditAlreadyCommitted(
+                    $storeId,
+                    (int) $original->id,
+                    self::returnedProductIds($lines)
+                );
+
+                if ($committed === null) {
+                    throw new \RuntimeException(self::REFUSED_ENTITLEMENT_UNREADABLE);
+                }
+
+                /* NOT COMPUTED HERE -- see clause 3 on the class. */
+                $entitlement = $engine->refundEntitlementLimit(
+                    self::lineOnlyView($original, $lines, $productId, $variantId),
+                    __CLASS__
+                );
+
+                $wholeOrder = $engine->refundEntitlementLimit($original, __CLASS__ . '::wholeOrderBound');
+                $remaining = max(0.0, round((float) $wholeOrder['limit'] - $committed, 2));
+
+                /*
+                 * THE ENGINE DOES THE CLAMPING, through its own `settlementAmount()`, so the
+                 * coercion, the sign refusal and the cap are its arithmetic rather than a second
+                 * copy here. What is passed as "requested" is the per-line entitlement; what bounds
+                 * it is whatever is left of the ORDER's entitlement.
+                 */
+                $settlement = $engine->settlementAmount(
+                    (float) $entitlement['limit'],
+                    ['limit' => $remaining, 'whole_order_returned' => false, 'tax' => 0.0, 'charge_shape' => ''],
+                    __CLASS__
+                );
+
+                $credit = (float) $settlement['amount'];
+                $clampedBy = $settlement['capped'] ? self::CLAMP_ORDER_REMAINDER : self::CLAMP_NONE;
+
+                /*
+                 * ═════════════════════════════════════════════════════════════════════════════════
+                 * A THIRD BOUND: THE LINE'S OWN RECORDED VALUE. ADDED AFTER AN INDEPENDENT
+                 * FINANCIAL REVIEW, AND IT IS THE ROOT OF THREE OF ITS FINDINGS
+                 * ═════════════════════════════════════════════════════════════════════════════════
+                 *
+                 * **The review's structural point, which is correct and uncomfortable:** every other
+                 * payer in this codebase passes a MERCHANT-TYPED figure and lets the engine's
+                 * ceiling cap it, whereas this caller passes the ceiling itself AS the requested
+                 * amount — so every loose ceiling in the engine becomes an automatic payout rather
+                 * than an upper limit on one somebody asked for. Two measured consequences:
+                 *
+                 *   * An order with one unreadable line takes the engine's ORDER-TOTAL fallback, so
+                 *     a 100.00 line was credited **280.00** — over-credit 180.00. (That shape is
+                 *     also refused outright now, above; this bound is the one that holds when a
+                 *     future fallback arm nobody has thought of is reached.)
+                 *   * `lineOnlyView()` reads as a WHOLE-ORDER return whenever every OTHER line sits
+                 *     at `qty 0`, because the view strips their counters and the engine's
+                 *     `everyLineEmpty` test is satisfied by a zero remaining quantity. Measured: a
+                 *     200.00 line credited **230.00**, picking up delivery and tax. **The docblock
+                 *     on `lineOnlyView()` claimed the opposite and is corrected there.**
+                 *
+                 * So the credit is additionally capped at what the ORDER'S OWN RECORD says this line
+                 * was worth: `refunded_value + final_price`, which for a flagged line is the exact
+                 * expression the engine itself sums. **It is a CEILING and not a computation** — it
+                 * can only ever reduce, never raise, so it cannot invent a payout, and that is what
+                 * keeps it inside this lane's authority. Whether a per-line credit SHOULD be capped
+                 * at the line's own value is the review's open question; capping is the direction
+                 * that cannot pay more, and the alternative is raised with the owner rather than
+                 * chosen here.
+                 */
+                $lineCeiling = self::recordedLineValue($lines, $productId, $variantId);
+
+                if ($lineCeiling !== null && $credit > $lineCeiling) {
+                    Log::warning('An exchange credit was capped at the line value the order records', [
+                        'store_id' => $storeId,
+                        'order_id' => $original->id ?? null,
+                        'product_id' => $productId,
+                        'engine_figure' => (string) $credit,
+                        'line_value' => (string) $lineCeiling,
+                        'entitlement_basis' => (string) ($entitlement['basis'] ?? ''),
+                    ]);
+
+                    $credit = $lineCeiling;
+                    $clampedBy = self::CLAMP_LINE_VALUE;
+                }
+
+                $difference = round($quoted - $credit, 2);
+                $direction = self::directionOf($difference);
+                $currency = self::currencyOf($original);
+
+                /*
+                 * THE STOCK, AND THE ORDER MATTERS.
                  *
                  * `ProductStockService` issues a conditional `UPDATE ... WHERE stock >= ?` and
                  * reports "zero rows affected" as the authoritative answer that stock was
                  * insufficient. Taking the units BEFORE the insert means an exchange row can never
                  * exist for goods that could not be shipped; doing it after would leave the row
-                 * written and the goods not reserved if the decrement failed, and a merchant with a
-                 * recorded exchange and no stock has promised something they cannot send.
+                 * written and the goods not reserved, and a merchant with a recorded exchange and
+                 * no stock has promised something they cannot send.
                  *
                  * `$allowOversell` is FALSE: unlike a post-capture order writer, nothing has been
                  * taken from anybody at this point, so refusing IS possible and is correct. Under
@@ -448,10 +684,11 @@ class OrderExchange
                 }
 
                 /*
-                 * THE INSERT IS THE AUTHORITATIVE REPLAY GUARD. The early check above can be passed
-                 * by two concurrent requests; the unique index cannot. A duplicate-key failure here
-                 * rolls back the decrement with it, which is why the two are in one transaction --
-                 * otherwise a replay would take a second set of units off the shelf and then fail.
+                 * THE INSERT IS THE AUTHORITATIVE REPLAY GUARD. The checks above can be passed by
+                 * two concurrent requests on a database whose `lockForUpdate()` is a no-op; the
+                 * unique index cannot. A duplicate-key failure here rolls the decrement back with
+                 * it, which is why the two are in one transaction -- otherwise a replay would take
+                 * a second set of units off the shelf and then fail.
                  */
                 return DB::table(self::TABLE)->insertGetId([
                     'store_id' => $storeId,
@@ -466,18 +703,44 @@ class OrderExchange
                     'difference' => $difference,
                     'currency_code' => $currency,
                     'direction' => $direction,
-                    /* The posture, decided below and never from a request. An even swap needs no
+                    /* The posture, decided here and never from a request. An even swap needs no
                        rail; the other two are resolved after the commit so a provider call is not
                        made inside a transaction holding a row lock. */
-                    'settlement_state' => $direction === self::DIRECTION_EVEN
-                        ? self::SETTLEMENT_NOT_REQUIRED
-                        : self::SETTLEMENT_COLLECTION_DUE,
+                    /*
+                     * **A DIRECTION-APPROPRIATE INITIAL STATE. THIS WROTE `collection_due` FOR BOTH
+                     * NON-EVEN DIRECTIONS AND AN INDEPENDENT REVIEW CAPTURED THE INSERT BINDINGS TO
+                     * PROVE IT:** a row saying `direction = refund_to_customer` also said
+                     * `settlement_state = collection_due` — the merchant owes and the customer owes,
+                     * at once. It was meant to be a placeholder corrected by the post-commit rail,
+                     * and `storeSettlement()` swallows its own write failure, so a failed UPDATE or
+                     * a process death in that window left the OPPOSITE OBLIGATION stored for good.
+                     * `difference`'s sign disambiguates it for a human; the state column is what a
+                     * screen or a reconciler reads.
+                     */
+                    'settlement_state' => match ($direction) {
+                        self::DIRECTION_EVEN => self::SETTLEMENT_NOT_REQUIRED,
+                        self::DIRECTION_COLLECT => self::SETTLEMENT_COLLECTION_DUE,
+                        default => self::SETTLEMENT_REFUND_PENDING_RAIL,
+                    },
                     'settlement_rail' => $direction === self::DIRECTION_COLLECT
                         ? self::RAIL_NO_PLATFORM_COLLECTION
                         : null,
                     'settlement_reference' => null,
                     'entitlement_basis' => (string) ($entitlement['basis'] ?? ''),
                     'entitlement_bound' => (string) ($entitlement['bound'] ?? ''),
+                    /*
+                     * **WHICH BOUND PRODUCED THE STORED FIGURE, which the row did not say.** An
+                     * independent review's point and it lands on the ruling's first word: the two
+                     * provenance columns above are the per-line ENTITLEMENT's provenance, not the
+                     * clamp's, `settlementAmount()` returns `capped` and this discarded it — so a
+                     * clamped credit was byte-identical to an unclamped one on an operation whose
+                     * first ruling clause is *"auditable"*. Measured there: with a flat coupon and
+                     * both lines returned, A-then-B stores 200.00 then 30.00 while B's own
+                     * entitlement is 50.00, and B-then-A stores 50.00 then 180.00 — aggregate
+                     * right, apportionment dependent on the order the merchant happened to use, and
+                     * nothing on either row said so. Now it does.
+                     */
+                    'credit_clamped_by' => $clampedBy,
                     'created_by' => self::actorId($actor),
                     'notes' => is_string($input['notes'] ?? null) && $input['notes'] !== ''
                         ? mb_substr($input['notes'], 0, 2000)
@@ -487,25 +750,14 @@ class OrderExchange
                 ]);
             });
         } catch (\Throwable $theExchangeFailed) {
-            $reason = $theExchangeFailed->getMessage();
-
-            if ($reason === self::REFUSED_REPLACEMENT_UNAVAILABLE) {
-                return [
-                    self::REFUSED_REPLACEMENT_UNAVAILABLE,
-                    null,
-                    'the replacement goods are not available in the quantity asked for',
-                ];
-            }
-
-            Log::error('An order exchange failed and was rolled back; the original order is unchanged.', [
-                'store_id' => $storeId,
-                'original_order_id' => $original->id ?? null,
-                'product_id' => $productId,
-                'error' => $reason,
-            ]);
-
-            return [self::REFUSED_WRITE_FAILED, null, $reason];
+            return self::refusalFor($theExchangeFailed, $storeId, $original, $productId);
         }
+
+        $stored = self::rowById($storeId, (int) $exchangeId);
+        $direction = (string) ($stored->direction ?? '');
+        $difference = (float) ($stored->difference ?? 0);
+        $credit = (float) ($stored->original_refundable ?? 0);
+        $currency = $stored->currency_code ?? null;
 
         /*
          * THE RAIL, AFTER THE COMMIT. A provider call inside a transaction holds a row lock for the
@@ -525,14 +777,23 @@ class OrderExchange
     /**
      * Put the refund difference through the approved rail, and record only what the provider said.
      *
-     * Public so the settlement can be retried as its own operation without re-recording the
-     * exchange: a `PENDING` provider needs a webhook this application does not have (`routes/` has
-     * none, recorded in `RefundIntegrityService::gatewayRequirements()`), so somebody will have to
-     * ask again.
+     * **`private` SINCE AN INDEPENDENT REVIEW, AND IT WAS `public static` WITH AN UNVALIDATED
+     * `$storeId`.** It reaches {@see storeSettlement()}, which writes `settlement_state`,
+     * `settlement_rail` and `settlement_reference` on `where('store_id', $storeId)->where('id',
+     * $exchangeId)` — so a caller passing another store's pair would write that store's settlement
+     * columns, and the untyped parameter was the `is_numeric` trap as well (MySQL coerces
+     * `'1 OR 1=1'` to 1). No caller outside this class existed; the review's point was that the
+     * old docblock *invited* one, who would have inherited no gate and no validation — while
+     * {@see forOrder()} four methods away validates both ids, so the file disagreed with itself.
+     *
+     * The retry story the old docblock told is still real and is now a stated gap rather than an
+     * open method: a `PENDING` provider needs a webhook this application does not have (`routes/`
+     * has none, recorded in `RefundIntegrityService::gatewayRequirements()`), so somebody will have
+     * to ask again — through a door with its own gate, not through this.
      *
      * @return string the settlement state now stored
      */
-    public static function settleRefundDifference(
+    private static function settleRefundDifference(
         $storeId,
         int $exchangeId,
         Order $original,
@@ -685,6 +946,73 @@ class OrderExchange
         }
     }
 
+    /**
+     * The products of this order that an exchange has already been credited for.
+     *
+     * ═════════════════════════════════════════════════════════════════════════════════════════════
+     * THE OTHER HALF OF THE DOUBLE-PAYMENT CHANNEL, AND THE READING THAT MADE IT LOOK UNFIXABLE WAS
+     * MINE AND WRONG
+     * ═════════════════════════════════════════════════════════════════════════════════════════════
+     *
+     * `GAP-1004`'s first form closed the refund-then-exchange ordering and recorded
+     * exchange-then-refund as an owner-reserved residual, on the grounds that closing it meant
+     * teaching `RefundIntegrityService` to subtract exchange credits — **a change to a refund
+     * AMOUNT**, which this project reserves to the owner even as a tightening.
+     *
+     * **An independent financial review drove the open ordering end to end and the figure settles
+     * it:** exchange credits 200.00 against a 130.00 replacement, then
+     * `OrderRefundController::RefundAmonut()` answers HTTP 200 `{"status":"Refunded","amount":200}`
+     * and stores 200.00, with the exchange row untouched. For one returned line worth 200.00 on an
+     * order paid 280.00: **270.00 in cash plus goods quoted at 130.00 — 400.00 of value out, a net
+     * loss of 200.00.** The `paid_amount` bound cannot catch it, because `OrderEntitlementReversal`
+     * deliberately preserves that column (`P4-F124`), so a settled refund does not reduce the
+     * exchange's headroom either.
+     *
+     * **AND THE REMEDY IS NOT AN AMOUNT CHANGE.** It is a REFUSAL — the refund door declines a line
+     * an exchange has already paid for in goods — and a refusal changes nothing in the world, which
+     * is the test this project applies to exactly this question. My deferral reasoned about the
+     * wrong remedy and therefore deferred something that was mine to do. The review's phrase is the
+     * correct one: *"a refusal changes nothing in the world and is the cheap direction."*
+     *
+     * **FAILS CLOSED.** An unreadable `order_exchanges` answers *"every product of this order"*
+     * rather than *"none"*, because the reading under which money leaves twice is the one that must
+     * not be reachable by a dropped connection. The caller then refuses the refund, which is safe.
+     *
+     * @return list<int>|null  the product ids, or null when the question could not be answered
+     */
+    public static function productsAlreadyExchanged($storeId, $orderId): ?array
+    {
+        if (! self::available()) {
+            return [];
+        }
+
+        $store = filter_var($storeId, FILTER_VALIDATE_INT);
+        $order = filter_var($orderId, FILTER_VALIDATE_INT);
+
+        if ($store === false || $store <= 0 || $order === false || $order <= 0) {
+            return [];
+        }
+
+        try {
+            return array_values(array_unique(array_map(
+                'intval',
+                DB::table(self::TABLE)
+                    ->where('store_id', $store)
+                    ->where('original_order_id', $order)
+                    ->pluck('product_id')
+                    ->all()
+            )));
+        } catch (\Throwable $theReadFailed) {
+            Log::warning('Whether an exchange already paid for a line could not be read; the refund was refused', [
+                'store_id' => $storeId,
+                'order_id' => $orderId,
+                'error' => $theReadFailed->getMessage(),
+            ]);
+
+            return null;
+        }
+    }
+
     /* ═════════════════════════════════════════════════════════════════════════════ INTERNALS */
 
     /**
@@ -694,8 +1022,19 @@ class OrderExchange
      * make this safe and each one is deliberate:
      *
      *   * **Every line is kept**, so the engine's `whole_order_returned` predicate — *"every line has
-     *     given back as much as it was ordered"* — is false for a multi-line order and shipping and
-     *     tax are withheld, exactly as they are for the real partial return this is.
+     *     given back as much as it was ordered"* — is false **for a multi-line order whose other
+     *     lines still carry units**, and shipping and tax are withheld, exactly as they are for the
+     *     real partial return this is.
+     *
+     *     **THAT SENTENCE USED TO END AT "for a multi-line order" AND WAS WRONG IN THE DIRECTION
+     *     THAT GAINS MONEY.** An independent financial review measured it: the view reads as a
+     *     WHOLE-order return whenever every OTHER line sits at `qty 0`, because this method strips
+     *     their `return`/`refunded_qty`/`refunded_value` and leaves the zero quantity, which
+     *     satisfies `everyLineEmpty` on its own. Two lines, the other one request-refunded to
+     *     `qty 0`, paid 280.00 → the per-line limit came back **230.00** instead of 200.00, picking
+     *     up delivery and tax. The money consequence is now bounded by the recorded-line-value
+     *     ceiling at the call site; the claim is corrected here because a docblock that overstates
+     *     a guard is worse than no docblock.
      *   * **Only the target line keeps `return`**, and any `refunded_qty`/`refunded_value` counters
      *     on the OTHER lines are dropped, so the engine's `goods` is this line's own value. A
      *     counter left on another line would add that line's refund to this exchange's credit.
@@ -978,7 +1317,7 @@ class OrderExchange
      * `FLOAT_PRECISION`'s basis. Both statements name `store_id`, which is why
      * `ServiceLayerRawQueryInventoryTest` counts them in `$scoped`.
      */
-    private static function creditAlreadyCommitted(int $storeId, int $orderId, array $returnedProductIds): float
+    private static function creditAlreadyCommitted(int $storeId, int $orderId, array $returnedProductIds): ?float
     {
         try {
             $committed = (float) DB::table(self::TABLE)
@@ -1008,11 +1347,22 @@ class OrderExchange
             return round($committed + $refunded, 2);
         } catch (\Throwable $theReadFailed) {
             /*
-             * FAILS CLOSED, which is the opposite of `ReturnInspection`'s direction and for the
-             * reason that governs each: this bound stops a customer being credited twice for the
-             * same order, so "I could not read what is already committed" must not read as
-             * "nothing is". Reporting the whole entitlement as committed makes the caller refuse,
-             * and refusing an exchange changes nothing in the world.
+             * **FAILS CLOSED, AND IT RETURNS `null` RATHER THAN A SENTINEL AMOUNT.** This returned
+             * `PHP_FLOAT_MAX`, and the paragraph here said that *"reporting the whole entitlement
+             * as committed makes the caller refuse"* — which was true only while a
+             * `REFUSED_NO_ENTITLEMENT_LEFT` arm existed in `record()`. When that arm was removed
+             * (correctly: it refused one of two shapes with identical outcomes) the sentinel
+             * silently became a FIGURE, driving `$remaining` to 0.00 so that a transient read
+             * failure **recorded an exchange crediting nothing and billing the customer the whole
+             * replacement price**, permanently. Found by an independent review.
+             *
+             * A sentinel that shares a type with a real value is what made that possible, so the
+             * failure now has its own type and `record()` has an arm that can only mean this.
+             *
+             * The DIRECTION is unchanged and is the opposite of `ReturnInspection`'s, for the reason
+             * that governs each: this bound stops a customer being credited twice, so "I could not
+             * read what is already committed" must not read as "nothing is" — and refusing an
+             * exchange changes nothing in the world.
              */
             Log::warning('The exchange credit already committed against an order could not be read; the exchange was refused', [
                 'store_id' => $storeId,
@@ -1020,8 +1370,152 @@ class OrderExchange
                 'error' => $theReadFailed->getMessage(),
             ]);
 
-            return PHP_FLOAT_MAX;
+            return null;
         }
+    }
+
+    /**
+     * Is a refund on this order APPROVED and not yet settled?
+     *
+     * See {@see REFUSED_REFUND_IN_FLIGHT}. `Accept` is the state `awaitingSettlement()` lists, and
+     * `OrderRefundController::LEGAL_TRANSITIONS` permits `Accept -> Cancel`, so it is not a figure
+     * that can be relied on to stay.
+     *
+     * **FAILS CLOSED**, like the bound beside it: an unreadable refund table must not read as "no
+     * refund is in flight", because that is the reading under which a credit can be paid twice.
+     */
+    private static function aRefundIsAwaitingSettlement(int $storeId, int $orderId): bool
+    {
+        try {
+            return DB::table('order_refunds')
+                ->where('store_id', $storeId)
+                ->where('order_id', $orderId)
+                ->where('refund_status', RefundIntegrityService::STATUS_APPROVED_NOT_SETTLED)
+                ->exists();
+        } catch (\Throwable $theReadFailed) {
+            Log::warning('Whether a refund on an order is awaiting settlement could not be read; the exchange was refused', [
+                'store_id' => $storeId,
+                'order_id' => $orderId,
+                'error' => $theReadFailed->getMessage(),
+            ]);
+
+            return true;
+        }
+    }
+
+    /**
+     * The named refusal for a throw out of the transaction — and no provider or engine text ever
+     * reaches the caller.
+     *
+     * **A DUPLICATE KEY WAS REPORTED AS `write_failed` WITH THE FULL SQL AND ITS BINDINGS**, which
+     * `OrderController::order_exchange()` put straight into a 422 as `reason`. An independent review
+     * found both halves: the merchant was told *"could not be recorded"* when the right answer —
+     * already a constant with a sentence — is *"already exchanged"*, and Laravel's
+     * `QueryException` message carries the INSERT statement and every bound value out to the client.
+     *
+     * @return array{0:string, 1:null, 2:string}
+     */
+    private static function refusalFor(\Throwable $failure, int $storeId, Order $original, int $productId): array
+    {
+        $reason = $failure->getMessage();
+
+        if ($failure instanceof \Illuminate\Database\UniqueConstraintViolationException) {
+            return [self::REFUSED_ALREADY_EXCHANGED, null, 'this line has already been exchanged'];
+        }
+
+        foreach ([
+            self::REFUSED_ALREADY_EXCHANGED => 'this line has already been exchanged',
+            self::REFUSED_ENTITLEMENT_UNREADABLE => 'what is already committed against this order could not be read',
+            self::REFUSED_REFUND_IN_FLIGHT => 'a refund on this order is approved and not yet settled; settle or cancel it first',
+            self::REFUSED_REPLACEMENT_UNAVAILABLE => 'the replacement goods are not available in the quantity asked for',
+        ] as $state => $sentence) {
+            if ($reason === $state) {
+                return [$state, null, $sentence];
+            }
+        }
+
+        Log::error('An order exchange failed and was rolled back; the original order is unchanged.', [
+            'store_id' => $storeId,
+            'original_order_id' => $original->id ?? null,
+            'product_id' => $productId,
+            'error' => $reason,
+        ]);
+
+        /* THE REASON RETURNED IS THIS CLASS'S OWN SENTENCE, never the engine's message. A
+           `QueryException` carries the statement and its bindings, and the caller puts the reason
+           in an HTTP response. */
+        return [self::REFUSED_WRITE_FAILED, null, 'the exchange could not be recorded'];
+    }
+
+    /**
+     * What the ORDER'S OWN RECORD says this line was worth, or null when it cannot be read.
+     *
+     * `refunded_value + final_price` — for a line the return door flagged, exactly the expression
+     * the entitlement engine sums for it; for a line the refund-request door scaled down,
+     * `refunded_value` holds the part already banked and `final_price` the remainder, so the sum is
+     * the line's original value either way. Used only as a CEILING: see the note at its call site.
+     *
+     * @param  array<int|string, mixed>  $lines
+     */
+    private static function recordedLineValue(array $lines, int $productId, int $variantId): ?float
+    {
+        foreach ($lines as $line) {
+            if (! is_array($line) || ! self::lineIs($line, $productId, $variantId)) {
+                continue;
+            }
+
+            $banked = isset($line['refunded_value']) && is_numeric($line['refunded_value'])
+                ? (float) $line['refunded_value']
+                : 0.0;
+
+            $remaining = isset($line['final_price']) && is_numeric($line['final_price'])
+                ? (float) $line['final_price']
+                : null;
+
+            if ($remaining === null) {
+                /* No readable figure, so no ceiling. The engine's bounds still apply; inventing a
+                   number here would be the one thing this class must not do on a money column. */
+                return null;
+            }
+
+            return round(max(0.0, $banked) + max(0.0, $remaining), 2);
+        }
+
+        return null;
+    }
+
+    /**
+     * How many units this line records as having come back, or null when it cannot be told.
+     *
+     * The two return doors record it differently and both are read: the refund-request door banks
+     * `refunded_qty`, and `Order::product_return()` flags the whole line and leaves `qty` alone — so
+     * for a flagged line the returned quantity IS `qty`, plus anything already banked.
+     *
+     * @param  array<int|string, mixed>  $lines
+     */
+    private static function returnedUnitsOnLine(array $lines, int $productId, int $variantId): ?int
+    {
+        foreach ($lines as $line) {
+            if (! is_array($line) || ! self::lineIs($line, $productId, $variantId)) {
+                continue;
+            }
+
+            $banked = isset($line['refunded_qty']) && is_numeric($line['refunded_qty'])
+                ? max(0, (int) $line['refunded_qty'])
+                : 0;
+
+            $flagged = (int) ($line['return'] ?? 0) === 1;
+
+            $onLine = isset($line['qty']) && is_numeric($line['qty']) ? max(0, (int) $line['qty']) : null;
+
+            if ($flagged) {
+                return $onLine === null ? null : $banked + $onLine;
+            }
+
+            return $banked > 0 ? $banked : null;
+        }
+
+        return null;
     }
 
     /**
@@ -1093,13 +1587,69 @@ class OrderExchange
      */
     private static function refundDrawsOnTheSameGoods($refund, array $returnedProductIds): bool
     {
-        $named = filter_var($refund->product_refund_id ?? null, FILTER_VALIDATE_INT);
+        /*
+         * **THE COLUMN HOLDS JSON, NOT AN ID, AND THE FIRST FORM OF THIS METHOD WAS THEREFORE DEAD
+         * CODE IN PRODUCTION. Found by an independent review; this is the correction.**
+         *
+         * It read `filter_var($refund->product_refund_id, FILTER_VALIDATE_INT)` and treated a
+         * failure as unattributable. MEASURED by reading the only writer:
+         * `AccountProfileController::order_refund_request()` sets the column to
+         * `json_encode($product_refund_data)`, each entry being
+         * `{product_refund_id, return_price, quantity}` — a VARCHAR holding JSON, which that
+         * method's own comment says. And `OrderRefundController::updateRefundStatus()` REFUSES a
+         * refund outright unless `json_decode` of this column yields an array, so a refund can only
+         * reach `Accept` or `Refunded` — the states this bound reads — by holding JSON.
+         * `filter_var` on a JSON array is `false`, so **every row this bound could ever see took
+         * the "unattributable, count it" branch** and the filter excluded nothing: the 150.00
+         * under-credit it was written to fix was still live.
+         *
+         * **AND THE REGRESSION TEST PASSED BECAUSE ITS FIXTURE WAS NOT PRODUCTION-SHAPED** — it
+         * seeded a bare numeric string, a value the approval path would reject. That is this
+         * project's own trap class, and the fixtures moved to the JSON shape with this fix.
+         *
+         * **`variant_id` IS NOT PART OF THE COMPARISON, and that is a limit of the RECORD rather
+         * than a shortcut.** The refund's JSON entries carry a product id, a price and a quantity
+         * and no variant — the refund writer's own comment records that it relies on line POSITION
+         * for that reason. So on an order with two variant lines of one product, both returned, a
+         * refund naming that product reduces the credit for an exchange of either. Conservative
+         * (it can only under-credit, never over-credit) and recorded on `GAP-1004`.
+         */
+        $named = $refund->product_refund_id ?? null;
 
-        if ($named === false || $named <= 0) {
+        if (! is_string($named) || trim($named) === '') {
             return true;
         }
 
-        return in_array($named, $returnedProductIds, true);
+        $decoded = json_decode($named, true);
+
+        if (! is_array($decoded)) {
+            /* Not the shape the writer produces. Count it: see the asymmetry note below. */
+            return true;
+        }
+
+        $ids = [];
+
+        foreach ($decoded as $entry) {
+            $id = filter_var(
+                is_array($entry) ? ($entry['product_refund_id'] ?? null) : $entry,
+                FILTER_VALIDATE_INT
+            );
+
+            if ($id !== false && $id > 0) {
+                $ids[] = $id;
+            }
+        }
+
+        if ($ids === []) {
+            return true;
+        }
+
+        /*
+         * ANY of the refund's products being a returned line is enough. A refund row covers several
+         * lines at once, so asking for ALL of them would ignore a refund that paid for the exchanged
+         * goods and something else -- the double-payment direction.
+         */
+        return array_intersect($ids, $returnedProductIds) !== [];
     }
 
     /**
@@ -1118,10 +1668,25 @@ class OrderExchange
     private static function captureReferenceFor(int $storeId, int $orderId, string $gateway): ?string
     {
         try {
+            /*
+             * **`capture_state` IS PART OF THE QUESTION, AND IT WAS MISSING.** An independent
+             * financial review drove it through this class's own registry seam: a reference whose
+             * `capture_state` is `rejected` — or `unknown` — was handed to the driver and the row
+             * was written **settled**. The suite could not see it because the fixture writes
+             * `CONFIRMED`.
+             *
+             * `CONFIRMED` only, and `unknown` is excluded DELIBERATELY rather than by omission:
+             * `GatewayReference::UNKNOWN` means nothing authoritative was learned about the capture,
+             * so naming it in a refund asks a provider to reverse a payment this platform cannot
+             * show it took. That is the same posture `RefundOutcome::UNAVAILABLE` takes for the
+             * mirror question, and the caller reports it as a missing capture reference, which is
+             * what it is.
+             */
             $reference = DB::table(GatewayReference::TABLE)
                 ->where('store_id', $storeId)
                 ->where('order_id', $orderId)
                 ->where('gateway', $gateway)
+                ->where('capture_state', GatewayReference::CONFIRMED)
                 ->orderByDesc('id')
                 ->value('reference');
         } catch (\Throwable $theReadFailed) {

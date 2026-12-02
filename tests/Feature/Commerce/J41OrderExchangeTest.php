@@ -908,7 +908,15 @@ class J41OrderExchangeTest extends SecurityTestCase
             'store_id' => $f['store_id'],
             'refund_status' => RefundIntegrityService::STATUS_SETTLED,
             'refund_reason' => 'wrong size',
-            'product_refund_id' => (string) $f['returned']->id,
+            /* THE PRODUCTION SHAPE: a JSON array of entries, which is what
+               `AccountProfileController::order_refund_request()` writes and what
+               `OrderRefundController::updateRefundStatus()` refuses a refund without. A bare
+               numeric string -- which these fixtures used until an independent review found it --
+               is a value no writer produces and the approval path rejects, so the attribution
+               filter could never be exercised by it. */
+            'product_refund_id' => json_encode([
+                ['product_refund_id' => $f['returned']->id, 'return_price' => '200', 'quantity' => 2],
+            ]),
             'product_refund_price' => '200',
             'refund_amount' => 200,
             'created_at' => now(),
@@ -953,7 +961,15 @@ class J41OrderExchangeTest extends SecurityTestCase
                 'store_id' => $f['store_id'],
                 'refund_status' => $status,
                 'refund_reason' => 'wrong size',
-                'product_refund_id' => (string) $f['returned']->id,
+                /* THE PRODUCTION SHAPE: a JSON array of entries, which is what
+               `AccountProfileController::order_refund_request()` writes and what
+               `OrderRefundController::updateRefundStatus()` refuses a refund without. A bare
+               numeric string -- which these fixtures used until an independent review found it --
+               is a value no writer produces and the approval path rejects, so the attribution
+               filter could never be exercised by it. */
+            'product_refund_id' => json_encode([
+                ['product_refund_id' => $f['returned']->id, 'return_price' => '200', 'quantity' => 2],
+            ]),
                 'product_refund_price' => '200',
                 'refund_amount' => 200,
                 'created_at' => now(),
@@ -1003,7 +1019,9 @@ class J41OrderExchangeTest extends SecurityTestCase
             'refund_status' => RefundIntegrityService::STATUS_SETTLED,
             'refund_reason' => 'goodwill on the hat',
             /* THE OTHER LINE, which carries no `return` flag and no counter. */
-            'product_refund_id' => (string) $f['other']->id,
+            'product_refund_id' => json_encode([
+                ['product_refund_id' => $f['other']->id, 'return_price' => '50', 'quantity' => 1],
+            ]),
             'product_refund_price' => '50',
             'refund_amount' => 50,
             'created_at' => now(),
@@ -1100,7 +1118,15 @@ class J41OrderExchangeTest extends SecurityTestCase
             'store_id' => $f['store_id'],
             'refund_status' => RefundIntegrityService::STATUS_SETTLED,
             'refund_reason' => 'bad data',
-            'product_refund_id' => (string) $f['returned']->id,
+            /* THE PRODUCTION SHAPE: a JSON array of entries, which is what
+               `AccountProfileController::order_refund_request()` writes and what
+               `OrderRefundController::updateRefundStatus()` refuses a refund without. A bare
+               numeric string -- which these fixtures used until an independent review found it --
+               is a value no writer produces and the approval path rejects, so the attribution
+               filter could never be exercised by it. */
+            'product_refund_id' => json_encode([
+                ['product_refund_id' => $f['returned']->id, 'return_price' => '200', 'quantity' => 2],
+            ]),
             'product_refund_price' => '-500',
             'refund_amount' => -500,
             'created_at' => now(),
@@ -1136,7 +1162,15 @@ class J41OrderExchangeTest extends SecurityTestCase
             'store_id' => $f['store_id'] + 991,
             'refund_status' => RefundIntegrityService::STATUS_SETTLED,
             'refund_reason' => 'wrong size',
-            'product_refund_id' => (string) $f['returned']->id,
+            /* THE PRODUCTION SHAPE: a JSON array of entries, which is what
+               `AccountProfileController::order_refund_request()` writes and what
+               `OrderRefundController::updateRefundStatus()` refuses a refund without. A bare
+               numeric string -- which these fixtures used until an independent review found it --
+               is a value no writer produces and the approval path rejects, so the attribution
+               filter could never be exercised by it. */
+            'product_refund_id' => json_encode([
+                ['product_refund_id' => $f['returned']->id, 'return_price' => '200', 'quantity' => 2],
+            ]),
             'product_refund_price' => '200',
             'refund_amount' => 200,
             'created_at' => now(),

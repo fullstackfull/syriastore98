@@ -196,6 +196,35 @@ needs a merchant to record an exchange and then approve a refund for the same li
 they control, and the exchange is in the audit log with its credit, so the double is visible after
 the fact. The remedy is one read of the same method once authorised.
 
+### The independent financial review returned DO NOT INTEGRATE, and what it found
+
+`J41` ends *"Obtain independent financial review before integration."* The review ran against the
+pushed branch, drove its figures through the real service, the real entitlement engine and the real
+`OrderRefundController`, and returned **DO NOT INTEGRATE** with eight findings. Every one is
+addressed below; `tests/Feature/Commerce/J41ExchangeFinancialReviewTest` is one case per finding and
+**each was red before its fix**, with nine mutants on the new guards, all caught.
+
+| # | finding | figure | disposition |
+|---|---|---|---|
+| 1 | **Two payout channels against one returned line.** The exchange credits the line in goods, `OrderRefundController` pays it in cash, neither reads the other, and `paid_amount` cannot connect them because `OrderEntitlementReversal` preserves it (`P4-F124`). | 200.00 line on an order paid 280.00: **270.00 cash + 130.00 goods = 400.00 out, net loss 200.00** | **CLOSED, both orderings.** My own `GAP-1004` had deferred the exchange-then-refund half as owner-reserved **and the deferral was wrong**: I reasoned about the wrong remedy. Teaching the engine to subtract would change a refund amount; a **refusal** changes nothing in the world, and the refund door now refuses a line an exchange has paid for — at the approval door and again at the payout door. |
+| 2 | **`refundDrawsOnTheSameGoods()` was dead code on production data.** `order_refunds.product_refund_id` holds a **JSON array of objects**; the filter asked `filter_var(..., FILTER_VALIDATE_INT)`, which is `false` on that string, so every production row took the *"count it"* arm. | the 150.00 under-credit **was still live on the commit reporting its fix** | **CLOSED.** The column is `json_decode`d and every entry's inner id collected. And the premise is now pinned against the WRITER (`test_premise_the_only_writer_of_product_refund_id_emits_json_entries`) rather than against a remembered shape — which is the case that would have caught it. |
+| 3 | **An approved-then-cancelled refund froze a 0.00 credit**, leaving the customer charged for the replacement and owed nothing for the goods. | 200.00 of goods, customer owed 0.00 | **CLOSED, and NOT raised as an owner question.** The review framed it as a choice between two wrong answers; there is a third that is a refusal. No exchange may be recorded while a refund on the order is in `Accept`, and `LEGAL_TRANSITIONS` makes `Refunded` and `Cancel` **terminal** — so at the only moment the credit is read, every refund it can see is in a state it can never leave. The snapshot is stable by construction. Both resolutions are driven. |
+| 4 | **The ceiling was passed AS the requested amount**, so every loose arm of the engine became an automatic payout: an unreadable line took the order-total fallback. | **280.00 credited for a 100.00 line** | **CLOSED two ways.** An unreadable line is refused outright, and the credit is additionally capped at the value the order's own line record carries — a CEILING that can only reduce, which is what keeps it inside a lane's authority. |
+| 5 | **`lineOnlyView()`'s docblock was wrong in the direction that gains money.** The view reads as a whole-order return whenever every OTHER line sits at `qty 0`. | **230.00 credited for a 200.00 line**, picking up delivery and tax | **CLOSED.** The claim is corrected in place and the line ceiling holds the money. |
+| 6 | **A row saying the merchant owes was born saying the customer owes** (`direction refund_to_customer` with `settlement_state collection_due`), and `storeSettlement()` swallows its own write failure. | captured from the real INSERT bindings | **CLOSED.** A direction-appropriate initial state, `SETTLEMENT_REFUND_PENDING_RAIL`. |
+| 7 | **A `rejected` or `unknown` capture was handed to a refund driver and the row written `settled`.** The suite could not see it because every fixture wrote `CONFIRMED`. | — | **CLOSED.** `capture_state = confirmed` only, with `unknown` excluded deliberately rather than by omission. |
+| 8 | **`units` moved stock and touched no money**, unbounded. | same quote at 1 / 2 / 5 units: identical credit, stock 50 → 49 / 48 / 45 | **CLOSED.** Bounded by what the line records as returned, refused rather than clamped, and `replacement_price` is now stated to be a TOTAL in the service, the migration and the merchant-facing sentence. |
+| 9 | **The clamp was silent** — `settlementAmount()` returns `capped` and the caller discarded it, so a clamped credit looked unclamped on an operation whose first ruling clause is *"auditable"*. | one ordering stores 200.00 then 30.00, the other 50.00 then 180.00 | **CLOSED.** A `credit_clamped_by` column records which bound produced the figure. |
+| 10 | **The order-level bound was read outside the transaction** while the unique index is per line, so two concurrent exchanges on different lines both read `committed = 0.00`. | reasoned, not driven (one SQLite process cannot interleave) | **CLOSED.** The whole computation moved inside the transaction, which now opens with a `lockForUpdate()` over the order's exchange rows. |
+| 11 | **The second bound was exercised by no test anywhere.** | changing `creditAlreadyCommitted()` to `return 0.0` left the suite green | **CLOSED.** `test_two_exchanges_on_one_order_cannot_together_exceed_its_entitlement` drives both lines of one order and asserts the aggregate. |
+| 12 | `settleRefundDifference()` was `public static` with an unvalidated `$storeId`, reaching a cross-store settlement write. | latent, no caller | **CLOSED.** `private`. The retry story it invited is a stated gap rather than an open method. |
+
+**Two residuals the review raised and this lane did not take**, both recorded rather than silently
+left: `settleRefundDifference()` rounds a half cent up if ever handed a non-2dp amount, and the
+minor-unit multiplier is hard-coded at 100, so a three-decimal currency would be asked for a tenth
+of the amount. Neither is reachable today — the only caller passes a 2dp figure and the registry is
+empty — and both belong with whoever writes the first real driver.
+
 **And then the bound itself was wrong in the other direction.** Found by driving the question this
 lane had put to its own independent financial reviewer rather than waiting for the answer. Summing
 EVERY paid refund subtracts a figure that is not of the same kind: the whole-order entitlement counts
@@ -242,13 +271,84 @@ instead of destroying it.
 
 ---
 
-## 4. The owner question this lane raises: `J330`
+## 4. The owner questions this lane raises: `J330`, `J331`, `J332`
 
-**It is not written into `docs/development/OWNER-DECISION-PACKAGE.md` by this lane**, and not cited
-by id in `MASTER-PLAN-GAP-REGISTER.md` either: any `` `J<n>` `` in that register is an escalation by
+**None of the three is written into `docs/development/OWNER-DECISION-PACKAGE.md` by this lane**, and
+none is cited by id in `MASTER-PLAN-GAP-REGISTER.md` either: any `` `J<n>` `` in that register is an escalation by
 default and `OwnerDecisionPackageIntegrityTest` requires a matching heading in the package, which
 moving would also move counters a second gate asserts. The integrator moves the heading and
 re-derives those figures once.
+
+### `J331` — the legacy NULL backorder rows: does the strict reader apply to them, or does the backfill run first?
+
+**This is `J74`'s own part 2, which the ruling left open, and this lane's change decides it by
+default unless the owner says otherwise.** The `J74` entry of `OWNER-DECISION-PACKAGE.md` put it in
+these words: *"The existing NULL rows — a behaviour change for any live product currently relying on
+the permissive default, or a persistent backfill migration. **Both are yours.**"*
+
+**What ships, stated plainly, because it is a live behaviour change in a shipped flow.** Two shipped
+checkout surfaces — the storefront's own `POST {slug}/process-order` pre-flight and the WhatsApp
+order path, which share `PaymentController::assertStockAvailable()` — **now refuse a product with no
+recorded backorder choice when it is at or below its stock**, where they previously sold it. The
+backfill that would make those rows explicit is deliberately **unapplied**
+(`database/migrations/_j74_pending/`), so **the refusal lands on live rows.**
+
+Set beside the ruling's last sentence — *"Do not silently reinterpret existing production records"* —
+that is the question. The change is not silent: it is measured shape by shape, the two pins that
+encoded the old behaviour were **inverted rather than weakened** (old text quoted verbatim, the
+ruling cited, `allow` and `notify_customer` still asserted orderable), and this entry exists. But
+whether a documented reinterpretation satisfies a ruling that also asks for *"a safe migration or
+compatibility policy"* is the owner's reading, not engineering's.
+
+**The population cannot be sized from here.** No production access, and a dev-fixture count would be
+a number about the fixture. What IS measured: every first-party writer now stores an explicit word,
+so NULL arises only from legacy rows and from `packages/workdo/AuctionProductController`'s five
+unfixable sites; and the shipped web create form has always posted `not_allow` checked, so rows
+created by clicking were never in this population.
+
+| | option | what it costs |
+|---|---|---|
+| **A** | **The strict reader applies to legacy rows** (what ships). | Any product whose backorder choice was never recorded stops selling below stock in two shipped flows. For a merchant who was relying on the permissive default, that is lost revenue they did not ask for. It is also exactly what `INV-004` asks for, and the refusal is the safe direction for stock. |
+| **B** | **Run the backfill first, then the strict reader applies to explicit rows only.** | Needs the migration authorised and a production read; after it every row says `not_allow` and the behaviour is identical to A — so this is A with the record made honest first, at the cost of rewriting stored merchant choices. |
+| **C** | **The absent value keeps its old permissive meaning; the strict default applies forward only.** | No live behaviour changes. But nothing can tell a legacy NULL from a new one, so the only honest implementation is a dated or configured cutoff, and `INV-004`'s *«افتراضياً»* stays unsatisfied for the existing catalogue indefinitely. |
+
+**Engineering's recommendation is B**, because it is the only one that leaves no row whose stored
+value disagrees with how the platform reads it — and the ruling asked for the migration to be
+*prepared*, which it is. **A is what ships because B needs an authorisation this lane does not
+have**, and C would require inventing a cutoff. `Blocks: NOTHING` on this branch, which is not
+authorised to merge or release; it blocks the production posture.
+
+### `J332` — the exchange and the refund door differ by the delivery charge, and the divergence is `J1`'s
+
+**Measured by the independent financial review, both figures, on one order.** Single-line order,
+goods 200.00 / delivery 20.00 / tax 10.00, paid 230.00:
+
+* the **exchange** credits **230.00** — the engine reads a wholly-returned order and includes
+  delivery and tax, which is `J39`'s ruling working as intended;
+* the **refund door's** maximum for the same goods is **210.00**, because
+  `RefundPolicy::allows(SHIPPING_DEDUCT, …)` measures **false** — nothing seeds
+  `order_refund_settings`, so that is **every store on the platform** — and under `J1` the door
+  *refuses with 422* a request that asks for the shipping while the policy is off.
+
+So the two doors pay a different amount for the same returned goods, by exactly the delivery charge,
+and the exchange additionally funds the **second** delivery out of the same credit while consulting
+no policy at all.
+
+**Neither figure is wrong on its own terms.** `J39` put the tax and shipping of a wholly-returned
+order inside the ceiling; `J1` said the merchant's disclosed deduct-shipping policy must be honoured
+*"where applicable"*. Whether an exchange is a place that policy applies is a reading of `J1`, and
+making the exchange honour it would change a credit by 20.00 on every single-line exchange at every
+store — a money-policy change this project reserves to the owner even as a tightening (`GAP-398`'s
+disposition on the same engine).
+
+| | option | what it costs |
+|---|---|---|
+| **A** | The exchange ignores the policy (what ships). | A customer exchanging a whole single-line order is credited 20.00 more than the same customer refunding it. The merchant also pays the outbound delivery on the replacement out of that credit. |
+| **B** | The exchange consults `SHIPPING_DEDUCT` like the refund door. | The two doors agree. Every single-line exchange credits 20.00 less than today at every store, since the policy is off everywhere. |
+
+**Engineering recommends B on consistency grounds and does not take it**, because it reduces a
+customer credit platform-wide. `Blocks: NOTHING shipping` — no screen exposes the exchange yet
+(`GAP-1003`).
 
 ### `J330` — may an exchange be recorded while no approved rail can settle its difference?
 
