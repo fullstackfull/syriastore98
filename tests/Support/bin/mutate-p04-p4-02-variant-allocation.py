@@ -40,6 +40,20 @@ a dimension that was already there.
     dropping it still matches on `product_id` -- hence the planted row carrying this merchant's
     `product_id` and another store's `store_id`, the drifted shape
     `ChoiceVariantCarriesItsStoreTest` records a writer for.
+ 3b. THE LISTING'S OTHER PREDICATE, REMOVED -- `where('product_id', …)` on the same query. ADDED
+    2026-12-02, after an independent review of this slice found that deleting it SURVIVED every
+    case in this group. The reason is worth keeping, because it is how a two-predicate query comes
+    to be half-asserted: the hostile row that case 3 plants belongs to ANOTHER STORE, so the
+    `store_id` predicate alone still refuses it and the file read as though both predicates were
+    covered. Nothing in it owned a SECOND PRODUCT OF THE SAME MERCHANT, which is the only fixture
+    that can tell the two predicates apart. One more product in
+    `test_the_breakdown_screen_shows_each_variants_own_allocation` closes it, keyed on
+    `allocate-quantity-<product>-<variant>` -- the only seam on the page carrying BOTH ids, so the
+    only one that can say which product's section a variant row was printed in. Dropping the
+    predicate is not a cross-tenant leak; it offers the merchant a box that saves a figure against
+    a product they are not looking at, which the service then accepts, because
+    `(store, product, variant)` is satisfied by the pair the FORM names and the form would be
+    naming the wrong product.
  4. THE NEGATIVE-VARIANT REFUSAL, REMOVED -- the handler's `$variantId < 0` arm. The service does
     `max(0, $variantId)`, so without this arm a posted `-1` is COERCED to `NO_VARIANT` and the
     figure lands on the PRODUCT's dimension while the merchant is told it saved. This is the one
@@ -129,6 +143,14 @@ MUTATIONS = [
         new="            ->where('product_id', $productId)\n            ->orderBy('id')",
         test_file=TEST,
         filter='test_a_variant_row_belonging_to_another_store_is_not_listed',
+    ),
+    Mutation(
+        name="3b the variant listing loses its PRODUCT predicate -- every variant on every section",
+        path=CONTROLLER,
+        old="            ->where('store_id', $storeId)\n            ->where('product_id', $productId)\n            ->orderBy('id')",
+        new="            ->where('store_id', $storeId)\n            ->orderBy('id')",
+        test_file=TEST,
+        filter='test_the_breakdown_screen_shows_each_variants_own_allocation',
     ),
     Mutation(
         name='4 the negative-variant refusal is removed, so -1 becomes the product',

@@ -25,8 +25,8 @@ Measured 2026-12-02 against the register's own confirmed sections.
 | disposition | count | what it means |
 |---|---|---|
 | **undisposed** | **0** | named nowhere but the findings register — no test, no matrix row, no gap row |
-| driven by a test | 45 | at least one file under `tests/` names the id |
-| written disposition | 46 | named in the traceability matrix |
+| driven by a test | 46 | at least one file under `tests/` names the id |
+| written disposition | 45 | named in the traceability matrix |
 | registered | 3 | named in the gap register |
 | **total confirmed** | **94** | the register's confirmed sections |
 
@@ -45,7 +45,7 @@ None. Every confirmed finding is named by a test, the traceability matrix or the
 | `P4-F032` | order-write | test | 2 files: `tests/Feature/Journeys/MerchantJourneyTest.php`, `tests/Support/Security/bin/verify-store-wallet-provisioning-on-mysql.php` |
 | `P4-F034` | order-lifecycle | test | 1 file: `tests/Feature/Commerce/MerchantCancelRestockTest.php` |
 | `P4-F037` | order-lifecycle | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
-| `P4-F044` | payments-core | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
+| `P4-F044` | payments-core | test | 2 files: `tests/Feature/Commerce/GatewayCancelReturnWritesNoOrderTest.php`, `tests/Support/bin/mutate-p4f144-aamarpay-cancel-leg.py` |
 | `P4-F046` | payments-core | test | 1 file: `tests/Feature/Commerce/GatewayCallbackDestinationTest.php` |
 | `P4-F056` | inventory-stock | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |
 | `P4-F062` | pricing-discounts | matrix | named in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` |

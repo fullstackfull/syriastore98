@@ -10,9 +10,29 @@ This project's TDD rule is stricter than the vendored skill's: after the fix, re
 the test fails again. The skill's rule catches a test that never ran; ours catches a test that
 passes for the wrong reason. Each mutation below is that second check for one test, applied alone.
 
-TWENTY-SIX mutations, TWENTY-FOUR CAUGHT. The two survivors are a declared masked pair and are
+EVERY MUTATION BELOW IS EXPECTED TO BE CAUGHT EXCEPT 04 AND 05, which are a masked pair and are
 kept with their argument — deleting a mutation because it survives is how a mutation report becomes
-a formality.
+a formality. That expectation is now DECLARED TO THE HARNESS (`expected='survives'`) rather than
+only to the reader, so `mutate.py` checks the set in both directions and the script's exit code
+means something: an unexpected survivor fails, and so does a declared survivor that has become
+CAUGHT, because the equivalence argument written beside it would no longer hold.
+
+NO TOTAL IS RESTATED HERE, and that is the second thing this round fixed. This docblock said
+"TWENTY-SIX mutations, TWENTY-FOUR CAUGHT" while mutation 17's anchor pointed at a signature the
+slice that added `variant_id` had already changed — so the run was really reporting one more
+survivor than the prose admitted, and the prose was the thing a reader would have believed. A
+figure duplicated beside the mechanism that produces it is only safe if something checks it
+(CLAUDE.md), and nothing checks a Python docstring. The run prints the counts; read them there.
+
+WHAT MUTATION 17 TAUGHT, because it is a class and not an accident: A CHANGE TO A CALL SIGNATURE
+SILENTLY INVALIDATES EVERY MUTATION ANCHORED ON IT, INCLUDING ONES IN A DIFFERENT FILE FROM THE
+DIFF. `WarehouseInventory::allocate()` gained a `$variantId` argument at the call site in
+`P04-P4-02` gap (c); this file's 17 anchored on `WarehouseInventory::NO_VARIANT, $quantity);`, which
+that change deleted. `mutate.py` does report it — `anchor appears 0 times -- NOT APPLIED, proves
+nothing` — and files it among the survivors, which is exactly where a reader scanning for the
+declared pair would not look twice. It is the same failure as a stale line citation: the CLAIM
+("the posted quantity must reach the service") stayed true, the KEY rotted. 17 is now anchored on
+`$productId, $variantId, $quantity);`, and 17b attacks the read that caused the rotation.
 
 MUTATIONS 20-24 EXIST BECAUSE A ROUND OF 21 LEFT FIVE TESTS WITH NOTHING BUT THE INITIAL RED RUN
 BEHIND THEM — the edit happy path, the default-delete rule, the two allocation refusals whose
@@ -37,10 +57,20 @@ Grouped by the claim it attacks:
                             an unchecked checkbox posts NOTHING, so a handler that treated absence
                             as "leave it alone" could activate a warehouse and never deactivate one.
 
-  REFUSAL REASONS (15-17).  Each refusal carries its OWN reason. A refusal asserted without its
+  REFUSAL REASONS (15-16).  Each refusal carries its OWN reason. A refusal asserted without its
                             reason is satisfied by any refusal, including a crash — so each of
                             these collapses one distinct reason into the generic sentence and the
                             test must still fail.
+
+  THE FORWARDED FIGURE AND  (17) stops the posted quantity reaching the service. (17b) attacks the
+  ITS DIMENSION (17, 17b).  OTHER half of gap (c)'s read — the arm that maps an ABSENT `variant_id`
+                            to `NO_VARIANT`, i.e. "this figure is about the product itself". Delete
+                            it and `filter_var(null, FILTER_VALIDATE_INT)` is `false`, so EVERY
+                            simple product's allocation is refused: the new read breaks the path
+                            that existed before it. `mutate-p04-p4-02-variant-allocation.py` drives
+                            the variant arm (its 1a-1d and 4); nothing drove this one, because its
+                            cases all POST a variant and so never exercise absence. The regression
+                            a new optional field introduces is in the callers that omit it.
 
   THE SCREEN'S FIGURES      (18) prints the authoritative total in place of each warehouse's own
   (18-19).                  figure, which is the shape a second source of truth would arrive in.
@@ -217,11 +247,13 @@ MUTATIONS = [
         '04 ownsWarehouse() alone is vacuous -- the EDIT door (EXPECTED SURVIVOR, masked)',
         CONTROLLER, OWNS_OLD, OWNS_NEW,
         SCREEN, 'test_another_stores_warehouse_cannot_be_opened_for_editing',
+        expected='survives',
     ),
     Mutation(
         '05 the row lookup alone loses its predicate -- the EDIT door (EXPECTED SURVIVOR, masked)',
         CONTROLLER, ROW_OLD, ROW_NEW,
         SCREEN, 'test_another_stores_warehouse_cannot_be_opened_for_editing',
+        expected='survives',
     ),
     Mutation(
         '06 BOTH of ownWarehouse()\'s predicates at once -- the EDIT door over HTTP',
@@ -306,11 +338,29 @@ MUTATIONS = [
         "return __('This figure could not be saved.');",
         SCREEN, 'test_allocating_to_the_default_warehouse_is_refused_with_its_reason',
     ),
+    # RE-POINTED 2026-12-02. The previous anchor was `WarehouseInventory::NO_VARIANT, $quantity);`,
+    # which `P04-P4-02` gap (c) deleted when it gave the call a real `$variantId`. It then matched
+    # NOTHING and `mutate.py` filed it among the survivors, where the declared masked pair lives --
+    # so the run read as "the posted quantity is unprotected" and the docblock read as 24 caught.
     Mutation(
         '17 the posted quantity never reaches the service',
         CONTROLLER,
-        'WarehouseInventory::NO_VARIANT, $quantity);',
-        'WarehouseInventory::NO_VARIANT, 0);',
+        '$productId, $variantId, $quantity);',
+        '$productId, $variantId, 0);',
+        SCREEN, 'test_a_merchant_allocates_units_to_a_named_warehouse',
+    ),
+    # 17b: THE OTHER HALF OF GAP (c)'s READ -- absence means the PRODUCT itself. Deleting the arm
+    # leaves `filter_var(null, FILTER_VALIDATE_INT)`, which is `false`, so the handler's own
+    # `$variantId === false` refusal fires for every simple product and the path that existed
+    # before this change is dead. Driven by this file's product-level happy path, because the
+    # variant group's cases all post a `variant_id` and so cannot see absence at all.
+    Mutation(
+        "17b an ABSENT variant_id no longer means the product, so every simple product is refused",
+        CONTROLLER,
+        "        $variantId = ($postedVariant === null || $postedVariant === '')\n"
+        "            ? WarehouseInventory::NO_VARIANT\n"
+        "            : filter_var($postedVariant, FILTER_VALIDATE_INT);",
+        '        $variantId = filter_var($postedVariant, FILTER_VALIDATE_INT);',
         SCREEN, 'test_a_merchant_allocates_units_to_a_named_warehouse',
     ),
 

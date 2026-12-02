@@ -120,6 +120,57 @@ class DischargedNextActionsStayDischargedTest extends TestCase
             'artefact' => 'tests/Feature/Commerce/ShippingZoneMethodListValidationTest.php',
             'measured' => '24 passed, 118 assertions',
         ],
+        /*
+         * ADDED 2026-12-02. This row is the clearest instance of the shape yet, because it
+         * contradicted itself in BOTH directions at once: its `Gap` line said *"None. `P4-F114` is
+         * fixed"* while its `Actual behaviour` line said *"P4-F114 IS STILL LIVE"* and its
+         * `Next action` said go and fix it -- so a top-down reader, a middle reader and an
+         * assigning reader got three different answers from one row. The artefact drives a merchant
+         * STAFF token at the F114 endpoint and asserts the refusal is the one that does NOT clear
+         * the shipped app's session, which is the half a status assertion cannot see.
+         */
+        /*
+         * ADDED 2026-12-02. Half a next action, which is why the `stale` fragment is the HALF that
+         * shipped rather than the whole sentence: `P4-F143` is genuinely outstanding and the bullet
+         * still says so, so pinning the whole string would be wrong in the other direction. The
+         * artefact is version 3 of the ratchet, which enumerates every storefront-return site by
+         * DESTINATION and fails on a key that lands in none of its three buckets.
+         */
+        'P04-P5-03' => [
+            'stale' => 'Re-key the ratchet on destination',
+            'artefact' => 'tests/Feature/Commerce/GatewayCancelReturnWritesNoOrderTest.php',
+            'measured' => '7 passed, 21 assertions; F144 mutations 2 of 2 caught, 1 declared survivor',
+        ],
+        /*
+         * ADDED 2026-12-02. Its `Gap` line has named the driving test since 2026-12-01 while the
+         * bullet still said "when it is built" -- and the harness had been built the whole time,
+         * which is the half of `GAP-305` that wastes a dispatch rather than merely confusing a
+         * reader. The artefact asserts WHICH variant's stock moved, which is what separates
+         * "selection works" from "selection is impossible"; the pre-existing harness drives only
+         * the refusal of an unchosen variant and cannot tell those apart.
+         */
+        'P04-P1-04' => [
+            'stale' => 'Exercise variant selection in the P4-1 harness when it is built',
+            'artefact' => 'tests/Feature/Commerce/VariantSelectionJourneyTest.php',
+            'measured' => '2 passed, 14 assertions',
+        ],
+        /*
+         * ADDED 2026-12-02, and this one carries a lesson the others do not: the artefact is a
+         * LINE-KEYED CENSUS over the table, and it was RED when the discharge was checked -- six
+         * citations drifted across ~48 rows. The file had existed since 2026-11-26 throughout. So a
+         * row whose artefact is a census is discharged only while the census PASSES, and the check
+         * is to run it rather than to find the file.
+         */
+        'P04-P5-01' => [
+            'stale' => 'Produce the table from the code',
+            'artefact' => 'docs/development/phase-4/PHASE-04-P5-01-GATEWAY-CLASSIFICATION.md',
+            'measured' => '16 passed, 6071 assertions with PaymeraPostCommitClaimTest',
+        ],
+        'P04-FL-01' => [
+            'stale' => 'Fix F114 with a staff-token test',
+            'artefact' => 'tests/Contract/FlutterOrderJourneyContractTest.php',
+            'measured' => '10 passed, 54 assertions',
+        ],
     ];
 
     private string $doc;

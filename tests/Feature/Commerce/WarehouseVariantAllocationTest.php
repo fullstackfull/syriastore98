@@ -143,6 +143,23 @@ final class WarehouseVariantAllocationTest extends SecurityTestCase
         $small = $this->variant($store, (int) $product->id, 'S-Red', 10);
         $large = $this->variant($store, (int) $product->id, 'L-Blue', 7);
 
+        /*
+         * A SECOND PRODUCT OF THE SAME MERCHANT, WITH ITS OWN VARIANT — and it is here for one
+         * reason, found by an independent review of this slice: without it, deleting
+         * `->where('product_id', $productId)` from `variantBreakdowns()` SURVIVED every case in
+         * this file. The store predicate alone still refused the foreign row that
+         * `test_a_variant_row_belonging_to_another_store_is_not_listed` plants, so the remaining
+         * predicate's job — that a product's section lists ITS OWN variants and not every variant
+         * this merchant owns — was asserted by nothing. One more product closes it, because the
+         * allocation box's id is keyed on BOTH ids and so can say which section a row was printed
+         * in; `data-ss-variant-quantity` carries the variant and the warehouse only, so it cannot.
+         *
+         * The name sorts BEFORE 'Laurel soap' deliberately: `stock()` orders by name, so this also
+         * puts the foreign-to-this-section variant EARLIER on the page than the one under test.
+         */
+        $other = $this->variantProduct($store, 'Aleppo olive oil', 55);
+        $otherVariant = $this->variant($store, (int) $other->id, 'XL-Green', 3);
+
         WarehouseInventory::allocate($store->id, $depot, (int) $product->id, (int) $small->id, 6);
 
         $response = $this->actingAs($this->merchantOn($store, $merchant))->get(self::URI . '/stock');
@@ -194,6 +211,58 @@ final class WarehouseVariantAllocationTest extends SecurityTestCase
             $html,
             "the variant's quantity box offers a ceiling that is not the variant's own stock (10). "
             . 'If it reads 100 it is the PRODUCT\'s total, which the service will refuse.'
+        );
+
+        /*
+         * PREMISE FOR THE FOUR REFUSALS BELOW: both products really are on this page. `stock()`
+         * paginates at 20 and orders by name, so two are one page — but if that ever stopped being
+         * true the four `assertStringNotContainsString`s would all pass vacuously, which is the
+         * shape CLAUDE.md records as a test passing for the wrong reason.
+         */
+        $this->assertStringContainsString(
+            'id="allocate-quantity-' . $other->id . '-' . $otherVariant->id . '"',
+            $html,
+            "the second product's own variant box is absent, so the four refusals below prove nothing"
+        );
+
+        /*
+         * EACH PRODUCT'S SECTION LISTS ITS OWN VARIANTS. This is `variantBreakdowns()`'s
+         * `->where('product_id', $productId)`, and it is the predicate nothing in this file
+         * asserted before: `->where('store_id', $storeId)` alone keeps the OTHER STORE's rows out
+         * but lets every one of THIS merchant's variants onto every one of their products'
+         * sections. Both directions are asserted, because a mutation that swapped the two ids
+         * rather than dropping one would pass a single-direction check.
+         */
+        $this->assertStringNotContainsString(
+            'id="allocate-quantity-' . $product->id . '-' . $otherVariant->id . '"',
+            $html,
+            "another of this merchant's own products' variants is listed under this product — "
+            . '`variantBreakdowns()` has lost its `product_id` predicate, so a figure typed here '
+            . 'would be saved against a product the merchant is not looking at'
+        );
+        $this->assertStringNotContainsString(
+            'id="allocate-quantity-' . $other->id . '-' . $small->id . '"',
+            $html,
+            "this product's variant is listed under another of the merchant's own products"
+        );
+        $this->assertStringNotContainsString(
+            'id="allocate-quantity-' . $other->id . '-' . $large->id . '"',
+            $html,
+            "this product's second variant is listed under another of the merchant's own products"
+        );
+
+        /*
+         * AND THE LABEL IS NOT REPEATED. The box id is the discriminating seam, but a reader of a
+         * failure wants to know whether the row was RENDERED at all, so the label is counted too:
+         * 'XL-Green' belongs to exactly one section, so it occurs once in the two places that name
+         * it (its own `data-ss-variant-quantity` block and its own form) and never under 'Laurel
+         * soap'. Keyed on the id-bearing form field rather than the bare label for the reason the
+         * block above gives.
+         */
+        $this->assertSame(
+            1,
+            substr_count($html, 'id="allocate-quantity-' . $other->id . '-' . $otherVariant->id . '"'),
+            "the second product's variant box is rendered more than once"
         );
     }
 

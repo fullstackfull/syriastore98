@@ -1178,6 +1178,13 @@ private function paymeraOrderHighWaterMark(mixed $storeId): int
  * was. Twice the full Feature suite was the only thing that caught it: a targeted filter of
  * `Payment|Reward|Checkout|ClubPoint|Order` does not match "Paymera", and the second time the
  * sentence warning about that was already in this block. Measure AFTER.
+ * ONE LESSON FROM THE TENTH REPAIR THAT THE METHOD KEY DOES NOT MAKE REDUNDANT, kept because it
+ * applies to every line-keyed inventory still in the tree: the block was ALREADY STALE when that
+ * change arrived -- 41 lines on the first anchor, measured against the commit's own parent -- so
+ * the author who moved it inherited a red they had not caused and could have attributed to
+ * somebody else and left. Correct the FULL drift, never your own delta: a correction that
+ * subtracts only its own contribution leaves the inherited drift in place and the ratchet still
+ * red, which is how a block reaches ten.
  * THE MARKER IS DATE-FREE ON PURPOSE: dating it is what the ratchet's own needle matches on, and
  * writing "Re-measured 2026-10-30:" here emptied that needle while all four pointers were right.
  * `PaymeraPostCommitClaimTest::test_the_cited_anchors_still_name_what_they_claim` reads the
@@ -3481,7 +3488,33 @@ public function handlePaymeraTrigger00($orderId)
                 'payment_processor' => $request->query('payment_processor'),
             ]);
 
-            return redirect()->route('checkout', $slug)
+            /*
+             * `P4-F144` — THE SLUG COMES FROM THE STORED STATE, NOT FROM THE ROUTE.
+             *
+             * `processAamarPay()` passes `Crypt::encrypt([...])` as this route's `{slug}` segment
+             * on both of its not-paid legs, so `$slug` here is a 256-character blob that resolves
+             * to no store. Redirecting to `route('checkout', $slug)` therefore told the shopper
+             * their basket had been kept and then sent them to a checkout URL for a store that
+             * does not exist -- the sentence right, the door it pointed at dead. Measured and
+             * recorded as `P4-F144`, and driven by
+             * `GatewayCancelReturnWritesNoOrderTest::test_a_cancelled_shopper_lands_on_their_own_
+             * stores_checkout_even_on_the_blob_leg()`.
+             *
+             * THE CORRECT VALUE WAS ALREADY IN HAND AND IS THE ONE THIS CODEBASE'S RULE ASKS FOR.
+             * `$requests_data` is the SERVER-STORED checkout state, written before the shopper
+             * left for the gateway; `$slug` is a URL segment, i.e. request input. CLAUDE.md's
+             * standing rule is to derive the target from the stored side and never from request
+             * input, so this is not a patch for one provider -- it is the rule this leg was
+             * breaking. For every other provider the two are the SAME STRING, which the same case
+             * asserts as its negative control, so no other gateway's cancel lands anywhere new.
+             *
+             * THE ROUTE SEGMENT IS KEPT AS THE FALLBACK rather than an empty string: a state with
+             * no `slug` would otherwise send the shopper to the platform-level checkout, and the
+             * old behaviour is the better answer for a shape nothing here has measured.
+             */
+            $storedSlug = (string) ($requests_data['slug'] ?? '');
+
+            return redirect()->route('checkout', $storedSlug !== '' ? $storedSlug : $slug)
                 ->with('error', __('Your payment was cancelled. Your basket has been kept, so you can try again.'));
         }
 
