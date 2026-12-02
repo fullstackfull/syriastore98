@@ -978,6 +978,22 @@ class OrderExchange
      * rather than *"none"*, because the reading under which money leaves twice is the one that must
      * not be reachable by a dropped connection. The caller then refuses the refund, which is safe.
      *
+     * **AND AN UNREADABLE IDENTIFIER NOW FAILS CLOSED TOO, WHICH IT DID NOT.** An id that failed
+     * `FILTER_VALIDATE_INT` returned `[]` — *"no product of this order has been exchanged"* — which
+     * is a positive answer to a question this method had just established it could not ask. That is
+     * the open direction, and it sat four lines below the paragraph above declaring the opposite
+     * posture. It returns `null` instead, so the caller refuses. Found by an independent review of
+     * `OrderRefundController::exchangeAlreadyPaidForALine()`, whose own per-entry skip had the same
+     * shape; neither is reachable from the shipped writers, so both are class removals.
+     *
+     * **THE MISSING TABLE STAYS `[]`, AND THE DISTINCTION IS THE WHOLE POINT.** *"There is no
+     * `order_exchanges` table"* is not a failure to read — it is a complete answer, and the only
+     * one consistent with the facts: with no table no exchange can ever have been recorded, so no
+     * line of any order has been paid for in goods and there is nothing to double-pay. Failing
+     * closed on it would refuse every refund on every installation that has not run the exchange
+     * migration, which is a lockout dressed as caution — the direction
+     * `App\Http\Middleware\FinancePermission` is on record for getting wrong.
+     *
      * @return list<int>|null  the product ids, or null when the question could not be answered
      */
     public static function productsAlreadyExchanged($storeId, $orderId): ?array
@@ -990,7 +1006,12 @@ class OrderExchange
         $order = filter_var($orderId, FILTER_VALIDATE_INT);
 
         if ($store === false || $store <= 0 || $order === false || $order <= 0) {
-            return [];
+            Log::warning('An exchange check was asked about an identifier it could not read; the refund was refused', [
+                'store_id' => $storeId,
+                'order_id' => $orderId,
+            ]);
+
+            return null;
         }
 
         try {

@@ -401,17 +401,46 @@ class OrderRefundController extends Controller
      * this door pays one amount for all of them; there is no per-line payout to withhold. Splitting
      * the payment would be inventing an apportionment on a money path.
      *
-     * **FAILS CLOSED.** `productsAlreadyExchanged()` answers `null` when it could not read, and
-     * that refuses — the reading under which money leaves twice must not be reachable by a dropped
-     * connection.
+     * **FAILS CLOSED, IN EVERY DIRECTION, AND TWO OF THEM WERE OPEN UNDER THIS VERY SENTENCE.**
+     * `productsAlreadyExchanged()` answers `null` when it could not read, and that refuses — the
+     * reading under which money leaves twice must not be reachable by a dropped connection. An
+     * independent review then found that the posture held for the whole list and not for an
+     * individual entry: an entry failing `FILTER_VALIDATE_INT` was `continue`d, i.e. the one entry
+     * that could not be shown NOT to overlap was the one allowed through, one paragraph below the
+     * declared posture. It now refuses, and so does an unreadable store or order id on the refund
+     * row itself. **Not reachable today** —
+     * `test_premise_the_only_writer_of_product_refund_id_emits_json_entries` pins the only writer of
+     * the column to `json_encode`d entries carrying an integer id — so this closes a CLASS rather
+     * than a live hole, and a refusal changes nothing in the world, which is the test this project
+     * applies to a tightening a lane may make on its own authority.
+     *
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     * ONE PARAMETER, AND IT IS THE REFUND. THE TWO-PARAMETER FORM PUT A REFUND ROW WHERE AN ORDER
+     * ID WAS READ
+     * ─────────────────────────────────────────────────────────────────────────────────────────────
+     *
+     * This took `($order, $refund)` and derived the exchange question from the FIRST — and
+     * `updateRefundStatus()` passed its `OrderRefund` as both, because its only row IS a refund
+     * (`findRefundInCurrentStore()`). So the approval door asked *"which products were exchanged on
+     * the order whose id equals this REFUND's id"*: `where('original_order_id', $refund->id)`,
+     * different key spaces, measured at HTTP **200** with the refund moved to `Accept` once the
+     * fixture's ids were made to differ. Both failure directions were real — the approval guard
+     * inert in the common case (the payout door's correct call still stopped the cash, so this was
+     * never a live double payment), and a FALSE REFUSAL whenever some order of the same store
+     * happens to carry the refund's id and has an exchange on a product the refund also names.
+     *
+     * **The parameter is now TYPE-HINTED `OrderRefund`**, which is the half that stops the mistake
+     * coming back: the defect was an `Order`-shaped read of a refund row, and that shape no longer
+     * compiles. Both ids come off the refund, so no caller can disagree with another about which
+     * order is being asked about.
      *
      * @return array|null  a [message, status] pair to refuse with, or null when the refund may proceed
      */
-    protected function exchangeAlreadyPaidForALine($order, $refund): ?array
+    protected function exchangeAlreadyPaidForALine(OrderRefund $refund): ?array
     {
         $exchanged = \App\Services\OrderExchange::productsAlreadyExchanged(
-            $order->store_id ?? null,
-            $order->id ?? null
+            $refund->store_id ?? null,
+            $refund->order_id ?? null
         );
 
         if ($exchanged === null) {
@@ -442,7 +471,17 @@ class OrderRefundController extends Controller
                 FILTER_VALIDATE_INT
             );
 
-            if ($productId !== false && in_array((int) $productId, $exchanged, true)) {
+            /* THE SKIP THAT CONTRADICTED THE POSTURE. An entry whose product cannot be read cannot
+               be shown not to overlap the exchanged set, so it refuses rather than being passed
+               over -- see the FAILS CLOSED paragraph on this method. */
+            if ($productId === false) {
+                return [
+                    'message' => 'This refund request names an item that could not be read, so it cannot be checked against the order\'s exchanges.',
+                    'status' => 422,
+                ];
+            }
+
+            if (in_array((int) $productId, $exchanged, true)) {
                 return [
                     'message' => 'An exchange has already been recorded for an item in this refund request, so it cannot also be refunded in cash.',
                     'status' => 422,
@@ -902,8 +941,11 @@ class OrderRefundController extends Controller
 
         /* `GAP-1004`: refuse at the EARLIEST door, so a refund an exchange has already paid for in
            goods is never approved rather than being approved and then blocked at the payout. See
-           {@see exchangeAlreadyPaidForALine()}. */
-        if ($exchanged = $this->exchangeAlreadyPaidForALine($order, $order)) {
+           {@see exchangeAlreadyPaidForALine()}, whose note records that this call used to hand the
+           refund row to a parameter read as an ORDER -- the guard asked about
+           `original_order_id = $refund->id` and was inert. `$order` is an `OrderRefund` here, as
+           its `findRefundInCurrentStore()` says; the name is the vendored one and is left alone. */
+        if ($exchanged = $this->exchangeAlreadyPaidForALine($order)) {
             return $this->refundDenied($exchanged['message'], $exchanged['status']);
         }
 
@@ -951,6 +993,69 @@ class OrderRefundController extends Controller
         // 'Cancel' reachable once, from 'Processing' or 'Accept' only.
         if ($illegal = $this->illegalTransition($order_refund, self::STATE_CANCEL)) {
             return $this->refundDenied($illegal['message'], $illegal['status']);
+        }
+
+        /*
+         * `GAP-1004`, THE THIRD DOOR — AND IT WAS THE ONE LEFT OPEN WHILE THE OTHER TWO WERE BEING
+         * ARGUED ABOUT.
+         * ═════════════════════════════════════════════════════════════════════════════════════════
+         *
+         * The guard was added at the approval door and at the payout door, and
+         * `exchangeAlreadyPaidForALine` (named without its parens, per CLAUDE.md, because several
+         * censuses here are text searches that cannot tell prose from a call site) had exactly two
+         * of them. This door has no payout, so it read as the harmless one. It is not: **it writes the order's `product_json`, `product_price` and `final_price`
+         * UPWARDS** — it gives the refunded quantities back to the lines and rebuilds the totals
+         * from them — and it does that with the exchange row untouched.
+         *
+         * THE SEQUENCE, EVERY STEP A MERCHANT CLICK, ONE TENANT, ONE ORDER. Shopper requests a
+         * refund of a line, so it sits in `Processing` — which `aRefundIsAwaitingSettlement()` does
+         * not see (`Accept` only) and `creditAlreadyCommitted()` does not count (settled/approved
+         * only), so the exchange is recorded against that same line at full credit, the replacement
+         * stock is decremented, and the row is born `refund_rail_unavailable`. The merchant then
+         * approves the refund — which **succeeded**, because the guard here used to be handed the
+         * refund row where it reads an order id and was inert. Clicking Refund is correctly refused
+         * by the payout door. The refund is now in `Accept`, which blocks every further exchange,
+         * **so Cancel is the only door still answering** — and it bills the customer in full for
+         * goods they returned while the exchange row says they were credited for them. Worse, the
+         * state it leaves is `Cancel`, which is not in `RESTOCKABLE_STATES`, so `RefundStock()`
+         * refuses and the returned units are never credited to inventory although the replacement
+         * units have left the building.
+         *
+         * **THE REMEDY IS THE SAME REFUSAL, FOR THE SAME REASON: it changes nothing in the world.**
+         * No figure moves, no stock moves, and the merchant is told which item and why. The
+         * alternative — widening `aRefundIsAwaitingSettlement()` to include `Processing` so the
+         * exchange is refused at the front — would block an exchange whenever ANY refund request
+         * exists against the order, which is a far larger behaviour change on a shipped surface and
+         * is not this lane's to make.
+         *
+         * WHAT IT COSTS, SAID PLAINLY, AND IT IS WIDER THAN THE SEQUENCE ABOVE — `GAP-1232`.
+         * **A refund request against an exchanged line can now reach no terminal state at all.**
+         * `LEGAL_TRANSITIONS` gives `Processing` exactly two exits, `Accept` and `Cancel`, and after
+         * this change both refuse; `Accept` then has `Refunded` and `Cancel`, and both refuse too.
+         * So the request **freezes** — and the `Processing` case is reachable by ordinary clicks
+         * rather than only by the window in which the approval guard was inert, because nothing
+         * stops a merchant recording an exchange while a request sits in `Processing`:
+         * `aRefundIsAwaitingSettlement()` looks only at `Accept` and `creditAlreadyCommitted()`
+         * counts only settled and approved rows.
+         *
+         * **That is the safe direction and it is still a cost. Frozen is the only state in which no
+         * wrong figure is written**, and the merchant is left a request they cannot clear — the
+         * same shape as `GAP-407`'s unclearable follow-up row. It is recorded as `GAP-1232` with its
+         * remedy named (a terminal *"settled by exchange"* state, which is a new state plus merchant
+         * UI and so not this lane's) rather than left for somebody to discover. **Allowing the
+         * cancellation instead is not the cheaper answer: that is the measured corruption above.**
+         * `test_a_processing_request_against_an_exchanged_line_can_reach_no_terminal_state` drives
+         * the freeze, so the cost is asserted rather than described.
+         *
+         * AFTER `illegalTransition()`, deliberately, matching the order at the approval door: a
+         * refund in a terminal state keeps hearing *"already Refunded/Cancel"* rather than being
+         * told about an exchange it can no longer do anything about. And it inherits this guard's
+         * documented coarseness — it refuses the WHOLE refund when ANY of its lines is exchanged,
+         * because this door restores all of them in one transaction and there is no per-line
+         * restoration to withhold.
+         */
+        if ($exchanged = $this->exchangeAlreadyPaidForALine($order_refund)) {
+            return $this->refundDenied($exchanged['message'], $exchanged['status']);
         }
 
         $productJson = json_decode($order->product_json, true);
@@ -1953,11 +2058,30 @@ class OrderRefundController extends Controller
            refund actually reaching a settled state. Taking the hunk whole would have
            reverted both -- the second one being a HIGH, LIVE defect an independent review
            had just closed. */
-        /* `GAP-1004`: AND AGAIN HERE, which is not redundant. This is the door that MOVES MONEY and
-           it is reachable for a refund already in `Accept` — including one accepted before the
-           exchange was recorded, which the approval guard above could not have seen. The two guards
-           ask one predicate so they cannot disagree. */
-        if ($exchanged = $this->exchangeAlreadyPaidForALine($order, $order_refund)) {
+        /*
+         * `GAP-1004`: AND AGAIN HERE, which is not redundant. This is the door that MOVES MONEY and
+         * it is reachable for a refund already in `Accept` — including one accepted before the
+         * exchange was recorded, which the approval guard above could not have seen. The two guards
+         * ask one predicate so they cannot disagree.
+         *
+         * **THIS CALL'S BEHAVIOUR IS UNCHANGED BY THE ONE-PARAMETER CONVERSION, AND IT IS PROVABLE
+         * HERE RATHER THAN ARGUABLE.** It used to pass `($order, $order_refund)` and read the ORDER
+         * for both ids; it now reads the REFUND for both. The two agree because of the two
+         * statements above this one, not by convention:
+         *
+         *   * `order_id` — the `GAP-390` check immediately above returns 404 unless
+         *     `(int) $order_refund->order_id === (int) $order->id`, so execution reaches this line
+         *     only when they are the same number. It also disposes of a NULL `order_id` (the column
+         *     is nullable): null casts to 0 and `$order->id` is at least 1, so such a refund 404s
+         *     before this guard.
+         *   * `store_id` — both rows come from finders that filter `where('store_id',
+         *     getCurrentStore())` within this one request, so both columns equal that one value.
+         *
+         * `RefundBelongsToTheOrderTest` pins the first and `RefundExchangeGuardReadsTheRefundTest`
+         * asserts both as the premise of the equivalence, so a later change that removes either
+         * statement fails a test instead of quietly re-opening the question.
+         */
+        if ($exchanged = $this->exchangeAlreadyPaidForALine($order_refund)) {
             return $this->refundDenied($exchanged['message'], $exchanged['status']);
         }
         $currentStatus = (string) $order_refund->refund_status;

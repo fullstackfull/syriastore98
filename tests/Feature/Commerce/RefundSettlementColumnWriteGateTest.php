@@ -427,7 +427,53 @@ class RefundSettlementColumnWriteGateTest extends SecurityTestCase
         return Plan::findOrFail($id);
     }
 
-    /** The canonical 500 goods / 20 shipping / 20 tax order, charged and paid 540.00. */
+    /**
+     * The canonical 500 goods / 20 shipping / 20 tax order, charged and paid 540.00.
+     *
+     * ═════════════════════════════════════════════════════════════════════════════════════════════
+     * `GAP-1231` — THE *"PAID 540.00"* IN THAT SENTENCE WAS NEVER WRITTEN, AND ONE CASE WAS BORN
+     * RED BECAUSE OF IT
+     * ═════════════════════════════════════════════════════════════════════════════════════════════
+     *
+     * This file's own header states the fixture as *"`final_price` 540.00, **`paid_amount`
+     * 540.00**"*. The second half was prose: `makeOrder()` saves the order, `OrderFinancialService`
+     * writes the ledger row **`payment_status = 'unpaid'`, `paid_amount = 0`**, and nothing here
+     * ever corrected it. Measured 2026-12-02 on the integration tip: `ledger={"…","payment_status":
+     * "unpaid","paid_amount":0,"customer_total":540,…}` beside `orders.payment_status = 'Paid'`.
+     *
+     * **THOSE TWO ROWS DISAGREEING IS THE EXACT SHAPE `F4` EXISTS TO RESOLVE**, and the engine
+     * resolved it the documented way: with no authoritative ledger figure, `amountActuallyPaid()`
+     * takes the order's own `final_price` as the stand-in — and `Order::product_return()` has
+     * already written that column DOWN by what came back. So on a partially returned order the
+     * paid bound was **240.00** (540.00 less the returned 300.00 line), and
+     * `test_the_audit_row_records_the_column_that_was_written_and_not_the_box_that_was_ticked`
+     * failed its own premise: *"Failed asserting that 240.0 is identical to 300.0"*, with
+     * `capped: true` and *"the amount was reduced to the total recorded for this order"*.
+     *
+     * **THE ENGINE IS RIGHT AND WAS NOT CHANGED.** `RefundIntegrityService` and this file are
+     * byte-identical to `02dbf1efd`, the commit that created this file, and `5ac0a60c5` — `J49`(B),
+     * which made the bound read the STORED total — is an ancestor of it. So the case was **red the
+     * moment it merged**; the *"settled 300.00"* in the header was measured before that bound
+     * existed. Verified by removing an unrelated lane's working changes and re-running: still
+     * 240.00.
+     *
+     * **AND RAISING THE BOUND WOULD BE A REAL DEFECT, which is why the fix is here and not there.**
+     * `RefundIntegrityService` records that handing the reconstructed 540.00 to that call was *the
+     * first form of the `J49`(B) fix*, and that
+     * `RefundSettlementCarriesTheTaxTest::test_a_line_return_then_a_cod_collection_does_not_make_the_rest_unrefundable`
+     * caught it: in the COD chain the written-down total IS what the driver collected, so the
+     * reconstruction admitted *"a refund of more than twice what was taken"*. That test still pins
+     * `bound_amount` at **240.00** by name. This fixture is indistinguishable from that chain —
+     * `cod`, `payment_status = 'Paid'`, no ledger figure, one line returned — so the engine cannot
+     * and must not tell them apart.
+     *
+     * **SO THE LEDGER IS NOW WRITTEN TO SAY WHAT THE HEADER ALWAYS CLAIMED**, which makes the
+     * authoritative `BOUND_PAID_AMOUNT` arm the one that answers and takes the `F4` stand-in out of
+     * every case in this file. That is a repair to the instrument, not a relaxation: these cases are
+     * about a shipping COLUMN and an AUDIT ROW, and keying them on a stand-in that an unrelated
+     * owner-reserved area (`GAP-1223`, `GAP-1225`) is still moving would make them go red for
+     * reasons with nothing to do with their subject.
+     */
     private function canonicalOrder(Store $store, string $paymentType): Order
     {
         $shopper = Customer::forceCreate([
@@ -437,7 +483,7 @@ class RefundSettlementColumnWriteGateTest extends SecurityTestCase
             'billable_id' => $store->created_by, 'billable_type' => User::class,
         ]);
 
-        return $this->makeOrder($store, [
+        $order = $this->makeOrder($store, [
             'product_order_id' => 'ORD-' . strtoupper($this->uniqueFixtureRef()),
             'customer_id' => $shopper->id, 'is_guest' => 0, 'delivered_status' => 1,
             'payment_type' => $paymentType, 'payment_status' => 'Paid',
@@ -448,6 +494,35 @@ class RefundSettlementColumnWriteGateTest extends SecurityTestCase
                 ['product_id' => 502, 'name' => 'Beta', 'variant_id' => 0, 'qty' => 2, 'final_price' => 200],
             ]),
         ]);
+
+        $this->recordTheLedgerPayment($order);
+
+        return $order;
+    }
+
+    /**
+     * The ledger says the 540.00 arrived — the half of this fixture's stated premise that was prose.
+     *
+     * `UPDATE` and not `insert`: `OrderFinancialService` already wrote a row for the saved order and
+     * `store_order_financials.order_id` is UNIQUE. The affected-row count is asserted so that a
+     * change to that writer cannot turn this into a silent no-op and hand the cases back to the
+     * `F4` stand-in — which is precisely how the premise went missing the first time.
+     */
+    private function recordTheLedgerPayment(Order $order): void
+    {
+        $updated = DB::table('store_order_financials')
+            ->where('order_id', $order->id)
+            ->update(['paid_amount' => 540, 'payment_status' => 'paid', 'remaining_amount' => 0]);
+
+        $this->assertSame(1, $updated,
+            'PREMISE: the ledger row OrderFinancialService writes must exist and be the one updated, '
+            . 'or every bound in this file silently falls back to the F4 order-total stand-in');
+
+        $this->assertSame(
+            540.0,
+            (float) DB::table('store_order_financials')->where('order_id', $order->id)->value('paid_amount'),
+            'PREMISE: and it must record the payment this fixture has always claimed'
+        );
     }
 
     /** @return array<string, mixed> */
