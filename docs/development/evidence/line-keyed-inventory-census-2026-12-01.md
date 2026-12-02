@@ -117,6 +117,43 @@ being asked, so collapsing them would have lost the larger half. Stripping is st
 prose *about* a citation — such as a discharge note quoting the `:988`/`:1014` it replaced — is not
 counted as one.
 
+## Correction, 2026-12-02: the seventh was NOT unguarded, and the detector could not see why
+
+**The claim above — *"All four are accurate today … Nothing asserts them"* — is wrong in its
+second half.** `PaymeraPostCommitClaimTest::test_the_cited_anchors_still_name_what_they_claim`
+did assert all four, and had done since the block had already rotted twice (its own docblock
+says so in as many words): it `strstr`s the
+`(Measured anchors:` marker out of `PaymentController.php` at run time, extracts the
+`` `token`:line `` pairs with a regex, and asserts that each cited line of the file contains its
+token. Measured on 2026-12-02 by reverting the conversion and re-running: the old test is **RED**
+on a 190-line insertion above the block, and its message is *"Expected: `}` / To contain:
+DB::beginTransaction"*.
+
+**Why this census could not see it, and the blind spot is one it had already named.** The
+assertion holds **no citation at all** — not a `path:line`, not a bare `NNN =>`. The key lives in
+`app/`, in a comment, and the test reads it out of there. All four detectors look for a citation
+*written in* the file they scan, so a ratchet whose key is loaded from somewhere else is invisible
+to every one of them. That is the same shape as the §"shape that is invisible to any
+filename-based search" note about rows 4 and 5, one step further out: **the spelling nobody thought
+of was "no spelling".**
+
+**The correct classification is therefore EIGHT enforced, not six-plus-one-unguarded** — and the
+practical consequence runs the other way from the one this document drew. The seventh was NOT the
+cheap case to convert because nothing would notice; it was the case where a conversion had to
+replace a live assertion with a better one, and the block's own history (ten rots, one of them by
+the edit correcting it) made it the most expensive line key in the repository.
+
+**Converted 2026-12-02.** The block now names the four anchors by method and ORDER
+(`getProductStatus()`, `DB::beginTransaction()` then `DB::commit()` then `$owner->email` then
+`OrderCompleteBinding::remember()`), and the test asserts presence, uniqueness within that method,
+that order, and that no line citation has come back. Done at **zero line delta** (6,527 lines
+before and after, and `getProductStatus()`'s span unchanged -- not quoted, because a line pair in
+prose is the key this conversion removed, and the first draft of this paragraph quoted one that was
+already off by one against the fixed brace walk), so none of the 22
+observability-inventory rows below it moved and no resync was needed — which was the second reason
+to convert, since re-pointing the old key required ADDING prose to this file and therefore moving
+those rows every time.
+
 ## Not done, deliberately
 
 No citation was re-pointed and no inventory edited. The shape of the class argues that the right

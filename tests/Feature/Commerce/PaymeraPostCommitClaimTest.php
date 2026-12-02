@@ -5,6 +5,8 @@ namespace Tests\Feature\Commerce;
 use App\Http\Controllers\PaymentController;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Tests\Support\ScansPhpMethods;
+use Tests\Support\StripsSourceComments;
 use Tests\TestCase;
 
 /**
@@ -39,6 +41,8 @@ use Tests\TestCase;
  */
 class PaymeraPostCommitClaimTest extends TestCase
 {
+    use ScansPhpMethods;
+    use StripsSourceComments;
     use RefreshDatabase;
 
     public function test_nothing_committed_reads_as_nothing_committed(): void
@@ -202,31 +206,57 @@ class PaymeraPostCommitClaimTest extends TestCase
     }
 
     /**
-     * THE COMMENT'S LINE NUMBERS ARE ASSERTED, BECAUSE THEY HAVE NOW ROTTED TWICE.
+     * THE COMMENT'S ANCHORS ARE ASSERTED — AND SINCE 2026-12-02 THEY ARE NOT LINE NUMBERS.
      *
-     * `paymeraOrderCommittedSince()`'s docblock cites four lines of the order writer to establish
-     * that its post-commit tail is unguarded. Both earlier versions of that comment cited lines
-     * which the same change had already moved — the second review caught the first set, and the
-     * fix for it was stale again by ~120 lines before it was committed. A comment that points a
-     * reviewer at the wrong line is the failure mode this project treats as worse than the code
-     * being wrong, so the pointers are ratcheted rather than trusted.
+     * `paymeraOrderCommittedSince()`'s docblock establishes that the order writer's post-commit
+     * tail is unguarded by naming four points in it. It used to name them as LINE NUMBERS, and
+     * this method asserted those numbers. **It worked, and it was the wrong key.** The block went
+     * stale TEN times; the tenth, on 2026-12-02, was a merged lane's 190 lines moving the four by
+     * **four different amounts** (+41, +68, +68, +68), and two of the earlier ten were caught only
+     * by the full Feature suite because a targeted filter of
+     * `Payment|Reward|Checkout|ClubPoint|Order` does not match "Paymera". One repair was stale the
+     * moment it was written, by the very edit that was correcting it. Every claim in the block was
+     * true each time; only the key had rotted. `CLAUDE.md` §3 states the convention that follows:
+     * cite the METHOD, not the line.
      *
-     * AND FIXING THIS ONE BREAKS ANOTHER. PaymentController.php also carries the `Log::critical`
-     * and `Log::warning` call sites that `Tests\Feature\Security\SecurityLogInventoryTest`
-     * keys on by `file:line` against docs/security/P01-OBSERVABILITY-INVENTORY.md. Re-pointing
-     * the four anchors above means ADDING prose to this file, which moves those log rows too --
-     * measured on 2026-11-17 (P5-9): the anchor correction added four lines and shifted 22
-     * inventory rows. After any edit here, run
-     *   python3 docs/development/phase-1/tools/resync-observability-inventory.py --write
-     * and re-run BOTH tests. That resync writes only docs/ and so cannot move these anchors
-     * back; the cascade runs one way only.
+     * SO WHAT IS ASSERTED NOW IS THE STRUCTURE THE PROSE ACTUALLY CLAIMS, which the line numbers
+     * never asserted at all. The block names the four anchors IN SOURCE ORDER; this method reads
+     * that order out of the block, locates each anchor inside `getProductStatus()`'s brace-matched,
+     * comment-stripped body, and asserts
+     *
+     *   - each anchor is present, so a removal fails;
+     *   - exactly ONCE in that method, so a second copy fails and the citation keeps naming one
+     *     place (measured 2026-12-02: all four occur once in the method and TWICE in the file, so
+     *     the method scope is doing the work the line number used to do);
+     *   - in the order the block writes, with `OrderCompleteBinding::remember()` last — which IS
+     *     the claim the surrounding prose makes and which a `file:line` key never checked;
+     *   - and that the tail between `DB::commit()` and that last statement is still long, because
+     *     "roughly 145 lines of unguarded post-commit work" is the point of the whole docblock;
+     *   - and that NO line citation has been reintroduced into the block, in both directions, so
+     *     the old key cannot come back by habit.
+     *
+     * An insertion anywhere above now changes nothing here, which is the only failure the old key
+     * ever actually produced.
+     *
+     * THE CASCADE THIS USED TO HAVE IS GONE, AND THAT WAS THE SECOND REASON TO CONVERT.
+     * PaymentController.php also carries the `Log::critical` and `Log::warning` call sites that
+     * `Tests\Feature\Security\SecurityLogInventoryTest` keys on by `file:line` against
+     * docs/security/P01-OBSERVABILITY-INVENTORY.md — so re-pointing the anchors meant ADDING prose
+     * to this file, which moved those log rows too: measured on 2026-11-17 (P5-9), an anchor
+     * correction of four lines shifted **22** inventory rows, and the documented remedy was to run
+     * `python3 docs/development/phase-1/tools/resync-observability-inventory.py --write` and re-run
+     * both tests. A structural key needs no re-pointing, so it triggers no resync. The conversion
+     * itself was done at **zero line delta** for the same reason (6,527 lines before and after,
+     * and `getProductStatus()`'s span unchanged -- the span is deliberately NOT quoted here, since
+     * a line pair in prose is the very key this conversion removed, and the first draft of this
+     * sentence quoted one that was already off by one), so no inventory row moved.
      */
     public function test_the_cited_anchors_still_name_what_they_claim(): void
     {
-        $file = base_path('app/Http/Controllers/PaymentController.php');
-        $lines = explode("\n", (string) file_get_contents($file));
+        $relative = 'app/Http/Controllers/PaymentController.php';
+        $source = (string) file_get_contents(base_path($relative));
 
-        $block = (string) strstr((string) file_get_contents($file), '(Measured anchors:');
+        $block = (string) strstr($source, '(Measured anchors:');
         $block = substr($block, 0, (int) strpos($block, 'Read the structure as the claim'));
 
         $this->assertNotSame('', $block,
@@ -237,26 +267,148 @@ class PaymeraPostCommitClaimTest extends TestCase
             . 'exists to police is not a ratchet, so the marker is now date-free and the date '
             . 'lives in the prose beside it.');
 
-        preg_match_all('/`([^`]+)`[\s*]*:(\d+)/', $block, $m, PREG_SET_ORDER);
+        /*
+         * THE OLD KEY MUST NOT COME BACK. This is the half that makes the conversion stick: the
+         * next reader to re-measure something here will reach for a line number, because that is
+         * what this block did for ten iterations.
+         */
+        preg_match_all('/`([^`]+)`[\s*]*:(\d+)/', $block, $stale, PREG_SET_ORDER);
 
-        $this->assertCount(4, $m, 'the docblock no longer cites four anchors; it cited ' . count($m));
+        $this->assertCount(0, $stale,
+            'the anchor block has a `token`:line citation in it again. That key rotted ten times '
+            . 'in this one block; the anchors are named by METHOD and ORDER now, and a line number '
+            . 'here would be unasserted by the rest of this method and would drift on the next '
+            . 'insertion above line 1167.');
 
-        foreach ($m as [, $token, $line]) {
+        /*
+         * The ordered list lives between two literal sentinels, so no other backticked token in
+         * the block -- and it holds several -- can be read as an anchor.
+         */
+        $open = 'ANCHORS, in source order:';
+        $close = '(last statement of the tail)';
+
+        $this->assertStringContainsString($open, $block,
+            'the anchor block no longer carries the "' . $open . '" sentinel, so there is no '
+            . 'ordered list for this method to read. It is not decoration: it bounds the span, and '
+            . 'without it the block\'s other backticked tokens would be read as anchors.');
+
+        $this->assertStringContainsString($close, $block, 'the closing sentinel is gone.');
+
+        $span = substr(
+            $block,
+            (int) strpos($block, $open) + strlen($open),
+            (int) strpos($block, $close) - (int) strpos($block, $open) - strlen($open)
+        );
+
+        preg_match_all('/`([^`]+)`/', $span, $m, PREG_SET_ORDER);
+
+        $this->assertCount(4, $m,
+            'the block no longer names four anchors between its sentinels; it names '
+            . count($m) . '. The surrounding prose claims a specific four-step shape -- open the '
+            . 'transaction, commit, then a long unguarded tail ending in the binding -- so a '
+            . 'different count means the claim itself changed.');
+
+        $tokens = array_map(
             /*
-             * The trailing `()` is dropped: the docblock names the CALL (`remember()`) and the
-             * source line carries its arguments (`remember($order->id)`). Dropping it leaves the
-             * class-and-method, which is still specific enough that a wrong line fails.
+             * The trailing `()` is dropped: the block names the CALL (`remember()`) and the source
+             * carries its arguments (`remember($order->id)`). What is left is class-and-method,
+             * which is still specific enough that a wrong member fails.
              */
-            $token = rtrim($token, '()');
+            static fn (array $set): string => rtrim($set[1], '()'),
+            $m
+        );
 
-            $this->assertStringContainsString(
-                $token,
-                $lines[((int) $line) - 1] ?? '',
-                'the docblock says line ' . $line . ' is `' . $token . '`, and it is not. The'
-                . ' comment points a reviewer at the wrong line, which is how two earlier versions'
-                . ' of it went stale.'
-            );
+        $body = explode("
+", $this->methodBody($relative, 'getProductStatus'));
+
+        $positions = [];
+
+        foreach ($tokens as $token) {
+            $hits = [];
+
+            foreach ($body as $i => $line) {
+                if (str_contains($line, $token)) {
+                    $hits[] = $i;
+                }
+            }
+
+            $this->assertCount(1, $hits,
+                'the block names `' . $token . '` as an anchor and getProductStatus() contains it '
+                . count($hits) . ' times, not once. ZERO means the post-commit tail no longer has '
+                . 'the step the docblock describes -- the claim, not the pointer, is what has '
+                . 'changed. MORE THAN ONE means the anchor no longer names a single place. Neither '
+                . 'can be caused by an insertion above the method, which is why this is not a line '
+                . 'number any more.');
+
+            $positions[$token] = $hits[0];
         }
+
+        $this->assertSame(
+            array_values($positions),
+            array_values(array_unique($positions)),
+            'two anchors resolved to the same line of getProductStatus().'
+        );
+
+        $sorted = $positions;
+        asort($sorted);
+
+        $this->assertSame(array_keys($positions), array_keys($sorted),
+            'the anchors do not appear in getProductStatus() in the order the block writes them. '
+            . 'The ORDER IS THE CLAIM: the docblock says the transaction opens, commits, and then '
+            . 'runs an unguarded tail whose LAST statement is the binding. Source order: '
+            . implode(' then ', array_keys($sorted)));
+
+        /*
+         * AND THE MAGNITUDE, because "roughly 145 lines of unguarded post-commit work" is what the
+         * docblock is for. A floor rather than the figure: the exact distance is a line count and
+         * would drift, while a tail that had shrunk to nothing would make the whole claim obsolete
+         * and must not pass quietly.
+         */
+        $tail = $positions[$tokens[3]] - $positions[$tokens[1]];
+
+        $this->assertGreaterThan(100, $tail,
+            'the unguarded tail between ' . $tokens[1] . ' and ' . $tokens[3] . ' is now ' . $tail
+            . ' lines. The docblock describes "roughly 145 lines of unguarded post-commit work" '
+            . 'and the helper exists because of it, so a tail this short means the docblock and '
+            . 'quite possibly the helper need re-reading rather than this number adjusting.');
+    }
+
+    /**
+     * One method's body, comment-stripped, FROM THE SHARED SCANNER.
+     *
+     * `Tests\Support\ScansPhpMethods::methodSpansIn()` is what the inventories converted on
+     * 2026-12-01 are keyed on. Reusing it rather than writing a brace walk here is the whole
+     * point: a second copy of a scanner that must agree is the same drift hazard as a second copy
+     * of a figure, and the first draft of this very method carried the defect that trait had
+     * already found -- `"a{$x}b"` tokenises as `T_CURLY_OPEN`, an ARRAY token whose text is `{`,
+     * closing with a PLAIN `}`, so a walk counting `$token === '{'` sees the closer and not the
+     * opener and ends the method inside the string literal. Measured when that was found: **85
+     * methods truncated, 157,827 characters of `app/` never scanned.** `getProductStatus()` is
+     * 1,497 lines of a payment writer; a span one brace short would move an anchor out of its own
+     * method and this ratchet would report the claim as broken when it is not.
+     *
+     * The span is sliced out of `sourceWithoutComments()`, not out of the trait's own body text,
+     * because the stripper replaces each comment with the newlines it contained -- so line
+     * distances inside the slice are the file's real ones, which the tail-length assertion needs.
+     */
+    private function methodBody(string $relativePath, string $method): string
+    {
+        $found = array_values(array_filter(
+            $this->methodSpansIn($relativePath),
+            static fn (array $span): bool => $span['name'] === $method
+        ));
+
+        $this->assertCount(1, $found,
+            $relativePath . ' declares ' . $method . '() ' . count($found) . ' times, so the '
+            . 'anchors cannot be scoped to it. Zero means it was RENAMED OR REMOVED, and the '
+            . 'docblock then names code that does not exist.');
+
+        $lines = explode("\n", $this->sourceWithoutComments($relativePath));
+
+        return implode(
+            "\n",
+            array_slice($lines, $found[0]['from'] - 1, $found[0]['to'] - $found[0]['from'] + 1)
+        );
     }
 
     /** @return array<string, array{0: mixed}> */
