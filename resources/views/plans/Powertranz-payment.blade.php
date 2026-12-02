@@ -1,5 +1,5 @@
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=0, minimal-ui">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <link rel="shortcut icon" href="{{ asset('themes/' . $currentTheme . '/assets/images/favicon.png') }}">
 <title>{{ __('PowerTranz Payment') }}</title>
 <link rel="icon" href="{{ asset('assets/images/powertranz_payment_images/powertranz.png') }}">
@@ -58,7 +58,7 @@
                             class="col-form-label">{{ __('Cardholder Name') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
                         <input class="form-control"
                             placeholder="Enter Cardholder Name"
-                            name="PowerTranz_cardholder_name" type="text"
+                            id="PowerTranz_cardholder_name" name="PowerTranz_cardholder_name" type="text"
                             value="" required>
                     </div>
                 </div>
@@ -68,7 +68,7 @@
                             class="col-form-label">{{ __('Credit Card Number') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
                         <input class="form-control"
                             placeholder="Enter Credit Card Number"
-                            name="PowerTranz_card_number" type="text"
+                            id="PowerTranz_card_number" name="PowerTranz_card_number" type="text"
                             value="" required maxlength="16">
                     </div>
                 </div>
@@ -78,14 +78,14 @@
                             class="col-form-label">{{ __('Expiration Date') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
                         <input class="form-control"
                             placeholder="MM/YY"
-                            name="PowerTranz_expiration_date" type="text"
+                            id="PowerTranz_expiration_date" name="PowerTranz_expiration_date" type="text"
                             pattern="\d{2}/\d{2}" maxlength="5" value="" required>
                     </div>
                 </div>
                 <div class="col-md-6 col-12">
                     <div class="form-group">
                         <label for="PowerTranz_cvv_code" class="col-form-label">{{ __('CVV') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
-                        <input class="form-control cvv_code" placeholder="Enter CVV" name="PowerTranz_cvv_code" type="number" required>
+                        <input class="form-control cvv_code" placeholder="Enter CVV" id="PowerTranz_cvv_code" name="PowerTranz_cvv_code" type="number" required>
                     </div>
                 </div>
                 <input type="hidden" class="hiden" name="response_data" value= "{{ json_encode($response) }}">
