@@ -2472,6 +2472,31 @@ so this is an **asymmetry** and not a uniform absence — plus a control that a 
 same door, so a later gate that refuses every payment type reddens it instead of passing. Every message says
 **invert, do not delete.**
 
+**Recommendation.** Take the second option — ***"state that COD settlement stays unavailable"***, and make
+this door say so in-source. **It is the most reversible option and it creates nothing new:** no table, no
+migration, no new state, and no change to when any payment is considered received. It is also what your own
+2026-10-24 decision already says, quoted verbatim in `App\Services\CodCollectionService`'s docblock — *"any
+schema-dependent accounting functionality remains gated on GATE F"* — and re-verified 2026-12-02:
+`cod_collection_events` has **no migration**, only
+`database/migrations/_gate_f_pending/0009_draft_create_cod_collection_events_table.php.draft`, and `record()`
+refuses while the table is absent. **Engineering recommends nothing on when cash is deemed collected**,
+because deciding that is inventing collection policy; your 2026-10-24 words already define what makes an event
+*verified* — collector type and id, amount, `collected_at`, evidence — and nothing engineering writes may
+extend or narrow them. **What stays unbuilt, and the cost, which is the whole reason this is yours:** the hole
+stays live. A merchant holding `Manage Order` moves a `cod`/`Unpaid` order to `Paid` in one request with no
+collection event; `OrderObserver::updated()` reaches
+`OrderFinancialService::markFinancialAsPaid()`; **the store wallet is credited** — so a merchant is credited
+for cash nobody recorded collecting, for as long as this option stands. Saying so in-source does not close
+that; it stops the next reader taking it for an oversight. A gate is **not** the cheaper half, on the entry's
+own measurement: with no table *"a gate added now could only refuse the transition outright, which would stop
+a merchant recording a genuine collection at all."* **The first option — authorising `cod_collection_events`
+and the collection-recording surface — is the only thing that closes the wallet credit; it is a persistent
+migration on a money path, so it is yours, and engineering will invert `CodPaidAfterCreationTest`'s pins in
+the same change and send it to the independent financial reviewer.** `Blocks: RELEASE` — recorded as a
+deliberate disagreement with the narrower reading: the gate is blocked from implementation too, but the
+decisive fact is that COD cannot honestly be released while this door credits a wallet against your own
+standing decision.
+
 ### J58 — `INV-006`: does enabling a pre-order imply permitting a backorder?
 
 The write side is built. What is missing is a business rule nobody has stated: when a merchant enables
@@ -2480,6 +2505,21 @@ the two separate permissions a merchant grants independently?
 
 **Engineering will not choose this.** Either reading is defensible, they produce different merchant-visible
 behaviour on the same screen, and a guess becomes the rule the moment a merchant relies on it.
+
+**Recommendation.** Take the *"two separate permissions a merchant grants independently"* reading: enabling a
+pre-order does **not** by itself permit stock to go negative through an ordinary sale. Grounded not in
+preference but in the recovered plan's own words, which the sibling entry `J74` quotes and measures — §04-B's
+`INV-004` is *«منع البيع فوق المتاح افتراضياً»*, prevent selling above available **by default**, and `INV-006`
+is *«الطلب المسبق الاختياري والصريح»*, *optional and explicit* pre-order, i.e. the **exception** to it; an
+exception that must be *explicit* reads as a second deliberate act rather than a side effect of the first. The
+code already keeps the two switches apart (verified: the vendored module's per-store `enable_pre_order`, read
+in `app/Models/Product.php`, and `stock_order_status` per product and per variant). **The consequence, with its
+cost:** a merchant who enables pre-orders expecting backorders finds an ordinary sale still refused, which
+reads as a bug until a screen explains it — so this reading owes one line of help text on both product forms
+and a note for the Flutter form, which does not carry `stock_order_status` at all. **Either reading stays
+defensible and the choice is yours**; this is the one the plan's own adjective supports, and the one that does
+not let a marketing switch quietly authorise negative stock. `Blocks: IMPLEMENTATION` — `INV-006`'s coupling to
+`INV-004` in either direction; the write side ships.
 
 ### J59 — `P2.5` density: 4,293 controls are below the 44px touch target, and 656 of them below WCAG's own 24px floor
 
@@ -2497,6 +2537,25 @@ working a hundred-row order list has a different interest in row height from a m
 WCAG floor, or accept the current density with the measurement recorded. Any of the three is defensible; the
 one thing engineering will not do is pick.
 
+**Recommendation.** Take *"raise only the 656 that fail the WCAG floor"*, applying WCAG 2.5.8's own
+line-height exception where it genuinely applies — which is option 2 of
+`PHASE-2.5-OPEN-OWNER-DECISIONS-2026-11-30.md` §8: raise the checkboxes and dropdown toggles, leave the inline
+links under the exception. Grounded in the measurement, re-verified 2026-12-02 against that document's §8:
+**4293 findings in 121 signatures** against your 44px bar, **656 in 15 signatures** also under 24px, largest
+`input.select-row` 152 across 11 surfaces and `a.ss-link` 92 across 5 — and the exception *"covers part of the
+`a.ss-link` population and none of the checkboxes"*, so the 656 are not one homogeneous set. **The
+consequence, with its cost, in both directions:** fifteen signatures change, the row-selection column grows on
+11 surfaces and merchant tables get taller — *"fewer orders per screen on the busiest surfaces in the
+product"* — while **3,637 findings stay below the 44px floor you yourself set** in the 2026-11-30 batch-six
+approvals, so this option is also a decision to accept your own figure as unmet at scale, and only you can
+take that. *(One reading correction, 2026-12-02, recorded rather than edited in above: this entry paraphrases
+the options as "raise everything to 44 / raise only the 656 / accept the current density", while §8's option 1
+is narrower — raise the fifteen under-24px signatures — and its option 2 narrower still. The paraphrase is not
+a fourth option; §8 is where each is costed.)* `Blocks: RELEASE` — recorded as a deliberate disagreement with
+the sibling entry `J131`, which reads *"Nothing is blocked"* for thirteen controls on one screen: thirteen
+controls are an exception a record can carry, 4,293 across 121 signatures is the bar itself, and a Phase 2.5
+acceptance cannot record the merchant admin as meeting your 44px floor while they stand.
+
 ### J60 — `PlanController`: the reserved 53-file decrypt set contains a cheap half that cannot currently be approved
 
 The standing escalation covers 53 files whose `Crypt::decrypt` over caller input sits outside any `try`, so a
@@ -2513,6 +2572,20 @@ found.'` refusal the same controller already returns **moves no money and change
 cheap half is a crash becoming an existing refusal; the expensive half stays reserved and reviewed. Nothing has
 been changed, because the set is reserved as a whole and no lane may narrow your reservation on its own.
 
+**Recommendation.** Grant it: *"permission to fix the panel-door subset separately from the gateway-callback
+subset."* Grounded in the entry's measurement and re-verified 2026-12-02 —
+`PlanController::planTrial()` decrypts caller input at `PlanController.php:697` and is *"not a gateway callback
+… the merchant's own free-trial door, reached from the panel"*, so converting its 500 into the `'Plan not
+found.'` refusal the same controller already returns *"moves no money and changes no payment behaviour"*;
+`planPrepareAmount()` decrypts at `:578`, computes a coupon price, and stays reserved with the 47 callback
+heads. **The consequence, with its cost:** your 53-file reservation stops being one block, so somebody must
+keep the split honest — the narrowing has to be enumerated **by handler, in the escalation itself**, not left
+to a lane's judgement, or the next slice argues that a money path is "basically a panel door"; that is the real
+price of splitting a reservation and it is paid in governance rather than code. **Declining costs little:** a
+malformed id answering HTTP 500 on the panel door is a crash rather than a leak, so nothing here is urgent;
+what the fix buys is a merchant seeing a refusal instead of an error page. `Blocks: IMPLEMENTATION` — the cheap
+half, which no lane may narrow on its own; the expensive half stays reserved either way.
+
 ### J61 — `PRD-002`: what are the business types?
 
 Confirmed unrecoverable, and **checked rather than assumed**: three rows today rested on a "cannot be
@@ -2523,12 +2596,42 @@ templates by business type — and **nowhere enumerates the types**.
 **What is needed:** the list. It is a product-catalogue decision, and no enumeration can be inferred from the
 code without inventing the product's market segmentation.
 
+**Recommendation.** **Engineering recommends no list, because enumerating the business types would invent the
+product's market segmentation** — which merchants the platform is for is a commercial decision, and §04-A
+*«خصائص وقوالب حسب نوع النشاط»* (re-verified verbatim 2026-12-02 at
+`docs/development/master-plan/MASTER-PRODUCT-PLAN-v1.0-BASE.md:241` and `…-WITH-AMENDMENTS.md:255`) states the
+requirement and *"nowhere enumerates the types."* **The smallest safe interim posture, and it has your own
+precedent:** build the mechanism against an **empty, owner-supplied allowlist** — exactly the shape you
+approved for `J31`'s `kyc.document_kinds`, where an empty cell refuses rather than invents. Until a type is
+listed, no business-type chooser renders and no template is offered, which is honest rather than broken, and
+the day your list arrives it is wired with no schema change. **What stays unbuilt, and the cost:** `PRD-002`
+ships inert, so a merchant onboarding today picks no business type and gets the generic product form; and the
+properties-and-templates half cannot even be designed, because a template is a template *of* something.
+**The list remains yours.** `Blocks: IMPLEMENTATION` — `PRD-002` entirely; the empty-allowlist mechanism is the
+only part engineering can take without you.
+
 ### J62 — `PRD-005`: what does a "flexible" bundle mean, and how is one priced?
 
 The fixed half of bundle pricing exists. The flexible half is reserved because **bundle pricing changes what a
 customer is charged**, which your standing rules put with you, and because "flexible" admits several pricing
 rules (sum of components, a discount on the sum, a fixed bundle price, or the cheapest-component rule) that
 produce different totals on the same basket.
+
+**Recommendation.** **Engineering recommends none of the four pricing rules, because choosing one would
+invent what a customer is charged** — the entry names them and the reason itself: *"sum of components, a
+discount on the sum, a fixed bundle price, or the cheapest-component rule"* produce *"different totals on the
+same basket"*, and bundle pricing sits in your reserved set. **The smallest safe interim posture is what ships:
+keep the fixed half only and build nothing flexible.** Re-verified 2026-12-02 against `PRD-005`'s traceability
+row: `bundle_products` carries a parent `product_id` and a JSON member list and **no per-member quantity and no
+price of any kind**, so there is no half-built pricing path left running and no partial rule a merchant could
+come to rely on. **What stays unbuilt, and the cost:** `PRD-005` stays PARTIALLY IMPLEMENTED; a merchant cannot
+offer a mix-and-match bundle at all; and *complementary products* — the third clause of the same requirement —
+were never located, so the row is further from complete than "the flexible half" suggests. **Whether a merchant
+chooses the rule per bundle is part of the same decision and is also yours.** `Blocks: IMPLEMENTATION` — the
+flexible half, and `PRICE-003` with it; the fixed half ships behind its two ownership guards.
+
+*(Placed here rather than after the "What is needed" paragraph below because this lane's permitted edit range
+ends at that paragraph's first line; the recommendation answers the question the paragraph restates.)*
 
 **What is needed:** which rule, and whether a merchant chooses per bundle. Nothing is built; a guess becomes
 the rule the moment a merchant prices a bundle with it.
