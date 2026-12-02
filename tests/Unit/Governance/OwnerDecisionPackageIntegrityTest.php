@@ -156,9 +156,56 @@ class OwnerDecisionPackageIntegrityTest extends TestCase
          * (`§2`) is deliberately NOT matched: a section number is not a decision id, and reading
          * one as an id is exactly the mis-transcription this test found in `GAP-191`.
          */
-        preg_match_all('/(?<![A-Z0-9-])OWNER-DECISION-PACKAGE\.md`?\s+`?([A-Z][0-9]+)`?/', $register, $m);
+        preg_match_all('/(?<![A-Z0-9-])OWNER-DECISION-PACKAGE\\.md`?\\s+`?([A-Z][0-9]+)`?/', $register, $m);
 
-        $cited = array_values(array_unique($m[1]));
+        /*
+         * AND EVERY `J<n>` THE REGISTER NAMES AT ALL, WHICH IS THE INVERTED HALF.
+         * -----------------------------------------------------------------------------------------
+         * The pattern above matches ONE spelling of an escalation. On 2026-12-02 the register
+         * escalated two decisions as "OWNER QUESTION `J182`" and "`J182` -- AN OWNER QUESTION", and
+         * this test saw neither: `J182` was a cross-tenant storage question and `J183` two dead
+         * merchant controls, both raised with full measurements, and the package had no entry for
+         * either. A row that looks escalated was never put to anybody -- which is the exact defect
+         * this assertion was built for, arriving in a spelling nobody had listed.
+         *
+         * `CLAUDE.md`: "WHEN A CENSUS HUNTS FOR SOMETHING DANGEROUS, ENUMERATE THE SAFE SET
+         * INSTEAD. A list of dangerous spellings is always short by the one nobody thought of."
+         * A list of citation spellings is such a list wearing a safe-set costume. So the rule is
+         * inverted: a `J<n>` in the register is an ESCALATION BY DEFAULT and must exist here.
+         *
+         * THE SAFE SET HAS EXACTLY ONE MEMBER, AND IT IS SMALL ENOUGH TO ENUMERATE. A reserved id
+         * BLOCK is written as a range -- "the money lane's is `GAP-440`-`GAP-459` (`J110`-`J119`)"
+         * -- and its endpoints name capacity rather than a decision. An id appearing ONLY inside
+         * such a range is excluded; an id appearing anywhere else, in any wording, is not. A new
+         * non-escalation context would fail loudly, which is the direction that gets read.
+         *
+         * Letter ids are deliberately NOT swept this way. The register also carries `F114`, `S29`,
+         * `L8`, `P01`, `D4` and more -- findings, work-queue rows, phases and the SEPARATE phase-5
+         * package's own id space -- so a blanket letter rule would report 22 false positives and
+         * teach the next reader to ignore this test.
+         */
+        preg_match_all('/`(J\\d{1,3})`/', $register, $jm);
+
+        $ranges = [];
+        preg_match_all('/`(J\\d{1,3})`\\s*(?:[-\x{2013}\x{2014}\x{2026}]|\\.\\.\\.)\\s*`(J\\d{1,3})`/u', $register, $rm, PREG_SET_ORDER);
+
+        foreach ($rm as $range) {
+            $ranges[$range[1]] = true;
+            $ranges[$range[2]] = true;
+        }
+
+        $escalated = [];
+
+        foreach (array_unique($jm[1]) as $jid) {
+            // Excluded only when EVERY occurrence is inside a reserved-block range.
+            if (isset($ranges[$jid]) && ! $this->appearsOutsideARange($register, $jid)) {
+                continue;
+            }
+
+            $escalated[] = $jid;
+        }
+
+        $cited = array_values(array_unique(array_merge($m[1], $escalated)));
 
         $this->assertNotEmpty($cited,
             'The gap register cites no owner-package ids at all. It cited 14 when this test was '
@@ -181,5 +228,31 @@ class OwnerDecisionPackageIntegrityTest extends TestCase
             . "re-deriving them), or stop claiming the row is carried there.",
             implode(', ', $missing)
         ));
+    }
+
+    /**
+     * Does this id occur anywhere in the register OTHER than as an endpoint of a reserved range?
+     *
+     * The range forms seen in the document are an en dash, an em dash, an ellipsis character and
+     * three dots, with or without surrounding spaces. Everything that is not one of those is an
+     * ordinary mention and therefore an escalation.
+     */
+    private function appearsOutsideARange(string $register, string $jid): bool
+    {
+        $quoted = preg_quote($jid, '/');
+
+        $total = preg_match_all('/`' . $quoted . '`/', $register);
+
+        $asRangeStart = preg_match_all(
+            '/`' . $quoted . '`\s*(?:[-\x{2013}\x{2014}\x{2026}]|\.\.\.)\s*`J\d{1,3}`/u',
+            $register
+        );
+
+        $asRangeEnd = preg_match_all(
+            '/`J\d{1,3}`\s*(?:[-\x{2013}\x{2014}\x{2026}]|\.\.\.)\s*`' . $quoted . '`/u',
+            $register
+        );
+
+        return $total > ($asRangeStart + $asRangeEnd);
     }
 }

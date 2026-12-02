@@ -68,11 +68,11 @@ and `J1` through `J9`. They are not new work; they are old questions that a sent
 
 | | |
 |---|---|
-| decisions **declared** in the package | **141** (two shapes: `### <id>` sections and `| **<id>** |` table rows — a census that knows only one shape misses half, which is how the 27 table-row decisions went unnoticed) |
+| decisions **declared** in the package | **143** (two shapes: `### <id>` sections and `| **<id>** |` table rows — a census that knows only one shape misses half, which is how the 27 table-row decisions went unnoticed) |
 | **provably decided** — a dated `DECIDED` marker in the entry, its row, or its section's heading | **22** |
-| **genuinely open** | **119** |
-| of those, carrying a recommendation before 2026-12-02 | **28** |
-| of those, carrying **no recommendation at all** | **91** |
+| **genuinely open** | **121** |
+| of those, carrying a recommendation | **30** — 28 before today, plus `J182` and `J183`, raised and recommended today |
+| of those, carrying **no recommendation at all** | 91 |
 
 The directive asks for a recommended answer to each. **Four lanes are writing them into the package
 entries now**, in four disjoint ranges so the owner's decision record cannot be corrupted by a merge:
@@ -216,6 +216,23 @@ behaviour?"* — a refund amount, which the standing rules put furthest out of e
 
 **Blocks: IMPLEMENTATION** for the money ones. **They were invisible, not deferred** — that is the
 material fact, and it is why they are in this brief rather than only in the package.
+
+### 4.4 · `J182` and `J183` — raised 2026-12-02, and they were ESCALATED INVISIBLY
+
+Both came out of the merchant-settings remainder, both carry full measurements in the gap register
+(`GAP-530`, `GAP-531`), and **neither had an entry in the decision package until today** — the gate
+that exists to catch exactly that matched only one spelling of a citation, and the register used
+another. That is now inverted and both directions are proven. Eight instances of this census class
+are on record; this is the eighth.
+
+| | |
+|---|---|
+| **`J182`** | **Is storage per-store, or the platform's?** `Utility::upload_file()` resolves the driver with `Setting::where('created_by', 1)` — **no store predicate**, and `created_by = 1` is not a tenant — then pushes that row-set's S3 and Wasabi keys, secrets and buckets into the request's filesystem config. So a merchant who selects S3 **changes nothing**, and every store's media is written with the operator's credentials to the operator's bucket. The product offers four controls that say otherwise. |
+| **Recommended** | **Withdraw the four controls (option (b)).** It is the only option that makes the product truthful **without moving a single file and without requiring any merchant to hold cloud credentials.** Per-store storage (option (a)) changes where new uploads go while every existing file stays put — working uploads, 404ing history — and needs a position on whose bucket already holds whose customers' files. **Cost of the recommendation:** a merchant who had set one of those controls learns it never applied. That is a disclosure, and better made by you than discovered. |
+| **What is deliberately NOT claimed** | This is **not** asserted to be a cross-tenant *read*: the upload path is built from a store id and separation was not driven. One unmeasured follow-up is named in the entry rather than reported as a finding. |
+| **`J183`** | **Two merchant controls save a value nothing reads.** `display_tax_option` is written at `TaxOptionController::taxSettings()` and that is its only occurrence in `app/`; `site_time_format` has no formatter at all — `Utility::timeFormat()` does not exist. A merchant chooses, saves, sees a success message, and nothing behaves differently. |
+| **Recommended** | **Remove `display_tax_option`; implement `site_time_format`** — they are not the same control and one answer flatters one of them. The first duplicates a choice `price_type`/`shop_price` already make (ten call sites read that pair). The second has no duplicate and the work is one formatter plus a named surface list. |
+| **Blocks** | **IMPLEMENTATION** of six of the nine open settings-guidance items — four behind `J182`, two behind `J183`. An instruction for any of them would describe behaviour that does not happen, and the tests pin that silence. |
 
 ---
 

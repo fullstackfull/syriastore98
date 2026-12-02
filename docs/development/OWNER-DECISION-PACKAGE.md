@@ -3875,3 +3875,48 @@ the sourcing path. What the answer decides is whether (a) is a slice at all or b
 | **The choice — four options, and engineering recommends none of them** | **(A) Raise the design-system metrics.** `.form-control` 41 → 44 and `.ss-btn` 38 → 44 in `public/css/store-syria-ds.css`. One change, every form in the product meets the floor, and every form in the product changes height — including the 24 Phase 2.5 surfaces you accepted and the vendored modules' forms, which nobody has captured. **(B) Raise only `/analytics`'s instances.** A scoped rule on this screen's four forms. Small and reversible, and it makes this screen's controls a different height from the same controls everywhere else, which is the drift a design system exists to prevent — and it leaves every other dense form in the product below the floor, unmeasured. **(C) Accept 38/41px as the floor for a dense form, as a recorded exception.** The 44px figure is already **your** number, not engineering's — it was recorded as an owner figure in the `DECIDED 2026-11-30 (batch six)` block, where you ruled *"Fix both — contrast now, tap targets now"* for three shared-chrome controls. WCAG 2.1 AA's own target criterion (2.5.5) is AAA at 44px; 2.5.8 at AA asks 24px, which all thirteen already clear on both axes. This option costs nothing and says so in the record. **(D) Re-derive the floor rather than rule on these thirteen.** Decide the floor once, for the product, by control class and density, and let every surface be measured against it — which would also settle the vendored forms nobody has looked at. The largest option and the only one that stops this question recurring per screen. |
 | **What is true whichever you choose** | No figure, no money and no permission is involved: this is the height of a control. The screen is otherwise clean in all four combinations, and the thirteen are **named individually** in `audit-analytics-four-combinations.txt`, so whichever option you take can be verified against a list rather than a count. |
 | **Status: OPEN. Nothing is blocked.** | The screen ships and works; the suite is green. What is waiting is which floor a dense form answers to, and engineering must not answer it. |
+
+---
+
+## S. Decisions raised by the 2026-12-02 merchant-settings remainder
+
+Both were raised in the gap register on 2026-12-02 (`GAP-530`, `GAP-531`) by the lane that closed
+the settings-guidance remainder, and **neither had an entry here until this section existed.** That
+is recorded rather than quietly fixed, because the way they were invisible is the point: the
+register escalated them as *"OWNER QUESTION `J182`"*, and
+`OwnerDecisionPackageIntegrityTest::test_every_decision_the_gap_register_escalates_exists_in_the_package`
+matched only the spelling *"`OWNER-DECISION-PACKAGE.md` &lt;id&gt;"*. **A census keyed on one spelling of
+a citation is a dangerous-spellings list wearing a safe-set costume** — `CLAUDE.md` records the class
+and this is its eighth instance. The gate now recognises five spellings and treats any
+owner-question citation as an escalation by default; measured over the register, **17 citations in
+the original spelling, 23 across all five, and exactly these two missing.**
+
+### J182 — `GAP-530`: every store's uploads use the platform operator's storage driver and credentials, and the merchant's own choice is read by nothing
+
+| | |
+|---|---|
+| **Exact question** | Is storage **per-store** or **the platform's**? The product currently offers merchants four controls that say the first and behaves as the second. |
+| **State today, measured in `app/Models/Utility.php`** | `upload_file()` resolves the driver with `Setting::where('created_by', 1)->pluck('value', 'name')` — **no store predicate of any kind**, and `created_by = 1`, which `CLAUDE.md` records explicitly is **not a tenant**. It then pushes that row-set's `wasabi_key`, `wasabi_secret`, `wasabi_region`, `wasabi_bucket`, `s3_key`, `s3_secret`, `s3_region` and `s3_bucket` into `config('filesystems.disks.*')` for the request. So a merchant who selects S3 or Wasabi on `storage_setting` **changes nothing**, and every store's media is written with the operator's credentials to the operator's bucket. |
+| **What is NOT claimed** | This is **not** asserted to be a cross-tenant READ. Line 393 computes `$store_id = getCurrentStore() ?? 1` and the path is built from it, so files are expected to be path-separated per store; that was not driven. **One thing worth knowing and equally not driven:** `getCurrentStore()` reads the default `web` guard, so it is **null for a shopper** and the `?? 1` then applies — the same class as `P1-SEC-71`. Whether any shopper-reachable caller passes through `upload_file()` is unmeasured and is named here as a follow-up, not as a finding. |
+| **Options, from `GAP-530`** | (a) **Per-store storage is real** — then this needs a migration plan for existing media and a validation gate before a merchant may switch. (b) **Storage is the platform's** — then the four controls should not be offered to merchants at all, which is a UI removal. (c) **Leave as is and DISCLOSE**, which is the only option a guidance slice could have taken and is why the four items sit open. |
+| **Recommended** | **(b).** It is the only option that makes the product truthful **without moving a single file and without requiring any merchant to hold cloud credentials.** (a) is the largest: it changes where new uploads go while every existing file stays put, so a merchant who switches gets working uploads and 404ing history, and it needs a position on whose bucket already holds whose customers' files — which is a data decision and not ours. (c) ships a control that does nothing and says so, which is honest but strange. |
+| **Consequence of (b)** | Four controls disappear from `storage_setting`. **A merchant who had set one learns that it never applied**, which is the cost and is not cosmetic — it is a disclosure, and it is better made by you than discovered. Platform storage stays exactly as it is, so no file moves and no upload starts failing. |
+| **Why it is yours and not engineering's** | Every option is a statement about **whose infrastructure holds whose customers' files**. Choosing (a) commits the platform to per-tenant credentials; choosing (b) withdraws a capability the UI has been advertising. Neither is a defect repair. |
+| **Blocks** | **IMPLEMENTATION** of the four `storage_setting` guidance items, which is why they are four of the nine open items in the settings remainder — an instruction for them would describe behaviour that does not happen, and `SettingsChoiceGroupGuidanceTest` pins that silence. |
+
+### J183 — `GAP-531`: two merchant settings controls save a value nothing ever reads
+
+| | |
+|---|---|
+| **Exact question** | What should happen to a merchant-facing settings control that has **no behaviour**? |
+| **State today, both measured by reading every call site** | **(1)** `display_tax_option` is assigned in `TaxOptionController::taxSettings()` and that assignment is the **only** occurrence of the key anywhere in `app/`. **(2)** `site_time_format` has no formatter at all — `Utility::timeFormat()` **does not exist**, and nothing in `app/` formats a time with the stored value. A merchant can choose, save, see a success message, and nothing anywhere behaves differently. Both are pinned by named `DeferredChoiceGuidanceTest` cases, so neither reason can decay into "nobody got round to it". |
+| **Options, from `GAP-531`** | (a) **REMOVE** — honest, and a UI removal that drops a field some merchants have already set. (b) **IMPLEMENT** — new behaviour, so a scope decision; for `site_time_format` it means writing the formatter and choosing every surface that would use it. (c) **DISCLOSE** — keep it and say it has no effect yet. |
+| **Recommended** | **(a) for `display_tax_option`, (b) for `site_time_format` — they are not the same control and one answer flatters one of them.** `display_tax_option` duplicates a choice `price_type`/`shop_price` already make (ten call sites in `app/` read that pair), so removing it removes a second, contradictory way to say the same thing. `site_time_format` has no duplicate: a merchant choosing 12- or 24-hour is a reasonable thing to want, and the work is one formatter plus a named surface list. |
+| **Consequence** | (a) drops a stored field, which is a one-way disclosure. (b) is new scope, small but real, and it must name which surfaces change — a time format applied to half the product is worse than none. |
+| **Why it is yours and not engineering's** | (a) and (b) are product calls — remove a merchant-facing capability, or add one — and (c) is the state they are already parked in. **A guidance slice can take none of the three**, which is why the lane raised it rather than writing a sentence. |
+| **Blocks** | **IMPLEMENTATION** of two of the nine open settings-guidance items. Nothing else waits. |
+
+**One question for both in the register, two recommendations here, deliberately.** `GAP-531` asks it
+once because the decision has the same *shape*; the recommendation splits because the two controls
+differ in the one way that matters — whether another control already does the job. Answering them
+together would take the cheaper answer for both.
