@@ -16,7 +16,9 @@ use Tests\TestCase;
  *   `OrderFinancialService::normalizePaymentStatus()`  decides the MERCHANT's wallet credit
  *   `ReferralRewards::paymentHasSettled()`             decides the REFERRER's commission
  *
- * and `orders.payment_status` is free text written by 63 sites in half a dozen spellings. CLAUDE.md
+ * and `orders.payment_status` is free text written from many sites in half a dozen spellings (the
+ * COUNT is not restated -- nothing asserted it, and it had three stale copies in this surface;
+ * `GAP-1147`). CLAUDE.md
  * §4's rule is the reason this file exists: **a duplicated figure is only safe if something checks
  * it.** Eleven docblocks once carried a stale model-caching count and nothing asserted any of them.
  *

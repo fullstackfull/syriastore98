@@ -163,20 +163,148 @@ final class ReferralReversalReachesTheRefundRoutesTest extends TestCase
      * A builder update (`OrderRefund::where(...)->update()`) fires NO Eloquent event, so the hook
      * would be silently dead. The distinction is invisible at a glance and decides whether the
      * control exists.
+     *
+     * -------------------------------------------------------------------------------------------
+     * THE FIRST FORM OF THIS PREMISE WAS SATISFIABLE BY THE WRONG WRITE, AND AN INDEPENDENT REVIEW
+     * CAUGHT IT
+     * -------------------------------------------------------------------------------------------
+     *
+     * It was `assertMatchesRegularExpression('/\$order_refund->update\(\s*\[/', $source)` over the
+     * WHOLE controller — and `OrderRefundController` has **two** such writes: the `Refunded`
+     * settlement inside `RefundAmonut()`, which is the one the hook needs, and
+     * `CancelRefundStatus()`'s `$order_refund->update(['refund_status' => self::STATE_CANCEL])`.
+     * So converting the `Refunded` write alone to a builder update would have left this premise
+     * GREEN while the referral reversal went silently dead on the refund route. That is CLAUDE.md's
+     * *"a whole-file search cannot say WHICH occurrence it found"* on a money path.
+     *
+     * TWO ASSERTIONS NOW, AND THE SECOND IS THE ONE THAT CANNOT BE FOOLED.
+     *
+     * 1. **THE WRITE IS IN THE METHOD THAT SETTLES**, cut out by the shared brace-matching scanner
+     *    rather than searched for in the file. If that write moves to another method the premise
+     *    fails and somebody re-reads which method the hook needs.
+     * 2. **AND NO BUILDER WRITE ANYWHERE TOUCHES `order_refunds.refund_status`** — the ABSENCE
+     *    half, which is the shape that actually protects the hook, because a model write staying
+     *    put is no use if a second, builder write is added beside it. The detector is the one
+     *    `ReferralCheckoutPaymentPredicateTest` already validated for `orders.payment_status`:
+     *    statement-based (split on `;`, so a multi-line payload cannot hide), table-keyed, and
+     *    driven against shapes it must catch and shapes it must not
+     *    ({@see test_the_premise_the_builder_update_detector_can_actually_fail}) — because an
+     *    absence census over a population of zero is otherwise satisfied by a detector that sees
+     *    nothing at all, and that census's own first version was.
      */
     public function test_the_premise_the_refund_controller_writes_the_status_through_the_model(): void
     {
-        $source = $this->sourceWithoutComments(
-            base_path('app/Http/Controllers/OrderRefundController.php')
-        );
+        $settlement = $this->methodSource(OrderRefundController::class, 'RefundAmonut');
+
+        $this->assertNotSame('', $settlement, 'PREMISE FAILED: the settlement source could not be read.');
 
         $this->assertMatchesRegularExpression(
             '/\$order_refund->update\(\s*\[/',
-            $source,
-            'PREMISE FAILED: the refund controller no longer writes `refund_status` with a MODEL '
-            . 'update, so `OrderRefundObserver` cannot see the transition. A builder update fires '
-            . 'no Eloquent event and the referral reversal would be silently dead on this route.'
+            $settlement,
+            'PREMISE FAILED: `RefundAmonut()` — the method that settles a refund — no longer '
+            . 'writes `refund_status` with a MODEL update, so `OrderRefundObserver` cannot see the '
+            . 'transition. A builder update fires no Eloquent event and the referral reversal '
+            . 'would be silently dead on this route. (Searching the whole FILE for this shape is '
+            . "not enough: `CancelRefundStatus()` has one too, so the file-wide form of this "
+            . 'assertion stayed green with the settlement converted to a builder.)'
         );
+
+        $offenders = $this->builderWritesToTheRefundStatus(
+            $this->sourceWithoutComments(base_path('app/Http/Controllers/OrderRefundController.php'))
+        );
+
+        $this->assertSame([], $offenders, sprintf(
+            "A builder update writes `order_refunds.refund_status`:\n  %s\n\n"
+            . 'A builder update fires NO Eloquent event, so `OrderRefundObserver` would never see '
+            . 'that transition: the refund would settle and no referral commission would ever be '
+            . 'reversed for it, silently. Either route the write through a model save, or reverse '
+            . 'explicitly beside it.',
+            implode("\n  ", $offenders)
+        ));
+    }
+
+    /**
+     * THE ABSENCE DETECTOR CAN FAIL, DRIVEN BOTH WAYS.
+     *
+     * Without this the assertion above is an absence measured by an instrument nothing has tested,
+     * which is how the `orders.payment_status` census this is modelled on passed while seeing none
+     * of the shape it hunted: its first version asked whether ONE LINE held both `->update(` and
+     * the column, and a builder update is written with the receiver on one line and the payload
+     * keys on the next.
+     */
+    public function test_the_premise_the_builder_update_detector_can_actually_fail(): void
+    {
+        $mustCatch = [
+            'raw builder, one line' => "DB::table('order_refunds')->where('id', 1)->update(['refund_status' => 'Refunded']);",
+            'raw builder, payload on later lines' => "DB::table('order_refunds')
+    ->where('id', \$id)
+    ->update([
+        'refund_status' => 'Refunded',
+    ]);",
+            'Eloquent mass update' => "OrderRefund::where('order_id', \$o)->update(['refund_status' => 'Refunded']);",
+            'Eloquent query builder' => "OrderRefund::query()->whereKey(\$id)->update(['refund_status' => \$new]);",
+        ];
+
+        foreach ($mustCatch as $what => $source) {
+            $this->assertNotSame(
+                [],
+                $this->builderWritesToTheRefundStatus($source),
+                sprintf('the detector does not see a builder update written as "%s"', $what)
+            );
+        }
+
+        $mustNotCatch = [
+            'model property assignment' => "\$order_refund->refund_status = 'Refunded';\n\$order_refund->save();",
+            'model instance update' => "\$order_refund->update(['refund_status' => \$targetStatus]);",
+            'another table entirely' => "DB::table('orders')->where('id', 1)->update(['payment_status' => 'Paid']);",
+            'a read, not a write' => "\$s = DB::table('order_refunds')->where('id', 1)->value('refund_status');",
+        ];
+
+        foreach ($mustNotCatch as $what => $source) {
+            $this->assertSame(
+                [],
+                $this->builderWritesToTheRefundStatus($source),
+                sprintf('the detector reports "%s", which is not a builder write to the column', $what)
+            );
+        }
+    }
+
+    /**
+     * Statements that write `order_refunds.refund_status` through a BUILDER rather than a model.
+     *
+     * The same shape as `ReferralCheckoutPaymentPredicateTest::builderWritesToTheOrderPaymentStatus()`
+     * with the table and column changed. Two copies of a scanner is a drift hazard — but the
+     * alternative here is a shared trait over two different tables for two different hooks, and the
+     * detector's own both-ways case lives beside each copy, so each is validated where it is used.
+     *
+     * @return list<string>
+     */
+    private function builderWritesToTheRefundStatus(string $source): array
+    {
+        $found = [];
+
+        foreach (explode(';', $source) as $statement) {
+            if (! str_contains($statement, 'refund_status')) {
+                continue;
+            }
+
+            // A write verb, not a read.
+            if (! preg_match('/->(update|updateOrInsert|upsert|increment|decrement)\s*\(/', $statement)) {
+                continue;
+            }
+
+            // The table, named through a builder. A model INSTANCE names neither.
+            $namesTheBuilder = preg_match('/DB::table\s*\(\s*[\'"]order_refunds[\'"]/', $statement) === 1
+                || preg_match('/\bOrderRefund::(where|query|whereKey|whereIn)\b/', $statement) === 1;
+
+            if (! $namesTheBuilder) {
+                continue;
+            }
+
+            $found[] = trim(preg_replace('/\s+/', ' ', $statement));
+        }
+
+        return $found;
     }
 
     /** THE MERCHANT APPROVAL DOES WRITE `return_price` ON A REJECTION TOO, which is why it is not the key. */

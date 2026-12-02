@@ -61,10 +61,13 @@ standing frame forbids. So the reward moves to the event that means the money ar
 `D-06` put the merchant's own wallet credit.
 
 **THE REVIEW ASKED THAT THE OBSERVER BE VERIFIED FOR EVERY WRITER, and it was, because a mass update
-fires no Eloquent event.** Censused over `app/` with the tokenizer: **63 writes of a
-`payment_status` column and every one is `$order->payment_status = …` on a model.** No
-`Order::where(...)->update()` and no `DB::table('orders')->update()` touches the column anywhere.
-That census is now a test, so a future builder update cannot quietly take the grant off the path.
+fires no Eloquent event.** Censused over `app/` with the tokenizer: every write of a
+`payment_status` column is `$order->payment_status = …` on a model. No `Order::where(...)->update()`
+and no `DB::table('orders')->update()` touches the column anywhere. That census is now a test, so a
+future builder update cannot quietly take the grant off the path. **THE SITE COUNT THIS PARAGRAPH
+CARRIED IS GONE** — see the second review's finding 15 and `GAP-1147`: it said *63*, nothing
+asserted 63, and the same unchecked figure had reached FOUR docblocks on this surface (two in
+`app/`, two in `tests/`) as well as this sentence -- five live copies, none of them checked.
 
 **ONE THING THE FIX DELIBERATELY DOES NOT DO.** Some gateway arms create an order already `Paid` and
 never call `Utility::affiliateTransaction()` at all — a `created` event, not an `updated` one. Those
@@ -377,3 +380,150 @@ is now an answer rather than a silence.
 | `ReferralPaymentPredicateAgreesWithTheFinancialNormaliserTest` | the referral's "settled" vocabulary drifting from the merchant wallet's, in either direction |
 | `ReferralRewardsTest` (revised premises) | the clamp measured against a gross counter; an archived shopper earning; the debit landing on the wrong referrer; a duplicated shortfall |
 | `verify-referral-integer-balance-on-mysql.php` | the integer column's effect on the `J310` ledger going unmeasured wherever a server exists |
+
+---
+
+# SECOND REVIEW, 2026-12-02 — THE THREE FINDINGS §9's OWN CLOSING PARAGRAPH ASKED FOR
+
+§10's first row says *"a second pair of hands should still read this diff, because CLAUDE.md records
+that a mutation group written by the hand that wrote the containment shares its blind spots."* One
+did. It found **two more money-out-for-money-not-in defects of the same class this remediation was
+remediating, neither covered by any test in that diff**, plus one asymmetry and two dead
+instruments. All five are closed on `claude/w8-referralrev`.
+
+| # | finding | judged | disposition |
+|---|---|---|---|
+| 11 | the LINE-level return reverses no commission, and it is the return that moves the money | **right, and reproduced over HTTP on the shopper's own door** | **FIXED.** `GAP-1144` |
+| 12 | the grant hangs on the transition INTO settled; nothing reverses the transition OUT of it | **right** | **FIXED.** `GAP-1145`, with `J382` escalated |
+| 13 | the reversal debits and then records, outside a transaction, while the grant is inside one | **right, and no likely throw could be named** | **FIXED.** `GAP-1146` |
+| 14 | the refund premise greps the whole file, so the `Cancel` write satisfies it | **right** | **FIXED** — method-scoped, plus the absence detector |
+| 15 | *"a census of every `payment_status` write returns 63 sites"* and nothing asserts 63 | **right** | **FIXED** — the figure dropped, the claim kept and still asserted |
+| — | **the review's own `requestedAmount()` claim, re-raised from its wording** | **WRONG, for the second time** | **WITHDRAWN** with the evidence — see below |
+| — | **seven of nineteen mutations guarding this path were proving nothing** | found by running the group before trusting it | **FIXED.** `GAP-1147` |
+
+## 11 — The line-level return. `GAP-1144`
+
+**CONFIRMED, and the asymmetry was written down in this very path's own source.** `grep -rn
+'ReferralRewards::' app/` returned exactly three reversal call sites and every one keyed on a column
+`Order::product_return()` does not write. With comments dropped by `token_get_all()`,
+`performProductReturn()` holds `return_status` **zero** times and mentions `delivered_status` only as
+its `!= 1` precondition; its final write is a transaction over `product_json`, `return_price`,
+`final_price`. Meanwhile `grant()`'s settled-order guard says of `SettledOrderRule` that it *"covers
+both readings of 'returned' for free: `delivered_status` in {2, 3} AND `return_price > 0`, the
+LINE-level return that leaves `delivered_status` at 1 and is the one that moves the money."* **The
+grant covered both readings; the reversal covered one.**
+
+| | before | after |
+|---|---|---|
+| owning shopper POSTs `api/{slug}/product-return`, 250.00 order, 90.00 line, 10% rule | `return_price` 90.00, `final_price` 160.00, **25.00 still on the balance** | **0.00**, one `REVERSED` row, reason `returned`, `recovered` 25.00 |
+| two lines returned | — | still ONE reversal (the trail, not just the balance — the clamp hides a second debit) |
+| merchant REJECTS a return (`return_status` 3, and `return_price` IS written) | 25.00 | **25.00** — unchanged, which is the control |
+| a later rewrite of `return_price` on that refused row | 25.00 | **25.00** — the transition, not the movement |
+
+**THE OBVIOUS KEY IS THE WRONG ONE AND THIS PATH HAD ALREADY SAID SO IN THE OTHER DIRECTION.**
+`order_return_request()` writes `return_price = final_price` on approve **AND** on reject, in ONE
+save with `return_status` — measured here from the Eloquent event rather than quoted. So
+`wasChanged('return_price')` alone resurrects exactly the defect §3's `return_status` hook was built
+to avoid. The new limb refuses a save that also moved `return_status`, which keeps one answer to the
+approve/reject question, and keys on the TRANSITION into a return so that a later rewrite of the
+column on a refused row moves nothing. `StoreCurrencyConversionService` is the third writer of that
+column and has that shape; **measured, it cannot reach the state today** (it selects
+`payment_type = 'cod'` at `delivered_status = 0`, and a line return needs `delivered_status == 1`),
+so it is named as the shape rather than claimed as live.
+
+## 12 — Nothing reversed the transition out of settled. `GAP-1145`, and `J382`
+
+**CONFIRMED.** `OrderFinancialService` has had BOTH arms all along — `markFinancialAsPaid()` and
+`markFinancialAsUnpaid()` — so the merchant's own wallet credit is walked back when an order stops
+being paid. §1 moved the referral earn onto that same `payment_status` transition and gave it only
+the first arm, and `$already` means a re-`Paid` cannot re-grant: **granted once, never taken back.**
+Two requests on `POST order-payment-status` by a `Manage Order` holder or the operator; the abusive
+reading is the same two with a referrer account the actor controls, since registration is open,
+`customers.email` is unique per store only, and the self-referral check compares the buyer ROW's own
+code. **The merged behaviour was already photographed by a green test** —
+`ReferralCheckoutPaymentPredicateTest::test_settling_the_order_twice_credits_the_commission_once`
+drove `Paid → Pending → Paid` and asserted the balance stayed 25.00, correct for its own purpose and
+a record of this gap as if it were the contract. Its assertion is rewritten with the reasoning kept.
+
+**THE COURIER CASE IS NOT RE-RAISED.** The review read this as reachable by the assigned driver and
+withdrew it on measurement: `Api\DashboardController::statusChange()` writes `delivered_status` only,
+and `updateStatus()` requires `$actor instanceof User` plus `Gate::allows('updateStatus', $order)`.
+
+**WHICH ORIGINAL THE OBSERVER READS WAS MEASURED, NOT REASONED, because two readings give opposite
+answers.** `OrderRefundController::recordRefundAction()`'s docblock warns that
+`getOriginal('refund_status')` *is the NEW value by the time this runs*, because `save()` →
+`finishSave()` → `syncOriginal()`. That is true for a caller reading **after** `save()` returns. An
+`updated` observer is not one: `performUpdate()` fires the event **before** `finishSave()`. Asserted
+on the real event — both `getRawOriginal()` and `getOriginal()` answer `Paid` inside the observer.
+The fix uses `getRawOriginal()` for a second, independent reason: `getOriginal()` runs
+`(new static)->setRawAttributes(...)` through the cast and accessor pipeline, and
+`OrderObserver::created()` records a `LogicException` thrown from inside its own catch block when
+that pipeline fell through to the relationship resolver. The raw bag is `Arr::get`.
+
+**WHAT THE FIX DECIDES IS ESCALATED AS `J382` RATHER THAN DECIDED.** `Paid → Unpaid → Paid` now
+reverses once and does not re-grant, so a corrected mis-click costs the referrer their commission
+permanently. The other reading — key `$already` on *a grant that has not been reversed* — **was
+built and refused, and the reason is the whole point:** `SettledOrderRule` reads `delivered_status`
+and `return_price`, a REFUNDED order moves neither, so a refunded order later marked `Paid` would
+re-grant a commission on money that had gone back. That is this document's own defect class,
+recreated inside the fix for it. The conservative direction is taken for `J380`'s asymmetry — paying
+too rarely is correctable, paying too often is money gone.
+
+## 13 — The reversal's own writes. `GAP-1146`
+
+**CONFIRMED as an asymmetry with no named trigger, and closed on that basis.** §8(b) gave `grant()`
+a transaction and argued it (*"ALL THREE WRITES OR NONE… the IDEMPOTENCE PREDICATE IS KEYED ON THE
+FIRST OF THEM"*). `reverse()` had none — **and its predicate is the LAST write**, the `REVERSED`
+trail row, so a throw inside `trail()` (swallowed by `reverseFor()`, which `report()`s and returns
+`0.0`) left the debit applied with no record, and the next trigger debited again. There are now
+**five** triggers for one order. Both write groups are now one transaction each; the missing-referrer
+branch had the same shape and is wrapped too. Every caller is already inside a transaction, so the
+boundary is always a savepoint in production and a throw rolls back only the reversal.
+
+## 14 and 15 — the two instrument repairs
+
+**(14) THE REFUND PREMISE WAS SATISFIABLE BY THE WRONG WRITE.**
+`test_the_premise_the_refund_controller_writes_the_status_through_the_model` matched
+`/\$order_refund->update\(\s*\[/` over the **whole** controller, and there are **two** such writes:
+`RefundAmonut()`'s settlement, which the hook needs, and `CancelRefundStatus()`'s. Converting the
+settlement alone to a builder update left the premise GREEN with the control silently dead. It is now
+two assertions: the model write cut out of `RefundAmonut()` by the shared brace-matching scanner, and
+**the ABSENCE of any builder write to `order_refunds.refund_status`** anywhere — reusing the
+statement-based, table-keyed detector `ReferralCheckoutPaymentPredicateTest` already validated for
+`orders.payment_status`, with its own both-ways case beside it. Mutation 28 drives it: converting the
+settlement to `OrderRefund::query()->whereKey(...)->update([...])` is CAUGHT by the premise.
+
+**(15) THE `63` WAS NOT ASSERTED.** `grantReferralRewardIfPaid()`'s docblock said *"a census of every
+`payment_status` write under `app/` returns 63 sites"* and nothing checked 63. **AND IT WAS NOT ONE
+COPY.** Sweeping it found FIVE live statements of the same unchecked number -- two `app/` docblocks,
+two test docblocks and §1 of this document -- which is why `GAP-1147` records it as a figure problem
+rather than a sentence. The number is gone from all five and
+the CLAIM it was supporting — that no builder write reaches the column — is kept, because that half
+*is* asserted, by `test_no_builder_update_writes_the_order_payment_status`.
+
+## The `requestedAmount()` claim, WITHDRAWN A SECOND TIME — `GAP-1143`
+
+The brief this lane worked from described the vendored `request-amount/{id}/{status}` and
+`request-amount-cancel/{id}` routes as letting *"any logged-in `web` user write another store's
+payout rows"*, and asked for a gap row and a docblock sentence saying the clamp is therefore not a
+control. **The first half is wrong and §8(f) had already withdrawn it for the right reason**, which
+this lane re-measured rather than taking on either authority: `ModuleRouteManifest` carries
+`'GET request-amount/{id}/{status}' => 'store-row:transaction_orders:id'`, enforced by
+`ModuleAdministrativeRouteGuard` appended to the `web` group, driven both ways by
+`AnonymousAdministrativeModuleRoutesTest` including the route-versus-query-id trap. **A finding can
+be re-raised from a withdrawal's own wording, and this is what that looks like from the inside.**
+
+What is real, and was NOT previously recorded: `requestCancel()` takes `{id}` as `req_user_id` and
+deletes with **no status predicate**, so a signed-in shopper can destroy the newest
+`transaction_orders` row — an APPROVED payout included — of any shopper of their own store. That
+reduces `paidOutTo()`, so a later reversal recovers more than the referrer still owes and writes no
+shortfall. Within-tenant, Low, host-side fix, recorded as `GAP-1143` with the withdrawal beside it.
+`paidOutTo()`'s docblock now names the guard as well as the handlers.
+
+## Instruments added or repaired by the second review
+
+| instrument | what it stops |
+|---|---|
+| `ReferralReversalCoversTheLineReturnAndTheUnsettledPaymentTest` | the line-level return going unreversed; a REFUSED return being reversed; a later `return_price` rewrite debiting a referrer; an order that stops being paid keeping its commission; a settled-to-settled move reversing; a cancellation being mislabelled `unpaid` in the only ledger `J310` can be read from; the reversal's debit outliving its record |
+| `ReferralReversalReachesTheRefundRoutesTest` (repaired) | the settlement write moving out of `RefundAmonut()`; **any** builder write to `order_refunds.refund_status`, with the detector driven both ways |
+| `mutate-j37-referral-rewards.py` (repaired and extended) | 28 mutations, **26 caught / 2 declared survivors / 0 undeclared** — the first run of this group in which every mutation measured something. Six stale anchors, three dead filters and two can-never-disagree cases fixed; see `GAP-1147` |

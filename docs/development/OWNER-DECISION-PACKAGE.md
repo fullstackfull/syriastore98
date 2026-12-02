@@ -6390,6 +6390,39 @@ while paying too often is money gone, which is precisely why `J310` exists. **Th
 per buyer (as shipped); every order for ever; the first N orders; or a bounded window.** Blocks
 nothing either way.
 
+### `J382` — a referral commission reversed because an order stopped being paid is not re-paid if the order is marked paid again. Should it be?
+
+**RAISED 2026-12-02 BY THE LANE THAT CLOSED THE OTHER HALF, AND IT IS A CHOICE THAT LANE MADE ON
+YOUR BEHALF.** `GAP-1145`: the `J37` build moved the referral earn onto the `payment_status`
+transition and left the opposite transition unhandled, so a commission was **granted once and never
+taken back** — a `Manage Order` holder or the operator could mark a COD order `Paid` (commission
+credited), find the cash had never been collected, set it back to `Unpaid` (the merchant's own
+wallet credit is walked back by `OrderFinancialService::markFinancialAsUnpaid()`), and the referrer
+kept the money. That half is now closed.
+
+**What ships now:** leaving the settled set reverses the commission once. A LATER `Paid` does **not**
+re-pay it, because `grant()`'s idempotence predicate keys on the `affiliate_transactions` row and
+`MKT-005`'s «سجل حركات» deliberately keeps a reversed row rather than deleting it. So a merchant who
+mis-clicks `Unpaid` and corrects it costs the referrer their commission permanently.
+
+**THE OTHER READING WAS BUILT AND REFUSED, AND THE REASON IS WHY THIS IS A QUESTION RATHER THAN A
+RECOMMENDATION.** Keying that predicate on *a grant that has not been reversed* keeps the corrected
+mis-click paying, and looks strictly better until you follow it one case along: `SettledOrderRule`
+answers "have this order's goods been cancelled or returned?" from `delivered_status` and
+`return_price`, and a **REFUNDED** order moves neither — `OrderRefundController`'s settlement writes
+`product_price` and `final_price`. So a refunded order later marked `Paid` would **re-grant a
+commission on money that had already gone back**, which is the defect class this lane was fixing,
+recreated inside the fix for it. The conservative direction was taken for the same asymmetry `J380`
+records: paying too rarely can be corrected by a decision, paying too often is money already gone.
+
+**The options are:** (a) as shipped — reverse once, never re-pay, and a merchant who needs to put it
+right does so deliberately; (b) re-pay on a later settlement, which needs the refund and
+cancellation states added to the re-grant predicate first, or it opens the door above; (c) refuse the
+`Unpaid` correction itself on an order that has earned a commission, which removes a legitimate
+action and is the closure-by-disablement `J57` refused. **Blocks nothing either way.** Measured and
+pinned by `ReferralCheckoutPaymentPredicateTest::test_settling_the_order_twice_credits_the_commission_once`
+and `ReferralReversalCoversTheLineReturnAndTheUnsettledPaymentTest`.
+
 ### `J381` — a partial refund now reverses the referral commission in full. Should it be pro-rata?
 
 Raised because the lane's own fix for the refund half of `MKT-006` made this reachable: the reversal

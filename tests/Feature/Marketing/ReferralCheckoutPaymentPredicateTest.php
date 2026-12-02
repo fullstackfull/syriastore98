@@ -68,11 +68,16 @@ use Tests\Support\StripsSourceComments;
  * order pays when collection is recorded, and an uncollected COD order pays nobody.
  *
  * THE OBSERVER REALLY SEES EVERY TRANSITION, and that was measured rather than assumed, because a
- * mass update fires no model event: a census of every `payment_status` write in `app/` returns
- * **63 sites and every one of them is `$order->payment_status = …` on a model**, with no
- * `Order::where(...)->update()` and no `DB::table('orders')->update()` touching the column
- * anywhere. {@see test_no_builder_update_writes_the_order_payment_status} asserts it, so
- * a future mass update cannot quietly take a grant off the path.
+ * mass update fires no model event: every `payment_status` write in `app/` is
+ * `$order->payment_status = …` on a model, with no `Order::where(...)->update()` and no
+ * `DB::table('orders')->update()` touching the column anywhere.
+ * {@see test_no_builder_update_writes_the_order_payment_status} asserts it, so a future mass update
+ * cannot quietly take a grant off the path. **THE SITE COUNT THAT STOOD HERE IS GONE
+ * DELIBERATELY** (`GAP-1147`): it said *"63 sites"*, nothing asserted 63, and the same unchecked
+ * figure had reached FOUR docblocks on this surface (two in `app/`, two in `tests/`) plus a
+ * disposition document, FIVE live copies and not one of them checked -- which is
+ * CLAUDE.md's *"a duplicated figure is only safe if something checks it"* in the one family that
+ * had already been bitten by it. The CLAIM is the half that matters and the half that is checked.
  */
 final class ReferralCheckoutPaymentPredicateTest extends SecurityTestCase
 {
@@ -370,7 +375,36 @@ final class ReferralCheckoutPaymentPredicateTest extends SecurityTestCase
         );
     }
 
-    /** SETTLING TWICE PAYS ONCE. The idempotence predicate is per (store, order). */
+    /**
+     * SETTLING TWICE PAYS ONCE — AND THE MIDDLE STEP NOW REVERSES, WHICH IS `J382`.
+     *
+     * THIS CASE'S ASSERTION CHANGED ON 2026-12-02 AND THE OLD ONE WAS NOT WRONG, which is why the
+     * whole reasoning is kept here rather than replaced with a number. It drove
+     * `Paid -> Pending -> Paid` and asserted the balance stayed 25.00: correct for its own purpose
+     * (the `$already` predicate is per (store, order), so a re-settlement cannot re-grant) and, as
+     * an independent review of the `J37` remediation pointed out, **a photograph of a money defect
+     * sitting beside it**. Nothing reversed the transition OUT of settled, so the middle step —
+     * `Pending`, an order the system itself records as unpaid — left the commission on the balance.
+     * `OrderFinancialService` has had BOTH arms all along; the referral path had one.
+     *
+     * SO THE SEQUENCE NOW REVERSES ONCE AND DOES NOT PAY AGAIN, and the two halves of that are
+     * asserted separately below because they are two different guarantees.
+     *
+     * AND THE "DOES NOT PAY AGAIN" HALF IS A CHOICE RATHER THAN A CONSEQUENCE, lodged as the owner
+     * question `J382`. A merchant who mis-clicks `Unpaid` and corrects it costs the referrer their
+     * commission permanently, because `$already` keys on the `affiliate_transactions` row and
+     * `MKT-005`'s «سجل حركات» deliberately keeps a reversed row rather than deleting it. The other
+     * reading — key `$already` on *a grant that has not been reversed* — was built and refused for
+     * a measured reason, which `OrderObserver::reverseReferralRewardIfNoLongerPaid()` carries in
+     * full: `SettledOrderRule` reads `delivered_status` and `return_price`, a REFUNDED order moves
+     * NEITHER, so a refunded order later marked Paid would re-grant a commission on money that had
+     * gone back. The conservative direction is taken because paying too rarely can be corrected by
+     * a decision while paying too often is money already gone — the same asymmetry `J380` records.
+     *
+     * The settled-to-settled control (`Paid -> Completed -> Paid`, which must move nothing at all)
+     * lives with the rest of the reversal keying in
+     * `ReferralReversalCoversTheLineReturnAndTheUnsettledPaymentTest`.
+     */
     public function test_settling_the_order_twice_credits_the_commission_once(): void
     {
         [$store, $referrer, $buyer] = $this->storeWithAReferralProgramme();
@@ -379,17 +413,48 @@ final class ReferralCheckoutPaymentPredicateTest extends SecurityTestCase
 
         $order = $this->onlyOrder($store);
 
-        foreach ([PaymentVerificationService::STATUS_PAID, 'Pending', PaymentVerificationService::STATUS_PAID] as $status) {
+        $model = Order::query()->whereKey($order->id)->first();
+        $model->payment_status = PaymentVerificationService::STATUS_PAID;
+        $model->save();
+
+        $this->assertSame(
+            25.0,
+            $this->balanceOf($referrer),
+            'PREMISE FAILED: settling the order credited nothing, so the two assertions below '
+            . 'are satisfied by a balance that was always zero.'
+        );
+
+        foreach (['Pending', PaymentVerificationService::STATUS_PAID] as $status) {
             $model = Order::query()->whereKey($order->id)->first();
             $model->payment_status = $status;
             $model->save();
         }
 
-        $this->assertSame(25.0, $this->balanceOf($referrer), 'the commission was paid twice');
+        $this->assertSame(
+            0.0,
+            $this->balanceOf($referrer),
+            'the re-settlement paid the commission a SECOND time, or the middle `Pending` step '
+            . 'never took the first one back. `$already` is per (store, order) and the reversal is '
+            . 'idempotent on its own trail, so exactly one grant and exactly one reversal is the '
+            . 'contract -- see `J382` above for why the re-settlement deliberately does not pay.'
+        );
 
         $this->assertSame(
             1,
-            (int) DB::table('affiliate_transactions')->where('order_id', $order->id)->count()
+            (int) DB::table('affiliate_transactions')->where('order_id', $order->id)->count(),
+            '`MKT-005` requires a transaction log, and the reversal must neither delete its own '
+            . 'entry nor let a second one be written for one order'
+        );
+
+        $this->assertSame(
+            1,
+            \App\Models\AuditLog::query()
+                ->where('action', ReferralRewards::REVERSED)
+                ->where('subject_id', $order->id)
+                ->count(),
+            'the commission was taken back more than once. The clamp holds the balance at zero '
+            . 'whatever happens, so the trail is the only assertion that can see a second debit on '
+            . 'a referrer who has earned more than this one commission.'
         );
     }
 
