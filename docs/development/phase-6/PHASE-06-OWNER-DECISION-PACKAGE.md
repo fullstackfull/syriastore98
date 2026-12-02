@@ -410,12 +410,38 @@ reader can check it against `routes/`):
 | `PlatformOperatorOnly` | **37** | LynomiaChat super-admin group (15), `platform/*` operator screens (9), `plan-coupon` (7), `plan.order.refund` + `plan.disable` + `order.approve` + `order.reject` (4), `zid/{storeId}/*` (2) |
 | `can:manage-platform-addons` | **7** | `addon` (4), `install-modules`, `theme-addon`, `theme-enable` |
 
-And the `platform/` prefix is a partition, measured: **20 routes — 9 operator-only, 11 public** (the
-official website and the documentation centre, Phase 03). `AnalyticsRouteAuthorizationCensusTest::
-test_everything_under_the_platform_prefix_is_public_by_declaration_or_operator_only` holds that
-partition against a declared public-controller allowlist, including for a controller that does not
-exist yet — mutation-verified on 2026-11-26 by removing the gate from `platform/revenue`, which
-reddens two cases and names the route and the controller.
+And the `platform/` prefix is a partition. `AnalyticsRouteAuthorizationCensusTest::
+test_everything_under_the_platform_prefix_is_public_by_declaration_or_operator_only` holds it
+against a declared allowlist, including for a controller that does not exist yet —
+mutation-verified on 2026-11-26 by removing the gate from `platform/revenue`, which reddens two
+cases and names the route and the controller, and again on 2026-12-02 by removing the editorial
+rule from `platform/documentation`, which reddens three.
+
+**THE PARTITION HAS THREE LIMBS AS OF 2026-12-02, NOT TWO, AND THE SENTENCE THIS REPLACED GAVE
+FIGURES THAT WERE STALE BY MORE THAN HALF.** It read *"20 routes — 9 operator-only, 11 public"*.
+Re-measured against the booted route table on 2026-12-02: **50 routes — 35 operator-only, 12
+public, 3 behind a named editorial rule.** The third limb is the owner's own `I10`/`I19` ruling
+arriving: `platform/documentation`, its article preview and its review write carry
+`DocumentationEditorialAccessOnly` instead of `PlatformOperatorOnly`, because that middleware
+`abort(403)`s every non-operator before any handler runs and **delegation to a non-operator reviewer
+is the feature the ruling asked for** — keeping the operator gate there would have made that half
+dead code that every HTTP test agreed with. Nothing is widened: the new rule's operator limb is
+`PlatformOperatorOnly`'s own call in the same order, and the only principal it admits besides holds
+`Review Documentation` **and** an unrevoked `documentation_reviewers` row, a table with no
+merchant-facing writer anywhere. `platform/documentation/delegate` keeps the operator gate, so a
+delegate cannot delegate onward. The census now declares that limb by HANDLER with the rule and the
+driven refusals named, pinned in both directions, so a fourth route behind it reddens until somebody
+states what it serves.
+
+**AND THE `PlatformOperatorOnly` ROW OF THE TABLE ABOVE IS STALE IN THE SAME WAY — 37 against a
+measured 63 routes (62 distinct handlers; the two `zid` closures share one action name).** It is
+left as written rather than re-derived here, because its value to `D-P6-36` is the BREAKDOWN and
+re-deriving that is a measurement job rather than a correction: twenty-six routes have joined that
+gate since, from several workstreams. The authority is
+`PlatformOperatorOnlyPrincipalTest::test_premise_the_measured_blast_radius_is_still_63` for the
+route count and `OperatorPlanDeletionApprovalTest::test_every_operator_reachable_handler_carries_a_disposition`
+for the handler count and every handler's disposition; both are ratcheted in both directions, which
+this table is not. A figure duplicated into prose is only safe if something checks it.
 
 **`D-P6-36`'s CANDIDATE LIST PREDATES FOUR OPERATOR SCREENS**, which is the concrete correction this
 section exists to make. The list names the operator dashboard, `platform/analytics`, the plan-coupon

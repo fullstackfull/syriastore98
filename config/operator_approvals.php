@@ -203,13 +203,19 @@ return [
      * that produced a finding. Both are computed from the booted route table by
      * `OperatorPlanDeletionApprovalTest::test_every_operator_reachable_handler_carries_a_disposition`:
      *
-     *   1. **56 handlers** -- every route carrying `PlatformOperatorOnly`, ALL of them and not
-     *      only the write verbs. Filtering on the verb is the same mistake one layer down:
-     *      `PlanController::refund()` is a **GET** that marks a plan order refunded and
-     *      downgrades an arbitrary merchant.
-     *   2. **36 handlers** -- every non-gated WRITE route whose handler asks the operator question
-     *      itself, in EITHER spelling. Comments are stripped with the tokenizer, so a docblock
-     *      that merely discusses the helper is not a match.
+     *   1. every route carrying `PlatformOperatorOnly`, ALL of them and not only the write verbs.
+     *      Filtering on the verb is the same mistake one layer down: `PlanController::refund()` is
+     *      a **GET** that marks a plan order refunded and downgrades an arbitrary merchant.
+     *   2. every non-gated WRITE route whose handler asks the operator question itself, in EITHER
+     *      spelling. Comments are stripped with the tokenizer, so a docblock that merely discusses
+     *      the helper is not a match.
+     *
+     * **NEITHER SIZE IS QUOTED HERE AND THAT IS DELIBERATE** (2026-12-02). This docblock carried
+     * *"56 handlers"* and *"36 handlers"* against a measured 62 and 37: the second had moved four
+     * days earlier and the moving change updated the test's own assertion and not this prose, so
+     * the config described a smaller surface than the census it names. A duplicated figure is only
+     * safe if something checks it, and nothing checks a comment -- the test's two `assertSame`
+     * calls are the one statement of these numbers, re-measured by running them.
      *
      * **ITS BLIND SPOT, STATED.** A handler-gated operator route with a READ verb that is
      * nevertheless destructive is in neither census. No spelling census can close that; what
@@ -346,10 +352,36 @@ return [
             'App\\Http\\Controllers\\CustomerController@store' =>
                 'A merchant\'s own customer door; the operator branch selects the tenant, it withdraws '
                 . 'nothing.',
-            'App\\Http\\Controllers\\DocumentationEditorialController@index' =>
-                'Reads only: the editorial list.',
-            'App\\Http\\Controllers\\DocumentationEditorialController@preview' =>
-                'Reads only: a draft article preview.',
+            /*
+             * `I10`/`I19`, 2026-12-02. `@index` AND `@preview` LEFT THIS MAP, AND IT IS A REMOVAL
+             * RATHER THAN A RECLASSIFICATION.
+             *
+             * Their two routes swapped `PlatformOperatorOnly` for
+             * `DocumentationEditorialAccessOnly` so that a delegated reviewer -- the half of the
+             * owner's ruling that an `abort()`ing operator gate would have made dead code -- can
+             * reach the handler at all. They are therefore no longer on the surface this map
+             * classifies, and the census's `$stale` limb is what said so: *"a classification about
+             * a route that has moved is worse than none, because it reads as cover for a surface
+             * nobody has looked at."* The gate they carry now is asserted, in both directions and
+             * with the rule named, by `AnalyticsRouteAuthorizationCensusTest`'s `platform/`
+             * partition, and the refusals are driven by `EditorialWorkflowGateTest` and
+             * `DocumentationDelegationTest`.
+             *
+             * `@review` is on that same middleware and was never here: it is a POST whose own code
+             * names no operator test, so neither census input reaches it. Stated rather than left
+             * to be found -- see this key's docblock on the blind spot.
+             */
+            'App\\Http\\Controllers\\DocumentationEditorialController@delegate' =>
+                'Grants or revokes the right to READ unreleased platform documentation, which the '
+                . 'owner\'s `I10`/`I19` ruling put in the operator\'s hands alone ("only the '
+                . 'platform operator may decide who reads unreleased content, and a delegate must '
+                . 'not be able to delegate onward"). Against the two criteria `plan.disable` and '
+                . '`plan.delete` were chosen on it is neither: it withdraws no product any '
+                . 'merchant buys, and it is reversible in one action by the same screen -- '
+                . '`DocumentationEditorialAccess::revoke()` KEEPS the row and stamps `revoked_at` '
+                . 'and `revoked_by`, so who could read what, and between which dates, survives the '
+                . 'revocation (`CTRL-004`\'s shape). It writes nothing a merchant can see and '
+                . 'touches no money, no stock and no tenant data.',
             'App\\Http\\Controllers\\EmailTemplateController@updateEmailNotificationStatus' =>
                 'Toggles one template\'s notification flag; reversible by the same door.',
             'App\\Http\\Controllers\\FlashSaleController@updateStatus' =>
@@ -403,6 +435,17 @@ return [
                 'A maintenance window is reversible in one action and destroys no data (CTRL-004), and '
                 . 'an incident needs one person able to act now.',
             'App\\Http\\Controllers\\PlatformMaintenanceController@index' => 'Reads only.',
+            'App\\Http\\Controllers\\PlatformReleaseNotesController@apply' =>
+                'Saves, publishes or withdraws a platform release note -- the platform\'s own prose '
+                . 'about a release, reaching every merchant as a READ. All three arms are '
+                . 'reversible by the same screen and none deletes a row: `withdraw` keeps the '
+                . 'wording and the date "so it can be published again", and every arm writes a '
+                . '`PlatformChangeLog` row naming the actor. It withdraws no product any merchant '
+                . 'buys and touches no money, no stock, no plan and no tenant data, so against the '
+                . 'two criteria `plan.disable` and `plan.delete` were chosen on it is neither. A '
+                . 'note that is wrong is corrected by the same operator in one action, which is '
+                . 'the `PlatformMaintenanceController@apply` argument above.',
+            'App\\Http\\Controllers\\PlatformReleaseNotesController@index' => 'Reads only.',
             'App\\Http\\Controllers\\ProductLabelController@changeStatus' =>
                 'Toggles a product label. Reversible, and the door is a merchant\'s own.',
             'App\\Http\\Controllers\\SettingController@BusinessSettings' =>
