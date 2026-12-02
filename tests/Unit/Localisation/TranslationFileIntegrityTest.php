@@ -717,6 +717,7 @@ class TranslationFileIntegrityTest extends TestCase
             'zh' => [
                 'Log out'  => ['退出登录', '"登录出" is not a word -- "login out" transliterated'],
                 'Checkout' => ['结账', '"检查" = "to inspect / examine" -- the "check" of "checkout"'],
+                'Update'   => ['更新', '"更新时间" = "update TIME" -- a timestamp COLUMN HEADER, on 42 submit buttons'],
             ],
         ];
 
