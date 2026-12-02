@@ -21,7 +21,7 @@ use Tests\TestCase;
  *   |---|---|---|
  *   | `setting/brand_setting` | colour, bg, dark layout | **3 fieldsets, 3 legends, 3 `-group-help`** — satisfied INLINE, deliberately |
  *   | `setting/tax_opt_setting` | `price_type` | **1 fieldset, 1 legend, `price_type-group-help`** — satisfied INLINE, deliberately |
- *   | `setting/currency_setting` | position, symbol name | satisfied inline; **`currency_space` deliberately NOT** |
+ *   | `setting/currency_setting` | position, symbol name, **symbol space** | all three satisfied inline; `currency_space` was the deliberate exception until `GAP-528` fixed the formatters it described |
  *   | `setting/storage_setting` | `storage_setting` | fieldset + legend, **no instruction** — a real residual |
  *   | `AppSetting/index` | `enable_domain` | **no group of any kind** — the worst of the set |
  *   | `product/show` | `stock_status`, `stock_order_status` | was "no group of any kind"; **CLOSED by GAP-521 on 2026-12-02** — both on the component, with the backorder hint CUT to its descriptive half because the screen is read-only |
@@ -66,8 +66,13 @@ use Tests\TestCase;
  * the obligation survives the move and the stale exception does not.
  *
  * AND THE EXCEPTIONS CARRY THEIR REASONS, because an exception list with no reasons is how a
- * census becomes a rubber stamp. One of them matters a great deal: `currency_space`'s absence is
- * DELIBERATE and is pinned by `SettingsChoiceGroupGuidanceTest::test_the_two_groups_whose_
+ * census becomes a rubber stamp. **`currency_space` IS THE CASE THAT SHOWS THE REASONS ARE DOING
+ * WORK RATHER THAN EXCUSING IT:** it sat here because an instruction would have been a false
+ * statement about a control that did not work, this case's own failure message says to read that
+ * reason before closing it — and `GAP-528` closed it by fixing the two money formatters instead,
+ * after which the reason no longer held. An exception that can only leave by the defect being
+ * fixed is the opposite of a rubber stamp. The remaining one is pinned by
+ * `SettingsChoiceGroupGuidanceTest::test_the_group_whose_
  * behaviour_is_broken_carry_no_instruction` — the control does not work (`helper.php`'s
  * `((isset($x) && $x) == 'withspace')` casts the left side to a boolean, so "Without space" is
  * inert once saved) and a sentence saying what it does would be a false statement. A lane that
@@ -104,6 +109,11 @@ class MerchantChoiceInstructionResidualTest extends TestCase
            inline fieldset stays inline and stays silent for the reason its residual entry gives. */
         'product show — stock status' => ['resources/views/product/show.blade.php', 'stock_status', 'stock_status-group-help'],
         'product show — allow backorders' => ['resources/views/product/show.blade.php', 'stock_order_status', 'stock_order_status-group-help'],
+        /* GAP-528, 2026-12-02. It left the residual below by being FIXED, not reclassified: two
+           money formatters compared a boolean against the setting, so "Without space" printed a
+           space and any sentence about the control was false. INLINE, like its two siblings on the
+           same panel, so it takes the literal-`aria-describedby` branch. */
+        'currency — symbol space' => ['resources/views/setting/currency_setting.blade.php', 'currency_space', 'currency_space-group-help'],
     ];
 
     /**
@@ -112,10 +122,6 @@ class MerchantChoiceInstructionResidualTest extends TestCase
      * @var array<string, string>
      */
     private const RESIDUAL_WITH_REASONS = [
-        'resources/views/setting/currency_setting.blade.php#currency_space' =>
-            'DELIBERATE and pinned by SettingsChoiceGroupGuidanceTest: the control is inert '
-            . '(helper.php casts the left operand to bool), so an instruction would be a false '
-            . 'statement. Do not close this by writing one.',
         'resources/views/setting/storage_setting.blade.php#storage_setting' =>
             'DELIBERATE and pinned by SettingsChoiceGroupGuidanceTest::test_the_two_groups_whose_'
             . 'behaviour_is_broken_carry_no_instruction: `Utility::upload_file()` selects the '
@@ -256,7 +262,7 @@ class MerchantChoiceInstructionResidualTest extends TestCase
     #[Test]
     public function test_the_residual_is_exactly_the_groups_named_with_their_reasons(): void
     {
-        $this->assertCount(3, self::RESIDUAL_WITH_REASONS,
+        $this->assertCount(2, self::RESIDUAL_WITH_REASONS,
             'premise: the residual list is the thing this case is about, and it is empty or has '
             . 'changed size without the count being re-read.');
 

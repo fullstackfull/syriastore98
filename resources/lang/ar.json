@@ -1,4 +1,5 @@
 {
+    "Whether a space separates the currency symbol from the amount. It applies wherever this store prints a price, order documents included.": "ما إذا كانت هناك مسافة تفصل رمز العملة عن المبلغ. ويُطبَّق ذلك في كل مكان يطبع فيه هذا المتجر سعرًا، بما في ذلك مستندات الطلب.",
     "WhatsappNotification change successfully.": "تم تغيير إشعار واتساب بنجاح.",
     "Each of these decides whether one event sends a WhatsApp message. Nothing is sent until WhatsApp Phone number ID and WhatsApp Access Token above are both filled in.": "يحدد كل خيار من هذه ما إذا كان حدث واحد يُرسل رسالة واتساب. ولا تُرسل أي رسالة حتى يُملأ كل من رقم هاتف واتساب ورمز وصول واتس اب أعلاه.",
     "That notification could not be found.": "لم يتم العثور على هذا الإشعار.",

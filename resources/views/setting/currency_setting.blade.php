@@ -254,26 +254,32 @@
 
             <div class="col-md-6">
                 {{--
-                    THE ONE GROUP ON THIS SCREEN THAT IS DELIBERATELY LEFT WITHOUT AN INSTRUCTION
-                    (GAP-060 / GAP-061), because the control does not work and a sentence saying
-                    what it does would be a false statement.
+                    GAP-528. INSTRUCTED NOW, AND ONLY BECAUSE THE CONTROL WORKS.
 
-                    `app/Helper/helper.php:1772`, `:1773`, `:2467` and `:2468` all read
-                    `((isset($currency_space) && $currency_space) == 'withspace' ? ' ' : '')`. The
-                    parenthesisation makes the left operand a BOOLEAN, so the comparison is
-                    `true == 'withspace'`, which PHP settles by casting the string to bool -- true.
-                    Measured: a stored value of `withoutspace` yields TRUE and a space is printed;
-                    only an UNSET value yields no space. So "Without space" does nothing once this
-                    panel has ever been saved.
+                    This group was the one on this screen deliberately left silent (GAP-060 /
+                    GAP-061): two of the three sibling money formatters in `app/Helper/helper.php`
+                    compared a BOOLEAN against the setting, so every non-empty value matched and
+                    "Without space" printed a space anyway. Measured: a store that chose
+                    `withoutspace` rendered `'$ 1,234.50 '`. A sentence describing the control would
+                    have been a false statement, which is why the absence was pinned rather than
+                    filled.
 
-                    `app/Helper/helper.php` is not this workstream's file and this is a money
-                    formatter, so the defect is REPORTED rather than patched here.
-                    `SettingsChoiceGroupGuidanceTest::test_the_two_groups_whose_behaviour_is_
-                    broken_carry_no_instruction` pins the absence, names the lines, and says what
-                    to do when the formatter is fixed.
+                    That earlier note closed with *"`app/Helper/helper.php` is not this workstream's
+                    file ... so the defect is REPORTED rather than patched here"* — a FILE-OWNERSHIP
+                    limit, not a finding that the fix was wrong. The settings remainder is this
+                    slice, the formatters are fixed, and
+                    `Tests\Feature\Commerce\CurrencySpaceSettingIsHonouredTest` holds all three
+                    siblings to the stored value. So the sentence is true now.
+
+                    IT SAYS WHAT THE SCREEN CANNOT: that the choice reaches ORDER DOCUMENTS too --
+                    `order_currency_format_with_sym` resolves the same setting from the order's own
+                    store — which is the fact a merchant would otherwise discover on an invoice.
                 --}}
-                <fieldset class="ss-field">
+                <fieldset class="ss-field" aria-describedby="currency_space-group-help">
                     <legend class="ss-label">{{ __('Currency Symbol Space') }}</legend>
+                    <p class="ss-field__hint" id="currency_space-group-help">
+                        {{ __('Whether a space separates the currency symbol from the amount. It applies wherever this store prints a price, order documents included.') }}
+                    </p>
                     <div class="ss-choice">
                         <input class="ss-choice__input currency_note" type="radio" name="currency_space"
                                value="withspace" id="currency_space_with" @checked($ssSpace === 'withspace')>
