@@ -54,6 +54,9 @@ final class SettingsChoiceGroupGuidanceTest extends SecurityTestCase
         'price_type' => 'tax_opt_setting',
         'site_currency_symbol_position' => 'currency_setting',
         'site_currency_symbol_name' => 'currency_setting',
+        // GAP-528 — instructed once the two money formatters stopped comparing a boolean against
+        // the setting. See the case below for what used to stand here instead.
+        'currency_space' => 'currency_setting',
         'color' => 'brand_setting',
     ];
 
@@ -265,28 +268,31 @@ final class SettingsChoiceGroupGuidanceTest extends SecurityTestCase
      */
 
     /**
-     * AN INSTRUCTION FOR A CONTROL THAT DOES NOT WORK IS A FALSE STATEMENT, so these two groups
-     * are left silent on purpose and the reason is pinned here rather than only in a comment.
+     * AN INSTRUCTION FOR A CONTROL THAT DOES NOT WORK IS A FALSE STATEMENT, so this group is left
+     * silent on purpose and the reason is pinned here rather than only in a comment.
      *
-     *   `currency_space` — `app/Helper/helper.php:1772`, `:1773`, `:2467` and `:2468` read
-     *   `((isset($currency_space) && $currency_space) == 'withspace' ? ' ' : '')`. The
-     *   parenthesisation makes the left operand a BOOLEAN, so the comparison is `true ==
-     *   'withspace'`, which PHP 8 settles by casting the string to bool — true. Measured: the
-     *   stored value `withoutspace` yields TRUE and a space is printed. Only an UNSET value
-     *   yields no space. So "Without space" does nothing once anything has been saved.
-     *
-     *   `storage_setting` — `app/Models/Utility.php:393` selects the driver with
+     *   `storage_setting` — `Utility::upload_file()` selects the driver with
      *   `Setting::where('created_by', 1)`, the platform operator's own rows, with no store
      *   predicate. A merchant's choice is stored under their own id and never read by the
      *   uploader, so the control has no effect for them.
      *
-     * Neither file belongs to this workstream, and neither defect is a labelling problem, so both
-     * are reported rather than patched here. IF ONE IS FIXED: write the instruction, move the
-     * group into INSTRUCTED, and delete its entry below.
+     * **IT WAS TWO GROUPS UNTIL 2026-12-02, AND `currency_space` LEFT BY BEING FIXED RATHER THAN
+     * BY BEING RECLASSIFIED.** Its reason was that two of the three sibling money formatters
+     * compared a BOOLEAN against the setting — `(isset($x) && $x) == 'withspace'` — so every
+     * non-empty value matched and "Without space" printed a space. `GAP-528` fixed both, pinned by
+     * `Tests\Feature\Commerce\CurrencySpaceSettingIsHonouredTest`, and the group is now in
+     * `INSTRUCTED` above, where `test_the_instructions_render_in_arabic` and the association cases
+     * hold it to the same bar as the rest. That is the disposition this docblock asked for in
+     * terms: *"IF ONE IS FIXED: write the instruction, move the group into INSTRUCTED, and delete
+     * its entry below."*
+     *
+     * `storage_setting`'s defect is a TENANCY defect in a shared uploader rather than a precedence
+     * repair in a formatter — a merchant's files would begin going to a different driver — so it
+     * stays reported here and is not absorbed into a guidance slice.
      */
-    public function test_the_two_groups_whose_behaviour_is_broken_carry_no_instruction(): void
+    public function test_the_group_whose_behaviour_is_broken_carries_no_instruction(): void
     {
-        foreach (['currency_space' => 'currency_setting', 'storage_setting' => 'storage_setting'] as $name => $tab) {
+        foreach (['storage_setting' => 'storage_setting'] as $name => $tab) {
             $html = $this->panel($tab);
             $fieldset = $this->fieldsetFor($html, $name);
 

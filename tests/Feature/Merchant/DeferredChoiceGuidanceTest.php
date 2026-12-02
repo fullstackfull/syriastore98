@@ -99,6 +99,7 @@ final class DeferredChoiceGuidanceTest extends SecurityTestCase
      */
     private const SETTINGS_INSTRUCTED = [
         'price_type', 'site_currency_symbol_position', 'site_currency_symbol_name', 'color',
+        'currency_space',   // GAP-528 — instructed once the formatters honoured it
         'shop_price',
         // GAP-060 WS5 — single selects.
         'checkout_price', 'tax_id',
@@ -152,7 +153,11 @@ final class DeferredChoiceGuidanceTest extends SecurityTestCase
     ];
 
     /** The two groups the other test declares BROKEN and therefore deliberately silent. */
-    private const SETTINGS_BROKEN = ['currency_space', 'storage_setting'];
+    /* GAP-528 removed `currency_space` from this list by FIXING it: two money formatters compared
+       a boolean against the setting, so "Without space" printed a space. It is instructed now and
+       sits in SETTINGS_INSTRUCTED above. `storage_setting` remains, and its reason is a tenancy
+       defect in a shared uploader rather than anything a guidance slice should patch. */
+    private const SETTINGS_BROKEN = ['storage_setting'];
 
     /**
      * THE SIXTEEN INSTRUCTIONS GAP-060 WS5 ADDED, and the claim each one is pinned on.
