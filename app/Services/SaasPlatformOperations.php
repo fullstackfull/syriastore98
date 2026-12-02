@@ -386,7 +386,7 @@ final class SaasPlatformOperations
      * **ONE INTEGRATION FAILURE IS NOW RECORDED, AND EXACTLY ONE KIND OF IT (`GAP-368`).** Until
      * 2026-12-01 no payment gateway, mail transport or SMS provider in this codebase recorded a
      * failure anywhere, and this docblock and the screen said so. `PaymentFailure::redirectBack()`
-     * — the single answer to a payment that could not be STARTED, eight call sites in five classes —
+     * — the single answer to a payment that could not be STARTED, ten call sites in five classes —
      * now writes a `platform_integration_failures` row through `PlatformIntegrationFailureLog`, so
      * "which gateways have recently failed to start a payment" is answerable for the first time.
      *

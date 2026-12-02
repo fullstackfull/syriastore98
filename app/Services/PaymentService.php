@@ -611,8 +611,45 @@ $requestData['store_id'] = $store->id;
             throw new \Exception('Paymera API Error: ' . ($responseData['ErrorMessage'] ?? 'Unknown Error'));
 
         } catch (\Throwable $e) {
-            \Log::error('PAYMERA DEBUG - Final Error: ' . $e->getMessage());
-            return redirect()->back()->with('error', 'Paymera Error: ' . $e->getMessage());
+            /*
+             * OWNER DECISION `J63` (`GAP-402`) — A PAYER IS NOT SHOWN THE GATEWAY'S OWN WORDS.
+             *
+             * > *"Use generic safe shopper-facing payment refusals with a correlation reference.
+             * > Keep necessary sanitized diagnostic information in authorized operator logs. Never
+             * > expose credentials, sensitive provider payloads or customer payment data."*
+             *
+             * This was two statements, and both were the finding:
+             *
+             *     \Log::error('PAYMERA DEBUG - Final Error: ' . $e->getMessage());
+             *     return redirect()->back()->with('error', 'Paymera Error: ' . $e->getMessage());
+             *
+             * The throw above is `'Paymera API Error: ' . ($responseData['ErrorMessage'] ?? ...)`,
+             * so that text is GATEWAY-AUTHORED and of unknown content — and a gateway that echoes
+             * an invalid field back would echo `terminalId`, which with the username used as the
+             * Bearer token IS this merchant's gateway credential. `GAP-402` bounded the exposure
+             * rather than guessing it: `Http::post()` is called without `->throw()`, so a
+             * `RequestException` carrying the response body is never raised here. **The browser was
+             * the worse half** — a log is read by the operator, a flash message by the payer.
+             *
+             * WHY THE FUNNEL RATHER THAN A SENTENCE WRITTEN HERE. `PaymentFailure::redirectBack()`
+             * already is this application's single answer to a payment that could not be started,
+             * and `IntegrationFailureRecordTest` already named these two catches as the unfunnelled
+             * ones — *"routing them through the funnel would change the sentence a merchant is shown
+             * on a payment path, which is a user-visible change to payment behaviour rather than
+             * observability, so it is reported as a finding instead of taken unilaterally."* `J63`
+             * is the owner authorising that change. A second generic-refusal path beside the funnel
+             * would be the divergence `J4` had just finished removing one rail along.
+             *
+             * THE TWO VALUES PASSED TO `$redact` ARE THE ONES THIS METHOD IS HOLDING. Nobody here
+             * knows what Paymera's error field looks like, so no pattern for it could be anything
+             * but a guess — but the credential that must not appear in it is in scope, and is
+             * removed from the logged message by equality.
+             *
+             * The separate `Log::error` is gone: the funnel logs at `warning`, which is INSIDE the
+             * observability inventory's floor (`error` is deliberately outside it), so the refusal
+             * is now a line somebody has stated a destination and a reader for.
+             */
+            return \App\Services\PaymentFailure::redirectBack($e, 'paymera', [$terminal_id, $username]);
         }
     }
 
@@ -705,8 +742,17 @@ private function processPaymera00000($request, $slug)
             throw new \Exception('Paymera API Error: ' . ($responseData['ErrorMessage'] ?? 'Unknown Error'));
 
         } catch (\Throwable $e) {
-            \Log::error('PAYMERA DEBUG - Final Error: ' . $e->getMessage());
-            return redirect()->back()->with('error', 'Paymera Error: ' . $e->getMessage());
+            /*
+             * THE SAME REPAIR AS THE LIVE ARM ABOVE — owner decision `J63` (`GAP-402`), whose row
+             * names this copy explicitly: *"and the dead `processPaymera00000()` does the same."*
+             *
+             * `PaymentPathLoggingTest` pins the premise that this method is unreachable, so fixing
+             * it changes no behaviour today. It is fixed anyway, for the reason the register row
+             * gives: a leak left in a dormant copy is a leak that comes back the day somebody
+             * revives the method, and it would come back without the paragraph explaining why it
+             * was wrong.
+             */
+            return \App\Services\PaymentFailure::redirectBack($e, 'paymera', [$terminal_id, $username]);
         }
     }
     
