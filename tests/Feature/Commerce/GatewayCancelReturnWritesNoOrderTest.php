@@ -7,6 +7,7 @@ use App\Models\Customer;
 use App\Models\Product;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Tests\Feature\Security\SecurityTestCase;
 
@@ -248,6 +249,100 @@ class GatewayCancelReturnWritesNoOrderTest extends SecurityTestCase
             'a return with no marker was refused. That is PayPal\'s success leg and the '
             . 'owner-recorded reconciliation path for every unverified gateway: refusing it takes '
             . 'those providers offline.');
+    }
+
+    /**
+     * `P4-F144` — THE AAMARPAY LEG, DRIVEN. THE SOURCE CLAIMED THIS AND NOTHING MEASURED IT.
+     * =============================================================================================
+     *
+     * `processAamarPay()` passes `Crypt::encrypt([...])` as the `{slug}` route segment on BOTH its
+     * not-paid legs, so the store does not resolve. The comment at that site asserts the
+     * consequence: *"the P4-F044 reader sits ABOVE `getStore($slug)`, so a marked return is
+     * answered with \"your payment was cancelled\" instead of crashing"*. That is a claim about
+     * ORDER OF OPERATIONS in a handler, written in a comment, with no case driving it — and
+     * `P04-P5-03`'s next action asks for `F143`/`F144` to be closed on the strength of it.
+     *
+     * KEYED ON THE REASON, NOT ON THE ABSENCE OF AN ORDER, and that is the whole design of this
+     * case. Four different things would all produce "no order written" here: the route failing to
+     * match the blob (404), `storedCheckoutState()` refusing, a 500 before the write, and the
+     * cancel branch actually firing. Only the last is the claim. So the discriminating assertion is
+     * the cancel SENTENCE, which exists nowhere else on this path.
+     *
+     * AND THE PREMISE THAT MAKES IT POSSIBLE IS ASSERTED FIRST, because it is a property of random
+     * bytes rather than of this codebase: the blob is base64, whose alphabet INCLUDES `/`, and
+     * `route()` does not encode a slash in a parameter (measured: `route(..., ['a/b', ...])` yields
+     * `/a/b/get-payment-status`). A blob containing one would split the path, fail the route match
+     * and give a 404 — at which point every other assertion here passes for the wrong reason. It
+     * does not happen in practice (measured: 0 of 200 generated blobs contained a literal `/`, over
+     * 51,200 characters), but "it does not happen in practice" is exactly the sort of premise that
+     * must be asserted rather than relied on, so the case asserts it per run.
+     */
+    public function test_the_aamarpay_cancel_leg_is_answered_by_the_marker_rather_than_crashing(): void
+    {
+        [$store, $customer, $product] = $this->checkout();
+
+        /* Built exactly as `processAamarPay()` builds it, not hand-written: a hand-written blob
+           would stop being this provider's URL the moment the payload changed. */
+        $url = route('store.payment.status', [
+            Crypt::encrypt(['response' => 'cancel']),
+            '&return_type=cancel&payment_processor=aamarpay',
+        ]);
+
+        $path = (string) parse_url($url, PHP_URL_PATH);
+
+        $this->assertSame(2, substr_count($path, '/'), sprintf(
+            'PREMISE FAILED, and this run proves nothing without it: the generated path is %s, '
+            . 'which is not `/<slug>/get-payment-status`. The encrypted blob has landed a literal '
+            . '"/" in the path, so the route cannot match and the 404 that follows would satisfy '
+            . 'every "no order" assertion below while the marker was never read.',
+            var_export($path, true)
+        ));
+
+        $response = $this->actingAs($customer, 'customers')
+            ->withSession(['request_data' => $this->state($store, $customer, 'aamarpay')])
+            ->get($path . '?return_type=cancel&payment_processor=aamarpay');
+
+        /* THE REASON. `__('Your payment was cancelled. ...')` is set by the P4-F044 branch and by
+           nothing else on this path, so this distinguishes the branch firing from a 404, from
+           `storedCheckoutState()` refusing, and from a 500. */
+        $this->assertSame(
+            'Your payment was cancelled. Your basket has been kept, so you can try again.',
+            (string) session('error'),
+            'the AamarPay cancel leg did not reach the P4-F044 reader. status='
+            . $response->getStatusCode() . ' — so the comment at `processAamarPay()` claiming the '
+            . 'reader sits above `getStore($slug)` is not true of this leg, and `P4-F144` is a '
+            . 'crash on a payment return rather than the lesser defect it is recorded as.'
+        );
+
+        $this->assertLessThan(500, $response->getStatusCode(),
+            'the AamarPay cancel leg answered a server error');
+
+        $this->assertSame(0, $this->ordersIn($store),
+            'the AamarPay cancel leg wrote an order');
+
+        $this->assertSame(self::OPENING_STOCK, $this->stockOf($product),
+            "the AamarPay cancel leg took the shopper's goods off the shelf");
+
+        /*
+         * AND THE RESIDUAL, ASSERTED AS IT IS RATHER THAN AS IT SHOULD BE. The branch redirects to
+         * `route('checkout', $slug)`, and `$slug` is still the blob — so the shopper is told the
+         * right thing and then sent to a checkout URL for a store that does not exist. That is
+         * what `P4-F144` has left: not a phantom order and not a 500 on THIS request, but a dead
+         * landing page on the next one. Recorded here rather than fixed, for the register's own
+         * reason: the correct slug is in the stored state, and changing which value a payment
+         * return redirects to is a money-path change this lane may not make on a guess.
+         */
+        $location = (string) $response->headers->get('Location');
+
+        $this->assertStringContainsString('eyJpdiI6', $location,
+            'the redirect no longer carries the encrypted blob (`eyJpdiI6` is the base64 opening of '
+            . 'every `Crypt::encrypt` payload). If the slug has been corrected, that is `P4-F144` '
+            . 'closed — record it on the register row and delete this assertion rather than '
+            . 'loosening it. Location=' . var_export($location, true));
+
+        $this->assertStringNotContainsString('/' . $store->slug . '/', $location,
+            'premise for the assertion above: the redirect does NOT carry the real slug, which is '
+            . 'what makes the blob a residual rather than a cosmetic detail');
     }
 
     /**

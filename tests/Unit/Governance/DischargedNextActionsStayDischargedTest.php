@@ -129,6 +129,18 @@ class DischargedNextActionsStayDischargedTest extends TestCase
          * STAFF token at the F114 endpoint and asserts the refusal is the one that does NOT clear
          * the shipped app's session, which is the half a status assertion cannot see.
          */
+        /*
+         * ADDED 2026-12-02. Half a next action, which is why the `stale` fragment is the HALF that
+         * shipped rather than the whole sentence: `P4-F143` is genuinely outstanding and the bullet
+         * still says so, so pinning the whole string would be wrong in the other direction. The
+         * artefact is version 3 of the ratchet, which enumerates every storefront-return site by
+         * DESTINATION and fails on a key that lands in none of its three buckets.
+         */
+        'P04-P5-03' => [
+            'stale' => 'Re-key the ratchet on destination',
+            'artefact' => 'tests/Feature/Commerce/GatewayCancelReturnWritesNoOrderTest.php',
+            'measured' => '7 passed, 21 assertions; F144 mutations 2 of 2 caught, 1 declared survivor',
+        ],
         'P04-FL-01' => [
             'stale' => 'Fix F114 with a staff-token test',
             'artefact' => 'tests/Contract/FlutterOrderJourneyContractTest.php',
