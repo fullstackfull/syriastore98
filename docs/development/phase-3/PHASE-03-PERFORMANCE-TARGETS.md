@@ -118,6 +118,16 @@ link and product detail was not scanned on that store. The harness prints it und
 as *"not a pass, a gap in this run"*. That store's catalogue is being handled by another lane; the
 other four stores yielded a product route on all 32 of their combinations.
 
+**AND A SECOND FLOOR ON THE SAME COMPONENT WAS MEASURED THE SAME DAY, WITH THE SAME COUNT OF 8 —
+THE TWO ARE NOT THE SAME 8.** The active tab's 2px `border-color` is **WCAG 1.4.11 non-text
+contrast** at a **3:1** floor, which axe's `color-contrast` rule does not measure at all. Measured
+over 32 rows by `verify-non-text-contrast.cjs`, 0 premise failures: **8 of 32 below 3:1**, all
+stylique, light arms only, 2.64:1 — the same declaration pair, the same cells, a different success
+criterion. Repaired through the same `--brand-ink-on-surface` token with no brand colour and no fill touched,
+and re-measured: **8 → 0 of 32, every arm 4.99–5.58:1, 0 premise failures**. T7 is unaffected
+either way, because axe never counted the border at all —
+`evidence/p03-a03-tab-border-non-text-2026-12-02/`.
+
 **T1, T2, T5 and T6 are lab-harness targets only.** T3, T4, T7, T8 and T9 are properties of the
 document and the stylesheet, so they transfer to production unchanged.
 

@@ -62,14 +62,17 @@ AA = 'test_the_active_product_tab_clears_aa_in_both_appearances'
 ARMS = 'test_each_theme_declares_the_ink_token_in_both_dark_arms'
 MARKUP = 'test_the_product_tab_strip_markup_still_carries_tab_button_and_active'
 
-# The repaired declaration, per theme. techzonix indents with four spaces; the other two with two.
+# The repaired INK declaration, per theme. techzonix indents with four spaces; the other two with
+# two. ANCHORED ON THE `color` LINE ALONE SINCE 2026-12-02: it used to include the
+# `border-color: var(--primary-color);` line below it, and the 1.4.11 border repair moved that line
+# to the ink token -- which would have made every mutation below fail to APPLY rather than fail to
+# be caught, and `mutate.py` reports an unapplied mutation as an error rather than a survivor.
+# Recorded because a mutation battery whose anchors have gone stale is indistinguishable from one
+# that is passing.
 REPAIRED = {
-    'stylique': '  color: var(--brand-ink-on-surface, var(--primary-color)) !important;\n'
-                '  border-color: var(--primary-color);',
-    'greentic': '  color: var(--brand-ink-on-surface, var(--primary-color)) !important;\n'
-                '  border-color: var(--primary-color);',
-    'techzonix': '    color: var(--brand-ink-on-surface, var(--primary-color)) !important;\n'
-                 '    border-color: var(--primary-color);',
+    'stylique': '  color: var(--brand-ink-on-surface, var(--primary-color)) !important;',
+    'greentic': '  color: var(--brand-ink-on-surface, var(--primary-color)) !important;',
+    'techzonix': '    color: var(--brand-ink-on-surface, var(--primary-color)) !important;',
 }
 
 MUTATIONS = []
@@ -86,11 +89,51 @@ for theme, before in (
         name=f'{theme} tab strip back to the raw brand colour ({before})',
         path=CSS[theme],
         old=REPAIRED[theme],
-        new=f'{indent}color: var(--primary-color) !important;\n'
-            f'{indent}border-color: var(--primary-color);',
+        new=f'{indent}color: var(--primary-color) !important;',
         test_file=TEST,
         filter=AA,
     ))
+
+# ---- THE 2px BORDER, 2026-12-02: the SECOND declaration on the same element -------------------
+# The 1.4.11 repair is the same indirection on `border-color`, and each theme is reverted on its own
+# for the same reason the ink reverts are separate. TWO OF THE THREE ARE HARDENING RATHER THAN
+# DEFECT FIXES -- techzonix measured 3.14:1 and greentic 3.08:1 on the dark card, both above the 3:1
+# non-text floor -- so their reverts are caught by the SAME-TOKEN case rather than by the
+# arithmetic, and that asymmetry is declared per mutation rather than left for a reader to notice.
+BORDER = 'test_the_active_product_tab_border_clears_the_non_text_floor'
+SAME_TOKEN = 'test_the_border_and_the_ink_read_the_same_token'
+
+for theme, was, caught_by, why in (
+    ('stylique',  '2.64:1 light -- THE ONLY ARM THAT FAILED', BORDER,
+     'below the 3:1 floor, so the arithmetic catches it'),
+    ('techzonix', '3.14:1 dark -- passed by 0.14', SAME_TOKEN,
+     'ABOVE the floor, so only the same-token case can catch it'),
+    ('greentic',  '3.08:1 dark -- passed by 0.08', SAME_TOKEN,
+     'ABOVE the floor, so only the same-token case can catch it'),
+):
+    indent = '    ' if theme == 'techzonix' else '  '
+    MUTATIONS.append(Mutation(
+        name=f'{theme} tab border back to the raw brand colour ({was}) -- {why}',
+        path=CSS[theme],
+        old=f'{indent}border-color: var(--brand-ink-on-surface, var(--primary-color));',
+        new=f'{indent}border-color: var(--primary-color);',
+        test_file=TEST,
+        filter=caught_by,
+    ))
+
+# AND THE ARITHMETIC CASE MUST BE THE THING CATCHING stylique, not the same-token case. Reverting
+# stylique's border and running ONLY the same-token filter would also redden, so that pairing proves
+# nothing about the 3:1 floor. This mutation keeps the border pointing at a token and gives it a
+# value that fails 1.4.11, which ONLY the arithmetic can see.
+MUTATIONS.append(Mutation(
+    name='stylique border reads a token that resolves to the RAW brand colour '
+         '(same-token case still passes; only the 3:1 arithmetic catches it)',
+    path=CSS['stylique'],
+    old='  --brand-ink-on-surface: hsl(6 91% 45%);',
+    new='  --brand-ink-on-surface: hsl(6 72% 70%);',
+    test_file=TEST,
+    filter=BORDER,
+))
 
 # ---- the token the repair points at ------------------------------------------------------------
 # A palette edit that leaves the pointer intact is how this defect returns. The test computes the

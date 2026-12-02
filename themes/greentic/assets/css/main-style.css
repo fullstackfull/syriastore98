@@ -553,7 +553,12 @@ select {
      markup carries `text-gray-500` from the runtime Tailwind JIT, which is injected after this
      sheet. Measured by tests/Unit/Ui/StorefrontProductTabStripInkTest. */
   color: var(--brand-ink-on-surface, var(--primary-color)) !important;
-  border-color: var(--primary-color);
+  /* `P03-A-03`, 2026-12-02 -- WCAG 1.4.11 NON-TEXT CONTRAST. WAS `var(--primary-color)`.
+     THIS THEME WAS NOT FAILING EITHER: #39843c measures 4.63:1 on white and 3.08:1 on the dark
+     card. HARDENING for the same reason as techzonix, and more so -- 3.08 passes by 0.08, which is
+     the narrowest margin of the six arms measured. Reads the same token as the `color` above:
+     5.12:1 light / 5.06:1 dark. No brand colour and no fill is touched. */
+  border-color: var(--brand-ink-on-surface, var(--primary-color));
 }
 /* product-list page css */
 /* checkbox css */

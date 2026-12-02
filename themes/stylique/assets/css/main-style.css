@@ -634,7 +634,21 @@ select {
      runtime JIT injects AFTER this stylesheet, so an unweighted declaration loses on source
      order at equal specificity. Measured by tests/Unit/Ui/StorefrontProductTabStripInkTest. */
   color: var(--brand-ink-on-surface, var(--primary-color)) !important;
-  border-color: var(--primary-color);
+  /* `P03-A-03`, 2026-12-02 -- WCAG 1.4.11 NON-TEXT CONTRAST, the second half of this component.
+     WAS `var(--primary-color)`. The markup supplies the 2px bottom border (`md:border-b-2`) and
+     this supplies its colour, so this border IS the active tab's state indicator -- measured: the
+     INACTIVE tab's border-bottom-color is `rgba(0, 0, 0, 0)`, so nothing else distinguishes the
+     state geometrically. 1.4.11 therefore applies at a 3:1 floor, and axe's `color-contrast` rule
+     measures TEXT only, so no axe run on any theme had ever looked at it.
+     Measured in Chromium by docs/development/phase-3/tools/verify-non-text-contrast.cjs over 32
+     rows (4 themed stores x 2 locales x 4 appearance states), 0 premise failures, APP_DEBUG=false:
+     THIS theme's #f8796c on #ffffff is 2.64:1 -- the ONLY failing arm of the six, and the same arm
+     whose ink failed worst. Its dark arm is 5.38:1 and passes.
+     Reads the SAME token as the `color` above, so the underline and the label are one colour:
+     4.99:1 light / 5.27:1 dark. No brand colour and no fill is touched. NO `!important`: measured,
+     Tailwind's `border-transparent` loses to this at equal specificity (the rendered value really
+     is rgb(248, 121, 108)), unlike `text-gray-500` which is why the `color` above keeps it. */
+  border-color: var(--brand-ink-on-surface, var(--primary-color));
 }
 
 .thumbnail-slider .swiper-slide-thumb-active .thumb-image {
