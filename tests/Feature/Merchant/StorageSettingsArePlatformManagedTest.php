@@ -209,6 +209,50 @@ class StorageSettingsArePlatformManagedTest extends SecurityTestCase
             . 'so the button is rendered for every merchant.');
     }
 
+    /**
+     * `PlatformManagedSettings::TABS` IS A CLAIM, SO SOMETHING HAS TO CHECK IT.
+     *
+     * The constant names the settings tabs whose values are platform infrastructure, and nothing in
+     * `app/` reads it: `settingForm()`'s dispatch is a chain of `elseif ($tabType == '...')` limbs
+     * and the refusal is placed in the storage limb by hand. A constant that describes a security
+     * boundary and is consulted by no code is exactly the shape `CLAUDE.md` §4 names -- "a
+     * duplicated figure is only safe if something checks it" -- so this is the consumer.
+     *
+     * ASSERTED IN BOTH DIRECTIONS, because only one of them is loud on its own: a tab wrongly IN
+     * the constant is a tab a reader believes is closed and is not, and nothing else would say so.
+     * `email_setting` is the control, because it is a settings tab that must stay open to a
+     * merchant -- without it this case would pass against a constant naming every tab.
+     */
+    public function test_the_platform_managed_tab_list_is_exactly_the_tabs_that_refuse(): void
+    {
+        $merchant = User::find($this->merchant->id);
+
+        foreach (\App\Services\PlatformManagedSettings::TABS as $tab) {
+            $response = $this->actingAs($merchant)->post('/setting-form', ['tab_type' => $tab]);
+
+            $this->assertSame(403, $response->getStatusCode(), sprintf(
+                '`%s` is named in PlatformManagedSettings::TABS and a merchant can still open it. '
+                . 'The constant is the only place a reader learns which tabs are the platform\'s, '
+                . 'so a name in it that is not refused is a false statement about a boundary.', $tab
+            ));
+            $this->assertSame(
+                \App\Services\PlatformManagedSettings::reason(),
+                (string) (json_decode($response->getContent(), true)['msg'] ?? ''),
+                sprintf('`%s` is refused for some other reason than being platform-managed.', $tab)
+            );
+        }
+
+        /* THE CONTROL: a settings tab that is NOT in the constant must be open, or the constant
+           could name everything and this case would still pass. */
+        $this->assertNotContains('email_setting', \App\Services\PlatformManagedSettings::TABS);
+
+        $open = $this->actingAs($merchant)->post('/setting-form', ['tab_type' => 'email_setting']);
+
+        $this->assertSame(200, $open->getStatusCode(),
+            'a settings tab outside PlatformManagedSettings::TABS is refused, so this case cannot '
+            . 'tell a narrow boundary from a closed screen.');
+    }
+
     /* ================================================== the removal, merchant side ============ */
 
     /**
