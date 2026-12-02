@@ -88,6 +88,78 @@ class OrderFinancialService
                 $order->payment_status
             );
 
+            /*
+             * `J57` -- THE CREATION DOOR IS A THIRD WALLET-CREDIT WRITER AND DID NOT ASK THE RULE.
+             * =====================================================================================
+             *
+             * OWNER RULING `J57`, verbatim: **"COD payment settlement must not be represented as
+             * completed without authoritative cash-collection evidence. ... Prevent inappropriate
+             * wallet credit and stock restocking for goods still in transit."**
+             *
+             * {@see \App\Services\CodSettlementRule}'s class docblock listed "three readers, one
+             * definition" and named `markFinancialAsPaid()` (whose two callers both inherit it) and
+             * the two payment-status doors. **This branch was the fourth credit site and was not on
+             * that list**, so the omission was in the file claiming completeness. Found by an
+             * independent review grepping `available_balance` rather than by following the
+             * documented callers.
+             *
+             * UNREACHABLE THROUGH ANY SHIPPED DOOR TODAY, AND CHECKED RATHER THAN ASSUMED:
+             * `OrderController::store()` and `Api\DashboardController::createOrderViaApi()` both
+             * refuse `cod` + `Paid` (`P4-F126`), `PaymentVerificationService::
+             * resolveOrderPaymentStatus()` returns Pending unconditionally for COD,
+             * `PosController::store()` hard-codes `POS`/`Paid`, and `OrderReplacement` and
+             * `Api\ApiController::ordersave` write `Unpaid`. **Every one of those is a door-level
+             * validator**, i.e. the control is "one caller deep", twice -- which is the exact shape
+             * `J20` had to collapse into {@see SettledOrderRule} and `GAP-257` had to collapse
+             * again one guard below. A third creation door (the COD-statement importer named in
+             * `DECISION-ID-REGISTER.md` §04-D bullet 8) would inherit nothing.
+             *
+             * THE ROW IS WRITTEN `unpaid` RATHER THAN `paid`, AND THAT IS NOT A WIDER CHANGE THAN
+             * THE GUARD -- IT IS WHAT MAKES THE GUARD SAFE. Two measured consequences of leaving it
+             * `paid`:
+             *
+             *   1. `markFinancialAsUnpaid()` and `OrderEntitlementReversal::amountToReverse()` both
+             *      fall back to `paid_amount`, so a row reading `paid` with an unfunded
+             *      `paid_amount` makes a later reversal DEBIT a credit that was never made. The two
+             *      guards in `markFinancialAsPaid()` leave the row alone for exactly this reason
+             *      and say so in terms.
+             *   2. It would foreclose the credit FOR EVER. `syncFromOrder()` calls
+             *      `markFinancialAsPaid()` only when the row is NOT already `paid`, so a merchant
+             *      who afterwards records a genuine collection could never be paid for it.
+             *      Written `unpaid`, the existing path completes itself the moment a verified
+             *      collection exists -- which is the self-completing staging `CodSettlementRule`
+             *      describes for the doors, and
+             *      `CodSettlementWorkflowTest::test_the_withheld_creation_credit_completes_once_a_collection_is_recorded`
+             *      drives it end to end.
+             *
+             * NOTHING IS REFUSED AT THE DOOR, which is `J20` standing: `orders.payment_status`
+             * keeps whatever the caller wrote and no creation request fails. What is withheld is
+             * the WALLET CREDIT. The disclosed consequence is that `orders.payment_status` reads
+             * `Paid` while `store_order_financials.payment_status` reads `unpaid` -- deliberate,
+             * identical to what the `markFinancialAsPaid()` refusal already produces, and it keeps
+             * the row inside `Support\Metrics\UnpaidOrders`, which is the truthful place for an
+             * uncollected parcel.
+             *
+             * THE TWO DOOR VALIDATORS ARE DELIBERATELY NOT TOUCHED. They are `P4-F126`'s and they
+             * refuse the request; this withholds the money for the callers that do not go through
+             * them.
+             */
+            $codCreditRefusal = $paymentStatus === 'paid'
+                ? CodSettlementRule::refusalForCredit($order)
+                : null;
+
+            if ($codCreditRefusal !== null) {
+                \Log::warning('Refused to credit a cash-on-delivery order at creation with no authoritative collection evidence.', [
+                    'order_id' => (int) $order->id,
+                    'store_id' => $order->store_id,
+                    'payment_type' => $order->payment_type ?? null,
+                    'reason' => $codCreditRefusal,
+                    'mechanism_available' => CodSettlementRule::mechanismIsAvailable(),
+                ]);
+
+                $paymentStatus = 'unpaid';
+            }
+
             $paidAmount = $paymentStatus === 'paid'
                 ? $customerTotal
                 : 0;

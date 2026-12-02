@@ -133,6 +133,21 @@ class J21CourierReturnRefusedTest extends SecurityTestCase
         return $this->makeOrder($store, [
             'customer_id' => 0,
             'is_guest' => 1,
+            /*
+             * `J57` -- AN EXPLICIT PREPAID `payment_type`, for the reason the docblock above gives
+             * one line further: the `store_order_financials` row is what makes the entitlement half
+             * of a return observable, and `OrderFinancialService::createForOrder()` now writes that
+             * row UNPAID for a cash-on-delivery order with no recorded collection
+             * (`CodSettlementRule::refusalForCredit()`). The fixture was `cod` only because
+             * `makeOrder()` defaults to it.
+             *
+             * `'pos'` is in both offline lists (`PaymentVerificationService` and
+             * `RefundIntegrityService`), so nothing this file measures changes except that the
+             * order is no longer cash on delivery -- and the shipped product cannot create a `cod`
+             * order that is `Paid` in any case (`P4-F126`), so the old fixture stated a state that
+             * does not occur.
+             */
+            'payment_type' => 'pos',
             'payment_status' => 'Paid',
             'delivered_status' => $state,
             'product_price' => 100,

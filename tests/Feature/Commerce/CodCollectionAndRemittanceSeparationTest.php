@@ -179,10 +179,29 @@ final class CodCollectionAndRemittanceSeparationTest extends SecurityTestCase
             (require $draft)->up();
         }
 
+        /*
+         * A COURIER THE ORDER'S STORE REALLY EMPLOYS, AND `7` IS NOT GOOD ENOUGH ANY MORE.
+         *
+         * `collector_id` was the literal `7` here, naming nobody. `CodCollectionService::
+         * refusalFor()` now resolves a `courier` id against `delivery_boys` for the ORDER's store,
+         * because the draft migration's own prose claimed that rule existed and it did not. This is
+         * a fixture STRENGTHENING rather than an accommodation: a collection recorded against a
+         * courier who does not exist is the fiction the rule refuses, and the credit this file
+         * measures should rest on a real one.
+         */
+        $courier = \App\Models\DeliveryBoy::create([
+            'name' => 'Courier for store ' . $order->store_id,
+            'email' => 'courier-' . $order->store_id . '-' . uniqid() . '@example.test',
+            'contact' => '0100000000',
+            'created_by' => (int) \Illuminate\Support\Facades\DB::table('stores')
+                ->where('id', $order->store_id)->value('created_by'),
+            'store_id' => $order->store_id,
+        ]);
+
         $this->assertTrue(
             app(\App\Services\CodCollectionService::class)->record($order, [
                 'collector_type' => 'courier',
-                'collector_id' => 7,
+                'collector_id' => $courier->id,
                 'amount' => (float) $order->final_price,
                 'collected_at' => '2026-12-01 09:00:00',
                 'evidence' => 'signed delivery note ' . $order->id,

@@ -123,6 +123,26 @@ class Gap277StorefrontOrderStatePermissionTest extends SecurityTestCase
         return $this->makeOrder($store, [
             'customer_id' => 0,
             'is_guest' => 1,
+            /*
+             * `J57` -- AN EXPLICIT PREPAID `payment_type`, AND THIS FIXTURE WAS `cod` ONLY BECAUSE
+             * `makeOrder()` DEFAULTS TO IT.
+             *
+             * `OrderFinancialService::createForOrder()` now withholds the wallet credit and writes
+             * an UNPAID financial record for a cash-on-delivery order whose collection nobody has
+             * recorded (`CodSettlementRule::refusalForCredit()`), which is the owner's `J57` ruling
+             * applied to the creation door. This file's cases read `financialStateOf($order)` and
+             * require `paid` as the PREMISE for observing an entitlement reversal, so on the
+             * default fixture they would report that a reversal had happened when nothing had.
+             *
+             * `'pos'` rather than a gateway type: it is in `PaymentVerificationService::
+             * OFFLINE_PAYMENT_TYPES` and in `RefundIntegrityService::OFFLINE_PAYMENT_TYPES`, so
+             * every settlement and refund behaviour this file exercises is unchanged and only the
+             * COD gate differs. Naming the type is a STRENGTHENING: the shipped product cannot
+             * create a `cod` order that is `Paid` at all -- both manual doors refuse it (`P4-F126`)
+             * and `resolveOrderPaymentStatus()` returns Pending unconditionally for COD -- so the
+             * old fixture was measuring a state the product does not produce.
+             */
+            'payment_type' => 'pos',
             'payment_status' => 'Paid',
             'delivered_status' => SM::PENDING,
             'product_price' => 100,

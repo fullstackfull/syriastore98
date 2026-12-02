@@ -39,12 +39,37 @@ namespace App\Services;
  * `J20`'s own lesson, 2026-11-29, recorded inside `markFinancialAsPaid()`: a rule written twice
  * drifts, and a rule placed in ONE CALLER is bypassable through the other. The settled-order
  * predicate was duplicated across the panel door and the admin API twin and had to be collapsed
- * into {@see SettledOrderRule}. This is that collapsed shape from the start — three readers, one
+ * into {@see SettledOrderRule}. This is that collapsed shape from the start — **FOUR** readers, one
  * definition:
  *
  *     OrderFinancialService::markFinancialAsPaid()       the credit, inherited by BOTH its callers
+ *     OrderFinancialService::createForOrder()            the credit at CREATION
  *     OrderController::order_payment_status()            the panel door
  *     Api\DashboardController::updateStatus()            the admin API twin
+ *
+ * **THIS LIST READ "three readers" AND `createForOrder()` WAS NOT ON IT UNTIL 2026-12-02, so the
+ * omission was in the file claiming completeness.** The claim *"both callers of
+ * `markFinancialAsPaid()` inherit it"* was true and incomplete: grepping the COLUMN
+ * (`available_balance`) rather than following this list finds four credit sites, and
+ * `createForOrder()`'s `if ($paymentStatus === 'paid')` branch was the one that did not ask. It was
+ * unreachable through every shipped door — each of which refuses `cod` + `Paid` with a DOOR-LEVEL
+ * validator, i.e. "one caller deep", twice — and a third creation door would have inherited
+ * nothing. Found by an independent review of this very change. The two `manual_deposit` arms in
+ * `StoreFinanceController` are the FIFTH and SIXTH credit sites and are deliberately NOT readers:
+ * they are the explicit, separately-permissioned route that both `J20` and `J57` nominate as the
+ * deliberate one.
+ *
+ * -------------------------------------------------------------------------------------------------
+ *  THE TWO METHODS RESTRICT DIFFERENT VOCABULARIES, AND THAT IS NOT A HOLE
+ * -------------------------------------------------------------------------------------------------
+ * {@see self::refusalForAssertedSettlement()} keys on `strcasecmp($newPaymentStatus, 'Paid')`,
+ * while `OrderFinancialService::normalizePaymentStatus()` also maps `success`, `succeeded` and
+ * `completed` to `paid`. So a door asked to write `completed` is not stopped by that method. **It
+ * is not a bypass of the money**, because both payment-status doors restrict the posted vocabulary
+ * in their own validators AND {@see self::refusalForCredit()} is status-agnostic — it asks whether a
+ * settling event exists and never what the caller called it. Recorded here so the next reader
+ * widens the right one: `refusalForCredit()` is the control, and `refusalForAssertedSettlement()`
+ * is the column-write courtesy that `J20` staged behind `Schema::hasTable()`.
  *
  * -------------------------------------------------------------------------------------------------
  *  WHAT IS REFUSED, AND THE TWO HALVES ARE DIFFERENT ON PURPOSE

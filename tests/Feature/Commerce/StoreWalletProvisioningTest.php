@@ -138,6 +138,15 @@ class StoreWalletProvisioningTest extends SecurityTestCase
          * its own case below; this one is about the service in isolation.
          */
         $order = Order::withoutEvents(fn () => $this->makeOrder($store, [
+            /*
+             * `J57` -- AN EXPLICIT PREPAID `payment_type`, AND THE FIXTURE WAS `cod` ONLY BY
+             * `makeOrder()`'s DEFAULT. A COD order whose cash nobody has recorded collecting now
+             * credits no wallet at creation (`CodSettlementRule::refusalForCredit()` read in
+             * `OrderFinancialService::createForOrder()`), so a fixture that says `cod` while
+             * meaning "a paid order" would make every figure here 0.00 for a reason this file is
+             * not about. Naming the type is a STRENGTHENING: the case now says what it means.
+             */
+            'payment_type' => 'stripe',
             'payment_status' => 'Paid',
             'final_price' => 120.00,
             'product_price' => 120.00,
@@ -173,6 +182,7 @@ class StoreWalletProvisioningTest extends SecurityTestCase
         $store = $this->makeStore($merchant);
 
         $order = $this->makeOrder($store, [
+            'payment_type' => 'stripe',   // J57: see the note on the first fixture above.
             'payment_status' => 'Paid',
             'final_price' => 90.00,
             'product_price' => 90.00,
@@ -199,6 +209,7 @@ class StoreWalletProvisioningTest extends SecurityTestCase
         $store = $this->makeStore($merchant);
 
         $order = $this->makeOrder($store, [
+            'payment_type' => 'stripe',   // J57: see the note on the first fixture above.
             'payment_status' => 'Paid',
             'final_price' => 120.00,
             'product_price' => 120.00,
@@ -237,6 +248,7 @@ class StoreWalletProvisioningTest extends SecurityTestCase
         $store = $this->makeStore($merchant);
 
         $order = $this->makeOrder($store, [
+            'payment_type' => 'stripe',   // J57: see the note on the first fixture above.
             'payment_status' => 'Paid',
             'final_price' => 120.00,
             'product_price' => 120.00,

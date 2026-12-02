@@ -3,6 +3,7 @@
 namespace Tests\Feature\Commerce;
 
 use App\Http\Controllers\HomeController;
+use App\Models\DeliveryBoy;
 use App\Models\Order;
 use App\Models\Store;
 use App\Models\User;
@@ -159,12 +160,44 @@ final class CodSettlementWorkflowTest extends SecurityTestCase
         return (string) DB::table('orders')->where('id', $order->id)->value('payment_status');
     }
 
+    /**
+     * A COURIER THE ORDER'S OWN STORE REALLY EMPLOYS, created on demand and reused.
+     *
+     * `collector_id` USED TO BE THE LITERAL `7` IN EVERY EVENT HERE, AND THAT WAS THE WHOLE OF THE
+     * FINDING `refusalFor()`'s collector resolution closes: nothing resolved the id against any
+     * table, so `7` named nobody and the collector-liability trail the owner's 2026-10-24 decision
+     * asks to preserve recorded a courier who does not exist. Every case that records a collection
+     * now names a real `delivery_boys` row of the order's store, which is a fixture STRENGTHENING:
+     * against the old fixture an existence rule could be deleted and this file would not notice.
+     */
+    private function aCourierOf(Order $order): DeliveryBoy
+    {
+        $existing = DeliveryBoy::withoutGlobalScopes()
+            ->where('store_id', $order->store_id)
+            ->orderBy('id')
+            ->first();
+
+        if ($existing !== null) {
+            return $existing;
+        }
+
+        $ownerId = (int) DB::table('stores')->where('id', $order->store_id)->value('created_by');
+
+        return DeliveryBoy::create([
+            'name' => 'Courier for store ' . $order->store_id,
+            'email' => 'courier-' . $order->store_id . '-' . uniqid() . '@example.test',
+            'contact' => '0100000000',
+            'created_by' => $ownerId,
+            'store_id' => $order->store_id,
+        ]);
+    }
+
     /** The four approved fields, in the shape `CodCollectionService` enforces. */
     private function approvedEvent(Order $order, array $overrides = []): array
     {
         return array_merge([
             'collector_type' => 'courier',
-            'collector_id' => 7,
+            'collector_id' => $this->aCourierOf($order)->id,
             'amount' => (float) $order->final_price,
             'collected_at' => '2026-12-01 09:00:00',
             'evidence' => 'signed delivery note 4471',
@@ -729,5 +762,649 @@ final class CodSettlementWorkflowTest extends SecurityTestCase
         $this->assertStringContainsString('GATE F', (string) $response->json('message'),
             'the refusal does not name the gate, so a merchant and an operator both read it as a '
             . 'bug rather than as the one remaining owner act.');
+    }
+
+    // =============================================================================================
+    //  THE EIGHT FINDINGS OF THE POST-MERGE REVIEW
+    // =============================================================================================
+
+    /**
+     * FINDING 8 — RECORDED RATHER THAN FIXED, AND THE RECORD IS MEASURED SO IT CANNOT DECAY.
+     *
+     * The `#payment_status` handler on `resources/views/order/view.blade.php` reads
+     * `data.status === false`, which is what makes the `J57` refusal — HTTP 200 with
+     * `status: false` — reach the merchant as an error. **The sibling `#delivery_boy` handler has an
+     * `error:` callback but no `data.status` check at all**, and the review asked whether that is
+     * the same defect one surface over. It is not, TODAY, and this case pins the two facts that
+     * make it not:
+     *
+     *   1. `OrderController::order_assign()` answers its one in-band refusal as **HTTP 403**, so
+     *      the `error:` callback is what runs and the merchant sees the refusal. There is no live
+     *      green-toast-on-refusal.
+     *   2. Its vocabulary is the STRINGS `'success'` and `'error'`, not booleans. So the defect
+     *      returns the moment that handler grows an HTTP-200 refusal — **and a check copied from
+     *      the payment-status handler would be VACUOUS when it did**, because
+     *      `data.status === false` never matches the string `'error'`.
+     *
+     * KEPT AS A PREMISE PIN AND NOT AS A CHANGE. Adding a `data.status` check to a handler whose
+     * endpoint cannot send one would be dead code, which is the shape CLAUDE.md records as "a check
+     * that can never disagree with the one before it is a trap, not depth". If this case goes red
+     * because `order_assign` started refusing with a 200, the fix is a check matching THAT
+     * handler's own shape.
+     */
+    #[Test]
+    public function test_the_delivery_boy_handler_is_safe_only_because_its_endpoint_refuses_with_403(): void
+    {
+        $view = (string) file_get_contents(base_path('resources/views/order/view.blade.php'));
+        $code = (string) preg_replace('/\{\{--.*?--\}\}/s', '', $view);
+
+        $handler = strstr($code, "on('change', '#delivery_boy'");
+
+        $this->assertNotFalse($handler,
+            'the `#delivery_boy` change handler is gone from the order detail page. If the control '
+            . 'moved, re-point this case rather than deleting it.');
+
+        $handler = substr($handler, 0, (int) strpos($handler, 'function myFunction'));
+
+        $this->assertStringContainsString('error: function', $handler,
+            'the delivery-boy handler has lost its `error` callback, so the 403 its endpoint '
+            . 'answers now shows the merchant nothing -- P1-PLT-08 returning.');
+
+        /*
+         * AND THE ENDPOINT. Driven, because "it answers 403" is a claim about a handler and the
+         * whole point of this case is that the view is safe only while that claim holds.
+         *
+         * THE REFUSAL DRIVEN IS THE HANDLER'S OWN -- a merchant who holds `Manage Order` on their
+         * own order naming a driver of somebody else's store -- and NOT the policy's. That matters:
+         * `authorize('assign', ...)` throws an `AuthorizationException`, whose 403 carries
+         * Laravel's own body and no `status` key at all, so a case driven through the policy would
+         * assert nothing about the vocabulary this view has to match. Found by a red run of the
+         * first version of this case.
+         */
+        [$merchant, , $order] = $this->codOrder();
+        [, , $otherStoresOrder] = $this->codOrder();
+
+        $refusal = $this->actingAs($merchant)->postJson(route('order.assign'), [
+            'order_id' => $order->id,
+            'delivery_boy' => $this->aCourierOf($otherStoresOrder)->id,
+        ]);
+
+        $this->assertNotSame(200, $refusal->status(),
+            'OrderController::order_assign() now refuses IN BAND with HTTP 200. The '
+            . '`#delivery_boy` handler has no `data.status` check, so that refusal is being shown '
+            . 'to the merchant as a GREEN SUCCESS toast -- which is exactly the defect the '
+            . '`#payment_status` handler was fixed for. Add a check matching THIS endpoint\'s own '
+            . 'shape: its vocabulary is the strings `success`/`error`, so a `data.status === false` '
+            . 'copied from the sibling handler would be vacuous.');
+
+        $this->assertSame(403, $refusal->status(),
+            'expected the assignment guard\'s 403; got ' . $refusal->status());
+
+        $this->assertSame('error', $refusal->json('status'),
+            'the refusal\'s `status` is no longer the string `error`. The two handlers on this page '
+            . 'use DIFFERENT vocabularies -- booleans for payment status, strings here -- and that '
+            . 'difference is why a copied check would not work.');
+    }
+
+    /**
+     * FINDING 1 — THE HANDLER'S `(int)` CAST DEFEATED THE SERVICE'S OWN STRICT PARSE.
+     *
+     * `collector_id` is validated only `['present']`, and the handler built the event with
+     * `(int) $validated['collector_id']`. `(int) ['99']` is **1** and `(int) '7abc'` is **7**, so a
+     * posted array recorded collector id 1 and trailing garbage recorded collector 7 — both
+     * ACCEPTED, with a false id written into the collector-liability trail the owner's 2026-10-24
+     * decision asks to preserve.
+     *
+     * `amount` was passed UNCAST on the adjacent line and so was genuinely protected
+     * (`is_numeric([])` is false). The asymmetry was one character wide, and
+     * `CodCollectionService::rejectionReason()`'s own docblock claimed the protection existed,
+     * naming the array shape specifically.
+     *
+     * DRIVEN THROUGH THE REAL DOOR, because the rule was never the broken half:
+     * `CodCollectionEventRulesTest::test_the_collector_id_parse_refuses_what_a_cast_would_coerce`
+     * is the service-level control and passes either way. Only the door can show the cast.
+     */
+    #[Test]
+    public function test_a_posted_collector_id_is_judged_and_not_coerced(): void
+    {
+        $this->promoteTheDraftForThisTestOnly();
+
+        foreach ([
+            'a posted array' => ['99'],
+            'trailing garbage' => '7abc',
+            'a decimal' => '7.5',
+        ] as $label => $posted) {
+            [$merchant, , $order] = $this->codOrder();
+
+            $response = $this->actingAs($merchant)->post('/cod-collection', array_merge(
+                ['order_id' => $order->id],
+                $this->approvedEvent($order, ['collector_id' => $posted])
+            ));
+
+            $this->assertNotSame(404, $response->status(),
+                'the recording route does not exist, so this refusal is a missing route.');
+
+            $this->assertFalse((bool) $response->json('status'), sprintf(
+                'a `collector_id` posted as %s was accepted. A `(int)` cast in the handler turns '
+                . 'that into a real-looking collector id and the service never sees the value it '
+                . 'is documented to refuse.', $label
+            ));
+
+            $this->assertStringContainsString('collector_id', (string) $response->json('message'),
+                sprintf('the refusal for %s does not name `collector_id`, so it cannot be told '
+                    . 'from its neighbours.', $label));
+
+            $this->assertSame(0, (int) DB::table(CodCollectionService::TABLE)
+                ->where('order_id', $order->id)->count(),
+                sprintf('a `collector_id` posted as %s wrote an event row anyway.', $label));
+        }
+
+        // THE CONTROL: the same fixture with a real courier id IS accepted, so the refusals above
+        // are attributable to the value and not to a door that refuses everything.
+        [$merchant2, , $order2] = $this->codOrder();
+
+        $this->actingAs($merchant2)->post('/cod-collection', array_merge(
+            ['order_id' => $order2->id],
+            $this->approvedEvent($order2)
+        ))->assertJson(['status' => true],
+            'the control was refused, so this case measured nothing.');
+    }
+
+    /**
+     * FINDING 3 — `OrderFinancialService::createForOrder()` IS A THIRD WALLET-CREDIT WRITER AND DID
+     * NOT CONSULT THE RULE.
+     *
+     * `CodSettlementRule`'s class docblock listed *"three readers, one definition"* and
+     * `createForOrder()` was not among them — so the omission was in the file claiming
+     * completeness. Credit sites, by grepping the column: `markFinancialAsPaid()` (asks the rule,
+     * and BOTH its callers inherit it), `createForOrder()`'s `if ($paymentStatus === 'paid')`
+     * branch (**did not ask**), and `StoreFinanceController`'s two `manual_deposit` arms, which
+     * are the deliberate route `J20` and `J57` both nominate and are untouched.
+     *
+     * THE SHAPE IS THE ONE THE RULE EXISTS TO PREVENT even though no shipped door reaches it today
+     * — `OrderController::store()` and `Api\DashboardController::createOrderViaApi()` both refuse
+     * `cod` + `Paid`, `PaymentVerificationService::resolveOrderPaymentStatus()` returns Pending
+     * unconditionally for COD, `PosController` hard-codes `POS`, and `OrderReplacement` and
+     * `Api\ApiController::ordersave` write `Unpaid`. Every one of those is a DOOR-LEVEL validator,
+     * i.e. the control is "one caller deep", twice; a third creation door — the COD-statement
+     * importer named in `DECISION-ID-REGISTER.md` §04-D bullet 8 — would inherit nothing.
+     *
+     * DRIVEN THROUGH `OrderObserver::created()`, i.e. the real path, by creating the order the way
+     * a module writer would.
+     */
+    #[Test]
+    public function test_an_order_created_cod_and_paid_credits_no_wallet(): void
+    {
+        [, $store, $order] = $this->codOrder(['payment_status' => 'Paid']);
+
+        $this->assertSame(0.00, $this->walletBalance($store),
+            'the wallet was credited at creation for a COD parcel whose cash nobody has recorded '
+            . 'collecting. That is the literal condition the owner\'s 2026-10-24 decision forbids: '
+            . '"Delivered must never, by itself, mark COD as Paid or credit a merchant wallet."');
+
+        $financial = DB::table('store_order_financials')->where('order_id', $order->id)->first();
+
+        $this->assertNotNull($financial,
+            'no financial record was written at all, so this case cannot tell a refused credit '
+            . 'from a lost one -- `P4-F032` is the defect where the record went missing entirely.');
+
+        $this->assertSame('unpaid', (string) $financial->payment_status,
+            'the financial row reads `' . $financial->payment_status . '` while no money entered '
+            . 'the wallet. A row reading `paid` with an unfunded `paid_amount` would make '
+            . '`markFinancialAsUnpaid()` and `OrderEntitlementReversal::amountToReverse()` later '
+            . 'DEBIT a credit that was never made -- both fall back to `paid_amount` -- and it '
+            . 'would also foreclose the credit for ever, because `syncFromOrder()` only calls '
+            . '`markFinancialAsPaid()` when the row is NOT already `paid`.');
+
+        $this->assertSame(0.0, (float) $financial->paid_amount);
+        $this->assertSame(
+            round((float) $financial->customer_total, 2),
+            round((float) $financial->remaining_amount, 2),
+            'the whole order total is still outstanding, which is what an uncollected COD parcel is.'
+        );
+        $this->assertNull($financial->paid_at);
+
+        $this->assertSame(0, (int) DB::table('store_wallet_transactions')
+            ->where('store_id', $store->id)->where('type', 'order_paid')->count(),
+            'an `order_paid` ledger entry was written for an unevidenced COD collection.');
+    }
+
+    /**
+     * AND THE SAME BRANCH STILL CREDITS A GATEWAY ORDER AT CREATION.
+     *
+     * The direction that would make the guard a regression rather than a control: a card order's
+     * money really is in the platform's hands when it is marked paid, and `refusalForCredit()`
+     * answers null for everything that is not cash on delivery. Without this case the one above
+     * passes just as well against a branch that credits nothing at all.
+     */
+    #[Test]
+    public function test_an_order_created_paid_on_a_gateway_still_credits_at_creation(): void
+    {
+        [, $store, $order] = $this->codOrder([
+            'payment_type' => 'stripe',
+            'payment_status' => 'Paid',
+        ]);
+
+        $this->assertSame(250.00, $this->walletBalance($store),
+            'a gateway order created `Paid` no longer credits the wallet at creation, so the COD '
+            . 'guard has caught every payment type instead of cash on delivery.');
+
+        $financial = DB::table('store_order_financials')->where('order_id', $order->id)->first();
+
+        $this->assertSame('paid', (string) $financial->payment_status);
+        $this->assertSame(250.00, round((float) $financial->paid_amount, 2));
+        $this->assertNotNull($financial->paid_at);
+    }
+
+    /**
+     * AND THE WITHHELD CREDIT IS STILL REACHABLE ONCE THE COLLECTION IS RECORDED.
+     *
+     * THIS IS THE ARGUMENT FOR WRITING THE ROW `unpaid` RATHER THAN `paid`, and it is a measurement
+     * rather than an argument. `syncFromOrder()` calls `markFinancialAsPaid()` only when the
+     * financial row is NOT already `paid`, so a row written `paid` with no credit behind it is a
+     * dead end the merchant can never recover from. Written `unpaid`, the existing credit path
+     * completes itself the moment a verified collection exists — which is exactly the self-
+     * completing staging `CodSettlementRule`'s docblock describes for the doors.
+     *
+     * NO CREDIT IS LOST BY THE GUARD, THEREFORE. What is lost is an unevidenced one.
+     */
+    #[Test]
+    public function test_the_withheld_creation_credit_completes_once_a_collection_is_recorded(): void
+    {
+        $this->promoteTheDraftForThisTestOnly();
+
+        [$merchant, $store, $order] = $this->codOrder(['payment_status' => 'Paid']);
+
+        $this->assertSame(0.00, $this->walletBalance($store), 'premise: nothing was credited.');
+
+        $this->actingAs($merchant)->post('/cod-collection', array_merge(
+            ['order_id' => $order->id],
+            $this->approvedEvent($order)
+        ))->assertJson(['status' => true], 'premise: the collection was recorded.');
+
+        app(\App\Services\OrderFinancialService::class)->syncFromOrder(Order::find($order->id));
+
+        $this->assertSame(250.00, $this->walletBalance($store),
+            'the credit never arrived after a verified collection was recorded, so the guard has '
+            . 'not withheld the credit -- it has destroyed it.');
+
+        $this->assertSame('paid', (string) DB::table('store_order_financials')
+            ->where('order_id', $order->id)->value('payment_status'));
+    }
+
+    /**
+     * FINDING 2 — A `courier` COLLECTOR MUST NAME A `delivery_boys` ROW OF THE ORDER'S OWN STORE.
+     *
+     * `rejectionReason()` checked membership in `COLLECTOR_TYPES` and a positive integer and
+     * nothing else; nothing resolved the id against `delivery_boys`, `users` or the order's store.
+     * The draft migration's own prose said the opposite — *"Deliberately NOT a foreign key … The
+     * integrity rule is enforced in the service"* — and there was no such rule.
+     *
+     * THIS IS THE EXISTENCE-AND-TENANCY HALF ONLY. Whether a merchant may self-attest a COURIER's
+     * collection is authorisation and is deferred to owner question `J270`; that half is untouched
+     * here, and this case drives a merchant recording their own store's courier successfully to
+     * prove it stays permitted.
+     */
+    #[Test]
+    public function test_a_courier_collector_must_name_a_delivery_boy_of_the_orders_store(): void
+    {
+        $this->promoteTheDraftForThisTestOnly();
+
+        [$merchant, , $order] = $this->codOrder();
+        [, , $otherStoresOrder] = $this->codOrder();
+        $foreignCourier = $this->aCourierOf($otherStoresOrder);
+
+        $this->assertNotSame((int) $order->store_id, (int) $foreignCourier->store_id,
+            'premise: the two couriers belong to different stores.');
+
+        foreach ([
+            'another store\'s courier' => (int) $foreignCourier->id,
+            'a courier id nobody holds' => 987654,
+        ] as $label => $collectorId) {
+            $response = $this->actingAs($merchant)->post('/cod-collection', array_merge(
+                ['order_id' => $order->id],
+                $this->approvedEvent($order, ['collector_type' => 'courier', 'collector_id' => $collectorId])
+            ));
+
+            $this->assertFalse((bool) $response->json('status'), sprintf(
+                'a collection was recorded naming %s. The event is written through `DB::table()`, '
+                . 'so no Eloquent global scope can see it and the predicate has to be explicit.',
+                $label
+            ));
+
+            $this->assertStringContainsString('collector_id', (string) $response->json('message'),
+                sprintf('the refusal for %s does not name the field.', $label));
+
+            $this->assertSame(0, (int) DB::table(CodCollectionService::TABLE)
+                ->where('order_id', $order->id)->count(),
+                sprintf('%s still wrote an event row.', $label));
+        }
+
+        // AND THE STORE'S OWN COURIER IS STILL ACCEPTED -- the direction that would make the
+        // workflow inert, which is the closure-by-disablement `J57` refused in terms.
+        $ownCourier = $this->aCourierOf($order);
+
+        $this->actingAs($merchant)->post('/cod-collection', array_merge(
+            ['order_id' => $order->id],
+            $this->approvedEvent($order, ['collector_type' => 'courier', 'collector_id' => $ownCourier->id])
+        ))->assertJson(['status' => true],
+            'the order\'s own courier was refused, so the new predicate has closed the approved '
+            . 'workflow rather than the hole.');
+
+        $this->assertSame(1, (int) DB::table(CodCollectionService::TABLE)
+            ->where('order_id', $order->id)->where('collector_id', $ownCourier->id)->count(),
+            'the accepted collection names the courier that was posted.');
+    }
+
+    /**
+     * FINDING 2, THE `merchant` LIMB — THE ID MUST NAME A USER OF THE ORDER'S STORE'S OWN TENANT.
+     *
+     * `created_by = 1` IS NOT A TENANT, so the staff limb is only consulted when the store's owner
+     * is a type-`admin` merchant root — `UserPolicy::tenantRootIsAMerchant()`, the same rule that
+     * closed the account-takeover `UserPolicy::sameTenant()` records. Otherwise only the owner
+     * themselves qualifies, which is why an operator-owned store cannot fan out to every merchant
+     * on the platform.
+     */
+    #[Test]
+    public function test_a_merchant_collector_must_name_a_user_of_the_orders_store(): void
+    {
+        $this->promoteTheDraftForThisTestOnly();
+
+        [$merchant, $store, $order] = $this->codOrder();
+        [$otherMerchant, , ] = $this->codOrder();
+
+        $this->assertNotSame((int) $merchant->id, (int) $otherMerchant->id, 'premise: two tenants.');
+
+        /*
+         * THE `created_by` COLLISION, BUILT EXPLICITLY RATHER THAN RELIED ON.
+         *
+         * The first draft of the predicate asked `where('created_by', $ownerId)`, which admits
+         * every merchant on the platform whenever the owner is user 1 -- because `makeMerchant()`
+         * creates every merchant with `created_by = 1`, exactly as the installer does. That draft
+         * was caught by this case only because, under `RefreshDatabase`, the first fixture merchant
+         * HAPPENS to be user 1. A case that depends on an accident of ids is the ninth way a test
+         * passes for the wrong reason, so the dangerous row is now constructed: a type-`admin` user
+         * whose `created_by` really is the order owner's id, and who is therefore the root of their
+         * OWN tenant by `User::creatorId()` and nobody else's collector.
+         */
+        $foreignRootCreatedByTheOwner = $this->makeMerchant(['created_by' => $merchant->id]);
+
+        $this->assertSame((int) $merchant->id, (int) $foreignRootCreatedByTheOwner->created_by,
+            'premise: the hostile row\'s `created_by` IS the order owner\'s id.');
+        $this->assertSame((int) $foreignRootCreatedByTheOwner->id,
+            (int) $foreignRootCreatedByTheOwner->creatorId(),
+            'premise: and it is still rooted in its OWN tenant, because `creatorId()` answers '
+            . '`$this->id` for a type-`admin` row whatever its `created_by` says. That is the '
+            . 'difference a `created_by` predicate cannot see.');
+
+        foreach ([
+            'another store\'s merchant' => (int) $otherMerchant->id,
+            'a tenant root whose `created_by` is the order owner' => (int) $foreignRootCreatedByTheOwner->id,
+            'a user id nobody holds' => 987654,
+        ] as $label => $collectorId) {
+            $response = $this->actingAs($merchant)->post('/cod-collection', array_merge(
+                ['order_id' => $order->id],
+                $this->approvedEvent($order, ['collector_type' => 'merchant', 'collector_id' => $collectorId])
+            ));
+
+            $this->assertFalse((bool) $response->json('status'), sprintf(
+                'a `merchant` collection was recorded naming %s.', $label
+            ));
+            $this->assertStringContainsString('collector_id', (string) $response->json('message'));
+            $this->assertSame(0, (int) DB::table(CodCollectionService::TABLE)
+                ->where('order_id', $order->id)->count(),
+                sprintf('%s still wrote an event row.', $label));
+        }
+
+        // The store's OWNER is accepted.
+        $this->actingAs($merchant)->post('/cod-collection', array_merge(
+            ['order_id' => $order->id],
+            $this->approvedEvent($order, ['collector_type' => 'merchant', 'collector_id' => $merchant->id])
+        ))->assertJson(['status' => true],
+            'the store\'s own owner was refused as a `merchant` collector, which closes the '
+            . 'approved workflow rather than the hole.');
+
+        // And so is a staff member that owner created -- a second order, because the draft schema
+        // permits exactly one event per order.
+        [$secondMerchant, $secondStore, $secondOrder] = $this->codOrder();
+        $secondStaff = $this->makeStaff($secondMerchant, ['current_store' => $secondStore->id]);
+
+        $this->assertSame((int) $secondMerchant->id, (int) $secondStaff->creatorId(),
+            'premise: the staff member is rooted in the order owner\'s tenant, which is what '
+            . '`User::creatorId()` answers and what the predicate asks.');
+
+        $this->actingAs($secondMerchant)->post('/cod-collection', array_merge(
+            ['order_id' => $secondOrder->id],
+            $this->approvedEvent($secondOrder, [
+                'collector_type' => 'merchant',
+                'collector_id' => $secondStaff->id,
+            ])
+        ))->assertJson(['status' => true],
+            'a staff member of the order\'s own tenant was refused as a `merchant` collector.');
+    }
+
+    /**
+     * FINDING 2, DECLARED RATHER THAN CLOSED — `delivery_company` HAS NO TABLE.
+     *
+     * The draft migration says so in terms: *"the three collector types live in three different
+     * tables (`users`, `delivery_boys`, and a delivery-company table that does not exist yet)"*.
+     * There is nothing to resolve a `delivery_company` id against, so it keeps the positive-integer
+     * check and this case RECORDS that, in both directions, so the gap is a measured statement
+     * rather than an omission somebody has to notice.
+     *
+     * INVERT THIS CASE when a delivery-company table arrives; do not delete it.
+     */
+    #[Test]
+    public function test_a_delivery_company_collector_is_still_only_a_positive_integer(): void
+    {
+        $this->promoteTheDraftForThisTestOnly();
+
+        $this->assertFalse(Schema::hasTable('delivery_companies'),
+            'a `delivery_companies` table now exists, so the one collector type this workflow '
+            . 'cannot resolve has somewhere to resolve against. Give `delivery_company` the same '
+            . 'existence predicate the other two have and INVERT this case.');
+
+        [$merchant, , $order] = $this->codOrder();
+
+        $this->actingAs($merchant)->post('/cod-collection', array_merge(
+            ['order_id' => $order->id],
+            $this->approvedEvent($order, ['collector_type' => 'delivery_company', 'collector_id' => 424242])
+        ))->assertJson(['status' => true],
+            'a `delivery_company` collection naming an arbitrary positive integer was refused. '
+            . 'That id is unverifiable by design -- there is no table -- and refusing it would '
+            . 'remove the only way to record a delivery company\'s collection at all.');
+
+        // The shape rule still applies to it, so the type is not a hole in the parse.
+        [$merchant2, , $order2] = $this->codOrder();
+
+        $this->actingAs($merchant2)->post('/cod-collection', array_merge(
+            ['order_id' => $order2->id],
+            $this->approvedEvent($order2, ['collector_type' => 'delivery_company', 'collector_id' => 0])
+        ))->assertJson(['status' => false],
+            'a `delivery_company` collector id of 0 was accepted, so the positive-integer rule is '
+            . 'not being applied to the one type that has nothing else.');
+    }
+
+    /**
+     * FINDING 5 — THE ENDPOINT *IS* AN EXISTENCE ORACLE OVER `orders.id`, AND `findOrFail` IS NOT
+     * WHAT PREVENTS IT.
+     *
+     * The controller's docblock claimed the same answer for a non-existent and for another store's
+     * order *"is what stops this endpoint being an existence oracle"*. Its own validator
+     * contradicts it: `'order_id' => [..., 'exists:orders,id']` is a raw rule with no tenant
+     * predicate, so the three answers are **different** — 422 from the validator, 403 from the
+     * policy, 200 from the handler.
+     *
+     * THE BEHAVIOUR IS LEFT AS IT IS and the sentence is corrected. It discloses existence of a
+     * sequential integer and nothing else: no contents, no money, no names. The sibling
+     * `order_payment_status` has the identical shape, so collapsing the two answers here would be
+     * a local inconsistency rather than a fix, and `exists:` is what gives a merchant who mistypes
+     * an id a 422 instead of a 404 page.
+     *
+     * THIS CASE EXISTS SO THE CORRECTED SENTENCE IS MEASURED. If somebody later collapses the
+     * answers deliberately, this is the case that has to be inverted, with the decision named.
+     */
+    #[Test]
+    public function test_the_order_id_validator_distinguishes_a_missing_order_from_a_foreign_one(): void
+    {
+        $this->promoteTheDraftForThisTestOnly();
+
+        [$merchant, , $ownOrder] = $this->codOrder();
+        [, , $foreignOrder] = $this->codOrder();
+
+        $absentId = ((int) DB::table('orders')->max('id')) + 50_000;
+        $this->assertSame(0, (int) DB::table('orders')->where('id', $absentId)->count(),
+            'premise: no order carries the id used for the non-existent case.');
+
+        $missing = $this->actingAs($merchant)->postJson('/cod-collection', array_merge(
+            ['order_id' => $absentId],
+            $this->approvedEvent($ownOrder)
+        ));
+
+        $this->assertSame(422, $missing->status(),
+            'a non-existent order id no longer answers 422 from the `exists:orders,id` rule. If '
+            . 'that rule was deliberately replaced with a tenant-aware one, invert this case and '
+            . 'name the decision.');
+
+        $foreign = $this->actingAs($merchant)->postJson('/cod-collection', array_merge(
+            ['order_id' => $foreignOrder->id],
+            $this->approvedEvent($foreignOrder)
+        ));
+
+        $this->assertSame(403, $foreign->status(),
+            'another store\'s order no longer answers the policy\'s 403.');
+
+        $own = $this->actingAs($merchant)->postJson('/cod-collection', array_merge(
+            ['order_id' => $ownOrder->id],
+            $this->approvedEvent($ownOrder)
+        ));
+
+        $this->assertSame(200, $own->status());
+        $this->assertTrue((bool) $own->json('status'),
+            'the caller\'s own order was refused, so the three answers above cannot be compared.');
+
+        $this->assertNotSame($missing->status(), $foreign->status(),
+            'the two answers are now identical, so the endpoint is no longer an oracle -- which '
+            . 'means the controller docblock\'s CORRECTED sentence is itself now wrong. Re-point '
+            . 'it and invert this case.');
+    }
+
+    /**
+     * FINDING 7 — `max:65535` COUNTED CHARACTERS AGAINST A 65535-**BYTE** COLUMN.
+     *
+     * Laravel's `max` on a string is `Str::length()`, i.e. characters. The draft column is `text`
+     * = 65,535 BYTES, and Arabic is this product's primary language at ~2 bytes per character, so
+     * evidence beyond ~32k characters truncated silently on MySQL under `strict => false`. The
+     * limit is now 16,000 characters, which cannot exceed the column even at utf8mb4's worst case
+     * of 4 bytes per character (16,000 x 4 = 64,000 < 65,535).
+     */
+    #[Test]
+    public function test_evidence_longer_than_the_byte_safe_limit_is_refused_at_the_door(): void
+    {
+        $this->promoteTheDraftForThisTestOnly();
+
+        [$merchant, , $order] = $this->codOrder();
+
+        $tooLong = $this->actingAs($merchant)->postJson('/cod-collection', array_merge(
+            ['order_id' => $order->id],
+            $this->approvedEvent($order, ['evidence' => str_repeat('ب', 20_000)])
+        ));
+
+        $this->assertSame(422, $tooLong->status(),
+            'evidence of 20,000 characters was accepted. In Arabic that is 40,000 bytes and the '
+            . 'old `max:65535` admitted up to 65,535 CHARACTERS -- 131,070 bytes against a 65,535 '
+            . 'byte `text` column, which MySQL truncates silently under `strict => false`.');
+
+        $this->assertSame(0, (int) DB::table(CodCollectionService::TABLE)
+            ->where('order_id', $order->id)->count(), 'and it wrote a row.');
+
+        // THE CONTROL, at the limit: 16,000 characters IS accepted, so the bound is where it is
+        // claimed to be rather than anywhere smaller.
+        [$merchant2, , $order2] = $this->codOrder();
+
+        $atTheLimit = $this->actingAs($merchant2)->postJson('/cod-collection', array_merge(
+            ['order_id' => $order2->id],
+            $this->approvedEvent($order2, ['evidence' => str_repeat('ب', 16_000)])
+        ));
+
+        $this->assertSame(200, $atTheLimit->status(),
+            'evidence of exactly 16,000 characters was refused by the validator, so the limit is '
+            . 'tighter than the one documented.');
+        $this->assertTrue((bool) $atTheLimit->json('status'));
+    }
+
+    /**
+     * THE PLATFORM OPERATOR RECORDS AGAINST THE **ORDER'S** STORE, NOT AGAINST STORE 1.
+     *
+     * THE CASE THE SUITE DID NOT HAVE, and the reason it did not is worth keeping: `XSS::handle()`
+     * redirects a `super admin` to the updater whenever any migration is pending, and under
+     * `RefreshDatabase` the module migrations have no rows — so a naive operator case asserts a
+     * non-200 and PASSES without the handler ever running. `satisfyUpdaterGate()` is what makes
+     * this a measurement of `OrderPolicy::recordCashCollection()` rather than of the updater gate.
+     *
+     * WHAT IT ASSERTS. `isPlatformAdmin()` returns true before `sameStore()` is consulted, so the
+     * operator may record against any store's order — deliberate, matching the sibling order doors.
+     * The write is safe because `record()` takes `'store_id' => $order->store_id` rather than
+     * `getCurrentStore()`, which for an operator with an empty `current_store` is the hardcoded
+     * literal **1**. That literal is exactly what `P4-F031` was: an operator's implicit store 1.
+     * So the fixture's store id is deliberately not 1, and the assertion is on the row's
+     * `store_id`.
+     */
+    #[Test]
+    public function test_the_platform_operator_records_against_the_orders_own_store(): void
+    {
+        $this->promoteTheDraftForThisTestOnly();
+        $this->satisfyUpdaterGate();
+
+        /*
+         * A DISCARDED TENANT FIRST, SO THE STORE UNDER TEST CANNOT BE STORE 1. Under
+         * `RefreshDatabase` the first store created takes id 1, and store 1 is the literal
+         * `getCurrentStore()` hands an operator with no current store -- so a fixture that lands
+         * there makes "the order's store" and "the wrong answer" ONE number and every wrong-folder
+         * mutant survives. `PlatformUploaderDoorsTest::aStoreWhoseIdIsNobodyElses()` records the
+         * same hazard, measured.
+         */
+        $this->codOrder();
+
+        [, $store, $order] = $this->codOrder();
+
+        $operator = $this->makePlatformAdmin(['current_store' => null]);
+
+        $this->assertNotSame(1, (int) $store->id,
+            'premise: the order\'s store is not store 1. If it were, a `getCurrentStore()`-derived '
+            . 'write and an order-derived one would be the same number and this case could not '
+            . 'tell them apart -- the ninth way a test passes for the wrong reason.');
+
+        $this->assertSame(1, (int) getCurrentStore($operator->id),
+            'premise: `getCurrentStore()` answers the hardcoded literal 1 for an operator with no '
+            . 'current store (app/Helper/helper.php). That is the value a wrong write would use.');
+
+        $response = $this->actingAs($operator)->post('/cod-collection', array_merge(
+            ['order_id' => $order->id],
+            $this->approvedEvent($order)
+        ));
+
+        $this->assertNotSame(302, $response->status(),
+            'the operator was redirected, which is the `xss` updater gate rather than this door. '
+            . 'satisfyUpdaterGate() is supposed to have settled that; without it this case asserts '
+            . 'a non-200 and passes while the handler never runs.');
+
+        $this->assertSame(200, $response->status(), (string) $response->getContent());
+        $this->assertTrue((bool) $response->json('status'),
+            'the platform operator was refused. `isPlatformAdmin()` is consulted before '
+            . '`sameStore()`, matching the sibling order doors.');
+
+        $row = DB::table(CodCollectionService::TABLE)->where('order_id', $order->id)->first();
+
+        $this->assertNotNull($row, 'no event row was written at all.');
+
+        $this->assertSame((int) $store->id, (int) $row->store_id,
+            'the event was written against store ' . (int) $row->store_id . ' and the order '
+            . 'belongs to store ' . (int) $store->id . '. A `getCurrentStore()`-derived write '
+            . 'would put an operator\'s collection in store 1 -- which is `P4-F031` exactly.');
+
+        $this->assertSame((int) $operator->id, (int) $row->recorded_by,
+            '`recorded_by` must be the operator who typed the event in, so a forged attribution '
+            . 'is still attributable to somebody.');
     }
 }

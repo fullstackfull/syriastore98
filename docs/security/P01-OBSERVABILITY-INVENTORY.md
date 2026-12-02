@@ -113,7 +113,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 359 lines
+### `warning` — 360 lines
 > **[2026-11-26] 238 -> 259. TWENTY-ONE LINES THIS DOCUMENT'S OWN RATCHET COULD NOT SEE.** Not
 > twenty-one new log calls: twenty-one that have been in `app/` all along, invisible because their
 > message sits on the line *after* the call while the census matched one line at a time. The ratchet
@@ -463,6 +463,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/OrderFinancialService.php` | Crediting a financial record whose order row could not be read; the historical total was used. |
 | `app/Services/OrderFinancialService.php` | Refused to credit a settled order; its goods were cancelled or returned. |
 | `app/Services/OrderFinancialService.php` | Refused to credit a cash-on-delivery order with no authoritative collection evidence. |
+| `app/Services/OrderFinancialService.php` | Refused to credit a cash-on-delivery order at creation with no authoritative collection evidence. |
 | `app/Services/OrderFulfilment.php` | An order fulfilment stage could not be read; it reads as not started |
 | `app/Services/OrderFulfilment.php` | An order fulfilment stage was refused: it is not one this platform records |
 | `app/Services/OrderTaxResolver.php` | Checkout: client-supplied tax_price discarded (server value used) |

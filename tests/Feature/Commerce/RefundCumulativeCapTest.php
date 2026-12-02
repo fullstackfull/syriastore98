@@ -379,7 +379,34 @@ class RefundCumulativeCapTest extends SecurityTestCase
         return $this->makeOrder($store, [
             'product_order_id' => 'ORD-' . strtoupper($this->uniqueFixtureRef()),
             'customer_id' => $shopper->id, 'is_guest' => 0, 'delivered_status' => 1,
-            'payment_type' => 'cod', 'payment_status' => 'Paid',
+            /*
+             * `J57` -- AN EXPLICIT PREPAID `payment_type`. THIS WAS `'cod'`, AND IT WAS `cod` ONLY
+             * BECAUSE `makeOrder()` DEFAULTS TO IT.
+             *
+             * A cash-on-delivery order whose collection nobody has recorded now credits no wallet
+             * and writes an UNPAID financial record at creation -- `CodSettlementRule::
+             * refusalForCredit()`, read in `OrderFinancialService::createForOrder()`, which is the
+             * owner's `J57` ruling applied to the creation door. Since `J39-b` the refund bound is
+             * `store_order_financials.paid_amount`, so on a `cod` fixture every ceiling in this
+             * file would read the shipping figure alone and every case would measure the COD gate
+             * rather than its own subject.
+             *
+             * NAMING THE TYPE IS A STRENGTHENING, not an accommodation: these cases are about what
+             * a PAID order may have refunded, and the fixture now says so instead of relying on a
+             * default that means something else.
+             *
+             * `'pos'` AND NOT A GATEWAY TYPE, AND A FIRST ATTEMPT WITH `'stripe'` WAS RED -- which
+             * is the measurement that chose this value. `cod` is in
+             * `RefundIntegrityService::OFFLINE_PAYMENT_TYPES`, so a refund of one SETTLES with no
+             * gateway call ("Refunded"), and a gateway type answers "Accept" with the money not
+             * yet returned. `'pos'` is in BOTH that list and
+             * `PaymentVerificationService::OFFLINE_PAYMENT_TYPES` -- a counter sale is cash handed
+             * back at the counter -- so it preserves every behaviour this file measures and changes
+             * only the one thing that must change: it is not cash on delivery. Its own docblock in
+             * `CodAssertedPaidAtCreationTest` records it as the already-approved vocabulary for a
+             * settled off-gateway sale, so nothing is invented here either.
+             */
+            'payment_type' => 'pos', 'payment_status' => 'Paid',
             'product_price' => 500, 'delivery_price' => 20, 'tax_price' => 20,
             'coupon_price' => 0, 'final_price' => 540,
             'product_json' => json_encode([
