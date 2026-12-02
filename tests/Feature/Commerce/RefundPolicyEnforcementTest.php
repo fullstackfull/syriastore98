@@ -469,14 +469,24 @@ class RefundPolicyEnforcementTest extends SecurityTestCase
          * `GAP-140`'s row. *"Honour the merchant's disclosed deduct-shipping refund policy where
          * applicable. Never deduct shipping twice."*
          *
-         * `SHIPPING_DEDUCT` is consulted in `OrderRefundController` alongside `MANAGE_STOCK` --
-         * the settlement door and the restock door are both in that file -- so its entry carries
-         * two constants and the sort order is the one `sort()` gives.
+         * **`SHIPPING_DEDUCT` HAS MOVED, AND THE OLD SENTENCE IS KEPT BECAUSE IT RECORDS THE
+         * SHAPE THAT WAS WRONG.** It read: *"`SHIPPING_DEDUCT` is consulted in
+         * `OrderRefundController` alongside `MANAGE_STOCK` -- the settlement door and the restock
+         * door are both in that file -- so its entry carries two constants and the sort order is
+         * the one `sort()` gives."* True, and the settlement door was asking about a CLIENT FLAG
+         * while the ceiling granted the money regardless (`GAP-1100`).
+         *
+         * `GAP-1100`: `SHIPPING_DEDUCT` MOVED TO THE CEILING, so its entry moved with it. The
+         * controller keeps `MANAGE_STOCK` -- the restock door is still there -- and the settlement
+         * door now reads the entitlement's own `shipping_offered` rather than asking the policy a
+         * second time. THREE enforced toggles at THREE doors, which is the property; see the
+         * one-door case below for the argument.
          */
         $this->assertSame(
             [
                 'app/Http/Controllers/AccountProfileController.php' => ['ATTACHMENT'],
-                'app/Http/Controllers/OrderRefundController.php' => ['MANAGE_STOCK', 'SHIPPING_DEDUCT'],
+                'app/Http/Controllers/OrderRefundController.php' => ['MANAGE_STOCK'],
+                'app/Services/RefundIntegrityService.php' => ['SHIPPING_DEDUCT'],
             ],
             $resolved,
             'The set of doors that decide on the store refund policy has changed. GAP-140 enforces '
@@ -574,20 +584,35 @@ class RefundPolicyEnforcementTest extends SecurityTestCase
 
         sort($readers);
 
+        /*
+         * `GAP-1100` -- THE SET MOVED, DELIBERATELY, AND IT IS STILL EXACTLY ONE ENFORCING DOOR.
+         *
+         * It was `{OrderRefundController, RefundPolicy}`: the controller asked the policy about the
+         * `isTrendingChecked` flag. That gate guarded the FLAG and not the MONEY --
+         * `refundEntitlementLimit()`'s shipping arm granted the recorded shipping unconditionally,
+         * so an unticked request against a policy-OFF store was paid it (measured: 540.00 where
+         * 520.00 was right). The read moved to the method that decides what may be refunded; the
+         * controller's refusal and the screen's render condition now take the ANSWER that method
+         * reports (`shipping_offered`) rather than asking again.
+         *
+         * So the property this case asserts is unchanged -- ONE opinion about one merchant's
+         * disclosed terms -- and only the file holding it is different. Relaxing the set to "one or
+         * two files" would have been the wrong edit: the direction that bites is an EXTRA reader.
+         */
         $this->assertSame(
             [
-                /* The settlement door that asks about it. */
-                'app/Http/Controllers/OrderRefundController.php',
+                /* The ceiling that decides whether this refund may include the shipping. */
+                'app/Services/RefundIntegrityService.php',
                 /* And the constant's own declaration -- the one place the column name is spelled. */
                 'app/Services/RefundPolicy.php',
             ],
             $readers,
-            'J1 enforces shiping_deduct at the settlement door and nowhere else, so this set fails '
-            . 'in BOTH directions. A MISSING file means the enforcement has been removed -- read '
-            . 'J1 and GAP-140 before restoring the old non-enforcement pin. An EXTRA file is a '
-            . 'second opinion about one merchant\'s disclosed terms, which is how the two views '
-            . 'that render the box came to disagree with the handler in the first place. Found in: '
-            . json_encode($readers)
+            'J1 enforces shiping_deduct in the refund ENTITLEMENT and nowhere else, so this set '
+            . 'fails in BOTH directions. A MISSING file means the enforcement has been removed -- '
+            . 'read J1, GAP-140 and GAP-1100 before restoring the old non-enforcement pin. An '
+            . 'EXTRA file is a second opinion about one merchant\'s disclosed terms, which is how '
+            . 'the views that render the box came to disagree with the handler in the first place. '
+            . 'Found in: ' . json_encode($readers)
         );
     }
 

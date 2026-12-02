@@ -20,9 +20,17 @@ namespace App\Services\Payments\Refunds;
  *   `SETTLED`     the provider confirmed the refund and named it. This is the ONLY state that may
  *                 become `order_refunds.refund_status = 'Refunded'`.
  *   `PENDING`     the provider ACCEPTED the refund and has not confirmed settlement. Common, and
- *                 **not** settlement: it stays `Accept` and goes on appearing in
- *                 `RefundIntegrityService::awaitingSettlement()`. A provider that answers this way
- *                 needs a refund webhook, and `routes/` has none.
+ *                 **not** settlement: it stays `Accept`. A provider that answers this way needs a
+ *                 refund webhook, and `routes/` has none.
+ *                 **THIS NOTE CLAIMED SUCH AN OUTCOME "GOES ON APPEARING IN
+ *                 `RefundIntegrityService::awaitingSettlement()`", AND IT APPEARS ON NO SCREEN**
+ *                 (`F6`(b) of the second authorization review). That method has no production
+ *                 caller and no view -- measured tree-wide: its own declaration, two docblock
+ *                 mentions, and tests. It is the *subject* D-15 condition 6's "pending review" half
+ *                 needed in code, which is a real and stated thing; it is not a surface anybody
+ *                 looks at, and a reader of this note would have believed a merchant could see such
+ *                 a refund. A `PENDING` outcome is visible today only in the log line
+ *                 `settlementStatusFor()` writes.
  *   `REJECTED`    the provider was reachable and said no. A definite refusal, so a retry is wrong.
  *   `UNAVAILABLE` nothing authoritative was learned: no credential, unreachable, unparseable, or
  *                 no driver. **The money may or may not have moved**, which is why this is not
@@ -79,7 +87,34 @@ final class RefundOutcome
             );
         }
 
-        return new self(self::SETTLED, trim($providerReference), $reason, $settledMinorUnits, $currencyCode);
+        /*
+         * `GAP-1110` -- AN EMPTY CURRENCY WAS ACCEPTED, AND THE GATE THAT COMPARES CURRENCIES HAS
+         * TO BE ABLE TO TELL "NO EXPECTATION" FROM "NO ANSWER".
+         *
+         * `settled('re_1', 100, '')` used to construct, so an outcome could assert a settlement
+         * while naming no denomination at all -- and `RefundIntegrityService::settlementDisagreement()`
+         * would then have to choose between reading the absence as agreement (the dangerous
+         * direction: `RefundDriver` rule 3 requires a currency REFUSAL rather than a conversion,
+         * because `StoreCurrencyConversionService` really does leave two records of one payment in
+         * different denominations) and refusing every driver that forgets it. Refusing at
+         * construction is the same argument this method already makes for the provider reference:
+         * a caller that reaches here without the evidence has a bug, and a degraded outcome would
+         * hide it behind a plausible state.
+         *
+         * NOT A FORMAT CHECK. ISO 4217 is three letters today and this does not police that -- a
+         * provider that answers something else is a disagreement for the gate to name, not an
+         * exception here. What is refused is the ABSENCE.
+         */
+        if (trim($currencyCode) === '') {
+            throw new \InvalidArgumentException(
+                'A settled refund must name the currency the provider settled in. I6 requires a '
+                . 'refund to respect "original captured payments, currency": an unnamed currency '
+                . 'cannot be compared with the capture\'s, and reading its absence as agreement is '
+                . 'how a settlement in the wrong denomination would label this refund.'
+            );
+        }
+
+        return new self(self::SETTLED, trim($providerReference), $reason, $settledMinorUnits, trim($currencyCode));
     }
 
     /** Accepted, not confirmed. A reference is optional because some providers issue one later. */

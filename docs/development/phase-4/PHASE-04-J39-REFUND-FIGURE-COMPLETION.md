@@ -9,6 +9,27 @@ claim is stated rather than asserted it says so. The slice is the owner's four r
 independent financial review of the new figure before integration*, and that review is not this
 workstream's to sign.
 
+> **[2026-12-02] EVERY CEILING FIGURE BELOW NOW CARRIES ONE MORE PREMISE: THE STORE MUST OFFER A
+> SHIPPING REFUND.** The owner's `J1` ruling, and `GAP-1100`, moved the read of
+> `order_refund_settings.shiping_deduct` into `RefundIntegrityService::refundEntitlementLimit()`'s
+> shipping arm, which had been granting `orders.delivery_price` unconditionally. So *"goods +
+> shipping + tax = 540.00"* is the figure for a store that **offers** a shipping refund; a store
+> that discloses a deduction — and, since `RefundPolicy::allows()` is default-deny, a store that
+> has never saved the Refund tab — now has a ceiling of **520.00** on the same order.
+>
+> **NOTHING IN THIS DOCUMENT'S MEASUREMENTS IS INVALIDATED**, because every one of them is of the
+> TICKED-BOX flow, and that box renders only when the policy is on. What changes is the premise a
+> reader has to carry: the figures are for a policy-ON store. The withheld direction is measured by
+> `RefundShippingEntitlementPolicyTest`, and the default for an unconfigured store is an open owner
+> question (`GAP-1118`, asked in `PHASE-04-REFUND-RAILS-OWNER-QUESTIONS.md`).
+>
+> Two further corrections from the same remediation touch figures stated here: the tax completion no
+> longer fires on a reconstructed total that EXCEEDS the order's components (`GAP-1104` — a negative
+> excess answered `CHARGE_TAX_ON_TOP` and added the tax to a second refund), and the bound now
+> subtracts an order's already-settled refunds (`GAP-1103` — the whole-order ceiling was payable once
+> per `order_refunds` row). §7's and §9's `GAP-398` figures are unaffected: both are single-refund
+> measurements on a policy-ON store.
+
 ---
 
 ## 1. The finding this slice exists to close

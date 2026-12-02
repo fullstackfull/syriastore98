@@ -173,7 +173,26 @@
                                     <tr>
                                         <td>  </td>
                                         <td>
-                                            @if ($RefundStatus['shiping_deduct'] ?? '' && $RefundStatus['shiping_deduct'] == '1')
+                                            {{-- GAP-1102. The condition was
+                                                 `$RefundStatus['shiping_deduct'] ?? '' && $RefundStatus['shiping_deduct'] == '1'`
+                                                 -- a SECOND read of the store's deduct-shipping
+                                                 setting, Eloquent and unordered, while the server's
+                                                 refusal read the same rows raw with `orderBy('id')`.
+                                                 Two staff of one store make two rows per name
+                                                 (`updateStatus()` writes one per user), so the two
+                                                 could pick different ones and this screen could
+                                                 render a box the server answers 422 to -- telling a
+                                                 merchant to switch on a setting their own screen
+                                                 shows as on.
+
+                                                 `shipping_offered` is the answer
+                                                 `RefundIntegrityService::refundEntitlementLimit()`
+                                                 actually took, which is the same answer the
+                                                 refusal and the ceiling read. One answer, so the
+                                                 disagreement is unexpressible rather than unlikely.
+                                                 Absent (the order could not be loaded) means no
+                                                 box: the screen has no figures then either. --}}
+                                            @if ($refundEntitlement['shipping_offered'] ?? false)
                                                 @if(isset($plan->shipping_method) && $plan->shipping_method == 'on')
                                                     <div class="col-md-4">
                                                         {{-- GAP-060 / WS I4. TWO THINGS, and only the
@@ -241,7 +260,21 @@
                                             <td class="text-end">{{ $refundEntitlement['goods'] }}</td>
                                         </tr>
                                         <tr>
-                                            <th scope="row" class="fw-normal">{{ __('Shipping charged') }}</th>
+                                            {{-- GAP-1100. This row read `Shipping charged`, and the
+                                                 figure beside it is the entitlement's SHIPPING ARM --
+                                                 what this refund may pay, not what the order charged.
+                                                 The two were the same number until the arm acquired
+                                                 conditions; it is 0.00 on a partial return, and since
+                                                 J1 also 0.00 for a store whose disclosed policy
+                                                 deducts the shipping -- which is every store that has
+                                                 never saved the Refund tab. So a merchant was told
+                                                 `Shipping charged 0.00` about an order that charged
+                                                 20.00. GAP-316's standing rule is that a figure names
+                                                 what it is; the label now does, and the SHARED
+                                                 `Shipping charged` string is left alone because the
+                                                 reports card uses it for the figure it really means
+                                                 (pinned by SalesStatsPassesItsCollectionFigureTest). --}}
+                                            <th scope="row" class="fw-normal">{{ __('Shipping refundable') }}</th>
                                             <td class="text-end">{{ $refundEntitlement['shipping'] }}</td>
                                         </tr>
                                         <tr>

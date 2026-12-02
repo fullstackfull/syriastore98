@@ -1,0 +1,467 @@
+<?php
+
+namespace Tests\Feature\Commerce;
+
+use App\Http\Controllers\OrderRefundController;
+use App\Models\Customer;
+use App\Models\Order;
+use App\Models\Plan;
+use App\Models\Store;
+use App\Models\User;
+use App\Services\RefundIntegrityService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Tests\Feature\Security\SecurityTestCase;
+use Tests\Support\StripsSourceComments;
+
+/**
+ * `GAP-1104` / `GAP-1105` — THE ORDER'S OWN FIGURES, READ THE SAME WAY BY EVERY PATH THAT READS
+ * THEM.
+ * =================================================================================================
+ *
+ * TWO DEFECTS, ONE SHAPE: a figure the engine reconstructs disagreed with the figure the engine
+ * computes from, and the disagreement reached a payout. Both were found by the independent
+ * financial review of the `I6`/`J1` refund change.
+ *
+ * ─────────────────────────────────────────────────────────────────────────────────────────────────
+ * `GAP-1104` — A **NEGATIVE** EXCESS WAS READ AS *"THE TAX WAS CHARGED ON TOP"*
+ * ─────────────────────────────────────────────────────────────────────────────────────────────────
+ *
+ * `howTheTaxWasCharged()` decides whether `orders.tax_price` is already inside the line prices,
+ * and `settlementAmount()` adds the recorded tax to a whole-order payout **only** when the answer
+ * is `CHARGE_TAX_ON_TOP`. The arithmetic the constants' docblock states is
+ *
+ *     exclusive:  final_price = lines − coupon + shipping + tax     → excess = coupon
+ *     inclusive:  final_price = lines − coupon + shipping           → excess = coupon + tax
+ *
+ * with `excess := cents(goods + shipping + tax) − cents(order_total)`. Those are the only two
+ * answers the arithmetic supports, and everything else is `CHARGE_NOT_DECOMPOSABLE` — *"the
+ * reachable cause is a prior settled refund having written `final_price` down"*, in that arm's own
+ * words. **But a shortcut above them answered `CHARGE_TAX_ON_TOP` for any `excess <= 0`**, on the
+ * reasoning *"the components do not exceed the charge, so there is nothing to explain"*. That
+ * reasoning covers the arm's own anticipated direction and misses the opposite one: a recorded
+ * total that is too LARGE, where the components are far below the charge and the decomposition
+ * says nothing at all.
+ *
+ * MEASURED at the parent commit, inclusive-tax guest shape charged 520.00, whole order back
+ * through the line-return door, two refunds of 500.00 posted:
+ *
+ *     refund #1   reconstruction 520.00   shape tax_already_inside_the_lines   settled 500.00
+ *                 (the tax correctly withheld)
+ *                 — and then `RefundAmonut()`'s settled branch rewrote `orders.final_price` to
+ *                   520.00, because `$lineTotal` sums the FLAGGED lines, which the line-return
+ *                   door leaves at full value
+ *     refund #2   reconstruction **1020.00** against a true 520.00
+ *                 excess = cents(540) − cents(1020) < 0 → shape flips to
+ *                 **tax_charged_on_top_of_the_lines** → settled **520.00** on a posted 500.00,
+ *                 with the merchant told *"the tax recorded on this order was added"*
+ *
+ * Right number 500.00. `settlementAmount()`'s own docblock says `min(..., $ceiling)` makes exactly
+ * this unreachable.
+ *
+ * TWO DEFENCES NOW, AND BOTH ARE KEPT DELIBERATELY. The shape arm is corrected here, and
+ * `GAP-1103`'s cumulative bound would independently hold refund #2 to the 20.00 remaining. A money
+ * path with one defence is a money path with none the day that defence is edited.
+ *
+ * **THE `final_price` REWRITE ITSELF IS NOT FIXED HERE, AND THAT IS A DISPOSITION RATHER THAN AN
+ * OMISSION.** `$lineTotal` summing flagged lines contradicts the invariant
+ * `Order::originalRecordedTotalFor()` depends on — *"`final_price` is what is still owed; flagged
+ * lines have been taken off"* — so the rewrite is the root of the overstatement. Changing it moves
+ * `orders.final_price`, which `RefundPolicy`'s docblock measures as the revenue figure read by
+ * `GrossMerchandiseValue`, `PlatformAnalyticsFigures`, `Customer::total_spend()`,
+ * `TopSellersByRevenue`, `OrderExport`, `CodCollectionService` and `ReportController`. That is a
+ * recorded-revenue change and it is the owner's; it is `GAP-1106`, and the case below PINS the
+ * present rewrite so the decision cannot be made by a quiet edit.
+ *
+ * ─────────────────────────────────────────────────────────────────────────────────────────────────
+ * `GAP-1105` — TWO COPIES OF ONE FORMULA COERCED THE SAME BYTES DIFFERENTLY
+ * ─────────────────────────────────────────────────────────────────────────────────────────────────
+ *
+ * `Order::returnedAmountOf()` and the live summation in `Order::performProductReturn()` both read
+ * `(float) ($line['final_price'] ?? 0)`; `refundEntitlementLimit()`'s goods arm requires
+ * `is_numeric()`. MEASURED with `final_price = "300abc"` on a two-line order whose other line is
+ * 200.00, both flagged returned:
+ *
+ *     reconstruction (the cast)   540.00   — it read 300
+ *     goods (is_numeric)          200.00   — it read nothing
+ *
+ * So the ceiling's components and the total they are compared against were built from different
+ * readings of one line, and the shipping and the tax were granted on an order whose returned goods
+ * are partly unreadable. **FIXED IN THE WRITER'S TWO COPIES, NOT BY TEACHING THE CEILING TO CAST**:
+ * a cast that invents 300.00 out of `"300abc"` is money from nowhere, and the conservative reading
+ * is already the ceiling's. `"1e6"` is NOT this defect — `is_numeric('1e6')` is true and both
+ * paths read 1,000,000 — and the case below says so, because a finding withdrawn silently is worse
+ * than one that was never raised.
+ *
+ * **SQLITE FIGURES, AND THE REAL-ENGINE HALF IS ELSEWHERE.** MySQL with `'strict' => false`
+ * coerces such a write to a number on the way in, so `"300abc"` may not survive a production
+ * insert at all; `tests/Support/Security/bin/verify-refund-entitlement-cap-on-mysql.php` carries
+ * that measurement, and no MySQL is reachable in this container.
+ */
+class RefundReconstructionConsistencyTest extends SecurityTestCase
+{
+    use RefreshDatabase;
+    use StripsSourceComments;
+
+    /*
+    |--------------------------------------------------------------------------
+    | §A — GAP-1104, the charge shape
+    |--------------------------------------------------------------------------
+    */
+
+    /**
+     * PREMISE: the two decomposable shapes still read as they did, so the fix below is a narrowing
+     * of one arm and not a change of the decision.
+     */
+    public function test_premise_the_two_decomposable_shapes_are_unchanged(): void
+    {
+        [, $store] = $this->tenant();
+
+        /* EXCLUSIVE, no coupon: 500 + 20 + 20 = 540 = the charge. Excess exactly 0. */
+        $exclusive = $this->returnedOrder($store, reconstructsTo: 540);
+        $this->assertSame(
+            RefundIntegrityService::CHARGE_TAX_ON_TOP,
+            (string) $this->entitlementFor($exclusive)['charge_shape'],
+            'an order whose components exactly equal its charge records the tax on top, and that '
+            . 'is the arm the payout completion fires on'
+        );
+
+        /* INCLUSIVE guest shape: the charge is 520 and the 20 of tax is inside the lines. */
+        $inclusive = $this->returnedOrder($store, reconstructsTo: 520);
+        $this->assertSame(
+            RefundIntegrityService::CHARGE_TAX_INSIDE_THE_LINES,
+            (string) $this->entitlementFor($inclusive)['charge_shape'],
+            'excess = coupon + tax, so the tax is already in the goods and must not be added again'
+        );
+    }
+
+    /** THE DEFECT: components far BELOW the recorded charge are not "the tax on top". */
+    public function test_a_recorded_total_above_the_components_does_not_decompose(): void
+    {
+        [, $store] = $this->tenant();
+
+        /* A reconstructed charge of 1020.00 against components of 540.00: excess is -480.00. This
+           is the figure the live chain produces -- an inclusive order charged 520.00 whose stored
+           total a prior settlement rewrote back up to 520.00 while the lines stay flagged. */
+        $order = $this->returnedOrder($store, reconstructsTo: 1020);
+        $entitlement = $this->entitlementFor($order);
+
+        $this->assertSame(1020.0, (float) $entitlement['order_total'],
+            'PREMISE: the recorded total really is above the components');
+        $this->assertSame(
+            RefundIntegrityService::CHARGE_NOT_DECOMPOSABLE,
+            (string) $entitlement['charge_shape'],
+            'GAP-1104: a negative excess matches NEITHER of the two expressions this platform '
+            . 'knows how to charge tax with, so the conservative arm is the honest answer. '
+            . 'tax_charged_on_top_of_the_lines here is what adds the recorded tax to the payout.'
+        );
+    }
+
+    /**
+     * AND THE PAYOUT FOLLOWS — driven end to end through the shape that produced it.
+     *
+     * Two settled refunds on one order, which needs the engine property rather than a shipped door
+     * (see `RefundCumulativeCapTest`'s premise case for the single-writer guard).
+     */
+    public function test_a_second_refund_on_an_inclusive_order_is_not_handed_the_tax_on_top(): void
+    {
+        [$operator, $store] = $this->tenant();
+        $order = $this->canonicalOrder($store, finalPrice: 520, paid: 520);
+        $this->returnEveryLine($order);
+
+        $first = $this->acceptedRefund($store, $order);
+        $settledFirst = $this->settle($operator, $order->fresh(), $first, '500');
+
+        $this->assertSame(500.0, (float) ($settledFirst['amount'] ?? 0),
+            'PREMISE: the tax is inside the lines, so the first refund returns the goods and no '
+            . 'more. Response: ' . json_encode($settledFirst));
+        $this->assertStringNotContainsString('tax', (string) ($settledFirst['message'] ?? ''),
+            'PREMISE: and the merchant is not told a tax was added — the response carries the '
+            . 'sentence, not the figure');
+
+        /*
+         * `GAP-1106` -- THE PRESENT `final_price` REWRITE IS PINNED HERE, NOT FIXED.
+         *
+         * The settled branch recomputes `orders.final_price` from `$lineTotal`, which sums the
+         * flagged lines at full value, so the total goes back UP to the charge and the
+         * reconstruction then adds the flagged lines again. That is the root of the
+         * overstatement; changing it moves a recorded REVENUE figure and is an owner decision.
+         * If this assertion fails, somebody has changed it: read GAP-1106's row first.
+         */
+        $this->assertSame(520.0, (float) DB::table('orders')->where('id', $order->id)->value('final_price'),
+            'GAP-1106, PINNED: the settled branch rewrites the order total from every line '
+            . 'including the returned ones. This is the cause of the 1020.00 reconstruction and '
+            . 'it is deliberately left standing — it is a revenue figure and the owner\'s call.');
+        $this->assertSame(1020.0, Order::originalRecordedTotalFor(
+            DB::table('orders')->where('id', $order->id)->first()
+        ), 'GAP-1106, PINNED: and so the reconstruction overstates by the flagged lines, once.');
+
+        $second = $this->acceptedRefund($store, $order);
+        $entitlement = app(RefundIntegrityService::class)->refundEntitlementLimit(
+            DB::table('orders')->where('id', $order->id)->first()
+        );
+
+        $this->assertSame(
+            RefundIntegrityService::CHARGE_NOT_DECOMPOSABLE,
+            (string) $entitlement['charge_shape'],
+            'GAP-1104: the overstated total does not decompose, so the tax completion may not fire'
+        );
+        $this->assertSame(20.0, (float) $entitlement['limit'],
+            'GAP-1103, the second defence: 520.00 arrived and 500.00 has gone back, so 20.00 '
+            . 'remains. Both defences are asserted because one defence is none.');
+
+        $response = $this->settleRaw($operator, $order->fresh(), $second, '500');
+        $settledSecond = (array) json_decode((string) $response->getContent(), true);
+
+        $this->assertSame(20.0, (float) ($settledSecond['amount'] ?? 0),
+            'and 20.00 is paid, not 520.00. Response: ' . $response->getContent());
+        $this->assertStringNotContainsString('tax', (string) ($settledSecond['message'] ?? ''),
+            'with no tax added on top — "the tax recorded on this order was added, so a full '
+            . 'refund returns the tax the customer paid" was the sentence a merchant was shown '
+            . 'over the second payout, and it was false');
+        $this->assertSame(
+            520.0,
+            (float) DB::table('order_refunds')->where('order_id', $order->id)->sum('refund_amount'),
+            'THE PROPERTY: the order\'s refunds total exactly what the customer was charged, once'
+        );
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | §B — GAP-1105, one coercion
+    |--------------------------------------------------------------------------
+    */
+
+    /** THE DEFECT: an unreadable line value is read as 0.00 by the ceiling and as 300 by the cast. */
+    public function test_an_unreadable_line_value_is_read_the_same_way_by_both_paths(): void
+    {
+        [, $store] = $this->tenant();
+
+        $order = $this->canonicalOrder($store, finalPrice: 40, paid: 540, lines: [
+            ['product_id' => 501, 'name' => 'Alpha', 'variant_id' => 0, 'qty' => 3, 'final_price' => '300abc', 'return' => 1],
+            ['product_id' => 502, 'name' => 'Beta', 'variant_id' => 0, 'qty' => 2, 'final_price' => 200, 'return' => 1],
+        ]);
+
+        $row = DB::table('orders')->where('id', $order->id)->first();
+        $entitlement = app(RefundIntegrityService::class)->refundEntitlementLimit($row);
+
+        $this->assertSame(200.0, (float) $entitlement['goods'],
+            'PREMISE: the ceiling\'s goods arm requires is_numeric, so "300abc" contributes '
+            . 'nothing. That reading is the conservative one and it is kept.');
+        $this->assertSame(240.0, Order::originalRecordedTotalFor($row),
+            'GAP-1105: the reconstruction must read the SAME line the same way — 40.00 stored '
+            . 'plus the 200.00 it can read. 540.00 here is the bare cast inventing 300.00 out of '
+            . '"300abc", which is money from nowhere and disagrees with the goods arm it is '
+            . 'compared against.');
+        $this->assertSame(240.0, (float) $entitlement['order_total'],
+            'and the total the components are decomposed against is that same figure');
+    }
+
+    /**
+     * AND SCIENTIFIC NOTATION IS **NOT** THIS DEFECT — a withdrawal, stated rather than dropped.
+     *
+     * `is_numeric('1e6')` is true and `(float) '1e6'` is 1000000.0, so BOTH paths read the same
+     * number. The magnitude is held by the bound, which is the designed control. A reader who
+     * believed `is_numeric()` filtered it would be wrong in the direction that matters.
+     */
+    public function test_scientific_notation_is_read_identically_by_both_paths_and_is_bounded(): void
+    {
+        [, $store] = $this->tenant();
+
+        $order = $this->canonicalOrder($store, finalPrice: 40, paid: 540, lines: [
+            ['product_id' => 501, 'name' => 'Alpha', 'variant_id' => 0, 'qty' => 3, 'final_price' => '1e6', 'return' => 1],
+            ['product_id' => 502, 'name' => 'Beta', 'variant_id' => 0, 'qty' => 2, 'final_price' => 200, 'return' => 1],
+        ]);
+
+        $row = DB::table('orders')->where('id', $order->id)->first();
+        $entitlement = app(RefundIntegrityService::class)->refundEntitlementLimit($row);
+
+        $this->assertTrue(is_numeric('1e6'),
+            'the premise of the withdrawal: PHP reads scientific notation as numeric, so no '
+            . 'is_numeric guard excludes it');
+        $this->assertSame(1000200.0, (float) $entitlement['goods'],
+            'both paths read 1,000,000 — there is no disagreement to fix here');
+        $this->assertSame(1000240.0, Order::originalRecordedTotalFor($row),
+            'and the reconstruction agrees with it');
+        $this->assertSame(540.0, (float) $entitlement['limit'],
+            'WHAT ACTUALLY HOLDS IT is the bound: store_order_financials.paid_amount. That is the '
+            . 'designed control and it is working.');
+    }
+
+    /** THE CLAMP IS IN BOTH COPIES OF THE FORMULA, which is the rule this file inherits. */
+    public function test_the_numeric_guard_is_in_both_copies_of_the_formula(): void
+    {
+        $source = $this->sourceWithoutComments('app/Models/Order.php');
+
+        $this->assertStringNotContainsString(
+            "\$returned += (float) (\$line['final_price'] ?? 0);",
+            $source,
+            'GAP-1105: returnedAmountOf() must not cast an unreadable line value. The two copies '
+            . 'of this formula are pinned against each other by SecondReturnTotalTest, so a guard '
+            . 'in one and not the other makes a refund ceiling and a return total disagree about '
+            . 'one order.'
+        );
+        $this->assertStringNotContainsString(
+            "\$return_price += (float) (\$product['final_price'] ?? 0);",
+            $source,
+            'and neither may the live summation in performProductReturn(), for the same reason '
+            . 'and in the same words its own docblock already gives: "`?? 0` IS NOT A CHOICE MADE '
+            . 'HERE -- IT IS THE SIBLING\'S ANSWER."'
+        );
+        $this->assertSame(
+            2,
+            preg_match_all('/is_numeric\(\s*\$(?:line|product)\[\'final_price\'\]\s*\)/', $source),
+            'exactly two copies, both guarded. A third would be a third reading of one column.'
+        );
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | fixtures
+    |--------------------------------------------------------------------------
+    */
+
+    /** @return array{0: User, 1: Store} */
+    private function tenant(): array
+    {
+        [, $store] = $this->makeTenant();
+        $operator = $this->makePlatformAdmin([
+            'current_store' => $store->id,
+            'plan_id' => $this->planWithShipping()->id,
+        ]);
+
+        DB::table('order_refund_settings')->insert([
+            'name' => 'shiping_deduct', 'is_active' => 1, 'store_id' => $store->id,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        foreach ([501 => 'Alpha', 502 => 'Beta'] as $id => $name) {
+            if (DB::table('products')->where('id', $id)->exists()) {
+                continue;
+            }
+            DB::table('products')->insert([
+                'id' => $id, 'name' => $name,
+                'slug' => strtolower($name) . '-' . $this->uniqueFixtureRef(),
+                'product_stock' => 10, 'variant_product' => 0, 'track_stock' => 1,
+                'store_id' => $store->id, 'created_by' => $store->created_by,
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+
+        return [$operator, $store];
+    }
+
+    private function planWithShipping(): Plan
+    {
+        $id = DB::table('plans')->insertGetId([
+            'name' => 'Shipping plan ' . $this->uniqueFixtureRef(),
+            'price' => 0, 'duration' => 'Lifetime',
+            'themes' => json_encode(['stylique']), 'storage_limit' => '1000',
+            'shipping_method' => 'on', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        return Plan::findOrFail($id);
+    }
+
+    /** @param  array<int, array<string, mixed>>|null  $lines */
+    private function canonicalOrder(Store $store, float $finalPrice, float $paid, ?array $lines = null): Order
+    {
+        $shopper = Customer::forceCreate([
+            'first_name' => 'Shop', 'last_name' => 'Per',
+            'email' => 'shopper' . $this->uniqueFixtureRef() . '@example.test',
+            'password' => bcrypt('not-a-real-credential'), 'store_id' => $store->id, 'status' => 1,
+            'billable_id' => $store->created_by, 'billable_type' => User::class,
+        ]);
+
+        $order = $this->makeOrder($store, [
+            'product_order_id' => 'ORD-' . strtoupper($this->uniqueFixtureRef()),
+            'customer_id' => $shopper->id, 'is_guest' => 0, 'delivered_status' => 1,
+            'payment_type' => 'cod', 'payment_status' => 'Paid',
+            'product_price' => 500, 'delivery_price' => 20, 'tax_price' => 20,
+            'coupon_price' => 0, 'final_price' => $finalPrice,
+            'product_json' => json_encode($lines ?? [
+                ['product_id' => 501, 'name' => 'Alpha', 'variant_id' => 0, 'qty' => 3, 'final_price' => 300],
+                ['product_id' => 502, 'name' => 'Beta', 'variant_id' => 0, 'qty' => 2, 'final_price' => 200],
+            ]),
+        ]);
+
+        DB::table('store_order_financials')->where('order_id', $order->id)->update(['paid_amount' => $paid]);
+
+        return $order;
+    }
+
+    /**
+     * An order whose every line is FLAGGED returned, with a chosen recorded total.
+     *
+     * The flag is written directly rather than through `product_return()`, because that door also
+     * writes the total DOWN and the recorded total is exactly what these cases vary.
+     */
+    private function returnedOrder(Store $store, float $reconstructsTo): Order
+    {
+        /* `originalRecordedTotalFor()` = the STORED total plus the flagged lines, so the stored
+           figure is the reconstruction target less the 500.00 of flagged lines. Writing the stored
+           figure directly instead would make every case here measure a different quantity from
+           the one the live chain produces. */
+        return $this->canonicalOrder($store, finalPrice: $reconstructsTo - 500, paid: 540, lines: [
+            ['product_id' => 501, 'name' => 'Alpha', 'variant_id' => 0, 'qty' => 3, 'final_price' => 300, 'return' => 1],
+            ['product_id' => 502, 'name' => 'Beta', 'variant_id' => 0, 'qty' => 2, 'final_price' => 200, 'return' => 1],
+        ]);
+    }
+
+    /** @return array<string, mixed> */
+    private function entitlementFor(Order $order): array
+    {
+        return app(RefundIntegrityService::class)->refundEntitlementLimit(
+            DB::table('orders')->where('id', $order->id)->first()
+        );
+    }
+
+    private function returnEveryLine(Order $order): void
+    {
+        foreach ([501, 502] as $productId) {
+            $this->assertSame('success', Order::product_return([
+                'product_id' => $productId, 'variant_id' => 0, 'order_id' => $order->id,
+            ])['status'], 'PREMISE: the line-return door must accept both lines');
+        }
+    }
+
+    private function acceptedRefund(Store $store, Order $order): int
+    {
+        return (int) DB::table('order_refunds')->insertGetId([
+            'order_id' => $order->id, 'refund_status' => 'Accept', 'refund_reason' => 'Other',
+            'custom_refund_reason' => 'x',
+            'product_refund_id' => json_encode([
+                ['product_refund_id' => 501, 'return_price' => 'P', 'quantity' => 3],
+                ['product_refund_id' => 502, 'return_price' => 'P', 'quantity' => 2],
+            ]),
+            'product_refund_price' => 500, 'refund_amount' => 0, 'store_id' => $store->id,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+    }
+
+    /** @return array<string, mixed> */
+    private function settle(User $as, Order $order, int $refundId, string $amount): array
+    {
+        $response = $this->settleRaw($as, $order, $refundId, $amount);
+
+        $this->assertSame(200, $response->status(),
+            'PREMISE: the settlement door must have been reached. Response: ' . $response->getContent());
+
+        return (array) json_decode((string) $response->getContent(), true);
+    }
+
+    private function settleRaw(User $as, Order $order, int $refundId, string $amount)
+    {
+        $this->actingAs($as, 'web');
+
+        return (new OrderRefundController())->RefundAmonut(
+            Request::create('/', 'POST', [
+                'refundId' => $refundId,
+                'refund_amount' => $amount,
+                'isTrendingChecked' => 'false',
+            ]),
+            $order->id
+        );
+    }
+}

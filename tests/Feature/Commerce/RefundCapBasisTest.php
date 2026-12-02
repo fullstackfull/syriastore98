@@ -91,7 +91,7 @@ class RefundCapBasisTest extends SecurityTestCase
 
     public function test_the_limit_for_a_partial_return_is_the_returned_goods_only(): void
     {
-        [, $store] = $this->makeTenant();
+        [, $store] = $this->tenantOfferingShippingRefunds();
         $order = $this->orderWithCounters($store, [
             ['product_id' => 501, 'qty' => 2, 'final_price' => 200.0, 'refunded_qty' => 1, 'refunded_value' => 100.0],
             ['product_id' => 502, 'qty' => 2, 'final_price' => 200.0],
@@ -107,7 +107,7 @@ class RefundCapBasisTest extends SecurityTestCase
 
     public function test_the_limit_for_a_whole_order_return_adds_the_shipping_charged(): void
     {
-        [, $store] = $this->makeTenant();
+        [, $store] = $this->tenantOfferingShippingRefunds();
         $order = $this->orderWithCounters($store, [
             ['product_id' => 501, 'qty' => 0, 'final_price' => 0.0, 'refunded_qty' => 3, 'refunded_value' => 300.0],
             ['product_id' => 502, 'qty' => 0, 'final_price' => 0.0, 'refunded_qty' => 2, 'refunded_value' => 200.0],
@@ -140,7 +140,7 @@ class RefundCapBasisTest extends SecurityTestCase
 
     public function test_one_line_with_units_left_withholds_the_shipping(): void
     {
-        [, $store] = $this->makeTenant();
+        [, $store] = $this->tenantOfferingShippingRefunds();
         $order = $this->orderWithCounters($store, [
             ['product_id' => 501, 'qty' => 0, 'final_price' => 0.0, 'refunded_qty' => 3, 'refunded_value' => 300.0],
             ['product_id' => 502, 'qty' => 1, 'final_price' => 100.0, 'refunded_qty' => 1, 'refunded_value' => 100.0],
@@ -156,7 +156,7 @@ class RefundCapBasisTest extends SecurityTestCase
 
     public function test_an_unreadable_quantity_withholds_the_shipping_rather_than_granting_it(): void
     {
-        [, $store] = $this->makeTenant();
+        [, $store] = $this->tenantOfferingShippingRefunds();
         $order = $this->orderWithCounters($store, [
             ['product_id' => 501, 'qty' => 'all of them', 'final_price' => 0.0, 'refunded_qty' => 3, 'refunded_value' => 300.0],
         ]);
@@ -171,7 +171,7 @@ class RefundCapBasisTest extends SecurityTestCase
 
     public function test_a_counter_recording_no_returned_units_is_not_a_whole_order_return(): void
     {
-        [, $store] = $this->makeTenant();
+        [, $store] = $this->tenantOfferingShippingRefunds();
         $order = $this->orderWithCounters($store, [
             ['product_id' => 501, 'qty' => 0, 'final_price' => 0.0, 'refunded_qty' => 0, 'refunded_value' => 0.0],
         ]);
@@ -195,7 +195,7 @@ class RefundCapBasisTest extends SecurityTestCase
 
     public function test_an_order_with_no_refund_counters_at_all_still_caps_at_the_order_total(): void
     {
-        [, $store] = $this->makeTenant();
+        [, $store] = $this->tenantOfferingShippingRefunds();
         $order = $this->orderWithCounters($store, [
             ['product_id' => 501, 'qty' => 3, 'final_price' => 300.0],
             ['product_id' => 502, 'qty' => 2, 'final_price' => 200.0],
@@ -213,7 +213,7 @@ class RefundCapBasisTest extends SecurityTestCase
 
     public function test_the_engine_difference_this_suite_cannot_measure_is_named_here(): void
     {
-        [, $store] = $this->makeTenant();
+        [, $store] = $this->tenantOfferingShippingRefunds();
 
         /* Roughly 120KB of lines: past MySQL TEXT's 65,535 bytes, and nothing to SQLite. */
         $lines = [];
@@ -263,7 +263,7 @@ class RefundCapBasisTest extends SecurityTestCase
 
     public function test_an_unparseable_product_json_falls_back_to_the_order_total(): void
     {
-        [, $store] = $this->makeTenant();
+        [, $store] = $this->tenantOfferingShippingRefunds();
         $order = $this->makeOrder($store, [
             'delivered_status' => 1, 'payment_type' => 'cod', 'payment_status' => 'Paid',
             'product_price' => 500, 'delivery_price' => 20, 'tax_price' => 20,
@@ -298,7 +298,7 @@ class RefundCapBasisTest extends SecurityTestCase
 
     public function test_a_partial_return_can_no_longer_be_refunded_at_the_whole_order_total(): void
     {
-        [, $store] = $this->makeTenant();
+        [, $store] = $this->tenantOfferingShippingRefunds();
         $shopper = $this->shopper($store);
         $order = $this->order($store, $shopper);
 
@@ -334,7 +334,7 @@ class RefundCapBasisTest extends SecurityTestCase
 
     public function test_a_partial_return_refunded_within_the_goods_is_not_capped(): void
     {
-        [, $store] = $this->makeTenant();
+        [, $store] = $this->tenantOfferingShippingRefunds();
         $shopper = $this->shopper($store);
         $order = $this->order($store, $shopper);
 
@@ -349,7 +349,7 @@ class RefundCapBasisTest extends SecurityTestCase
 
     public function test_a_partial_return_is_capped_at_the_goods_alone_with_no_shipping(): void
     {
-        [, $store] = $this->makeTenant();
+        [, $store] = $this->tenantOfferingShippingRefunds();
         $shopper = $this->shopper($store);
         $order = $this->order($store, $shopper);
 
@@ -368,7 +368,7 @@ class RefundCapBasisTest extends SecurityTestCase
 
     public function test_a_full_order_return_caps_at_the_goods_the_shipping_and_the_tax(): void
     {
-        [, $store] = $this->makeTenant();
+        [, $store] = $this->tenantOfferingShippingRefunds();
         $shopper = $this->shopper($store);
         $order = $this->order($store, $shopper);
 
@@ -411,7 +411,7 @@ class RefundCapBasisTest extends SecurityTestCase
 
     public function test_a_legitimate_full_order_refund_including_shipping_still_completes(): void
     {
-        [, $store] = $this->makeTenant();
+        [, $store] = $this->tenantOfferingShippingRefunds();
         $shopper = $this->shopper($store);
         $order = $this->order($store, $shopper);
 
@@ -455,7 +455,7 @@ class RefundCapBasisTest extends SecurityTestCase
 
     public function test_a_refund_on_an_order_with_no_counters_still_caps_at_the_order_total(): void
     {
-        [, $store] = $this->makeTenant();
+        [, $store] = $this->tenantOfferingShippingRefunds();
         $shopper = $this->shopper($store);
         $order = $this->order($store, $shopper);
 
@@ -481,7 +481,7 @@ class RefundCapBasisTest extends SecurityTestCase
 
     public function test_a_refund_whose_returned_goods_are_worth_nothing_is_refused_by_its_own_sentence(): void
     {
-        [, $store] = $this->makeTenant();
+        [, $store] = $this->tenantOfferingShippingRefunds();
         $shopper = $this->shopper($store);
         $order = $this->order($store, $shopper);
 
@@ -524,7 +524,7 @@ class RefundCapBasisTest extends SecurityTestCase
 
     public function test_an_amount_above_the_entitlement_is_reduced_and_never_raised(): void
     {
-        [, $store] = $this->makeTenant();
+        [, $store] = $this->tenantOfferingShippingRefunds();
         $shopper = $this->shopper($store);
         $order = $this->order($store, $shopper);
 
@@ -549,6 +549,45 @@ class RefundCapBasisTest extends SecurityTestCase
      * refundable -- the measured gap that ruling closes. The unpaid shape is driven deliberately
      * in `RefundSettlementCarriesTheTaxTest` §B rather than by accident here.
      */
+    /**
+     * A TENANT WHOSE DISCLOSED POLICY IS THAT SHIPPING **IS** REFUNDABLE -- `GAP-1100`.
+     *
+     * **A PREMISE CORRECTION, NOT A WORKAROUND, AND IT IS WHY EVERY SHIPPING FIGURE IN THIS FILE
+     * HELD FOR THE WRONG REASON.** Every case here used a bare `makeTenant()`, which writes no
+     * `order_refund_settings` row -- and `refundEntitlementLimit()`'s shipping arm used to grant
+     * `orders.delivery_price` on a whole-order return **unconditionally**, consulting the store's
+     * disclosed deduct-shipping policy nowhere. So the 20.00 of shipping in these ceilings was
+     * never evidence that the owner's *"Goods plus shipping"* ruling was being applied to a store
+     * that offers it; it was evidence that the arm asked nobody.
+     *
+     * Since `J1` the arm reads `RefundPolicy::SHIPPING_DEDUCT`, which is DEFAULT-DENY for the
+     * reason that class states: nothing seeds the table, and the settings screen renders an absent
+     * row as an OFF switch, so *"never configured"* and *"configured off"* are the same claim to a
+     * merchant. The row is therefore the premise these figures always needed, and it is written
+     * explicitly so that a reader can see which population each number is about.
+     *
+     * **THE WITHHELD DIRECTION IS DRIVEN ELSEWHERE, not dropped**:
+     * `RefundShippingEntitlementPolicyTest` measures the same order in a store that discloses a
+     * deduction (ceiling 520.00, `shipping_source = store_does_not_offer_a_shipping_refund`), so
+     * inserting the row here narrows what this file covers rather than hiding anything.
+     *
+     * @return array{0: \App\Models\User, 1: Store}
+     */
+    private function tenantOfferingShippingRefunds(): array
+    {
+        [$merchant, $store] = $this->makeTenant();
+
+        \Illuminate\Support\Facades\DB::table('order_refund_settings')->insert([
+            'name' => \App\Services\RefundPolicy::SHIPPING_DEDUCT,
+            'is_active' => 1,
+            'store_id' => $store->id,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        return [$merchant, $store];
+    }
+
     private function orderWithCounters(Store $store, array $lines): Order
     {
         return $this->makeOrder($store, [

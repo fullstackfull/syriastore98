@@ -1895,7 +1895,10 @@ public function city_list(Request $request, $slug)
             $order = Order::order_detail($order_refunds->order_id);
         }
         $pages = Page::where('store_id', $store->id)->get();
+        /* `GAP-1102`: ordered for the same reason as the merchant screen's read -- see
+           `OrderRefundController::show()`. This screen reads `attachment`, not `shiping_deduct`. */
         $RefundStatus = OrderRefundSetting::where('store_id',$store->id)
+                    ->orderBy('id')
                     ->pluck('is_active', 'name')->toArray();
         $refund_order = OrderRefund::RefundReason();
         $return['html'] = view('front_end.pages.refund_order', compact('order', 'store', 'order_refunds', 'pages', 'RefundStatus', 'refund_order'))->render();

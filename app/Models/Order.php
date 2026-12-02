@@ -1276,7 +1276,27 @@ if ($order_status == 'cancel') {
     {
         $returned = 0.0;
         foreach ($lines as $line) {
-            $returned += (float) ($line['final_price'] ?? 0);
+            /*
+             * `GAP-1105` -- `is_numeric` RATHER THAN A BARE CAST, AND THE OTHER COPY OF THIS
+             * FORMULA CARRIES THE SAME GUARD.
+             *
+             * This read `(float) ($line['final_price'] ?? 0)`, which casts `"300abc"` to 300.0 --
+             * while `RefundIntegrityService::refundEntitlementLimit()`'s goods arm requires
+             * `is_numeric()` and reads nothing from the same bytes. So ONE line was read two ways
+             * by the reconstruction and by the components that are compared against it. MEASURED on
+             * a two-line order (`"300abc"` and 200.00, both flagged returned, stored total 40.00):
+             * reconstruction **540.00** against goods **200.00**, so the shipping and the tax were
+             * granted on an order whose returned goods are partly unreadable.
+             *
+             * FIXED IN THE WRITER'S COPIES RATHER THAN BY TEACHING THE CEILING TO CAST: a cast that
+             * invents 300.00 out of `"300abc"` is money from nowhere, and the conservative reading
+             * is already the one the ceiling takes. `"1e6"` is NOT this defect -- `is_numeric()`
+             * accepts scientific notation, both paths read 1,000,000, and the magnitude is held by
+             * `store_order_financials.paid_amount`, which is the designed control.
+             */
+            $returned += isset($line['final_price']) && is_numeric($line['final_price'])
+                ? (float) $line['final_price']
+                : 0.0;
         }
 
         $coupon_price = 0.0;
@@ -1687,7 +1707,18 @@ if ($order_status == 'cancel') {
                  * Measured, both directions, by `OrderReturnMalformedLineTest`.
                  */
                 if ((int) ($product['return'] ?? 0) === 1) {
-                    $return_price += (float) ($product['final_price'] ?? 0);
+                    /*
+                     * `GAP-1105`: THE GUARD IS IN BOTH COPIES, which is what the paragraph above
+                     * already requires -- *"`?? 0` IS NOT A CHOICE MADE HERE -- IT IS THE
+                     * SIBLING'S ANSWER"*, with `SecondReturnTotalTest` pinning the two so they
+                     * cannot drift. `returnedAmountOf()` now refuses a non-numeric line value
+                     * because the refund ceiling's goods arm always has, and the two readings of
+                     * one line reached a refund. So this copy takes the same guard, in the same
+                     * change, for the same reason the comment above gives.
+                     */
+                    $return_price += isset($product['final_price']) && is_numeric($product['final_price'])
+                        ? (float) $product['final_price']
+                        : 0.0;
                 }
             }
         }

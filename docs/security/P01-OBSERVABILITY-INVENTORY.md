@@ -63,7 +63,7 @@ entirely pre-existing third-party-integration failure reporting, `info` (22) and
 diagnostics; none of them is a security signal and enumerating them would bury the ones that are.
 
 
-### `critical` — 36 lines
+### `critical` — 38 lines
 > **[2026-11-01] THIS COUNT WAS STALE, AND NOT BY THIS CHANGE'S DOING.** It read **21** against a
 > table of **28** rows before F241 and F263 added two more; the `warning` heading read **166**
 > against **174**. The rows themselves were right — `SecurityLogInventoryTest` asserts the table
@@ -101,6 +101,8 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/CodCollectionService.php` | COD collection cannot be recorded: cod_collection_events has no table |
 | `app/Services/OrderEntitlementReversal.php` | Entitlement reversal failed; the order was still cancelled or refunded. |
 | `app/Services/OrderEntitlementReversal.php` | Entitlement reversal could not find the wallet named by the financial record. |
+| `app/Services/Payments/Refunds/RefundDriverRegistry.php` | A registered refund driver could not be constructed; the payment type is treated as having none |
+| `app/Services/RefundIntegrityService.php` | Refund NOT recorded as settled: the provider settled something other than this refund |
 | `app/Services/RefundIntegrityService.php` | Refund entitlement could not read what was paid; the order total stood in |
 | `app/Services/RefundIntegrityService.php` | Refund entitlement read the first of several financial records for one order |
 | `app/Services/RefundIntegrityService.php` | Refund entitlement ignored the recorded payment: it is in another currency |
@@ -111,7 +113,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 333 lines
+### `warning` — 337 lines
 > **[2026-11-26] 238 -> 259. TWENTY-ONE LINES THIS DOCUMENT'S OWN RATCHET COULD NOT SEE.** Not
 > twenty-one new log calls: twenty-one that have been in `app/` all along, invisible because their
 > message sits on the line *after* the call while the census matched one line at a time. The ratchet
@@ -491,6 +493,10 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Services/RefundIntegrityService.php` | Refund recorded as approved but NOT settled: a driver exists and was not asked |
 | `app/Services/RefundIntegrityService.php` | Refund recorded as approved but NOT settled: no provider settlement evidence |
 | `app/Services/RefundIntegrityService.php` | Refunds awaiting settlement could not be listed. |
+| `app/Services/RefundIntegrityService.php` | Refund recorded as approved but NOT settled: the provider answer is not a settlement |
+| `app/Services/RefundIntegrityService.php` | Refund entitlement could not read what this order has already refunded; the bound was not reduced |
+| `app/Services/RefundIntegrityService.php` | Refund entitlement was reduced by what this order has already refunded |
+| `app/Services/RefundIntegrityService.php` | Refund entitlement is nil: this order has already been refunded in full |
 | `app/Services/RefundIntegrityService.php` | Refund entitlement fell back to the order total: the order carries no readable lines |
 | `app/Services/RefundIntegrityService.php` | Refund entitlement fell back to the order total: a line is not an array |
 | `app/Services/RefundIntegrityService.php` | Refund entitlement fell back to the order total: no line records what it lost |
@@ -864,6 +870,47 @@ off the order's current worth.
 **Reader: the merchant's own operator, after the fact, not an alert.** Nothing on this platform
 alerts anybody (`J42`), so these are read when a merchant asks why a figure is missing, or during a
 wallet reconciliation against `payments:reconcile`.
+
+### The six rows added 2026-12-02 (the refund remediation of `I6` / `J1`), with their destination and reader
+
+`app/Services/RefundIntegrityService.php` — *Refund recorded as approved but NOT settled: the
+provider answer is not a settlement.* (`warning`), *Refund NOT recorded as settled: the provider
+settled something other than this refund.* (**`critical`**), *Refund entitlement was reduced by what
+this order has already refunded.* (`warning`), *Refund entitlement is nil: this order has already
+been refunded in full.* (`warning`) and *Refund entitlement could not read what this order has
+already refunded; the bound was not reduced.* (`warning`). Plus
+`app/Services/Payments/Refunds/RefundDriverRegistry.php` — *A registered refund driver could not be
+constructed; the payment type is treated as having none.* (**`critical`**).
+
+**DESTINATION AND READER: the same as the three `J39` rows below — the platform log, read by whoever
+is reconciling a merchant's refunds, and there is no screen.** That is stated rather than implied,
+because `RefundIntegrityService::awaitingSettlement()` was written as the *"destination"* for this
+family's refusals and **has no production caller and no view** (`GAP-1111`'s sibling finding). A
+`PENDING` refund outcome therefore appears on no surface at all, and these lines are the only place
+such a refund is visible.
+
+**THE TWO `critical` ROWS ARE THE ONES TO ALERT ON, and neither can fire today.** *The provider
+settled something other than this refund* fires when a refund driver reports a settlement whose
+amount or currency is not the one it was asked for — `I6`'s *"Respect provider capabilities,
+original captured payments, currency, partial refunds"* as a gate rather than a rule (`GAP-1108`).
+*A registered refund driver could not be constructed* fires when a driver is in the registry and
+`app()` cannot build it, which means a rail the platform believes it has is not there and every
+refund on that type is silently taking the no-driver path (`GAP-1115`). **`RefundDriverRegistry` is
+empty**, so both are unreachable until the first driver lands — which is exactly why they are
+written now: the first driver's author should not also have to invent the observability.
+
+**THE THREE `warning` ROWS ABOUT PRIOR REFUNDS ARE EXPECTED TO FIRE, and the middle one is the money
+one.** *Refund entitlement was reduced by what this order has already refunded* carries the bound
+before and after, the source of each and the figure subtracted, which is enough to reconstruct the
+arithmetic after the fact; `GAP-1103` measured 1080.00 paid against 540.00 collected before it
+existed. *Is nil: already refunded in full* is its terminal form and is the refusal a merchant sees
+(*"This order has already been refunded in full"*, translated in both languages) — it is `warning`
+rather than `critical` because a fully refunded order being refused a second payout is the control
+working. *Could not read what this order has already refunded* is the one that means a control was
+NOT applied: the subtraction failed open, so the bound stands unreduced. It needs a reader, because
+failing open is the right direction for a merchant's finance screen and the wrong one for a money
+bound, and the only thing that makes it safe is that no shipped door creates a second refund row per
+order (asserted by `RefundCumulativeCapTest`).
 
 ### The three rows added 2026-11-30 (the owner's `J39` TAX ruling), with their destination and reader
 
