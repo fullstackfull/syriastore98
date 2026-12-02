@@ -274,3 +274,74 @@ Three devices were considered and two rejected.
   declared universe on 2026-12-01 — and it is in the matrix the integrator owns.
   `phase-6/PHASE-06-CONTEXTUAL-HELP-AND-ANNOUNCEMENTS` item 4 says a branch's citations *"become
   checked at integration"* on a `class_exists()` basis, which is still true.
+
+# 9. The widening, the floors, and the both-direction mutation proof
+
+## 9.1 What changed in the gate
+
+`CORPUS_DOCS` is now `docs`, walked recursively by the **same single** `filesIn($dir, $extension)`
+the PHP half has always used — one walk, not two, because the documentary half being non-recursive
+while the source half always was *is* the defect. Measured after the widening: **3,270 corpus
+files** (2,763 PHP + 507 Markdown), **2,223 classes in scope**, **7,701 citations verified**,
+**0 findings**, 7 tests / 49 assertions, **no declared-stale list created** — this gate has never
+had one.
+
+## 9.2 The floors were the reason this passed, and all three had rotted
+
+A floor is only a collapse detector relative to what the corpus should hold.
+
+| floor | set at | % of the first measurement | % of the re-measurement | now |
+|---|---|---|---|---|
+| corpus files | 1800 | 79 % of 2,271 | **55 %** of 3,270 | **2600** |
+| classes in scope | 450 | 82 % of 549 | **20 %** of 2,223 | **1800** |
+| citations verified | 3000 | 80 % of 3,755 | **39 %** of 7,701 | **6100** |
+
+At 39 % the documentary half could have fallen back to **ten files** and the premise would still
+have passed — the detector meant to catch this defect could not have. The 450 had nothing to do
+with the widening: the declared universe gained `tests/` and `database/` on 2026-12-01 and **no
+floor moved with it**, which is the same shape as a duplicated figure nothing checks.
+
+**And a volume floor cannot see this defect at all**, so the SHAPE is asserted separately:
+`MIN_NESTED_CORPUS_DOCS = 300` against a measured **502** of 507 nested (413 deeper still). A
+one-level pattern may match any number of files and still match **zero** inside a subdirectory.
+
+**That premise was WRONG IN ITS FIRST DRAFT, and the mutation proof is what found it.** It measured
+depth from the **repository** root, so a corpus narrowed to `docs/development` left that folder's
+own top-level files two separators deep and they read as *"nested"* — the shape assertion silently
+collapsing back into a second volume floor for exactly the narrowing it exists to refuse. It still
+went red, on the count, so an exit code alone would have banked a passing proof of the wrong
+property. Depth is now measured from the **corpus** root, where the same narrowing reports **0 of
+10**.
+
+## 9.3 The proof, in both directions
+
+Target: `phase-4/P04-P9-01-REACHABILITY-AND-JOURNEYS`, a newly-visible document, at its citation of
+`ProductStockService::mustNotOversell()` — which is real, and therefore green today.
+
+| # | mutation | expected | measured |
+|---|---|---|---|
+| M1 | the cited method renamed in that document (to `ProductStockService`'s `mustNotOversellQuantity`, which does not exist) | RED, naming it | **RED.** 1 failed / 6 passed, printing `P04-P9-01-REACHABILITY-AND-JOURNEYS.md:381`, the citation, and *"App\Services\ProductStockService has no …"* |
+| M2 | the same mutation, with the corpus narrowed back to one level and the floors neutralised | GREEN — the defect on demand | **GREEN.** 7 passed |
+| M3 | the narrowing alone, document un-mutated, real floors and shape premise intact | RED on the premises | **RED.** 2 failed: *"only **0** of the 10 documentary corpus files lie in a SUBDIRECTORY of docs/development/, against a floor of 300"* and *"only 5,993 citations were verified"* |
+| M4 | two lines inserted above every citation in that document (the cited one moves 381 → 383) | GREEN — the key is the method, not the line | **GREEN.** 7 passed |
+
+**M3 carries one result worth keeping: `MIN_CORPUS_FILES` did NOT fire.** The narrowed corpus still
+held 2,773 files (2,763 PHP + 10 Markdown), above even the raised floor of 2,600. So the file count
+cannot detect a documentary collapse at all while the source half is intact — the shape premise and
+the verified-citation floor are the two that do, and that is the argument for having added the
+first.
+
+## 9.4 One pre-existing red found en route, and it is not this lane's
+
+`tests/Feature/Tenancy/RawQueryTenancyInventoryTest` fails **2** cases at this branch's base
+`bcef0b2ec`, before any change here: `app` raw entry points **287 → 288** and `product_variants`
+no-`store_id` **2 → 3**. Attributed: `WarehouseController`'s raw `product_variants` read, added
+`2026-12-01` by `9ffd20226` (*P04-P4-02 gap (c)*). All three raw sites are present in
+`git show bcef0b2ec:` of their files, this lane's entire `app/` diff is **three comment words**
+(a method name and two directions), and the census reads the security work queue only in comments,
+by section name. Reported for the integrator. `CLAUDE.md` §3 already records why this one goes
+unattributed: *"`tests/Feature/Tenancy` is in no lane's per-slice set."*
+
+Everything else affected ran clean: 45 test files naming any file this lane changed, plus the whole
+of `tests/Unit/Governance` — **837 passed, 13,610 assertions**, those 2 pre-existing failures the
+only red.
