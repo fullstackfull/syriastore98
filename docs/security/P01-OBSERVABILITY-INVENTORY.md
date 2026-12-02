@@ -2085,6 +2085,27 @@ still unfilled, which means a merchant's own announcement may sit below the floo
 the same destination as every other row in this document. It carries three integers (`scanned`,
 `served`, `wanted`) and no principal, no tenant id, no store id and no user-supplied value.
 
+**IT IS WRITTEN AT MOST ONCE PER PROCESS, AND THAT IS PART OF THE ROW RATHER THAN A TUNING
+DETAIL** (added 2026-12-02 by an independent review of the change that added this row). The scan is
+reached by every reader who is the audience for fewer rows than the page size asks for, so
+unthrottled the line fired **once per request per merchant** past `MAX_SCAN` published rows — which
+would have made the line that records an incomplete list the most common line in the log, and a line
+that describes the ordinary state is a line nobody reads. What it reports is a property of the
+TABLE, that the published history is deeper than the scan will go, not of the request that happened
+to notice it, so a second line from the same worker carries nothing the first did not. **The cost,
+said plainly: after the first report a worker stays silent for the rest of its life, so this line
+says the condition EXISTS and never how often it is met.** The count was never the signal;
+`scanned`, `served` and `wanted` are, and the first report carries them. `MerchantAnnouncements`'
+private `$ceilingReported` is the flag, and `MerchantAnnouncementFeedTest::the_scan_ceiling_is_reported_once_per_process_rather_than_once_per_request`
+asserts both halves — that the first report happens, and that the later ones do not — because a
+throttle and a deleted call look identical to a case that only counts the second.
+
+**The rate changed for a second reason too, and it is the one that matters more:** the two merchant
+doors were asking the reader for `MAX_LIMIT` rows rather than a screenful, which is what drove the
+scan to its ceiling in the first place. They now ask for `MerchantAnnouncements::SCREENFUL`, so the
+bound is reached far less often; `GAP-1301` carries what is left of it, which is a reader who is the
+audience for NOTHING, for whom no page size helps.
+
 **Its reader is the platform, and that choice is the control rather than an accident.** Telling the
 MERCHANT that rows were skipped would be a statement about how many of the platform's newest
 announcements are not theirs — the enumeration channel the same change closed, arriving as a

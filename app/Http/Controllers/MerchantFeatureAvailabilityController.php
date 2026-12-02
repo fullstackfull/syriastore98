@@ -39,15 +39,35 @@ use App\Support\Help\ContextualHelp;
  * `getCurrentStore()`, which reads the default guard — the very read this paragraph disclaims. The
  * id is passed now, so the helper reads no guard at all.
  *
- * **AND THE OPERATOR RESOLVES NO STORE, BECAUSE `getCurrentStore()` ANSWERS A HARDCODED `1`.** For
- * `type === 'super admin'` with no `current_store` the helper returns the literal `1`, so this
- * handler showed the platform operator STORE 1'S availability — a merchant's tenant they do not
- * own. `AnnouncementAudience::readerContext()` refuses to resolve a store for the operator
- * specifically over that literal, and `PlatformMaintenanceController` and
+ * **AND AN OPERATOR WITH NO STORE OF THEIR OWN RESOLVES NONE, BECAUSE `getCurrentStore()` ANSWERS A
+ * HARDCODED `1`.** For `type === 'super admin'` with no `current_store` the helper returns the
+ * literal `1`, so this handler showed the platform operator STORE 1'S availability — a merchant's
+ * tenant they do not own. `AnnouncementAudience::readerContext()` refuses to resolve a store for the
+ * operator specifically over that literal, and `PlatformMaintenanceController` and
  * `PlatformReleaseNotesController` each record it in their own docblocks, so this was the one place
- * in the change that reasoned about the trap and then walked into it. The operator now reads the
+ * in the change that reasoned about the trap and then walked into it. Such an operator reads the
  * empty state, which is one of the three situations decision two below already covers: there is no
  * merchant account for an availability answer to be about.
+ *
+ * **AND THE CLAUSE IS NARROWED TO EXACTLY THAT OPERATOR, WHICH THE FIRST FORM WAS NOT.** It read
+ * `isOperator($merchant) ? null : getCurrentStore(...)` — every operator, including one who had
+ * deliberately switched into a store — while the paragraph above justifies only the one the helper
+ * fabricates an answer for. Code wider than its stated reason outlives whoever wrote the reason,
+ * and here the wider rule is also wrong on the product: `getCurrentStore()` reads
+ * `users.current_store` FIRST and only falls through to the literal when it is empty, so an
+ * operator who switched never reaches the fabrication. That switch is a first-class AUDITED action
+ * — `StoreController` writes the column and records `operator_store_switched`, and its own docblock
+ * says the effect is that *"the whole panel then answers for that tenant"* — so suppressing it here
+ * would make this the one panel screen that disagrees with the trail saying the operator entered
+ * that tenant. Nothing is disclosed either way: the operator AUTHORED the merchant-facing copy and
+ * the targeting, and `J47` is about what a MERCHANT may infer.
+ *
+ * THE NARROWER CLAUSE IS NOT A SECOND COPY OF THE HELPER'S PRECEDENCE, which is the objection
+ * `AnnouncementAudience::readerContext()` records against reading `current_store` beside the helper.
+ * It asks ONE question — did this operator express a store — and does not reproduce the chain that
+ * follows. And it cannot straddle a stale read: CLAUDE.md records that a RAW write leaves Eloquent
+ * reads, the `Cachable` cache included, serving the pre-write row, and the switch writes through
+ * Eloquent (`$user->update()`), which flushes.
  *
  * AND THE PRINCIPAL IS TESTED HERE, NOT INFERRED FROM THE ROUTE GROUP, because CLAUDE.md records
  * that a handler check behind an `abort()`ing middleware is invisible to an HTTP test. A redirect
@@ -79,11 +99,16 @@ class MerchantFeatureAvailabilityController extends Controller
         }
 
         /*
-         * THE OPERATOR FIRST, AND THEN THE ID IS PASSED. Both halves are in the class docblock:
-         * `getCurrentStore()` answers the literal `1` for a `super admin` with no `current_store`,
-         * and a BARE call reads the DEFAULT guard rather than the `web` principal just resolved.
+         * THE OPERATOR WHOSE ANSWER WOULD BE FABRICATED FIRST, AND THEN THE ID IS PASSED. All three
+         * halves are in the class docblock: `getCurrentStore()` answers the literal `1` for a
+         * `super admin` with NO `current_store`; it honours `current_store` before that, so an
+         * operator who switched into a store is not this case and reads that store like every other
+         * panel screen; and a BARE call reads the DEFAULT guard rather than the `web` principal just
+         * resolved.
          */
-        $storeId = UserPolicy::isOperator($merchant) ? null : getCurrentStore($merchant->id);
+        $fabricated = UserPolicy::isOperator($merchant) && empty($merchant->current_store);
+
+        $storeId = $fabricated ? null : getCurrentStore($merchant->id);
 
         return view('features.index', [
             'features' => MerchantFeatureExplanations::forStore(

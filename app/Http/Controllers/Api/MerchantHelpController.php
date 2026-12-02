@@ -68,9 +68,6 @@ class MerchantHelpController extends Controller
 {
     use ApiResponser;
 
-    /** The page size when the app sends none. `MerchantAnnouncements` caps the maximum. */
-    private const DEFAULT_LIMIT = 50;
-
     /**
      * What the platform is telling this merchant — live first, then the ones that have ended.
      *
@@ -202,7 +199,7 @@ class MerchantHelpController extends Controller
     }
 
     /**
-     * How many announcements to return. `MerchantAnnouncements` caps it; this only parses it.
+     * How many announcements the app asked for, or NULL when it asked for no particular number.
      *
      * `FILTER_VALIDATE_INT` AND NOT `is_numeric`, which the first draft used. The tenancy skill's
      * rule is that `is_numeric` is not strict enough — it accepts `'5.9'` and rejects `'5abc'`
@@ -210,17 +207,28 @@ class MerchantHelpController extends Controller
      * no identifier anywhere in this controller and nothing tenant-scoped to reach), a loose parse
      * on a value that crosses the wire is the habit the rule exists to break. `?limit[]=1` is a
      * non-scalar and is rejected here rather than reaching the cast.
+     *
+     * NULL RATHER THAN A `DEFAULT_LIMIT` OF THIS CONTROLLER'S OWN, AND THE OLD ONE WAS A COST.
+     * It was 50 — half `MerchantAnnouncements::MAX_LIMIT` — and the reader returns early only once
+     * `$wanted` rows have been KEPT, so an app sending no `limit` made the scan read pages until it
+     * had fifty of this merchant's own. `MerchantAnnouncements::SCREENFUL` is now the one answer to
+     * "what should a client ask for when it asks for nothing", shared with the panel door so the two
+     * clients cannot drift — which is the same reason `SUPPORT-002` has one reader and not two.
+     *
+     * NOTHING ABOUT THE RESPONSE SHAPE MOVES. The same keys, the same `status: 1`, the same absence
+     * of a 401 — CLAUDE.md records that the shipped app force-logs-out on any 401 — and `limit` is
+     * still honoured up to the cap, so an app that wants more asks for more.
      */
-    private function limit(Request $request): int
+    private function limit(Request $request): ?int
     {
         $limit = $request->query('limit');
 
         if (! is_scalar($limit)) {
-            return self::DEFAULT_LIMIT;
+            return null;
         }
 
         $parsed = filter_var((string) $limit, FILTER_VALIDATE_INT);
 
-        return $parsed === false ? self::DEFAULT_LIMIT : $parsed;
+        return $parsed === false ? null : $parsed;
     }
 }

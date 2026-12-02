@@ -153,25 +153,82 @@ final class MerchantAnnouncements
      * **IT CAPS THE ROWS SERVED AND NEVER THE ROWS READ, AND THAT SENTENCE IS A FIX RATHER THAN A
      * CLARIFICATION.** It was `->limit($limit)` in SQL with the audience filtered afterwards — see
      * `rows()` for what that cost and why the number is not the window.
+     *
+     * **IT IS A CEILING ON WHAT A CALLER MAY ASK FOR AND NOT WHAT A SCREEN SHOULD ASK FOR, AND BOTH
+     * DOORS READ IT AS THE SECOND THING.** See `SCREENFUL` below.
+     *
+     * PUBLIC, so the tests that pin the window can NAME it rather than restate it: CLAUDE.md's rule
+     * is that a duplicated figure is only safe if something checks it, and
+     * `TargetedAnnouncementReachesOneReaderPerClientTest` had `100` written out under a comment
+     * saying it must equal this constant. Read-only, and `test_every_public_entry_point_into_a_reader_is_classified`
+     * enumerates public METHODS, so this adds no unclassified way into the store — but a merchant-facing
+     * file that READS it does emit a `MerchantAnnouncements::MAX_LIMIT` token, which that file's
+     * audience-filtered-entry-point case would refuse. That is the census being broad on purpose;
+     * `Tests\Support\ScansDeclaredStoreReaders::tokensIn()` discloses it.
      */
-    private const MAX_LIMIT = 100;
+    public const MAX_LIMIT = 100;
+
+    /**
+     * WHAT A SCREEN ASKS FOR WHEN IT ASKS FOR NOTHING: one page of the merchant's own list.
+     *
+     * BOTH DOORS USED TO ASK FOR THE CAP, which is what `MAX_LIMIT` is NOT for. `rows()` returns
+     * early only once `$wanted` rows have been KEPT, so asking for a hundred means the scan keeps
+     * reading pages until it has a hundred of THIS reader's — and on a platform whose published
+     * history is longer than one page and whose announcements are not all platform-wide that is
+     * several queries per request, rising to the `MAX_SCAN` ceiling and its log line once per
+     * request per merchant. Measured on a four-page history a quarter of it platform-wide: the panel
+     * door read the table FIVE times (four its own, one the layout banner's) and now reads it twice;
+     * `GET api/admin/announcements` read it twice and now reads it once.
+     *
+     * ONE CONSTANT FOR BOTH DOORS AND NOT A NUMBER IN EACH, which is why it is `feed()`'s own
+     * default rather than a literal in two controllers: the panel calls `feed($locale)` and the app
+     * door passes `null` when the app sent no `limit`, so neither names a figure that could drift
+     * from the other. It also keeps the two merchant-facing files from naming a member of this class
+     * at all — see the note on `MAX_LIMIT`.
+     *
+     * WHAT IT COSTS, STATED RATHER THAN LEFT FOR THE OWNER QUESTION TO CARRY: the durable list now
+     * ends at a screenful with no pagination and no marker — the same silent truncation `GAP-1300`
+     * closed for the audience case, at a different bound. `GAP-1301` records it beside the
+     * `MAX_SCAN` residual, and it is the same owner question (`J420`): paginate the list, age
+     * published announcements out, or accept the bound. Today the table ships empty, so no merchant
+     * has a screenful of their own to lose.
+     */
+    public const SCREENFUL = 20;
 
     /**
      * HOW MANY ROWS ONE EXECUTION OF THE QUERY READS.
      *
-     * `MAX_LIMIT`, so a platform whose whole published history fits in one page — every platform,
-     * for years — costs exactly the one query this class cost before `rows()` learnt to page.
+     * `MAX_LIMIT`, so a platform whose whole published history fits in one page costs exactly the
+     * one query this class cost before `rows()` learnt to page.
+     *
+     * **THAT SENTENCE USED TO READ *"every platform, for years"* AND IT WAS WRONG IN THE DIRECTION
+     * THAT HID A COST.** The condition is on the platform's TOTAL published rows, not on one
+     * merchant's: `feed()` is cumulative and nothing prunes it, so the first page stops being the
+     * whole history at a hundred rows across the platform — which `J45` makes arrive sooner, because
+     * a per-store notice is cheaper to write than a platform-wide one. Past that, the number of
+     * pages read depends on what FRACTION of the newest rows this reader is the audience for, and
+     * the fraction is not something a reader can see. `SCREENFUL` is what keeps the common case to
+     * one page; this constant only decides how big a page is.
      */
     private const PAGE = self::MAX_LIMIT;
 
     /**
      * HOW DEEP THE SCAN MAY GO BEFORE IT GIVES UP: ten pages.
      *
-     * A BOUND IS NEEDED AND IT IS NOT FREE, so both halves are stated. Without one, a reader who is
-     * the audience for nothing would walk the whole table one page at a time — a self-inflicted
-     * outage on the merchant panel for a table nobody prunes. With one, a merchant's own
-     * announcement that sits deeper than `MAX_SCAN` rows of platform history is not found, which is
-     * the suppression `rows()` fixes, returning at a thousand rows instead of at a hundred.
+     * A BOUND IS NEEDED AND IT IS NOT FREE, so both halves are stated. Without one a reader walks
+     * the whole table one page at a time — a self-inflicted outage on the merchant panel for a table
+     * nobody prunes. With one, a merchant's own announcement that sits deeper than `MAX_SCAN` rows
+     * of platform history is not found, which is the suppression `rows()` fixes, returning at a
+     * thousand rows instead of at a hundred.
+     *
+     * **THE WALK IS NOT CONDITIONAL ON BEING THE AUDIENCE FOR NOTHING, which is what this said.** It
+     * happens for ANY reader who is the audience for fewer than `$wanted` of the rows the scan has
+     * read so far — so with the doors asking for `MAX_LIMIT` it was the ordinary state of a platform
+     * with a hundred published announcements and some targeting, not an extreme. `SCREENFUL` lowers
+     * `$wanted` and so lowers how often this bound is reached; it does not remove the case of a
+     * reader who is the audience for nothing, for whom no page size helps and the ceiling is the only
+     * bound. `GAP-1301` carries that residual; the log line below is throttled because it describes
+     * a standing condition rather than an event.
      *
      * TEN PAGES RATHER THAN A NUMBER THAT SOUNDS SAFE: the only thing that removes the horizon
      * entirely is matching the audience in SQL, which `2026_12_02_000100`'s own docblock rules out
@@ -180,6 +237,16 @@ final class MerchantAnnouncements
      * — pagination and retention on a list that grows forever.
      */
     private const MAX_SCAN = 10 * self::PAGE;
+
+    /**
+     * WHETHER THIS PROCESS HAS ALREADY REPORTED A SCAN THAT STOPPED AT THE CEILING.
+     *
+     * See the report itself at the foot of `rows()` for why once per process is the right
+     * granularity. Private, and reset from the suite by reflection, because a public reset would be
+     * a new unclassified entry point into this reader
+     * (`TargetedAnnouncementReachesOneReaderPerClientTest::test_every_public_entry_point_into_a_reader_is_classified`).
+     */
+    private static bool $ceilingReported = false;
 
     /**
      * What a merchant should be shown RIGHT NOW: published, started, not ended. Urgent first.
@@ -199,9 +266,9 @@ final class MerchantAnnouncements
      *
      * @return list<array<string, mixed>>
      */
-    public static function feed(?string $locale = null, int $limit = self::MAX_LIMIT): array
+    public static function feed(?string $locale = null, ?int $limit = null): array
     {
-        return self::resolve(self::rows(false, $limit), $locale);
+        return self::resolve(self::rows(false, $limit ?? self::SCREENFUL), $locale);
     }
 
     // =============================================================================================
@@ -322,12 +389,30 @@ final class MerchantAnnouncements
          * so the merchant gets the rows that were found and the platform gets this line. It is the
          * only place the difference between "you have no older announcements" and "we stopped
          * looking" is recorded.
+         *
+         * ONCE PER PROCESS, AND THAT IS A FIX RATHER THAN A TUNING CHOICE. Every reader who is the
+         * audience for few of the newest `MAX_SCAN` rows reaches this line on EVERY render of
+         * `merchant-announcements` and every `GET api/admin/announcements`, so unthrottled it fires
+         * once per request per merchant — and a line that describes the ordinary state is a line
+         * nobody reads, which would quietly undo the row
+         * `docs/security/P01-OBSERVABILITY-INVENTORY.md` added to carry it.
+         *
+         * WHAT IT REPORTS IS A PROPERTY OF THE TABLE — that the published history is deeper than the
+         * scan will go — and not of the request that happened to notice, so a second line from the
+         * same worker carries nothing the first did not. WHAT THAT COSTS, said rather than hidden:
+         * after the first report a worker stays silent for the rest of its life, so the line marks
+         * that the condition EXISTS and never how often it is met. The count was never the signal;
+         * `scanned`, `served` and `wanted` are, and the first report carries them.
          */
-        Log::warning('MerchantAnnouncements stopped scanning the announcement feed at its ceiling.', [
-            'scanned' => $scanned,
-            'served' => count($kept),
-            'wanted' => $wanted,
-        ]);
+        if (! self::$ceilingReported) {
+            self::$ceilingReported = true;
+
+            Log::warning('MerchantAnnouncements stopped scanning the announcement feed at its ceiling.', [
+                'scanned' => $scanned,
+                'served' => count($kept),
+                'wanted' => $wanted,
+            ]);
+        }
 
         return $kept;
     }

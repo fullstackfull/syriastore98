@@ -8,6 +8,7 @@ use App\Models\PlatformPilotGroupMember;
 use App\Models\Store;
 use App\Models\User;
 use App\Support\Control\AnnouncementAudience;
+use App\Support\Help\MerchantAnnouncements;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -356,10 +357,20 @@ class TargetedAnnouncementReachesOneReaderPerClientTest extends SecurityTestCase
             'ends_at' => now()->subDay(),
         ]);
 
-        /* EXACTLY `MerchantAnnouncements::MAX_LIMIT` newer rows for somebody else. One fewer and
-           the merchant's own row would still be inside the window, so the case would pass against
-           the unfixed code and prove nothing. */
-        for ($i = 0; $i < 100; $i++) {
+        /*
+         * EXACTLY ONE PAGE OF NEWER ROWS FOR SOMEBODY ELSE, NAMED RATHER THAN WRITTEN OUT.
+         *
+         * It was the literal `100` under this comment, which is the duplicated-figure hazard
+         * CLAUDE.md records: raise the constant and the case silently stops measuring the window it
+         * says it measures, because the merchant's own row stays on the FIRST page and the scan never
+         * has to continue past a page the audience emptied. One fewer than a full page and the case
+         * would pass against the unfixed code and prove nothing.
+         *
+         * THE NUMBER THAT MATTERS IS THE PAGE SIZE, and `MAX_LIMIT` is it: `MerchantAnnouncements`'
+         * private `PAGE` is `self::MAX_LIMIT`. It was also what the DOORS asked for until the page
+         * size became `SCREENFUL`, so this comment used to be able to mean either; it means the page.
+         */
+        for ($i = 0; $i < MerchantAnnouncements::MAX_LIMIT; $i++) {
             $this->announcement([
                 'title_en' => 'Not for you ' . $i,
                 'audience_type' => AnnouncementAudience::STORE,
@@ -610,10 +621,6 @@ class TargetedAnnouncementReachesOneReaderPerClientTest extends SecurityTestCase
             'The scan did not see the banner component, which calls MaintenanceAnnouncements::live() '
             . 'inside @php. Either resources/views is no longer scanned or Blade comments are being '
             . 'stripped too eagerly, and in both cases every absence below is vacuous.');
-
-        $this->assertGreaterThanOrEqual(7, count($found),
-            'The scan found ' . count($found) . ' files. The safe set declares '
-            . count(self::ANNOUNCEMENT_SAFE_SET) . ', so the scan is reading less than the tree.');
 
         /* SORTED ON BOTH SIDES, so the map above can stay in the order a READER wants -- the store,
            then the two readers, then the doors -- rather than in the order a directory walk

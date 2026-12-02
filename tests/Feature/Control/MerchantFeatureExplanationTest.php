@@ -792,6 +792,77 @@ class MerchantFeatureExplanationTest extends SecurityTestCase
             . 'in this same change, for this exact reason.');
     }
 
+    /**
+     * AND AN OPERATOR WHO DELIBERATELY SWITCHED INTO A STORE READS THAT STORE'S AVAILABILITY.
+     * =============================================================================================
+     *
+     * THE CASE ABOVE AND THIS ONE ARE THE TWO HALVES OF ONE RULE, AND THE FIRST FORM OF THE HANDLER
+     * ONLY HAD THE FIRST HALF. It read `isOperator($merchant) ? null : getCurrentStore(...)`, which
+     * fires for ANY operator -- while the sentence in its docblock justifies exactly one operator:
+     * the one `getCurrentStore()` would hand a FABRICATED literal `1` to. The code was wider than
+     * its reason, which is the shape that outlives whoever wrote the reason.
+     *
+     * AND THE WIDER RULE IS WRONG ON THE PRODUCT, not merely unjustified. `getCurrentStore()` reads
+     * `users.current_store` FIRST and only falls through to the literal when it is empty, so an
+     * operator who switched into a store never reaches the fabrication at all. That switch is a
+     * first-class, AUDITED product action -- `StoreController` writes the column and records
+     * `operator_store_switched`, pinned by `OperatorStoreSwitchIsAuditedTest`, and its own docblock
+     * says the effect is that *"the whole panel then answers for that tenant"*. A screen that
+     * silently ignores it is the one panel surface that disagrees with the audit trail saying the
+     * operator entered that tenant.
+     *
+     * NO DISCLOSURE EITHER WAY, which is why this is correctness rather than a loosened control: the
+     * operator AUTHORED the merchant-facing copy and the targeting, so a store's availability is
+     * their own writing read back. `J47` is about what a MERCHANT may infer.
+     *
+     * NO STALE-READ HAZARD IN THE NEW CLAUSE, and it is checked rather than assumed. The clause asks
+     * `empty($merchant->current_store)` and the helper then asks the database again
+     * (`User::find($id)`). CLAUDE.md records that a RAW write leaves Eloquent reads -- the
+     * `Cachable` cache included -- serving the pre-write row; the switch writes through Eloquent
+     * (`$user->update()`), which flushes, so the two reads cannot straddle it.
+     */
+    #[Test]
+    public function test_an_operator_who_switched_into_a_store_reads_that_stores_availability(): void
+    {
+        [$merchant, $store] = $this->aTenantWhoseIds();
+
+        $flag = $this->flag(['state' => PlatformFeatureFlag::STATE_LIMITED, 'rollout_percentage' => 0]);
+        $this->disclose($flag, 'Switched store only feature');
+        FeatureControl::allow('new-checkout', PlatformFeatureFlagTarget::TYPE_STORE, (string) $store->id);
+        FeatureControl::forget();
+
+        $this->assertStringContainsString('On', $this->rowFor($merchant, 'Switched store only feature'),
+            'Premise: this store reads the feature as available, so an `On` row below is THIS '
+            . 'store\'s answer and not a default.');
+
+        $operator = $this->operator();
+
+        /* THE SWITCH, THROUGH THE SAME COLUMN THE PRODUCT'S OWN SWITCH WRITES. Not through
+           `StoreController`, deliberately: that handler's gate, audit and refusals are
+           `OperatorStoreSwitchIsAuditedTest`'s subject, and driving them here would make this case
+           red for reasons that are not about `my-features`. */
+        $operator->current_store = $store->id;
+        $operator->save();
+        (new User)->flushCache();
+        Cache::forget('admin_details');
+        $operator = User::find($operator->id);
+
+        $this->assertSame((int) $store->id, (int) getCurrentStore($operator->id),
+            'Premise: the helper resolves the SWITCHED store for this operator, so the literal `1` '
+            . 'branch is not what this case is about. If it stops doing so the sibling case above '
+            . 'and the three docblocks citing the literal need re-reading too.');
+
+        $this->assertStringContainsString(
+            'On',
+            $this->rowFor($operator, 'Switched store only feature'),
+            'An operator who deliberately switched into this store is shown no availability for it. '
+            . '`users.current_store` is the discriminator every other panel screen reads, and the '
+            . 'switch is audited as the operator entering that tenant -- so this screen is the one '
+            . 'that disagrees with the trail. The operator clause exists for the FABRICATED literal '
+            . '`1`, which `getCurrentStore()` only reaches when `current_store` is empty.'
+        );
+    }
+
     // ---------------------------------------------------------------------------------------------
     // the operator's side of the disclosure
     // ---------------------------------------------------------------------------------------------

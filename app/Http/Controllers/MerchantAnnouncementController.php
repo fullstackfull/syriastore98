@@ -28,6 +28,14 @@ use Illuminate\Http\RedirectResponse;
  * call `MerchantAnnouncements::feed()`. `SUPPORT-002` names the web AND Flutter, and two readers
  * over one table is how the two clients come to disagree about what was announced.
  *
+ * AND BOTH NOW ASK FOR NO PARTICULAR NUMBER, which is the same argument one step on. `feed()`'s own
+ * default (`MerchantAnnouncements::SCREENFUL`) is the page size, so neither client names a figure:
+ * this screen passes no limit and the app door passes `null` when the app sent none. Before, this
+ * screen's silence meant `MAX_LIMIT` — the CAP, which exists to bound what a caller may ASK FOR —
+ * and the reader returns early only once that many rows have been kept, so the scan walked the
+ * published history on every visit. `MerchantAnnouncements::SCREENFUL` carries the measurement and
+ * what the shorter list costs; `GAP-1301` carries the owner question.
+ *
  * -------------------------------------------------------------------------------------------------
  * THE GATE IS IDENTITY, NOT A PERMISSION, AND BOTH HALVES OF THAT ARE DELIBERATE.
  *

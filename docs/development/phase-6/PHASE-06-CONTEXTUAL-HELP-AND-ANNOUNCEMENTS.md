@@ -363,7 +363,7 @@ could occur:
 
 | | measured |
 |---|---|
-| **(a) suppression** | 100 published notices aimed at another store, newer than the merchant's own, pushed the merchant's own out of the window. `MerchantAnnouncementController::index()` reads with the default page size, which IS `MAX_LIMIT`. The **ended** rows go first — the oldest this surface serves, and the only reason the durable list exists beside the banner. The merchant is told nothing: the list simply ends. |
+| **(a) suppression** | 100 published notices aimed at another store, newer than the merchant's own, pushed the merchant's own out of the window. `MerchantAnnouncementController::index()` read with the default page size, which WAS `MAX_LIMIT` — §8.3 records why that default was itself a cost and what it is now (`MerchantAnnouncements::SCREENFUL`); the window the defect needed is the PAGE size, which is still `MAX_LIMIT`, and the case names the constant rather than writing `100` out. The **ended** rows go first — the oldest this surface serves, and the only reason the durable list exists beside the banner. The merchant is told nothing: the list simply ends. |
 | **(b) enumeration** | `limit` is caller-supplied. Asking for `N` and receiving `count` told the caller `N − count` = how many of the platform's **newest** published announcements are not theirs, and walking `N` upwards gave each one's recency position. Measured: with three other-tenant notices on top of two of the merchant's own, `?limit=1`, `2` and `3` each served **0** rows. |
 
 Both are driven by
@@ -401,9 +401,36 @@ payload: telling the MERCHANT that rows were skipped would be channel (b) wearin
   (`MerchantAnnouncements stopped scanning the announcement feed at its ceiling.`, with its
   destination and reader in `docs/security/P01-OBSERVABILITY-INVENTORY.md`), and the merchant is
   not — deliberately.
-- **Why there is a bound at all.** Without one, a reader who is the audience for nothing walks the
-  whole table one page at a time, which is a self-inflicted outage on the merchant panel for a table
-  nobody prunes.
+- **Why there is a bound at all.** Without one a reader walks the whole table one page at a time,
+  which is a self-inflicted outage on the merchant panel for a table nobody prunes.
+  **This said *"a reader who is the audience for nothing"* and that was wrong in the direction that
+  hid a cost** — corrected 2026-12-02 by an independent review of this change. The walk is not
+  conditional on matching nothing: the scan stops early only once `$wanted` rows have been KEPT, so
+  it happens for ANY reader who is the audience for fewer than `$wanted` of the rows read so far.
+  With both doors asking for `MAX_LIMIT` that was the ordinary state of a platform with a hundred
+  published announcements and some targeting, not an extreme. **Measured** on a four-page history a
+  quarter of it platform-wide: the panel screen read the announcement table FIVE times per visit
+  (four its own, one the layout banner's) and `GET api/admin/announcements` twice per call. Both
+  doors now ask for `MerchantAnnouncements::SCREENFUL` — the panel reads it twice and the app door
+  once — and the ceiling report is throttled to once per process, because past `MAX_SCAN` rows it
+  fired once per request per merchant and a line describing the ordinary state is a line nobody
+  reads. The residual below is unchanged by that: for a reader who is the audience for NOTHING no
+  page size helps, and the ceiling is the only bound.
+- **A fourth bound arrived with the fix, and it is the same owner question at a nearer number.** The
+  durable list now ends at a screenful, with no pagination and no marker — the silent truncation
+  `GAP-1300` closed for the audience case, at a different depth. It is recorded on `GAP-1301` beside
+  the `MAX_SCAN` residual rather than as a separate row, because (i) and (ii) below answer both.
+  Today the table ships empty, so no merchant has a screenful of their own to lose.
+- **And the bound is a coarser version of the channel this change closed, which §8.2 recorded only
+  as completeness.** A caller reads `min(N, their own total among the newest MAX_SCAN published
+  rows)`. So a merchant who KNOWS a notice was sent to them — they were told out of band, or they
+  are reading it in the banner — learns from its absence from the durable list that roughly
+  `MAX_SCAN` or more published rows are newer than it. There is a query-count and timing channel
+  beside it: the scan runs between one and ten queries depending on how other tenants' rows
+  interleave with this reader's. **One bit per notice the reader already knows about, and it is
+  recorded rather than fixed** — the fix is the same (ii) retention or a SQL audience predicate, and
+  the latter is ruled out above on collation grounds. It is strictly narrower than the channel
+  `GAP-1300` closed, which gave a count and an ordering for notices the reader knew nothing about.
 - **The three answers, and none of them is ours to pick.** (i) Paginate the durable list, so a
   merchant can page back through their own history — a UI change on a screen that currently shows
   one page. (ii) Give published announcements a retention or archive rule, so the table stops
